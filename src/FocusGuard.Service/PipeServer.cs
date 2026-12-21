@@ -111,6 +111,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetDefaultGroup:
             case IpcCommands.VerifyPin:
             case IpcCommands.EndMaintenance:
+            case IpcCommands.DeclineRequest:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -123,6 +124,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
                     IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
                     IpcCommands.EndMaintenance => EndMaintenance(now),
+                    IpcCommands.DeclineRequest => DeclineRequest(request, now),
                     _ => Maintenance(request, now),
                 };
 
@@ -240,6 +242,13 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail("Choose allow or block for apps on no list.");
         _runtime.UpdateConfig(c => c with { DefaultGroup = group });
         _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse DeclineRequest(IpcRequest request, DateTimeOffset now)
+    {
+        _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => r.RuleId != request.RuleId).ToList() });
+        _log.LogInformation("Request for {Rule} declined at the PC", request.RuleId);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

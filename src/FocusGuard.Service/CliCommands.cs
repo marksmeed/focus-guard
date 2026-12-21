@@ -48,8 +48,9 @@ public static class CliCommands
     }
 
     /// <summary>
-    /// configure --pin &lt;pin&gt; [--user &lt;name&gt;] [--enabled] [--harden]. Used by Setup on a fresh install:
-    /// writes new settings with the PIN, the child's account and the chosen options.
+    /// configure --pin &lt;pin&gt; [--user &lt;name&gt;] [--email &lt;address&gt;] [--enabled] [--harden]. Used by Setup on a fresh install:
+    /// writes new settings with the PIN, the child's account and the chosen options. Refuses when a PIN is already set,
+    /// so it can't be used to get round a forgotten (or unknown) PIN.
     /// </summary>
     public static int Configure(string[] args)
     {
@@ -57,20 +58,29 @@ public static class CliCommands
         var pin = Value("--pin");
         if (pin is null)
         {
-            Console.Error.WriteLine("Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--enabled] [--harden]");
+            Console.Error.WriteLine("Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--email <address>] [--enabled] [--harden]");
             return 2;
+        }
+        var store = new Store(Store.DefaultDirectory);
+        if (File.Exists(store.ConfigPath) && store.LoadConfig().ParentPin is not null)
+        {
+            Console.Error.WriteLine("FocusGuard already has settings with a parent PIN. Use set-pin with the current PIN instead.");
+            return 3;
         }
         try
         {
             var user = Value("--user");
+            var email = Value("--email")?.Trim();
+            if (email is { Length: > 0 } && !LooksLikeEmail(email)) throw new ArgumentException("That email address doesn't look right.");
             var config = DefaultConfig.Create() with
             {
                 ParentPin = PinHasher.Create(pin),
                 EnforcedUsers = string.IsNullOrWhiteSpace(user) ? new List<string>() : new List<string> { user.Trim() },
                 Enabled = args.Contains("--enabled"),
                 HardenServices = args.Contains("--harden"),
+                ParentEmail = string.IsNullOrEmpty(email) ? null : email,
             };
-            new Store(Store.DefaultDirectory).SaveConfig(config);
+            store.SaveConfig(config);
             return 0;
         }
         catch (ArgumentException ex)
@@ -78,6 +88,12 @@ public static class CliCommands
             Console.Error.WriteLine(ex.Message);
             return 2;
         }
+    }
+
+    public static bool LooksLikeEmail(string s)
+    {
+        var at = s.IndexOf('@');
+        return at > 0 && at == s.LastIndexOf('@') && s.IndexOf('.', at) > at + 1 && !s.EndsWith('.') && !s.Any(char.IsWhiteSpace) && s.Length <= 254;
     }
 
     /// <summary>verify-pin &lt;pin&gt;: exit code 0 if it is the parent PIN in the saved settings, 3 if not.</summary>

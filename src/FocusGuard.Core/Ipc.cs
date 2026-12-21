@@ -41,6 +41,8 @@ public static class IpcCommands
     public const string EndMaintenance = "endMaintenance";
     /// <summary>Check the update feed now instead of waiting for the next automatic check. No PIN.</summary>
     public const string CheckForUpdates = "checkForUpdates";
+    /// <summary>Turn down a request for more time (by its RuleId). Needs the PIN.</summary>
+    public const string DeclineRequest = "declineRequest";
 }
 
 public sealed record IpcRequest

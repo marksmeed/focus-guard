@@ -153,7 +153,7 @@ public static class RuleEditor
             r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)));
         if (index >= 0)
         {
-            rules[index] = rules[index] with { Group = group };
+            rules[index] = rules[index] with { Group = group, Schedule = ScheduleFor(rules, rules[index], group) };
         }
         else
         {
@@ -167,7 +167,24 @@ public static class RuleEditor
                 Id = id, Name = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileNameWithoutExtension(exe) : displayName.Trim(), Kind = RuleKind.App, Group = group,
                 ExeNames = new() { exe },
             });
+            rules[0] = rules[0] with { Schedule = ScheduleFor(rules, rules[0], group) };
         }
         return config with { Rules = rules };
+    }
+
+    /// <summary>
+    /// "At set times" with no times would never be allowed, so an app moved there without its own times gets the
+    /// same game time as the other scheduled apps (or weekdays 18:00–19:30 and weekends 10:00–20:00).
+    /// </summary>
+    private static List<ScheduleWindow> ScheduleFor(List<Rule> rules, Rule rule, Group group)
+    {
+        if (group != Group.Scheduled || rule.Schedule.Count > 0) return rule.Schedule;
+        var shared = rules.FirstOrDefault(r => r.Group == Group.Scheduled && r.Schedule.Count > 0 && r.Id != rule.Id)?.Schedule;
+        if (shared is not null) return shared.ToList();
+        return new List<ScheduleWindow>
+        {
+            new() { Days = new() { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday }, Start = new TimeOnly(18, 0), End = new TimeOnly(19, 30) },
+            new() { Days = new() { DayOfWeek.Saturday, DayOfWeek.Sunday }, Start = new TimeOnly(10, 0), End = new TimeOnly(20, 0) },
+        };
     }
 }

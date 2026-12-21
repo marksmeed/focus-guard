@@ -26,8 +26,9 @@ internal enum PcState
 
 internal sealed class InstallOptions
 {
-    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden)
+    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null)
     {
+        ParentEmail = parentEmail;
         Pin = pin;
         ChildAccount = childAccount;
         StartBlocking = startBlocking;
@@ -38,6 +39,7 @@ internal sealed class InstallOptions
     public string? ChildAccount { get; }
     public bool StartBlocking { get; }
     public bool Harden { get; }
+    public string? ParentEmail { get; }
 }
 
 /// <summary>A reply from the FocusGuard service.</summary>
@@ -98,6 +100,30 @@ internal sealed class Installer
     }
 
     /// <summary>
+    /// Names of the members of the local Administrators group (found by its well-known SID, so it works in any language),
+    /// or null if Windows wouldn't say.
+    /// </summary>
+    public static HashSet<string>? LocalAdministrators()
+    {
+        try
+        {
+            using var context = new System.DirectoryServices.AccountManagement.PrincipalContext(System.DirectoryServices.AccountManagement.ContextType.Machine);
+            using var group = System.DirectoryServices.AccountManagement.GroupPrincipal.FindByIdentity(
+                context, System.DirectoryServices.AccountManagement.IdentityType.Sid, "S-1-5-32-544");
+            if (group is null) return null;
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var member in group.GetMembers())
+                using (member)
+                    if (member.SamAccountName is { Length: > 0 } sam) names.Add(sam);
+            return names;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
     /// Checks a PIN against settings kept from an earlier install. The program files are gone by then, so this runs
     /// the check from the FocusGuard copy inside this Setup, unpacked to a temporary folder.
     /// </summary>
@@ -135,6 +161,7 @@ internal sealed class Installer
         {
             var args = $"configure --pin {options.Pin}";
             if (options.ChildAccount is { Length: > 0 } child) args += $" --user \"{child.Replace("\"", "")}\"";
+            if (options.ParentEmail is { Length: > 0 } email) args += $" --email \"{email.Replace("\"", "")}\"";
             if (options.StartBlocking) args += " --enabled";
             if (options.Harden) args += " --harden";
             if (RunExit(ServiceExe, args) != 0) throw new InvalidOperationException("Could not save the settings.");

@@ -1,0 +1,218 @@
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>A small dialog in the FocusGuard style: white body, glyph badge, title, and a button row on a light strip.</summary>
+internal abstract class StyledDialog : Form
+{
+    protected readonly FlowLayoutPanel Body = new()
+    {
+        FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        BackColor = Color.White, Padding = new Padding(0), Margin = new Padding(0),
+    };
+    protected readonly FlowLayoutPanel Buttons = new()
+    {
+        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Theme.WindowBg,
+        Padding = new Padding(16, 12, 16, 12),
+    };
+
+    protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle, int width = 380)
+    {
+        Text = windowTitle;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false;
+        ShowInTaskbar = false;
+        BackColor = Color.White;
+        Font = Theme.Body;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        Icon = SystemIcons.Shield;
+
+        var badge = new GlyphBadge(44) { Margin = new Padding(0, 0, 14, 0) };
+        badge.Set(glyph, tint, circle);
+        var heading = Theme.Label(title, Theme.DialogTitle);
+        heading.MaximumSize = new Size(width - 100, 0);
+        heading.Anchor = AnchorStyles.Left;
+        var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 12) };
+        head.Controls.Add(badge);
+        head.Controls.Add(heading);
+
+        var outer = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Color.White,
+            Padding = new Padding(22, 20, 22, 12),
+        };
+        outer.Controls.Add(head);
+        outer.Controls.Add(Body);
+        Controls.Add(outer);
+        Controls.Add(Buttons);
+        ClientSize = new Size(width, 220);
+        Load += (_, _) =>
+        {
+            outer.PerformLayout();
+            ClientSize = new Size(width, outer.PreferredSize.Height + Buttons.Height);
+        };
+    }
+
+    protected FlatButton AddButton(string text, FlatButton.Kind kind, DialogResult result = DialogResult.None)
+    {
+        var b = new FlatButton(text, kind) { DialogResult = result, Margin = new Padding(8, 0, 0, 0) };
+        Buttons.Controls.Add(b);
+        return b;
+    }
+}
+
+/// <summary>A PIN box with a "show" eye button.</summary>
+internal sealed class PinBox : Panel
+{
+    public readonly TextBox Box = new()
+    {
+        UseSystemPasswordChar = true, MaxLength = 12, Font = new Font(Theme.Body.FontFamily, 13f), BorderStyle = BorderStyle.None,
+        Width = 180, Location = new Point(10, 8),
+    };
+
+    public PinBox()
+    {
+        Size = new Size(240, 40);
+        BackColor = Color.White;
+        Margin = new Padding(0, 4, 0, 8);
+        var show = new Label
+        {
+            Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(36, 38),
+            Location = new Point(202, 1), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
+        };
+        new ToolTip().SetToolTip(show, "Show or hide the PIN");
+        show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
+        Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
+        Controls.Add(Box);
+        Controls.Add(show);
+        Paint += (_, e) =>
+        {
+            using var pen = new Pen(Box.Focused ? Theme.Accent : Theme.Border, Box.Focused ? 2 : 1);
+            e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        };
+        Box.GotFocus += (_, _) => Invalidate();
+        Box.LostFocus += (_, _) => Invalidate();
+    }
+
+    public override string Text { get => Box.Text; set => Box.Text = value; }
+}
+
+/// <summary>Asks for the parent PIN, e.g. before the Parent panel opens.</summary>
+internal sealed class PinPromptDialog : StyledDialog
+{
+    private readonly PinBox _pin = new();
+
+    public string Pin => _pin.Text;
+
+    public PinPromptDialog(string? error = null, string title = "Parent PIN")
+        : base("FocusGuard", title, Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
+        Body.Controls.Add(_pin);
+        if (!string.IsNullOrEmpty(error))
+        {
+            var e = Theme.Label(error, Theme.Body, Theme.Stop);
+            e.MaximumSize = new Size(320, 0);
+            Body.Controls.Add(e);
+        }
+        var ok = AddButton("Unlock", FlatButton.Kind.Primary, DialogResult.OK);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        Shown += (_, _) => _pin.Box.Focus();
+    }
+}
+
+/// <summary>Asks for a new parent PIN twice, showing live whether they match.</summary>
+internal sealed class NewPinDialog : StyledDialog
+{
+    private readonly PinBox _first = new();
+    private readonly PinBox _second = new();
+    private readonly Label _match = Theme.Label(" ", Theme.Hint, Theme.TextSecondary);
+
+    public string NewPin => _first.Text;
+
+    public NewPinDialog()
+        : base("FocusGuard", "Choose a parent PIN", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        Body.Controls.Add(Theme.Label("New PIN (4 to 12 digits)", Theme.BodyBold));
+        Body.Controls.Add(_first);
+        Body.Controls.Add(Theme.Label("Type it again", Theme.BodyBold));
+        Body.Controls.Add(_second);
+        Body.Controls.Add(_match);
+
+        var ok = AddButton("Save PIN", FlatButton.Kind.Primary);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ok.Enabled = false;
+
+        void Check()
+        {
+            var valid = _first.Text.Length >= 4;
+            var same = valid && _first.Text == _second.Text;
+            ok.Enabled = same;
+            if (_second.Text.Length == 0) { _match.Text = valid ? " " : "At least 4 digits."; _match.ForeColor = Theme.TextSecondary; }
+            else if (same) { _match.Text = "\u2713 PINs match"; _match.ForeColor = Theme.Ok; }
+            else { _match.Text = "The PINs don't match yet."; _match.ForeColor = Theme.Stop; }
+        }
+        _first.Box.TextChanged += (_, _) => Check();
+        _second.Box.TextChanged += (_, _) => Check();
+        Check();
+
+        ok.Click += (_, _) =>
+        {
+            try { PinHasher.ValidatePin(_first.Text); }
+            catch (ArgumentException ex) { _match.Text = ex.Message; _match.ForeColor = Theme.Stop; return; }
+            DialogResult = DialogResult.OK;
+        };
+        Shown += (_, _) => _first.Box.Focus();
+    }
+}
+
+/// <summary>A small notice that slides in above the taskbar and fades after a few seconds, used instead of message boxes.</summary>
+internal sealed class Toast : Form
+{
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 5000 };
+
+    private Toast(string title, string text, string glyph, Color tint, Color circle)
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        ShowInTaskbar = false;
+        TopMost = true;
+        StartPosition = FormStartPosition.Manual;
+        BackColor = Theme.Border;
+        Padding = new Padding(1);
+        Size = new Size(360, 84);
+        var inner = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
+        var strip = new Panel { Dock = DockStyle.Left, Width = 4, BackColor = tint };
+        var badge = new GlyphBadge(36) { Location = new Point(16, 23) };
+        badge.Set(glyph, tint, circle);
+        var t = Theme.Label(title, Theme.BodyBold);
+        t.Location = new Point(64, 16);
+        t.MaximumSize = new Size(280, 0);
+        var d = Theme.Label(text, Theme.Hint, Theme.TextSecondary);
+        d.Location = new Point(64, 40);
+        d.MaximumSize = new Size(280, 0);
+        inner.Controls.AddRange(new Control[] { badge, t, d, strip });
+        Controls.Add(inner);
+        foreach (Control c in new Control[] { inner, badge, t, d }) c.Click += (_, _) => Close();
+        _timer.Tick += (_, _) => Close();
+        FormClosed += (_, _) => _timer.Dispose();
+    }
+
+    protected override bool ShowWithoutActivation => true;
+
+    public static void Pop(string title, string text, bool ok = true)
+    {
+        var toast = new Toast(title, text, ok ? Theme.Glyph.Check : Theme.Glyph.Info, ok ? Theme.Ok : Theme.Accent, ok ? Theme.OkBg : Theme.AccentLight);
+        var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
+        toast.Location = new Point(area.Right - toast.Width - 16, area.Bottom - toast.Height - 16);
+        toast.Show();
+        toast._timer.Start();
+    }
+}

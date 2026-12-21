@@ -1,0 +1,354 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using System.Linq;
+using System.Windows.Forms;
+
+namespace FocusGuard.Setup;
+
+/// <summary>The approved FocusGuard look (design spec v1), for the Setup wizard. Matches the tray app's Theme.</summary>
+internal static class Ui
+{
+    public static readonly Color Accent = ColorTranslator.FromHtml("#0F766E");
+    public static readonly Color AccentDark = ColorTranslator.FromHtml("#0B5E58");
+    public static readonly Color AccentLight = ColorTranslator.FromHtml("#CCEDE9");
+    public static readonly Color WindowBg = ColorTranslator.FromHtml("#F3F6F6");
+    public static readonly Color Border = ColorTranslator.FromHtml("#DDE4E3");
+    public static readonly Color Text = ColorTranslator.FromHtml("#1F2A2A");
+    public static readonly Color TextSecondary = ColorTranslator.FromHtml("#4B5B5B");
+    public static readonly Color Ok = ColorTranslator.FromHtml("#15803D");
+    public static readonly Color Stop = ColorTranslator.FromHtml("#BE123C");
+    public static readonly Color StopBg = ColorTranslator.FromHtml("#FFE4E6");
+
+    private static readonly string Family = Installed("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+    private static readonly string Display = Installed("Segoe UI Variable Display") ? "Segoe UI Variable Display" : "Segoe UI Semibold";
+    public static readonly string IconFamily = Installed("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+
+    public static readonly Font Body = new(Family, 10.5f);
+    public static readonly Font BodyBold = new(Family, 10.5f, FontStyle.Bold);
+    public static readonly Font Hint = new(Family, 9f);
+    public static readonly Font Title = new(Display, 17f, FontStyle.Bold);
+    public static Font Icon(float size) => new(IconFamily, size);
+
+    public const string GlyphShield = "\uEA18";
+    public const string GlyphCheck = "\uE73E";
+    public const string GlyphEye = "\uE7B3";
+    public const string GlyphError = "\uE783";
+
+    private static bool Installed(string family)
+    {
+        using var fonts = new InstalledFontCollection();
+        return fonts.Families.Any(f => string.Equals(f.Name, family, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static GraphicsPath Rounded(Rectangle r, int radius)
+    {
+        var path = new GraphicsPath();
+        var d = radius * 2;
+        if (radius <= 0) { path.AddRectangle(r); return path; }
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    public static Label Para(string text, int width, Font? font = null, Color? color = null, int bottom = 8) => new()
+    {
+        Text = text, AutoSize = true, MaximumSize = new Size(width, 0), Font = font ?? Body, ForeColor = color ?? Text,
+        Margin = new Padding(0, 0, 0, bottom), BackColor = Color.Transparent,
+    };
+}
+
+/// <summary>Flat button: primary (teal) or secondary (white with a border).</summary>
+internal sealed class FlatButton : Button
+{
+    private bool _primary;
+
+    public FlatButton(string text, bool primary)
+    {
+        FlatStyle = FlatStyle.Flat;
+        Font = Ui.Body;
+        Height = 34;
+        Cursor = Cursors.Hand;
+        Margin = new Padding(8, 0, 0, 0);
+        Text = text;
+        Primary = primary;
+    }
+
+    public bool Primary
+    {
+        get => _primary;
+        set { _primary = value; ApplyColours(); }
+    }
+
+    public override string Text
+    {
+        get => base.Text;
+        set
+        {
+            base.Text = value;
+            Width = Math.Max(96, TextRenderer.MeasureText(value ?? "", Ui.Body).Width + 36);
+        }
+    }
+
+    protected override void OnEnabledChanged(EventArgs e)
+    {
+        base.OnEnabledChanged(e);
+        ApplyColours();
+    }
+
+    private void ApplyColours()
+    {
+        var on = _primary && Enabled;
+        FlatAppearance.BorderSize = on ? 0 : 1;
+        FlatAppearance.BorderColor = Ui.Border;
+        BackColor = on ? Ui.Accent : _primary ? Ui.Border : Color.White;
+        ForeColor = on ? Color.White : Ui.Text;
+        FlatAppearance.MouseOverBackColor = on ? Ui.AccentDark : Ui.WindowBg;
+        FlatAppearance.MouseDownBackColor = on ? Ui.AccentDark : Ui.AccentLight;
+    }
+}
+
+/// <summary>A PIN box with a "show" eye button and a teal focus border.</summary>
+internal sealed class PinBox : Panel
+{
+    public readonly TextBox Box = new()
+    {
+        UseSystemPasswordChar = true, MaxLength = 12, Font = new Font(Ui.Body.FontFamily, 13f), BorderStyle = BorderStyle.None,
+        Width = 190, Location = new Point(10, 9),
+    };
+
+    public PinBox(bool digitsOnly = true, int width = 250)
+    {
+        Size = new Size(width, 40);
+        BackColor = Color.White;
+        Margin = new Padding(0, 4, 0, 10);
+        Box.Width = width - 60;
+        Controls.Add(Box);
+        if (digitsOnly)
+        {
+            var show = new Label
+            {
+                Text = Ui.GlyphEye, Font = Ui.Icon(12f), ForeColor = Ui.TextSecondary, AutoSize = false, Size = new Size(36, 38),
+                Location = new Point(width - 38, 1), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
+            };
+            new ToolTip().SetToolTip(show, "Show or hide the PIN");
+            show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
+            Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && (e.KeyChar < '0' || e.KeyChar > '9')) e.Handled = true; };
+            Controls.Add(show);
+        }
+        else
+        {
+            Box.UseSystemPasswordChar = false;
+            Box.MaxLength = 254;
+            Box.Font = Ui.Body;
+            Box.Location = new Point(10, 11);
+            Box.Width = width - 20;
+        }
+        Box.GotFocus += (_, _) => Invalidate();
+        Box.LostFocus += (_, _) => Invalidate();
+        Click += (_, _) => Box.Focus();
+    }
+
+    public override string Text { get => Box.Text; set => Box.Text = value ?? ""; }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using var pen = new Pen(Box.Focused ? Ui.Accent : Ui.Border, Box.Focused ? 2 : 1);
+        e.Graphics.DrawRectangle(pen, Box.Focused ? 1 : 0, Box.Focused ? 1 : 0, Width - (Box.Focused ? 2 : 1), Height - (Box.Focused ? 2 : 1));
+    }
+}
+
+/// <summary>A selectable card: round initial avatar (or glyph), a name and a line under it.</summary>
+internal sealed class ChoiceCard : Control
+{
+    private bool _selected;
+    private bool _hover;
+
+    public ChoiceCard(string title, string detail, string? glyph = null)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        Title = title;
+        Detail = detail;
+        Glyph = glyph;
+        Size = new Size(212, 64);
+        Margin = new Padding(0, 0, 10, 10);
+        Cursor = Cursors.Hand;
+        TabStop = true;
+    }
+
+    public string Title { get; }
+    public string Detail { get; }
+    public string? Glyph { get; }
+    public object? Tag2 { get; set; }
+
+    public bool Selected
+    {
+        get => _selected;
+        set { _selected = value; Invalidate(); }
+    }
+
+    protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); _hover = true; Invalidate(); }
+    protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); _hover = false; Invalidate(); }
+    protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
+    protected override void OnLostFocus(EventArgs e) { base.OnLostFocus(e); Invalidate(); }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode == Keys.Space) OnClick(EventArgs.Empty);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Color.White);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new Rectangle(1, 1, Width - 3, Height - 3);
+        using (var path = Ui.Rounded(r, 8))
+        using (var fill = new SolidBrush(_selected ? Color.FromArgb(236, 247, 245) : _hover ? Ui.WindowBg : Color.White))
+        using (var pen = new Pen(_selected || Focused ? Ui.Accent : Ui.Border, _selected ? 2 : 1))
+        {
+            g.FillPath(fill, path);
+            g.DrawPath(pen, path);
+        }
+        var avatar = new Rectangle(12, (Height - 38) / 2, 38, 38);
+        using (var b = new SolidBrush(_selected ? Ui.Accent : Ui.AccentLight)) g.FillEllipse(b, avatar);
+        var fore = _selected ? Color.White : Ui.Accent;
+        if (Glyph is not null)
+        {
+            using var icon = Ui.Icon(14f);
+            TextRenderer.DrawText(g, Glyph, icon, avatar, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        else
+        {
+            var letter = string.IsNullOrEmpty(Title) ? "?" : Title.Substring(0, 1).ToUpperInvariant();
+            TextRenderer.DrawText(g, letter, Ui.BodyBold, avatar, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        var textW = Width - 70;
+        TextRenderer.DrawText(g, Title, Ui.BodyBold, new Rectangle(60, Height / 2 - 21, textW, 22), Ui.Text,
+            TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, Detail, Ui.Hint, new Rectangle(60, Height / 2 + 1, textW, 18), Ui.TextSecondary,
+            TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+    }
+}
+
+/// <summary>The teal left panel: white shield, product name and the list of steps (done = tick, current = filled pill, upcoming = ring).</summary>
+internal sealed class StepPanel : Control
+{
+    private List<string> _steps = new();
+    private int _current;
+
+    public StepPanel()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Ui.Accent;
+        Width = 220;
+    }
+
+    public string Version { get; set; } = "";
+
+    public void SetSteps(IEnumerable<string> steps, int current)
+    {
+        _steps = steps.ToList();
+        _current = current;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Ui.Accent);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var icon = Ui.Icon(26f))
+            TextRenderer.DrawText(g, Ui.GlyphShield, icon, new Rectangle(24, 28, 44, 44), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        using (var name = new Font(Ui.Title.FontFamily, 15f, FontStyle.Bold))
+            TextRenderer.DrawText(g, "FocusGuard", name, new Point(72, 36), Color.White);
+        TextRenderer.DrawText(g, "Setup", Ui.Hint, new Point(74, 62), Ui.AccentLight);
+
+        var y = 120;
+        for (var i = 0; i < _steps.Count; i++)
+        {
+            var row = new Rectangle(16, y, Width - 32, 34);
+            var dot = new Rectangle(row.X + 10, row.Y + 9, 16, 16);
+            if (i == _current)
+            {
+                using var pill = Ui.Rounded(row, 17);
+                using var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255));
+                g.FillPath(b, pill);
+                using var white = new SolidBrush(Color.White);
+                g.FillEllipse(white, dot);
+            }
+            else if (i < _current)
+            {
+                using var white = new SolidBrush(Color.White);
+                g.FillEllipse(white, dot);
+                using var tick = Ui.Icon(8f);
+                TextRenderer.DrawText(g, Ui.GlyphCheck, tick, dot, Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            else
+            {
+                using var ring = new Pen(Ui.AccentLight, 1.5f);
+                g.DrawEllipse(ring, dot);
+            }
+            TextRenderer.DrawText(g, _steps[i], i == _current ? Ui.BodyBold : Ui.Body, new Rectangle(row.X + 36, row.Y, row.Width - 40, row.Height),
+                i > _current ? Ui.AccentLight : Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+            y += 40;
+        }
+        TextRenderer.DrawText(g, "Version " + Version, Ui.Hint, new Rectangle(24, Height - 36, Width - 40, 20), Ui.AccentLight, TextFormatFlags.Left);
+    }
+}
+
+/// <summary>One line of the Installing checklist: ring while waiting, teal dot while running, green tick when done, rose cross on failure.</summary>
+internal sealed class CheckRow : Control
+{
+    public enum State { Waiting, Running, Done, Failed }
+    private State _state;
+
+    public CheckRow(string text)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        Text = text;
+        Size = new Size(420, 30);
+        Margin = new Padding(0, 0, 0, 2);
+    }
+
+    public State Status
+    {
+        get => _state;
+        set { _state = value; Invalidate(); }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Color.White);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var dot = new Rectangle(2, 6, 18, 18);
+        switch (_state)
+        {
+            case State.Done:
+                using (var b = new SolidBrush(Ui.Ok)) g.FillEllipse(b, dot);
+                using (var tick = Ui.Icon(8f)) TextRenderer.DrawText(g, Ui.GlyphCheck, tick, dot, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                break;
+            case State.Running:
+                using (var ring = new Pen(Ui.Accent, 2f)) g.DrawEllipse(ring, dot);
+                using (var b = new SolidBrush(Ui.Accent)) g.FillEllipse(b, Rectangle.Inflate(dot, -5, -5));
+                break;
+            case State.Failed:
+                using (var b = new SolidBrush(Ui.Stop)) g.FillEllipse(b, dot);
+                TextRenderer.DrawText(g, "×", Ui.BodyBold, dot, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                break;
+            default:
+                using (var ring = new Pen(Ui.Border, 1.5f)) g.DrawEllipse(ring, dot);
+                break;
+        }
+        TextRenderer.DrawText(g, Text, _state == State.Running ? Ui.BodyBold : Ui.Body, new Rectangle(30, 0, Width - 30, Height),
+            _state == State.Waiting ? Ui.TextSecondary : Ui.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+    }
+}

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
@@ -7,80 +8,88 @@ using System.Windows.Forms;
 namespace FocusGuard.Setup;
 
 /// <summary>
-/// The Setup wizard: a few plain pages with Back / Next buttons. What it asks depends on what is already on the PC:
-/// a fresh install asks for the child's account and a new PIN; an installed copy can be updated or removed with the PIN.
+/// The Setup wizard (design spec v1, section 4): 720 × 500, a teal step list on the left, one question per page on the right,
+/// Back / Next at the bottom. What it asks depends on what is already on the PC: a fresh install asks for the child's account,
+/// a new PIN and an email; an installed copy can be updated or removed with the PIN.
 /// </summary>
 internal sealed class SetupForm : Form
 {
-    private enum Page { Welcome, Account, Pin, Working, Finished }
+    private enum Page { Welcome, Account, Pin, Ready, Working, Finished }
 
-    private const int ContentWidth = 520;
-    private static readonly Color Accent = Color.FromArgb(37, 99, 235);
+    private const int BodyWidth = 452;
+    private const string Everyone = "Everyone";
 
     private readonly PcState _state = Installer.DetectState();
     private Page _page = Page.Welcome;
 
-    private readonly Label _title = new() { AutoSize = true, Font = new Font("Segoe UI Semibold", 15f), ForeColor = Color.White };
-    private readonly Label _subtitle = new() { AutoSize = true, Font = new Font("Segoe UI", 9.5f), ForeColor = Color.FromArgb(219, 234, 254), MaximumSize = new Size(ContentWidth, 0) };
-    private readonly Panel _content = new() { Dock = DockStyle.Fill, Padding = new Padding(28, 20, 28, 10) };
-    private readonly Button _back = new() { Text = "< Back", Width = 90, Height = 30 };
-    private readonly Button _next = new() { Text = "Next >", Width = 110, Height = 30 };
-    private readonly Button _cancel = new() { Text = "Cancel", Width = 90, Height = 30 };
+    private readonly StepPanel _steps = new() { Dock = DockStyle.Left };
+    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Color.White };
+    private readonly FlatButton _back = new("Back", false);
+    private readonly FlatButton _next = new("Next", true);
+    private readonly FlatButton _cancel = new("Cancel", false);
 
     // Welcome (installed): what to do
-    private readonly RadioButton _doUpdate = new() { AutoSize = true, Checked = true };
-    private readonly RadioButton _doRemove = new() { Text = "Remove FocusGuard from this PC", AutoSize = true };
-    private readonly CheckBox _keepSettings = new() { Text = "Keep my settings and apps list, in case I install it again", AutoSize = true, Checked = true, Margin = new Padding(22, 2, 0, 0) };
+    private readonly ChoiceCard _doUpdate = new("Update", $"To version {Installer.Version}, keeping settings", "\uE895") { Width = 300 };
+    private readonly ChoiceCard _doRemove = new("Remove FocusGuard", "Take it off this PC", "\uE74D") { Width = 300 };
+    private readonly CheckBox _keepSettings = new() { Text = "Keep my settings and apps list, in case I install it again", AutoSize = true, Checked = true, Font = Ui.Body, Margin = new Padding(2, 4, 0, 0) };
 
     // Account
-    private readonly ListBox _accounts = new() { Width = 300, Height = 140, Font = new Font("Segoe UI", 10f) };
-    private const string Everyone = "Everyone who signs in to this PC";
+    private readonly List<ChoiceCard> _accountCards = new();
+    private readonly PinBox _typedName = new(digitsOnly: false, width: 260) { Visible = false };
+    private string? _child;
 
-    // PIN and options
-    private readonly TextBox _pin = new() { Width = 160, UseSystemPasswordChar = true, MaxLength = 12, Font = new Font("Segoe UI", 11f) };
-    private readonly TextBox _pin2 = new() { Width = 160, UseSystemPasswordChar = true, MaxLength = 12, Font = new Font("Segoe UI", 11f) };
-    private readonly CheckBox _startBlocking = new() { Text = "Start blocking straight away", AutoSize = true };
-    private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true };
-    private readonly Label _pinError = new() { AutoSize = true, ForeColor = Color.Firebrick, MaximumSize = new Size(ContentWidth, 0) };
+    // PIN and email
+    private readonly PinBox _pin = new();
+    private readonly PinBox _pin2 = new();
+    private readonly Label _pinMatch = Ui.Para(" ", BodyWidth, Ui.Hint, Ui.TextSecondary);
+    private readonly PinBox _email = new(digitsOnly: false, width: 320);
+    private readonly Label _pinError = Ui.Para("", BodyWidth, Ui.Body, Ui.Stop);
+
+    // Ready
+    private readonly CheckBox _startBlocking = new() { Text = "Start blocking straight away", AutoSize = true, Font = Ui.Body };
+    private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true, Font = Ui.Body };
 
     // Working
-    private readonly ProgressBar _progress = new() { Style = ProgressBarStyle.Marquee, Width = ContentWidth - 10, Height = 18 };
-    private readonly ListBox _log = new() { Width = ContentWidth - 10, Height = 190, IntegralHeight = false, BorderStyle = BorderStyle.FixedSingle };
+    private readonly ProgressBar _progress = new() { Style = ProgressBarStyle.Continuous, Width = BodyWidth - 10, Height = 8, Maximum = 100 };
+    private readonly List<(CheckRow Row, string[] Starts)> _checklist = new();
+    private readonly List<string> _log = new();
 
     private string _resultText = "";
     private bool _failed;
 
     public SetupForm()
     {
-        Text = $"FocusGuard Setup {Installer.Version}";
+        Text = "FocusGuard Setup";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
-        ClientSize = new Size(ContentWidth + 60, 470);
-        Font = new Font("Segoe UI", 9.5f);
         AutoScaleMode = AutoScaleMode.Dpi;
+        ClientSize = new Size(720, 500);
+        Font = Ui.Body;
         BackColor = Color.White;
+        try { Icon = Icon.ExtractAssociatedIcon(Program.ExecutablePath); } catch { /* default icon */ }
 
-        var header = new Panel { Dock = DockStyle.Top, Height = 86, BackColor = Accent, Padding = new Padding(28, 16, 28, 8) };
-        var headerStack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent };
-        headerStack.Controls.AddRange(new Control[] { _title, _subtitle });
-        header.Controls.Add(headerStack);
-
-        var footer = new Panel { Dock = DockStyle.Bottom, Height = 56, BackColor = Color.FromArgb(243, 244, 246) };
-        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 0), BackColor = Color.Transparent };
-        buttons.Controls.AddRange(new Control[] { _cancel, _next, _back });
-        footer.Controls.Add(buttons);
+        var footer = new FlowLayoutPanel
+        {
+            FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Ui.WindowBg, Padding = new Padding(16, 12, 16, 0),
+        };
+        footer.Controls.AddRange(new Control[] { _next, _back, _cancel });
+        _steps.Version = Installer.Version;
 
         Controls.Add(_content);
         Controls.Add(footer);
-        Controls.Add(header);
+        Controls.Add(_steps);
 
-        _doUpdate.Text = $"Update to version {Installer.Version} (keeps your settings)";
-        _doRemove.CheckedChanged += (_, _) => _keepSettings.Enabled = _doRemove.Checked;
-        _keepSettings.Enabled = false;
-        _accounts.Items.AddRange(Installer.LocalAccounts().Cast<object>().ToArray());
-        _accounts.Items.Add(Everyone);
-        if (_accounts.Items.Count > 1) _accounts.SelectedIndex = 0;
+        _doUpdate.Selected = true;
+        _doUpdate.Click += (_, _) => { _doUpdate.Selected = true; _doRemove.Selected = false; _keepSettings.Visible = false; };
+        _doRemove.Click += (_, _) => { _doRemove.Selected = true; _doUpdate.Selected = false; _keepSettings.Visible = true; };
+        _keepSettings.Visible = false;
+
+        BuildAccountCards();
+        _pin.Box.TextChanged += (_, _) => CheckPinMatch();
+        _pin2.Box.TextChanged += (_, _) => CheckPinMatch();
+        _typedName.Box.TextChanged += (_, _) => { if (_typedName.Visible) SelectAccount(null, _typedName.Text.Trim()); };
+        _startBlocking.CheckedChanged += (_, _) => { if (_page == Page.Ready) ShowPage(Page.Ready); };
 
         _back.Click += (_, _) => GoBack();
         _next.Click += async (_, _) => await GoNextAsync();
@@ -94,110 +103,249 @@ internal sealed class SetupForm : Form
         ShowPage(Page.Welcome);
     }
 
-    private bool Removing => _state == PcState.Installed && _doRemove.Checked;
+    private bool Removing => _state == PcState.Installed && _doRemove.Selected;
+
+    /// <summary>The pages this run goes through, for the step list on the left.</summary>
+    private List<(Page Page, string Name)> Flow() => _state switch
+    {
+        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Finished, "Done") },
+        PcState.SettingsKept => new() { (Page.Welcome, "Welcome"), (Page.Pin, "Parent PIN"), (Page.Working, "Installing"), (Page.Finished, "Done") },
+        _ => new() { (Page.Welcome, "Choose"), (Page.Pin, "Parent PIN"), (Page.Working, Removing ? "Removing" : "Updating"), (Page.Finished, "Done") },
+    };
 
     private void ShowPage(Page page)
     {
         _page = page;
+        var flow = Flow();
+        _steps.SetSteps(flow.Select(f => f.Name), Math.Max(0, flow.FindIndex(f => f.Page == page)));
+
+        _content.SuspendLayout();
         _content.Controls.Clear();
-        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 20) };
-        _back.Visible = page is Page.Account or Page.Pin;
+        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 26), BackColor = Color.White };
+        _back.Visible = page is Page.Account or Page.Pin or Page.Ready;
+        _cancel.Visible = page is Page.Welcome;
+        _next.Visible = page != Page.Working;
         _next.Enabled = true;
-        _cancel.Enabled = page != Page.Working;
-        _next.Text = "Next >";
+        _next.Text = "Next";
+
+        void Title(string text) => stack.Controls.Add(Ui.Para(text, BodyWidth, Ui.Title, Ui.Text, 12));
+        void Para(string text) => stack.Controls.Add(Ui.Para(text, BodyWidth, Ui.Body, Ui.Text, 10));
+        void Label(string text) => stack.Controls.Add(Ui.Para(text, BodyWidth, Ui.BodyBold, Ui.Text, 0));
+        void Hint(string text, int indent = 0)
+        {
+            var l = Ui.Para(text, BodyWidth - indent, Ui.Hint, Ui.TextSecondary, 10);
+            l.Margin = new Padding(indent, 0, 0, 10);
+            stack.Controls.Add(l);
+        }
 
         switch (page)
         {
             case Page.Welcome:
                 if (_state == PcState.Installed)
                 {
-                    SetHeader("FocusGuard is already installed", "Choose what you'd like to do.");
-                    stack.Controls.Add(Para("FocusGuard is installed on this PC. You can update it to this version or remove it."));
-                    stack.Controls.AddRange(new Control[] { Gap(), _doUpdate, Gap(4), _doRemove, _keepSettings });
+                    Title("FocusGuard is already on this PC");
+                    Para("Choose what you'd like to do.");
+                    stack.Controls.AddRange(new Control[] { _doUpdate, _doRemove, _keepSettings });
                 }
                 else if (_state == PcState.SettingsKept)
                 {
-                    SetHeader("Welcome back to FocusGuard", $"Version {Installer.Version}");
-                    stack.Controls.Add(Para("Your settings and apps list from before are still on this PC. Setup will install FocusGuard again and keep them."));
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(Para("You'll need the parent PIN you used before."));
+                    Title("Welcome back to FocusGuard");
+                    Para("Your settings and apps list from before are still on this PC. Setup will put FocusGuard back and keep them.");
+                    Hint("You'll need the parent PIN you used before.");
                 }
                 else
                 {
-                    SetHeader("Welcome to FocusGuard", $"Version {Installer.Version}");
-                    stack.Controls.Add(Para("FocusGuard limits which apps can be used on this PC, and when. You choose which apps are always allowed, allowed at set times, or blocked."));
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(Para("Setup will ask which Windows account is your child's, and for a parent PIN."));
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(Hint("Nothing is blocked straight away unless you choose to: FocusGuard first lists the apps on the PC so you can sort them in the Parent panel."));
+                    Title("Set up FocusGuard on this PC");
+                    Para("FocusGuard limits which apps your child can use, and when. You choose which apps are always allowed, allowed at set times, or blocked.");
+                    Para("It starts in setup mode: nothing is closed until you've sorted the apps and turned blocking on.");
                 }
                 break;
 
             case Page.Account:
-                SetHeader("Whose account should FocusGuard apply to?", "Pick your child's Windows account.");
-                stack.Controls.Add(Para("Choose the account your child signs in with. Other accounts, like yours, won't be limited."));
-                stack.Controls.Add(Gap());
-                stack.Controls.Add(_accounts);
-                stack.Controls.Add(Gap(6));
-                stack.Controls.Add(Hint("If your child signs in with a Microsoft email address, pick the name of their folder in C:\\Users."));
+                Title("Whose account should FocusGuard look after?");
+                var cards = new FlowLayoutPanel
+                {
+                    Size = new Size(BodyWidth + 12, Math.Min(222, ((_accountCards.Count + 1) / 2) * 74)), AutoScroll = _accountCards.Count > 6,
+                    WrapContents = true, BackColor = Color.White, Margin = new Padding(0, 0, 0, 4),
+                };
+                cards.Controls.AddRange(_accountCards.ToArray<Control>());
+                stack.Controls.Add(cards);
+                Hint("If the account signs in with a Microsoft email, pick the name of its folder in C:\\Users. Other accounts, like yours, aren't limited.");
+                var typeLink = new LinkLabel { Text = "Type a user name instead", AutoSize = true, Font = Ui.Body, LinkColor = Ui.Accent, ActiveLinkColor = Ui.AccentDark, Margin = new Padding(0, 0, 0, 4) };
+                typeLink.LinkClicked += (_, _) =>
+                {
+                    _typedName.Visible = true;
+                    _typedName.Box.Focus();
+                    SelectAccount(null, _typedName.Text.Trim());
+                };
+                stack.Controls.Add(typeLink);
+                stack.Controls.Add(_typedName);
+                _next.Enabled = _child is not null;
                 break;
 
             case Page.Pin:
                 _pinError.Text = "";
                 if (_state == PcState.Fresh)
                 {
-                    SetHeader("Choose a parent PIN", "You'll need it to change settings or give extra time.");
-                    stack.Controls.Add(Para("Choose a PIN of 4 to 12 digits. Keep it to yourself."));
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(Row("PIN:", _pin));
-                    stack.Controls.Add(Row("Type it again:", _pin2));
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(_startBlocking);
-                    stack.Controls.Add(Hint("Leave this off to start in setup mode: FocusGuard lists the apps first and closes nothing until you turn blocking on.", 22));
-                    stack.Controls.Add(_harden);
-                    stack.Controls.Add(Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 22));
-                    _next.Text = "Install";
+                    Title("Choose a parent PIN");
+                    Label("PIN (4 to 12 digits)");
+                    stack.Controls.Add(_pin);
+                    Label("Type it again");
+                    stack.Controls.Add(_pin2);
+                    stack.Controls.Add(_pinMatch);
+                    Hint("You'll need this to open the Parent panel or allow extra time.");
+                    Label("Your email, in case you forget the PIN");
+                    stack.Controls.Add(_email);
+                    Hint("Kept only on this PC. If you forget the PIN, FocusGuard can email you a one-time code.");
+                    CheckPinMatch();
                 }
                 else
                 {
-                    var what = _state == PcState.SettingsKept ? "Install" : Removing ? "Remove" : "Update";
-                    SetHeader("Enter your parent PIN", $"Needed to {what.ToLowerInvariant()} FocusGuard.");
-                    stack.Controls.Add(Para(_state == PcState.SettingsKept ? "Type the parent PIN you used before." : "Type your parent PIN."));
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(Row("PIN:", _pin));
-                    _next.Text = what;
+                    var what = _state == PcState.SettingsKept ? "install" : Removing ? "remove" : "update";
+                    Title("Enter your parent PIN");
+                    Para(_state == PcState.SettingsKept ? "Type the parent PIN you used before." : $"FocusGuard needs the parent PIN to {what} it.");
+                    stack.Controls.Add(_pin);
+                    _next.Text = _state == PcState.SettingsKept ? "Install" : Removing ? "Remove" : "Update";
                 }
                 stack.Controls.Add(_pinError);
-                ActiveControl = _pin;
+                ActiveControl = _pin.Box;
+                break;
+
+            case Page.Ready:
+                Title("Ready to install");
+                var email = _email.Text.Trim();
+                stack.Controls.Add(Summary("\uE77B", "Looks after", _child == Everyone ? "Everyone who signs in to this PC" : _child ?? ""));
+                stack.Controls.Add(Summary("\uE72E", "Parent PIN", email.Length > 0 ? $"Set. A reset code would go to {email}" : "Set. No email for a reset code"));
+                stack.Controls.Add(Summary("\uE713", "Starts in", _startBlocking.Checked ? "Blocking on: apps not sorted yet close straight away" : "Setup mode: nothing is blocked until you turn it on"));
+                stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
+                stack.Controls.Add(_startBlocking);
+                Hint("Leave this off to sort the apps first.", 20);
+                stack.Controls.Add(_harden);
+                Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 20);
+                _next.Text = "Install";
                 break;
 
             case Page.Working:
-                SetHeader(Removing ? "Removing FocusGuard…" : _state == PcState.Installed ? "Updating FocusGuard…" : "Installing FocusGuard…", "This takes a minute. Please don't turn off the PC.");
-                _log.Items.Clear();
-                stack.Controls.AddRange(new Control[] { _progress, Gap(6), _log });
-                _next.Enabled = false;
-                _back.Visible = false;
+                Title(Removing ? "Removing FocusGuard" : _state == PcState.Installed ? "Updating FocusGuard" : "Installing FocusGuard");
+                Hint("This takes a minute. Please don't turn off the PC.");
+                _progress.Value = 0;
+                _progress.Margin = new Padding(0, 4, 0, 16);
+                stack.Controls.Add(_progress);
+                BuildChecklist();
+                foreach (var (row, _) in _checklist) stack.Controls.Add(row);
                 break;
 
             case Page.Finished:
-                SetHeader(_failed ? "Something went wrong" : "All done", _failed ? "FocusGuard wasn't changed completely." : "");
-                stack.Controls.Add(Para(_resultText));
-                if (!_failed && !Removing)
+                if (_failed)
                 {
-                    stack.Controls.Add(Gap());
-                    stack.Controls.Add(Para("Look for the FocusGuard shield by the clock. Right-click it and choose Parent… to sort apps and set times."));
+                    Title("Something went wrong");
+                    stack.Controls.Add(Ui.Para(_resultText, BodyWidth, Ui.Body, Ui.Stop, 12));
+                    var copy = new FlatButton("Copy details", false) { Margin = Padding.Empty };
+                    copy.Click += (_, _) =>
+                    {
+                        try
+                        {
+                            Clipboard.SetText($"FocusGuard Setup {Installer.Version}\r\n{_resultText}\r\n\r\n{string.Join("\r\n", _log)}");
+                            copy.Text = "Copied";
+                        }
+                        catch
+                        {
+                            // Clipboard busy: the parent can try again.
+                        }
+                    };
+                    stack.Controls.Add(copy);
+                }
+                else
+                {
+                    Title(Removing ? "FocusGuard is removed" : "All done");
+                    Para(_resultText);
+                    if (!Removing)
+                        Para("Look for the FocusGuard shield by the clock. Right-click it and choose Parent to sort apps and set times.");
                 }
                 _next.Text = "Finish";
-                _cancel.Enabled = false;
                 break;
         }
         _content.Controls.Add(stack);
+        _content.ResumeLayout();
+    }
+
+    private static Control Summary(string glyph, string label, string value)
+    {
+        var row = new Panel { Size = new Size(BodyWidth, 46), BackColor = Color.White, Margin = new Padding(0, 0, 0, 6) };
+        row.Paint += (_, e) =>
+        {
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using (var path = Ui.Rounded(new Rectangle(0, 0, row.Width - 1, row.Height - 1), 8))
+            using (var fill = new SolidBrush(Ui.WindowBg))
+                e.Graphics.FillPath(fill, path);
+            using var icon = Ui.Icon(12f);
+            TextRenderer.DrawText(e.Graphics, glyph, icon, new Rectangle(10, 0, 28, row.Height), Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(e.Graphics, label, Ui.Hint, new Rectangle(46, 4, row.Width - 56, 18), Ui.TextSecondary, TextFormatFlags.Left | TextFormatFlags.Bottom);
+            TextRenderer.DrawText(e.Graphics, value, Ui.BodyBold, new Rectangle(46, 22, row.Width - 56, 20), Ui.Text,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        };
+        return row;
+    }
+
+    private void BuildAccountCards()
+    {
+        var admins = Installer.LocalAdministrators();
+        var current = Environment.UserName;
+        foreach (var name in Installer.LocalAccounts())
+        {
+            var detail = admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user";
+            if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase)) detail += " (you)";
+            var card = new ChoiceCard(name, detail) { Tag2 = name };
+            card.Click += (_, _) => SelectAccount(card, name);
+            _accountCards.Add(card);
+        }
+        var everyone = new ChoiceCard("Everyone", "Everyone who signs in", "\uE716") { Tag2 = Everyone };
+        everyone.Click += (_, _) => SelectAccount(everyone, Everyone);
+        _accountCards.Add(everyone);
+
+        // Pre-select the first account that isn't the person running Setup: most likely the child's.
+        var guess = _accountCards.FirstOrDefault(c => c.Tag2 is string n && n != Everyone && !string.Equals(n, current, StringComparison.OrdinalIgnoreCase));
+        if (guess is not null) SelectAccount(guess, (string)guess.Tag2!);
+    }
+
+    private void SelectAccount(ChoiceCard? card, string name)
+    {
+        foreach (var c in _accountCards) c.Selected = c == card;
+        if (card is not null) _typedName.Visible = false;
+        _child = name.Length > 0 ? name : null;
+        if (_page == Page.Account) _next.Enabled = _child is not null;
+    }
+
+    private void CheckPinMatch()
+    {
+        if (_state != PcState.Fresh) return;
+        var first = _pin.Text;
+        var second = _pin2.Text;
+        if (second.Length == 0)
+        {
+            _pinMatch.Text = first.Length is > 0 and < 4 ? "At least 4 digits." : " ";
+            _pinMatch.ForeColor = Ui.TextSecondary;
+        }
+        else if (first == second && first.Length >= 4)
+        {
+            _pinMatch.Text = "\u2713 PINs match";
+            _pinMatch.ForeColor = Ui.Ok;
+        }
+        else
+        {
+            _pinMatch.Text = "Those don't match";
+            _pinMatch.ForeColor = Ui.Stop;
+        }
     }
 
     private void GoBack()
     {
-        if (_page == Page.Pin && _state == PcState.Fresh) ShowPage(Page.Account);
-        else ShowPage(Page.Welcome);
+        switch (_page)
+        {
+            case Page.Ready: ShowPage(Page.Pin); break;
+            case Page.Pin when _state == PcState.Fresh: ShowPage(Page.Account); break;
+            default: ShowPage(Page.Welcome); break;
+        }
     }
 
     private async Task GoNextAsync()
@@ -208,14 +356,16 @@ internal sealed class SetupForm : Form
                 ShowPage(_state == PcState.Fresh ? Page.Account : Page.Pin);
                 break;
             case Page.Account:
-                if (_accounts.SelectedItem is null) return;
+                if (_child is null) return;
                 ShowPage(Page.Pin);
                 break;
             case Page.Pin:
                 if (!CheckPin()) return;
-                ShowPage(Page.Working);
+                if (_state == PcState.Fresh) ShowPage(Page.Ready);
+                else await RunAsync();
+                break;
+            case Page.Ready:
                 await RunAsync();
-                ShowPage(Page.Finished);
                 break;
             case Page.Finished:
                 Close();
@@ -234,7 +384,13 @@ internal sealed class SetupForm : Form
         if (_state == PcState.Fresh && pin != _pin2.Text.Trim())
         {
             _pinError.Text = "The two PINs don't match. Type them again.";
-            _pin2.Clear();
+            _pin2.Text = "";
+            return false;
+        }
+        var email = _email.Text.Trim();
+        if (_state == PcState.Fresh && email.Length > 0 && !LooksLikeEmail(email))
+        {
+            _pinError.Text = "That email address doesn't look right. Check it, or leave it empty.";
             return false;
         }
         if (_state == PcState.SettingsKept && !Installer.KeptPinMatches(pin))
@@ -245,17 +401,59 @@ internal sealed class SetupForm : Form
         return true;
     }
 
+    /// <summary>The same check as the service's configure command, so Setup catches typos before installing.</summary>
+    private static bool LooksLikeEmail(string s)
+    {
+        var at = s.IndexOf('@');
+        return at > 0 && at == s.LastIndexOf('@') && s.IndexOf('.', at) > at + 1 && !s.EndsWith(".") && !s.Any(char.IsWhiteSpace) && s.Length <= 254;
+    }
+
+    /// <summary>The checklist rows, with the installer messages that start each one.</summary>
+    private void BuildChecklist()
+    {
+        _checklist.Clear();
+        void Add(string text, params string[] starts) => _checklist.Add((new CheckRow(text) { Width = BodyWidth }, starts));
+        if (Removing)
+        {
+            Add("Pause FocusGuard", "Asking FocusGuard to pause");
+            Add("Stop and remove the two protection services", "Stopping and removing");
+            Add("Delete the program files", "Deleting the program files");
+            if (!_keepSettings.Checked) Add("Delete settings and apps list", "Deleting your settings");
+        }
+        else if (_state == PcState.Installed)
+        {
+            Add("Pause FocusGuard", "Asking FocusGuard to pause");
+            Add("Stop FocusGuard", "Stopping FocusGuard");
+            Add("Copy the new version", "Copying the new version");
+            Add("Start the two protection services", "Starting FocusGuard again");
+        }
+        else
+        {
+            Add("Copy files", "Copying FocusGuard");
+            Add("Save your settings", "Creating the settings folder", "Keeping your settings");
+            Add("Start the two protection services", "Creating the two FocusGuard services");
+            Add("Add the tray icon", "Starting the tray icon");
+        }
+    }
+
+    private void OnInstallerMessage(string message)
+    {
+        _log.Add(message);
+        var index = _checklist.FindIndex(c => c.Starts.Any(s => message.StartsWith(s, StringComparison.OrdinalIgnoreCase)));
+        if (index < 0) return;
+        for (var i = 0; i <= index; i++)
+            _checklist[i].Row.Status = i < index ? CheckRow.State.Done : CheckRow.State.Running;
+        _progress.Value = Math.Min(95, 100 * index / Math.Max(1, _checklist.Count) + 5);
+    }
+
     private async Task RunAsync()
     {
+        ShowPage(Page.Working);
         var installer = new Installer();
-        installer.Log += message => BeginInvoke((Action)(() =>
-        {
-            _log.Items.Add(message);
-            _log.TopIndex = Math.Max(0, _log.Items.Count - 1);
-        }));
+        installer.Log += message => BeginInvoke((Action)(() => OnInstallerMessage(message)));
         var pin = _pin.Text.Trim();
-        var child = _accounts.SelectedItem as string;
-        var options = new InstallOptions(pin, child == Everyone ? null : child, _startBlocking.Checked, _harden.Checked);
+        var email = _email.Text.Trim();
+        var options = new InstallOptions(pin, _child == Everyone ? null : _child, _startBlocking.Checked, _harden.Checked, email.Length > 0 ? email : null);
         var state = _state;
         var removing = Removing;
         var keep = _keepSettings.Checked;
@@ -267,42 +465,24 @@ internal sealed class SetupForm : Form
                 else if (state == PcState.Installed) installer.Update(pin);
                 else installer.Install(options, keepExistingSettings: state == PcState.SettingsKept);
             });
+            foreach (var (row, _) in _checklist) row.Status = CheckRow.State.Done;
+            _progress.Value = 100;
             _failed = false;
             _resultText = removing
                 ? keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed."
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : options.StartBlocking ? "FocusGuard is installed and blocking is on."
                 : "FocusGuard is installed in setup mode: nothing is closed until you turn blocking on in the Parent panel.";
+            await Task.Delay(600);
         }
         catch (Exception ex)
         {
+            foreach (var (row, _) in _checklist)
+                if (row.Status == CheckRow.State.Running) row.Status = CheckRow.State.Failed;
             _failed = true;
             _resultText = ex.Message;
+            _log.Add("Error: " + ex);
         }
-    }
-
-    private void SetHeader(string title, string subtitle)
-    {
-        _title.Text = title;
-        _subtitle.Text = subtitle;
-        _subtitle.Visible = subtitle.Length > 0;
-    }
-
-    private static Label Para(string text) => new() { Text = text, AutoSize = true, MaximumSize = new Size(ContentWidth, 0), Margin = new Padding(0, 0, 0, 2) };
-
-    private static Label Hint(string text, int indent = 0) => new()
-    {
-        Text = text, AutoSize = true, MaximumSize = new Size(ContentWidth - indent, 0), ForeColor = Color.DimGray,
-        Margin = new Padding(indent, 0, 0, 8),
-    };
-
-    private static Control Gap(int height = 12) => new Panel { Height = height, Width = 1, Margin = Padding.Empty };
-
-    private static Control Row(string label, Control field)
-    {
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0, 0, 0, 6) };
-        row.Controls.Add(new Label { Text = label, Width = 110, Margin = new Padding(0, 6, 0, 0) });
-        row.Controls.Add(field);
-        return row;
+        ShowPage(Page.Finished);
     }
 }

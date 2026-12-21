@@ -1,0 +1,268 @@
+using System.Drawing.Drawing2D;
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>Raised when the parent picks a group for one app from its row menu.</summary>
+internal sealed class GroupChosenEventArgs : EventArgs
+{
+    public GroupChosenEventArgs(SeenApp app, Group group)
+    {
+        App = app;
+        Group = group;
+    }
+
+    public SeenApp App { get; }
+    public Group Group { get; }
+}
+
+/// <summary>
+/// The apps list (design spec v1): 48px rows with a tick box, the app's own icon, its name with the .exe underneath,
+/// a coloured status pill and a menu to move it to another group. Updates in place, keeping ticks and scroll position.
+/// </summary>
+internal sealed class AppList : UserControl
+{
+    private const int RowHeight = 48;
+    private const int CheckSize = 18;
+    private const int PillWidth = 170;
+    private const int MenuWidth = 40;
+
+    private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5 };
+    private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
+    private readonly ContextMenuStrip _menu = new() { Font = Theme.Body, ShowImageMargin = false };
+    private readonly HashSet<string> _checked = new(StringComparer.OrdinalIgnoreCase);
+    private List<SeenApp> _apps = new();
+    private int _hover = -1;
+    private int _tipRow = -1;
+    private SeenApp? _menuApp;
+
+    public AppList()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        BackColor = Theme.CardBg;
+        Font = Theme.Body;
+        Controls.Add(_scroll);
+        _scroll.ValueChanged += (_, _) => Invalidate();
+
+        AddMenuItem("Always allowed", Group.Always, Theme.Ok);
+        AddMenuItem("At set times", Group.Scheduled, Theme.Warn);
+        AddMenuItem("Blocked", Group.Blocked, Theme.Stop);
+    }
+
+    public event EventHandler? CheckedChanged;
+    public event EventHandler<GroupChosenEventArgs>? GroupChosen;
+
+    public IReadOnlyList<SeenApp> CheckedApps => _apps.Where(a => _checked.Contains(a.Path)).ToList();
+
+    /// <summary>Shows these apps. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
+    public void SetApps(List<SeenApp> apps)
+    {
+        var before = _checked.Count;
+        _apps = apps;
+        _checked.IntersectWith(apps.Select(a => a.Path));
+        UpdateScroll();
+        Invalidate();
+        if (_checked.Count != before) CheckedChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void ClearChecks()
+    {
+        if (_checked.Count == 0) return;
+        _checked.Clear();
+        Invalidate();
+        CheckedChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void AddMenuItem(string text, Group group, Color dot)
+    {
+        var item = new ToolStripMenuItem(text) { Padding = new Padding(4, 4, 4, 4) };
+        item.Paint += (_, e) =>
+        {
+            using var b = new SolidBrush(dot);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            e.Graphics.FillEllipse(b, 4, item.Height / 2 - 4, 8, 8);
+        };
+        item.Click += (_, _) =>
+        {
+            if (_menuApp is { } app) GroupChosen?.Invoke(this, new GroupChosenEventArgs(app, group));
+        };
+        _menu.Items.Add(item);
+    }
+
+    private int ContentWidth => Width - (_scroll.Visible ? _scroll.Width : 0);
+
+    private void UpdateScroll()
+    {
+        var total = _apps.Count * RowHeight;
+        var visible = Math.Max(1, Height);
+        _scroll.Visible = total > visible;
+        _scroll.Maximum = Math.Max(0, total - 1);
+        _scroll.LargeChange = Math.Max(1, visible);
+        if (_scroll.Value > Math.Max(0, total - visible)) _scroll.Value = Math.Max(0, total - visible);
+        if (!_scroll.Visible) _scroll.Value = 0;
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateScroll();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (!_scroll.Visible) return;
+        var max = Math.Max(0, _scroll.Maximum - _scroll.LargeChange + 1);
+        _scroll.Value = Math.Clamp(_scroll.Value - Math.Sign(e.Delta) * RowHeight * 3, 0, max);
+    }
+
+    private int RowAt(int y)
+    {
+        var i = (y + _scroll.Value) / RowHeight;
+        return i >= 0 && i < _apps.Count ? i : -1;
+    }
+
+    private Rectangle RowBounds(int i) => new(0, i * RowHeight - _scroll.Value, ContentWidth, RowHeight);
+    private static Rectangle CheckBounds(Rectangle row) => new(row.X + 16, row.Y + (RowHeight - CheckSize) / 2, CheckSize, CheckSize);
+    private Rectangle MenuBounds(Rectangle row) => new(row.Right - MenuWidth - 8, row.Y + 8, MenuWidth, RowHeight - 16);
+    private Rectangle PillBounds(Rectangle row) => new(row.Right - MenuWidth - 16 - PillWidth, row.Y, PillWidth, RowHeight);
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var row = RowAt(e.Y);
+        if (row != _hover)
+        {
+            _hover = row;
+            Invalidate();
+        }
+        Cursor = row >= 0 && (CheckBounds(RowBounds(row)).Contains(e.Location) || MenuBounds(RowBounds(row)).Contains(e.Location))
+            ? Cursors.Hand : Cursors.Default;
+        if (row != _tipRow)
+        {
+            _tipRow = row;
+            _tip.SetToolTip(this, row >= 0 ? TipFor(_apps[row]) : "");
+        }
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hover = _tipRow = -1;
+        _tip.SetToolTip(this, "");
+        Invalidate();
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        Focus();
+        var i = RowAt(e.Y);
+        if (i < 0) return;
+        var app = _apps[i];
+        var row = RowBounds(i);
+        if (e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
+        {
+            _menuApp = app;
+            var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
+            _menu.Show(this, at);
+            return;
+        }
+        if (!_checked.Add(app.Path)) _checked.Remove(app.Path);
+        Invalidate(row);
+        CheckedChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private static string TipFor(SeenApp app)
+    {
+        var lines = new List<string> { app.Path };
+        if (app.RuleName is { } rule) lines.Add($"Rule: {rule}");
+        if (app.Starts > 0)
+        {
+            lines.Add($"Opened {app.Starts} time{(app.Starts == 1 ? "" : "s")}");
+            lines.Add($"Last used {Format.When(app.LastSeen)}");
+        }
+        else
+        {
+            lines.Add("Installed, not opened yet");
+        }
+        return string.Join(Environment.NewLine, lines);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        if (_apps.Count == 0)
+        {
+            TextRenderer.DrawText(g, "No apps match.", Theme.Body, new Rectangle(0, 0, ContentWidth, 80), Theme.TextSecondary,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
+
+        var first = Math.Max(0, _scroll.Value / RowHeight);
+        var last = Math.Min(_apps.Count - 1, (_scroll.Value + Height) / RowHeight);
+        using var linePen = new Pen(Theme.Border);
+        for (var i = first; i <= last; i++)
+        {
+            var app = _apps[i];
+            var row = RowBounds(i);
+            var isChecked = _checked.Contains(app.Path);
+            if (isChecked || i == _hover)
+                using (var hb = new SolidBrush(isChecked ? Color.FromArgb(236, 247, 245) : Theme.WindowBg))
+                    g.FillRectangle(hb, row);
+            if (i < _apps.Count - 1) g.DrawLine(linePen, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
+
+            DrawCheck(g, CheckBounds(row), isChecked);
+
+            var icon = AppIcons.For(app.Path, app.DisplayName, 32);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(icon, row.X + 48, row.Y + 8, 32, 32);
+
+            var textX = row.X + 92;
+            var textW = PillBounds(row).X - textX - 8;
+            TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, textW, 22), Theme.Text,
+                TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
+            TextRenderer.DrawText(g, sub, Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+
+            var (fore, back, text) = Theme.Pill(app);
+            Theme.DrawPill(g, Rectangle.Inflate(PillBounds(row), 0, -10), fore, back, text, Theme.Hint);
+
+            var menu = MenuBounds(row);
+            if (i == _hover)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using var path = Theme.Rounded(menu, 6);
+                using var pen = new Pen(Theme.Border);
+                using var white = new SolidBrush(Color.White);
+                g.FillPath(white, path);
+                g.DrawPath(pen, path);
+            }
+            using var chevron = Theme.Icon(9f);
+            TextRenderer.DrawText(g, Theme.Glyph.ChevronDown, chevron, menu, Theme.TextSecondary,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+    }
+
+    private static void DrawCheck(Graphics g, Rectangle r, bool on)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var path = Theme.Rounded(r, 4);
+        if (on)
+        {
+            using var fill = new SolidBrush(Theme.Accent);
+            g.FillPath(fill, path);
+            using var font = Theme.Icon(9f);
+            TextRenderer.DrawText(g, Theme.Glyph.Check, font, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+        else
+        {
+            using var white = new SolidBrush(Color.White);
+            using var pen = new Pen(Color.FromArgb(148, 163, 163), 1.5f);
+            g.FillPath(white, path);
+            g.DrawPath(pen, path);
+        }
+    }
+}

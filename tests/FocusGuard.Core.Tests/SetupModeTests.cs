@@ -163,3 +163,25 @@ public class InstalledAppsTests
         Assert.Equal("chatgpt", app.RuleId);
     }
 }
+
+public class SetTimesTests
+{
+    [Fact]
+    public void Moving_an_app_to_set_times_gives_it_game_time()
+    {
+        var config = new LimiterConfig();
+        var updated = RuleEditor.SetAppGroup(config, @"C:\Games\Roblox.exe", Group.Scheduled, "Roblox");
+        var rule = Assert.Single(updated.Rules);
+        Assert.Equal(Group.Scheduled, rule.Group);
+        Assert.Equal(2, rule.Schedule.Count);
+    }
+
+    [Fact]
+    public void Set_times_copies_the_existing_game_time()
+    {
+        var config = DefaultConfig.Create();
+        var minecraft = config.Rules.First(r => r.Group == Group.Scheduled && r.Schedule.Count > 0);
+        var updated = RuleEditor.SetAppGroup(config, @"C:\Games\Roblox.exe", Group.Scheduled, "Roblox");
+        Assert.Equal(minecraft.Schedule, updated.Rules.First(r => r.Name == "Roblox").Schedule);
+    }
+}

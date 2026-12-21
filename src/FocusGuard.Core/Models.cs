@@ -88,6 +88,9 @@ public sealed record LimiterConfig
 
     /// <summary>Install signed updates from the parent's hosting automatically. On by default.</summary>
     public bool AutoUpdate { get; init; } = true;
+
+    /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
+    public string? ParentEmail { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

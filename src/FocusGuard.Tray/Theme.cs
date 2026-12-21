@@ -1,0 +1,398 @@
+using System.Drawing.Drawing2D;
+using System.Drawing.Text;
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>The approved FocusGuard look (design spec v1): teal accent, white cards, coloured pills that always carry a word.</summary>
+internal static class Theme
+{
+    public static readonly Color Accent = ColorTranslator.FromHtml("#0F766E");
+    public static readonly Color AccentDark = ColorTranslator.FromHtml("#0B5E58");
+    public static readonly Color AccentLight = ColorTranslator.FromHtml("#CCEDE9");
+    public static readonly Color WindowBg = ColorTranslator.FromHtml("#F3F6F6");
+    public static readonly Color NavBg = ColorTranslator.FromHtml("#EAF0EF");
+    public static readonly Color CardBg = Color.White;
+    public static readonly Color Border = ColorTranslator.FromHtml("#DDE4E3");
+    public static readonly Color Text = ColorTranslator.FromHtml("#1F2A2A");
+    public static readonly Color TextSecondary = ColorTranslator.FromHtml("#4B5B5B");
+    public static readonly Color Ok = ColorTranslator.FromHtml("#15803D");
+    public static readonly Color OkBg = ColorTranslator.FromHtml("#DCFCE7");
+    public static readonly Color Warn = ColorTranslator.FromHtml("#B45309");
+    public static readonly Color WarnBg = ColorTranslator.FromHtml("#FEF3C7");
+    public static readonly Color Stop = ColorTranslator.FromHtml("#BE123C");
+    public static readonly Color StopBg = ColorTranslator.FromHtml("#FFE4E6");
+    public static readonly Color Neutral = ColorTranslator.FromHtml("#475569");
+    public static readonly Color NeutralBg = ColorTranslator.FromHtml("#E2E8F0");
+
+    private static readonly string UiFamily = Installed("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
+    private static readonly string UiDisplay = Installed("Segoe UI Variable Display") ? "Segoe UI Variable Display" : "Segoe UI Semibold";
+    public static readonly string IconFamily = Installed("Segoe Fluent Icons") ? "Segoe Fluent Icons" : "Segoe MDL2 Assets";
+
+    public static Font Body { get; } = new(UiFamily, 10.5f);
+    public static Font BodyBold { get; } = new(UiFamily, 10.5f, FontStyle.Bold);
+    public static Font Hint { get; } = new(UiFamily, 9f);
+    public static Font CardTitle { get; } = new(UiDisplay, 12f, FontStyle.Bold);
+    public static Font PageTitle { get; } = new(UiDisplay, 18f, FontStyle.Bold);
+    public static Font DialogTitle { get; } = new(UiDisplay, 13.5f, FontStyle.Bold);
+    public static Font Nav { get; } = new(UiFamily, 11f);
+    public static Font Icon(float size) => new(IconFamily, size);
+
+    /// <summary>Segoe MDL2 / Fluent icon glyphs (same code points in both fonts).</summary>
+    public static class Glyph
+    {
+        public const string Home = "\uE80F";
+        public const string Apps = "\uE71D";
+        public const string Inbox = "\uE715";
+        public const string Settings = "\uE713";
+        public const string Shield = "\uEA18";
+        public const string Book = "\uE82D";
+        public const string Clock = "\uE823";
+        public const string Key = "\uE8D7";
+        public const string Party = "\uE899";
+        public const string Lock = "\uE72E";
+        public const string Hourglass = "\uE916";
+        public const string Blocked = "\uE733";
+        public const string Info = "\uE946";
+        public const string Search = "\uE721";
+        public const string ChevronDown = "\uE70D";
+        public const string Check = "\uE73E";
+        public const string Unlock = "\uE785";
+    }
+
+    private static bool Installed(string family)
+    {
+        using var fonts = new InstalledFontCollection();
+        return fonts.Families.Any(f => string.Equals(f.Name, family, StringComparison.OrdinalIgnoreCase));
+    }
+
+    public static (Color Fore, Color Back, string Text) Pill(SeenApp app) => (app.Group, app.RuleId is null) switch
+    {
+        (_, true) when app.Group == Group.Always => (Ok, OkBg, "Allowed (no list)"),
+        (_, true) => (Neutral, NeutralBg, "New, not sorted"),
+        (Group.Always, _) => (Ok, OkBg, "Always allowed"),
+        (Group.Scheduled, _) => (Warn, WarnBg, "At set times"),
+        _ => (Stop, StopBg, "Blocked"),
+    };
+
+    public static GraphicsPath Rounded(Rectangle r, int radius)
+    {
+        var path = new GraphicsPath();
+        var d = radius * 2;
+        if (radius <= 0) { path.AddRectangle(r); return path; }
+        path.AddArc(r.X, r.Y, d, d, 180, 90);
+        path.AddArc(r.Right - d, r.Y, d, d, 270, 90);
+        path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
+        path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
+        path.CloseFigure();
+        return path;
+    }
+
+    /// <summary>A coloured rounded pill with a dot and a word, e.g. "● Blocked".</summary>
+    public static void DrawPill(Graphics g, Rectangle bounds, Color fore, Color back, string text, Font font)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var size = TextRenderer.MeasureText(g, text, font, Size.Empty, TextFormatFlags.NoPadding);
+        var w = size.Width + 30;
+        var h = Math.Min(bounds.Height, size.Height + 10);
+        var r = new Rectangle(bounds.X, bounds.Y + (bounds.Height - h) / 2, w, h);
+        using (var path = Rounded(r, h / 2))
+        using (var b = new SolidBrush(back))
+            g.FillPath(b, path);
+        using (var dot = new SolidBrush(fore))
+            g.FillEllipse(dot, r.X + 10, r.Y + h / 2 - 4, 8, 8);
+        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + 22, r.Y, w - 22, h), fore,
+            TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+    }
+
+    public static Label Label(string text, Font? font = null, Color? color = null) => new()
+    {
+        Text = text, AutoSize = true, Font = font ?? Body, ForeColor = color ?? Text, BackColor = Color.Transparent,
+    };
+}
+
+/// <summary>A white card with a thin border and rounded corners.</summary>
+internal class Card : Panel
+{
+    public Color Fill { get; set; } = Theme.CardBg;
+    public Color Outline { get; set; } = Theme.Border;
+
+    public Card()
+    {
+        DoubleBuffered = true;
+        BackColor = Theme.WindowBg;
+        Padding = new Padding(16);
+        SetStyle(ControlStyles.ResizeRedraw, true);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new Rectangle(0, 0, Width - 1, Height - 1);
+        using var path = Theme.Rounded(r, 8);
+        using var fill = new SolidBrush(Fill);
+        using var pen = new Pen(Outline);
+        e.Graphics.FillPath(fill, path);
+        e.Graphics.DrawPath(pen, path);
+    }
+}
+
+/// <summary>Flat button in the FocusGuard style: primary (teal), secondary (white with border) or danger (rose text).</summary>
+internal sealed class FlatButton : Button
+{
+    public enum Kind { Primary, Secondary, Danger }
+
+    public FlatButton(string text, Kind kind = Kind.Secondary, string? glyph = null)
+    {
+        Text = glyph is null ? text : text;
+        Glyph = glyph;
+        Style = kind;
+        FlatStyle = FlatStyle.Flat;
+        Font = Theme.Body;
+        Height = 34;
+        Cursor = Cursors.Hand;
+        AutoSize = false;
+        var textWidth = TextRenderer.MeasureText(text, Theme.Body).Width;
+        Width = Math.Max(84, textWidth + 32 + (glyph is null ? 0 : 24));
+        ApplyStyle();
+    }
+
+    public string? Glyph { get; }
+    public Kind Style { get; private set; }
+
+    public void SetKind(Kind kind)
+    {
+        Style = kind;
+        ApplyStyle();
+    }
+
+    private void ApplyStyle()
+    {
+        FlatAppearance.BorderSize = Style == Kind.Primary ? 0 : 1;
+        FlatAppearance.BorderColor = Theme.Border;
+        BackColor = Style == Kind.Primary ? Theme.Accent : Color.White;
+        ForeColor = Style switch { Kind.Primary => Color.White, Kind.Danger => Theme.Stop, _ => Theme.Text };
+        FlatAppearance.MouseOverBackColor = Style == Kind.Primary ? Theme.AccentDark : Theme.WindowBg;
+        FlatAppearance.MouseDownBackColor = Style == Kind.Primary ? Theme.AccentDark : Theme.AccentLight;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (Glyph is null) return;
+        // Repaint with the icon glyph to the left of the text.
+        e.Graphics.Clear(Enabled ? BackColor : Theme.WindowBg);
+        if (Style != Kind.Primary)
+            using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        var fore = Enabled ? ForeColor : Theme.TextSecondary;
+        var textSize = TextRenderer.MeasureText(e.Graphics, Text, Font);
+        var total = 20 + textSize.Width;
+        var x = (Width - total) / 2;
+        using var icon = Theme.Icon(11f);
+        TextRenderer.DrawText(e.Graphics, Glyph, icon, new Rectangle(x, 0, 20, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(x + 22, 0, textSize.Width + 4, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+    }
+}
+
+/// <summary>An on/off switch drawn in the accent colour.</summary>
+internal sealed class ToggleSwitch : Control
+{
+    private bool _checked;
+
+    public ToggleSwitch()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+        Size = new Size(52, 28);
+        Cursor = Cursors.Hand;
+        BackColor = Color.Transparent;
+        TabStop = true;
+    }
+
+    public bool Checked
+    {
+        get => _checked;
+        set { _checked = value; Invalidate(); }
+    }
+
+    /// <summary>Raised when the user clicks; the owner decides whether the change happens.</summary>
+    public event EventHandler? Toggled;
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        Toggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.KeyCode is Keys.Space or Keys.Enter) Toggled?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var r = new Rectangle(1, 1, Width - 3, Height - 3);
+        using (var path = Theme.Rounded(r, r.Height / 2))
+        using (var fill = new SolidBrush(_checked ? Theme.Accent : Color.FromArgb(203, 213, 213)))
+            g.FillPath(fill, path);
+        var knob = r.Height - 6;
+        var x = _checked ? r.Right - knob - 3 : r.X + 3;
+        using var white = new SolidBrush(Color.White);
+        g.FillEllipse(white, x, r.Y + 3, knob, knob);
+        if (Focused) ControlPaint.DrawFocusRectangle(g, ClientRectangle);
+    }
+}
+
+/// <summary>A row of joined buttons where one is selected, e.g. 15m | 30m | 1h.</summary>
+internal sealed class Segmented : Control
+{
+    private readonly List<(string Label, object Value)> _items = new();
+    private int _selected;
+
+    public Segmented()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Height = 34;
+        Font = Theme.Body;
+        Cursor = Cursors.Hand;
+    }
+
+    public event EventHandler? SelectionChanged;
+
+    public void SetItems(IEnumerable<(string Label, object Value)> items, int selected)
+    {
+        _items.Clear();
+        _items.AddRange(items);
+        _selected = Math.Clamp(selected, 0, Math.Max(0, _items.Count - 1));
+        Invalidate();
+    }
+
+    public object? SelectedValue => _items.Count == 0 ? null : _items[_selected].Value;
+    public string SelectedLabel => _items.Count == 0 ? "" : _items[_selected].Label;
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        if (_items.Count == 0) return;
+        var i = Math.Clamp(e.X * _items.Count / Math.Max(1, Width), 0, _items.Count - 1);
+        if (i == _selected) return;
+        _selected = i;
+        Invalidate();
+        SelectionChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.CardBg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (_items.Count == 0) return;
+        var outer = new Rectangle(0, 0, Width - 1, Height - 1);
+        using (var path = Theme.Rounded(outer, 6))
+        using (var white = new SolidBrush(Color.White))
+        using (var pen = new Pen(Theme.Border))
+        {
+            g.FillPath(white, path);
+            g.DrawPath(pen, path);
+        }
+        var w = (float)Width / _items.Count;
+        for (var i = 0; i < _items.Count; i++)
+        {
+            var cell = new Rectangle((int)(i * w), 0, (int)w, Height - 1);
+            if (i == _selected)
+            {
+                using var sel = new SolidBrush(Theme.Accent);
+                using var path = Theme.Rounded(Rectangle.Inflate(cell, -2, -2), 5);
+                g.FillPath(sel, path);
+            }
+            else if (i > 0 && i != _selected + 1)
+            {
+                using var pen = new Pen(Theme.Border);
+                g.DrawLine(pen, cell.X, 6, cell.X, Height - 7);
+            }
+            TextRenderer.DrawText(g, _items[i].Label, i == _selected ? Theme.BodyBold : Font, cell,
+                i == _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        }
+    }
+}
+
+/// <summary>A round tinted circle with an icon glyph, used in the status card and pop-ups.</summary>
+internal sealed class GlyphBadge : Control
+{
+    public GlyphBadge(int size = 48)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
+        Size = new Size(size, size);
+        BackColor = Color.Transparent;
+    }
+
+    public string Glyph { get; set; } = Theme.Glyph.Shield;
+    public Color Tint { get; set; } = Theme.Accent;
+    public Color Circle { get; set; } = Theme.AccentLight;
+    public Image? Badge { get; set; }
+
+    public void Set(string glyph, Color tint, Color circle)
+    {
+        Glyph = glyph;
+        Tint = tint;
+        Circle = circle;
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var b = new SolidBrush(Circle)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
+        using var font = Theme.Icon(Width * 0.36f);
+        TextRenderer.DrawText(g, Glyph, font, ClientRectangle, Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        if (Badge is not null) g.DrawImage(Badge, Width - 20, Height - 20, 20, 20);
+    }
+}
+
+/// <summary>App icons from each program's own .exe, cached; a lettered tile when the file can't be read (e.g. Store apps).</summary>
+internal static class AppIcons
+{
+    private static readonly Dictionary<string, Image> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Color[] Tiles =
+    {
+        ColorTranslator.FromHtml("#0F766E"), ColorTranslator.FromHtml("#2563EB"), ColorTranslator.FromHtml("#7C3AED"),
+        ColorTranslator.FromHtml("#DB2777"), ColorTranslator.FromHtml("#EA580C"), ColorTranslator.FromHtml("#4D7C0F"),
+    };
+
+    public static Image For(string path, string name, int size = 32)
+    {
+        var key = path + "|" + size;
+        if (Cache.TryGetValue(key, out var cached)) return cached;
+        Image? image = null;
+        try
+        {
+            if (File.Exists(path))
+                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(path))
+                    if (icon is not null) image = new Bitmap(icon.ToBitmap(), size, size);
+        }
+        catch
+        {
+            // Not readable by this user: fall back to a lettered tile.
+        }
+        return Cache[key] = image ?? Lettered(name, size);
+    }
+
+    private static Image Lettered(string name, int size)
+    {
+        var bmp = new Bitmap(size, size);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.TextRenderingHint = TextRenderingHint.AntiAliasGridFit;
+        var color = Tiles[Math.Abs(StringComparer.OrdinalIgnoreCase.GetHashCode(name)) % Tiles.Length];
+        using (var path = Theme.Rounded(new Rectangle(0, 0, size - 1, size - 1), size / 5))
+        using (var b = new SolidBrush(color))
+            g.FillPath(b, path);
+        var letter = string.IsNullOrWhiteSpace(name) ? "?" : name.Trim()[..1].ToUpperInvariant();
+        using var font = new Font(Theme.BodyBold.FontFamily, size * 0.42f, FontStyle.Bold, GraphicsUnit.Pixel);
+        TextRenderer.DrawText(g, letter, font, new Rectangle(0, 0, size, size), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        return bmp;
+    }
+}
