@@ -210,15 +210,24 @@ internal sealed class ParentForm : ChromeForm
         _endNow.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
 
         // Give extra time: three tiles and the duration picker.
+        // Nothing starts when a tile is clicked: the parent picks what and how long, then presses Start.
         var extra = new Card { Margin = new Padding(0, 0, 0, 12), Padding = new Padding(16, 12, 16, 12) };
+        var extraHeader = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.CardBg };
+        var extraTitle = Theme.Label("Give extra time", Theme.CardTitle);
+        extraTitle.Location = new Point(4, 0);
+        var extraHint = Theme.Label("Choose what to allow and for how long, then press Start.", Theme.Body, Theme.TextSecondary);
+        extraHint.Location = new Point(4, 24);
+        extraHeader.Controls.AddRange(new Control[] { extraTitle, extraHint });
         var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 112, ColumnCount = 3, BackColor = Theme.CardBg };
         for (var i = 0; i < 3; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         var everything = new Tile(Theme.Glyph.Party, "Allow everything", "Every app and site works");
         var homework = new Tile(Theme.Glyph.Book, "Homework mode", "Only always-allowed apps");
         var unlock = new Tile(Theme.Glyph.Key, "Unlock one app", "Pick one app");
-        everything.Click += async (_, _) => await StartOverrideAsync(OverrideKind.FreeTime, null, null);
-        homework.Click += async (_, _) => await StartOverrideAsync(OverrideKind.HomeworkMode, null, null);
+        _tiles.AddRange(new[] { everything, homework, unlock });
+        everything.Click += (_, _) => Choose(everything, OverrideKind.FreeTime, null, null);
+        homework.Click += (_, _) => Choose(homework, OverrideKind.HomeworkMode, null, null);
         unlock.Click += (_, _) => ShowUnlockMenu(unlock);
+        Choose(everything, OverrideKind.FreeTime, null, null);
         tiles.Controls.Add(everything, 0, 0);
         tiles.Controls.Add(homework, 1, 0);
         tiles.Controls.Add(unlock, 2, 0);
@@ -231,8 +240,16 @@ internal sealed class ParentForm : ChromeForm
         // Fill the rest of the row so the last choice is never cut off.
         durationRow.Resize += (_, _) => _duration.Width = Math.Max(300, durationRow.ClientSize.Width - 114);
         durationRow.Controls.Add(_duration);
+        _duration.SelectionChanged += (_, _) => UpdateStartButton();
+        var startRow = new Panel { Dock = DockStyle.Top, Height = 48, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        _start.Height = 36;
+        startRow.Controls.Add(_start);
+        startRow.Resize += (_, _) => _start.Location = new Point(startRow.ClientSize.Width - _start.Width - 2, 10);
+        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleId, _choice.Name);
+        extra.Controls.Add(startRow);
         extra.Controls.Add(durationRow);
         extra.Controls.Add(tiles);
+        extra.Controls.Add(extraHeader);
 
         // Requests (only when there are some).
         _nowRequests.Padding = new Padding(16, 10, 16, 6);
@@ -246,7 +263,7 @@ internal sealed class ParentForm : ChromeForm
         _nowRequests.Controls.Add(reqHeader);
 
         return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 84),
-            (extra, SizeType.Absolute, 204), (_nowRequests, SizeType.Percent, 100));
+            (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
     }
 
     private int Minutes => _duration.SelectedValue is int m ? m : 30;
@@ -259,15 +276,43 @@ internal sealed class ParentForm : ChromeForm
         _ => $"{Minutes / 60}h {Minutes % 60}m",
     };
 
+    private readonly List<Tile> _tiles = new();
+    private readonly FlatButton _start = new("Start", FlatButton.Kind.Primary);
+    private (OverrideKind Kind, string? RuleId, string? Name) _choice = (OverrideKind.FreeTime, null, null);
+
+    private void Choose(Tile tile, OverrideKind kind, string? ruleId, string? name)
+    {
+        _choice = (kind, ruleId, name);
+        foreach (var t in _tiles) t.Selected = t == tile;
+        if (kind == OverrideKind.UnlockItem) tile.Hint = $"Chosen: {name}";
+        else _tiles[2].Hint = "Pick one app";
+        foreach (var t in _tiles) t.Invalidate();
+        UpdateStartButton();
+    }
+
+    private void UpdateStartButton()
+    {
+        var what = _choice.Kind switch
+        {
+            OverrideKind.FreeTime => "Allow everything",
+            OverrideKind.HomeworkMode => "Homework mode",
+            _ => $"Unlock {_choice.Name}",
+        };
+        _start.Text = $"Start {DurationText} of {what}";
+        _start.Width = TextRenderer.MeasureText(_start.Text, Theme.Body).Width + 40;
+        _start.Parent?.PerformLayout();
+        if (_start.Parent is { } row) _start.Location = new Point(row.ClientSize.Width - _start.Width - 2, 10);
+    }
+
     private void ShowUnlockMenu(Control anchor)
     {
         var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
         MenuRenderer.Apply(menu);
         var rules = _last?.Rules.Where(r => r.Group != Group.Always).OrderBy(r => r.Name).ToList() ?? new();
         foreach (var rule in rules)
-            menu.Items.Add(rule.Name, null, async (_, _) => await StartOverrideAsync(OverrideKind.UnlockItem, rule.Id, rule.Name));
+            menu.Items.Add(rule.Name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, rule.Id, rule.Name));
         if (rules.Count > 0) menu.Items.Add(new ToolStripSeparator());
-        menu.Items.Add("Anything not on a list", null, async (_, _) => await StartOverrideAsync(OverrideKind.UnlockItem, RuleEngine.UnlistedRuleId, "Anything not on a list"));
+        menu.Items.Add("Anything not on a list", null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, RuleEngine.UnlistedRuleId, "anything not on a list"));
         menu.Show(anchor, new Point(0, anchor.Height));
     }
 
@@ -671,7 +716,8 @@ internal sealed class ParentForm : ChromeForm
         }
 
         public string Glyph { get; }
-        public string Hint { get; }
+        public string Hint { get; set; }
+        public bool Selected { get; set; }
 
         protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
         protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
@@ -682,8 +728,8 @@ internal sealed class ParentForm : ChromeForm
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(Theme.CardBg);
             using (var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 8))
-            using (var fill = new SolidBrush(_hover ? Theme.AccentLight : Color.White))
-            using (var pen = new Pen(_hover ? Theme.Accent : Theme.Border))
+            using (var fill = new SolidBrush(Selected ? Theme.AccentLight : _hover ? Theme.WindowBg : Color.White))
+            using (var pen = new Pen(Selected || _hover ? Theme.Accent : Theme.Border, Selected ? 2 : 1))
             {
                 g.FillPath(fill, path);
                 g.DrawPath(pen, path);
