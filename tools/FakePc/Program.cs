@@ -37,6 +37,8 @@ runtime.AddInstalledApps(new[]
 });
 runtime.AutoSortKnownApps();
 await host.StartAsync();
+// On a real PC the enforcer does this: it notices changes made to the settings files from outside.
+using var watch = new Timer(_ => runtime.ReloadIfChanged(), null, 1000, 1000);
 
 var commands = host.Services.GetRequiredService<PipeServer>();
 while (Console.ReadLine() is { } line)
