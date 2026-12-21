@@ -47,6 +47,8 @@ public static class IpcCommands
     public const string SetParentEmail = "setParentEmail";
     /// <summary>Forgot PIN: email a one-time code to the parent email. No PIN.</summary>
     public const string RequestPinReset = "requestPinReset";
+    /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
+    public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
     public const string ResetPin = "resetPin";
 }
@@ -64,6 +66,7 @@ public sealed record IpcRequest
     public Group? Group { get; init; }
     public string? Email { get; init; }
     public string? Code { get; init; }
+    public string? ItemName { get; init; }
 }
 
 public sealed record IpcResponse

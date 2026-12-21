@@ -61,6 +61,16 @@ public sealed class GraceTracker
         foreach (var key in _used.Where(u => now - u.Value >= Cooldown).Select(u => u.Key).ToList()) _used.Remove(key);
     }
 
+    /// <summary>
+    /// Ends an app's grace period now, e.g. when the child presses OK on the countdown. It counts as used, so the
+    /// next <see cref="Check"/> closes the app.
+    /// </summary>
+    public void EndNow(string key, DateTimeOffset now)
+    {
+        _active.Remove(key);
+        _used[key] = now;
+    }
+
     /// <summary>Forgets an app's grace period, e.g. once a parent has allowed it.</summary>
     public void Clear(string key)
     {

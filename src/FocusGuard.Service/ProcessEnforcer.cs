@@ -99,9 +99,10 @@ public sealed class ProcessEnforcer : BackgroundService
                 // Warn first: a short on-screen countdown in which the child can ask for more time, then close.
                 var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
                 var graceKey = rule is null ? ruleId + "|" + path : ruleId;
+                var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
+                if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
                 if (_grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
                 {
-                    var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
                     closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
                     continue;
                 }

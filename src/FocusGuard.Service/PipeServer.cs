@@ -103,6 +103,13 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.ResetPin:
                 return ResetPin(request, now);
 
+            case IpcCommands.CloseNow:
+                // Only ever closes an app the rules already block, so it needs no PIN.
+                if (string.IsNullOrWhiteSpace(request.RuleId) || string.IsNullOrWhiteSpace(request.ItemName))
+                    return IpcResponse.Fail("Choose an app.");
+                _runtime.RequestCloseNow(request.RuleId, request.ItemName, now);
+                return IpcResponse.Success();
+
             case IpcCommands.CheckForUpdates:
                 _updates.CheckNow();
                 return IpcResponse.Success(_runtime.BuildStatus(now));

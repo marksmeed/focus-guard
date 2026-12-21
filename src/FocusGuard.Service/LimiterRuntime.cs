@@ -191,6 +191,26 @@ public sealed class LimiterRuntime
         }
     }
 
+    private readonly Dictionary<string, DateTimeOffset> _closeNow = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly TimeSpan CloseNowWindow = TimeSpan.FromSeconds(10);
+
+    /// <summary>The child said OK to a closing countdown, so the enforcer closes that app at its next scan.</summary>
+    public void RequestCloseNow(string ruleId, string itemName, DateTimeOffset now)
+    {
+        lock (_gate) _closeNow[ruleId + "|" + itemName] = now;
+    }
+
+    /// <summary>True if the child asked, in the last few seconds, for this app to be closed now.</summary>
+    public bool WantsCloseNow(string ruleId, string itemName, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            foreach (var key in _closeNow.Where(c => now - c.Value > CloseNowWindow).Select(c => c.Key).ToList())
+                _closeNow.Remove(key);
+            return _closeNow.ContainsKey(ruleId + "|" + itemName);
+        }
+    }
+
     /// <summary>When the child last asked for more time for this rule, if they have.</summary>
     public DateTimeOffset? LatestRequestAt(string ruleId)
     {

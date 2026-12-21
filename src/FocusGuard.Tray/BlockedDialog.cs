@@ -173,8 +173,9 @@ internal sealed class BlockedDialog : ChromeForm
         }
         else
         {
-            var ok = AddButton("OK", FlatButton.Kind.Secondary);
-            ok.Click += (_, _) => Close();
+            // During the countdown, OK means "fine, close it now" rather than waiting for the countdown to end.
+            var ok = AddButton(_event.IsGrace ? "OK, close it" : "OK", FlatButton.Kind.Secondary);
+            ok.Click += async (_, _) => { if (_event.IsGrace) await CloseNowAsync(); Close(); };
             var parent = AddButton("Parent is here", FlatButton.Kind.Secondary, Theme.Glyph.Lock);
             parent.Click += async (_, _) => await ParentAllowAsync();
             var ask = AddButton("Ask a parent", FlatButton.Kind.Primary);
@@ -217,6 +218,14 @@ internal sealed class BlockedDialog : ChromeForm
         var left = (at - DateTimeOffset.Now).TotalSeconds;
         _countdown.Fraction = total <= 0 ? 0 : Math.Clamp(left / total, 0, 1);
         if (left <= 0) _tick.Stop();
+    }
+
+    private async Task CloseNowAsync()
+    {
+        await PipeClient.SendAsync(new IpcRequest
+        {
+            Command = IpcCommands.CloseNow, RuleId = _event.RuleId, ItemName = _event.ItemName,
+        });
     }
 
     private async Task AskAsync()

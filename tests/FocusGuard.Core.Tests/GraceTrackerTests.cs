@@ -19,6 +19,17 @@ public class GraceTrackerTests
     }
 
     [Fact]
+    public void EndNowClosesStraightAwayAndCountsAsUsed()
+    {
+        var g = new GraceTracker();
+        g.Check("mc", T0, null);
+        g.EndScan(T0);
+        g.EndNow("mc", T0.AddSeconds(3));
+        Assert.Null(g.Check("mc", T0.AddSeconds(3), null));
+        Assert.Null(g.Check("mc", T0.AddMinutes(5), null));
+    }
+
+    [Fact]
     public void AskingDuringGraceExtendsOnceAndIsCapped()
     {
         var g = new GraceTracker();
