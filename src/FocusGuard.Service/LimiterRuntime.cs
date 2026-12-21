@@ -39,6 +39,8 @@ public sealed class LimiterRuntime
 
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
     public string UpdateStatus { get => _updateStatus; set => _updateStatus = value; }
+    public int? UpdatePercent { get; set; }
+    public string? UpdatingTo { get; set; }
 
     /// <summary>
     /// True in the enforcer service, which owns the settings files: it is the only writer, and changes made to them
@@ -551,6 +553,8 @@ public sealed class LimiterRuntime
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
+                UpdatePercent = UpdatePercent,
+                UpdatingTo = UpdatingTo,
             };
         }
     }

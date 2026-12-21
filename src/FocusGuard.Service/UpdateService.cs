@@ -143,11 +143,25 @@ public sealed class UpdateService : BackgroundService
             var buffer = new byte[81920];
             long total = 0;
             int read;
-            while ((read = await source.ReadAsync(buffer, ct)) > 0)
+            _runtime.UpdatePercent = 0;
+            try
             {
-                total += read;
-                if (total > manifest.Size) throw new InvalidDataException("The download is bigger than the update feed says.");
-                await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                while ((read = await source.ReadAsync(buffer, ct)) > 0)
+                {
+                    total += read;
+                    if (total > manifest.Size) throw new InvalidDataException("The download is bigger than the update feed says.");
+                    await file.WriteAsync(buffer.AsMemory(0, read), ct);
+                    var percent = manifest.Size > 0 ? (int)(total * 100 / manifest.Size) : 0;
+                    if (percent != _runtime.UpdatePercent)
+                    {
+                        _runtime.UpdatePercent = percent;
+                        _runtime.UpdateStatus = $"Downloading version {manifest.Version}… {percent}%";
+                    }
+                }
+            }
+            finally
+            {
+                _runtime.UpdatePercent = null;
             }
         }
 
@@ -174,7 +188,10 @@ public sealed class UpdateService : BackgroundService
 
         var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         _log.LogWarning("Installing FocusGuard {Version}; the services will restart", manifest.Version);
-        _runtime.UpdateStatus = $"Installing version {manifest.Version}…";
+        _runtime.UpdateStatus = $"Installing version {manifest.Version}. FocusGuard will close and open again in about a minute.";
+        _runtime.UpdatingTo = manifest.Version;
+        // Give the tray a moment to see this and tell the parent what is about to happen.
+        await Task.Delay(TimeSpan.FromSeconds(4), ct);
         try
         {
             Process.Start(new ProcessStartInfo(newExe)
@@ -189,6 +206,7 @@ public sealed class UpdateService : BackgroundService
         {
             // The installer didn't start: don't leave blocking paused.
             _runtime.UpdateState(s => s with { MaintenanceUntil = null });
+            _runtime.UpdatingTo = null;
             throw;
         }
     }
