@@ -80,8 +80,26 @@ internal sealed class Installer
 
     public static PcState DetectState() =>
         ServiceExists(EnforcerName) ? PcState.Installed
-        : File.Exists(ConfigPath) ? PcState.SettingsKept
+        : File.Exists(ConfigPath) || SettingsCopyExists() ? PcState.SettingsKept
         : PcState.Fresh;
+
+    /// <summary>
+    /// The service keeps a protected copy of the settings in the registry and restores from it if the files are
+    /// lost, so settings count as kept even without config.json.
+    /// </summary>
+    public static bool SettingsCopyExists()
+    {
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var key = hklm.OpenSubKey(@"SOFTWARE\FocusGuard\Settings");
+            return key?.GetValue("Config") is string;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
 
     /// <summary>The Windows accounts that people sign in with, for the "which account is your child's" list.</summary>
     public static List<string> LocalAccounts()
@@ -163,7 +181,7 @@ internal sealed class Installer
         Directory.CreateDirectory(InstallDir);
         ExtractPayload(InstallDir);
 
-        if (keepExistingSettings && File.Exists(ConfigPath))
+        if (keepExistingSettings && (File.Exists(ConfigPath) || SettingsCopyExists()))
         {
             // The service keeps this folder locked; leave it as it is.
             Step("Keeping your settings from before.");
@@ -253,6 +271,13 @@ internal sealed class Installer
             Step("Deleting your settings and apps list…");
             UnlockDataDir();
             TryDelete(DataDir);
+            // The service's protected copy of the settings, so a fresh install really starts fresh.
+            try
+            {
+                using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                hklm.DeleteSubKeyTree(@"SOFTWARE\FocusGuard", throwOnMissingSubKey: false);
+            }
+            catch (Exception) { /* not there, or not allowed */ }
         }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
     }

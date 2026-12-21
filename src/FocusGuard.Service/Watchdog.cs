@@ -32,7 +32,7 @@ public sealed class Watchdog : BackgroundService
             try
             {
                 _runtime.ReloadIfChanged();
-                if (_runtime.InMaintenance(DateTimeOffset.Now))
+                if (_runtime.InMaintenance(TrustedClock.Now))
                 {
                     hardened = false;
                     continue;

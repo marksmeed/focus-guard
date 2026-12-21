@@ -32,6 +32,37 @@ public sealed class ProcessEnforcer : BackgroundService
         return ok;
     }
 
+    private readonly Dictionary<string, bool> _placedCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Windows' own files in the Windows folder belong to TrustedInstaller or SYSTEM. One that belongs to an
+    /// administrator or a user was copied there by a person, so the parent hears about it.
+    /// </summary>
+    private void NoteIfPlacedInWindows(string path)
+    {
+        if (!path.StartsWith(_folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return;
+        var key = FileKey(path);
+        if (!_placedCache.TryGetValue(key, out var placed))
+        {
+            placed = false;
+            try
+            {
+                var owner = new FileInfo(path).GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value;
+                placed = owner is not null && (owner == "S-1-5-32-544" || owner.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
+                                               owner.StartsWith("S-1-12-1-", StringComparison.Ordinal));
+            }
+            catch
+            {
+                // Can't read the owner: say nothing.
+            }
+            if (_placedCache.Count > 5000) _placedCache.Clear();
+            _placedCache[key] = placed;
+        }
+        if (placed)
+            _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
+                $"Running from the Windows folder, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
+    }
+
     /// <summary>A cache key that changes when the file is replaced: its path, size and last change time.</summary>
     private static string FileKey(string path)
     {
@@ -77,7 +108,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private void Scan()
     {
         _runtime.ReloadIfChanged();
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; return; }
 
         var engine = _runtime.CreateEngine(now);
@@ -105,7 +136,12 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (!limited) continue;
 
                 var path = NativeMethods.GetProcessPath(process.Id);
-                if (path is null || Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached)) continue;
+                if (path is null) continue;
+                if (Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached))
+                {
+                    NoteIfPlacedInWindows(path);
+                    continue;
+                }
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);

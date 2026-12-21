@@ -26,7 +26,7 @@ public sealed class BrowserPolicyService : BackgroundService
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<BrowserPolicyService> _log;
     private readonly string _trayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
-    private DateTimeOffset _trayCheckedAt = DateTimeOffset.Now;
+    private DateTimeOffset _trayCheckedAt = TrustedClock.Now;
     private bool _childAtPc = true;
     private readonly Dictionary<int, TrayWatch> _trays = new();
 
@@ -43,7 +43,7 @@ public sealed class BrowserPolicyService : BackgroundService
         {
             try
             {
-                Check(DateTimeOffset.Now);
+                Check(TrustedClock.Now);
             }
             catch (Exception ex)
             {
@@ -73,7 +73,6 @@ public sealed class BrowserPolicyService : BackgroundService
     }
 
     private DateTimeOffset? _failingSince;
-    private DateTimeOffset _notedAt = DateTimeOffset.MinValue;
 
     /// <summary>If the rules can't be put in place, a browser would show everything, so it can't stay open.</summary>
     private void ApplyOrCloseBrowsers(SitePolicy policy, List<int> childSessions, DateTimeOffset now)
@@ -88,7 +87,7 @@ public sealed class BrowserPolicyService : BackgroundService
             if (_failingSince is null) _log.LogWarning(ex, "Could not write the website rules");
             _failingSince ??= now;
             if (policy.IsNone || now - _failingSince < GiveUpAfter) return;
-            CloseBrowsers(childSessions, "Website rules couldn't be put in place, so the browser was closed", now);
+            CloseBrowsers(childSessions, "Website rules couldn't be put in place, so the browser was closed");
         }
     }
 
@@ -113,7 +112,7 @@ public sealed class BrowserPolicyService : BackgroundService
                     SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));
                     break;
                 case TrayAction.CloseBrowsers:
-                    CloseBrowsers(new List<int> { session }, "FocusGuard's icon by the clock was stopped, so the browser was closed", now);
+                    CloseBrowsers(new List<int> { session }, "FocusGuard's icon by the clock was stopped, so the browser was closed");
                     break;
             }
         }
@@ -127,16 +126,13 @@ public sealed class BrowserPolicyService : BackgroundService
                 else p.Dispose();
     }
 
-    private void CloseBrowsers(List<int> sessions, string why, DateTimeOffset now)
+    private void CloseBrowsers(List<int> sessions, string why)
     {
         var closed = false;
         foreach (var p in BrowserProcesses(sessions))
             using (p) closed |= Kill(p);
         if (!closed) return;
-        _log.LogWarning("{Why}", why);
-        if (now - _notedAt < TimeSpan.FromMinutes(10) && now >= _notedAt) return;
-        _notedAt = now;
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Protected, "Website rules", why));
+        _runtime.Alert("browsers-closed", "Website rules", why);
     }
 
     private static bool Kill(Process process)
@@ -217,7 +213,7 @@ public sealed class BrowserPolicyService : BackgroundService
         await base.StopAsync(cancellationToken);
         // Stopping in maintenance means FocusGuard is being removed or updated (then the new version puts them back).
         // Any other stop leaves the rules in place, so stopping the service is no way round them.
-        if (!_runtime.InMaintenance(DateTimeOffset.Now)) return;
+        if (!_runtime.InMaintenance(TrustedClock.Now)) return;
         try { Apply(SitePolicy.None); }
         catch (Exception ex) { _log.LogWarning(ex, "Could not take the website rules out of the browsers"); }
     }

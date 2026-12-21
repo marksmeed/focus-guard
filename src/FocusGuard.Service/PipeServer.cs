@@ -93,7 +93,7 @@ public sealed class PipeServer : BackgroundService
 
     public IpcResponse Handle(IpcRequest request)
     {
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         switch (request.Command)
         {
             case IpcCommands.Status:
@@ -168,6 +168,8 @@ public sealed class PipeServer : BackgroundService
     private string? CheckPin(string? pin, DateTimeOffset now, bool allowWhenUnset)
     {
         var stored = _runtime.Config.ParentPin;
+        if (stored is null && _runtime.SettingsLost)
+            return "FocusGuard's settings were lost, so blocking stays on. To set a new PIN, run FocusGuard Setup again.";
         if (stored is null)
             return allowWhenUnset ? null : "No parent PIN has been set yet.";
         if (string.IsNullOrEmpty(pin))
@@ -259,7 +261,7 @@ public sealed class PipeServer : BackgroundService
         var email = _runtime.Config.ParentEmail;
         if (string.IsNullOrEmpty(email))
             return IpcResponse.Fail("No parent email is set, so a code can't be sent. Add one in Settings next time you're in the Parent panel.");
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         string? code;
         lock (_reset) code = _reset.Issue(now, out var wait);
         if (code is null) return IpcResponse.Fail("A code was sent a moment ago. Check your email, or try again in a couple of minutes.");
@@ -392,7 +394,7 @@ public sealed class PipeServer : BackgroundService
     {
         var fromTray = NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
             string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
-        if (fromTray && NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session) _runtime.TrayHeard(session, DateTimeOffset.Now);
+        if (fromTray && NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session) _runtime.TrayHeard(session, TrustedClock.Now);
         return new IpcResponse { Ok = fromTray };
     }
 
@@ -401,7 +403,7 @@ public sealed class PipeServer : BackgroundService
     {
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
-        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), DateTimeOffset.Now);
+        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
     }
 
@@ -461,7 +463,7 @@ public sealed class PipeServer : BackgroundService
     private static string TimeText(DateTimeOffset at)
     {
         var local = at.ToLocalTime();
-        return local.Date == DateTimeOffset.Now.Date ? local.ToString("HH:mm") : local.ToString("ddd HH:mm");
+        return local.Date == TrustedClock.Now.Date ? local.ToString("HH:mm") : local.ToString("ddd HH:mm");
     }
 
 }

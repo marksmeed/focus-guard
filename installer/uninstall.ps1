@@ -58,6 +58,7 @@ if (-not $KeepSettings) {
         icacls $data /reset /T /C /Q | Out-Null
     }
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard' -ErrorAction SilentlyContinue
 }
 
 Write-Host 'FocusGuard has been removed.' -ForegroundColor Green

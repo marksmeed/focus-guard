@@ -1,0 +1,81 @@
+using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using System.Text.Json;
+using FocusGuard.Core;
+using Microsoft.Win32;
+
+namespace FocusGuard.Service;
+
+/// <summary>
+/// A second copy of the settings, kept in a registry key that only the service can change, so FocusGuard can
+/// restore them (and the parent PIN) if the settings files are deleted. Its presence also shows that this PC has
+/// been set up before, so lost settings never turn into "no PIN yet, choose one".
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class ConfigVault
+{
+    private const string KeyPath = @"SOFTWARE\FocusGuard\Settings";
+    private const string ValueName = "Config";
+
+    public static bool Exists()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath);
+            return key?.GetValue(ValueName) is string;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    public static LimiterConfig? Load(ILogger? log = null)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath);
+            if (key?.GetValue(ValueName) is not string json) return null;
+            return JsonSerializer.Deserialize<LimiterConfig>(json, Store.JsonOptions);
+        }
+        catch (Exception ex)
+        {
+            log?.LogWarning(ex, "Could not read the second copy of the settings");
+            return null;
+        }
+    }
+
+    public static void Save(LimiterConfig config, ILogger log)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.CreateSubKey(KeyPath, writable: true);
+            Protect(key);
+            key.SetValue(ValueName, JsonSerializer.Serialize(config, Store.JsonOptions), RegistryValueKind.String);
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Could not save the second copy of the settings");
+        }
+    }
+
+    /// <summary>SYSTEM may change the key; administrators may read it or remove it (uninstall); nobody else can open it.</summary>
+    private static void Protect(RegistryKey key)
+    {
+        var security = new RegistrySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        security.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            RegistryRights.FullControl, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+        security.AddAccessRule(new RegistryAccessRule(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null),
+            RegistryRights.ReadKey | RegistryRights.Delete, InheritanceFlags.ContainerInherit, PropagationFlags.None, AccessControlType.Allow));
+        key.SetAccessControl(security);
+    }
+
+    /// <summary>Removes the copy, for a full uninstall.</summary>
+    public static void Delete()
+    {
+        try { Registry.LocalMachine.DeleteSubKeyTree(@"SOFTWARE\FocusGuard", throwOnMissingSubKey: false); }
+        catch { /* not there, or not allowed */ }
+    }
+}
