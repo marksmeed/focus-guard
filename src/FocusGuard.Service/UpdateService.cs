@@ -29,9 +29,13 @@ public sealed class UpdateService : BackgroundService
 
     public string UpdatesDirectory => Path.Combine(_store.Directory, "updates");
 
+    private volatile bool _reopenParent;
+
     /// <summary>Asks for a check straight away. Returns at once; the result shows in the status.</summary>
+    /// <remarks>The parent asked from the Parent panel, so if an update installs, the panel opens again afterwards.</remarks>
     public void CheckNow()
     {
+        _reopenParent = true;
         _runtime.UpdateStatus = "Checking for updates…";
         try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
@@ -45,6 +49,8 @@ public sealed class UpdateService : BackgroundService
             catch (OperationCanceledException) { break; }
             delay = CheckInterval;
 
+            var reopenParent = _reopenParent;
+            _reopenParent = false;
             if (!_runtime.Config.AutoUpdate) continue;
             try
             {
@@ -56,7 +62,7 @@ public sealed class UpdateService : BackgroundService
             }
             try
             {
-                await CheckAndInstallAsync(stoppingToken);
+                await CheckAndInstallAsync(stoppingToken, reopenParent);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -93,7 +99,7 @@ public sealed class UpdateService : BackgroundService
         _log.LogInformation("Using app list version {Version}", list.Version);
     }
 
-    private async Task CheckAndInstallAsync(CancellationToken ct)
+    private async Task CheckAndInstallAsync(CancellationToken ct, bool reopenParent)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
@@ -116,6 +122,14 @@ public sealed class UpdateService : BackgroundService
         }
         if (manifest.Size > MaxDownloadBytes) throw new InvalidDataException("The update is too large.");
 
+        // A version that already failed to install is skipped until a newer one is published, unless the parent asks.
+        var failedFile = Path.Combine(UpdatesDirectory, UpdateApplier.FailedVersionFile);
+        if (!reopenParent && File.Exists(failedFile) && File.ReadAllText(failedFile).Trim() == manifest.Version.Trim())
+        {
+            _runtime.UpdateStatus = $"Version {manifest.Version} didn't install last time; press Check for updates to try again";
+            return;
+        }
+
         _log.LogInformation("Downloading FocusGuard {Version}", manifest.Version);
         _runtime.UpdateStatus = $"Downloading version {manifest.Version}…";
         Directory.CreateDirectory(UpdatesDirectory);
@@ -124,7 +138,18 @@ public sealed class UpdateService : BackgroundService
         var zipPath = Path.Combine(UpdatesDirectory, $"FocusGuard-{manifest.Version}.zip");
         await using (var source = await http.GetStreamAsync(manifest.Url, ct))
         await using (var file = File.Create(zipPath))
-            await source.CopyToAsync(file, ct);
+        {
+            // Stop as soon as the download is bigger than the signed feed says it should be.
+            var buffer = new byte[81920];
+            long total = 0;
+            int read;
+            while ((read = await source.ReadAsync(buffer, ct)) > 0)
+            {
+                total += read;
+                if (total > manifest.Size) throw new InvalidDataException("The download is bigger than the update feed says.");
+                await file.WriteAsync(buffer.AsMemory(0, read), ct);
+            }
+        }
 
         await using (var check = File.OpenRead(zipPath))
         {
@@ -144,19 +169,28 @@ public sealed class UpdateService : BackgroundService
         if (!File.Exists(newExe)) throw new InvalidDataException("The update has no FocusGuard.Service.exe.");
 
         // Pause the watchdogs so they don't restart the services while the new version swaps the files.
-        _runtime.UpdateState(s => s with { MaintenanceUntil = DateTimeOffset.Now.AddMinutes(20) });
+        _runtime.UpdateState(s => s with { MaintenanceUntil = DateTimeOffset.Now.AddMinutes(10) });
         ServiceSecurity.Apply(ServiceSecurity.Default, _log);
 
         var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         _log.LogWarning("Installing FocusGuard {Version}; the services will restart", manifest.Version);
         _runtime.UpdateStatus = $"Installing version {manifest.Version}…";
-        Process.Start(new ProcessStartInfo(newExe)
+        try
         {
-            ArgumentList = { "apply-update", staging, installDir },
-            WorkingDirectory = staging,
-            UseShellExecute = false,
-            CreateNoWindow = true,
-        });
+            Process.Start(new ProcessStartInfo(newExe)
+            {
+                ArgumentList = { "apply-update", staging, installDir, reopenParent ? "--open-parent" : "--quiet" },
+                WorkingDirectory = staging,
+                UseShellExecute = false,
+                CreateNoWindow = true,
+            });
+        }
+        catch
+        {
+            // The installer didn't start: don't leave blocking paused.
+            _runtime.UpdateState(s => s with { MaintenanceUntil = null });
+            throw;
+        }
     }
 
     /// <summary>Keeps the updates folder small: removes earlier zips and unpacked folders (not the backup).</summary>
@@ -164,7 +198,7 @@ public sealed class UpdateService : BackgroundService
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(UpdatesDirectory))
         {
-            if (Path.GetFileName(path) is "backup" or "update.log") continue;
+            if (Path.GetFileName(path) is "backup" or "update.log" or UpdateApplier.FailedVersionFile) continue;
             try
             {
                 if (Directory.Exists(path)) Directory.Delete(path, recursive: true); else File.Delete(path);

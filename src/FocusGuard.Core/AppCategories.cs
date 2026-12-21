@@ -176,7 +176,7 @@ public static class AppCategories
             SuggestionSource.GameFolder when GameFolder(list, path) is { } folder => rule with { PathContains = new() { folder } },
             SuggestionSource.StoreCategory when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
             _ when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
-            _ => rule with { ExeNames = new() { exe } },
+            _ => rule with { ExeNames = new() { exe }, Folders = AppFolders.Of(path) is { Length: > 0 } f ? new() { f } : new() },
         };
         var baseId = new string(rule.Name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
         if (baseId.Length == 0) baseId = "app";

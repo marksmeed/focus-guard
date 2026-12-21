@@ -145,8 +145,9 @@ public sealed class SeenAppsTracker
 public static class RuleEditor
 {
     /// <summary>
-    /// Puts one program into a group. If a rule lists exactly that file name, its group changes; otherwise a new
-    /// rule for the file name goes first in the list, so it wins over broader path or publisher rules.
+    /// Puts one program into a group. If a rule is for that program alone (that file name in that folder), its
+    /// group changes. Otherwise a new rule for just that program goes first in the list, so it wins over broader
+    /// rules, and other programs that share a broader rule keep their group.
     /// </summary>
     public static LimiterConfig SetAppGroup(LimiterConfig config, string exePath, Group group, string? displayName = null, string? groupId = null)
     {
@@ -155,12 +156,21 @@ public static class RuleEditor
         var exe = Path.GetFileName(exePath.Replace('/', '\\').Split('\\').Last());
         if (string.IsNullOrWhiteSpace(exe)) throw new ArgumentException("No program given.");
 
+        var folder = AppFolders.Of(exePath);
+        var folders = folder.Length > 0 ? new List<string> { folder } : new List<string>();
         var rules = config.Rules.ToList();
-        var index = rules.FindIndex(r => r.Kind == RuleKind.App &&
-            r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)));
+        // A rule for this program alone: just this file name, nothing broader, and (if it has folders) this folder.
+        var index = rules.FindIndex(r => r.Kind == RuleKind.App && r.PathContains.Count == 0 && r.Publishers.Count == 0 &&
+            r.ExeNames.Count == 1 && string.Equals(r.ExeNames[0], exe, StringComparison.OrdinalIgnoreCase) &&
+            (r.Folders.Count == 0 || AppFolders.Matches(r, exePath)));
         if (index >= 0)
         {
-            rules[index] = rules[index] with { Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false };
+            rules[index] = rules[index] with
+            {
+                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false,
+                // An older rule for the file name only now stands for this copy of it alone.
+                Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
+            };
         }
         else
         {
@@ -172,7 +182,7 @@ public static class RuleEditor
             rules.Insert(0, new Rule
             {
                 Id = id, Name = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileNameWithoutExtension(exe) : displayName.Trim(), Kind = RuleKind.App, Group = group,
-                ExeNames = new() { exe },
+                ExeNames = new() { exe }, Folders = folders,
             });
             rules[0] = rules[0] with { GroupId = TimedGroup(config, rules[0], group, groupId) };
         }

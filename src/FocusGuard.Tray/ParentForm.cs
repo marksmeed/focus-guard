@@ -365,7 +365,8 @@ internal sealed class ParentForm : ChromeForm
         else if (unlocks.Count > 0)
         {
             var o = unlocks.OrderBy(u => u.Until).First();
-            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? o.RuleId;
+            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list"
+                : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
             sub = unlocks.Count > 1 ? $"and {unlocks.Count - 1} more unlocked" : "Normal rules for everything else";
@@ -416,7 +417,7 @@ internal sealed class ParentForm : ChromeForm
             panel.Controls.Add(Theme.Label("No requests right now. When your child asks for more time it shows here.", Theme.Body, Theme.TextSecondary));
         foreach (var r in requests)
         {
-            var path = _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId)?.Path ?? "";
+            var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
             var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
                 new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
@@ -1254,4 +1255,18 @@ internal sealed class ParentForm : ChromeForm
         public event EventHandler? Allow;
         public event EventHandler? Decline;
     }
+
+    /// <summary>For the id of one app on no list ("*unlisted*:game.exe"), that app as seen on this PC.</summary>
+    private SeenApp? SeenUnlisted(string? ruleId)
+    {
+        if (ruleId is null || !ruleId.StartsWith(RuleEngine.UnlistedRuleId + ":", StringComparison.Ordinal)) return null;
+        var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];
+        return _allSeen.Where(a => string.Equals(a.ExeName, exe, StringComparison.OrdinalIgnoreCase)).OrderByDescending(a => a.LastSeen).FirstOrDefault();
+    }
+
+    private string? UnlistedName(string? ruleId) =>
+        SeenUnlisted(ruleId) is { } app ? (app.DisplayName is { Length: > 0 } d ? d : Path.GetFileNameWithoutExtension(app.ExeName))
+        : ruleId is not null && ruleId.StartsWith(RuleEngine.UnlistedRuleId + ":", StringComparison.Ordinal) ? Path.GetFileNameWithoutExtension(ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..])
+        : null;
+
 }

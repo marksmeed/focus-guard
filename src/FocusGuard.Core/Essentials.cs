@@ -43,7 +43,7 @@ public static class Essentials
         // OneDrive installs per user (in AppData) as well as in Program Files, so its folder alone proves nothing.
         var exe = path.Split('\\').Last();
         if (string.Equals(exe, "OneDrive.exe", StringComparison.OrdinalIgnoreCase) &&
-            path.Contains(@"\Microsoft\OneDrive\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Microsoft OneDrive\", StringComparison.OrdinalIgnoreCase))
+            (path.Contains(@"\Microsoft\OneDrive\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Microsoft OneDrive\", StringComparison.OrdinalIgnoreCase)))
             return isSignedByMicrosoft?.Invoke(fullPath) == true;
 
         return false;

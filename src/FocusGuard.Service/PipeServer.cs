@@ -231,9 +231,9 @@ public sealed class PipeServer : BackgroundService
     {
         var ruleId = string.IsNullOrWhiteSpace(request.RuleId) ? RuleEngine.UnlistedRuleId : request.RuleId;
         var rule = _runtime.Config.Rules.FirstOrDefault(r => r.Id == ruleId);
-        if (rule is null && ruleId != RuleEngine.UnlistedRuleId) return IpcResponse.Fail("Unknown app or website.");
+        if (rule is null && !RuleEngine.IsUnlisted(ruleId)) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
-        var name = rule?.Name ?? "Other apps and sites";
+        var name = _runtime.NameForRule(ruleId);
 
         _runtime.UpdateState(s => s with
         {
