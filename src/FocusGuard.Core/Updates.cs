@@ -13,6 +13,9 @@ public static class Updates
     public const string FeedUrl = "https://focusguard.uk/updates/latest.json";
     public const string SignatureUrl = FeedUrl + ".sig";
 
+    /// <summary>The signed list used to sort new apps into groups (see <see cref="AppCategories"/>).</summary>
+    public const string CategoriesUrl = "https://focusguard.uk/updates/app-categories.json";
+
     /// <summary>SubjectPublicKeyInfo (DER, base64) of the release signing key.</summary>
     public const string PublicKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECl5C8ndJsacbG0TXyyLCmXb4TZIjIQiUq+xPhdzKjfgWvtoAJMPodEphblk3J72XnmBf6NK42yKYdPZ59m9kzQ==";

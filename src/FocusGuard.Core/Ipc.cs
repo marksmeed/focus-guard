@@ -57,6 +57,8 @@ public static class IpcCommands
     public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
     public const string ResetPin = "resetPin";
+    /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
+    public const string SetAutoSort = "setAutoSort";
 }
 
 public sealed record IpcRequest
@@ -119,6 +121,9 @@ public sealed record StatusInfo
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>New games, video and social apps go into those groups by themselves.</summary>
+    public bool AutoSortApps { get; init; }
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();

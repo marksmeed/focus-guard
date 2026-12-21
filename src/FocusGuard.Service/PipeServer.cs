@@ -128,6 +128,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.Activity:
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
+            case IpcCommands.SetAutoSort:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -138,6 +139,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.SetEnabled => SetEnabled(request, now),
                     IpcCommands.SetAppGroup => SetAppGroup(request, now),
                     IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
+                    IpcCommands.SetAutoSort => SetAutoSort(request, now),
                     IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
                     IpcCommands.EndMaintenance => EndMaintenance(now),
                     IpcCommands.DeclineRequest => DeclineRequest(request, now),
@@ -365,6 +367,15 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail("Choose allow or block for apps on no list.");
         _runtime.UpdateConfig(c => c with { DefaultGroup = group });
         _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetAutoSort(IpcRequest request, DateTimeOffset now)
+    {
+        var on = request.Enabled ?? true;
+        _runtime.UpdateConfig(c => c with { AutoSortApps = on });
+        _log.LogInformation("Sorting new apps automatically is {State}", on ? "on" : "off");
+        if (on) _runtime.AutoSortKnownApps();
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

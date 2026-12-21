@@ -82,6 +82,14 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);
+                if (rule is null && _runtime.TryAutoSort(path, GetDisplayName(path), now))
+                {
+                    // A new game, video or social app was just put in its group: use the new rules straight away.
+                    engine = _runtime.CreateEngine(now);
+                    config = _runtime.Config;
+                    untilCache.Clear();
+                    rule = engine.MatchApp(app);
+                }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
                 var decision = engine.Evaluate(rule, now);

@@ -268,6 +268,7 @@ internal sealed class AppList : UserControl
             TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, textW, 22), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
+            if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
             TextRenderer.DrawText(g, sub, Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 

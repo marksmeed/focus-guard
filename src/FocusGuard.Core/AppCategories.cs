@@ -1,0 +1,170 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FocusGuard.Core;
+
+/// <summary>
+/// The list FocusGuard uses to suggest a group for a new app: folders that game launchers install into, and
+/// common apps by file name or name. A copy ships inside FocusGuard; newer copies come signed through the update feed.
+/// </summary>
+public sealed record CategoryList
+{
+    [JsonPropertyName("version")] public int Version { get; init; }
+    [JsonPropertyName("gamePaths")] public List<string> GamePaths { get; init; } = new();
+    [JsonPropertyName("apps")] public List<CategoryEntry> Apps { get; init; } = new();
+}
+
+public sealed record CategoryEntry
+{
+    /// <summary>The app group id: "games", "videos" or "social".</summary>
+    [JsonPropertyName("group")] public string Group { get; init; } = "";
+    [JsonPropertyName("exeNames")] public List<string> ExeNames { get; init; } = new();
+    /// <summary>Names as the Start menu or Store shows them, matched whole (case ignored).</summary>
+    [JsonPropertyName("names")] public List<string> Names { get; init; } = new();
+}
+
+/// <summary>Where a suggestion came from, so the rule can match the app the right way.</summary>
+public enum SuggestionSource { KnownApp, GameFolder, StoreCategory }
+
+public sealed record Suggestion(string GroupId, SuggestionSource Source);
+
+/// <summary>An app to think about sorting: its path, its name, and its Microsoft Store category if it has one.</summary>
+public sealed record AppToSort(string Path, string DisplayName, string? StoreCategory = null);
+
+public static class AppCategories
+{
+    private static readonly string[] HelperWords = { "redist", "setup", "install", "unins", "crash", "report", "update", "helper", "prereq", "vc_", "dxsetup", "dotnet" };
+
+    private static CategoryList? _builtIn;
+
+    /// <summary>The list that ships inside FocusGuard.</summary>
+    public static CategoryList BuiltIn => _builtIn ??= LoadBuiltIn();
+
+    private static CategoryList LoadBuiltIn()
+    {
+        using var stream = typeof(AppCategories).Assembly.GetManifestResourceStream("FocusGuard.Core.app-categories.json")
+            ?? throw new InvalidOperationException("The built-in app list is missing.");
+        return Parse(stream);
+    }
+
+    public static CategoryList Parse(Stream json) =>
+        JsonSerializer.Deserialize<CategoryList>(json) ?? throw new InvalidDataException("Empty app list.");
+
+    public static CategoryList Parse(byte[] json) => Parse(new MemoryStream(json));
+
+    /// <summary>The newer of the built-in list and a downloaded one.</summary>
+    public static CategoryList Newest(CategoryList? downloaded) =>
+        downloaded is not null && downloaded.Version > BuiltIn.Version ? downloaded : BuiltIn;
+
+    /// <summary>Maps a Microsoft Store category to an app group, or null for categories we leave alone.</summary>
+    public static string? GroupForStoreCategory(string? category) => category?.Trim().ToLowerInvariant() switch
+    {
+        "games" => "games",
+        "social" => "social",
+        "entertainment" or "photo & video" or "movies & tv" => "videos",
+        _ => null,
+    };
+
+    /// <summary>Suggests an app group for one app, or null when nothing points to one.</summary>
+    public static Suggestion? Suggest(CategoryList list, AppToSort app)
+    {
+        var path = app.Path.Replace('/', '\\');
+        var exe = path.Split('\\').Last();
+        var name = app.DisplayName.Trim();
+        foreach (var entry in list.Apps)
+        {
+            if (entry.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)) ||
+                entry.Names.Any(n => string.Equals(n, name, StringComparison.OrdinalIgnoreCase)))
+                return new Suggestion(entry.Group, SuggestionSource.KnownApp);
+        }
+        if (GameFolder(list, path) is not null && !LooksLikeHelper(exe, name))
+            return new Suggestion("games", SuggestionSource.GameFolder);
+        if (GroupForStoreCategory(app.StoreCategory) is { } group && StorePackage(path) is not null)
+            return new Suggestion(group, SuggestionSource.StoreCategory);
+        return null;
+    }
+
+    /// <summary>The game's own folder under a launcher's library, e.g. "\steamapps\common\Terraria\".</summary>
+    public static string? GameFolder(CategoryList list, string path)
+    {
+        path = path.Replace('/', '\\');
+        foreach (var marker in list.GamePaths)
+        {
+            var i = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+            if (i < 0) continue;
+            var start = i + marker.Length;
+            var end = path.IndexOf('\\', start);
+            if (end < 0) continue; // The exe sits directly in the library folder: no game folder to name.
+            return path[i..(end + 1)];
+        }
+        return null;
+    }
+
+    /// <summary>For a Store app, "\WindowsApps\PackageName_", which stays the same when the app updates.</summary>
+    public static string? StorePackage(string path)
+    {
+        const string marker = "\\WindowsApps\\";
+        path = path.Replace('/', '\\');
+        var i = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return null;
+        var start = i + marker.Length;
+        var underscore = path.IndexOf('_', start);
+        var slash = path.IndexOf('\\', start);
+        if (underscore < 0 || (slash >= 0 && underscore > slash)) return null;
+        return path[i..(underscore + 1)];
+    }
+
+    private static bool LooksLikeHelper(string exe, string name) =>
+        HelperWords.Any(w => exe.Contains(w, StringComparison.OrdinalIgnoreCase) || name.Contains(w, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// Puts apps that no rule covers yet into their suggested group, at that group's times. Apps a parent has
+    /// already sorted are never touched, and nor are groups that no longer exist. Returns the new config (the same
+    /// instance if nothing changed) and the apps sorted, for the Activity page.
+    /// </summary>
+    public static (LimiterConfig Config, List<(string Name, string GroupName)> Sorted) AutoSort(
+        LimiterConfig config, IEnumerable<AppToSort> apps, CategoryList list)
+    {
+        var sorted = new List<(string, string)>();
+        if (!config.AutoSortApps) return (config, sorted);
+        config = AppGroups.Ensure(config);
+        var start = config;
+        foreach (var app in apps)
+        {
+            var engine = new RuleEngine(config, new LimiterState());
+            if (engine.MatchApp(new AppInfo(app.Path)) is not null) continue;
+            if (Suggest(list, app) is not { } suggestion) continue;
+            if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
+            config = AddRule(config, app, suggestion, group.Id, list);
+            sorted.Add((Name(app), group.Name));
+        }
+        return (sorted.Count == 0 ? start : config, sorted);
+    }
+
+    private static string Name(AppToSort app) =>
+        string.IsNullOrWhiteSpace(app.DisplayName) ? System.IO.Path.GetFileNameWithoutExtension(app.Path.Replace('\\', '/')) : app.DisplayName.Trim();
+
+    private static LimiterConfig AddRule(LimiterConfig config, AppToSort app, Suggestion suggestion, string groupId, CategoryList list)
+    {
+        var path = app.Path.Replace('/', '\\');
+        var exe = path.Split('\\').Last();
+        var rule = new Rule
+        {
+            Name = Name(app), Kind = RuleKind.App, Group = Group.Scheduled, GroupId = groupId, AutoSorted = true,
+        };
+        // Match the way that stays true when the app updates: the game's folder, the Store package, or the file name.
+        rule = suggestion.Source switch
+        {
+            SuggestionSource.GameFolder when GameFolder(list, path) is { } folder => rule with { PathContains = new() { folder } },
+            SuggestionSource.StoreCategory when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
+            _ when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
+            _ => rule with { ExeNames = new() { exe } },
+        };
+        var baseId = new string(rule.Name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        if (baseId.Length == 0) baseId = "app";
+        var id = baseId;
+        for (var n = 2; config.Rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
+        // Added at the end, so any rule the parent made (which go first) still wins.
+        return config with { Rules = config.Rules.Append(rule with { Id = id }).ToList() };
+    }
+}

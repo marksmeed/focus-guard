@@ -52,6 +52,91 @@ public sealed class LimiterRuntime
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
+        _categories = AppCategories.Newest(store.LoadDownloadedCategories());
+        try { _storeCategories = store.LoadStoreCategories(); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read the Store categories; starting again"); _storeCategories = new(); }
+    }
+
+    // ---------- Sorting new apps into groups ----------
+
+    private CategoryList _categories;
+    private Dictionary<string, string> _storeCategories;
+    private readonly HashSet<string> _sortTried = new(StringComparer.OrdinalIgnoreCase);
+
+    public int CategoriesVersion { get { lock (_gate) return _categories.Version; } }
+
+    /// <summary>Store packages ("\WindowsApps\Name_") whose category hasn't been looked up yet.</summary>
+    public bool HasStoreCategory(string package)
+    {
+        lock (_gate) return _storeCategories.ContainsKey(package);
+    }
+
+    /// <summary>Saves Store categories found online ("" when the Store doesn't know the app).</summary>
+    public void AddStoreCategories(IReadOnlyDictionary<string, string> found)
+    {
+        if (found.Count == 0) return;
+        lock (_gate)
+        {
+            foreach (var (package, category) in found) _storeCategories[package] = category;
+            try { _store.SaveStoreCategories(_storeCategories); }
+            catch (Exception ex) { _log.LogWarning(ex, "Could not save the Store categories"); }
+        }
+    }
+
+    /// <summary>Uses a newer app list from the update feed, then sorts any apps it now knows.</summary>
+    public void SetCategories(CategoryList list)
+    {
+        lock (_gate) _categories = AppCategories.Newest(list);
+        AutoSortKnownApps();
+    }
+
+    private string? StoreCategoryFor(string path) =>
+        AppCategories.StorePackage(path) is { } package && _storeCategories.TryGetValue(package, out var c) && c.Length > 0 ? c : null;
+
+    /// <summary>
+    /// A running app that no rule covers: if it is a known game, video or social app, put it in that group now.
+    /// Each path is only tried once per run. Returns true if the rules changed.
+    /// </summary>
+    public bool TryAutoSort(string path, string? displayName, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (!_config.AutoSortApps || !_sortTried.Add(path)) return false;
+        }
+        return AutoSort(new[] { (path, displayName) }, now);
+    }
+
+    /// <summary>Sorts every app on the list (running before, or installed) that no rule covers yet.</summary>
+    public bool AutoSortKnownApps()
+    {
+        List<(string, string?)> apps;
+        lock (_gate)
+        {
+            if (!_config.AutoSortApps) return false;
+            apps = _seen.Snapshot().Select(a => (a.Path, (string?)a.DisplayName)).ToList();
+        }
+        return AutoSort(apps, DateTimeOffset.Now);
+    }
+
+    private bool AutoSort(IEnumerable<(string Path, string? Name)> apps, DateTimeOffset now)
+    {
+        List<(string Name, string GroupName)> sorted;
+        lock (_gate)
+        {
+            var toSort = apps.Select(a => new AppToSort(a.Path, a.Name ?? "", StoreCategoryFor(a.Path))).ToList();
+            var (next, done) = AppCategories.AutoSort(_config, toSort, _categories);
+            if (done.Count == 0) return false;
+            _config = next;
+            _store.SaveConfig(_config);
+            _configStamp = Stamp(_store.ConfigPath);
+            sorted = done;
+        }
+        foreach (var (name, groupName) in sorted)
+        {
+            _log.LogInformation("Sorted {Name} into {Group}", name, groupName);
+            RecordActivity(new ActivityEntry(now, ActivityType.Sorted, name, $"Put in {groupName} automatically"));
+        }
+        return true;
     }
 
     private static List<SeenApp> TryLoadSeenApps(Store store, ILogger log)
@@ -117,10 +202,11 @@ public sealed class LimiterRuntime
 
     private SeenApp WithGroup(SeenApp app)
     {
-        if (app.Group != Group.Scheduled || app.RuleId is null) return app.GroupId is null ? app : app with { GroupId = null, GroupName = null };
-        var groupId = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.GroupId;
-        var name = _config.Groups.FirstOrDefault(g => g.Id == groupId)?.Name;
-        return app with { GroupId = groupId, GroupName = name };
+        if (app.Group != Group.Scheduled || app.RuleId is null)
+            return app.GroupId is null && !app.AutoSorted ? app : app with { GroupId = null, GroupName = null, AutoSorted = false };
+        var rule = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
+        var name = _config.Groups.FirstOrDefault(g => g.Id == rule?.GroupId)?.Name;
+        return app with { GroupId = rule?.GroupId, GroupName = name, AutoSorted = rule?.AutoSorted == true };
     }
 
     public SeenApp? FindSeen(string path)
@@ -342,6 +428,7 @@ public sealed class LimiterRuntime
                 DefaultGroup = _config.DefaultGroup,
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
+                AutoSortApps = _config.AutoSortApps,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,

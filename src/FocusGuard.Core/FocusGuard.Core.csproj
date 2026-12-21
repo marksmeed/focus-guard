@@ -6,4 +6,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <EmbeddedResource Include="app-categories.json" LogicalName="FocusGuard.Core.app-categories.json" />
+  </ItemGroup>
+
 </Project>

@@ -48,6 +48,14 @@ public sealed class UpdateService : BackgroundService
             if (!_runtime.Config.AutoUpdate) continue;
             try
             {
+                await RefreshAppListAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogDebug(ex, "Could not refresh the app list");
+            }
+            try
+            {
                 await CheckAndInstallAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -61,6 +69,28 @@ public sealed class UpdateService : BackgroundService
                 delay = TimeSpan.FromHours(1);
             }
         }
+    }
+
+    /// <summary>Downloads a newer signed list of games, video and social apps, if there is one.</summary>
+    private async Task RefreshAppListAsync(CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+        using var response = await http.GetAsync(Updates.CategoriesUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
+        if (!response.IsSuccessStatusCode) return; // Not published yet: the built-in list is used.
+        var data = await response.Content.ReadAsByteArrayAsync(ct);
+        if (data.Length > 1024 * 1024) return;
+        var sig = await http.GetByteArrayAsync(Updates.CategoriesUrl + ".sig?t=" + DateTime.UtcNow.Ticks, ct);
+        if (!Updates.VerifySignature(data, sig))
+        {
+            _log.LogError("The app list's signature is not valid; ignoring it");
+            return;
+        }
+        var list = AppCategories.Parse(data);
+        if (list.Version <= _runtime.CategoriesVersion) return;
+        _store.SaveDownloadedCategories(data, sig);
+        _runtime.SetCategories(list);
+        _log.LogInformation("Using app list version {Version}", list.Version);
     }
 
     private async Task CheckAndInstallAsync(CancellationToken ct)

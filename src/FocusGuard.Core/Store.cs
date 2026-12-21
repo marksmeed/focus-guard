@@ -15,6 +15,10 @@ public sealed class Store
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
+    /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
+    public string CategoriesPath => Path.Combine(Directory, "app-categories.json");
+    /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
+    public string StoreCategoriesPath => Path.Combine(Directory, "store-categories.json");
 
     public Store(string directory)
     {
@@ -35,6 +39,32 @@ public sealed class Store
     public List<SeenApp> LoadSeenApps() => Load(SeenAppsPath, () => new List<SeenApp>());
 
     public void SaveSeenApps(List<SeenApp> apps) => Save(SeenAppsPath, apps);
+
+    public Dictionary<string, string> LoadStoreCategories() => Load(StoreCategoriesPath, () => new Dictionary<string, string>());
+
+    public void SaveStoreCategories(Dictionary<string, string> categories) => Save(StoreCategoriesPath, categories);
+
+    /// <summary>The downloaded app list, if there is one and its signature is still valid.</summary>
+    public CategoryList? LoadDownloadedCategories()
+    {
+        try
+        {
+            if (!File.Exists(CategoriesPath) || !File.Exists(CategoriesPath + ".sig")) return null;
+            var data = File.ReadAllBytes(CategoriesPath);
+            return Updates.VerifySignature(data, File.ReadAllBytes(CategoriesPath + ".sig")) ? AppCategories.Parse(data) : null;
+        }
+        catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    public void SaveDownloadedCategories(byte[] data, byte[] signature)
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        File.WriteAllBytes(CategoriesPath + ".sig", signature);
+        File.WriteAllBytes(CategoriesPath, data);
+    }
 
     private static T Load<T>(string path, Func<T> fallback)
     {

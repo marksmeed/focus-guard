@@ -1,0 +1,31 @@
+{
+  "version": 1,
+  "gamePaths": [
+    "\\steamapps\\common\\",
+    "\\Epic Games\\",
+    "\\XboxGames\\",
+    "\\ModifiableWindowsApps\\",
+    "\\Riot Games\\",
+    "\\EA Games\\",
+    "\\Origin Games\\",
+    "\\GOG Galaxy\\Games\\",
+    "\\GOG Games\\",
+    "\\Ubisoft Game Launcher\\games\\",
+    "\\itch\\apps\\",
+    "\\Roblox\\Versions\\"
+  ],
+  "apps": [
+    { "group": "games", "exeNames": [
+      "RobloxPlayerBeta.exe", "Minecraft.Windows.exe", "MinecraftLauncher.exe", "Minecraft.exe",
+      "FortniteLauncher.exe", "FortniteClient-Win64-Shipping.exe", "steam.exe", "EpicGamesLauncher.exe",
+      "Battle.net.exe", "EADesktop.exe", "Origin.exe", "GalaxyClient.exe", "upc.exe", "UbisoftConnect.exe",
+      "RiotClientServices.exe", "LeagueClient.exe", "VALORANT.exe", "Overwatch.exe", "RocketLeague.exe",
+      "FallGuys_client_game.exe", "GTA5.exe", "PlayGTAV.exe", "cs2.exe", "csgo.exe", "dota2.exe", "r5apex.exe",
+      "XboxPcApp.exe", "itch.exe", "Terraria.exe", "StardewValley.exe", "Among Us.exe", "GenshinImpact.exe"
+    ], "names": ["Roblox", "Roblox Player", "Minecraft", "Minecraft Launcher", "Fortnite", "Steam", "Epic Games Launcher", "Xbox", "Battle.net", "EA app", "Ubisoft Connect", "Riot Client"] },
+    { "group": "videos", "exeNames": ["Twitch.exe", "Plex.exe"],
+      "names": ["Netflix", "Disney+", "Prime Video", "Amazon Prime Video", "Prime Video for Windows", "YouTube", "Twitch", "Plex", "Crunchyroll", "BBC iPlayer", "ITVX", "NOW", "Apple TV"] },
+    { "group": "social", "exeNames": ["Discord.exe", "WhatsApp.exe", "WhatsApp.Root.exe", "Telegram.exe", "Signal.exe", "Messenger.exe"],
+      "names": ["Discord", "WhatsApp", "Telegram", "Telegram Desktop", "Signal", "Messenger", "TikTok", "Instagram", "Facebook", "Snapchat"] }
+  ]
+}

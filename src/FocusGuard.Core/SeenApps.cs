@@ -18,6 +18,8 @@ public sealed record SeenApp
     /// <summary>For apps at set times: the app group (e.g. "games") and its name.</summary>
     public string? GroupId { get; init; }
     public string? GroupName { get; init; }
+    /// <summary>FocusGuard put it in its group, not a parent.</summary>
+    public bool AutoSorted { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
 }
@@ -158,7 +160,7 @@ public static class RuleEditor
             r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)));
         if (index >= 0)
         {
-            rules[index] = rules[index] with { Group = group, GroupId = TimedGroup(config, rules[index], group, groupId) };
+            rules[index] = rules[index] with { Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false };
         }
         else
         {

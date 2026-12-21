@@ -56,6 +56,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlowLayoutPanel _requestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
 
     // Settings
+    private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
     private readonly RadioCard _allowUnlisted = new("Allowed, except apps I block", "Anything not on a list can be used.");
     private readonly Label _updateStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -612,6 +613,26 @@ internal sealed class ParentForm : ChromeForm
         pinGrid.Controls.Add(changePin, 1, 0);
         pinCard.Controls.Add(pinGrid);
 
+        var sortCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var sortGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        sortGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sortGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var sortText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        sortText.Controls.Add(Theme.Label("Sort new apps automatically", Theme.CardTitle));
+        var sortHint = Theme.Label("Games (from Steam, Epic, Xbox and other launchers), video and social apps go into those groups by themselves. You can still move any app.", Theme.Body, Theme.TextSecondary);
+        sortHint.MaximumSize = new Size(520, 0);
+        sortText.Controls.Add(sortHint);
+        _autoSort.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.AutoSortApps;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetAutoSort, Enabled = on },
+                on ? "New apps will be sorted automatically." : "New apps will wait for you to sort them.");
+        };
+        sortGrid.Controls.Add(sortText, 0, 0);
+        sortGrid.Controls.Add(_autoSort, 1, 0);
+        sortCard.Controls.Add(sortGrid);
+
         var emailCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var emailGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         emailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -628,7 +649,7 @@ internal sealed class ParentForm : ChromeForm
 
 
         return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 150),
-            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (sortCard, SizeType.Absolute, 110), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
     // ---------- About ----------
@@ -751,6 +772,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
+        _autoSort.Checked = status.AutoSortApps;
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";

@@ -81,6 +81,9 @@ public sealed record Rule
 
     /// <summary>For "At set times": the app group (e.g. "games") whose times apply.</summary>
     public string? GroupId { get; init; }
+
+    /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
+    public bool AutoSorted { get; init; }
 }
 
 public sealed record LimiterConfig
@@ -112,6 +115,9 @@ public sealed record LimiterConfig
 
     /// <summary>Install signed updates from the parent's hosting automatically. On by default.</summary>
     public bool AutoUpdate { get; init; } = true;
+
+    /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
+    public bool AutoSortApps { get; init; } = true;
 
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }

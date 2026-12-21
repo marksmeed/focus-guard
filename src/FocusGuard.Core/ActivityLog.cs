@@ -16,6 +16,8 @@ public enum ActivityType
     Declined,
     /// <summary>An app group used up its daily limit.</summary>
     LimitReached,
+    /// <summary>FocusGuard put a new app into a group by itself.</summary>
+    Sorted,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

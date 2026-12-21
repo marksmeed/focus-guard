@@ -41,12 +41,86 @@ public sealed class InstalledAppsScanner : BackgroundService
                 var apps = await Task.Run(Scan, stoppingToken);
                 _runtime.AddInstalledApps(apps);
                 _log.LogInformation("Found {Count} installed programs", apps.Count);
+                if (_runtime.Config.AutoSortApps)
+                {
+                    await LookUpStoreCategoriesAsync(apps, stoppingToken);
+                    _runtime.AutoSortKnownApps();
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 _log.LogWarning(ex, "Could not list installed programs");
             }
         }
+    }
+
+    private const int MaxLookupsPerScan = 60;
+
+    /// <summary>
+    /// Asks the Microsoft Store which category each Store app is in (Games, Social, Entertainment...), once per app.
+    /// Only the app's package name is sent; nothing about the PC or the family.
+    /// </summary>
+    private async Task LookUpStoreCategoriesAsync(IReadOnlyList<InstalledApp> apps, CancellationToken ct)
+    {
+        var packages = apps
+            .Select(a => (Key: AppCategories.StorePackage(a.Path), Family: PackageFamilyName(a.Path)))
+            .Where(p => p.Key is not null && p.Family is not null && !_runtime.HasStoreCategory(p.Key))
+            .DistinctBy(p => p.Key, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxLookupsPerScan)
+            .ToList();
+        if (packages.Count == 0) return;
+
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(15) };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+        var market = System.Globalization.RegionInfo.CurrentRegion.TwoLetterISORegionName;
+        var found = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (key, family) in packages)
+        {
+            try
+            {
+                var url = "https://displaycatalog.mp.microsoft.com/v7.0/products/lookup?alternateId=PackageFamilyName" +
+                          $"&value={Uri.EscapeDataString(family!)}&market={market}&languages=en-gb,en-us,neutral&fieldsTemplate=Details";
+                using var response = await http.GetAsync(url, ct);
+                if (response.StatusCode == System.Net.HttpStatusCode.NotFound) { found[key!] = ""; continue; }
+                if (!response.IsSuccessStatusCode) continue; // Try again next scan.
+                found[key!] = StoreCategory(await response.Content.ReadAsStringAsync(ct)) ?? "";
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+            {
+                if (ct.IsCancellationRequested) throw;
+                _log.LogDebug(ex, "Could not look up the Store category of {Package}", family);
+                break; // Probably offline: stop for now and try again at the next scan.
+            }
+        }
+        _runtime.AddStoreCategories(found);
+    }
+
+    /// <summary>Reads the category from a Store catalogue answer: Products[0].Properties.Category (or Categories[0]).</summary>
+    internal static string? StoreCategory(string json)
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("Products", out var products) || products.ValueKind != System.Text.Json.JsonValueKind.Array ||
+            products.GetArrayLength() == 0) return null;
+        if (!products[0].TryGetProperty("Properties", out var props)) return null;
+        if (props.TryGetProperty("Category", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.String && c.GetString() is { Length: > 0 } category)
+            return category;
+        if (props.TryGetProperty("Categories", out var list) && list.ValueKind == System.Text.Json.JsonValueKind.Array && list.GetArrayLength() > 0 &&
+            list[0].ValueKind == System.Text.Json.JsonValueKind.String)
+            return list[0].GetString();
+        return null;
+    }
+
+    /// <summary>"Name_PublisherId" from a path in WindowsApps\Name_Version_Arch_Resource_PublisherId\.</summary>
+    private static string? PackageFamilyName(string path)
+    {
+        const string marker = "\\WindowsApps\\";
+        var i = path.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+        if (i < 0) return null;
+        var start = i + marker.Length;
+        var end = path.IndexOf('\\', start);
+        if (end < 0) return null;
+        var parts = path[start..end].Split('_');
+        return parts.Length >= 5 && parts[^1].Length > 0 ? parts[0] + "_" + parts[^1] : null;
     }
 
     public override Task StopAsync(CancellationToken cancellationToken)
