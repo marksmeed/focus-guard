@@ -109,7 +109,8 @@ public sealed class ProcessEnforcer : BackgroundService
         if (_lastLogged.TryGetValue(name, out var last) && now - last < RepeatLogWindow) return;
         _lastLogged[name] = now;
 
-        _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt));
+        _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt,
+            decision.Rule?.Id ?? RuleEngine.UnlistedRuleId));
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }
 

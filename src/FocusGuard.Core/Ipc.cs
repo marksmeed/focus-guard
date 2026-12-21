@@ -64,7 +64,8 @@ public sealed record IpcResponse
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
 }
 
-public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt);
+/// <param name="RuleId">The rule that blocked it, or the unlisted id; null for setup-mode notices.</param>
+public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null);
 
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 

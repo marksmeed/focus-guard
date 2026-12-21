@@ -2,50 +2,67 @@ using FocusGuard.Core;
 
 namespace FocusGuard.Tray;
 
-/// <summary>The parent panel on the PC. Every action is checked against the PIN by the service.</summary>
+/// <summary>
+/// The parent panel on the PC, in plain sections: what is happening now, blocking on/off, extra time,
+/// requests, and the apps list. Every action is checked against the PIN by the service.
+/// </summary>
 internal sealed class ParentForm : Form
 {
-    private sealed record Choice(string Label, string? RuleId)
+    private const int PanelWidth = 480;
+    private static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(10);
+    private static readonly int[] Durations = { 15, 30, 45, 60, 90, 120, 180 };
+
+    private sealed record Choice(string Label, string? Value)
     {
         public override string ToString() => Label;
     }
 
-    private readonly Label _status = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
-    private readonly ListBox _requests = new() { Height = 70, Dock = DockStyle.Fill };
-    private static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(10);
     private string _pin;
     private readonly System.Windows.Forms.Timer _idle = new() { Interval = 30_000 };
     private DateTime _lastActivity = DateTime.Now;
-    private readonly ComboBox _action = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
-    private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
-    private readonly NumericUpDown _minutes = new() { Minimum = 5, Maximum = 720, Increment = 15, Value = 30, Width = 80 };
-    private readonly Button _toggle = new() { AutoSize = true };
-    private readonly Panel _banner = new() { AutoSize = true, Padding = new Padding(8), Visible = false, Dock = DockStyle.Fill };
-    private readonly Label _bannerText = new() { AutoSize = true, MaximumSize = new Size(300, 0), Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
-    private readonly Button _bannerEnd = new() { Text = "End now", AutoSize = true };
-    private readonly RadioButton _blockUnlisted = new() { Text = "Block everything not on a list (stricter)", AutoSize = true };
-    private readonly RadioButton _allowUnlisted = new() { Text = "Allow everything except what I block", AutoSize = true };
+    private StatusInfo? _last;
+    private List<SeenApp> _allSeen = new();
     private bool _updatingRadios;
+
+    // Now
+    private readonly Panel _banner = new() { AutoSize = true, Padding = new Padding(10), Margin = new Padding(0, 0, 0, 8), Width = PanelWidth };
+    private readonly Label _bannerText = new() { AutoSize = true, MaximumSize = new Size(PanelWidth - 130, 0), Font = Bold() };
+    private readonly Button _bannerEnd = new() { Text = "End it now", AutoSize = true };
+
+    // Blocking
+    private readonly Label _blockingText = new() { AutoSize = true, MaximumSize = new Size(PanelWidth - 30, 0) };
+    private readonly Button _toggle = new() { AutoSize = true };
+    private readonly RadioButton _blockUnlisted = new() { Text = "Blocked (stricter)", AutoSize = true };
+    private readonly RadioButton _allowUnlisted = new() { Text = "Allowed, except apps I block", AutoSize = true };
+
+    // Extra time
+    private readonly ComboBox _duration = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
+    private readonly Button _freeTime = new() { AutoSize = true };
+    private readonly Button _homework = new() { AutoSize = true };
+    private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly Button _unlock = new() { AutoSize = true };
+
+    // Requests
+    private readonly ListBox _requests = new() { Width = PanelWidth - 30, Height = 60 };
+    private readonly Button _approve = new() { Text = "Allow the selected request", AutoSize = true };
+
+    // Apps
+    private readonly TextBox _search = new() { Width = 290, PlaceholderText = "Search apps…" };
+    private readonly ComboBox _filter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 150 };
     private readonly ListView _seen = new()
     {
         View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, ShowItemToolTips = true,
-        Width = 420, Height = 180,
+        Width = PanelWidth - 30, Height = 200,
     };
-    private readonly TextBox _search = new() { Width = 270, PlaceholderText = "Search apps…" };
-    private readonly ComboBox _filter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
-    private List<SeenApp> _allSeen = new();
-    private readonly Label _message = new() { AutoSize = true, ForeColor = Color.DarkRed, MaximumSize = new Size(380, 0) };
-    private StatusInfo? _last;
+
+    private readonly Label _message = new() { AutoSize = true, MaximumSize = new Size(PanelWidth, 0), Margin = new Padding(0, 6, 0, 0) };
+
+    private static Font Bold() => new(SystemFonts.MessageBoxFont!, FontStyle.Bold);
 
     /// <param name="pin">The PIN the parent typed to open the panel; the service checks it again on every change.</param>
     public ParentForm(string pin)
     {
         _pin = pin;
-        // Close the panel after 10 minutes without use, so it isn't left unlocked.
-        _idle.Tick += (_, _) => { if (DateTime.Now - _lastActivity > IdleLock) Close(); };
-        _idle.Start();
-        FormClosed += (_, _) => _idle.Dispose();
-
         Text = "FocusGuard – Parent";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -54,129 +71,229 @@ internal sealed class ParentForm : Form
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         Padding = new Padding(12);
 
-        _action.Items.AddRange(new object[] { "Free time (allow everything)", "Homework mode (school apps only)", "Unlock one app or site" });
-        _action.SelectedIndex = 0;
-        _action.SelectedIndexChanged += (_, _) => _item.Enabled = _action.SelectedIndex == 2;
-        _item.Enabled = false;
+        _idle.Tick += (_, _) => { if (DateTime.Now - _lastActivity > IdleLock) Close(); };
+        _idle.Start();
+        FormClosed += (_, _) => _idle.Dispose();
+
+        var page = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
+        page.Controls.Add(BuildBanner());
+        page.Controls.Add(BuildBlockingSection());
+        page.Controls.Add(BuildExtraTimeSection());
+        page.Controls.Add(BuildRequestsSection());
+        page.Controls.Add(BuildAppsSection());
+
+        var changePin = new Button { Text = "Change PIN…", AutoSize = true };
+        changePin.Click += async (_, _) => await ChangePinAsync();
+        page.Controls.Add(changePin);
+        page.Controls.Add(_message);
+        Controls.Add(page);
+    }
+
+    private Control BuildBanner()
+    {
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        row.Controls.AddRange(new Control[] { _bannerText, _bannerEnd });
+        _banner.Controls.Add(row);
+        _banner.Visible = false;
+        _bannerEnd.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
+        return _banner;
+    }
+
+    private Control BuildBlockingSection()
+    {
+        var box = Section("Blocking");
+        var body = Stack();
+        _toggle.Click += async (_, _) =>
+        {
+            if (_last is null) return;
+            var turnOn = !_last.Enabled;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
+                turnOn ? "Blocking is on." : "Blocking is off. Nothing will be closed.");
+        };
+
+        async Task SetDefault(Group group)
+        {
+            if (_updatingRadios) return;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
+                group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
+            if (_last is not null) ShowStatus(_last); // Puts the radio back if it failed.
+        }
+        _blockUnlisted.CheckedChanged += async (_, _) => { if (_blockUnlisted.Checked) await SetDefault(Group.Blocked); };
+        _allowUnlisted.CheckedChanged += async (_, _) => { if (_allowUnlisted.Checked) await SetDefault(Group.Always); };
+
+        var radios = new FlowLayoutPanel { AutoSize = true, Margin = new Padding(0, 6, 0, 0) };
+        radios.Controls.Add(new Label { Text = "Apps that aren't on any list are:", AutoSize = true, Margin = new Padding(0, 4, 6, 0) });
+        var radioStack = Stack();
+        radioStack.Controls.AddRange(new Control[] { _blockUnlisted, _allowUnlisted });
+        radios.Controls.Add(radioStack);
+
+        body.Controls.AddRange(new Control[] { _blockingText, _toggle, radios });
+        box.Controls.Add(body);
+        return box;
+    }
+
+    private Control BuildExtraTimeSection()
+    {
+        var box = Section("Give extra time");
+        var body = Stack();
+
+        foreach (var m in Durations) _duration.Items.Add(new Choice(m < 60 ? $"{m} minutes" : m % 60 == 0 ? $"{m / 60} hour{(m == 60 ? "" : "s")}" : $"{m / 60}h {m % 60}m", m.ToString()));
+        _duration.SelectedIndex = 1;
+        _duration.SelectedIndexChanged += (_, _) => UpdateDurationLabels();
+
+        var durationRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+        durationRow.Controls.Add(new Label { Text = "For how long:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
+        durationRow.Controls.Add(_duration);
+
+        _freeTime.Click += async (_, _) => await StartOverrideAsync(OverrideKind.FreeTime, null);
+        _homework.Click += async (_, _) => await StartOverrideAsync(OverrideKind.HomeworkMode, null);
+        _unlock.Click += async (_, _) => await StartOverrideAsync(OverrideKind.UnlockItem, (_item.SelectedItem as Choice)?.Value);
+
+        var unlockRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+        unlockRow.Controls.Add(new Label { Text = "Just one app:", AutoSize = true, Margin = new Padding(0, 6, 6, 0) });
+        unlockRow.Controls.AddRange(new Control[] { _item, _unlock });
+
+        body.Controls.AddRange(new Control[]
+        {
+            durationRow,
+            _freeTime,
+            Hint("Every app and site works, including blocked ones."),
+            _homework,
+            Hint("Only always-allowed apps work, even in his usual game time."),
+            unlockRow,
+        });
+        box.Controls.Add(body);
+        UpdateDurationLabels();
+        return box;
+    }
+
+    private Control BuildRequestsSection()
+    {
+        var box = Section("Requests for more time");
+        var body = Stack();
+        _approve.Click += async (_, _) => await ApproveAsync();
+        body.Controls.AddRange(new Control[] { _requests, _approve });
+        box.Controls.Add(body);
+        return box;
+    }
+
+    private Control BuildAppsSection()
+    {
+        var box = Section("Apps on this PC");
+        var body = Stack();
 
         _search.TextChanged += (_, _) => ShowSeenApps(_allSeen);
         _filter.Items.AddRange(new object[] { "All apps", "Allowed", "Scheduled", "Blocked", "Not on a list" });
         _filter.SelectedIndex = 0;
         _filter.SelectedIndexChanged += (_, _) => ShowSeenApps(_allSeen);
-        _seen.Columns.Add("App", 150);
-        _seen.Columns.Add("Group now", 120);
-        _seen.Columns.Add("Starts", 50);
-        _seen.Columns.Add("Last seen", 80);
-        _toggle.Click += async (_, _) =>
-        {
-            if (_last is null) return;
-            var turnOn = !_last.Enabled;
-            await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
-                turnOn ? "Blocking is on." : "Blocking is off (setup mode).");
-        };
-        async Task SetDefault(Group group)
-        {
-            if (_updatingRadios) return;
-            await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
-                group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
-            if (_last is not null) ShowStatus(_last); // Puts the radio back if the PIN was wrong.
-        }
-        _blockUnlisted.CheckedChanged += async (_, _) => { if (_blockUnlisted.Checked) await SetDefault(Group.Blocked); };
-        _allowUnlisted.CheckedChanged += async (_, _) => { if (_allowUnlisted.Checked) await SetDefault(Group.Always); };
-
-        var allowSeen = new Button { Text = "Always allow", AutoSize = true };
-        allowSeen.Click += async (_, _) => await SetSeenGroupAsync(Group.Always);
-        var blockSeen = new Button { Text = "Block", AutoSize = true };
-        blockSeen.Click += async (_, _) => await SetSeenGroupAsync(Group.Blocked);
-
-        var approve = new Button { Text = "Approve selected request", AutoSize = true };
-        approve.Click += async (_, _) => await ApproveAsync();
-        var start = new Button { Text = "Start", AutoSize = true };
-        start.Click += async (_, _) => await StartAsync();
-        var endAll = new Button { Text = "End all overrides", AutoSize = true };
-        endAll.Click += async (_, _) => await SendWithPinAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "All overrides ended.");
-        var changePin = new Button { Text = "Change PIN…", AutoSize = true };
-        changePin.Click += async (_, _) => await ChangePinAsync();
-
-        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        void Row(string label, Control control)
-        {
-            grid.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 8, 0) });
-            grid.Controls.Add(control);
-        }
-
-        grid.Controls.Add(_status);
-        grid.SetColumnSpan(_status, 2);
-        var bannerRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        bannerRow.Controls.AddRange(new Control[] { _bannerText, _bannerEnd });
-        _banner.Controls.Add(bannerRow);
-        _bannerEnd.Click += async (_, _) => await SendWithPinAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Override ended. Normal rules apply.");
-        grid.Controls.Add(_banner);
-        grid.SetColumnSpan(_banner, 2);
-        grid.Controls.Add(_toggle);
-        grid.SetColumnSpan(_toggle, 2);
-        var defaults = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 6, 0, 0) };
-        defaults.Controls.Add(new Label { Text = "Apps and sites on no list:", AutoSize = true });
-        defaults.Controls.AddRange(new Control[] { _blockUnlisted, _allowUnlisted });
-        grid.Controls.Add(defaults);
-        grid.SetColumnSpan(defaults, 2);
-        var seenLabel = new Label { Text = "Apps seen on this PC. Select some (Ctrl+click for several), then:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
-        grid.Controls.Add(seenLabel);
-        grid.SetColumnSpan(seenLabel, 2);
         var searchRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
         searchRow.Controls.AddRange(new Control[] { _search, _filter });
-        grid.Controls.Add(searchRow);
-        grid.SetColumnSpan(searchRow, 2);
-        grid.Controls.Add(_seen);
-        grid.SetColumnSpan(_seen, 2);
-        var seenButtons = new FlowLayoutPanel { AutoSize = true };
-        seenButtons.Controls.AddRange(new Control[] { allowSeen, blockSeen });
-        grid.Controls.Add(seenButtons);
-        grid.SetColumnSpan(seenButtons, 2);
-        Row("Requests:", _requests);
-        grid.Controls.Add(new Label());
-        grid.Controls.Add(approve);
-        Row("Allow:", _action);
-        Row("App or site:", _item);
-        Row("For (minutes):", _minutes);
-        var buttons = new FlowLayoutPanel { AutoSize = true };
-        buttons.Controls.AddRange(new Control[] { start, endAll, changePin });
-        grid.Controls.Add(buttons);
-        grid.SetColumnSpan(buttons, 2);
-        grid.Controls.Add(_message);
-        grid.SetColumnSpan(_message, 2);
-        Controls.Add(grid);
+
+        _seen.Columns.Add("App", 170);
+        _seen.Columns.Add("Status", 150);
+        _seen.Columns.Add("Opened", 55);
+        _seen.Columns.Add("Last used", 70);
+
+        var allow = new Button { Text = "Always allow selected", AutoSize = true };
+        allow.Click += async (_, _) => await SetSeenGroupAsync(Group.Always);
+        var block = new Button { Text = "Block selected", AutoSize = true };
+        block.Click += async (_, _) => await SetSeenGroupAsync(Group.Blocked);
+        var buttons = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+        buttons.Controls.AddRange(new Control[] { allow, block });
+
+        body.Controls.AddRange(new Control[] { searchRow, _seen, Hint("Ctrl+click to select several. Hover an app to see its file."), buttons });
+        box.Controls.Add(body);
+        return box;
+    }
+
+    private static GroupBox Section(string title) => new()
+    {
+        Text = title, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
+        Padding = new Padding(10, 6, 10, 8), Margin = new Padding(0, 0, 0, 10), MinimumSize = new Size(PanelWidth, 0),
+        Font = Bold(),
+    };
+
+    // Children of a bold GroupBox inherit bold; this stack resets the font for the section's contents.
+    private static FlowLayoutPanel Stack() => new()
+    {
+        FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Dock = DockStyle.Fill,
+        Font = SystemFonts.MessageBoxFont, Margin = Padding.Empty,
+    };
+
+    private static Label Hint(string text) => new()
+    {
+        Text = text, AutoSize = true, ForeColor = SystemColors.GrayText, Margin = new Padding(3, 0, 0, 8),
+        MaximumSize = new Size(PanelWidth - 30, 0),
+    };
+
+    private int Minutes => int.Parse(((Choice)_duration.SelectedItem!).Value!);
+
+    private string DurationText => ((Choice)_duration.SelectedItem!).Label;
+
+    private void UpdateDurationLabels()
+    {
+        _freeTime.Text = $"Allow everything for {DurationText}";
+        _homework.Text = $"Homework mode for {DurationText}";
+        _unlock.Text = $"Allow it for {DurationText}";
     }
 
     public void ShowStatus(StatusInfo status)
     {
-        _status.Text = Format.Status(status);
-        _status.ForeColor = status.Enabled ? SystemColors.ControlText : Color.DarkOrange;
         ShowBanner(status);
-        _toggle.Text = status.Enabled ? "Turn blocking off (setup mode)" : "Turn blocking on";
+
+        _blockingText.Text = status.Enabled
+            ? "Blocking is ON. Apps are closed when they're not allowed."
+            : "Blocking is OFF (setup mode). Nothing is closed; FocusGuard is only listing the apps that run.";
+        _blockingText.ForeColor = status.Enabled ? Color.DarkGreen : Color.DarkOrange;
+        _blockingText.Font = Bold();
+        _toggle.Text = status.Enabled ? "Turn blocking off" : "Turn blocking on";
+
         _updatingRadios = true;
         _blockUnlisted.Checked = status.DefaultGroup != Group.Always;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _updatingRadios = false;
-        ShowSeenApps(status.SeenApps);
 
-        var requests = status.PendingRequests.Select(r => $"{r.ItemName}: {r.Minutes} min (asked {Format.When(r.At)})").ToList();
+        var requests = status.PendingRequests.Select(r => $"{r.ItemName}: {r.Minutes} minutes (asked at {Format.When(r.At)})").ToList();
+        if (requests.Count == 0) requests.Add("No requests.");
         if (!_requests.Items.Cast<string>().SequenceEqual(requests))
         {
             _requests.Items.Clear();
             _requests.Items.AddRange(requests.Cast<object>().ToArray());
         }
+        _approve.Enabled = status.PendingRequests.Count > 0;
+
+        ShowSeenApps(status.SeenApps);
 
         var rulesChanged = _last is null || !_last.Rules.SequenceEqual(status.Rules);
         _last = status;
         if (!rulesChanged) return;
+        var selected = (_item.SelectedItem as Choice)?.Value;
         _item.Items.Clear();
-        foreach (var r in status.Rules.Where(r => r.Group != Group.Always))
+        foreach (var r in status.Rules.Where(r => r.Group != Group.Always).OrderBy(r => r.Name))
             _item.Items.Add(new Choice(r.Name, r.Id));
-        _item.Items.Add(new Choice("Everything not on a list", RuleEngine.UnlistedRuleId));
-        _item.SelectedIndex = 0;
+        _item.Items.Add(new Choice("Anything not on a list", RuleEngine.UnlistedRuleId));
+        _item.SelectedIndex = Math.Max(0, _item.Items.Cast<Choice>().ToList().FindIndex(c => c.Value == selected));
+    }
+
+    /// <summary>A coloured strip while free time, homework mode or an unlock is running, so it can't be missed.</summary>
+    private void ShowBanner(StatusInfo status)
+    {
+        var lines = new List<string>();
+        if (status.Mode == "FreeTime") lines.Add($"Free time until {Format.When(status.ModeUntil!.Value)}: everything is allowed, including blocked apps.");
+        if (status.Mode == "HomeworkMode") lines.Add($"Homework mode until {Format.When(status.ModeUntil!.Value)}: only always-allowed apps work.");
+        foreach (var o in status.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem))
+        {
+            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list"
+                : status.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? o.RuleId;
+            lines.Add($"{name} is allowed until {Format.When(o.Until)}.");
+        }
+        if (lines.Count == 0) lines.Add(status.Enabled ? "Normal rules apply." : "Setup mode: nothing is being blocked.");
+
+        var active = status.ActiveOverrides.Count > 0;
+        _bannerText.Text = string.Join(Environment.NewLine, lines);
+        _bannerEnd.Visible = active;
+        _banner.BackColor = !active ? Color.Gainsboro : status.Mode == "HomeworkMode" ? Color.LightSteelBlue : Color.Khaki;
+        _banner.Visible = true;
     }
 
     /// <summary>
@@ -202,10 +319,20 @@ internal sealed class ParentForm : Form
                 _ => true,
             }).ToList();
 
+        static string StatusText(SeenApp a) => (a.Group, a.RuleId is null) switch
+        {
+            (Group.Always, true) => "Allowed (not on a list)",
+            (Group.Blocked, true) => "Blocked (not on a list)",
+            (Group.Always, false) => "Always allowed",
+            (Group.Scheduled, false) => "At set times",
+            (Group.Blocked, false) => "Blocked",
+            _ => a.Group.ToString(),
+        };
+
         static string[] Cells(SeenApp a) => new[]
         {
             string.IsNullOrWhiteSpace(a.DisplayName) ? a.ExeName : a.DisplayName,
-            a.RuleName is { Length: > 0 } name ? $"{a.Group} ({name})" : $"{a.Group} (not listed)",
+            StatusText(a),
             a.Starts.ToString(),
             Format.When(a.LastSeen),
         };
@@ -247,88 +374,71 @@ internal sealed class ParentForm : Form
         var paths = _seen.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag!).ToList();
         if (paths.Count == 0)
         {
-            _message.Text = "Select one or more apps in the list first.";
+            ShowMessage(false, "Select one or more apps in the list first.");
             return;
         }
         _lastActivity = DateTime.Now;
-        var pin = _pin;
         foreach (var path in paths)
         {
-            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = path, Group = group, Pin = pin });
+            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = path, Group = group, Pin = _pin });
             if (!response.Ok)
             {
-                _message.ForeColor = Color.DarkRed;
-                _message.Text = response.Error;
+                ShowMessage(false, response.Error);
                 return;
             }
             if (response.Status is not null) ShowStatus(response.Status);
         }
-        _message.ForeColor = Color.DarkGreen;
-        _message.Text = group == Group.Always ? $"{paths.Count} app(s) always allowed." : $"{paths.Count} app(s) blocked.";
+        var what = paths.Count == 1 ? "1 app" : $"{paths.Count} apps";
+        ShowMessage(true, group == Group.Always ? $"{what} will always be allowed." : $"{what} blocked.");
     }
 
-    /// <summary>A coloured strip while free time, homework mode or an unlock is running, so it can't be missed.</summary>
-    private void ShowBanner(StatusInfo status)
+    private async Task StartOverrideAsync(OverrideKind kind, string? ruleId)
     {
-        var lines = new List<string>();
-        if (status.Mode == "FreeTime") lines.Add($"Free time is on until {Format.When(status.ModeUntil!.Value)}: everything is allowed, including blocked apps.");
-        if (status.Mode == "HomeworkMode") lines.Add($"Homework mode is on until {Format.When(status.ModeUntil!.Value)}: only always-allowed apps work.");
-        foreach (var o in status.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem))
+        var done = kind switch
         {
-            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Everything not on a list"
-                : status.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? o.RuleId;
-            lines.Add($"{name} is unlocked until {Format.When(o.Until)}.");
-        }
-        _banner.Visible = lines.Count > 0;
-        _bannerText.Text = string.Join(Environment.NewLine, lines);
-        _banner.BackColor = status.Mode == "HomeworkMode" ? Color.LightSteelBlue : Color.Khaki;
-    }
-
-    private async Task StartAsync()
-    {
-        var kind = _action.SelectedIndex switch
-        {
-            0 => OverrideKind.FreeTime,
-            1 => OverrideKind.HomeworkMode,
-            _ => OverrideKind.UnlockItem,
+            OverrideKind.FreeTime => $"Everything is allowed for {DurationText}.",
+            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationText}.",
+            _ => $"{(_item.SelectedItem as Choice)?.Label} is allowed for {DurationText}.",
         };
-        var ruleId = kind == OverrideKind.UnlockItem ? (_item.SelectedItem as Choice)?.RuleId : null;
-        await SendWithPinAsync(
-            new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = (int)_minutes.Value },
-            "Done.");
+        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = Minutes }, done);
     }
 
     private async Task ApproveAsync()
     {
         if (_last is null || _requests.SelectedIndex < 0 || _requests.SelectedIndex >= _last.PendingRequests.Count)
         {
-            _message.Text = "Pick a request first.";
+            ShowMessage(false, "Click a request first.");
             return;
         }
         var request = _last.PendingRequests[_requests.SelectedIndex];
-        await SendWithPinAsync(
+        await SendAsync(
             new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = request.RuleId, Minutes = request.Minutes },
-            $"{request.ItemName} allowed for {request.Minutes} minutes.");
+            $"{request.ItemName} is allowed for {request.Minutes} minutes.");
     }
 
     private async Task ChangePinAsync()
     {
         using var dialog = new NewPinDialog();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        if (await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed."))
+        if (await SendAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed."))
             _pin = dialog.NewPin;
     }
 
-    private async Task<bool> SendWithPinAsync(IpcRequest request, string successMessage)
+    private async Task<bool> SendAsync(IpcRequest request, string successMessage)
     {
         _lastActivity = DateTime.Now;
         UseWaitCursor = true;
         var response = await PipeClient.SendAsync(request with { Pin = _pin });
         UseWaitCursor = false;
-        _message.ForeColor = response.Ok ? Color.DarkGreen : Color.DarkRed;
-        _message.Text = response.Ok ? successMessage : response.Error;
+        ShowMessage(response.Ok, response.Ok ? successMessage : response.Error);
         if (response.Ok && response.Status is not null) ShowStatus(response.Status);
         return response.Ok;
+    }
+
+    private void ShowMessage(bool ok, string? text)
+    {
+        _message.ForeColor = ok ? Color.DarkGreen : Color.DarkRed;
+        _message.Text = text;
     }
 }
 

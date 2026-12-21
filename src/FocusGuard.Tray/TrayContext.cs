@@ -15,6 +15,7 @@ internal sealed class TrayContext : ApplicationContext
     private StatusInfo? _status;
     private DateTimeOffset _lastSeenBlock = DateTimeOffset.Now;
     private ParentForm? _parentForm;
+    private BlockedDialog? _blockedDialog;
 
     public TrayContext()
     {
@@ -57,8 +58,12 @@ internal sealed class TrayContext : ApplicationContext
         var fresh = _status.RecentBlocks.Where(b => b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
         if (fresh.Count > 0)
         {
-            _lastSeenBlock = fresh[^1].At;
-            _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(fresh[^1]), ToolTipIcon.Info);
+            var latest = fresh[^1];
+            _lastSeenBlock = latest.At;
+            if (latest.RuleId is null)
+                _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(latest), ToolTipIcon.Info); // setup-mode notice
+            else
+                ShowBlocked(latest);
         }
         _parentForm?.ShowStatus(_status);
     }
@@ -78,6 +83,20 @@ internal sealed class TrayContext : ApplicationContext
         foreach (var minutes in new[] { 15, 30, 60 })
             other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
         _askItem.DropDownItems.Add(other);
+    }
+
+    private void ShowBlocked(BlockEvent blocked)
+    {
+        if (_blockedDialog is { IsDisposed: false })
+        {
+            _blockedDialog.Show(blocked);
+            _blockedDialog.Activate();
+            return;
+        }
+        _blockedDialog = new BlockedDialog(blocked);
+        _blockedDialog.FormClosed += (_, _) => _blockedDialog = null;
+        _blockedDialog.Show();
+        _blockedDialog.Activate();
     }
 
     private async Task AskAsync(string ruleId, string name, int minutes)
