@@ -51,7 +51,7 @@ internal sealed class PhonesPage : UserControl
 
         _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 160));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _layout.Controls.Add(title, 0, 0);
         _layout.Controls.Add(connectCard, 0, 1);
@@ -97,7 +97,7 @@ internal sealed class PhonesPage : UserControl
         _timer.Enabled = offer is not null;
         _qr.Show(offer?.Link);
         _qr.Visible = _hide.Visible = _expires.Visible = offer is not null;
-        _layout.RowStyles[1].Height = LogicalToDeviceUnits(offer is null ? 150 : 290);
+        _layout.RowStyles[1].Height = LogicalToDeviceUnits(offer is null ? 160 : 290);
         if (offer is null)
         {
             _heading.Text = "Connect a phone";
