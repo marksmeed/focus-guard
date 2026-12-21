@@ -322,6 +322,21 @@ public class PhoneLinkTests
 
     // ---------- Stand-ins ----------
 
+    [Theory]
+    [InlineData("*unlisted*", "Other apps and sites")]
+    [InlineData("*unlisted*:robloxplayer.exe", "Roblox")]
+    [InlineData("*unlisted*:mystery.exe", "mystery")]
+    public void An_unlock_of_an_app_on_no_list_shows_the_apps_name(string ruleId, string name)
+    {
+        var host = new FakeHost();
+        var status = host.Status(DateTimeOffset.Now) with
+        {
+            ActiveOverrides = new() { new Override { Kind = OverrideKind.UnlockItem, RuleId = ruleId, Until = DateTimeOffset.Now.AddHours(1) } },
+        };
+        var now = JsonSerializer.SerializeToElement(PhoneSnapshots.Now(status, host.Config, "SAM-PC", Array.Empty<PhoneSummary>(), "x", Array.Empty<PhoneResult>()));
+        Assert.Equal(name, now.GetProperty("unlocks")[0].GetProperty("name").GetString());
+    }
+
     private sealed class FakeHost : IPhoneHost
     {
         public const string AppPath = @"C:\Users\Sam\AppData\Roblox\RobloxPlayer.exe";

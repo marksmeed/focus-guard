@@ -130,5 +130,13 @@ public static class PhoneSnapshots
         items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = e.ItemName, detail = e.Detail }).ToList(),
     };
 
-    private static string RuleName(StatusInfo s, string? ruleId) => s.Rules.FirstOrDefault(r => r.Id == ruleId)?.Name ?? "Other apps and sites";
+    private static string RuleName(StatusInfo s, string? ruleId)
+    {
+        if (s.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+        if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
+        // One app on no list: the name it gives itself, or its file name.
+        var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];
+        var seen = s.SeenApps.Where(a => string.Equals(a.ExeName, exe, StringComparison.OrdinalIgnoreCase)).MaxBy(a => a.LastSeen);
+        return seen?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(exe);
+    }
 }
