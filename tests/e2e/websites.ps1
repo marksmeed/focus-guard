@@ -60,7 +60,8 @@ function Shot([string] $name) {
 }
 function VideoTimes([bool] $allowed) {
     $days = 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' | ForEach-Object { [int][DayOfWeek]$_ }
-    $schedule = if ($allowed) { @(@{ days = $days; start = '00:00:00'; end = '00:00:00' }) } else { @() }
+    [array] $schedule = @()
+    if ($allowed) { $schedule = @(@{ days = $days; start = '00:00:00'; end = '00:00:00' }) }
     Send @{ command = 'saveGroup'; appGroup = @{ id = 'videos'; name = 'Videos'; schedule = $schedule } } | Out-Null
 }
 
