@@ -45,6 +45,10 @@ public static class IpcCommands
     public const string DeclineRequest = "declineRequest";
     /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
     public const string SetParentEmail = "setParentEmail";
+    /// <summary>Forgot PIN: email a one-time code to the parent email. No PIN.</summary>
+    public const string RequestPinReset = "requestPinReset";
+    /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
+    public const string ResetPin = "resetPin";
 }
 
 public sealed record IpcRequest
@@ -59,6 +63,7 @@ public sealed record IpcRequest
     public string? ExePath { get; init; }
     public Group? Group { get; init; }
     public string? Email { get; init; }
+    public string? Code { get; init; }
 }
 
 public sealed record IpcResponse

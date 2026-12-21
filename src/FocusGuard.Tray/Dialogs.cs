@@ -129,6 +129,15 @@ internal sealed class PinPromptDialog : StyledDialog
             e.MaximumSize = new Size(DialogWidth - 48, 0);
             Body.Controls.Add(e);
         }
+        var forgot = new LinkLabel { Text = "Forgot PIN?", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
+        forgot.LinkClicked += (_, _) =>
+        {
+            using var reset = new ForgotPinDialog();
+            if (reset.ShowDialog(this) != DialogResult.OK) return;
+            _pin.Text = reset.NewPin; // carry on as if the new PIN had been typed
+            DialogResult = DialogResult.OK;
+        };
+        Body.Controls.Add(forgot);
         var ok = AddButton("Unlock", FlatButton.Kind.Primary, DialogResult.OK);
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
         AcceptButton = ok;
@@ -183,6 +192,80 @@ internal sealed class NewPinDialog : StyledDialog
             DialogResult = DialogResult.OK;
         };
         Shown += (_, _) => _first.Box.Focus();
+    }
+}
+
+/// <summary>
+/// Forgot PIN: emails a one-time code to the parent email, then sets a new PIN with it. The code goes to the parent,
+/// so a child pressing this gets nothing.
+/// </summary>
+internal sealed class ForgotPinDialog : StyledDialog
+{
+    private readonly Label _status = Theme.Label("Sending a code to the parent email…", Theme.Body, Theme.TextSecondary);
+    private readonly TextBox _code = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 6 };
+    private readonly PinBox _first = new();
+    private readonly PinBox _second = new();
+    private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
+    private readonly FlatButton _save;
+
+    public string NewPin => _first.Text;
+
+    public ForgotPinDialog()
+        : base("FocusGuard", "Reset the PIN", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        _status.MaximumSize = new Size(DialogWidth - 48, 0);
+        _status.Margin = new Padding(0, 0, 0, 10);
+        Body.Controls.Add(_status);
+        Body.Controls.Add(Theme.Label("Code from the email", Theme.BodyBold));
+        _code.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
+        _code.Margin = new Padding(0, 4, 0, 10);
+        Body.Controls.Add(_code);
+        Body.Controls.Add(Theme.Label("New PIN (4 to 12 digits)", Theme.BodyBold));
+        Body.Controls.Add(_first);
+        Body.Controls.Add(Theme.Label("Type it again", Theme.BodyBold));
+        Body.Controls.Add(_second);
+        var again = new LinkLabel { Text = "Send a new code", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, BackColor = Color.White };
+        again.LinkClicked += async (_, _) => await SendCodeAsync();
+        Body.Controls.Add(again);
+        Body.Controls.Add(_error);
+
+        _save = AddButton("Save new PIN", FlatButton.Kind.Primary);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = _save;
+        CancelButton = cancel;
+        _save.Click += async (_, _) => await SaveAsync();
+        Shown += async (_, _) => { _code.Focus(); await SendCodeAsync(); };
+    }
+
+    private async Task SendCodeAsync()
+    {
+        _status.Text = "Sending a code to the parent email…";
+        _status.ForeColor = Theme.TextSecondary;
+        var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.RequestPinReset });
+        if (reply.Ok)
+        {
+            _status.Text = $"We've emailed a 6-digit code to {reply.Status?.ParentEmailMasked ?? "the parent email"}. It works for 15 minutes.";
+            _status.ForeColor = Theme.Ok;
+        }
+        else
+        {
+            _status.Text = reply.Error ?? "The code couldn't be sent.";
+            _status.ForeColor = Theme.Stop;
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_first.Text != _second.Text) { _error.Text = "The two PINs don't match."; return; }
+        try { PinHasher.ValidatePin(_first.Text); }
+        catch (ArgumentException ex) { _error.Text = ex.Message; return; }
+        _save.Enabled = false;
+        var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.ResetPin, Code = _code.Text.Trim(), NewPin = _first.Text });
+        _save.Enabled = true;
+        if (!reply.Ok) { _error.Text = reply.Error ?? "That didn't work."; return; }
+        DialogResult = DialogResult.OK;
     }
 }
 

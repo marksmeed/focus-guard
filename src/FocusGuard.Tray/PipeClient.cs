@@ -11,7 +11,8 @@ internal static class PipeClient
         try
         {
             await using var pipe = new NamedPipeClientStream(".", Ipc.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+            // Sending a reset code goes out to focusguard.uk, so give that longer.
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(request.Command == IpcCommands.RequestPinReset ? 30 : 5));
             await pipe.ConnectAsync(cts.Token);
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };

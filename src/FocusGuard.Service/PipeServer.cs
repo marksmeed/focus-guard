@@ -77,7 +77,9 @@ public sealed class PipeServer : BackgroundService
                 await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 var line = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
-                var response = request is null ? IpcResponse.Fail("Bad request") : Handle(request);
+                var response = request is null ? IpcResponse.Fail("Bad request")
+                    : request.Command == IpcCommands.RequestPinReset ? await RequestPinResetAsync(ct)
+                    : Handle(request);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -97,6 +99,9 @@ public sealed class PipeServer : BackgroundService
 
             case IpcCommands.AskForTime:
                 return AskForTime(request, now);
+
+            case IpcCommands.ResetPin:
+                return ResetPin(request, now);
 
             case IpcCommands.CheckForUpdates:
                 _updates.CheckNow();
@@ -205,6 +210,61 @@ public sealed class PipeServer : BackgroundService
             var hash = PinHasher.Create(request.NewPin ?? "");
             _runtime.UpdateConfig(c => c with { ParentPin = hash });
             _log.LogInformation("Parent PIN changed");
+            return IpcResponse.Success(_runtime.BuildStatus(now));
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+    }
+
+    private readonly PinReset _reset = new();
+    private static readonly HttpClient ResetHttp = new() { Timeout = TimeSpan.FromSeconds(20) };
+
+    /// <summary>
+    /// Forgot PIN: makes a one-time code and asks focusguard.uk to email it to the parent email. The website sends the
+    /// email and keeps nothing; the code's hash stays only in this service's memory.
+    /// </summary>
+    private async Task<IpcResponse> RequestPinResetAsync(CancellationToken ct)
+    {
+        var email = _runtime.Config.ParentEmail;
+        if (string.IsNullOrEmpty(email))
+            return IpcResponse.Fail("No parent email is set, so a code can't be sent. Add one in Settings next time you're in the Parent panel.");
+        var now = DateTimeOffset.Now;
+        string? code;
+        lock (_reset) code = _reset.Issue(now, out var wait);
+        if (code is null) return IpcResponse.Fail("A code was sent a moment ago. Check your email, or try again in a couple of minutes.");
+        try
+        {
+            using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["email"] = email, ["code"] = code });
+            using var reply = await ResetHttp.PostAsync(PinResetUrl, body, ct);
+            if (!reply.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)reply.StatusCode}");
+        }
+        catch (Exception ex)
+        {
+            lock (_reset) _reset.Cancel();
+            _log.LogWarning(ex, "Could not send the PIN reset code");
+            return IpcResponse.Fail("The code couldn't be sent. Check the PC is online and try again.");
+        }
+        _log.LogInformation("PIN reset code sent");
+        return IpcResponse.Success(new StatusInfo { ParentEmailMasked = ParentEmail.Mask(email) });
+    }
+
+    public static readonly Uri PinResetUrl = new("https://focusguard.uk/api/send-code.php");
+
+    private IpcResponse ResetPin(IpcRequest request, DateTimeOffset now)
+    {
+        try { PinHasher.ValidatePin(request.NewPin ?? ""); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); } // check before using up the code
+        string? error;
+        lock (_reset) error = _reset.Verify(request.Code, now);
+        if (error is not null) { _log.LogWarning("Wrong PIN reset code"); return IpcResponse.Fail(error); }
+        try
+        {
+            var hash = PinHasher.Create(request.NewPin ?? "");
+            _runtime.UpdateConfig(c => c with { ParentPin = hash });
+            _runtime.PinAttempts.RecordResult(true, now);
+            _log.LogInformation("Parent PIN reset with an emailed code");
             return IpcResponse.Success(_runtime.BuildStatus(now));
         }
         catch (ArgumentException ex)
