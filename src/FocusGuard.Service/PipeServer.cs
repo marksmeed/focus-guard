@@ -17,6 +17,9 @@ public sealed class PipeServer : BackgroundService
     private readonly UpdateService _updates;
     private readonly ILogger<PipeServer> _log;
 
+    /// <summary>Set by <see cref="PhoneLinkService"/>, which also runs phones' commands through <see cref="HandleFromPhone"/>.</summary>
+    public PhoneLink? Phones { get; set; }
+
     public PipeServer(LimiterRuntime runtime, UpdateService updates, ILogger<PipeServer> log)
     {
         _runtime = runtime;
@@ -79,6 +82,7 @@ public sealed class PipeServer : BackgroundService
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.RequestPinReset ? await RequestPinResetAsync(ct)
+                    : request.Command == IpcCommands.PairPhone ? await PairPhoneAsync(request, ct)
                     : Handle(request);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
@@ -129,31 +133,77 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SetAutoSort:
+            case IpcCommands.RemovePhone:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
-                return request.Command switch
-                {
-                    IpcCommands.StartOverride => StartOverride(request, now),
-                    IpcCommands.ClearOverrides => ClearOverrides(now),
-                    IpcCommands.SetPin => SetPin(request, now),
-                    IpcCommands.SetEnabled => SetEnabled(request, now),
-                    IpcCommands.SetAppGroup => SetAppGroup(request, now),
-                    IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
-                    IpcCommands.SetAutoSort => SetAutoSort(request, now),
-                    IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
-                    IpcCommands.EndMaintenance => EndMaintenance(now),
-                    IpcCommands.DeclineRequest => DeclineRequest(request, now),
-                    IpcCommands.SetParentEmail => SetParentEmail(request, now),
-                    IpcCommands.SaveGroup => SaveGroup(request, now),
-                    IpcCommands.DeleteGroup => DeleteGroup(request, now),
-                    IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
-                    _ => Maintenance(request, now),
-                };
+                return Run(request, now);
 
             default:
                 return IpcResponse.Fail("Unknown command");
         }
     }
+
+    /// <summary>
+    /// Runs a parent command from a paired phone. The phone proved itself with its key, so there is no PIN.
+    /// <see cref="PhoneLink"/> decides which commands a phone may send.
+    /// </summary>
+    public IpcResponse HandleFromPhone(IpcRequest request, string phoneName)
+    {
+        var now = DateTimeOffset.Now;
+        _log.LogInformation("{Command} from {Phone}", request.Command, phoneName);
+        var response = Run(request, now, phoneName);
+        // A parent who sets a new PIN from their phone shouldn't then be locked out by earlier wrong guesses.
+        if (request.Command == IpcCommands.SetPin && response.Ok) _runtime.PinAttempts.RecordResult(true, now);
+        return response;
+    }
+
+    private async Task<IpcResponse> PairPhoneAsync(IpcRequest request, CancellationToken ct)
+    {
+        if (CheckPin(request.Pin, DateTimeOffset.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (Phones is null) return IpcResponse.Fail("FocusGuard is still starting. Try again in a moment.");
+        try
+        {
+            return new IpcResponse { Ok = true, PhoneOffer = await Phones.CreateOfferAsync(ct) };
+        }
+        catch (InvalidOperationException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _log.LogWarning(ex, "Could not make a phone code");
+            return IpcResponse.Fail("Couldn't reach focusguard.uk. Check the PC is online and try again.");
+        }
+    }
+
+    private IpcResponse RemovePhone(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.PhoneId is null || Phones?.Remove(request.PhoneId) != true) return IpcResponse.Fail("That phone isn't connected any more.");
+        _log.LogInformation("Phone {Id} removed at the PC", request.PhoneId);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>Runs a command that has already passed its PIN or phone check. <paramref name="phone"/> is null at the PC.</summary>
+    private IpcResponse Run(IpcRequest request, DateTimeOffset now, string? phone = null) => request.Command switch
+    {
+        IpcCommands.StartOverride => StartOverride(request, now, phone),
+        IpcCommands.ClearOverrides => ClearOverrides(now),
+        IpcCommands.SetPin => SetPin(request, now),
+        IpcCommands.SetEnabled => SetEnabled(request, now),
+        IpcCommands.SetAppGroup => SetAppGroup(request, now),
+        IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
+        IpcCommands.SetAutoSort => SetAutoSort(request, now),
+        IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
+        IpcCommands.EndMaintenance => EndMaintenance(now),
+        IpcCommands.DeclineRequest => DeclineRequest(request, now),
+        IpcCommands.SetParentEmail => SetParentEmail(request, now),
+        IpcCommands.SaveGroup => SaveGroup(request, now),
+        IpcCommands.DeleteGroup => DeleteGroup(request, now),
+        IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.RemovePhone => RemovePhone(request, now),
+        IpcCommands.Maintenance => Maintenance(request, now),
+        _ => IpcResponse.Fail("Unknown command"),
+    };
 
     private string? CheckPin(string? pin, DateTimeOffset now, bool allowWhenUnset)
     {
@@ -190,14 +240,14 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now)
+    private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now, string? phone = null)
     {
         if (request.Kind is not { } kind) return IpcResponse.Fail("Choose what to allow.");
         if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 12 hours.");
         if (kind == OverrideKind.UnlockItem && string.IsNullOrWhiteSpace(request.RuleId)) return IpcResponse.Fail("Choose an app or website.");
 
         var ruleId = kind == OverrideKind.UnlockItem ? request.RuleId : null;
-        var entry = new Override { Kind = kind, RuleId = ruleId, Until = now.AddMinutes(request.Minutes), Source = "pin" };
+        var entry = new Override { Kind = kind, RuleId = ruleId, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
         _runtime.UpdateState(s => s with
         {
             // A new mode replaces any running mode, so "latest wins" is also what the parent sees.
@@ -214,8 +264,8 @@ public sealed class PipeServer : BackgroundService
             OverrideKind.UnlockItem => _runtime.NameForRule(ruleId),
             _ => "Homework mode",
         };
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, with the PIN at this PC"));
-        _log.LogInformation("Override started at the PC: {Kind} {Rule} for {Minutes} minutes", kind, ruleId, request.Minutes);
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone}")}"));
+        _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, ruleId, request.Minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

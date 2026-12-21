@@ -1,0 +1,116 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace FocusGuard.Core;
+
+/// <summary>One parent's phone that can control this PC.</summary>
+public sealed record PairedPhone
+{
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    public DateTimeOffset PairedAt { get; init; }
+    /// <summary>Key for messages from the phone (base64url).</summary>
+    public string UpKey { get; init; } = "";
+    /// <summary>Key for messages to the phone (base64url).</summary>
+    public string DownKey { get; init; } = "";
+    /// <summary>The highest message number accepted, so no message works twice.</summary>
+    public long LastNumber { get; init; }
+    public PushSubscription? Push { get; init; }
+}
+
+/// <summary>Where to send alerts for a phone, as given by its browser.</summary>
+public sealed record PushSubscription(string Endpoint, string P256dh, string Auth);
+
+/// <summary>What the PC keeps about the phone link, in its own file away from the settings.</summary>
+public sealed record PhoneLinkData
+{
+    /// <summary>This PC's random id and password at the relay. Null until a phone is first connected.</summary>
+    public string? PcId { get; init; }
+    public string? PcToken { get; init; }
+    public List<PairedPhone> Phones { get; init; } = new();
+    /// <summary>Phones removed here that the relay hasn't been told about yet.</summary>
+    public List<string> Removed { get; init; } = new();
+}
+
+/// <summary>A paired phone, as shown in the Parent panel.</summary>
+public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts);
+
+/// <summary>A message from a phone, once opened.</summary>
+public sealed record PhoneCommand
+{
+    /// <summary>Always rises; the phone's clock in milliseconds.</summary>
+    public long N { get; init; }
+    /// <summary>Lets the phone match the result to what it asked.</summary>
+    public string Id { get; init; } = "";
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "invite" or "removePhone".</summary>
+    public string Do { get; init; } = "";
+    public OverrideKind? Kind { get; init; }
+    public string? Rule { get; init; }
+    public int Minutes { get; init; }
+    public bool? On { get; init; }
+    /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>
+    public string? App { get; init; }
+    public Group? Group { get; init; }
+    public string? GroupId { get; init; }
+    public string? NewPin { get; init; }
+    public string? Phone { get; init; }
+    public PushSubscription? Push { get; init; }
+}
+
+/// <param name="Link">For "invite": the text for the QR code.</param>
+public sealed record PhoneResult(string Id, bool Ok, string? Error = null, string? Link = null);
+
+/// <summary>Builds the snapshots sent to phones: only what the app shows, with no file paths.</summary>
+public static class PhoneSnapshots
+{
+    public static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web)
+    {
+        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
+    };
+
+    private const int MaxActivity = 200;
+    private const int MaxApps = 600;
+
+    /// <summary>A short id for an app, so its file path stays on the PC.</summary>
+    public static string AppId(string path) =>
+        PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
+
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results) => new
+    {
+        pc = pcName,
+        child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
+        enabled = s.Enabled,
+        mode = s.Mode,
+        until = s.ModeUntil,
+        unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
+            .Select(o => new { rule = o.RuleId, name = RuleName(s, o.RuleId), until = o.Until }).ToList(),
+        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = r.ItemName, minutes = r.Minutes, at = r.At }).ToList(),
+        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.DailyLimitMinutes, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        defaultGroup = s.DefaultGroup,
+        version = s.AppVersion,
+        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId }).ToList(),
+        results = results.ToList(),
+    };
+
+    public static object Apps(StatusInfo s) => new
+    {
+        apps = s.SeenApps.Take(MaxApps).Select(a => new
+        {
+            id = AppId(a.Path),
+            name = a.DisplayName,
+            exe = a.ExeName,
+            group = a.Group,
+            groupId = a.GroupId,
+            isNew = a.RuleId is null ? true : (bool?)null,
+        }).ToList(),
+        rules = s.Rules.Where(r => r.Group != Group.Always).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind }).ToList(),
+    };
+
+    public static object Activity(IEnumerable<ActivityEntry> entries) => new
+    {
+        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = e.ItemName, detail = e.Detail }).ToList(),
+    };
+
+    private static string RuleName(StatusInfo s, string? ruleId) => s.Rules.FirstOrDefault(r => r.Id == ruleId)?.Name ?? "Other apps and sites";
+}

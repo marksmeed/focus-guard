@@ -20,6 +20,10 @@ public sealed class Store
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
 
+    /// <summary>The phone link's keys, in a folder only SYSTEM and administrators can read.</summary>
+    public string PhoneDirectory => Path.Combine(Directory, "phone");
+    public string PhoneLinkPath => Path.Combine(PhoneDirectory, "phones.json");
+
     public Store(string directory)
     {
         Directory = directory;
@@ -43,6 +47,10 @@ public sealed class Store
     public Dictionary<string, string> LoadStoreCategories() => Load(StoreCategoriesPath, () => new Dictionary<string, string>());
 
     public void SaveStoreCategories(Dictionary<string, string> categories) => Save(StoreCategoriesPath, categories);
+
+    public PhoneLinkData LoadPhoneLink() => Load(PhoneLinkPath, () => new PhoneLinkData());
+
+    public void SavePhoneLink(PhoneLinkData data) => Save(PhoneLinkPath, data);
 
     /// <summary>The downloaded app list, if there is one and its signature is still valid.</summary>
     public CategoryList? LoadDownloadedCategories()

@@ -40,6 +40,9 @@ public sealed class LimiterRuntime
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
     public string UpdateStatus { get => _updateStatus; set => _updateStatus = value; }
 
+    /// <summary>The connected phones, set by the phone link.</summary>
+    public Func<List<PhoneSummary>>? PhonesSource { get; set; }
+
     public LimiterRuntime(Store store, ILogger<LimiterRuntime> log)
     {
         _store = store;
@@ -433,6 +436,7 @@ public sealed class LimiterRuntime
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
+                Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
             };
         }

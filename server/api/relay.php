@@ -1,0 +1,264 @@
+<?php
+// FocusGuard: passes sealed messages between a PC and the parents' phones, and forwards sealed alerts.
+//
+// Everything in a "body" is encrypted by the PC or the phone, with keys this server never sees (docs/phone-link.md).
+// It stores random ids, hashes of their tokens, when each last connected, and the latest sealed messages. Nothing else.
+//
+// Settings (database and alert-signing key) are in ../../fg-relay/config.php, outside public_html. server/relay-setup.php
+// makes that file's key and the tables.
+
+declare(strict_types=1);
+
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+
+const MESSAGE_SECONDS = 600;      // how long a phone's message waits for the PC
+const OFFER_SECONDS = 1200;       // a little longer than the PC keeps its side
+const WATCHING_SECONDS = 20;      // a phone that asked this recently has the app open
+const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
+const MAX_PHONES = 10;
+const MAX_WAITING = 50;
+const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072];
+const PUSH_HOSTS = '/^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+(\.[a-z0-9-]+)?\.notify\.windows\.com)$/';
+
+final class Refusal extends Exception {
+    public function __construct(public string $reason, public int $status = 400) { parent::__construct($reason); }
+}
+
+function answer(array $data, int $status = 200): never {
+    http_response_code($status);
+    echo json_encode($data, JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function text(array $in, string $name, string $pattern): string {
+    $value = $in[$name] ?? null;
+    if (!is_string($value) || !preg_match($pattern, $value)) throw new Refusal("bad $name");
+    return $value;
+}
+
+function id(array $in, string $name): string { return text($in, $name, '/^[A-Za-z0-9_-]{22}$/D'); }
+
+function body(array $in, int $max): string {
+    $value = $in['body'] ?? null;
+    if (!is_string($value) || strlen($value) > $max) throw new Refusal('bad body', 413);
+    if (!preg_match('/^[A-Za-z0-9_-]+$/D', $value)) throw new Refusal('bad body');
+    return $value;
+}
+
+function run(PDO $db, string $sql, array $args = []): PDOStatement {
+    $q = $db->prepare($sql);
+    $q->execute($args);
+    return $q;
+}
+
+/** Counts one use of $key and refuses once it is over $max in the current hour. */
+function limit(PDO $db, string $key, int $max): void {
+    $hour = intdiv(time(), 3600);
+    $hash = hash('sha256', "focusguard:$hour:$key");
+    run($db, 'INSERT INTO fg_limits (id, hour, uses) VALUES (?, ?, 1) ON DUPLICATE KEY UPDATE uses = uses + 1', [$hash, $hour]);
+    if ((int)run($db, 'SELECT uses FROM fg_limits WHERE id = ?', [$hash])->fetchColumn() > $max) throw new Refusal('too many', 429);
+}
+
+function signIn(PDO $db, string $table, string $id, string $token, string $missing): array {
+    $row = run($db, "SELECT * FROM $table WHERE id = ?", [$id])->fetch();
+    if (!$row) throw new Refusal($missing, 403);
+    if (!hash_equals($row['token'], hash('sha256', $token))) throw new Refusal('denied', 403);
+    return $row;
+}
+
+function b64u(string $data): string { return rtrim(strtr(base64_encode($data), '+/', '-_'), '='); }
+
+/** The signed note (RFC 8292) that tells the push service who is sending. */
+function vapid(array $config, string $endpoint): string {
+    $url = parse_url($endpoint);
+    $claims = ['aud' => "https://{$url['host']}", 'exp' => time() + 43200, 'sub' => $config['vapid_subject']];
+    $input = b64u('{"typ":"JWT","alg":"ES256"}') . '.' . b64u(json_encode($claims, JSON_UNESCAPED_SLASHES));
+    if (!openssl_sign($input, $der, $config['vapid_private'], OPENSSL_ALGO_SHA256)) throw new RuntimeException('Could not sign');
+    // OpenSSL writes SEQUENCE { INTEGER r, INTEGER s }; the note needs r and s as 32 bytes each.
+    $at = 2;
+    $raw = '';
+    for ($i = 0; $i < 2; $i++) {
+        $length = ord($der[$at + 1]);
+        $raw .= str_pad(ltrim(substr($der, $at + 2, $length), "\0"), 32, "\0", STR_PAD_LEFT);
+        $at += 2 + $length;
+    }
+    return "vapid t=$input." . b64u($raw) . ", k={$config['vapid_public']}";
+}
+
+function push(array $config, string $endpoint, string $sealed): void {
+    $url = parse_url($endpoint);
+    $ok = is_array($url) && ($url['scheme'] ?? '') === 'https' && preg_match(PUSH_HOSTS, $url['host'] ?? '')
+        && !isset($url['port']) && !isset($url['user']) && !isset($url['pass']);
+    // A test setup can send alerts to itself instead.
+    if (!$ok && !(isset($config['push_test_prefix']) && str_starts_with($endpoint, $config['push_test_prefix']))) throw new Refusal('bad endpoint');
+    $curl = curl_init($endpoint);
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true,
+        CURLOPT_POSTFIELDS => $sealed,
+        CURLOPT_RETURNTRANSFER => true,
+        CURLOPT_FOLLOWLOCATION => false,
+        CURLOPT_TIMEOUT => 15,
+        CURLOPT_HTTPHEADER => [
+            'Content-Type: application/octet-stream', 'Content-Encoding: aes128gcm', 'TTL: 1800', 'Urgency: high',
+            'Authorization: ' . vapid($config, $endpoint),
+        ],
+    ]);
+    curl_exec($curl);
+    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    if ($status === 404 || $status === 410) throw new Refusal('gone', 410);
+    if ($status < 200 || $status > 299) throw new Refusal("push $status", 502);
+}
+
+function handle(PDO $db, array $config, array $in): array {
+    $now = time();
+    $op = is_string($in['op'] ?? null) ? $in['op'] : '';
+    if ($op === 'key') return ['key' => $config['vapid_public']];
+
+    $connection = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    $pc = id($in, 'pc');
+    $token = text($in, 'token', '/^[A-Za-z0-9_-]{43}$/D');
+
+    if ($op === 'pc.register') {
+        $row = run($db, 'SELECT token FROM fg_pcs WHERE id = ?', [$pc])->fetch();
+        if (!$row) {
+            limit($db, "register:$connection", 20);
+            run($db, 'INSERT IGNORE INTO fg_pcs (id, token, seen) VALUES (?, ?, ?)', [$pc, hash('sha256', $token), $now]);
+        }
+        signIn($db, 'fg_pcs', $pc, $token, 'unknown');
+        return [];
+    }
+
+    if ($op === 'phone.pair') {
+        limit($db, "pair:$connection", 30);
+        $phone = id($in, 'phone');
+        $pair = id($in, 'pair');
+        $body = body($in, 2048);
+        $db->beginTransaction();
+        // Deleting the offer is what claims it, so two phones can't use one code.
+        $claimed = run($db, 'DELETE FROM fg_offers WHERE id = ? AND pc = ? AND expires > ?', [$pair, $pc, $now])->rowCount();
+        if ($claimed !== 1) { $db->rollBack(); throw new Refusal('expired', 404); }
+        if ((int)run($db, 'SELECT COUNT(*) FROM fg_phones WHERE pc = ?', [$pc])->fetchColumn() >= MAX_PHONES) {
+            $db->rollBack();
+            throw new Refusal('too many phones', 409);
+        }
+        run($db, 'INSERT INTO fg_phones (id, pc, token, seen) VALUES (?, ?, ?, ?)', [$phone, $pc, hash('sha256', $token), $now]);
+        run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, 'pair', $body, $now + MESSAGE_SECONDS]);
+        $db->commit();
+        return [];
+    }
+
+    if (str_starts_with($op, 'phone.')) {
+        $phone = id($in, 'phone');
+        $row = signIn($db, 'fg_phones', $phone, $token, 'gone');
+        if ($row['pc'] !== $pc) throw new Refusal('gone', 403);
+        switch ($op) {
+            case 'phone.poll':
+                run($db, 'UPDATE fg_phones SET seen = ? WHERE id = ?', [$now, $phone]);
+                $have = is_array($in['have'] ?? null) ? $in['have'] : [];
+                $slots = [];
+                foreach (run($db, 'SELECT slot, version FROM fg_slots WHERE phone = ?', [$phone])->fetchAll() as $s) {
+                    if ((int)($have[$s['slot']] ?? 0) === (int)$s['version']) continue;
+                    $full = run($db, 'SELECT version, body FROM fg_slots WHERE phone = ? AND slot = ?', [$phone, $s['slot']])->fetch();
+                    if ($full) $slots[$s['slot']] = ['version' => (int)$full['version'], 'body' => $full['body']];
+                }
+                $seen = (int)run($db, 'SELECT seen FROM fg_pcs WHERE id = ?', [$pc])->fetchColumn();
+                return ['time' => (int)(microtime(true) * 1000), 'pcSeen' => max(0, $now - $seen), 'slots' => (object)$slots];
+
+            case 'phone.send':
+                $body = body($in, 8192);
+                $waiting = (int)run($db, 'SELECT COUNT(*) FROM fg_messages WHERE phone = ? AND expires > ?', [$phone, $now])->fetchColumn();
+                if ($waiting >= MAX_WAITING) throw new Refusal('too many', 429);
+                run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, 'command', $body, $now + MESSAGE_SECONDS]);
+                run($db, 'UPDATE fg_phones SET seen = ? WHERE id = ?', [$now, $phone]);
+                return [];
+
+            case 'phone.leave':
+                removePhone($db, $pc, $phone);
+                return [];
+        }
+        throw new Refusal('bad op');
+    }
+
+    signIn($db, 'fg_pcs', $pc, $token, 'unknown');
+    switch ($op) {
+        case 'pc.offer':
+            limit($db, "offer:$pc", 40);
+            run($db, 'INSERT INTO fg_offers (id, pc, expires) VALUES (?, ?, ?)', [id($in, 'pair'), $pc, $now + OFFER_SECONDS]);
+            return [];
+
+        case 'pc.poll':
+            run($db, 'UPDATE fg_pcs SET seen = ? WHERE id = ?', [$now, $pc]);
+            foreach (array_slice(is_array($in['ack'] ?? null) ? $in['ack'] : [], 0, 100) as $done) {
+                if (is_int($done)) run($db, 'DELETE FROM fg_messages WHERE id = ? AND pc = ?', [$done, $pc]);
+            }
+            $messages = [];
+            foreach (run($db, 'SELECT id, phone, kind, body FROM fg_messages WHERE pc = ? AND expires > ? ORDER BY id LIMIT 50', [$pc, $now]) as $m) {
+                $messages[] = ['id' => (int)$m['id'], 'phone' => $m['phone'], 'kind' => $m['kind'], 'body' => $m['body']];
+            }
+            $phones = [];
+            $watching = [];
+            foreach (run($db, 'SELECT id, seen FROM fg_phones WHERE pc = ?', [$pc]) as $p) {
+                $phones[] = $p['id'];
+                if ((int)$p['seen'] > $now - WATCHING_SECONDS) $watching[] = $p['id'];
+            }
+            $pairing = (bool)run($db, 'SELECT 1 FROM fg_offers WHERE pc = ? AND expires > ? LIMIT 1', [$pc, $now])->fetchColumn();
+            if (random_int(1, 200) === 1) tidy($db, $now);
+            return [
+                'time' => (int)(microtime(true) * 1000), 'next' => $watching || $pairing ? 2 : 10,
+                'messages' => $messages, 'watching' => $watching, 'phones' => $phones,
+            ];
+
+        case 'pc.put':
+            $phone = id($in, 'phone');
+            $slot = is_string($in['slot'] ?? null) && isset(SLOTS[$in['slot']]) ? $in['slot'] : throw new Refusal('bad slot');
+            $body = body($in, SLOTS[$slot]);
+            if (!run($db, 'SELECT 1 FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->fetchColumn()) throw new Refusal('gone', 410);
+            run($db, 'INSERT INTO fg_slots (phone, slot, version, body) VALUES (?, ?, 1, ?) ON DUPLICATE KEY UPDATE version = version + 1, body = VALUES(body)', [$phone, $slot, $body]);
+            return [];
+
+        case 'pc.remove':
+            removePhone($db, $pc, id($in, 'phone'));
+            return [];
+
+        case 'pc.push':
+            limit($db, "push:$pc", 120);
+            $endpoint = text($in, 'endpoint', '/^https?:\/\/[\x21-\x7e]{1,1000}$/D');
+            push($config, $endpoint, (string)base64_decode(strtr(body($in, 5400), '-_', '+/')));
+            return [];
+    }
+    throw new Refusal('bad op');
+}
+
+function removePhone(PDO $db, string $pc, string $phone): void {
+    if (run($db, 'DELETE FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->rowCount() === 0) return;
+    run($db, 'DELETE FROM fg_slots WHERE phone = ?', [$phone]);
+    run($db, 'DELETE FROM fg_messages WHERE phone = ?', [$phone]);
+}
+
+function tidy(PDO $db, int $now): void {
+    run($db, 'DELETE FROM fg_messages WHERE expires <= ?', [$now]);
+    run($db, 'DELETE FROM fg_offers WHERE expires <= ?', [$now]);
+    run($db, 'DELETE FROM fg_limits WHERE hour < ?', [intdiv($now, 3600)]);
+    foreach (run($db, 'SELECT p.id, p.pc FROM fg_phones p LEFT JOIN fg_pcs c ON c.id = p.pc WHERE p.seen < ? OR c.id IS NULL OR c.seen < ? LIMIT 100',
+        [$now - UNUSED_SECONDS, $now - UNUSED_SECONDS])->fetchAll() as $old) removePhone($db, $old['pc'], $old['id']);
+    run($db, 'DELETE FROM fg_pcs WHERE seen < ?', [$now - UNUSED_SECONDS]);
+}
+
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') answer(['ok' => false, 'error' => 'POST only'], 405);
+try {
+    if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 300000) throw new Refusal('too large', 413);
+    $in = json_decode((string)file_get_contents('php://input', false, null, 0, 300001), true, 8);
+    if (!is_array($in)) throw new Refusal('bad request');
+    $config = require (getenv('FG_RELAY_CONFIG') ?: dirname(__DIR__, 2) . '/fg-relay/config.php');
+    $db = new PDO($config['dsn'], $config['user'], $config['password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+    answer(['ok' => true] + handle($db, $config, $in));
+} catch (Refusal $e) {
+    answer(['ok' => false, 'error' => $e->reason], $e->status);
+} catch (Throwable $e) {
+    error_log('FocusGuard relay: ' . $e->getMessage());
+    answer(['ok' => false, 'error' => 'server'], 500);
+}

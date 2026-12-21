@@ -1,0 +1,66 @@
+using System.Net.Http.Json;
+using System.Text.Json;
+
+namespace FocusGuard.Core;
+
+/// <summary>A refusal from the relay. <see cref="Code"/> is its short reason, e.g. "unknown" or "gone".</summary>
+public sealed class RelayException : Exception
+{
+    public RelayException(string code) : base($"The relay answered '{code}'.") => Code = code;
+    public string Code { get; }
+}
+
+public sealed record RelayMessage(long Id, string Phone, string Kind, string Body);
+
+/// <param name="Time">The relay's clock, in milliseconds.</param>
+/// <param name="Next">Seconds until the PC should ask again.</param>
+/// <param name="Watching">Phones that have the app open.</param>
+/// <param name="Phones">Every phone the relay knows for this PC.</param>
+public sealed record RelayPoll(long Time, int Next, List<RelayMessage> Messages, List<string> Watching, List<string> Phones);
+
+/// <summary>Talks to server/api/relay.php. Everything passed through is already sealed.</summary>
+public sealed class PhoneRelay
+{
+    public const string DefaultUrl = "https://focusguard.uk/api/relay.php";
+    public const string DefaultAppUrl = "https://focusguard.uk/app/";
+
+    private readonly HttpClient _http;
+    private readonly string _url;
+
+    public PhoneRelay(HttpClient http, string url = DefaultUrl)
+    {
+        _http = http;
+        _url = url;
+    }
+
+    public Task RegisterAsync(string pc, string token, CancellationToken ct) => CallAsync(new { op = "pc.register", pc, token }, ct);
+
+    public Task OfferAsync(string pc, string token, string pair, CancellationToken ct) => CallAsync(new { op = "pc.offer", pc, token, pair }, ct);
+
+    /// <param name="ack">Messages already dealt with, which the relay can delete.</param>
+    public async Task<RelayPoll> PollAsync(string pc, string token, IReadOnlyCollection<long> ack, CancellationToken ct) =>
+        (await CallAsync(new { op = "pc.poll", pc, token, ack }, ct)).Deserialize<RelayPoll>(PhoneSnapshots.Json) ?? throw new RelayException("empty");
+
+    public Task PutAsync(string pc, string token, string phone, string slot, string body, CancellationToken ct) =>
+        CallAsync(new { op = "pc.put", pc, token, phone, slot, body }, ct);
+
+    public Task RemoveAsync(string pc, string token, string phone, CancellationToken ct) => CallAsync(new { op = "pc.remove", pc, token, phone }, ct);
+
+    /// <summary>Passes on an encrypted alert. Throws "gone" when the phone has stopped taking alerts.</summary>
+    public Task PushAsync(string pc, string token, string endpoint, string body, CancellationToken ct) =>
+        CallAsync(new { op = "pc.push", pc, token, endpoint, body }, ct);
+
+    private async Task<JsonElement> CallAsync(object request, CancellationToken ct)
+    {
+        using var reply = await _http.PostAsJsonAsync(_url, request, PhoneSnapshots.Json, ct);
+        JsonElement json;
+        try { json = await reply.Content.ReadFromJsonAsync<JsonElement>(PhoneSnapshots.Json, ct); }
+        catch (Exception ex) when (ex is JsonException or NotSupportedException or InvalidOperationException)
+        {
+            throw new RelayException($"http {(int)reply.StatusCode}");
+        }
+        if (json.ValueKind != JsonValueKind.Object) throw new RelayException($"http {(int)reply.StatusCode}");
+        if (json.TryGetProperty("ok", out var ok) && ok.ValueKind == JsonValueKind.True) return json;
+        throw new RelayException(json.TryGetProperty("error", out var e) ? e.ToString() : $"http {(int)reply.StatusCode}");
+    }
+}

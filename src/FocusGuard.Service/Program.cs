@@ -33,7 +33,9 @@ builder.Services.AddHostedService<Watchdog>();
 if (role.IsEnforcer)
 {
     builder.Services.AddHostedService<ProcessEnforcer>();
-    builder.Services.AddHostedService<PipeServer>();
+    builder.Services.AddSingleton<PipeServer>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<PipeServer>());
+    builder.Services.AddHostedService<PhoneLinkService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());

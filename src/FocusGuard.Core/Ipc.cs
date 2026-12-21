@@ -59,6 +59,10 @@ public static class IpcCommands
     public const string ResetPin = "resetPin";
     /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
     public const string SetAutoSort = "setAutoSort";
+    /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
+    public const string PairPhone = "pairPhone";
+    /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
+    public const string RemovePhone = "removePhone";
 }
 
 public sealed record IpcRequest
@@ -79,6 +83,8 @@ public sealed record IpcRequest
     public string? GroupId { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
+    /// <summary>For RemovePhone.</summary>
+    public string? PhoneId { get; init; }
 }
 
 public sealed record IpcResponse
@@ -89,6 +95,8 @@ public sealed record IpcResponse
     public List<ActivityEntry>? Activity { get; init; }
     /// <summary>For SaveGroup: the id of the group saved.</summary>
     public string? GroupId { get; init; }
+    /// <summary>For PairPhone: the code to show as a QR code.</summary>
+    public PhoneOffer? PhoneOffer { get; init; }
 
     public static IpcResponse Success(StatusInfo? status = null) => new() { Ok = true, Status = status };
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
@@ -134,4 +142,6 @@ public sealed record StatusInfo
     public string UpdateStatus { get; init; } = "";
     /// <summary>The parent email, masked (e.g. "m*****@example.com"), or null if none is set.</summary>
     public string? ParentEmailMasked { get; init; }
+    /// <summary>Parents' phones that can control this PC.</summary>
+    public List<PhoneSummary> Phones { get; init; } = new();
 }
