@@ -38,34 +38,80 @@ public static class PinHasher
 /// <summary>Locks out PIN entry after repeated wrong guesses.</summary>
 public sealed class PinAttemptLimiter
 {
+    private readonly object _gate = new();
     private readonly int _maxFailures;
     private readonly TimeSpan _lockout;
-    private int _failures;
-    private DateTimeOffset _lockedUntil = DateTimeOffset.MinValue;
+    private static readonly TimeSpan MaxLockout = TimeSpan.FromHours(24);
+    private PinAttempts _now;
 
-    public PinAttemptLimiter(int maxFailures = 5, TimeSpan? lockout = null)
+    public PinAttemptLimiter(int maxFailures = 5, TimeSpan? lockout = null, PinAttempts? saved = null)
     {
         _maxFailures = maxFailures;
         _lockout = lockout ?? TimeSpan.FromMinutes(5);
+        _now = saved ?? new PinAttempts();
     }
+
+    /// <summary>Called after each change, with the counts to save, so a restart doesn't reset them.</summary>
+    public Action<PinAttempts>? Changed { get; set; }
+
+    public PinAttempts Current { get { lock (_gate) return _now; } }
 
     public bool IsLockedOut(DateTimeOffset now, out DateTimeOffset until)
     {
-        until = _lockedUntil;
-        return now < _lockedUntil;
+        lock (_gate)
+        {
+            until = _now.LockedUntil ?? DateTimeOffset.MinValue;
+            return now < until;
+        }
+    }
+
+    /// <summary>
+    /// Checks a PIN guess and counts it as one locked step, so guesses made at the same time can't slip past the
+    /// limit. Returns null if <paramref name="verify"/> said yes, otherwise when the next guess is allowed (now if
+    /// not locked out).
+    /// </summary>
+    public (bool Ok, DateTimeOffset? LockedUntil) Check(Func<bool> verify, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            if (_now.LockedUntil is { } locked && now < locked) return (false, locked);
+            var ok = verify();
+            RecordLocked(ok, now);
+            return (ok, _now.LockedUntil is { } l && now < l ? l : null);
+        }
     }
 
     public void RecordResult(bool success, DateTimeOffset now)
     {
+        lock (_gate) RecordLocked(success, now);
+    }
+
+    private void RecordLocked(bool success, DateTimeOffset now)
+    {
+        var before = _now;
         if (success)
         {
-            _failures = 0;
-            return;
+            _now = new PinAttempts();
         }
-        if (++_failures >= _maxFailures)
+        else if (_now.Failures + 1 >= _maxFailures)
         {
-            _failures = 0;
-            _lockedUntil = now + _lockout;
+            // Each lockout in a row is twice as long as the last: 5 minutes, 10, 20 ... up to a day.
+            var length = TimeSpan.FromTicks(Math.Min(MaxLockout.Ticks, _lockout.Ticks << Math.Min(_now.Lockouts, 16)));
+            _now = new PinAttempts { Failures = 0, Lockouts = _now.Lockouts + 1, LockedUntil = now + length };
         }
+        else
+        {
+            _now = _now with { Failures = _now.Failures + 1 };
+        }
+        if (_now != before) Changed?.Invoke(_now);
     }
+}
+
+/// <summary>Wrong PIN guesses so far, kept in the state file so restarting the service doesn't reset them.</summary>
+public sealed record PinAttempts
+{
+    public int Failures { get; init; }
+    /// <summary>Lockouts in a row since the last right PIN; each one lasts longer.</summary>
+    public int Lockouts { get; init; }
+    public DateTimeOffset? LockedUntil { get; init; }
 }

@@ -36,6 +36,31 @@ public class PinAndStoreTests
     }
 
     [Fact]
+    public void LockoutsGetLongerAndSurviveARestart()
+    {
+        PinAttempts? saved = null;
+        var limiter = new PinAttemptLimiter { Changed = a => saved = a };
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 5; i++) limiter.RecordResult(false, now);
+        now = now.AddMinutes(5);
+        for (var i = 0; i < 5; i++) limiter.RecordResult(false, now);
+        Assert.True(limiter.IsLockedOut(now.AddMinutes(9), out _)); // second lockout: 10 minutes
+        var restarted = new PinAttemptLimiter(saved: saved);
+        Assert.True(restarted.IsLockedOut(now.AddMinutes(9), out _));
+        Assert.False(restarted.IsLockedOut(now.AddMinutes(10), out _));
+    }
+
+    [Fact]
+    public void GuessesAtTheSameTimeCantPassTheLimit()
+    {
+        var limiter = new PinAttemptLimiter();
+        var now = DateTimeOffset.UtcNow;
+        var checkedCount = 0;
+        Parallel.For(0, 64, _ => limiter.Check(() => { Interlocked.Increment(ref checkedCount); Thread.Sleep(1); return false; }, now));
+        Assert.Equal(5, checkedCount);
+    }
+
+    [Fact]
     public void ConfigAndStateRoundTripThroughJson()
     {
         var dir = Path.Combine(Path.GetTempPath(), "fg-test-" + Guid.NewGuid());

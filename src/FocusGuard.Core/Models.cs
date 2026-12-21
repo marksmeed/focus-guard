@@ -173,6 +173,9 @@ public sealed record LimiterState
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
+
+    /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
+    public PinAttempts? PinAttempts { get; init; }
 }
 
 /// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>
