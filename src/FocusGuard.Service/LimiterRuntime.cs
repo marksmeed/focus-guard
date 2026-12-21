@@ -23,7 +23,7 @@ public sealed class LimiterRuntime
     private bool _seenDirty;
     private DateTimeOffset _seenSavedAt = DateTimeOffset.MinValue;
 
-    public PinAttemptLimiter PinAttempts { get; } = new();
+    public PinAttemptLimiter PinAttempts { get; private set; } = new();
 
     /// <summary>The running version, e.g. "0.2.0".</summary>
     public static string AppVersion
@@ -82,6 +82,8 @@ public sealed class LimiterRuntime
             catch (Exception ex) { log.LogWarning(ex, "Could not read this PC's accounts"); }
         }
         _state = state ?? new LimiterState();
+        PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
+        PinAttempts.Changed = attempts => UpdateState(s => s with { PinAttempts = attempts });
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) store.SaveConfig(_config);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
