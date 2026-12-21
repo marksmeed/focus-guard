@@ -65,7 +65,8 @@ public static class CliCommands
             return 2;
         }
         var store = new Store(Store.DefaultDirectory);
-        if (File.Exists(store.ConfigPath) && store.LoadConfig().ParentPin is not null)
+        if ((File.Exists(store.ConfigPath) && store.LoadConfig().ParentPin is not null) ||
+            (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is not null))
         {
             Console.Error.WriteLine("FocusGuard already has settings with a parent PIN. Use set-pin with the current PIN instead.");
             return 3;
