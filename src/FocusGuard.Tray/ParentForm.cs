@@ -28,6 +28,9 @@ internal sealed class ParentForm : Form
         View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, ShowItemToolTips = true,
         Width = 420, Height = 180,
     };
+    private readonly TextBox _search = new() { Width = 270, PlaceholderText = "Search apps…" };
+    private readonly ComboBox _filter = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 140 };
+    private List<SeenApp> _allSeen = new();
     private readonly Label _message = new() { AutoSize = true, ForeColor = Color.DarkRed, MaximumSize = new Size(380, 0) };
     private StatusInfo? _last;
 
@@ -53,6 +56,10 @@ internal sealed class ParentForm : Form
         _action.SelectedIndexChanged += (_, _) => _item.Enabled = _action.SelectedIndex == 2;
         _item.Enabled = false;
 
+        _search.TextChanged += (_, _) => ShowSeenApps(_allSeen);
+        _filter.Items.AddRange(new object[] { "All apps", "Allowed", "Scheduled", "Blocked", "Not on a list" });
+        _filter.SelectedIndex = 0;
+        _filter.SelectedIndexChanged += (_, _) => ShowSeenApps(_allSeen);
         _seen.Columns.Add("App", 150);
         _seen.Columns.Add("Group now", 120);
         _seen.Columns.Add("Starts", 50);
@@ -109,6 +116,10 @@ internal sealed class ParentForm : Form
         var seenLabel = new Label { Text = "Apps seen on this PC. Select some (Ctrl+click for several), then:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
         grid.Controls.Add(seenLabel);
         grid.SetColumnSpan(seenLabel, 2);
+        var searchRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
+        searchRow.Controls.AddRange(new Control[] { _search, _filter });
+        grid.Controls.Add(searchRow);
+        grid.SetColumnSpan(searchRow, 2);
         grid.Controls.Add(_seen);
         grid.SetColumnSpan(_seen, 2);
         var seenButtons = new FlowLayoutPanel { AutoSize = true };
@@ -162,8 +173,25 @@ internal sealed class ParentForm : Form
     /// Updates the list in place: rows stay in a steady alphabetical order, and only changed cells are rewritten,
     /// so the list doesn't jump, lose its scroll position or drop the selection while the parent is using it.
     /// </summary>
-    private void ShowSeenApps(List<SeenApp> apps)
+    private void ShowSeenApps(List<SeenApp> all)
     {
+        _allSeen = all;
+        var term = _search.Text.Trim();
+        var filter = _filter.SelectedIndex;
+        var apps = all.Where(a =>
+            (term.Length == 0 ||
+             a.DisplayName.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+             a.ExeName.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+             (a.RuleName ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase)) &&
+            filter switch
+            {
+                1 => a.Group == Group.Always,
+                2 => a.Group == Group.Scheduled,
+                3 => a.Group == Group.Blocked,
+                4 => a.RuleId is null,
+                _ => true,
+            }).ToList();
+
         static string[] Cells(SeenApp a) => new[]
         {
             string.IsNullOrWhiteSpace(a.DisplayName) ? a.ExeName : a.DisplayName,
