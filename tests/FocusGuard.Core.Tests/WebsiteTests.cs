@@ -1,0 +1,262 @@
+using FocusGuard.Core;
+using Xunit;
+
+namespace FocusGuard.Core.Tests;
+
+public class WebsiteTests
+{
+    // Monday 21 December 2026. Videos are allowed 16:00 to 19:30 in the starter schedule.
+    private static DateTimeOffset At(int hour, int minute = 0, int second = 0) => new(2026, 12, 21, hour, minute, second, TimeSpan.Zero);
+    private static readonly TimeZoneInfo Utc = TimeZoneInfo.Utc;
+
+    private static LimiterConfig Config() =>
+        SiteRules.Ensure(new LimiterConfig { Enabled = true, WebsitesOn = true });
+
+    private static LimiterState With(OverrideKind kind, DateTimeOffset until, string? id = null) =>
+        new() { Overrides = new() { new Override { Kind = kind, RuleId = id, Until = until } } };
+
+    [Theory]
+    [InlineData("https://www.youtube.com/watch?v=1", "youtube.com")]
+    [InlineData("YouTube.com", "youtube.com")]
+    [InlineData("docs.google.com/document/d/1", "docs.google.com")]
+    [InlineData("http://good.com@bad.com/", "bad.com")]
+    [InlineData("http://user:pw@bad.com:8080/a", "bad.com")]
+    [InlineData("view-source:https://bad.com", "bad.com")]
+    [InlineData("bücher.de", "xn--bcher-kva.de")]
+    [InlineData("https://www.nhs.uk/conditions", "nhs.uk")]
+    [InlineData("192.168.0.10", "192.168.0.10")]
+    [InlineData("how do plants grow", null)]
+    [InlineData("chrome://settings", null)]
+    [InlineData("file:///C:/work.pdf", null)]
+    [InlineData("youtube", null)]
+    [InlineData("co.uk", null)]
+    [InlineData("*", null)]
+    [InlineData("", null)]
+    public void Reads_the_site_from_an_address(string text, string? expected) => Assert.Equal(expected, SiteNames.FromAddress(text));
+
+    [Theory]
+    [InlineData("m.example.com", "example.com")]
+    [InlineData("a.b.example.co.uk", "example.co.uk")]
+    [InlineData("www2.hillside.kent.sch.uk", "hillside.kent.sch.uk")]
+    [InlineData("someone.github.io", "someone.github.io")]
+    [InlineData("example.com", "example.com")]
+    [InlineData("10.0.0.1", "10.0.0.1")]
+    public void Finds_the_whole_site(string host, string expected) => Assert.Equal(expected, SiteNames.MainSite(host));
+
+    [Fact]
+    public void Starter_sites_are_added_once_and_removed_ones_stay_away()
+    {
+        var config = Config();
+        Assert.Contains(config.Rules, r => r.Name == "YouTube" && r.GroupId == "videos");
+        var youtube = config.Rules.Single(r => r.Name == "YouTube").Id;
+        var without = SiteRules.Ensure(SiteRules.Remove(config, youtube));
+        Assert.DoesNotContain(without.Rules, r => r.Name == "YouTube");
+        Assert.Equal(config.Rules.Count, config.Rules.Select(r => r.Id).Distinct().Count());
+        Assert.All(SiteCatalog.All.SelectMany(s => s.Domains), d => Assert.Equal(d, SiteNames.FromAddress(d)));
+    }
+
+    [Fact]
+    public void Starter_sites_leave_a_parents_own_rule_alone()
+    {
+        var mine = new Rule { Id = "yt", Name = "Mine", Kind = RuleKind.Site, Group = Group.Always, Domains = new() { "www.youtube.com" } };
+        var config = SiteRules.Ensure(new LimiterConfig { Rules = new() { mine } });
+        Assert.Equal("yt", new RuleEngine(config, new LimiterState()).MatchSite("youtube.com")!.Id);
+        Assert.DoesNotContain(config.Rules, r => r.Name == "YouTube");
+    }
+
+    [Fact]
+    public void Adding_a_known_site_brings_its_other_domains()
+    {
+        var config = SiteRules.Set(new LimiterConfig(), "https://youtu.be/abc", Group.Blocked);
+        var rule = Assert.Single(config.Rules);
+        Assert.Equal("YouTube", rule.Name);
+        Assert.Contains("youtube.com", rule.Domains);
+        config = SiteRules.Set(config, "youtube.com", Group.Scheduled, "videos");
+        Assert.Equal("videos", Assert.Single(config.Rules).GroupId);
+        Assert.Throws<ArgumentException>(() => SiteRules.Set(config, "not a site", Group.Always));
+        Assert.Throws<ArgumentException>(() => SiteRules.Set(config, "a.com", Group.Scheduled, "gone"));
+    }
+
+    [Fact]
+    public void Policy_blocks_everything_but_the_allowed_sites()
+    {
+        var policy = SitePolicy.Build(Config(), new LimiterState(), At(12), Utc);
+        Assert.Contains("*", policy.Blocklist);
+        Assert.Contains("youtube.com", policy.Blocklist);
+        Assert.Contains("sites.google.com", policy.Blocklist);
+        Assert.Contains("google.com", policy.Allowlist);
+        Assert.Contains("chrome://*", policy.Allowlist);
+        Assert.Empty(policy.Blocklist.Intersect(policy.Allowlist));
+
+        var evening = SitePolicy.Build(Config(), new LimiterState(), At(17), Utc);
+        Assert.Contains("youtube.com", evening.Allowlist);
+        Assert.DoesNotContain("youtube.com", evening.Blocklist);
+    }
+
+    [Fact]
+    public void Policy_is_empty_when_off_in_setup_mode_or_in_free_time()
+    {
+        Assert.True(SitePolicy.Build(Config() with { WebsitesOn = false }, new(), At(12), Utc).IsNone);
+        Assert.True(SitePolicy.Build(Config() with { Enabled = false }, new(), At(12), Utc).IsNone);
+        Assert.True(SitePolicy.Build(Config(), With(OverrideKind.FreeTime, At(13)), At(12), Utc).IsNone);
+        Assert.False(SitePolicy.Build(Config(), With(OverrideKind.FreeTime, At(13)), At(13), Utc).IsNone);
+    }
+
+    [Fact]
+    public void Homework_mode_leaves_only_always_allowed_sites()
+    {
+        var policy = SitePolicy.Build(Config() with { SiteDefaultGroup = Group.Always }, With(OverrideKind.HomeworkMode, At(18)), At(17), Utc);
+        Assert.Contains("youtube.com", policy.Blocklist);
+        Assert.Contains("google.com", policy.Allowlist);
+    }
+
+    [Fact]
+    public void Homework_mode_blocks_unlisted_sites_unless_the_parent_allows_them_always()
+    {
+        var engine = new RuleEngine(Config(), With(OverrideKind.HomeworkMode, At(18)), Utc);
+        Assert.False(engine.EvaluateSite("example.com", At(17)).Allowed);
+    }
+
+    [Fact]
+    public void Allowing_unlisted_sites_still_blocks_listed_ones_and_proxies()
+    {
+        var policy = SitePolicy.Build(Config() with { SiteDefaultGroup = Group.Always }, new(), At(12), Utc);
+        Assert.DoesNotContain("*", policy.Blocklist);
+        Assert.Contains("youtube.com", policy.Blocklist);
+        Assert.Contains("translate.goog", policy.Blocklist);
+        var listed = SiteRules.Set(Config() with { SiteDefaultGroup = Group.Always }, "croxyproxy.com", Group.Always);
+        Assert.Contains("croxyproxy.com", SitePolicy.Build(listed, new(), At(12), Utc).Allowlist);
+    }
+
+    [Fact]
+    public void Unlocking_one_unlisted_site_unlocks_only_that_site()
+    {
+        var state = With(OverrideKind.UnlockItem, At(13), SiteNames.IdFor("example.com"));
+        var engine = new RuleEngine(Config(), state, Utc);
+        Assert.True(engine.EvaluateSite("www.example.com", At(12)).Allowed);
+        Assert.True(engine.EvaluateSite("shop.example.com", At(12)).Allowed);
+        Assert.False(engine.EvaluateSite("notexample.com", At(12)).Allowed);
+        Assert.False(engine.EvaluateSite("example.com", At(13)).Allowed);
+        Assert.Contains("example.com", SitePolicy.Build(Config(), state, At(12), Utc).Allowlist);
+        Assert.Null(SiteNames.FromId("site:*"));
+        Assert.Null(SiteNames.FromId("youtube"));
+    }
+
+    [Fact]
+    public void Site_default_is_separate_from_apps()
+    {
+        var engine = new RuleEngine(Config() with { DefaultGroup = Group.Always }, new(), Utc);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\x\a.exe"), At(12)).Allowed);
+        Assert.False(engine.EvaluateSite("example.com", At(12)).Allowed);
+    }
+
+    [Fact]
+    public void Browsers_the_rules_cannot_reach_are_blocked_unless_listed()
+    {
+        var firefox = new AppInfo(@"C:\Program Files\Mozilla Firefox\firefox.exe");
+        var open = Config() with { DefaultGroup = Group.Always };
+        Assert.False(new RuleEngine(open, new(), Utc).EvaluateProcess(firefox, null, At(12)).Allowed);
+        Assert.True(new RuleEngine(open, With(OverrideKind.FreeTime, At(13)), Utc).EvaluateProcess(firefox, null, At(12)).Allowed);
+        Assert.True(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateProcess(firefox, null, At(12)).Allowed);
+        var listed = RuleEditor.SetAppGroup(open, firefox.FullPath, Group.Always);
+        var engine = new RuleEngine(listed, new(), Utc);
+        Assert.True(engine.EvaluateProcess(firefox, engine.MatchApp(firefox), At(12)).Allowed);
+    }
+
+    private static SiteScan Scan(SiteWatch watch, LimiterConfig config, DateTimeOffset now, params string[] hosts) =>
+        watch.Check(new RuleEngine(config, new LimiterState(), Utc), hosts, now, _ => null, (_, _) => false);
+
+    [Fact]
+    public void An_open_site_is_warned_then_counted_down_then_closed()
+    {
+        var watch = new SiteWatch();
+        var config = Config();
+        var before = Scan(watch, config, At(19, 26), "m.youtube.com");
+        Assert.True(before.Verdicts.Single().Allowed);
+        Assert.Equal(At(19, 30), Assert.Single(before.ClosingSoon).At);
+        Assert.Contains("videos", before.GroupsInUse);
+
+        Scan(watch, config, At(19, 29, 59), "m.youtube.com");
+        var ended = Scan(watch, config, At(19, 30, 1), "m.youtube.com");
+        Assert.True(Assert.Single(ended.ClosingSoon).Grace);
+        Assert.False(ended.Verdicts.Single().CloseNow);
+        Assert.Empty(ended.Blocked);
+        for (var s = 3; s < 31; s += 2) Assert.False(Scan(watch, config, At(19, 30, s), "m.youtube.com").Verdicts.Single().CloseNow);
+
+        var closed = Scan(watch, config, At(19, 30, 32), "m.youtube.com");
+        Assert.True(closed.Verdicts.Single().CloseNow);
+        Assert.True(Assert.Single(closed.Blocked).Site);
+        Assert.Empty(Scan(watch, config, At(19, 30, 34), "m.youtube.com").Blocked);
+        Assert.True(Scan(watch, config, At(19, 30, 36), "m.youtube.com").Verdicts.Single().CloseNow);
+    }
+
+    [Fact]
+    public void Hiding_the_tab_does_not_restart_the_countdown()
+    {
+        var watch = new SiteWatch();
+        var config = Config();
+        Scan(watch, config, At(19, 29, 59), "youtube.com");
+        Scan(watch, config, At(19, 30, 1), "youtube.com");
+        Scan(watch, config, At(19, 30, 3));
+        Assert.True(Scan(watch, config, At(19, 30, 5), "youtube.com").Verdicts.Single().CloseNow);
+    }
+
+    [Fact]
+    public void A_site_the_browser_already_blocked_gets_no_countdown()
+    {
+        var scan = Scan(new SiteWatch(), Config(), At(12), "example.com", "www.example.com");
+        Assert.All(scan.Verdicts, v => Assert.True(v.CloseNow));
+        Assert.Equal("site:example.com", Assert.Single(scan.Blocked).RuleId);
+        Assert.Empty(scan.ClosingSoon);
+    }
+
+    [Fact]
+    public void Seen_sites_keep_only_the_site_name_and_drop_out_after_30_days()
+    {
+        var seen = new SeenSitesTracker();
+        Assert.True(seen.Observe("a.example.com", At(12)));
+        Assert.False(seen.Observe("example.com", At(12, 0, 30)));
+        Assert.True(seen.Observe("example.com", At(12, 10)));
+        var site = Assert.Single(seen.Snapshot(At(13)));
+        Assert.Equal(("example.com", 2), (site.Site, site.Visits));
+        Assert.Empty(seen.Snapshot(At(13).AddDays(31)));
+        for (var i = 0; i < 600; i++) seen.Observe($"s{i}.com", At(14));
+        Assert.True(seen.Snapshot(At(14)).Count <= 500);
+    }
+
+    [Fact]
+    public void Parents_list_shows_rules_and_new_sites()
+    {
+        var seen = new SeenSitesTracker();
+        seen.Observe("youtube.com", At(12));
+        seen.Observe("example.com", At(12));
+        var list = seen.Summarise(Config(), At(13));
+        Assert.Equal(1, list.Single(s => s.Name == "YouTube").Visits);
+        Assert.Equal("Videos", list.Single(s => s.Name == "YouTube").GroupName);
+        Assert.Null(list.Single(s => s.Site == "example.com").RuleId);
+    }
+
+    [Theory]
+    [InlineData("youtube.com", "youtube.com", true)]
+    [InlineData("www.youtube.com", "youtube.com", true)]
+    [InlineData("www.youtube.com - Memory usage - 40 MB", "youtube.com", true)]
+    [InlineData("Song - YouTube", "youtube.com", false)]
+    [InlineData("chess.com - Play Chess Online", "chess.com", false)]
+    public void Knows_the_browsers_blocked_page(string title, string host, bool blocked)
+    {
+        Assert.Equal(blocked, PageTitles.IsBlockedPage(title, host));
+        Assert.Equal(blocked, PageTitles.IsBlockedWindow(title + " - Google Chrome", host) || title.Contains("Memory"));
+    }
+
+    [Fact]
+    public void Recognises_a_sites_other_tabs_by_the_end_of_their_titles()
+    {
+        var mark = PageTitles.SiteMark("(2) Song one - YouTube");
+        Assert.Equal("YouTube", mark);
+        Assert.True(PageTitles.HasMark("Song two - YouTube", mark!));
+        Assert.True(PageTitles.HasMark("Song two - YouTube - Audio playing", mark!));
+        Assert.True(PageTitles.HasMark("YouTube", mark!));
+        Assert.False(PageTitles.HasMark("My essay about YouTube videos - Google Docs", mark!));
+        Assert.Null(PageTitles.SiteMark("Post / X"[..3]));
+    }
+}

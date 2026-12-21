@@ -14,6 +14,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 3000 };
     private StatusInfo? _status;
     private DateTimeOffset _lastSeenBlock = DateTimeOffset.Now;
+    private readonly BrowserWatcher _browsers = new();
     private ParentForm? _parentForm;
     private BlockedDialog? _blockedDialog;
 
@@ -97,13 +98,16 @@ internal sealed class TrayContext : ApplicationContext
     {
         _askItem.DropDownItems.Clear();
         var rules = _status?.Rules.Where(r => r.Group != Group.Always).ToList() ?? new();
+        var websites = new ToolStripMenuItem("Websites");
         foreach (var rule in rules)
         {
+            if (rule.Kind == RuleKind.Site && _status is { WebsitesOn: false }) continue; // Nothing to ask for.
             var item = new ToolStripMenuItem(rule.Name);
             foreach (var minutes in new[] { 15, 30, 60 })
                 item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes));
-            _askItem.DropDownItems.Add(item);
+            (rule.Kind == RuleKind.Site ? websites : _askItem).DropDownItems.Add(item);
         }
+        if (websites.DropDownItems.Count > 0) _askItem.DropDownItems.Add(websites);
         var other = new ToolStripMenuItem("Something else");
         foreach (var minutes in new[] { 15, 30, 60 })
             other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
@@ -219,6 +223,7 @@ internal sealed class TrayContext : ApplicationContext
         if (disposing)
         {
             _poll.Dispose();
+            _browsers.Dispose();
             _icon.Visible = false;
             _icon.Dispose();
         }

@@ -51,6 +51,12 @@ internal sealed class AppList : UserControl
         SetGroups(new List<AppGroup>());
     }
 
+    /// <summary>The list holds websites, not apps: the wording changes and a site can be taken off the list.</summary>
+    public bool Websites { get; init; }
+
+    /// <summary>For websites: the parent chose to take one off the list.</summary>
+    public event EventHandler<SeenApp>? RemoveChosen;
+
     /// <summary>Rebuilds the per-app menu: Always allowed, one entry per app group (its times), then Blocked.</summary>
     public void SetGroups(List<AppGroup> groups)
     {
@@ -62,6 +68,10 @@ internal sealed class AppList : UserControl
         if (groups.Count == 0) AddMenuItem("At set times", Group.Scheduled, Theme.Warn, null);
         foreach (var g in groups) AddMenuItem($"{g.Name} times", Group.Scheduled, Theme.Warn, g.Id);
         AddMenuItem("Blocked", Group.Blocked, Theme.Stop, null);
+        if (!Websites) return;
+        var remove = new ToolStripMenuItem("Remove from the list");
+        remove.Click += (_, _) => { if (_menuApp is { } app) RemoveChosen?.Invoke(this, app); };
+        _menu.Items.Add(remove);
     }
 
     public event EventHandler? CheckedChanged;
@@ -205,6 +215,7 @@ internal sealed class AppList : UserControl
         if (e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
             _menuApp = app;
+            if (Websites) _menu.Items[^1].Enabled = app.RuleId is not null;
             foreach (ToolStripMenuItem mi in _menu.Items)
                 mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && app.RuleId is not null && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
                     ? Theme.BodyBold : Theme.Body;
@@ -217,10 +228,10 @@ internal sealed class AppList : UserControl
         CheckedChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private static string TipFor(SeenApp app)
+    private string TipFor(SeenApp app)
     {
-        var lines = new List<string> { app.Path };
-        if (app.RuleName is { } rule) lines.Add($"Rule: {rule}");
+        var lines = new List<string> { Websites ? app.ExeName : app.Path };
+        if (!Websites && app.RuleName is { } rule) lines.Add($"Rule: {rule}");
         if (app.Starts > 0)
         {
             lines.Add($"Opened {app.Starts} time{(app.Starts == 1 ? "" : "s")}");
@@ -228,7 +239,7 @@ internal sealed class AppList : UserControl
         }
         else
         {
-            lines.Add("Installed, not opened yet");
+            lines.Add(Websites ? "Not opened in the last 30 days" : "Installed, not opened yet");
         }
         return string.Join(Environment.NewLine, lines);
     }
@@ -239,7 +250,7 @@ internal sealed class AppList : UserControl
         g.Clear(BackColor);
         if (_apps.Count == 0)
         {
-            TextRenderer.DrawText(g, "No apps match.", Theme.Body, new Rectangle(0, 0, ContentWidth, 80), Theme.TextSecondary,
+            TextRenderer.DrawText(g, Websites ? "No websites match." : "No apps match.", Theme.Body, new Rectangle(0, 0, ContentWidth, 80), Theme.TextSecondary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }

@@ -12,10 +12,31 @@ internal static class SessionLauncher
     public static void StartInEverySession(string exePath, Action<string> log)
     {
         if (!File.Exists(exePath)) return;
+        foreach (var session in ActiveSessions(log)) Start(exePath, session, log);
+    }
+
+    /// <summary>Starts a program as the user of one session.</summary>
+    public static void Start(string exePath, int sessionId, Action<string> log)
+    {
+        try
+        {
+            StartAsSessionUser(exePath, sessionId);
+            log($"Started the tray icon in session {sessionId}");
+        }
+        catch (Exception ex)
+        {
+            log($"Could not start the tray icon in session {sessionId}: {ex.Message}");
+        }
+    }
+
+    /// <summary>Sessions someone is using now (not ones left signed in behind another user).</summary>
+    public static List<int> ActiveSessions(Action<string> log)
+    {
+        var active = new List<int>();
         if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessions, out var count))
         {
             log($"Could not list sessions ({new Win32Exception().Message})");
-            return;
+            return active;
         }
         try
         {
@@ -23,22 +44,14 @@ internal static class SessionLauncher
             for (var i = 0; i < count; i++)
             {
                 var info = Marshal.PtrToStructure<WtsSessionInfo>(sessions + i * size);
-                if (info.State != WtsActive) continue;
-                try
-                {
-                    StartAsSessionUser(exePath, info.SessionId);
-                    log($"Started the tray icon in session {info.SessionId}");
-                }
-                catch (Exception ex)
-                {
-                    log($"Could not start the tray icon in session {info.SessionId}: {ex.Message}");
-                }
+                if (info.State == WtsActive) active.Add(info.SessionId);
             }
         }
         finally
         {
             WTSFreeMemory(sessions);
         }
+        return active;
     }
 
     private static void StartAsSessionUser(string exePath, int sessionId)

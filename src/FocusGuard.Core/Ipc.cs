@@ -59,6 +59,16 @@ public static class IpcCommands
     public const string ResetPin = "resetPin";
     /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
     public const string SetAutoSort = "setAutoSort";
+    /// <summary>The tray says which websites are open (Sites), and gets back which to close. No PIN: it can't loosen anything.</summary>
+    public const string SitesOpen = "sitesOpen";
+    /// <summary>Turn website rules on or off (Enabled). Needs the PIN.</summary>
+    public const string SetWebsites = "setWebsites";
+    /// <summary>Put a website (Site) into a group, adding it to the list if needed. Needs the PIN.</summary>
+    public const string SetSiteGroup = "setSiteGroup";
+    /// <summary>Take a website off the list (RuleId). Needs the PIN.</summary>
+    public const string RemoveSite = "removeSite";
+    /// <summary>Choose what happens to websites on no list: Blocked (default) or Always. Needs the PIN.</summary>
+    public const string SetSiteDefault = "setSiteDefault";
 }
 
 public sealed record IpcRequest
@@ -77,6 +87,12 @@ public sealed record IpcRequest
     public string? ItemName { get; init; }
     /// <summary>For SetAppGroup with Group = Scheduled, and DeleteGroup: the app group's id.</summary>
     public string? GroupId { get; init; }
+    /// <summary>For SetSiteGroup: the website, as typed or listed.</summary>
+    public string? Site { get; init; }
+    /// <summary>For SitesOpen: the websites showing in browser windows.</summary>
+    public List<string>? Sites { get; init; }
+    /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
+    public List<string>? BackgroundSites { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
 }
@@ -90,12 +106,16 @@ public sealed record IpcResponse
     /// <summary>For SaveGroup: the id of the group saved.</summary>
     public string? GroupId { get; init; }
 
+    /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
+    public List<SiteVerdict>? Verdicts { get; init; }
+
     public static IpcResponse Success(StatusInfo? status = null) => new() { Ok = true, Status = status };
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
 }
 
 /// <param name="RuleId">The rule that blocked it, or the unlisted id; null for setup-mode notices.</param>
-public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null);
+/// <param name="Site">True for a website, which is blocked in the browser rather than closed.</param>
+public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null, bool Site = false);
 
 /// <summary>A running app that will be closed soon, so the child can save first.</summary>
 /// <param name="Reason">Set when the app is already outside its allowed time and is in its short grace period.</param>
@@ -121,6 +141,12 @@ public sealed record StatusInfo
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>Website rules are applied in Chrome and Edge.</summary>
+    public bool WebsitesOn { get; init; }
+    public Group SiteDefaultGroup { get; init; } = Group.Blocked;
+    /// <summary>Every website rule, plus opened sites on no list.</summary>
+    public List<SiteSummary> Sites { get; init; } = new();
 
     /// <summary>New games, video and social apps go into those groups by themselves.</summary>
     public bool AutoSortApps { get; init; }

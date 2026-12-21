@@ -45,6 +45,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _newBannerText = Theme.Label("");
     private readonly AppList _apps = new() { Dock = DockStyle.Fill };
     private readonly SelectAllHeader _selectAll;
+    private readonly WebsitesPage _websites;
     private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
     private readonly Label _activitySummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 0, 0, 10) };
     private DateTime _activityLoaded = DateTime.MinValue;
@@ -86,6 +87,8 @@ internal sealed class ParentForm : ChromeForm
 
         _pages["now"] = BuildNowPage();
         _pages["apps"] = BuildAppsPage();
+        _websites = new WebsitesPage(SendAsync);
+        _pages["websites"] = _websites;
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
@@ -121,6 +124,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (key, glyph, text) in new[]
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
+                     ("websites", Theme.Glyph.Globe, "Websites"),
                      ("schedule", Theme.Glyph.Calendar, "Schedule"),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
@@ -234,8 +238,8 @@ internal sealed class ParentForm : ChromeForm
         var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 112, ColumnCount = 3, BackColor = Theme.CardBg };
         for (var i = 0; i < 3; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         var everything = new Tile(Theme.Glyph.Party, "Allow everything", "Every app and site works");
-        var homework = new Tile(Theme.Glyph.Book, "Homework mode", "Only always-allowed apps");
-        var unlock = new Tile(Theme.Glyph.Key, "Unlock one app", "Pick one app");
+        var homework = new Tile(Theme.Glyph.Book, "Homework mode", "Only always-allowed items");
+        var unlock = new Tile(Theme.Glyph.Key, "Unlock one thing", "Pick an app or website");
         _tiles.AddRange(new[] { everything, homework, unlock });
         everything.Click += (_, _) => Choose(everything, OverrideKind.FreeTime, null, null);
         homework.Click += (_, _) => Choose(homework, OverrideKind.HomeworkMode, null, null);
@@ -298,7 +302,7 @@ internal sealed class ParentForm : ChromeForm
         _choice = (kind, ruleId, name);
         foreach (var t in _tiles) t.Selected = t == tile;
         if (kind == OverrideKind.UnlockItem) tile.Hint = $"Chosen: {name}";
-        else _tiles[2].Hint = "Pick one app";
+        else _tiles[2].Hint = "Pick an app or website";
         foreach (var t in _tiles) t.Invalidate();
         UpdateStartButton();
     }
@@ -322,8 +326,16 @@ internal sealed class ParentForm : ChromeForm
         var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
         MenuRenderer.Apply(menu);
         var rules = _last?.Rules.Where(r => r.Group != Group.Always).OrderBy(r => r.Name).ToList() ?? new();
-        foreach (var rule in rules)
-            menu.Items.Add(rule.Name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, rule.Id, rule.Name));
+        void Add(ToolStripItemCollection to, string id, string name) =>
+            to.Add(name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, id, name));
+        foreach (var rule in rules.Where(r => r.Kind == RuleKind.App)) Add(menu.Items, rule.Id, rule.Name);
+        var sites = (_last?.Sites ?? new List<SiteSummary>()).Where(s => s.Group != Group.Always).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        if (_last is { WebsitesOn: true } && sites.Count > 0)
+        {
+            var websites = new ToolStripMenuItem("Websites");
+            foreach (var s in sites) Add(websites.DropDownItems, s.RuleId ?? SiteNames.IdFor(s.Site), s.Name);
+            menu.Items.Add(websites);
+        }
         if (rules.Count > 0) menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Anything not on a list", null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, RuleEngine.UnlistedRuleId, "anything not on a list"));
         menu.Show(anchor, new Point(0, anchor.Height));
@@ -360,7 +372,7 @@ internal sealed class ParentForm : ChromeForm
         else if (unlocks.Count > 0)
         {
             var o = unlocks.OrderBy(u => u.Until).First();
-            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? o.RuleId;
+            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? SiteNames.FromId(o.RuleId) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
             sub = unlocks.Count > 1 ? $"and {unlocks.Count - 1} more unlocked" : "Normal rules for everything else";
@@ -691,7 +703,7 @@ internal sealed class ParentForm : ChromeForm
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
-                     "Your rules, PIN, parent email and the list of apps stay on this PC.",
+                     "Your rules, PIN, parent email and the lists of apps and websites stay on this PC. For websites only the site's name is kept, for 30 days, never the page.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "Later, phone control will send messages end to end encrypted, so the website can't read them.",
                  })
@@ -707,7 +719,7 @@ internal sealed class ParentForm : ChromeForm
         credits.Margin = new Padding(4, 4, 0, 0);
 
         return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92),
-            (privacy, SizeType.Absolute, 168), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 188), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
     private async Task SetDefaultAsync(Group group)
@@ -767,6 +779,7 @@ internal sealed class ParentForm : ChromeForm
         ShowEmail(status);
         _apps.SetGroups(status.Groups);
         ShowSeenApps(status.SeenApps);
+        _websites.ShowStatus(status);
         ShowGroups(status.Groups);
         FillRequestRows(_requestRows, status.PendingRequests);
         foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;
@@ -925,10 +938,12 @@ internal sealed class ParentForm : ChromeForm
         _groupSummary.Text = windows.Count == 0
             ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
             : "Allowed: " + string.Join(" · ", windows.Select(Describe));
-        var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName).Distinct().OrderBy(n => n).ToList();
+        var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName)
+            .Concat((_last?.Sites ?? new List<SiteSummary>()).Where(s => s.GroupId == _groupId && s.Group == Group.Scheduled).Select(s => s.Name + " website"))
+            .Distinct().OrderBy(n => n).ToList();
         _groupApps.Text = apps.Count == 0
-            ? "No apps in this group yet. On the Apps page, choose an app's menu and pick this group's times."
-            : $"{apps.Count} app{(apps.Count == 1 ? "" : "s")}: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
+            ? "Nothing in this group yet. On the Apps or Websites page, open an item's menu and pick this group's times."
+            : $"{apps.Count} in this group: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
         var limit = _limit.SelectedValue is int m && m > 0 ? m : (int?)null;
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         _usedToday.Text = limit is { } l
@@ -992,7 +1007,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task DeleteGroupAsync()
     {
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
-        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps will be blocked until you sort them again.", "FocusGuard",
+        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps and websites will be blocked until you sort them again.", "FocusGuard",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.DeleteGroup, GroupId = group.Id, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
@@ -1142,7 +1157,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    private sealed class FilterPill : Control
+    internal sealed class FilterPill : Control
     {
         private bool _selected;
 

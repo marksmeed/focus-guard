@@ -1,0 +1,80 @@
+namespace FocusGuard.Core;
+
+/// <summary>A website opened on this PC. Only the site's name is kept, never the page.</summary>
+public sealed record SeenSite(string Site, DateTimeOffset LastSeen, int Visits);
+
+/// <summary>A website in the parent's list: one with a rule, or one that was opened and is on no list.</summary>
+public sealed record SiteSummary
+{
+    /// <summary>The site to show and to send back when its group changes, e.g. "youtube.com".</summary>
+    public string Site { get; init; } = "";
+    public string Name { get; init; } = "";
+    public List<string> Domains { get; init; } = new();
+    /// <summary>Null when the site is on no list.</summary>
+    public string? RuleId { get; init; }
+    public Group Group { get; init; }
+    public string? GroupId { get; init; }
+    public string? GroupName { get; init; }
+    public bool AutoSorted { get; init; }
+    public DateTimeOffset? LastSeen { get; init; }
+    public int Visits { get; init; }
+}
+
+/// <summary>Remembers which sites were opened in the last 30 days, so the parent can sort them.</summary>
+public sealed class SeenSitesTracker
+{
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
+    private const int MaxSites = 500;
+    /// <summary>Coming back to a site after this long counts as another visit.</summary>
+    private static readonly TimeSpan NewVisitAfter = TimeSpan.FromMinutes(5);
+
+    private readonly Dictionary<string, SeenSite> _sites = new(StringComparer.Ordinal);
+
+    public SeenSitesTracker(IEnumerable<SeenSite>? existing = null)
+    {
+        foreach (var s in existing ?? Enumerable.Empty<SeenSite>()) _sites[s.Site] = s;
+    }
+
+    /// <summary>Notes an open site. Returns true when the list changed in a way worth saving.</summary>
+    public bool Observe(string host, DateTimeOffset now)
+    {
+        var site = SiteNames.MainSite(host);
+        if (_sites.TryGetValue(site, out var seen))
+        {
+            if (now - seen.LastSeen < TimeSpan.FromMinutes(1) && now >= seen.LastSeen) return false;
+            _sites[site] = seen with { LastSeen = now, Visits = now - seen.LastSeen >= NewVisitAfter ? seen.Visits + 1 : seen.Visits };
+            return true;
+        }
+        _sites[site] = new SeenSite(site, now, 1);
+        foreach (var old in _sites.Values.Where(s => now - s.LastSeen > KeepFor).ToList()) _sites.Remove(old.Site);
+        foreach (var old in _sites.Values.OrderBy(s => s.LastSeen).Take(_sites.Count - MaxSites).ToList()) _sites.Remove(old.Site);
+        return true;
+    }
+
+    public List<SeenSite> Snapshot(DateTimeOffset now) =>
+        _sites.Values.Where(s => now - s.LastSeen <= KeepFor).OrderByDescending(s => s.LastSeen).ToList();
+
+    /// <summary>The parent's list: every website rule, then opened sites that no rule covers.</summary>
+    public List<SiteSummary> Summarise(LimiterConfig config, DateTimeOffset now)
+    {
+        var engine = new RuleEngine(config, new LimiterState());
+        var seen = Snapshot(now).Select(s => (Seen: s, Rule: engine.MatchSite(s.Site))).ToList();
+        var list = new List<SiteSummary>();
+        foreach (var rule in config.Rules.Where(r => r.Kind == RuleKind.Site && r.Domains.Count > 0))
+        {
+            var visits = seen.Where(s => s.Rule?.Id == rule.Id).Select(s => s.Seen).ToList();
+            list.Add(new SiteSummary
+            {
+                Site = RuleEngine.NormalizeHost(rule.Domains[0]), Name = rule.Name, Domains = rule.Domains.ToList(), RuleId = rule.Id,
+                Group = rule.Group, GroupId = rule.GroupId, GroupName = engine.GroupOf(rule)?.Name, AutoSorted = rule.AutoSorted,
+                LastSeen = visits.Count > 0 ? visits.Max(v => v.LastSeen) : null, Visits = visits.Sum(v => v.Visits),
+            });
+        }
+        list.AddRange(seen.Where(s => s.Rule is null).Select(s => new SiteSummary
+        {
+            Site = s.Seen.Site, Name = s.Seen.Site, Domains = new() { s.Seen.Site }, Group = config.SiteDefaultGroup,
+            LastSeen = s.Seen.LastSeen, Visits = s.Seen.Visits,
+        }));
+        return list;
+    }
+}

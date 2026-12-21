@@ -34,6 +34,7 @@ if (role.IsEnforcer)
 {
     builder.Services.AddHostedService<ProcessEnforcer>();
     builder.Services.AddHostedService<PipeServer>();
+    builder.Services.AddHostedService<BrowserPolicyService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());

@@ -66,7 +66,34 @@ public sealed class RuleEngine
 
     public Decision EvaluateApp(AppInfo app, DateTimeOffset now) => Evaluate(MatchApp(app), now);
 
-    public Decision EvaluateSite(string host, DateTimeOffset now) => Evaluate(MatchSite(host), now);
+    public Decision EvaluateSite(string host, DateTimeOffset now) => EvaluateSite(host, now, now);
+
+    private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
+    {
+        host = NormalizeHost(host);
+        if (MatchSite(host) is { } rule) return Evaluate(rule, at, from);
+
+        // A parent can unlock one site that is on no list, without unlocking all the others.
+        if (_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&
+                SiteNames.FromId(o.RuleId) is { } site && SiteNames.IsUnder(host, site)))
+            return Decision.Allow("Unlocked by a parent", null);
+        var decision = Evaluate(null, at, from, _config.SiteDefaultGroup);
+        if (decision.Allowed && ActiveMode(at)?.Kind != OverrideKind.FreeTime && SiteCatalog.WaysRound.Any(d => SiteNames.IsUnder(host, d)))
+            return Decision.Block("It can be used to get round the rules", null);
+        return decision;
+    }
+
+    /// <summary>Evaluates websites on no list as a whole.</summary>
+    public Decision EvaluateUnlistedSites(DateTimeOffset now) => Evaluate(null, now, now, _config.SiteDefaultGroup);
+
+    /// <summary>
+    /// Evaluates a running app. While website rules are on, browsers they can't be applied to are treated as blocked
+    /// unless a parent has listed them, even when other unlisted apps are allowed.
+    /// </summary>
+    public Decision EvaluateProcess(AppInfo app, Rule? rule, DateTimeOffset now) =>
+        rule is null && _config.WebsitesOn && _config.DefaultGroup == Group.Always && Browsers.IsUncontrolled(app.ExeName)
+            ? Evaluate(null, now, now, Group.Blocked)
+            : Evaluate(rule, now);
 
     /// <summary>Evaluates a matched rule, or the default group when <paramref name="rule"/> is null.</summary>
     public Decision Evaluate(Rule? rule, DateTimeOffset now) => Evaluate(rule, now, now);
@@ -75,10 +102,10 @@ public sealed class RuleEngine
     /// Evaluates at <paramref name="at"/>, assuming the app keeps running from <paramref name="from"/> until then,
     /// so the time in between counts towards its group's daily limit.
     /// </summary>
-    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from)
+    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, Group? unlisted = null)
     {
         var now = at;
-        var group = rule?.Group ?? _config.DefaultGroup;
+        var group = rule?.Group ?? unlisted ?? _config.DefaultGroup;
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
@@ -198,9 +225,16 @@ public sealed class RuleEngine
     /// If the item is allowed now but that ends within <paramref name="horizon"/>, the moment it stops being allowed.
     /// Null when it is blocked now, or stays allowed past the horizon. Used to warn before an app is closed.
     /// </summary>
-    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon)
+    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon) =>
+        AllowedUntil(rule, now, horizon, at => Evaluate(rule, at, now));
+
+    /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan)"/>, for a website.</summary>
+    public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
+        AllowedUntil(MatchSite(host), now, horizon, at => EvaluateSite(host, at, now));
+
+    private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate)
     {
-        if (!Evaluate(rule, now).Allowed) return null;
+        if (!evaluate(now).Allowed) return null;
         var limit = now + horizon;
 
         // Permission can only change when an override ends or a schedule window closes, so check just those moments.
@@ -215,7 +249,7 @@ public sealed class RuleEngine
         }
 
         foreach (var t in candidates.Distinct().OrderBy(t => t))
-            if (!Evaluate(rule, t, now).Allowed) return t;
+            if (!evaluate(t).Allowed) return t;
         return null;
     }
 
@@ -237,8 +271,10 @@ public sealed class RuleEngine
     {
         host = host.Trim().ToLowerInvariant();
         if (host.Contains("://")) host = host[(host.IndexOf("://", StringComparison.Ordinal) + 3)..];
-        var cut = host.IndexOfAny(new[] { '/', ':', '?', '#' });
+        var cut = host.IndexOfAny(new[] { '/', '\\', '?', '#' });
         if (cut >= 0) host = host[..cut];
+        host = host[(host.LastIndexOf('@') + 1)..]; // "name@example.com" goes to example.com
+        if (host.IndexOf(':') is >= 0 and var port) host = host[..port];
         if (host.StartsWith("*.")) host = host[2..];
         if (host.StartsWith("www.")) host = host[4..];
         return host.TrimEnd('.');

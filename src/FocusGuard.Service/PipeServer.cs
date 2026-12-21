@@ -79,6 +79,7 @@ public sealed class PipeServer : BackgroundService
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.RequestPinReset ? await RequestPinResetAsync(ct)
+                    : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
                     : Handle(request);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
@@ -129,6 +130,10 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SetAutoSort:
+            case IpcCommands.SetWebsites:
+            case IpcCommands.SetSiteGroup:
+            case IpcCommands.RemoveSite:
+            case IpcCommands.SetSiteDefault:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -140,6 +145,10 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.SetAppGroup => SetAppGroup(request, now),
                     IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
                     IpcCommands.SetAutoSort => SetAutoSort(request, now),
+                    IpcCommands.SetWebsites => SetWebsites(request, now),
+                    IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
+                    IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
+                    IpcCommands.SetSiteDefault => SetSiteDefault(request, now),
                     IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
                     IpcCommands.EndMaintenance => EndMaintenance(now),
                     IpcCommands.DeclineRequest => DeclineRequest(request, now),
@@ -176,9 +185,9 @@ public sealed class PipeServer : BackgroundService
     {
         var ruleId = string.IsNullOrWhiteSpace(request.RuleId) ? RuleEngine.UnlistedRuleId : request.RuleId;
         var rule = _runtime.Config.Rules.FirstOrDefault(r => r.Id == ruleId);
-        if (rule is null && ruleId != RuleEngine.UnlistedRuleId) return IpcResponse.Fail("Unknown app or website.");
+        if (rule is null && ruleId != RuleEngine.UnlistedRuleId && SiteNames.FromId(ruleId) is null) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
-        var name = rule?.Name ?? "Other apps and sites";
+        var name = _runtime.NameForRule(ruleId);
 
         _runtime.UpdateState(s => s with
         {
@@ -376,6 +385,44 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { AutoSortApps = on });
         _log.LogInformation("Sorting new apps automatically is {State}", on ? "on" : "off");
         if (on) _runtime.AutoSortKnownApps();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>Only sites in an enforced user's own session count: nobody else's browsing is looked at or kept.</summary>
+    private IpcResponse SitesOpen(NamedPipeServerStream pipe, IpcRequest request)
+    {
+        var user = NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session ? NativeMethods.GetSessionUserName(session) : null;
+        var enforced = _runtime.Config.EnforcedUsers;
+        if (user is null || (enforced.Count > 0 && !enforced.Contains(user, StringComparer.OrdinalIgnoreCase)))
+            return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
+        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), DateTimeOffset.Now);
+        return new IpcResponse { Ok = true, Verdicts = verdicts };
+    }
+
+    private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn website rules on or off.");
+        return ChangeSites(c => c with { WebsitesOn = on }, $"Website rules turned {(on ? "on" : "off")}", now);
+    }
+
+    private IpcResponse SetSiteDefault(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
+            return IpcResponse.Fail("Choose allow or block for websites on no list.");
+        return ChangeSites(c => c with { SiteDefaultGroup = group }, $"Websites on no list are now {(group == Group.Always ? "allowed" : "blocked")}", now);
+    }
+
+    private IpcResponse ChangeSites(Func<LimiterConfig, LimiterConfig> change, string what, DateTimeOffset now)
+    {
+        try
+        {
+            _runtime.UpdateConfig(change);
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+        _log.LogInformation("{What}, at the PC", what);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

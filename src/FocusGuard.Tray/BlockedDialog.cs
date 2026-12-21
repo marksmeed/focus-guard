@@ -28,7 +28,7 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
     }
 
     public static AppNotice Closed(BlockEvent e) => new(
-        $"{e.ItemName} was closed",
+        e.Site ? $"{e.ItemName} isn't allowed right now" : $"{e.ItemName} was closed",
         e.NextAllowedAt is { } next ? $"{e.Reason}. {e.ItemName} is allowed again {Format.When(next)}." : $"{e.Reason}.",
         e.RuleId, e.ItemName);
 

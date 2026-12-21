@@ -41,6 +41,22 @@ internal static class NativeMethods
         }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);
+
+    /// <summary>The Windows session of the program at the other end of a pipe.</summary>
+    public static int? GetPipeClientSession(Microsoft.Win32.SafeHandles.SafePipeHandle pipe) =>
+        GetNamedPipeClientSessionId(pipe, out var id) ? (int)id : null;
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    private static extern bool RefreshPolicyEx(bool machine, uint options);
+
+    /// <summary>
+    /// Asks Windows to announce a policy change. Chrome and Edge listen for this and read their policies again;
+    /// without it they only look every 15 minutes.
+    /// </summary>
+    public static bool AnnouncePolicyChange() => RefreshPolicyEx(true, 0);
+
     /// <summary>The Windows user name signed in to a session, or null for sessions with no user.</summary>
     public static string? GetSessionUserName(int sessionId)
     {

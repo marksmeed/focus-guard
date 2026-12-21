@@ -114,7 +114,7 @@ HOME = f'''
   <div class="faq">
     <details open><summary>Does it cost anything?</summary><p>No. FocusGuard is free forever, with no adverts or subscriptions. If you’d like to help with the hosting costs, you can <a href="/donate.html">support it</a>, but you never have to.</p></details>
     <details><summary>Can my child just close it?</summary><p>FocusGuard runs as two Windows services that watch each other, and changes need your PIN. It’s built to keep working even on an administrator account.</p></details>
-    <details><summary>Does it block websites too?</summary><p>Website rules are coming in the next version, for Chrome, Edge and Firefox. Other browsers will be blocked unless you allow them.</p></details>
+    <details><summary>Does it block websites too?</summary><p>Yes, from version 0.6.0, in Chrome, Edge and Brave. Other browsers, such as Firefox, are blocked while website rules are on, unless you allow them.</p></details>
     <details><summary>Do I need the phone app?</summary><p>No. Everything works at the PC with your PIN. The phone app just means you can say yes from the sofa.</p></details>
     <details><summary>Where is my family’s data stored?</summary><p>On your PC. Rules, the apps list and activity never leave it. Messages between your phone and PC pass through our server encrypted, so we can’t read them. <a href="/privacy.html">Read the privacy page</a>.</p></details>
   </div>
@@ -238,7 +238,7 @@ PRIVACY = f'''
 <section><div class="wrap">
   <h2>What happens to your data</h2>
   <div class="cards two">
-    <div class="card row">{I_PC}<p><strong>Stays on your PC</strong><span>Your rules, app list, activity history, PIN hash and optional reset email.</span></p></div>
+    <div class="card row">{I_PC}<p><strong>Stays on your PC</strong><span>Your rules, app and website lists (site names only, never pages), activity history, PIN hash and optional reset email.</span></p></div>
     <div class="card row">{I_CLOUD}<p><strong>Passes through our server</strong><span>Encrypted requests, approvals and status updates, deleted after delivery.</span></p></div>
     <div class="card row">{I_ID}<p><strong>What we keep</strong><span>A pairing ID and last check-in time for each device. No names or accounts.</span></p></div>
     <div class="card row">{I_EYE}<p><strong>What we never do</strong><span>No ads, tracking cookies or identifying analytics. We never sell or share your data.</span></p></div>

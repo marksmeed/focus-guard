@@ -92,7 +92,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
-                var decision = engine.Evaluate(rule, now);
+                var decision = engine.EvaluateProcess(app, rule, now);
                 if (!config.Enabled)
                 {
                     // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is
@@ -124,6 +124,7 @@ public sealed class ProcessEnforcer : BackgroundService
         // group with an app open in its allowed time. Several apps in one group count once.
         var elapsed = _lastScan == DateTimeOffset.MinValue ? 0 : (int)Math.Round(Math.Clamp((now - _lastScan).TotalSeconds, 0, 5));
         _lastScan = now;
+        groupsInUse.UnionWith(_runtime.SiteGroupsInUse(now)); // A website and an app in one group share its daily limit.
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
         _runtime.EndScan(running, now);
