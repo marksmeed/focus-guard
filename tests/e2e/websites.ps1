@@ -64,6 +64,16 @@ function VideoTimes([bool] $allowed) {
     Send @{ command = 'saveGroup'; appGroup = @{ id = 'videos'; name = 'Videos'; schedule = $schedule } } | Out-Null
 }
 
+# What the service said, for when something goes wrong.
+function ServiceLog {
+    Write-Host '--- FocusGuard log'
+    Get-Service FocusGuard* | ForEach-Object { Write-Host "$($_.Name): $($_.Status)" }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-25) } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -match 'FocusGuard|\.NET Runtime|Application Error' } | Sort-Object TimeCreated |
+        Select-Object -Last 60 | ForEach-Object { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.LevelDisplayName) $($_.Message)" }
+}
+trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
+
 # Three made-up sites, all served from this machine.
 "`n127.0.0.1 school.test www.school.test video.test other.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
 $server = Join-Path $env:TEMP 'site.py'
@@ -193,5 +203,5 @@ foreach ($y in 184, 144) {
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) -and -not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') }
 
-if ($failed) { throw "$failed check(s) failed" }
+if ($failed) { ServiceLog; throw "$failed check(s) failed" }
 Write-Host 'All website checks passed.' -ForegroundColor Green
