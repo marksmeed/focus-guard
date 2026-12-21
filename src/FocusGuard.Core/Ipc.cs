@@ -119,6 +119,9 @@ public sealed record StatusInfo
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
+    public Dictionary<string, int> UsedToday { get; init; } = new();
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
     /// <summary>The FocusGuard version running, e.g. "0.2.0".</summary>
     public string AppVersion { get; init; } = "";

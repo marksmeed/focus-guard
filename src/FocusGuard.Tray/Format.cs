@@ -4,6 +4,10 @@ namespace FocusGuard.Tray;
 
 internal static class Format
 {
+    /// <summary>A short length of time, e.g. "45m", "1h" or "1h 30m".</summary>
+    public static string Minutes(int minutes) =>
+        minutes < 60 ? $"{minutes}m" : minutes % 60 == 0 ? $"{minutes / 60}h" : $"{minutes / 60}h {minutes % 60}m";
+
     public static string When(DateTimeOffset at)
     {
         var local = at.ToLocalTime();

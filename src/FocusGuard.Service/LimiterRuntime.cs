@@ -168,7 +168,7 @@ public sealed class LimiterRuntime
                     _log.LogInformation("Config reloaded");
                 }
                 var s = Stamp(_store.StatePath);
-                if (s != _stateStamp) { _state = _store.LoadState(); _stateStamp = s; }
+                if (s != _stateStamp) { _state = KeepUsage(_store.LoadState(), _state.Usage); _stateStamp = s; }
             }
             catch (Exception ex)
             {
@@ -207,6 +207,68 @@ public sealed class LimiterRuntime
             _store.SaveConfig(_config);
             _configStamp = Stamp(_store.ConfigPath);
         }
+    }
+
+    private DateTimeOffset _usageSavedAt = DateTimeOffset.MinValue;
+    private static readonly TimeSpan UsageSaveInterval = TimeSpan.FromSeconds(60);
+
+    /// <summary>
+    /// Adds time used to app groups for today's daily limits. Kept in memory and written at most once a minute
+    /// (and straight away when a limit is reached), so a busy PC doesn't rewrite the file every second.
+    /// </summary>
+    public void AddUsage(IReadOnlyCollection<string> groupIds, int seconds, DateTimeOffset now)
+    {
+        var reached = new List<AppGroup>();
+        lock (_gate)
+        {
+            var day = new RuleEngine(_config, _state).DayKey(now);
+            var newDay = _state.Usage.Day != day;
+            if (groupIds.Count == 0 && !newDay) return;
+            var map = newDay ? new Dictionary<string, int>() : new Dictionary<string, int>(_state.Usage.Seconds);
+            foreach (var id in groupIds.Distinct())
+            {
+                var before = map.GetValueOrDefault(id);
+                map[id] = before + seconds;
+                if (_config.Groups.FirstOrDefault(g => g.Id == id) is { DailyLimitMinutes: > 0 } g &&
+                    before < g.DailyLimitMinutes.Value * 60 && map[id] >= g.DailyLimitMinutes.Value * 60)
+                    reached.Add(g);
+            }
+            _state = _state with { Usage = new GroupUsage { Day = day, Seconds = map } };
+            if (newDay || reached.Count > 0 || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
+        }
+        foreach (var g in reached)
+            RecordActivity(new ActivityEntry(now, ActivityType.LimitReached, g.Name,
+                $"Used today's {ActivityLog.Duration(g.DailyLimitMinutes!.Value)}"));
+    }
+
+    /// <summary>Writes today's usage now, e.g. when the service stops.</summary>
+    public void FlushUsage()
+    {
+        lock (_gate) SaveUsageNow(DateTimeOffset.Now);
+    }
+
+    private void SaveUsageNow(DateTimeOffset now)
+    {
+        try
+        {
+            _store.SaveState(_state);
+            _stateStamp = Stamp(_store.StatePath);
+            _usageSavedAt = now;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not save today's usage");
+        }
+    }
+
+    /// <summary>When the state file is reloaded, keep the larger usage so time not yet written isn't lost.</summary>
+    private static LimiterState KeepUsage(LimiterState loaded, GroupUsage current)
+    {
+        if (loaded.Usage.Day != current.Day)
+            return string.CompareOrdinal(current.Day, loaded.Usage.Day) > 0 ? loaded with { Usage = current } : loaded;
+        var map = new Dictionary<string, int>(loaded.Usage.Seconds);
+        foreach (var (id, s) in current.Seconds) map[id] = Math.Max(map.GetValueOrDefault(id), s);
+        return loaded with { Usage = new GroupUsage { Day = current.Day, Seconds = map } };
     }
 
     private readonly Dictionary<string, DateTimeOffset> _closeNow = new(StringComparer.OrdinalIgnoreCase);
@@ -280,6 +342,7 @@ public sealed class LimiterRuntime
                 DefaultGroup = _config.DefaultGroup,
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
+                UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,

@@ -69,8 +69,15 @@ public sealed class RuleEngine
     public Decision EvaluateSite(string host, DateTimeOffset now) => Evaluate(MatchSite(host), now);
 
     /// <summary>Evaluates a matched rule, or the default group when <paramref name="rule"/> is null.</summary>
-    public Decision Evaluate(Rule? rule, DateTimeOffset now)
+    public Decision Evaluate(Rule? rule, DateTimeOffset now) => Evaluate(rule, now, now);
+
+    /// <summary>
+    /// Evaluates at <paramref name="at"/>, assuming the app keeps running from <paramref name="from"/> until then,
+    /// so the time in between counts towards its group's daily limit.
+    /// </summary>
+    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from)
     {
+        var now = at;
         var group = rule?.Group ?? _config.DefaultGroup;
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
@@ -93,11 +100,49 @@ public sealed class RuleEngine
             var schedule = ScheduleOf(rule);
             var appGroup = GroupOf(rule);
             if (IsInSchedule(schedule, now))
+            {
+                if (appGroup is { DailyLimitMinutes: > 0 } limited &&
+                    UsedSeconds(limited.Id, now) + ExtraSeconds(from, now) >= limited.DailyLimitMinutes.Value * 60)
+                    return Decision.Block($"{limited.Name} limit reached for today", rule, NextStartAfterToday(schedule, now));
                 return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
+            }
             return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule, NextWindowStart(schedule, now));
         }
 
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
+    }
+
+    /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
+    public string DayKey(DateTimeOffset now) =>
+        TimeZoneInfo.ConvertTime(now, _zone).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    /// <summary>Seconds this app group has been used today.</summary>
+    public int UsedSeconds(string groupId, DateTimeOffset now) =>
+        _state.Usage.Day == DayKey(now) && _state.Usage.Seconds.TryGetValue(groupId, out var s) ? s : 0;
+
+    /// <summary>Time assumed to be used between two moments on the same day (none across midnight).</summary>
+    private int ExtraSeconds(DateTimeOffset from, DateTimeOffset at) =>
+        at > from && DayKey(from) == DayKey(at) ? (int)Math.Ceiling((at - from).TotalSeconds) : 0;
+
+    /// <summary>
+    /// The app group whose daily time this rule is using right now: allowed only by its group's times,
+    /// not by free time or a parent's unlock (those don't count towards the limit). Null otherwise.
+    /// </summary>
+    public AppGroup? GroupUsingTime(Rule? rule, DateTimeOffset now)
+    {
+        if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { } group) return null;
+        if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id)) return null;
+        if (ActiveMode(now) is not null) return null;
+        return IsInSchedule(group.Schedule, now) ? group : null;
+    }
+
+    /// <summary>When the group's times next open on a later day, once today's limit is used up.</summary>
+    private DateTimeOffset? NextStartAfterToday(List<ScheduleWindow> schedule, DateTimeOffset now)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, _zone);
+        var midnightLocal = local.Date.AddDays(1);
+        var midnight = new DateTimeOffset(midnightLocal, _zone.GetUtcOffset(midnightLocal));
+        return IsInSchedule(schedule, midnight) ? midnight : NextWindowStart(schedule, midnight);
     }
 
     /// <summary>The app group a rule takes its times from, if any.</summary>
@@ -162,9 +207,15 @@ public sealed class RuleEngine
         var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
         if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
+        if (GroupUsingTime(rule, now) is { DailyLimitMinutes: > 0 } limited)
+        {
+            var left = limited.DailyLimitMinutes.Value * 60 - UsedSeconds(limited.Id, now);
+            var end = now.AddSeconds(Math.Max(left, 0));
+            if (end <= limit) candidates.Add(end);
+        }
 
         foreach (var t in candidates.Distinct().OrderBy(t => t))
-            if (!Evaluate(rule, t).Allowed) return t;
+            if (!Evaluate(rule, t, now).Allowed) return t;
         return null;
     }
 

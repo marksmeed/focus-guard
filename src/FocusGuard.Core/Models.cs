@@ -150,4 +150,17 @@ public sealed record LimiterState
 
     /// <summary>While set and in the future, enforcement and the watchdogs pause so FocusGuard can be updated or removed.</summary>
     public DateTimeOffset? MaintenanceUntil { get; init; }
+
+    /// <summary>How long each app group has been used today, for daily limits.</summary>
+    public GroupUsage Usage { get; init; } = new();
+}
+
+/// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>
+public sealed record GroupUsage
+{
+    /// <summary>The local day this counts, as yyyy-MM-dd.</summary>
+    public string Day { get; init; } = "";
+
+    /// <summary>App group id to seconds used.</summary>
+    public Dictionary<string, int> Seconds { get; init; } = new();
 }

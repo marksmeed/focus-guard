@@ -14,6 +14,8 @@ public enum ActivityType
     Allowed,
     /// <summary>A parent turned a request down.</summary>
     Declined,
+    /// <summary>An app group used up its daily limit.</summary>
+    LimitReached,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

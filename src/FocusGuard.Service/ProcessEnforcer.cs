@@ -23,6 +23,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly GraceTracker _grace = new();
+    private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
     public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
     {
@@ -51,7 +52,7 @@ public sealed class ProcessEnforcer : BackgroundService
     {
         _runtime.ReloadIfChanged();
         var now = DateTimeOffset.Now;
-        if (_runtime.InMaintenance(now)) return;
+        if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; return; }
 
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
@@ -61,6 +62,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
         var untilCache = new Dictionary<string, DateTimeOffset?>();
+        var groupsInUse = new HashSet<string>();
 
         foreach (var process in Process.GetProcesses())
         {
@@ -92,6 +94,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 if (decision.Allowed)
                 {
+                    if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);
                     NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
                     continue;
                 }
@@ -109,9 +112,20 @@ public sealed class ProcessEnforcer : BackgroundService
                 Close(process, app, decision, now);
             }
         }
+        // Count the time since the last scan (capped, so sleep or a paused service doesn't count) towards each
+        // group with an app open in its allowed time. Several apps in one group count once.
+        var elapsed = _lastScan == DateTimeOffset.MinValue ? 0 : (int)Math.Round(Math.Clamp((now - _lastScan).TotalSeconds, 0, 5));
+        _lastScan = now;
+        if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
+    }
+
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        _runtime.FlushUsage();
+        return base.StopAsync(cancellationToken);
     }
 
     /// <summary>If this running app's permission ends within the warning time, note it so the tray can warn.</summary>

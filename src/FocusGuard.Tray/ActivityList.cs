@@ -80,6 +80,7 @@ internal sealed class ActivityList : UserControl
         ActivityType.Blocked => (Theme.Glyph.Blocked, Theme.Stop, Theme.StopBg, "Closed"),
         ActivityType.Asked => (Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, "Asked for more time"),
         ActivityType.Allowed => (Theme.Glyph.Unlock, Theme.Ok, Theme.OkBg, "Allowed"),
+        ActivityType.LimitReached => (Theme.Glyph.Clock, Theme.Warn, Theme.WarnBg, "Daily limit reached"),
         _ => (Theme.Glyph.Blocked, Theme.Neutral, Theme.NeutralBg, "Declined"),
     };
 

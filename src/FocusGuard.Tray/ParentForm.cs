@@ -766,6 +766,10 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly FlatButton _saveGroup = new("Save", FlatButton.Kind.Primary);
+    private readonly Segmented _limit = new() { Width = 420 };
+    private readonly Label _usedToday = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(12, 8, 0, 0) };
+    private static readonly (string Label, int? Minutes)[] Limits =
+        { ("No limit", null), ("30m", 30), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
     private string? _groupId;
     private bool _groupDirty;
     private string _groupsKey = "";
@@ -805,6 +809,14 @@ internal sealed class ParentForm : ChromeForm
         top.Controls.Add(nameRow, 0, 0);
         top.Controls.Add(presets, 1, 0);
 
+        var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        limitRow.Controls.Add(new Label { Text = "Daily limit", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
+        _limit.SetItems(Limits.Select(l => (l.Label, (object)(l.Minutes ?? 0))), 0);
+        _limit.SelectionChanged += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
+        new ToolTip().SetToolTip(_limit, "The most time the apps in this group can be used each day, inside their allowed times. Free time and extra time from a parent don't count.");
+        limitRow.Controls.Add(_limit);
+        limitRow.Controls.Add(_usedToday);
+
         var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         info.Controls.Add(_groupSummary);
         info.Controls.Add(_groupApps);
@@ -819,6 +831,7 @@ internal sealed class ParentForm : ChromeForm
         gridHolder.Controls.Add(_grid);
         card.Controls.Add(gridHolder);
         card.Controls.Add(info);
+        card.Controls.Add(limitRow);
         card.Controls.Add(buttons);
         card.Controls.Add(top);
 
@@ -873,6 +886,14 @@ internal sealed class ParentForm : ChromeForm
     {
         if (!_groupName.Focused) _groupName.Text = group.Name;
         _grid.SetWindows(group.Schedule);
+        var limitIndex = Array.FindIndex(Limits, l => l.Minutes == group.DailyLimitMinutes);
+        if (limitIndex < 0)
+        {
+            // A limit set some other way (e.g. later from the phone): show it as its own choice.
+            var custom = Limits.Select(l => (l.Label, (object)(l.Minutes ?? 0))).Append((Format.Minutes(group.DailyLimitMinutes!.Value), (object)group.DailyLimitMinutes.Value)).ToList();
+            _limit.SetItems(custom, custom.Count - 1);
+        }
+        else _limit.SetItems(Limits.Select(l => (l.Label, (object)(l.Minutes ?? 0))), limitIndex);
         UpdateGroupSummary();
     }
 
@@ -886,6 +907,11 @@ internal sealed class ParentForm : ChromeForm
         _groupApps.Text = apps.Count == 0
             ? "No apps in this group yet. On the Apps page, choose an app's menu and pick this group's times."
             : $"{apps.Count} app{(apps.Count == 1 ? "" : "s")}: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
+        var limit = _limit.SelectedValue is int m && m > 0 ? m : (int?)null;
+        var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
+        _usedToday.Text = limit is { } l
+            ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
+            : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
         _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
         _saveGroup.Enabled = _groupDirty;
     }
@@ -906,12 +932,19 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
         _lastActivity = DateTime.Now;
-        var changed = group with { Name = _groupName.Text.Trim(), Schedule = _grid.GetWindows() };
+        var changed = group with
+        {
+            Name = _groupName.Text.Trim(),
+            Schedule = _grid.GetWindows(),
+            DailyLimitMinutes = _limit.SelectedValue is int m && m > 0 ? m : null,
+        };
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         if (response.Status is not null) ShowStatus(response.Status);
-        ShowMessage(true, $"{changed.Name} times saved.");
+        ShowMessage(true, changed.DailyLimitMinutes is { } lim
+            ? $"{changed.Name} times saved, with a daily limit of {Format.Minutes(lim)}."
+            : $"{changed.Name} times saved.");
     }
 
     private async Task AddGroupAsync()
@@ -973,7 +1006,7 @@ internal sealed class ParentForm : ChromeForm
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0
             ? "Nothing yet today. Kept on this PC only, for 30 days."
-            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined. Kept on this PC only, for 30 days.";
+            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC only, for 30 days.";
     }
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)
