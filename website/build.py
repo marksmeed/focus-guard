@@ -246,6 +246,7 @@ PRIVACY = f'''
   <h2 style="margin-top:44px">A few more details</h2>
   <dl class="details">
     <div>{I_MAIL}<dt>PIN reset emails</dt><dd>Your PC creates a one-time code. We email it and keep only a temporary count to prevent abuse.</dd></div>
+    <div>{I_GLOBE}<dt>Sorting new apps</dt><dd>To put a new Store app in the right group, the PC asks the Microsoft Store what kind of app it is. Only the app's package name is sent, and you can turn this off in Settings.</dd></div>
     <div>{I_GLOBE}<dt>This website</dt><dd>No cookies. Security logs last up to 14 days. We keep submitted ideas and use your email only to reply.</dd></div>
     <div>{I_BIN}<dt>Deleting your data</dt><dd>Uninstall to clear the PC. Unpair your phone to remove its ID from our server.</dd></div>
     <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>Mark Smeed, UK · <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a></dd></div>

@@ -692,7 +692,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var line in new[]
                  {
                      "Your rules, PIN, parent email and the list of apps stay on this PC.",
-                     "FocusGuard only goes online to check focusguard.uk for signed updates.",
+                     "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "Later, phone control will send messages end to end encrypted, so the website can't read them.",
                  })
         {
@@ -702,12 +702,12 @@ internal sealed class ParentForm : ChromeForm
         }
         privacy.Controls.Add(privacyText);
 
-        var credits = Theme.Label("Free software for families. Built with .NET and Windows Forms (MIT licence). App icons come from each program's own files.", Theme.Hint, Theme.TextSecondary);
+        var credits = Theme.Label("Free software for families. Built with .NET and Windows Forms. Open source under the GPL-3.0 licence. App icons come from each program's own files.", Theme.Hint, Theme.TextSecondary);
         credits.MaximumSize = new Size(640, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
         return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92),
-            (privacy, SizeType.Absolute, 132), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 168), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
     private async Task SetDefaultAsync(Group group)

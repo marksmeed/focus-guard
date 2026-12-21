@@ -110,6 +110,8 @@ internal static class Theme
     public static Label Label(string text, Font? font = null, Color? color = null) => new()
     {
         Text = text, AutoSize = true, Font = font ?? Body, ForeColor = color ?? Text, BackColor = Color.Transparent,
+        // Card headings get a little room below them, so they don't sit on the first line of text.
+        Margin = ReferenceEquals(font, CardTitle) ? new Padding(3, 0, 3, 6) : new Padding(3, 0, 3, 0),
     };
 }
 
