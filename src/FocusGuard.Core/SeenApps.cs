@@ -15,6 +15,9 @@ public sealed record SeenApp
     public string? RuleId { get; init; }
     public string? RuleName { get; init; }
     public Group Group { get; init; }
+    /// <summary>For apps at set times: the app group (e.g. "games") and its name.</summary>
+    public string? GroupId { get; init; }
+    public string? GroupName { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
 }
@@ -143,8 +146,10 @@ public static class RuleEditor
     /// Puts one program into a group. If a rule lists exactly that file name, its group changes; otherwise a new
     /// rule for the file name goes first in the list, so it wins over broader path or publisher rules.
     /// </summary>
-    public static LimiterConfig SetAppGroup(LimiterConfig config, string exePath, Group group, string? displayName = null)
+    public static LimiterConfig SetAppGroup(LimiterConfig config, string exePath, Group group, string? displayName = null, string? groupId = null)
     {
+        config = AppGroups.Ensure(config);
+        if (groupId is not null && config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");
         var exe = Path.GetFileName(exePath.Replace('/', '\\').Split('\\').Last());
         if (string.IsNullOrWhiteSpace(exe)) throw new ArgumentException("No program given.");
 
@@ -153,7 +158,7 @@ public static class RuleEditor
             r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)));
         if (index >= 0)
         {
-            rules[index] = rules[index] with { Group = group, Schedule = ScheduleFor(rules, rules[index], group) };
+            rules[index] = rules[index] with { Group = group, GroupId = TimedGroup(config, rules[index], group, groupId) };
         }
         else
         {
@@ -167,24 +172,17 @@ public static class RuleEditor
                 Id = id, Name = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileNameWithoutExtension(exe) : displayName.Trim(), Kind = RuleKind.App, Group = group,
                 ExeNames = new() { exe },
             });
-            rules[0] = rules[0] with { Schedule = ScheduleFor(rules, rules[0], group) };
+            rules[0] = rules[0] with { GroupId = TimedGroup(config, rules[0], group, groupId) };
         }
         return config with { Rules = rules };
     }
 
-    /// <summary>
-    /// "At set times" with no times would never be allowed, so an app moved there without its own times gets the
-    /// same game time as the other scheduled apps (or weekdays 18:00–19:30 and weekends 10:00–20:00).
-    /// </summary>
-    private static List<ScheduleWindow> ScheduleFor(List<Rule> rules, Rule rule, Group group)
+    /// <summary>The app group for a rule moved to "At set times": the one asked for, the one it had, or the first.</summary>
+    private static string? TimedGroup(LimiterConfig config, Rule rule, Group group, string? groupId)
     {
-        if (group != Group.Scheduled || rule.Schedule.Count > 0) return rule.Schedule;
-        var shared = rules.FirstOrDefault(r => r.Group == Group.Scheduled && r.Schedule.Count > 0 && r.Id != rule.Id)?.Schedule;
-        if (shared is not null) return shared.ToList();
-        return new List<ScheduleWindow>
-        {
-            new() { Days = new() { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday }, Start = new TimeOnly(18, 0), End = new TimeOnly(19, 30) },
-            new() { Days = new() { DayOfWeek.Saturday, DayOfWeek.Sunday }, Start = new TimeOnly(10, 0), End = new TimeOnly(20, 0) },
-        };
+        if (group != Group.Scheduled) return null;
+        if (groupId is not null) return groupId;
+        if (rule.GroupId is { } existing && config.Groups.Any(g => g.Id == existing)) return existing;
+        return config.Groups.FirstOrDefault()?.Id;
     }
 }

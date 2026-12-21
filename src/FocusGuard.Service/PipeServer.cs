@@ -126,6 +126,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeclineRequest:
             case IpcCommands.SetParentEmail:
             case IpcCommands.Activity:
+            case IpcCommands.SaveGroup:
+            case IpcCommands.DeleteGroup:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -140,6 +142,8 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.EndMaintenance => EndMaintenance(now),
                     IpcCommands.DeclineRequest => DeclineRequest(request, now),
                     IpcCommands.SetParentEmail => SetParentEmail(request, now),
+                    IpcCommands.SaveGroup => SaveGroup(request, now),
+                    IpcCommands.DeleteGroup => DeleteGroup(request, now),
                     IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
                     _ => Maintenance(request, now),
                 };
@@ -314,13 +318,44 @@ public sealed class PipeServer : BackgroundService
         try
         {
             var displayName = _runtime.FindSeen(request.ExePath)?.DisplayName;
-            _runtime.UpdateConfig(c => RuleEditor.SetAppGroup(c, request.ExePath, group, displayName));
+            _runtime.UpdateConfig(c => RuleEditor.SetAppGroup(c, request.ExePath, group, displayName, request.GroupId));
         }
         catch (ArgumentException ex)
         {
             return IpcResponse.Fail(ex.Message);
         }
         _log.LogInformation("{Exe} set to {Group} at the PC", request.ExePath, group);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SaveGroup(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.AppGroup is not { } group) return IpcResponse.Fail("No group given.");
+        string? id = null;
+        try
+        {
+            _runtime.UpdateConfig(c => { var (next, savedId) = AppGroups.Save(c, group); id = savedId; return next; });
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+        _log.LogInformation("App group {Name} saved at the PC", group.Name);
+        return new IpcResponse { Ok = true, Status = _runtime.BuildStatus(now), GroupId = id };
+    }
+
+    private IpcResponse DeleteGroup(IpcRequest request, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(request.GroupId)) return IpcResponse.Fail("No group given.");
+        try
+        {
+            _runtime.UpdateConfig(c => AppGroups.Delete(c, request.GroupId));
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+        _log.LogInformation("App group {Id} removed at the PC", request.GroupId);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

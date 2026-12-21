@@ -6,14 +6,17 @@ namespace FocusGuard.Tray;
 /// <summary>Raised when the parent picks a group for one app from its row menu.</summary>
 internal sealed class GroupChosenEventArgs : EventArgs
 {
-    public GroupChosenEventArgs(SeenApp app, Group group)
+    public GroupChosenEventArgs(SeenApp app, Group group, string? groupId = null)
     {
+        GroupId = groupId;
         App = app;
         Group = group;
     }
 
     public SeenApp App { get; }
     public Group Group { get; }
+    /// <summary>For Group.Scheduled: the app group chosen.</summary>
+    public string? GroupId { get; }
 }
 
 /// <summary>
@@ -45,9 +48,20 @@ internal sealed class AppList : UserControl
         MenuRenderer.Apply(_menu);
         _scroll.ValueChanged += (_, _) => Invalidate();
 
-        AddMenuItem("Always allowed", Group.Always, Theme.Ok);
-        AddMenuItem("At set times", Group.Scheduled, Theme.Warn);
-        AddMenuItem("Blocked", Group.Blocked, Theme.Stop);
+        SetGroups(new List<AppGroup>());
+    }
+
+    /// <summary>Rebuilds the per-app menu: Always allowed, one entry per app group (its times), then Blocked.</summary>
+    public void SetGroups(List<AppGroup> groups)
+    {
+        var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Name));
+        if (_menu.Tag as string == key && _menu.Items.Count > 0) return;
+        _menu.Tag = key;
+        _menu.Items.Clear();
+        AddMenuItem("Always allowed", Group.Always, Theme.Ok, null);
+        if (groups.Count == 0) AddMenuItem("At set times", Group.Scheduled, Theme.Warn, null);
+        foreach (var g in groups) AddMenuItem($"{g.Name} times", Group.Scheduled, Theme.Warn, g.Id);
+        AddMenuItem("Blocked", Group.Blocked, Theme.Stop, null);
     }
 
     public event EventHandler? CheckedChanged;
@@ -95,12 +109,12 @@ internal sealed class AppList : UserControl
         CheckedChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    private void AddMenuItem(string text, Group group, Color dot)
+    private void AddMenuItem(string text, Group group, Color dot, string? groupId)
     {
-        var item = new ToolStripMenuItem(text, Dot(dot)) { Tag = group, ImageScaling = ToolStripItemImageScaling.None };
+        var item = new ToolStripMenuItem(text, Dot(dot)) { Tag = (group, groupId), ImageScaling = ToolStripItemImageScaling.None };
         item.Click += (_, _) =>
         {
-            if (_menuApp is { } app) GroupChosen?.Invoke(this, new GroupChosenEventArgs(app, group));
+            if (_menuApp is { } app) GroupChosen?.Invoke(this, new GroupChosenEventArgs(app, group, groupId));
         };
         _menu.Items.Add(item);
     }
@@ -192,7 +206,8 @@ internal sealed class AppList : UserControl
         {
             _menuApp = app;
             foreach (ToolStripMenuItem mi in _menu.Items)
-                mi.Font = mi.Tag is Group g && g == app.Group && app.RuleId is not null ? Theme.BodyBold : Theme.Body;
+                mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && app.RuleId is not null && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
+                    ? Theme.BodyBold : Theme.Body;
             var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
             _menu.Show(this, at);
             return;

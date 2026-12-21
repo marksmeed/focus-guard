@@ -87,6 +87,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["apps"] = BuildAppsPage();
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
+        _pages["schedule"] = BuildSchedulePage();
         _pages["settings"] = BuildSettingsPage();
         _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
@@ -119,6 +120,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (key, glyph, text) in new[]
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
+                     ("schedule", Theme.Glyph.Calendar, "Schedule"),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
                      ("about", Theme.Glyph.Info, "About"),
@@ -472,7 +474,7 @@ internal sealed class ParentForm : ChromeForm
         listCard.Controls.Add(_apps);
         listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
         _apps.CheckedChanged += (_, _) => UpdateSelectionBar();
-        _apps.GroupChosen += async (_, e) => await SetGroupAsync(new[] { e.App }, e.Group);
+        _apps.GroupChosen += async (_, e) => await SetGroupAsync(new[] { e.App }, e.Group, e.GroupId);
 
         var selGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         selGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -483,7 +485,19 @@ internal sealed class ParentForm : ChromeForm
         var times = new FlatButton("Set times", FlatButton.Kind.Secondary, Theme.Glyph.Clock);
         var block = new FlatButton("Block", FlatButton.Kind.Danger, Theme.Glyph.Blocked);
         allow.Click += async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Always);
-        times.Click += async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled);
+        // "Set times" asks which group's times, from the parent's app groups.
+        times.Click += (_, _) =>
+        {
+            var menu = new ContextMenuStrip { Font = Theme.Body };
+            MenuRenderer.Apply(menu);
+            foreach (var g in _last?.Groups ?? new List<AppGroup>())
+            {
+                var id = g.Id;
+                menu.Items.Add($"{g.Name} times", null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled, id));
+            }
+            if (menu.Items.Count == 0) menu.Items.Add("At set times", null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled));
+            menu.Show(times, new Point(0, times.Height));
+        };
         block.Click += async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Blocked);
         new ToolTip().SetToolTip(times, "Allowed only at game time, like the other apps on set times.");
         selButtons.Controls.AddRange(new Control[] { allow, times, block });
@@ -547,13 +561,13 @@ internal sealed class ParentForm : ChromeForm
         _selectionText.Text = n == 1 ? "1 selected" : $"{n} selected";
     }
 
-    private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group)
+    private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group, string? groupId = null)
     {
         if (apps.Count == 0) return;
         _lastActivity = DateTime.Now;
         foreach (var app in apps)
         {
-            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, Pin = _pin });
+            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, GroupId = groupId, Pin = _pin });
             if (!response.Ok) { ShowMessage(false, response.Error); return; }
             if (response.Status is not null) ShowStatus(response.Status);
         }
@@ -562,7 +576,7 @@ internal sealed class ParentForm : ChromeForm
         ShowMessage(true, group switch
         {
             Group.Always => $"{what}: always allowed.",
-            Group.Scheduled => $"{what}: allowed at set times.",
+            Group.Scheduled => $"{what}: allowed at {(_last?.Groups.FirstOrDefault(g => g.Id == groupId)?.Name ?? "set")} times.",
             _ => $"{what}: blocked.",
         });
     }
@@ -730,7 +744,9 @@ internal sealed class ParentForm : ChromeForm
         _last = status;
         ShowNowStatus(status);
         ShowEmail(status);
+        _apps.SetGroups(status.Groups);
         ShowSeenApps(status.SeenApps);
+        ShowGroups(status.Groups);
         FillRequestRows(_requestRows, status.PendingRequests);
         foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
@@ -740,6 +756,195 @@ internal sealed class ParentForm : ChromeForm
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
         if (_pages.TryGetValue("activity", out var activityPage) && activityPage.Visible && DateTime.Now - _activityLoaded > TimeSpan.FromSeconds(10))
             _ = LoadActivityAsync();
+    }
+
+    // ---------- Schedule ----------
+
+    private readonly FlowLayoutPanel _groupPills = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
+    private readonly TextBox _groupName = new() { Font = Theme.CardTitle, BorderStyle = BorderStyle.FixedSingle, Width = 260 };
+    private readonly Label _groupApps = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, MaximumSize = new Size(640, 0) };
+    private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
+    private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
+    private readonly FlatButton _saveGroup = new("Save", FlatButton.Kind.Primary);
+    private string? _groupId;
+    private bool _groupDirty;
+    private string _groupsKey = "";
+
+    private Control BuildSchedulePage()
+    {
+        var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg };
+        var title = PageTitle("Schedule");
+        title.Margin = new Padding(0, 0, 0, 2);
+        head.Controls.Add(title);
+        head.Controls.Add(Theme.Label("Choose a group, then click or drag on the grid to paint when its apps are allowed.", Theme.Body, Theme.TextSecondary));
+
+        var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
+        var addGroup = new FlatButton("New group", FlatButton.Kind.Secondary) { Dock = DockStyle.Right };
+        addGroup.Click += async (_, _) => await AddGroupAsync();
+        pillRow.Controls.Add(_groupPills);
+        pillRow.Controls.Add(addGroup);
+
+        var card = new Card { Padding = new Padding(16, 12, 16, 12) };
+        var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 40, ColumnCount = 2, BackColor = Theme.CardBg };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
+        nameRow.Controls.Add(_groupName);
+        var presets = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
+        var afterSchool = new FlatButton("After school");
+        var weekends = new FlatButton("Weekends");
+        var clear = new FlatButton("Clear");
+        var weekdays = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday };
+        afterSchool.Click += (_, _) => _grid.Fill(weekdays, new TimeOnly(16, 0), new TimeOnly(19, 30));
+        weekends.Click += (_, _) => _grid.Fill(new[] { DayOfWeek.Saturday, DayOfWeek.Sunday }, new TimeOnly(9, 0), new TimeOnly(20, 0));
+        clear.Click += (_, _) => _grid.ClearAll();
+        new ToolTip().SetToolTip(afterSchool, "Adds Monday to Friday, 16:00 to 19:30");
+        new ToolTip().SetToolTip(weekends, "Adds Saturday and Sunday, 09:00 to 20:00");
+        presets.Controls.AddRange(new Control[] { afterSchool, weekends, clear });
+        top.Controls.Add(nameRow, 0, 0);
+        top.Controls.Add(presets, 1, 0);
+
+        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        info.Controls.Add(_groupSummary);
+        info.Controls.Add(_groupApps);
+
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
+        var delete = new FlatButton("Delete group", FlatButton.Kind.Danger);
+        _saveGroup.Click += async (_, _) => await SaveGroupAsync();
+        delete.Click += async (_, _) => await DeleteGroupAsync();
+        buttons.Controls.AddRange(new Control[] { _saveGroup, delete });
+
+        var gridHolder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.CardBg, Padding = new Padding(0, 10, 0, 0) };
+        gridHolder.Controls.Add(_grid);
+        card.Controls.Add(gridHolder);
+        card.Controls.Add(info);
+        card.Controls.Add(buttons);
+        card.Controls.Add(top);
+
+        _grid.Changed += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
+        _groupName.TextChanged += (_, _) => { if (_groupName.Focused) _groupDirty = true; UpdateGroupSummary(); };
+
+        return Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, 46), (card, SizeType.Percent, 100));
+    }
+
+    private void ShowGroups(List<AppGroup> groups)
+    {
+        var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Name));
+        if (key != _groupsKey)
+        {
+            _groupsKey = key;
+            _groupPills.SuspendLayout();
+            foreach (Control c in _groupPills.Controls) c.Dispose();
+            _groupPills.Controls.Clear();
+            foreach (var g in groups)
+            {
+                var id = g.Id;
+                var pill = new FilterPill(g.Name) { Selected = id == _groupId, Tag = id };
+                pill.Click += (_, _) => SelectGroup(id);
+                _groupPills.Controls.Add(pill);
+            }
+            _groupPills.ResumeLayout();
+        }
+        if (_groupId is null || groups.All(g => g.Id != _groupId))
+        {
+            _groupDirty = false;
+            if (groups.Count > 0) SelectGroup(groups[0].Id);
+        }
+        else if (!_groupDirty)
+        {
+            LoadGroup(groups.First(g => g.Id == _groupId));
+        }
+        UpdateGroupSummary();
+    }
+
+    private void SelectGroup(string id)
+    {
+        if (_groupDirty && id != _groupId &&
+            MessageBox.Show(this, "Leave without saving the changes to this group?", "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            return;
+        _groupId = id;
+        _groupDirty = false;
+        foreach (Control c in _groupPills.Controls) if (c is FilterPill p) p.Selected = (string?)p.Tag == id;
+        if (_last?.Groups.FirstOrDefault(g => g.Id == id) is { } group) LoadGroup(group);
+    }
+
+    private void LoadGroup(AppGroup group)
+    {
+        if (!_groupName.Focused) _groupName.Text = group.Name;
+        _grid.SetWindows(group.Schedule);
+        UpdateGroupSummary();
+    }
+
+    private void UpdateGroupSummary()
+    {
+        var windows = _grid.GetWindows();
+        _groupSummary.Text = windows.Count == 0
+            ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
+            : "Allowed: " + string.Join(" · ", windows.Select(Describe));
+        var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName).Distinct().OrderBy(n => n).ToList();
+        _groupApps.Text = apps.Count == 0
+            ? "No apps in this group yet. On the Apps page, choose an app's menu and pick this group's times."
+            : $"{apps.Count} app{(apps.Count == 1 ? "" : "s")}: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
+        _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
+        _saveGroup.Enabled = _groupDirty;
+    }
+
+    private static string Describe(ScheduleWindow w)
+    {
+        var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
+        var idx = w.Days.Select(d => Array.IndexOf(order, d)).OrderBy(i => i).ToList();
+        string Day(int i) => order[i].ToString()[..3];
+        var days = idx.Count > 2 && idx.Last() - idx.First() == idx.Count - 1
+            ? $"{Day(idx.First())}–{Day(idx.Last())}"
+            : string.Join(", ", idx.Select(Day));
+        var end = w.End == TimeOnly.MinValue ? "midnight" : w.End.ToString("HH:mm");
+        return $"{days} {w.Start:HH:mm}–{end}";
+    }
+
+    private async Task SaveGroupAsync()
+    {
+        if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
+        _lastActivity = DateTime.Now;
+        var changed = group with { Name = _groupName.Text.Trim(), Schedule = _grid.GetWindows() };
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
+        if (!response.Ok) { ShowMessage(false, response.Error); return; }
+        _groupDirty = false;
+        if (response.Status is not null) ShowStatus(response.Status);
+        ShowMessage(true, $"{changed.Name} times saved.");
+    }
+
+    private async Task AddGroupAsync()
+    {
+        _lastActivity = DateTime.Now;
+        var names = (_last?.Groups ?? new List<AppGroup>()).Select(g => g.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
+        var name = "New group";
+        for (var n = 2; names.Contains(name); n++) name = $"New group {n}";
+        var response = await PipeClient.SendAsync(new IpcRequest
+        {
+            Command = IpcCommands.SaveGroup, Pin = _pin,
+            AppGroup = new AppGroup { Name = name, Schedule = AppGroups.StarterSchedule() },
+        });
+        if (!response.Ok) { ShowMessage(false, response.Error); return; }
+        _groupDirty = false;
+        _groupId = response.GroupId;
+        if (response.Status is not null) ShowStatus(response.Status);
+        _groupName.Focus();
+        _groupName.SelectAll();
+        ShowMessage(true, "Group added. Give it a name and its times, then Save.");
+    }
+
+    private async Task DeleteGroupAsync()
+    {
+        if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
+        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps will be blocked until you sort them again.", "FocusGuard",
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.DeleteGroup, GroupId = group.Id, Pin = _pin });
+        if (!response.Ok) { ShowMessage(false, response.Error); return; }
+        _groupDirty = false;
+        _groupId = null;
+        if (response.Status is not null) ShowStatus(response.Status);
+        ShowMessage(true, $"{group.Name} deleted.");
     }
 
     // ---------- Activity ----------

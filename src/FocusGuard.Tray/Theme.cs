@@ -59,6 +59,7 @@ internal static class Theme
         public const string Check = "\uE73E";
         public const string Unlock = "\uE785";
         public const string History = "\uE81C";
+        public const string Calendar = "\uE787";
     }
 
     private static bool Installed(string family)
@@ -72,7 +73,7 @@ internal static class Theme
         (_, true) when app.Group == Group.Always => (Ok, OkBg, "Allowed (no list)"),
         (_, true) => (Neutral, NeutralBg, "New, not sorted"),
         (Group.Always, _) => (Ok, OkBg, "Always allowed"),
-        (Group.Scheduled, _) => (Warn, WarnBg, "At set times"),
+        (Group.Scheduled, _) => (Warn, WarnBg, app.GroupName is { Length: > 0 } g ? $"{g} times" : "At set times"),
         _ => (Stop, StopBg, "Blocked"),
     };
 

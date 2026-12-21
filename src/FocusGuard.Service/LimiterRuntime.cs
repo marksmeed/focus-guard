@@ -47,7 +47,8 @@ public sealed class LimiterRuntime
         _log = log;
         _config = store.LoadConfig();
         _state = store.LoadState();
-        if (!File.Exists(store.ConfigPath)) store.SaveConfig(_config);
+        var withGroups = AppGroups.Ensure(_config);
+        if (!ReferenceEquals(withGroups, _config) || !File.Exists(store.ConfigPath)) { _config = withGroups; store.SaveConfig(_config); }
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
@@ -114,6 +115,14 @@ public sealed class LimiterRuntime
         return (rule, rule?.Group ?? _config.DefaultGroup);
     }
 
+    private SeenApp WithGroup(SeenApp app)
+    {
+        if (app.Group != Group.Scheduled || app.RuleId is null) return app.GroupId is null ? app : app with { GroupId = null, GroupName = null };
+        var groupId = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.GroupId;
+        var name = _config.Groups.FirstOrDefault(g => g.Id == groupId)?.Name;
+        return app with { GroupId = groupId, GroupName = name };
+    }
+
     public SeenApp? FindSeen(string path)
     {
         lock (_gate) return _seen.Find(path);
@@ -150,7 +159,14 @@ public sealed class LimiterRuntime
             try
             {
                 var c = Stamp(_store.ConfigPath);
-                if (c != _configStamp) { _config = _store.LoadConfig(); _configStamp = c; _log.LogInformation("Config reloaded"); }
+                if (c != _configStamp)
+                {
+                    _config = _store.LoadConfig();
+                    var withGroups = AppGroups.Ensure(_config);
+                    if (!ReferenceEquals(withGroups, _config)) { _config = withGroups; _store.SaveConfig(_config); }
+                    _configStamp = Stamp(_store.ConfigPath);
+                    _log.LogInformation("Config reloaded");
+                }
                 var s = Stamp(_store.StatePath);
                 if (s != _stateStamp) { _state = _store.LoadState(); _stateStamp = s; }
             }
@@ -262,7 +278,8 @@ public sealed class LimiterRuntime
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
                 DefaultGroup = _config.DefaultGroup,
-                SeenApps = _seen.Snapshot(a => Classify(engine, a)),
+                SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
+                Groups = _config.Groups.ToList(),
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,

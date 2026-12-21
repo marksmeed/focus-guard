@@ -47,6 +47,10 @@ public static class IpcCommands
     public const string SetParentEmail = "setParentEmail";
     /// <summary>Forgot PIN: email a one-time code to the parent email. No PIN.</summary>
     public const string RequestPinReset = "requestPinReset";
+    /// <summary>Add or change an app group (AppGroup; empty Id adds one). Needs the PIN.</summary>
+    public const string SaveGroup = "saveGroup";
+    /// <summary>Remove an app group (GroupId); its apps become Blocked. Needs the PIN.</summary>
+    public const string DeleteGroup = "deleteGroup";
     /// <summary>The activity history (blocked apps, requests, approvals), newest first. Needs the PIN.</summary>
     public const string Activity = "activity";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
@@ -69,6 +73,10 @@ public sealed record IpcRequest
     public string? Email { get; init; }
     public string? Code { get; init; }
     public string? ItemName { get; init; }
+    /// <summary>For SetAppGroup with Group = Scheduled, and DeleteGroup: the app group's id.</summary>
+    public string? GroupId { get; init; }
+    /// <summary>For SaveGroup.</summary>
+    public AppGroup? AppGroup { get; init; }
 }
 
 public sealed record IpcResponse
@@ -77,6 +85,8 @@ public sealed record IpcResponse
     public string? Error { get; init; }
     public StatusInfo? Status { get; init; }
     public List<ActivityEntry>? Activity { get; init; }
+    /// <summary>For SaveGroup: the id of the group saved.</summary>
+    public string? GroupId { get; init; }
 
     public static IpcResponse Success(StatusInfo? status = null) => new() { Ok = true, Status = status };
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
@@ -108,6 +118,7 @@ public sealed record StatusInfo
     public bool Enabled { get; init; }
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
+    public List<AppGroup> Groups { get; init; } = new();
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
     /// <summary>The FocusGuard version running, e.g. "0.2.0".</summary>
     public string AppVersion { get; init; } = "";

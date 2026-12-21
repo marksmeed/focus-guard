@@ -90,14 +90,23 @@ public sealed class RuleEngine
 
         if (group == Group.Scheduled)
         {
-            var schedule = rule?.Schedule ?? new List<ScheduleWindow>();
+            var schedule = ScheduleOf(rule);
+            var appGroup = GroupOf(rule);
             if (IsInSchedule(schedule, now))
-                return Decision.Allow("Inside its allowed time", rule);
-            return Decision.Block("Outside its allowed time", rule, NextWindowStart(schedule, now));
+                return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
+            return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule, NextWindowStart(schedule, now));
         }
 
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
     }
+
+    /// <summary>The app group a rule takes its times from, if any.</summary>
+    public AppGroup? GroupOf(Rule? rule) =>
+        rule?.GroupId is { } id ? _config.Groups.FirstOrDefault(g => g.Id == id) : null;
+
+    /// <summary>The allowed times for a rule: its app group's, or (older configs) its own.</summary>
+    public List<ScheduleWindow> ScheduleOf(Rule? rule) =>
+        GroupOf(rule)?.Schedule ?? rule?.Schedule ?? new List<ScheduleWindow>();
 
     /// <summary>The latest-started free time or homework mode override that is still running, if any.</summary>
     public Override? ActiveMode(DateTimeOffset now) =>
@@ -151,7 +160,7 @@ public sealed class RuleEngine
 
         // Permission can only change when an override ends or a schedule window closes, so check just those moments.
         var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
-        if (rule?.Schedule is { Count: > 0 } windows)
+        if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
 
         foreach (var t in candidates.Distinct().OrderBy(t => t))

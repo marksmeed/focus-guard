@@ -173,7 +173,8 @@ public class SetTimesTests
         var updated = RuleEditor.SetAppGroup(config, @"C:\Games\Roblox.exe", Group.Scheduled, "Roblox");
         var rule = Assert.Single(updated.Rules);
         Assert.Equal(Group.Scheduled, rule.Group);
-        Assert.Equal(2, rule.Schedule.Count);
+        Assert.Equal("games", rule.GroupId);
+        Assert.Equal(2, new RuleEngine(updated, new LimiterState()).ScheduleOf(rule).Count);
     }
 
     [Fact]
@@ -182,6 +183,8 @@ public class SetTimesTests
         var config = DefaultConfig.Create();
         var minecraft = config.Rules.First(r => r.Group == Group.Scheduled && r.Schedule.Count > 0);
         var updated = RuleEditor.SetAppGroup(config, @"C:\Games\Roblox.exe", Group.Scheduled, "Roblox");
-        Assert.Equal(minecraft.Schedule, updated.Rules.First(r => r.Name == "Roblox").Schedule);
+        var engine = new RuleEngine(updated, new LimiterState());
+        Assert.Equal(minecraft.Schedule, engine.ScheduleOf(updated.Rules.First(r => r.Name == "Roblox")));
+        Assert.Equal(engine.ScheduleOf(updated.Rules.First(r => r.Id == minecraft.Id)), engine.ScheduleOf(updated.Rules.First(r => r.Name == "Roblox")));
     }
 }

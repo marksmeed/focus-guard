@@ -33,6 +33,21 @@ public sealed record ScheduleWindow
     public TimeOnly End { get; init; }
 }
 
+/// <summary>
+/// A named set of apps that share allowed times, e.g. "Games" weekdays 16:00–19:30. Apps in the "At set times" group
+/// point at one of these with <see cref="Rule.GroupId"/>.
+/// </summary>
+public sealed record AppGroup
+{
+    /// <summary>Stable id, e.g. "games".</summary>
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
+    /// <summary>When the group's apps are allowed.</summary>
+    public List<ScheduleWindow> Schedule { get; init; } = new();
+    /// <summary>Optional cap on minutes a day (for later). Null means no limit.</summary>
+    public int? DailyLimitMinutes { get; init; }
+}
+
 /// <summary>One app or website and the group it belongs to.</summary>
 public sealed record Rule
 {
@@ -58,8 +73,14 @@ public sealed record Rule
     /// <summary>For sites: domains, e.g. "youtube.com". Subdomains match too.</summary>
     public List<string> Domains { get; init; } = new();
 
-    /// <summary>Only used when <see cref="Group"/> is <see cref="Group.Scheduled"/>.</summary>
+    /// <summary>
+    /// Only used when <see cref="Group"/> is <see cref="Group.Scheduled"/> and the rule has no <see cref="GroupId"/>
+    /// (older configs). New rules take their times from their app group.
+    /// </summary>
     public List<ScheduleWindow> Schedule { get; init; } = new();
+
+    /// <summary>For "At set times": the app group (e.g. "games") whose times apply.</summary>
+    public string? GroupId { get; init; }
 }
 
 public sealed record LimiterConfig
@@ -82,6 +103,9 @@ public sealed record LimiterConfig
     public PinHash? ParentPin { get; init; }
 
     public List<Rule> Rules { get; init; } = new();
+
+    /// <summary>App groups with their allowed times (Games, Videos, Social, ...).</summary>
+    public List<AppGroup> Groups { get; init; } = new();
 
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
