@@ -24,6 +24,79 @@ internal static class NativeMethods
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
 
+    // ---------- Signature checks (WinVerifyTrust) ----------
+
+    private static readonly Guid GenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct WinTrustFileInfo
+    {
+        public uint StructSize;
+        public string FilePath;
+        public IntPtr FileHandle;
+        public IntPtr KnownSubject;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WinTrustData
+    {
+        public uint StructSize;
+        public IntPtr PolicyCallbackData;
+        public IntPtr SipClientData;
+        public uint UiChoice;          // 2 = no UI
+        public uint RevocationChecks;  // 0 = none (works offline)
+        public uint UnionChoice;       // 1 = file
+        public IntPtr FileInfo;
+        public uint StateAction;       // 0 = ignore
+        public IntPtr StateData;
+        public IntPtr UrlReference;
+        public uint ProvFlags;
+        public uint UiContext;
+        public IntPtr SignatureSettings;
+    }
+
+    [DllImport("wintrust.dll", CharSet = CharSet.Unicode)]
+    private static extern int WinVerifyTrust(IntPtr window, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WinTrustData data);
+
+    /// <summary>True when the file carries a valid code signature that Windows trusts (not just a certificate).</summary>
+    public static bool HasTrustedSignature(string path)
+    {
+        var file = new WinTrustFileInfo { StructSize = (uint)Marshal.SizeOf<WinTrustFileInfo>(), FilePath = path };
+        var filePtr = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+        try
+        {
+            Marshal.StructureToPtr(file, filePtr, false);
+            var data = new WinTrustData
+            {
+                StructSize = (uint)Marshal.SizeOf<WinTrustData>(),
+                UiChoice = 2, RevocationChecks = 0, UnionChoice = 1, FileInfo = filePtr, StateAction = 0,
+                ProvFlags = 0x00000080, // WTD_CACHE_ONLY_URL_RETRIEVAL: never go online
+            };
+            return WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data) == 0;
+        }
+        catch
+        {
+            return false;
+        }
+        finally
+        {
+            Marshal.DestroyStructure<WinTrustFileInfo>(filePtr);
+            Marshal.FreeHGlobal(filePtr);
+        }
+    }
+
+    /// <summary>The subject of a file's code-signing certificate, only if the signature is valid and trusted.</summary>
+    public static string? TrustedPublisher(string path)
+    {
+        if (!HasTrustedSignature(path)) return null;
+        try { return System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(path).Subject; }
+        catch { return null; }
+    }
+
+    /// <summary>True for a program validly signed by Microsoft.</summary>
+    public static bool IsSignedByMicrosoft(string path) =>
+        TrustedPublisher(path) is { } subject && subject.Contains("O=Microsoft Corporation", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>Full path of a process's program, or null if it cannot be read (it exited, or it is protected).</summary>
     public static string? GetProcessPath(int processId)
     {
@@ -31,7 +104,7 @@ internal static class NativeMethods
         if (handle == IntPtr.Zero) return null;
         try
         {
-            var size = 1024;
+            var size = 32768;
             var sb = new StringBuilder(size);
             return QueryFullProcessImageName(handle, 0, sb, ref size) ? sb.ToString(0, size) : null;
         }

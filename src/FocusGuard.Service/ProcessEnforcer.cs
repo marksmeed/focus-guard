@@ -19,6 +19,16 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly ILogger<ProcessEnforcer> _log;
     private readonly string _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
     private readonly string _installDir = AppContext.BaseDirectory;
+    private readonly SystemFolders _folders = new(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+    private readonly Dictionary<string, bool> _microsoftCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsSignedByMicrosoftCached(string path)
+    {
+        if (!_microsoftCache.TryGetValue(path, out var ok)) _microsoftCache[path] = ok = NativeMethods.IsSignedByMicrosoft(path);
+        return ok;
+    }
     private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
@@ -78,7 +88,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     !config.EnforcedUsers.Contains(user, StringComparer.OrdinalIgnoreCase)) continue;
 
                 var path = NativeMethods.GetProcessPath(process.Id);
-                if (path is null || Essentials.IsEssential(path, _windowsDir, _installDir)) continue;
+                if (path is null || Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached)) continue;
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);
@@ -204,7 +214,8 @@ public sealed class ProcessEnforcer : BackgroundService
         string? subject = null;
         try
         {
-            subject = X509Certificate.CreateFromSignedFile(path).Subject;
+            // Only a valid, trusted signature counts: a copied certificate on an unsigned file must not match a publisher rule.
+            subject = NativeMethods.TrustedPublisher(path);
         }
         catch
         {

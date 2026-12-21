@@ -119,3 +119,34 @@ public class StoreSafetyTests
         Assert.False(store.LoadConfig().Enabled); // A real first install still starts in setup mode.
     }
 }
+
+public class EssentialsTests
+{
+    private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\FocusGuard", @"C:\Program Files", @"C:\ProgramData");
+
+    [Theory]
+    [InlineData(@"C:\Windows\Temp\game.exe")]
+    [InlineData(@"C:\Windows\System32\Tasks\game.exe")]
+    [InlineData(@"C:\Windows\System32\spool\drivers\color\game.exe")]
+    [InlineData(@"C:\Users\kid\Downloads\MsMpEng.exe")]
+    [InlineData(@"C:\Users\kid\Downloads\FocusGuard.Tray.exe")]
+    [InlineData(@"C:\Games\Microsoft\Windows Defender\game.exe")]
+    public void CopiedOrRenamedProgramsAreNotExempt(string path) =>
+        Assert.False(Essentials.IsEssential(path, Folders, _ => true));
+
+    [Theory]
+    [InlineData(@"C:\Windows\System32\svchost.exe")]
+    [InlineData(@"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe")]
+    [InlineData(@"C:\Program Files\FocusGuard\FocusGuard.Tray.exe")]
+    public void RealSystemProgramsAreExempt(string path) =>
+        Assert.True(Essentials.IsEssential(path, Folders));
+
+    [Fact]
+    public void OneDriveNeedsMicrosoftsSignature()
+    {
+        const string path = @"C:\Users\kid\AppData\Local\Microsoft\OneDrive\OneDrive.exe";
+        Assert.True(Essentials.IsEssential(path, Folders, _ => true));
+        Assert.False(Essentials.IsEssential(path, Folders, _ => false));
+        Assert.False(Essentials.IsEssential(path, Folders));
+    }
+}
