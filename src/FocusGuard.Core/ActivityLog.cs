@@ -18,6 +18,8 @@ public enum ActivityType
     LimitReached,
     /// <summary>FocusGuard put a new app into a group by itself.</summary>
     Sorted,
+    /// <summary>The settings were changed or removed from outside FocusGuard, and FocusGuard put them back.</summary>
+    Protected,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>
