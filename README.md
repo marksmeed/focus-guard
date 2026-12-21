@@ -60,7 +60,8 @@ Advanced: `install.ps1` can be run directly from an administrator PowerShell, e.
 `.\install.ps1 -Pin 4821 -EnforceUser Sam -StartEnabled -Harden`. `-Harden` stops even administrators from
 stopping the services; leave it out until you're happy everything works.
 
-To remove it, double-click **Uninstall.cmd** and enter your PIN.
+To update, double-click **Install.cmd** from the new build and enter your PIN. It swaps the files in place and keeps
+your settings and apps list. To remove it, double-click **Uninstall.cmd** and enter your PIN.
 
 ## Settings
 

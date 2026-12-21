@@ -104,6 +104,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetAppGroup:
             case IpcCommands.SetDefaultGroup:
             case IpcCommands.VerifyPin:
+            case IpcCommands.EndMaintenance:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -115,6 +116,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.SetAppGroup => SetAppGroup(request, now),
                     IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
                     IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
+                    IpcCommands.EndMaintenance => EndMaintenance(now),
                     _ => Maintenance(request, now),
                 };
 
@@ -215,7 +217,8 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail("Choose an app and a group.");
         try
         {
-            _runtime.UpdateConfig(c => RuleEditor.SetAppGroup(c, request.ExePath, group));
+            var displayName = _runtime.FindSeen(request.ExePath)?.DisplayName;
+            _runtime.UpdateConfig(c => RuleEditor.SetAppGroup(c, request.ExePath, group, displayName));
         }
         catch (ArgumentException ex)
         {
@@ -231,6 +234,13 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail("Choose allow or block for apps on no list.");
         _runtime.UpdateConfig(c => c with { DefaultGroup = group });
         _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse EndMaintenance(DateTimeOffset now)
+    {
+        _runtime.UpdateState(s => s with { MaintenanceUntil = null });
+        _log.LogInformation("Maintenance mode ended");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

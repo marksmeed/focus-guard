@@ -4,6 +4,8 @@ namespace FocusGuard.Core;
 public sealed record SeenApp
 {
     public string ExeName { get; init; } = "";
+    /// <summary>The program's own name from its file details, e.g. "Google Chrome". Falls back to the file name.</summary>
+    public string DisplayName { get; init; } = "";
     public string Path { get; init; } = "";
     public DateTimeOffset FirstSeen { get; init; }
     public DateTimeOffset LastSeen { get; init; }
@@ -30,7 +32,7 @@ public sealed class SeenAppsTracker
     }
 
     /// <summary>Records one running process. Returns true when the list changed in a way worth saving.</summary>
-    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now)
+    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null)
     {
         var newProcess = !_processes.TryGetValue(processId, out var knownPath)
             || !string.Equals(knownPath, path, StringComparison.OrdinalIgnoreCase);
@@ -38,9 +40,11 @@ public sealed class SeenAppsTracker
 
         if (!_apps.TryGetValue(path, out var app))
         {
+            var exe = System.IO.Path.GetFileName(path.Replace('/', '\\').Split('\\').Last());
             _apps[path] = new SeenApp
             {
-                ExeName = System.IO.Path.GetFileName(path.Replace('/', '\\').Split('\\').Last()),
+                ExeName = exe,
+                DisplayName = string.IsNullOrWhiteSpace(displayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : displayName.Trim(),
                 Path = path, FirstSeen = now, LastSeen = now, Starts = 1,
                 RuleId = rule?.Id, RuleName = rule?.Name, Group = group,
             };
@@ -53,6 +57,7 @@ public sealed class SeenAppsTracker
             Starts = newProcess ? app.Starts + 1 : app.Starts,
             LastSeen = now - app.LastSeen >= LastSeenResolution || newProcess ? now : app.LastSeen,
             RuleId = rule?.Id, RuleName = rule?.Name, Group = group,
+            DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) && !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : app.DisplayName,
         };
         if (updated == app) return false;
         _apps[path] = updated;
@@ -67,6 +72,8 @@ public sealed class SeenAppsTracker
 
     public List<SeenApp> Snapshot() => _apps.Values.OrderByDescending(a => a.LastSeen).ToList();
 
+    public SeenApp? Find(string path) => _apps.TryGetValue(path, out var app) ? app : null;
+
     private void Trim()
     {
         if (_apps.Count <= MaxApps) return;
@@ -80,7 +87,7 @@ public static class RuleEditor
     /// Puts one program into a group. If a rule lists exactly that file name, its group changes; otherwise a new
     /// rule for the file name goes first in the list, so it wins over broader path or publisher rules.
     /// </summary>
-    public static LimiterConfig SetAppGroup(LimiterConfig config, string exePath, Group group)
+    public static LimiterConfig SetAppGroup(LimiterConfig config, string exePath, Group group, string? displayName = null)
     {
         var exe = Path.GetFileName(exePath.Replace('/', '\\').Split('\\').Last());
         if (string.IsNullOrWhiteSpace(exe)) throw new ArgumentException("No program given.");
@@ -101,7 +108,7 @@ public static class RuleEditor
             for (var n = 2; rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
             rules.Insert(0, new Rule
             {
-                Id = id, Name = Path.GetFileNameWithoutExtension(exe), Kind = RuleKind.App, Group = group,
+                Id = id, Name = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileNameWithoutExtension(exe) : displayName.Trim(), Kind = RuleKind.App, Group = group,
                 ExeNames = new() { exe },
             });
         }

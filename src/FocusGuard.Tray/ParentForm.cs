@@ -106,7 +106,7 @@ internal sealed class ParentForm : Form
         defaults.Controls.AddRange(new Control[] { _blockUnlisted, _allowUnlisted });
         grid.Controls.Add(defaults);
         grid.SetColumnSpan(defaults, 2);
-        var seenLabel = new Label { Text = "Apps seen on this PC (newest first). Select some, then:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
+        var seenLabel = new Label { Text = "Apps seen on this PC. Select some (Ctrl+click for several), then:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
         grid.Controls.Add(seenLabel);
         grid.SetColumnSpan(seenLabel, 2);
         grid.Controls.Add(_seen);
@@ -158,26 +158,50 @@ internal sealed class ParentForm : Form
         _item.SelectedIndex = 0;
     }
 
+    /// <summary>
+    /// Updates the list in place: rows stay in a steady alphabetical order, and only changed cells are rewritten,
+    /// so the list doesn't jump, lose its scroll position or drop the selection while the parent is using it.
+    /// </summary>
     private void ShowSeenApps(List<SeenApp> apps)
     {
-        var selected = _seen.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag!).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var rows = apps.Select(a => new ListViewItem(new[]
+        static string[] Cells(SeenApp a) => new[]
         {
-            a.ExeName,
+            string.IsNullOrWhiteSpace(a.DisplayName) ? a.ExeName : a.DisplayName,
             a.RuleName is { Length: > 0 } name ? $"{a.Group} ({name})" : $"{a.Group} (not listed)",
             a.Starts.ToString(),
             Format.When(a.LastSeen),
-        }) { Tag = a.Path, ToolTipText = a.Path }).ToArray();
+        };
 
-        var current = _seen.Items.Cast<ListViewItem>().Select(i => string.Join("|", i.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(x => x.Text)));
-        var next = rows.Select(i => string.Join("|", i.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(x => x.Text)));
-        if (current.SequenceEqual(next)) return;
-
+        var byPath = apps.ToDictionary(a => a.Path, StringComparer.OrdinalIgnoreCase);
         _seen.BeginUpdate();
-        _seen.Items.Clear();
-        _seen.Items.AddRange(rows);
-        foreach (ListViewItem item in _seen.Items) item.Selected = selected.Contains((string)item.Tag!);
-        _seen.EndUpdate();
+        try
+        {
+            foreach (var item in _seen.Items.Cast<ListViewItem>().ToList())
+                if (!byPath.ContainsKey((string)item.Tag!)) _seen.Items.Remove(item);
+
+            var existing = _seen.Items.Cast<ListViewItem>().ToDictionary(i => (string)i.Tag!, StringComparer.OrdinalIgnoreCase);
+            foreach (var app in apps)
+            {
+                var cells = Cells(app);
+                if (existing.TryGetValue(app.Path, out var item))
+                {
+                    for (var c = 0; c < cells.Length; c++)
+                        if (item.SubItems[c].Text != cells[c]) item.SubItems[c].Text = cells[c];
+                    continue;
+                }
+
+                var row = new ListViewItem(cells) { Tag = app.Path, ToolTipText = $"{app.ExeName}\n{app.Path}" };
+                var index = 0;
+                while (index < _seen.Items.Count &&
+                       string.Compare(_seen.Items[index].Text, cells[0], StringComparison.CurrentCultureIgnoreCase) <= 0)
+                    index++;
+                _seen.Items.Insert(index, row);
+            }
+        }
+        finally
+        {
+            _seen.EndUpdate();
+        }
     }
 
     private async Task SetSeenGroupAsync(Group group)

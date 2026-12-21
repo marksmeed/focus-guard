@@ -9,6 +9,20 @@ Write-Host ''
 Write-Host '=== FocusGuard setup ===' -ForegroundColor Cyan
 Write-Host ''
 
+function Read-Pin([string] $prompt) {
+    $secure = Read-Host $prompt -AsSecureString
+    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
+    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
+    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
+}
+
+if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
+    Write-Host 'FocusGuard is already installed. This will update it and keep your settings and apps list.'
+    $pin = Read-Pin 'Parent PIN'
+    & (Join-Path $PSScriptRoot 'install.ps1') -Pin $pin
+    return
+}
+
 $users = @(Get-LocalUser | Where-Object { $_.Enabled } | Select-Object -ExpandProperty Name)
 Write-Host 'Which Windows account should FocusGuard apply to?'
 for ($i = 0; $i -lt $users.Count; $i++) { Write-Host ("  {0}. {1}" -f ($i + 1), $users[$i]) }
@@ -22,13 +36,6 @@ while (-not $enforceUser) {
     elseif ($answer.Trim().Length -gt 0) {
         $enforceUser = $answer.Trim()
     }
-}
-
-function Read-Pin([string] $prompt) {
-    $secure = Read-Host $prompt -AsSecureString
-    $ptr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secure)
-    try { return [Runtime.InteropServices.Marshal]::PtrToStringBSTR($ptr) }
-    finally { [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($ptr) }
 }
 
 $pin = $null

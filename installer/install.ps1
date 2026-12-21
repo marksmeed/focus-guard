@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Installs FocusGuard on this PC. Run from an administrator PowerShell, in the folder that holds the built files.
+  Installs FocusGuard on this PC, or updates it in place if it is already installed (settings are kept). Run from an administrator PowerShell, in the folder that holds the built files.
 
 .EXAMPLE
   .\install.ps1 -Pin 4821 -EnforceUser Sam -Harden
@@ -39,8 +39,45 @@ $source = $PSScriptRoot
 if (-not (Test-Path (Join-Path $source 'FocusGuard.Service.exe'))) {
     throw "FocusGuard.Service.exe was not found next to this script ($source)."
 }
+function Send-FocusGuard([hashtable] $request) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe)
+        $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress))
+        return $reader.ReadLine() | ConvertFrom-Json
+    }
+    finally {
+        $pipe.Dispose()
+    }
+}
+
 if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
-    throw 'FocusGuard is already installed. Run uninstall.ps1 first to update it.'
+    # Update in place: pause FocusGuard with the PIN, swap the files, start it again. Settings stay as they are.
+    Write-Host 'FocusGuard is already installed: updating it and keeping your settings...'
+    $reply = Send-FocusGuard @{ command = 'maintenance'; pin = $Pin; minutes = 15 }
+    if (-not $reply.ok) { throw "FocusGuard refused: $($reply.error)" }
+    Start-Sleep -Seconds 4 # Let the watchdogs see maintenance mode.
+
+    Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
+    Stop-Service FocusGuardGuard -Force
+    Stop-Service FocusGuard -Force
+    Start-Sleep -Seconds 2
+
+    Copy-Item -Path (Join-Path $source '*') -Destination $installDir -Recurse -Force
+
+    Start-Service FocusGuard
+    Start-Service FocusGuardGuard
+    Start-Sleep -Seconds 2
+    $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = $Pin }
+    if (-not $reply.ok) { Write-Warning "Could not end maintenance mode ($($reply.error)); it ends by itself within 15 minutes." }
+    Start-Process $trayExe
+
+    Write-Host ''
+    Write-Host 'FocusGuard has been updated. Your settings and apps list are unchanged.' -ForegroundColor Green
+    return
 }
 
 Write-Host 'Copying files...'

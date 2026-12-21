@@ -37,6 +37,8 @@ public static class IpcCommands
     public const string SetDefaultGroup = "setDefaultGroup";
     /// <summary>Check the PIN without changing anything, to unlock the Parent panel.</summary>
     public const string VerifyPin = "verifyPin";
+    /// <summary>End maintenance mode early, after an update. Needs the PIN.</summary>
+    public const string EndMaintenance = "endMaintenance";
 }
 
 public sealed record IpcRequest

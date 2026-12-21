@@ -19,6 +19,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly string _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
     private readonly string _installDir = AppContext.BaseDirectory;
     private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
 
     public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
@@ -75,7 +76,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);
-                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now);
+                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
                 if (!config.Enabled) continue; // Setup mode: only note what runs.
                 var decision = engine.Evaluate(rule, now);
@@ -104,6 +105,25 @@ public sealed class ProcessEnforcer : BackgroundService
 
         _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt));
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
+    }
+
+    /// <summary>The name a program gives itself in its file details, e.g. "Google Chrome" for chrome.exe.</summary>
+    private string? GetDisplayName(string path)
+    {
+        if (_nameCache.TryGetValue(path, out var cached)) return cached;
+        string? name = null;
+        try
+        {
+            var info = FileVersionInfo.GetVersionInfo(path);
+            name = !string.IsNullOrWhiteSpace(info.FileDescription) ? info.FileDescription
+                : !string.IsNullOrWhiteSpace(info.ProductName) ? info.ProductName
+                : null;
+        }
+        catch
+        {
+            // Unreadable file details: fall back to the file name.
+        }
+        return _nameCache[path] = name?.Trim();
     }
 
     private string? GetPublisher(string path)

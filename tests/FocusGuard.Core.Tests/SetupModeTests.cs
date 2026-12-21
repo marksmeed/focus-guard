@@ -66,6 +66,24 @@ public class SetupModeTests
     }
 
     [Fact]
+    public void SeenAppsUseTheProgramsOwnName()
+    {
+        var tracker = new SeenAppsTracker();
+        tracker.Observe(1, @"C:\Program Files\Google\Chrome\chrome.exe", null, Group.Blocked, Now, "Google Chrome");
+        tracker.Observe(2, @"C:\Tools\nodetails.exe", null, Group.Blocked, Now, null);
+        var apps = tracker.Snapshot();
+        Assert.Equal("Google Chrome", apps.Single(a => a.ExeName == "chrome.exe").DisplayName);
+        Assert.Equal("nodetails", apps.Single(a => a.ExeName == "nodetails.exe").DisplayName);
+    }
+
+    [Fact]
+    public void NewRulesAreNamedAfterTheProgram()
+    {
+        var updated = RuleEditor.SetAppGroup(DefaultConfig.Create(), @"C:\x\Discord.exe", Group.Blocked, "Discord");
+        Assert.Equal("Discord", updated.Rules[0].Name);
+    }
+
+    [Fact]
     public void SettingAGroupOnAListedAppChangesItsRule()
     {
         var config = DefaultConfig.Create();

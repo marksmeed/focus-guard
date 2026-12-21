@@ -43,9 +43,14 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
-    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now)
+    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName)
     {
-        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now);
+        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName);
+    }
+
+    public SeenApp? FindSeen(string path)
+    {
+        lock (_gate) return _seen.Find(path);
     }
 
     public void EndScan(IReadOnlySet<int> runningProcessIds, DateTimeOffset now)
