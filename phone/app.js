@@ -357,7 +357,7 @@ const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
 
 const WHAT = {
   Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${i.name}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
-  Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Setting: ['settings', i => i.name],
+  Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
 };
 function timeline(items, empty) {

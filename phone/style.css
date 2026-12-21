@@ -78,7 +78,7 @@ meter { flex: 1; min-width: 3rem; height: .75rem; }
 .timeline .icon { width: 2.75rem; height: 2.75rem; padding: .625rem; border-radius: 50%; background: #EEF2F2; color: var(--quiet); }
 .timeline .Allowed .icon { background: var(--ok-bg); color: var(--ok); }
 .timeline .Asked .icon { background: var(--accent-light); color: var(--accent); }
-.timeline .Blocked .icon { background: var(--stop-bg); color: var(--stop); }
+.timeline .Blocked .icon, .timeline .Alert .icon { background: var(--stop-bg); color: var(--stop); }
 .timeline .LimitReached .icon { background: var(--warn-bg); color: var(--warn); }
 .timeline div { min-width: 0; overflow-wrap: anywhere; }
 .timeline time, .timeline span { display: block; font-size: .875rem; color: var(--quiet); }

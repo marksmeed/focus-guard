@@ -51,7 +51,7 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
-    /// <summary>Told about each <see cref="ActivityType.Protected"/> entry, so that parents' phones can be alerted.</summary>
+    /// <summary>Told about each <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entry, so that parents' phones can be alerted.</summary>
     public Action<ActivityEntry>? ProtectedNoted { get; set; }
     /// <summary>An entry made while starting, before anything could listen.</summary>
     public ActivityEntry? ProtectedAtStart { get; }
@@ -460,7 +460,9 @@ public sealed class LimiterRuntime
             if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
             _lastAlert[key] = now;
         }
-        _activity.Add(new ActivityEntry(now, ActivityType.Alert, item, detail));
+        var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);
+        _activity.Add(entry);
+        ProtectedNoted?.Invoke(entry);
     }
 
     private void NoteProtected(string detail)
