@@ -208,7 +208,7 @@ public sealed class LimiterRuntime
         {
             var engine = new RuleEngine(_config, _state);
             var config = _config;
-            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(new AppInfo(path)); return (r, r?.Group ?? config.DefaultGroup); }))
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
                 return;
             _seenDirty = true;
             SaveSeenNow();
@@ -235,10 +235,20 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The app at a path, with its signer when a rule for its file name needs one (e.g. Chrome).</summary>
+    private static AppInfo AppForPath(string path, LimiterConfig config)
+    {
+        var exe = new AppInfo(path).ExeName;
+        if (OperatingSystem.IsWindows() && config.Rules.Any(r => r.SignedBy.Count > 0 &&
+                r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))))
+            return new AppInfo(path, NativeMethods.TrustedPublisher(path));
+        return new AppInfo(path);
+    }
+
     private (Rule? Rule, Group Group)? Classify(RuleEngine engine, SeenApp app)
     {
-        var rule = engine.MatchApp(new AppInfo(app.Path));
-        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { Publishers.Count: > 0 })
+        var rule = engine.MatchApp(AppForPath(app.Path, _config));
+        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
         return (rule, rule?.Group ?? _config.DefaultGroup);
     }

@@ -3,29 +3,40 @@ namespace FocusGuard.Core;
 /// <summary>The starting config written on first run. Parents edit it from the phone app later.</summary>
 public static class DefaultConfig
 {
-    private const string ChromeFolder = @"\Google\Chrome\Application\";
-    private const string OfficeFolder = @"\Microsoft Office\";
-    private const string OfficeStoreFolder = @"\WindowsApps\Microsoft.Office.";
+    // Chrome installs for everyone in Program Files, or for one person in their AppData folder (which they can
+    // write to, so there it is the Google signature that counts).
+    private static List<string> ChromeFolders() => new()
+    {
+        @"%ProgramFiles%\Google\Chrome\Application\", @"%ProgramFiles(x86)%\Google\Chrome\Application\",
+        @"\AppData\Local\Google\Chrome\Application\",
+    };
+    private static List<string> ChromeSigner() => new() { "O=Google LLC" };
+    private static List<string> OfficeFolders() => new()
+    {
+        @"%ProgramFiles%\Microsoft Office\", @"%ProgramFiles(x86)%\Microsoft Office\", @"%ProgramFiles%\WindowsApps\Microsoft.Office.",
+    };
+    private static List<string> OfficeSigner() => new() { "O=Microsoft Corporation" };
 
     /// <summary>
-    /// Settings made before rules had folders: the starter Chrome and Office rules get their folders, so a program
-    /// that only has the same file name doesn't count as Chrome or Word. Other rules are left as they are.
+    /// Settings made before rules had folders and signers: the starter Chrome and Office rules get them, so a
+    /// program that only has the same name, or sits in a folder with the same name, doesn't count as Chrome or Word.
     /// </summary>
     public static LimiterConfig AddKnownFolders(LimiterConfig config)
     {
         var changed = false;
         var rules = config.Rules.Select(r =>
         {
-            if (r.Kind != RuleKind.App || r.Folders.Count > 0 || r.PathContains.Count > 0 || r.Publishers.Count > 0) return r;
-            List<string>? folders = r.Id switch
+            if (r.Kind != RuleKind.App || r.SignedBy.Count > 0 || r.PathContains.Count > 0 || r.Publishers.Count > 0) return r;
+            Rule? updated = r.Id switch
             {
-                "chrome" when r.ExeNames.All(e => e.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase)) => new() { ChromeFolder },
-                "office" => new() { OfficeFolder, OfficeStoreFolder },
+                "chrome" when r.ExeNames.All(e => e.Equals("chrome.exe", StringComparison.OrdinalIgnoreCase)) =>
+                    r with { Folders = ChromeFolders(), SignedBy = ChromeSigner() },
+                "office" => r with { Folders = OfficeFolders(), SignedBy = OfficeSigner() },
                 _ => null,
             };
-            if (folders is null) return r;
+            if (updated is null) return r;
             changed = true;
-            return r with { Folders = folders };
+            return updated;
         }).ToList();
         return changed ? config with { Rules = rules } : config;
     }
@@ -46,12 +57,12 @@ public static class DefaultConfig
             new()
             {
                 Id = "chrome", Name = "Google Chrome", Group = Group.Always,
-                ExeNames = new() { "chrome.exe" }, Folders = new() { ChromeFolder },
+                ExeNames = new() { "chrome.exe" }, Folders = ChromeFolders(), SignedBy = ChromeSigner(),
             },
             new()
             {
                 Id = "office", Name = "Microsoft Office", Group = Group.Always,
-                ExeNames = new() { "WINWORD.EXE", "EXCEL.EXE", "POWERPNT.EXE", "ONENOTE.EXE" }, Folders = new() { OfficeFolder, OfficeStoreFolder },
+                ExeNames = new() { "WINWORD.EXE", "EXCEL.EXE", "POWERPNT.EXE", "ONENOTE.EXE" }, Folders = OfficeFolders(), SignedBy = OfficeSigner(),
             },
             new()
             {
