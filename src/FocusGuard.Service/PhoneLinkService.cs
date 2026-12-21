@@ -36,7 +36,12 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 #endif
         _runtime.PhonesSource = () => _link.Phones;
         _commands.Phones = _link;
+        _runtime.ProtectedNoted = TellProtected;
+        if (_runtime.ProtectedAtStart is { } early) TellProtected(early);
     }
+
+    /// <summary>A parent might not look at Activity for days, so these go to their phones as well.</summary>
+    private void TellProtected(ActivityEntry entry) => _link.Tell($"{entry.ItemName} on {PcName}", $"{entry.Detail}.");
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

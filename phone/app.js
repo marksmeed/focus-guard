@@ -4,6 +4,7 @@ import { alertKey, decode, encode, forget, leave, loadPcs, pair, poll, readCode,
 
 const OFFLINE_AFTER = 45_000; // the PC checks in every 10 seconds
 const RESULT_WAIT = 25_000;
+const OTHERS_EVERY = 15_000; // how often to check a PC that isn't on screen
 const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
 const UNLISTED = '*unlisted*';
 
@@ -19,7 +20,8 @@ let search = '';
 let reachable = true;     // false when focusguard.uk can't be reached
 let installPrompt = null;
 let stopCamera = null;
-const waiting = new Map(); // command id -> { done, until }
+const waiting = new Map(); // command id -> { target, done, until }
+const checkedAt = new Map(); // PC id -> when it was last asked for news
 
 // ---------- Small helpers ----------
 
@@ -74,7 +76,14 @@ const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 
 
 const now = () => pc?.data.now;
 const child = (p = pc) => p?.data.now?.child ?? null;
-const pcName = (p = pc) => child(p) ? `${child(p)}${/s$/i.test(child(p)) ? '’' : '’s'} PC` : p?.data.now?.pc ?? 'PC';
+const pcName = (p = pc) => {
+  const name = p?.data.now?.pc;
+  if (!child(p)) return name ?? 'PC';
+  const whose = `${child(p)}${/s$/i.test(child(p)) ? '’' : '’s'} PC`;
+  return pcs.some(other => other !== p && child(other) === child(p)) ? `${whose} (${name})` : whose; // One child can have two.
+};
+const asks = p => p.data.now?.requests.length ?? 0;
+const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
 let toastTimer;
@@ -90,12 +99,15 @@ function toast(message, bad = false) {
 
 /** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why). */
 async function tell(command, done, target = pc) {
+  if (!online(target)) await check(target); // It may only be that it hasn't been asked lately.
+  if (!pcs.includes(target)) return null;
   const wasOnline = online(target);
   let id;
   try {
     id = await send(target, command);
   } catch (e) {
-    toast(e.code === 'gone' ? 'This phone was removed from the PC.' : e.code === 'too many' ? 'Too many at once. Wait a moment and try again.' : 'Couldn’t send that. Check your connection and try again.', true);
+    toast(e.code === 'gone' ? 'This phone was removed from the PC.' : e.code === 'too many' ? 'Too many at once. Wait a moment and try again.'
+      : e.code === 'timeout' ? 'focusguard.uk was slow to answer, so that may not have been sent. Check before you try again.' : 'Couldn’t send that. Check your connection and try again.', true);
     return null;
   }
   if (!wasOnline) {
@@ -104,7 +116,7 @@ async function tell(command, done, target = pc) {
   }
   toast('Sending…');
   const result = await new Promise(resolve => {
-    waiting.set(id, { done: resolve, until: Date.now() + RESULT_WAIT });
+    waiting.set(id, { target, done: resolve, until: Date.now() + RESULT_WAIT });
     wake();
   });
   if (!result) toast(`No answer from ${pcName(target)} yet. Check it’s on and online.`, true);
@@ -131,22 +143,9 @@ const until = mins => time(Date.now() + mins * 60_000);
 let wake = () => {};
 async function follow() {
   for (;;) {
-    if (!document.hidden && pcs.length) {
-      const target = pc;
-      try {
-        const before = `${online(target)}${reachable}`;
-        const changed = await poll(target);
-        reachable = true;
-        for (const r of target.data.now?.results ?? []) {
-          waiting.get(r.id)?.done(r);
-          waiting.delete(r.id);
-        }
-        if (target === pc && (changed.length || before !== `${online(target)}${reachable}`)) refresh();
-        if (changed.includes('now')) { badge(); keepAlerts(target); }
-      } catch (e) {
-        if (e.code === 'gone') await dropped(target);
-        else if (reachable) { reachable = false; refresh(); }
-      }
+    if (!document.hidden) {
+      const expecting = new Set([...waiting.values()].map(w => w.target));
+      await Promise.all(pcs.filter(p => p === pc || expecting.has(p) || Date.now() - (checkedAt.get(p.id) ?? 0) >= OTHERS_EVERY).map(check));
       for (const [id, w] of waiting) if (Date.now() > w.until) { waiting.delete(id); w.done(null); }
     }
     await new Promise(resolve => {
@@ -155,20 +154,49 @@ async function follow() {
     });
   }
 }
+
+/** Fetches what's new from one PC, hands out the results that commands are waiting for, and updates the screen. */
+async function check(target) {
+  const look = () => `${online()}${reachable}${othersAsking().map(p => p.id + asks(p))}`;
+  const before = look();
+  let changed = [];
+  checkedAt.set(target.id, Date.now());
+  try {
+    changed = await poll(target);
+    if (target === pc) reachable = true;
+  } catch (e) {
+    if (e.code === 'gone') { await dropped(target); return; }
+    if (target === pc) reachable = false;
+  }
+  for (const r of target.data.now?.results ?? []) {
+    waiting.get(r.id)?.done(r);
+    waiting.delete(r.id);
+  }
+  if ((target === pc && changed.length) || before !== look()) refresh();
+  if (changed.includes('now')) { badge(); keepAlerts(target); }
+}
 document.addEventListener('visibilitychange', () => { if (!document.hidden) wake(); });
 
 function badge() {
-  const count = pcs.reduce((n, p) => n + (p.data.now?.requests.length ?? 0), 0);
+  const count = pcs.reduce((n, p) => n + asks(p), 0);
   (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {});
 }
 
 async function dropped(target) {
-  await forget(target);
+  if (!pcs.includes(target)) return;
+  const name = pcName(target);
   pcs = pcs.filter(p => p !== target);
-  if (target === pc) pc = pcs[0] ?? null;
-  closeSheet();
-  show(pc ? 'home' : 'welcome');
-  toast(`This phone is no longer connected to ${pcName(target)}.`, true);
+  await forget(target);
+  const words = `This phone is no longer connected to ${name}.`;
+  for (const [id, w] of waiting) if (w.target === target) { waiting.delete(id); w.done({ ok: false, error: words }); }
+  badge();
+  if (target === pc) {
+    pc = null;
+    if (pcs.length) pick(pcs[0]);
+    closeSheet();
+    show(pc ? 'home' : 'welcome');
+  } else refresh();
+  toast(words, true);
 }
 
 // ---------- Alerts ----------
@@ -211,14 +239,16 @@ async function turnOffAlerts() {
 
 /** Browsers sometimes change where alerts go, or drop them. Puts that right quietly when the app is open. */
 const checked = new Set();
-async function keepAlerts(target) {
+let keeping = Promise.resolve();
+const keepAlerts = target => keeping = keeping.then(() => putAlertsRight(target)); // One at a time: they share one address.
+async function putAlertsRight(target) {
   const me = target.data.now?.phones.find(p => p.you);
   if (!me || !alertsOn() || checked.has(target.id)) return;
   checked.add(target.id);
   try {
     const push = await subscription(!me.alerts && !!localStorage.endpoint);
     if (me.alerts && push.endpoint === localStorage.endpoint) return;
-    for (const p of pcs) await send(p, { do: 'setPush', push });
+    for (const p of pcs) { checked.add(p.id); await send(p, { do: 'setPush', push }); }
     localStorage.endpoint = push.endpoint;
   } catch (e) { console.warn(e); }
 }
@@ -242,21 +272,25 @@ function show(name, focus = true) {
 /** Draws again after new information, unless that would interrupt someone typing. */
 function refresh() {
   if (!SCREENS[screen]) return;
-  if (screen === 'apps' && document.getElementById('list')) { drawApps(); drawTabs(); return; }
   const focused = document.activeElement?.dataset.key;
-  draw();
+  if (screen === 'apps' && document.getElementById('list')) { drawApps(); drawTabs(); root.querySelector('header').replaceWith(header()); }
+  else draw();
   if (focused) root.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
 
-function draw() {
-  const several = pcs.length > 1;
+function header() {
   const initial = (child() ?? pcName()).slice(0, 1).toUpperCase();
+  const asking = othersAsking().length > 0;
+  return h('header', { class: 'top' },
+    h('span', { class: 'brand' }, icon('shield'), 'FocusGuard'),
+    pcs.length > 1
+      ? h('button', { class: asking ? 'avatar asking' : 'avatar', 'aria-label': `Showing ${pcName()}. ${asking ? 'Requests are waiting on another PC. ' : ''}Choose a PC`, 'data-key': 'pcs', onclick: choosePc }, initial)
+      : h('span', { class: 'avatar', 'aria-hidden': 'true' }, initial));
+}
+
+function draw() {
   root.replaceChildren(
-    h('header', { class: 'top' },
-      h('span', { class: 'brand' }, icon('shield'), 'FocusGuard'),
-      several
-        ? h('button', { class: 'avatar', 'aria-label': `Showing ${pcName()}. Choose a PC`, 'data-key': 'pcs', onclick: choosePc }, initial)
-        : h('span', { class: 'avatar', 'aria-hidden': 'true' }, initial)),
+    header(),
     h('main', {}, !reachable && note('warn', 'You’re offline, or focusguard.uk can’t be reached. This may be out of date.'), SCREENS[screen]()),
     h('nav', { id: 'tabs', 'aria-label': 'Main' }));
   drawTabs();
@@ -270,6 +304,10 @@ function drawTabs() {
       icon(glyph), label, key === 'requests' && count > 0 && h('span', { class: 'count', 'aria-label': `, ${count} waiting` }, String(count)));
   }));
 }
+
+/** Requests from the PCs that aren't on screen. */
+const elsewhere = () => othersAsking().map(p => h('button', { class: 'ask', 'data-key': `ask-${p.id}`, onclick: () => { pick(p); show('requests'); wake(); } }, icon('chat'),
+  h('span', {}, `${asks(p) === 1 ? '1 request' : `${asks(p)} requests`} from ${pcName(p)}`), icon('chevron', 'end')));
 
 const title = text => h('h1', { tabindex: '-1' }, text);
 const note = (kind, text) => h('p', { class: `note ${kind}` }, text);
@@ -299,6 +337,7 @@ function home() {
     h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, s.requests.length === 1 ? `${child() ?? 'Your child'} asked for ${short(s.requests[0].minutes)} of ${itemName(s.requests[0])}` : `${s.requests.length} requests for more time`), icon('chevron', 'end')),
+    elsewhere(),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
       running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
     h('div', { class: 'actions' },
@@ -318,7 +357,7 @@ const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
 
 const WHAT = {
   Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${i.name}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
-  Phone: ['phone', i => i.name], Setting: ['settings', i => i.name],
+  Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Setting: ['settings', i => i.name],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
 };
 function timeline(items, empty) {
@@ -364,6 +403,7 @@ function requests() {
   const who = child() ?? 'Your child';
   return [
     title(list.length === 1 ? 'Request' : 'Requests'),
+    elsewhere(),
     list.length === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(r => {
@@ -474,6 +514,7 @@ function settings() {
 }
 
 async function invite() {
+  const target = pc;
   const result = await tell({ do: 'invite' });
   if (!result?.link) return;
   document.getElementById('toast').className = '';
@@ -489,7 +530,7 @@ async function invite() {
   g.fillRect(0, 0, canvas.width, canvas.width);
   g.fillStyle = '#000';
   for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) g.fillRect((x + 4) * 8, (y + 4) * 8, 8, 8);
-  sheet('Add another parent’s phone', [canvas, h('p', {}, 'Point the other phone’s camera at this code. It works once, for 15 minutes.'), h('p', { class: 'quiet' }, `Only show it to someone you want to control ${pcName()}.`)]);
+  sheet('Add another parent’s phone', [canvas, h('p', {}, 'Point the other phone’s camera at this code. It works once, for 15 minutes.'), h('p', { class: 'quiet' }, `Only show it to someone you want to control ${pcName(target)}.`)]);
 }
 
 function newPin() {
@@ -500,14 +541,18 @@ function newPin() {
     const { a, b } = Object.fromEntries(new FormData(e.target));
     if (!/^\d{4,12}$/.test(a)) error.textContent = 'Use 4 to 12 digits.';
     else if (a !== b) error.textContent = 'Those don’t match. Type the same PIN twice.';
-    else { closeSheet(); if (await tell({ do: 'setPin', newPin: a }, 'The PIN is changed.') && now().phones.length > 1) checkPhones(); }
+    else {
+      const target = pc;
+      closeSheet();
+      if (await tell({ do: 'setPin', newPin: a }, 'The PIN is changed.') && target.data.now.phones.length > 1) checkPhones(target);
+    }
   } }, input('a', 'New PIN (4 to 12 digits)'), input('b', 'Type it again'), error, h('button', { class: 'primary' }, 'Save PIN')));
 }
 
 /** Someone who knew the old PIN could have connected a phone, and changing the PIN doesn't disconnect it. */
-function checkPhones() {
-  sheet('The PIN is changed', [h('p', {}, `These phones can still control ${pcName()}. Remove any you don’t recognise in Settings.`),
-    h('ul', { class: 'rows' }, now().phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('small', {}, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+function checkPhones(target) {
+  sheet('The PIN is changed', [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
+    h('ul', { class: 'rows' }, target.data.now.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('small', {}, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
 }
 
 // ---------- Sheets ----------
@@ -539,7 +584,8 @@ function confirm(name, words, yes) {
 }
 
 function choosePc() {
-  sheet('Choose a PC', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { class: p === pc ? 'on' : '', onclick: () => { closeSheet(); pick(p); show('home'); wake(); } }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')), p === pc && icon('check', 'end'))))));
+  sheet('Choose a PC', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { class: p === pc ? 'on' : '', onclick: () => { closeSheet(); pick(p); show('home'); wake(); } }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')),
+    asks(p) > 0 && h('span', { class: 'pill asks' }, asks(p) === 1 ? '1 request' : `${asks(p)} requests`), p === pc && icon('check', 'end'))))));
 }
 function pick(p) {
   pc = p;
@@ -652,9 +698,9 @@ function nameIt(code) {
     catch (problem) {
       button.disabled = false;
       button.textContent = 'Connect';
-      error.textContent = { expired: 'That code has been used or has run out. Press New code on the PC and scan again.', offline: 'Couldn’t reach focusguard.uk. Check your connection and try again.',
+      error.textContent = { expired: 'That code has been used or has run out. Press New code on the PC and scan again.', offline: 'Couldn’t reach focusguard.uk. Check your connection and try again.', timeout: 'focusguard.uk was slow to answer. Try again.',
         'too many phones': 'That PC already has 10 phones. Remove one first.', silent: 'The PC didn’t answer. Check it’s on and online, press New code and scan again.', gone: 'The PC didn’t accept that code. Press New code and scan again.' }[problem.code] ?? 'That didn’t work. Press New code on the PC and scan again.';
-      if (problem.code !== 'offline') root.querySelector('main').append(h('button', { class: 'secondary', onclick: () => scan() }, 'Scan again'));
+      if (problem.code !== 'offline' && problem.code !== 'timeout') root.querySelector('main').append(h('button', { class: 'secondary', onclick: () => scan() }, 'Scan again'));
     }
   } }, h('label', { class: 'field' }, 'So you can tell your phones apart', h('input', { name: 'name', value: iPhone ? 'My iPhone' : 'My phone', maxlength: '40', autocomplete: 'off' })), error, button));
 }
@@ -666,7 +712,7 @@ async function connect(code, name) {
     if (Date.now() > giveUp) { await leave(joined).catch(() => forget(joined)); throw Object.assign(new Error('silent'), { code: 'silent' }); }
     await new Promise(r => setTimeout(r, 1200));
     try { await poll(joined); }
-    catch (e) { if (e.code !== 'offline') { await forget(joined); throw e; } }
+    catch (e) { if (e.code !== 'offline' && e.code !== 'timeout') { await forget(joined); throw e; } }
   }
   pcs.push(joined);
   pick(joined);

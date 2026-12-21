@@ -52,7 +52,7 @@ async function call(op, data = {}) {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ op, ...data }),
       cache: 'no-store', credentials: 'omit', signal: AbortSignal.timeout(15000),
     });
-  } catch { throw new RelayError('offline'); }
+  } catch (e) { throw new RelayError(e.name === 'TimeoutError' ? 'timeout' : 'offline'); } // After a timeout, the relay may still have had it.
   const json = await reply.json().catch(() => null);
   if (json?.ok !== true) throw new RelayError(json?.error ?? 'server');
   return json;

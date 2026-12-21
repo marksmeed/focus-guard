@@ -45,6 +45,8 @@ main.setup > .link:not(.back), .card > .link { display: block; margin: .5rem aut
 .brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; font-size: 1.125rem; }
 .brand .icon { width: 2rem; height: 2rem; color: var(--accent); }
 .avatar { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--accent-light); color: var(--accent-dark); font-weight: 700; }
+.avatar.asking { position: relative; }
+.avatar.asking::after { content: ''; position: absolute; top: 0; right: 0; width: .75rem; height: .75rem; border: 2px solid var(--card); border-radius: 50%; background: var(--stop); }
 
 .pc { display: flex; align-items: center; gap: .625rem; margin: -.25rem 0 1rem; font-weight: 550; }
 .status { display: flex; flex-wrap: wrap; align-items: center; gap: 1rem; margin-top: 0 !important; padding: 1.25rem; border-radius: 1rem; }
@@ -106,7 +108,7 @@ main > .card { margin-top: 1rem; }
 .apps .end { color: var(--control); margin: 0; }
 .pill { flex: none; max-width: 45%; padding: .1875rem .625rem; border-radius: 1rem; font-size: .8125rem; font-weight: 600; }
 .pill.always { background: #DCFCE7; color: #166534; } .pill.times { background: var(--warn-bg); color: var(--warn); }
-.pill.blocked { background: var(--stop-bg); color: #9F1239; } .pill.new { background: #E2E8F0; color: #475569; }
+.pill.blocked { background: var(--stop-bg); color: #9F1239; } .pill.asks { background: var(--stop); color: #fff; } .pill.new { background: #E2E8F0; color: #475569; }
 
 .setting { display: flex; align-items: center; gap: 1rem; padding: .625rem 0; }
 .setting + .setting { border-top: 1px solid var(--line); }

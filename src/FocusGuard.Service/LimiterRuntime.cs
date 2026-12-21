@@ -43,6 +43,11 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
+    /// <summary>Told about each <see cref="ActivityType.Protected"/> entry, so that parents' phones can be alerted.</summary>
+    public Action<ActivityEntry>? ProtectedNoted { get; set; }
+    /// <summary>An entry made while starting, before anything could listen.</summary>
+    public ActivityEntry? ProtectedAtStart { get; }
+
     /// <summary>
     /// True in the enforcer service, which owns the settings files: it is the only writer, and changes made to them
     /// from outside are undone. The guard service only reads them.
@@ -91,7 +96,7 @@ public sealed class LimiterRuntime
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
         if (_owner && restored)
-            _activity.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, "FocusGuard settings",
+            _activity.Add(ProtectedAtStart = new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, "FocusGuard settings",
                 "The settings file was missing or damaged, so FocusGuard restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
@@ -296,8 +301,12 @@ public sealed class LimiterRuntime
             bool first;
             lock (_gate) first = _accountsSeen.Add(sid);
             if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
-                RecordActivity(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, name ?? "Another account",
-                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too"));
+            {
+                var entry = new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, name ?? "Another account",
+                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too");
+                RecordActivity(entry);
+                ProtectedNoted?.Invoke(entry);
+            }
             return true;
         }
         if (config.EnforcedUsers.Count == 0) return true;
@@ -403,7 +412,9 @@ public sealed class LimiterRuntime
         var now = DateTimeOffset.Now;
         if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
         _lastProtectNote = now;
-        _activity.Add(new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail));
+        var entry = new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail);
+        _activity.Add(entry);
+        ProtectedNoted?.Invoke(entry);
     }
 
     private DateTimeOffset _usageSavedAt = DateTimeOffset.MinValue;
