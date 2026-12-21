@@ -78,8 +78,14 @@ public sealed class ProcessEnforcer : BackgroundService
                 var rule = engine.MatchApp(app);
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
-                if (!config.Enabled) continue; // Setup mode: only note what runs.
                 var decision = engine.Evaluate(rule, now);
+                if (!config.Enabled)
+                {
+                    // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is
+                    // clear why a blocked app still opens. Unlisted apps stay quiet or this would never stop.
+                    if (!decision.Allowed && rule is not null) NoteWouldBlock(rule, decision, now);
+                    continue;
+                }
                 if (decision.Allowed) continue;
 
                 Close(process, app, decision, now);
@@ -108,6 +114,15 @@ public sealed class ProcessEnforcer : BackgroundService
     }
 
     /// <summary>The name a program gives itself in its file details, e.g. "Google Chrome" for chrome.exe.</summary>
+    private void NoteWouldBlock(Rule rule, Decision decision, DateTimeOffset now)
+    {
+        var key = "setup:" + rule.Id;
+        if (_lastLogged.TryGetValue(key, out var last) && now - last < TimeSpan.FromMinutes(10)) return;
+        _lastLogged[key] = now;
+        _runtime.RecordBlock(new BlockEvent(now, rule.Name,
+            $"Setup mode is on, so it was left open. Once blocking is on it will be closed ({decision.Reason.ToLowerInvariant()})", null));
+    }
+
     private string? GetDisplayName(string path)
     {
         if (_nameCache.TryGetValue(path, out var cached)) return cached;

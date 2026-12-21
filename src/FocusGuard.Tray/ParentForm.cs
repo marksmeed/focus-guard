@@ -20,6 +20,9 @@ internal sealed class ParentForm : Form
     private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly NumericUpDown _minutes = new() { Minimum = 5, Maximum = 720, Increment = 15, Value = 30, Width = 80 };
     private readonly Button _toggle = new() { AutoSize = true };
+    private readonly Panel _banner = new() { AutoSize = true, Padding = new Padding(8), Visible = false, Dock = DockStyle.Fill };
+    private readonly Label _bannerText = new() { AutoSize = true, MaximumSize = new Size(300, 0), Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
+    private readonly Button _bannerEnd = new() { Text = "End now", AutoSize = true };
     private readonly RadioButton _blockUnlisted = new() { Text = "Block everything not on a list (stricter)", AutoSize = true };
     private readonly RadioButton _allowUnlisted = new() { Text = "Allow everything except what I block", AutoSize = true };
     private bool _updatingRadios;
@@ -106,6 +109,12 @@ internal sealed class ParentForm : Form
 
         grid.Controls.Add(_status);
         grid.SetColumnSpan(_status, 2);
+        var bannerRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
+        bannerRow.Controls.AddRange(new Control[] { _bannerText, _bannerEnd });
+        _banner.Controls.Add(bannerRow);
+        _bannerEnd.Click += async (_, _) => await SendWithPinAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Override ended. Normal rules apply.");
+        grid.Controls.Add(_banner);
+        grid.SetColumnSpan(_banner, 2);
         grid.Controls.Add(_toggle);
         grid.SetColumnSpan(_toggle, 2);
         var defaults = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 6, 0, 0) };
@@ -139,12 +148,13 @@ internal sealed class ParentForm : Form
         grid.Controls.Add(_message);
         grid.SetColumnSpan(_message, 2);
         Controls.Add(grid);
-        AcceptButton = start;
     }
 
     public void ShowStatus(StatusInfo status)
     {
         _status.Text = Format.Status(status);
+        _status.ForeColor = status.Enabled ? SystemColors.ControlText : Color.DarkOrange;
+        ShowBanner(status);
         _toggle.Text = status.Enabled ? "Turn blocking off (setup mode)" : "Turn blocking on";
         _updatingRadios = true;
         _blockUnlisted.Checked = status.DefaultGroup != Group.Always;
@@ -255,6 +265,23 @@ internal sealed class ParentForm : Form
         }
         _message.ForeColor = Color.DarkGreen;
         _message.Text = group == Group.Always ? $"{paths.Count} app(s) always allowed." : $"{paths.Count} app(s) blocked.";
+    }
+
+    /// <summary>A coloured strip while free time, homework mode or an unlock is running, so it can't be missed.</summary>
+    private void ShowBanner(StatusInfo status)
+    {
+        var lines = new List<string>();
+        if (status.Mode == "FreeTime") lines.Add($"Free time is on until {Format.When(status.ModeUntil!.Value)}: everything is allowed, including blocked apps.");
+        if (status.Mode == "HomeworkMode") lines.Add($"Homework mode is on until {Format.When(status.ModeUntil!.Value)}: only always-allowed apps work.");
+        foreach (var o in status.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem))
+        {
+            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Everything not on a list"
+                : status.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? o.RuleId;
+            lines.Add($"{name} is unlocked until {Format.When(o.Until)}.");
+        }
+        _banner.Visible = lines.Count > 0;
+        _bannerText.Text = string.Join(Environment.NewLine, lines);
+        _banner.BackColor = status.Mode == "HomeworkMode" ? Color.LightSteelBlue : Color.Khaki;
     }
 
     private async Task StartAsync()
