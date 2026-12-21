@@ -119,6 +119,7 @@ internal sealed class SetupForm : Form
         var flow = Flow();
         _steps.SetSteps(flow.Select(f => f.Name), Math.Max(0, flow.FindIndex(f => f.Page == page)));
 
+        Control? focus = null;
         _content.SuspendLayout();
         _content.Controls.Clear();
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 26), BackColor = Color.White };
@@ -208,7 +209,7 @@ internal sealed class SetupForm : Form
                     _next.Text = _state == PcState.SettingsKept ? "Install" : Removing ? "Remove" : "Update";
                 }
                 stack.Controls.Add(_pinError);
-                ActiveControl = _pin.Box;
+                focus = _pin.Box;
                 break;
 
             case Page.Ready:
@@ -267,6 +268,8 @@ internal sealed class SetupForm : Form
         }
         _content.Controls.Add(stack);
         _content.ResumeLayout();
+        // Focus only once the page is on screen: WinForms refuses to focus a control that isn't visible yet.
+        if (focus is not null) BeginInvoke((Action)(() => { if (focus.CanFocus) focus.Focus(); }));
     }
 
     private static Control Summary(string glyph, string label, string value)
