@@ -13,6 +13,7 @@ public sealed class ProcessEnforcer : BackgroundService
 {
     private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan RepeatLogWindow = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan WarningTime = TimeSpan.FromMinutes(5);
 
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<ProcessEnforcer> _log;
@@ -57,6 +58,8 @@ public sealed class ProcessEnforcer : BackgroundService
         var sessionUsers = new Dictionary<int, string?>();
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
+        var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
+        var untilCache = new Dictionary<string, DateTimeOffset?>();
 
         foreach (var process in Process.GetProcesses())
         {
@@ -86,12 +89,30 @@ public sealed class ProcessEnforcer : BackgroundService
                     if (!decision.Allowed && rule is not null) NoteWouldBlock(rule, decision, now);
                     continue;
                 }
-                if (decision.Allowed) continue;
+                if (decision.Allowed)
+                {
+                    NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
+                    continue;
+                }
 
                 Close(process, app, decision, now);
             }
         }
         _runtime.EndScan(running, now);
+        _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
+    }
+
+    /// <summary>If this running app's permission ends within the warning time, note it so the tray can warn.</summary>
+    private void NoteClosingSoon(RuleEngine engine, Rule? rule, string path, DateTimeOffset now,
+        Dictionary<string, DateTimeOffset?> cache, Dictionary<string, ClosingSoon> closingSoon)
+    {
+        var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
+        if (!cache.TryGetValue(ruleId, out var until))
+            cache[ruleId] = until = engine.AllowedUntil(rule, now, WarningTime);
+        if (until is not { } at) return;
+
+        var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
+        closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at);
     }
 
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now)

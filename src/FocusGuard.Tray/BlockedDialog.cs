@@ -2,8 +2,22 @@ using FocusGuard.Core;
 
 namespace FocusGuard.Tray;
 
+/// <summary>What the pop-up says and which app it is about.</summary>
+internal sealed record AppNotice(string Title, string Detail, string? RuleId, string ItemName)
+{
+    public static AppNotice Closed(BlockEvent e) => new(
+        $"{e.ItemName} was closed",
+        e.NextAllowedAt is { } next ? $"{e.Reason}. It's allowed again {Format.When(next)}." : $"{e.Reason}.",
+        e.RuleId, e.ItemName);
+
+    public static AppNotice ClosingSoon(ClosingSoon c, int minutesLeft) => new(
+        $"{c.ItemName} closes in {(minutesLeft <= 1 ? "1 minute" : $"{minutesLeft} minutes")}",
+        $"Its time ends at {Format.When(c.At)}. Save your work now.",
+        c.RuleId, c.ItemName);
+}
+
 /// <summary>
-/// Pops up when FocusGuard closes an app, saying what was closed and why, with three choices:
+/// Pops up when FocusGuard closes an app, or is about to, saying what and why, with three choices:
 /// OK, ask a parent for more time, or let a parent who is at the PC allow it with the PIN.
 /// </summary>
 internal sealed class BlockedDialog : Form
@@ -14,9 +28,9 @@ internal sealed class BlockedDialog : Form
     private readonly Label _detail = new() { AutoSize = true, MaximumSize = new Size(380, 0), Margin = new Padding(3, 6, 3, 12) };
     private readonly ComboBox _minutes = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 110 };
     private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(380, 0), Margin = new Padding(3, 8, 3, 0) };
-    private BlockEvent _event;
+    private AppNotice _event;
 
-    public BlockedDialog(BlockEvent blocked)
+    public BlockedDialog(AppNotice blocked)
     {
         _event = blocked;
         Text = "FocusGuard";
@@ -53,14 +67,12 @@ internal sealed class BlockedDialog : Form
         Show(blocked);
     }
 
-    /// <summary>Shows a newer block in the same window instead of stacking windows.</summary>
-    public void Show(BlockEvent blocked)
+    /// <summary>Shows a newer notice in the same window instead of stacking windows.</summary>
+    public void Show(AppNotice notice)
     {
-        _event = blocked;
-        _title.Text = $"{blocked.ItemName} was closed";
-        _detail.Text = blocked.NextAllowedAt is { } next
-            ? $"{blocked.Reason}. It's allowed again {Format.When(next)}."
-            : $"{blocked.Reason}.";
+        _event = notice;
+        _title.Text = notice.Title;
+        _detail.Text = notice.Detail;
         _result.Text = "";
     }
 
@@ -92,7 +104,7 @@ internal sealed class BlockedDialog : Form
             });
             if (response.Ok)
             {
-                MessageBox.Show(this, $"{_event.ItemName} is allowed for {Minutes} minutes. Open it again.", "FocusGuard");
+                MessageBox.Show(this, $"{_event.ItemName} is allowed for {Minutes} more minutes.", "FocusGuard");
                 Close();
                 return;
             }

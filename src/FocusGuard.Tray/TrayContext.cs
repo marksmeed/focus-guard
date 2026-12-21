@@ -63,8 +63,9 @@ internal sealed class TrayContext : ApplicationContext
             if (latest.RuleId is null)
                 _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(latest), ToolTipIcon.Info); // setup-mode notice
             else
-                ShowBlocked(latest);
+                ShowNotice(AppNotice.Closed(latest));
         }
+        WarnClosingSoon(_status.ClosingSoon);
         _parentForm?.ShowStatus(_status);
     }
 
@@ -85,7 +86,24 @@ internal sealed class TrayContext : ApplicationContext
         _askItem.DropDownItems.Add(other);
     }
 
-    private void ShowBlocked(BlockEvent blocked)
+    private readonly HashSet<string> _warned = new();
+
+    /// <summary>Warns 5 minutes and again 1 minute before a running app is closed.</summary>
+    private void WarnClosingSoon(List<ClosingSoon> items)
+    {
+        var now = DateTimeOffset.Now;
+        foreach (var c in items)
+        {
+            var left = c.At - now;
+            var stage = left <= TimeSpan.FromSeconds(75) ? 1 : 5;
+            var key = $"{c.RuleId}|{c.ItemName}|{c.At:O}|{stage}";
+            if (!_warned.Add(key)) continue;
+            ShowNotice(AppNotice.ClosingSoon(c, stage == 1 ? 1 : (int)Math.Ceiling(left.TotalMinutes)));
+        }
+        if (_warned.Count > 500) _warned.Clear();
+    }
+
+    private void ShowNotice(AppNotice blocked)
     {
         if (_blockedDialog is { IsDisposed: false })
         {

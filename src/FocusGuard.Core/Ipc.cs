@@ -67,6 +67,9 @@ public sealed record IpcResponse
 /// <param name="RuleId">The rule that blocked it, or the unlisted id; null for setup-mode notices.</param>
 public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null);
 
+/// <summary>A running app that will be closed soon, so the child can save first.</summary>
+public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset At);
+
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
 public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group);
@@ -85,4 +88,5 @@ public sealed record StatusInfo
     public bool Enabled { get; init; }
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
+    public List<ClosingSoon> ClosingSoon { get; init; } = new();
 }

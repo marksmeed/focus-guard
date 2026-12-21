@@ -189,4 +189,29 @@ public class RuleEngineTests
         Assert.True(engine.EvaluateSite("youtube.com", At(0, 18, 15)).Allowed);
         Assert.False(engine.EvaluateSite("example.com", At(0, 18, 15)).Allowed);
     }
+
+    [Fact]
+    public void WarnsWhenAScheduleWindowIsAboutToEnd()
+    {
+        var engine = Engine();
+        var rule = engine.MatchApp(Minecraft);
+        Assert.Equal(At(0, 19, 30), engine.AllowedUntil(rule, At(0, 19, 26), TimeSpan.FromMinutes(5)));
+        Assert.Null(engine.AllowedUntil(rule, At(0, 19, 0), TimeSpan.FromMinutes(5)));   // more than 5 minutes left
+        Assert.Null(engine.AllowedUntil(rule, At(0, 20, 0), TimeSpan.FromMinutes(5)));   // already blocked
+    }
+
+    [Fact]
+    public void WarnsWhenExtraTimeIsAboutToEnd()
+    {
+        var engine = Engine(null, new Override { Kind = OverrideKind.FreeTime, Until = At(0, 12, 3) });
+        Assert.Equal(At(0, 12, 3), engine.AllowedUntil(engine.MatchApp(SteamGame), At(0, 12), TimeSpan.FromMinutes(5)));
+        Assert.Null(engine.AllowedUntil(engine.MatchApp(Word), At(0, 12), TimeSpan.FromMinutes(5))); // always allowed anyway
+    }
+
+    [Fact]
+    public void NoWarningWhenExtraTimeEndsInsideTheAllowedWindow()
+    {
+        var engine = Engine(null, new Override { Kind = OverrideKind.UnlockItem, RuleId = "minecraft", Until = At(0, 18, 2) });
+        Assert.Null(engine.AllowedUntil(engine.MatchApp(Minecraft), At(0, 18, 0), TimeSpan.FromMinutes(5)));
+    }
 }

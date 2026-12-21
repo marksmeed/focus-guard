@@ -140,6 +140,39 @@ public sealed class RuleEngine
         return best;
     }
 
+    /// <summary>
+    /// If the item is allowed now but that ends within <paramref name="horizon"/>, the moment it stops being allowed.
+    /// Null when it is blocked now, or stays allowed past the horizon. Used to warn before an app is closed.
+    /// </summary>
+    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon)
+    {
+        if (!Evaluate(rule, now).Allowed) return null;
+        var limit = now + horizon;
+
+        // Permission can only change when an override ends or a schedule window closes, so check just those moments.
+        var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
+        if (rule?.Schedule is { Count: > 0 } windows)
+            candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
+
+        foreach (var t in candidates.Distinct().OrderBy(t => t))
+            if (!Evaluate(rule, t).Allowed) return t;
+        return null;
+    }
+
+    /// <summary>End times of the schedule windows that contain <paramref name="now"/>.</summary>
+    private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, _zone);
+        foreach (var w in windows)
+        {
+            if (!IsInSchedule(new[] { w }, now)) continue;
+            var overnight = w.End <= w.Start;
+            var endDate = overnight && TimeOnly.FromDateTime(local.DateTime) >= w.Start ? local.Date.AddDays(1) : local.Date;
+            var endLocal = endDate + w.End.ToTimeSpan();
+            yield return new DateTimeOffset(endLocal, _zone.GetUtcOffset(endLocal));
+        }
+    }
+
     public static string NormalizeHost(string host)
     {
         host = host.Trim().ToLowerInvariant();

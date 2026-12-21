@@ -48,6 +48,13 @@ public sealed class LimiterRuntime
         lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName);
     }
 
+    private List<ClosingSoon> _closingSoon = new();
+
+    public void SetClosingSoon(List<ClosingSoon> items)
+    {
+        lock (_gate) _closingSoon = items;
+    }
+
     public SeenApp? FindSeen(string path)
     {
         lock (_gate) return _seen.Find(path);
@@ -155,6 +162,7 @@ public sealed class LimiterRuntime
                 Enabled = _config.Enabled,
                 DefaultGroup = _config.DefaultGroup,
                 SeenApps = _seen.Snapshot(),
+                ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
             };
         }
     }
