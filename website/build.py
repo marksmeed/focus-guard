@@ -24,13 +24,27 @@ I_EYE = icon('<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circl
 I_CLOCK = icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')
 I_DISK = icon('<path d="M3 13 6 6h12l3 7v5H3z"/><path d="M3 13h18M17 16h.01"/>')
 NO_COOKIE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1"/><circle cx="14" cy="14" r="1"/><circle cx="15" cy="8.5" r=".8"/><path d="M5 19 19 5"/></svg>'
+TICK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+HEART_O = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/></svg>'
+ARROW_D = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6"/></svg>'
+LOCK_S = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>'
+SHIELD_O = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8.3 7 9.5 4-1.2 7-5 7-9.5V6z"/></svg>'
+I_KEY = icon('<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l2 2M14 9l2 2"/>')
+I_CAL = icon('<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>')
+I_MAIL = icon('<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>')
+I_GLOBE = icon('<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/>')
+I_BIN = icon('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>')
+I_PERSON = icon('<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>')
+I_INFO = icon('<circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/>')
 I_HAND = icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v8c0 4-2.5 7-6.5 7S5 18.5 4 15l-1-3a1.5 1.5 0 0 1 2.7-1.2L8 14"/>')
 
 def ill(path): return f'<svg class="ill" viewBox="0 0 96 80" fill="none" stroke="#0F766E" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>'
 ILL_HOME = ill('<path d="M14 40 48 10l34 30"/><path d="M22 34v38h52V34"/><rect x="36" y="44" width="24" height="18" rx="3" fill="#CCEDE9"/><path d="M41 44v-5a7 7 0 0 1 14 0v5"/>')
 ILL_HEART = ill('<path d="M48 70S16 52 16 30a15 15 0 0 1 32-6 15 15 0 0 1 32 6c0 22-32 40-32 40z" fill="#CCEDE9"/>')
 ILL_DEV = ill('<rect x="4" y="6" width="34" height="26" rx="2" fill="#CCEDE9"/><path d="M0 37h42"/><rect x="58" y="6" width="34" height="26" rx="2" fill="#CCEDE9"/><path d="M54 37h42"/><rect x="30" y="38" width="16" height="36" rx="4" fill="#fff"/><rect x="50" y="38" width="16" height="36" rx="4" fill="#fff"/>')
-NAV = [("how-it-works.html", "How it works"), ("parent-app.html", "Parent app"), ("privacy.html", "Privacy"), ("help.html", "Help")]
+NAV = [("how-it-works.html", "How it works"), ("parent-app.html", "Parent app"), ("ideas.html", "Ideas"), ("privacy.html", "Privacy"), ("help.html", "Help")]
+
+DLICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'
 
 def page(file, title, desc, body):
     nav = "".join(f'<a href="/{f}"{" aria-current=page" if f == file else ""}>{t}</a>' for f, t in NAV)
@@ -51,7 +65,7 @@ def page(file, title, desc, body):
 <header class="site-header"><div class="wrap">
 <a class="brand" href="/">{SHIELD}FocusGuard</a>
 <button class="nav-toggle" aria-controls="nav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
-<nav class="nav" id="nav" aria-label="Main">{nav}<a class="btn btn-primary" href="/download.html">Download free</a></nav>
+<nav class="nav" id="nav" aria-label="Main">{nav}<a class="btn btn-primary" href="/download.html">{DLICON}Download free</a></nav>
 </div></header>
 <main id="main">
 {body}
@@ -59,7 +73,7 @@ def page(file, title, desc, body):
 <footer class="site-footer"><div class="wrap">
 <div class="top"><a class="brand" href="/">{SHIELD}FocusGuard</a>
 <nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/donate.html">Support FocusGuard</a></nav></div>
-<div class="bottom"><span>© 2026 FocusGuard · Made by a parent in the UK</span><span>focusguard.uk</span></div>
+<div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a></div>
 </div></footer>
 </body>
 </html>
@@ -72,40 +86,42 @@ HOME = f'''
   <div class="hero-media" aria-hidden="true"><img class="hero-still" src="/assets/img/hero-bg.jpg" alt=""><video muted loop playsinline preload="none"></video></div>
   <div class="wrap">
     <div>
-      <h1>Homework first.<br>Games later.</h1>
-      <p class="lead">A free app for Windows that keeps homework time focused. Your family’s data stays at home.</p>
-      <div class="ctas">{DL_BTN}<a class="btn btn-ghost" href="/how-it-works.html">{PLAY}See how it works</a></div>
-      <p class="small">Windows 10 and 11 · Free · No adverts</p>
+      <p class="made-pill">{HEART_O}Made by a parent in the UK</p>
+      <h1>Homework first.<br><span class="soft">Games later.</span></h1>
+      <p class="lead">A free Windows app that limits games during homework time. Your family’s data stays at home.</p>
+      <div class="ctas">{DL_BTN}<a class="text-link" href="#how">How it works {ARROW_D}</a></div>
+      <ul class="ticks"><li>{TICK}Windows 10 &amp; 11</li><li>{TICK}Free forever</li><li>{TICK}No adverts</li></ul>
     </div>
-    <p class="sr-only">Picture: the FocusGuard Parent panel on a laptop at a desk, showing homework time, Minecraft closing in 5 minutes, Roblox blocked and Chrome allowed.</p>
+    <p class="sr-only">Picture: the FocusGuard Parent panel on a laptop, showing homework time with two games blocked and Notes allowed. Privacy first.</p>
   </div>
   <button class="pause" aria-label="Pause video">&#10074;&#10074;</button>
 </section>
-<section class="tint"><div class="wrap">
-  <div class="cards feature">
-    <div class="card">{ILL_HOME}<h3>Your data stays home</h3><p class="muted">Our server can’t read your messages.</p></div>
-    <div class="card">{ILL_HEART}<h3>Free, no adverts</h3><p class="muted">No subscriptions or hidden costs.</p></div>
-    <div class="card">{ILL_DEV}<h3>Whole family</h3><p class="muted">One setup for everyone at home.</p></div>
-  </div>
+<section class="promise"><div class="wrap">
+  <div>{I_HOME}<p><strong>Your data stays home</strong><span>Rules and activity stay on your PC.</span></p></div>
+  <div>{I_HEART}<p><strong>Free, no adverts</strong><span>No subscriptions. No selling data.</span></p></div>
+  <div>{I_DEVICES}<p><strong>Whole family</strong><span>Multiple PCs, iPhone and Android.</span></p></div>
 </div></section>
-<section><div class="wrap">
+<section id="how"><div class="wrap">
   <h2 class="center">How it works in 3 steps</h2>
-  <ol class="steps">
-    <li>Install and let it<br>list your apps</li>
-    <li>Sort them: always fine,<br>set times, needs your OK</li>
-    <li>Approve extra time<br>from your phone</li>
+  <ol class="how">
+    <li><div class="pic"><img src="/assets/img/how1.jpg" width="250" height="186" alt="FocusGuard listing the apps on the PC."></div><h3>Install FocusGuard</h3><p>It lists the apps on your PC without blocking anything.</p></li>
+    <li><div class="pic"><img src="/assets/img/how2.jpg" width="256" height="186" alt="Choosing a rule for an app: Always allowed, Set times or Needs approval."></div><h3>Set your rules</h3><p>Choose which apps are allowed and when.</p></li>
+    <li><div class="pic"><img src="/assets/img/how3.jpg" width="242" height="186" alt="The parent app: Sam asked for 30 minutes, with Decline and Approve."></div><h3>Approve extra time</h3><p>Use your phone or enter your PIN on the PC.</p></li>
   </ol>
-  <div class="shot mint" style="margin-top:40px"><img src="/assets/img/popup-phone.jpg" width="975" height="320" alt="A pop-up on the PC says Minecraft closes in 5 minutes, with Ask for more time. On the parent’s phone: Sam asked for 30 minutes of Minecraft, with Decline and Approve."></div>
 </div></section>
-<section class="tint"><div class="wrap">
-  <h2>Questions parents ask</h2>
+<section class="tint"><div class="wrap faq2">
+  <div><h2>Questions parents ask</h2><a class="arrow-link" href="/help.html">Visit the help centre →</a></div>
   <div class="faq">
-    <details><summary>Does it cost anything?</summary><p>No. FocusGuard is free forever, with no adverts and no subscription. If you’d like to help with the hosting costs, you can <a href="/donate.html">support it</a>, but you never have to.</p></details>
+    <details open><summary>Does it cost anything?</summary><p>No. FocusGuard is free forever, with no adverts or subscriptions. If you’d like to help with the hosting costs, you can <a href="/donate.html">support it</a>, but you never have to.</p></details>
     <details><summary>Can my child just close it?</summary><p>FocusGuard runs as two Windows services that watch each other, and changes need your PIN. It’s built to keep working even on an administrator account.</p></details>
     <details><summary>Does it block websites too?</summary><p>Website rules are coming in the next version, for Chrome, Edge and Firefox. Other browsers will be blocked unless you allow them.</p></details>
     <details><summary>Do I need the phone app?</summary><p>No. Everything works at the PC with your PIN. The phone app just means you can say yes from the sofa.</p></details>
+    <details><summary>Where is my family’s data stored?</summary><p>On your PC. Rules, the apps list and activity never leave it. Messages between your phone and PC pass through our server encrypted, so we can’t read them. <a href="/privacy.html">Read the privacy page</a>.</p></details>
   </div>
-  <p class="center" style="margin-top:32px"><a class="btn btn-primary btn-big" href="/download.html#start">{WIN}Download free</a></p>
+</div></section>
+<section class="cta-band"><div class="wrap">
+  <div><h2>Ready for calmer homework time?</h2><p>Free forever. Private by design.</p></div>
+  <div class="center">{DL_BTN}<p class="small">Windows 10 &amp; 11</p></div>
 </div></section>
 '''
 
@@ -138,31 +154,33 @@ HOW = f'''
 '''
 
 DOWNLOAD = f'''
-<section class="tint dl-top"><div class="wrap">
-  <h1 class="center">Download FocusGuard</h1>
-  <div class="download-box">
-    <a class="btn btn-primary btn-big" href="/download/FocusGuard-Setup.exe" data-autostart>{WIN}Download for Windows</a>
-    <p class="meta" data-version>Windows 10 and 11 · Free</p>
+<section class="dl-hero"><div class="wrap">
+  <div class="dl-grid">
+    <div>
+      <h1>Download FocusGuard</h1>
+      <p class="lead">Free homework-time app for Windows families.</p>
+      <a class="btn btn-primary btn-big" href="/download/FocusGuard-Setup.exe" data-autostart>{WIN}Download for Windows</a>
+      <p class="meta" data-version>Windows 10 and 11 · Free</p>
+      <p class="signed">{SHIELD_O}Not yet digitally signed · <a href="#smartscreen">SmartScreen tip</a></p>
+    </div>
+    <img src="/assets/img/dl-laptop.jpg" width="340" height="140" alt="" class="dl-pic">
   </div>
+  <ul class="reqs"><li>{I_PC}Windows 10 or 11</li><li>{I_KEY}Administrator access</li><li>{I_PHONE}Parent phone optional</li></ul>
 </div></section>
 <section><div class="wrap">
-  <h2>Install in 4 steps</h2>
-  <ol class="install">
-    <li><h3>Run FocusGuard Setup</h3><img src="/assets/img/step1.jpg" width="214" height="240" alt="FocusGuard Setup in the Downloads folder."></li>
-    <li><h3>Choose your child’s account</h3><img src="/assets/img/step2.jpg" width="214" height="240" alt="Setup lists the Windows accounts on the PC so you can pick your child’s."></li>
-    <li><h3>Choose a parent PIN</h3><img src="/assets/img/step3.jpg" width="214" height="240" alt="Setup asks for a parent PIN."></li>
-    <li><h3>Done: it starts in setup mode</h3><img src="/assets/img/step4.jpg" width="214" height="240" alt="Setup is finished and FocusGuard starts in setup mode."></li>
+  <h2>Set up in 4 steps</h2>
+  <ol class="steps4">
+    <li><div><h3>Open the installer</h3><p>Run FocusGuard Setup from your Downloads.</p></div><img src="/assets/img/inst1.jpg" width="110" height="105" alt=""></li>
+    <li><div><h3>Choose your child</h3><p>Select their Windows account.</p></div><img src="/assets/img/inst2.jpg" width="113" height="90" alt=""></li>
+    <li><div><h3>Set a parent PIN</h3><p>Choose 4 digits to protect your settings.</p></div><img src="/assets/img/inst3.jpg" width="125" height="100" alt=""></li>
+    <li><div><h3>You’re all set!</h3><p>FocusGuard starts in setup mode.</p></div><img src="/assets/img/inst4.jpg" width="113" height="100" alt=""></li>
   </ol>
-  <div class="notice" role="note"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8h.01M11 12h1v5h1"/></svg>
-  <p style="margin:0">If Windows says “Windows protected your PC”, click <strong>More info</strong>, then <strong>Run anyway</strong>. We’re working on getting FocusGuard signed so this warning goes away.</p></div>
-  <p class="muted" style="margin-top:20px">After installing, come back in a day or two to sort the apps and turn blocking on. FocusGuard keeps itself up to date.</p>
-</div></section>
-<section class="tint"><div class="wrap">
-  <h2>What you need</h2>
-  <div class="needs">
-    <div>{I_PC}<p>A Windows PC you’re<br>an admin on</p></div>
-    <div>{I_PHONE}<p>A phone for the parent<br>app (iPhone or Android)<span>Optional: everything works at the PC too.</span></p></div>
-  </div>
+  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Seeing a Windows SmartScreen message?</strong><p>The installer isn’t signed yet. If you downloaded it from focusguard.uk and trust the file, select <strong>More info</strong>, then <strong>Run anyway</strong>.</p></div></div>
+  <h2 style="margin-top:40px">After installation</h2>
+  <ul class="after">
+    <li>{I_CAL}<p><strong>In a day or two, sort your apps and turn on blocking.</strong><span>FocusGuard updates itself.</span></p></li>
+    <li>{I_PHONE}<p><strong>Want to use your phone?</strong><span>The parent app works on iPhone and Android. You can also do everything on the PC. <a href="/parent-app.html">Explore the parent app →</a></span></p></li>
+  </ul>
 </div></section>
 '''
 
@@ -213,30 +231,25 @@ DONATE = f'''
 '''
 
 PRIVACY = f'''
-<div class="page-head"><div class="wrap"><h1>Your family’s data stays at home</h1><p>Plain English. No small print.</p></div></div>
+<div class="page-head tint-head"><div class="wrap"><h1>Your family’s data stays at home</h1><p>Plain English. No small print.</p>
+  <div class="flow"><img src="/assets/img/privacy-flow.jpg" width="684" height="140" alt="Your PC keeps the rules, apps and history. Our server relays encrypted messages. Your phone runs the optional parent app. The links between them are locked.">
+  <p class="flow-note">{LOCK_S}Only your devices can read the messages.</p></div>
+</div></div>
 <section><div class="wrap">
-  <div class="shot mint"><img src="/assets/img/privacy-diagram.jpg" width="1022" height="265" alt="Your PC keeps the rules, apps list and history. Our server passes on locked messages and can’t read them. Your phone."></div>
-  <div class="cards two" style="margin-top:24px">
-    <a class="card row" href="#stays">{I_DISK}<p><strong>What stays on your PC.</strong></p></a>
-    <a class="card row" href="#passes">{I_CLOUD}<p><strong>What passes through</strong> our server.</p></a>
-    <div class="card row">{I_ID}<p><strong>What we keep:</strong> a device ID and last check-in time.</p></div>
-    <div class="card row">{I_EYE}<p><strong>What we never do:</strong> adverts, tracking, selling data.</p></div>
+  <h2>What happens to your data</h2>
+  <div class="cards two">
+    <div class="card row">{I_PC}<p><strong>Stays on your PC</strong><span>Your rules, app list, activity history, PIN hash and optional reset email.</span></p></div>
+    <div class="card row">{I_CLOUD}<p><strong>Passes through our server</strong><span>Encrypted requests, approvals and status updates, deleted after delivery.</span></p></div>
+    <div class="card row">{I_ID}<p><strong>What we keep</strong><span>A pairing ID and last check-in time for each device. No names or accounts.</span></p></div>
+    <div class="card row">{I_EYE}<p><strong>What we never do</strong><span>No ads, tracking cookies or identifying analytics. We never sell or share your data.</span></p></div>
   </div>
-  <p class="nocookies">{NO_COOKIE}No cookies on this website.</p>
-</div></section>
-<section class="tint"><div class="wrap prose">
-  <h2 id="stays">What stays on your PC</h2>
-  <p>Your rules, the list of apps, activity history, and your PIN (stored only as a scrambled hash). Your parent email, if you add one for PIN resets, is kept on the PC too.</p>
-  <h2 id="passes">What passes through our server</h2>
-  <p>Encrypted messages between your phone and your PC: requests, approvals and status. Our server can’t read them, and deletes them once delivered. It keeps only a pairing ID for each device and the time it last checked in. No names, and no account needed.</p>
-  <h2>Forgotten PIN emails</h2>
-  <p>If you forget your PIN, your PC makes a one-time code and asks our server to email it to your parent email. The server sends the email and keeps nothing except a short-lived count to stop abuse.</p>
-  <h2>This website</h2>
-  <p>No cookies. Our web server keeps basic logs for up to 14 days for security. Ideas you send through the form are kept so we can read them; your email is only used to reply, and only if you give it.</p>
-  <h2>Deleting your data</h2>
-  <p>Uninstalling FocusGuard removes everything from the PC. Unpairing a phone removes its ID from our server.</p>
-  <h2>Who runs FocusGuard</h2>
-  <p>FocusGuard is run by Mark Smeed in the UK. Questions about privacy: <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a>.</p>
+  <h2 style="margin-top:44px">A few more details</h2>
+  <dl class="details">
+    <div>{I_MAIL}<dt>PIN reset emails</dt><dd>Your PC creates a one-time code. We email it and keep only a temporary count to prevent abuse.</dd></div>
+    <div>{I_GLOBE}<dt>This website</dt><dd>No cookies. Security logs last up to 14 days. We keep submitted ideas and use your email only to reply.</dd></div>
+    <div>{I_BIN}<dt>Deleting your data</dt><dd>Uninstall to clear the PC. Unpair your phone to remove its ID from our server.</dd></div>
+    <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>Mark Smeed, UK · <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a></dd></div>
+  </dl>
 </div></section>
 '''
 
