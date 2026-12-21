@@ -433,6 +433,24 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _lastAlert = new();
+
+    /// <summary>
+    /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
+    /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
+    /// </summary>
+    public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
+    {
+        _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
+        var now = DateTimeOffset.Now;
+        lock (_gate)
+        {
+            if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
+            _lastAlert[key] = now;
+        }
+        _activity.Add(new ActivityEntry(now, ActivityType.Alert, item, detail));
+    }
+
     private void NoteProtected(string detail)
     {
         _log.LogWarning("{Detail}", detail);
