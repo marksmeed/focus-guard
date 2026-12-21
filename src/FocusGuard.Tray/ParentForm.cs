@@ -55,6 +55,8 @@ internal sealed class ParentForm : ChromeForm
     // Requests
     private readonly FlowLayoutPanel _requestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
 
+    private readonly PhonesPage _phones;
+
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
@@ -89,6 +91,8 @@ internal sealed class ParentForm : ChromeForm
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
+        _phones = new PhonesPage(request => PipeClient.SendAsync(request with { Pin = _pin }), ShowMessage);
+        _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
         _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
@@ -123,6 +127,7 @@ internal sealed class ParentForm : ChromeForm
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
                      ("schedule", Theme.Glyph.Calendar, "Schedule"),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
+                     ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
                      ("about", Theme.Glyph.Info, "About"),
                  })
@@ -693,7 +698,7 @@ internal sealed class ParentForm : ChromeForm
                  {
                      "Your rules, PIN, parent email and the list of apps stay on this PC.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
-                     "Later, phone control will send messages end to end encrypted, so the website can't read them.",
+                     "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them.",
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
@@ -755,7 +760,15 @@ internal sealed class ParentForm : ChromeForm
         using var dialog = new NewPinDialog();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         if (await SendAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed."))
+        {
             _pin = dialog.NewPin;
+            if (_last?.Phones.Count > 0)
+            {
+                // Someone who knew the old PIN could have connected a phone, and a new PIN doesn't disconnect it.
+                ShowPage("phones");
+                ShowMessage(true, "PIN changed. These phones can still control the PC, so remove any you don't recognise.");
+            }
+        }
     }
 
     // ---------- Status and messages ----------
@@ -768,6 +781,7 @@ internal sealed class ParentForm : ChromeForm
         _apps.SetGroups(status.Groups);
         ShowSeenApps(status.SeenApps);
         ShowGroups(status.Groups);
+        _phones.ShowStatus(status);
         FillRequestRows(_requestRows, status.PendingRequests);
         foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;

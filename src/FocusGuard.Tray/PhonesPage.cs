@@ -1,0 +1,196 @@
+using FocusGuard.Core;
+using QRCoder;
+
+namespace FocusGuard.Tray;
+
+/// <summary>The Parent panel's Phones page: shows a code for connecting a phone, and lists the phones that are connected.</summary>
+internal sealed class PhonesPage : UserControl
+{
+    /// <summary>Asks the service with the PIN and returns its answer.</summary>
+    private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
+    private readonly Action<bool, string?> _say;
+
+    private readonly QrBox _qr = new() { Visible = false, Dock = DockStyle.Left };
+    private readonly Label _heading = Theme.Label("Connect a phone", Theme.CardTitle);
+    private readonly Label _steps = Theme.Label("", Theme.Body, Theme.Text);
+    private readonly Label _expires = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _connect = new("Connect a phone", FlatButton.Kind.Primary);
+    private readonly FlatButton _hide = new("Hide code") { Visible = false };
+    private readonly FlowLayoutPanel _rows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
+    private readonly TableLayoutPanel _layout = new() { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.WindowBg };
+    private PhoneOffer? _offer;
+    private List<PhoneSummary>? _phones;
+
+    public PhonesPage(Func<IpcRequest, Task<IpcResponse>> ask, Action<bool, string?> say)
+    {
+        _ask = ask;
+        _say = say;
+        BackColor = Theme.WindowBg;
+        Font = Theme.Body;
+
+        var title = new Label { Text = "Phones", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+
+        var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
+        _steps.Margin = new Padding(3, 0, 3, 10);
+        _expires.Margin = new Padding(3, 0, 3, 10);
+        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        _hide.Margin = new Padding(8, 3, 3, 3);
+        buttons.Controls.AddRange(new Control[] { _connect, _hide });
+        text.Controls.AddRange(new Control[] { _heading, _steps, _expires, buttons });
+        text.Layout += (_, _) => _steps.MaximumSize = _expires.MaximumSize = new Size(Math.Max(200, text.ClientSize.Width - 12), 0);
+        var connectCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        connectCard.Controls.Add(text);
+        connectCard.Controls.Add(_qr);
+
+        var listTitle = Theme.Label("Connected phones", Theme.CardTitle);
+        listTitle.Dock = DockStyle.Top;
+        var listCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 8) };
+        listCard.Controls.Add(_rows);
+        listCard.Controls.Add(listTitle);
+
+        _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 150));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _layout.Controls.Add(title, 0, 0);
+        _layout.Controls.Add(connectCard, 0, 1);
+        _layout.Controls.Add(listCard, 0, 2);
+        Controls.Add(_layout);
+
+        _connect.Click += async (_, _) => await ConnectAsync();
+        _hide.Click += (_, _) => ShowOffer(null);
+        _rows.Layout += (_, _) => { foreach (Control row in _rows.Controls) row.Width = _rows.ClientSize.Width - 4; };
+        _timer.Tick += (_, _) => { if (_offer?.Expires <= DateTimeOffset.Now) { ShowOffer(null); _say(false, "The code ran out. Press Connect a phone for a new one."); } };
+        Disposed += (_, _) => _timer.Dispose();
+        // Don't leave a code on screen behind another page.
+        VisibleChanged += (_, _) => { if (!Visible && _offer is not null) ShowOffer(null); };
+        ShowOffer(null);
+        ShowPhones(new List<PhoneSummary>());
+    }
+
+    public void ShowStatus(StatusInfo status)
+    {
+        if (_phones is not null && status.Phones.FirstOrDefault(p => _phones.All(old => old.Id != p.Id)) is { } added && _offer is not null)
+        {
+            ShowOffer(null);
+            _say(true, $"{added.Name} is connected.");
+        }
+        ShowPhones(status.Phones);
+    }
+
+    private async Task ConnectAsync()
+    {
+        _connect.Enabled = false;
+        var text = _connect.Text;
+        _connect.Text = "One moment…";
+        var response = await _ask(new IpcRequest { Command = IpcCommands.PairPhone });
+        if (IsDisposed) return;
+        _connect.Text = text;
+        _connect.Enabled = true;
+        if (response.PhoneOffer is { } offer) ShowOffer(offer); else _say(false, response.Error);
+    }
+
+    internal void ShowOffer(PhoneOffer? offer)
+    {
+        _offer = offer;
+        _timer.Enabled = offer is not null;
+        _qr.Show(offer?.Link);
+        _qr.Visible = _hide.Visible = _expires.Visible = offer is not null;
+        _layout.RowStyles[1].Height = LogicalToDeviceUnits(offer is null ? 150 : 290);
+        if (offer is null)
+        {
+            _heading.Text = "Connect a phone";
+            _steps.Text = "Allow extra time, answer requests and sort apps from your iPhone or Android phone. Nothing is sent to the website until you connect one.";
+            _connect.Text = "Connect a phone";
+            return;
+        }
+        _heading.Text = "Scan this with the phone";
+        _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusGuard to the Home Screen, then scan the code again from there.";
+        _expires.Text = $"The code works once, until {offer.Expires.LocalDateTime:HH:mm}. Whoever scans it can control this PC.";
+        _connect.Text = "New code";
+    }
+
+    private void ShowPhones(List<PhoneSummary> phones)
+    {
+        if (_phones is not null && _phones.SequenceEqual(phones)) return;
+        _phones = phones;
+        _rows.SuspendLayout();
+        while (_rows.Controls.Count > 0) _rows.Controls[0].Dispose();
+        if (phones.Count == 0) _rows.Controls.Add(Theme.Label("No phones yet.", Theme.Body, Theme.TextSecondary));
+        foreach (var phone in phones) _rows.Controls.Add(Row(phone));
+        _rows.ResumeLayout();
+    }
+
+    private Control Row(PhoneSummary phone)
+    {
+        var row = new TableLayoutPanel { ColumnCount = 3, RowCount = 1, Height = LogicalToDeviceUnits(52), BackColor = Theme.CardBg, Margin = Padding.Empty };
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var badge = new GlyphBadge(34) { Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
+        badge.Set(Theme.Glyph.Phone, Theme.Accent, Theme.AccentLight);
+        var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Left, BackColor = Theme.CardBg };
+        var name = Theme.Label(phone.Name, Theme.BodyBold);
+        name.UseMnemonic = false;
+        text.Controls.Add(name);
+        text.Controls.Add(Theme.Label($"Connected {phone.PairedAt.LocalDateTime:d MMMM}. Alerts are {(phone.Alerts ? "on" : "off")}.", Theme.Hint, Theme.TextSecondary));
+        var remove = new FlatButton("Remove", FlatButton.Kind.Danger) { Anchor = AnchorStyles.Right, AccessibleName = $"Remove {phone.Name}" };
+        remove.Click += async (_, _) => await RemoveAsync(phone);
+        row.Controls.Add(badge, 0, 0);
+        row.Controls.Add(text, 1, 0);
+        row.Controls.Add(remove, 2, 0);
+        return row;
+    }
+
+    private async Task RemoveAsync(PhoneSummary phone)
+    {
+        if (MessageBox.Show(this, $"Remove {phone.Name}? It won't be able to control this PC until it's connected again.", "FocusGuard",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+        var response = await _ask(new IpcRequest { Command = IpcCommands.RemovePhone, PhoneId = phone.Id });
+        if (IsDisposed) return;
+        _say(response.Ok, response.Ok ? $"{phone.Name} is removed." : response.Error);
+        if (response.Status is not null) ShowStatus(response.Status);
+    }
+
+    /// <summary>A QR code with the white border scanners need, drawn on whole pixels so it stays sharp.</summary>
+    private sealed class QrBox : Control
+    {
+        private const int Border = 4;
+        private List<System.Collections.BitArray>? _modules;
+
+        public QrBox()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Width = 270;
+            BackColor = Color.White;
+            AccessibleName = "Code to scan with the phone";
+        }
+
+        public void Show(string? text)
+        {
+            if (text is null) _modules = null;
+            else
+            {
+                using var generator = new QRCodeGenerator();
+                using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+                _modules = data.ModuleMatrix.ToList(); // Already has a 4-module border.
+            }
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(Color.White);
+            if (_modules is null) return;
+            var count = _modules.Count;
+            var size = Math.Max(1, Math.Min(Width - 8, Height) / (count - Border)); // Its own white space overlaps the card's a little.
+            var left = (Width - 8 - size * count) / 2;
+            var top = (Height - size * count) / 2;
+            for (var y = 0; y < count; y++)
+                for (var x = 0; x < count; x++)
+                    if (_modules[y][x]) e.Graphics.FillRectangle(Brushes.Black, left + x * size, top + y * size, size, size);
+        }
+    }
+}

@@ -30,7 +30,7 @@ Parent overrides, all with an end time:
 | --- | --- | --- |
 | 1 | PC blocker: closes blocked apps, schedules, PIN overrides, tray icon, two watchdog services | Built, needs testing on a real PC |
 | 2 | Website control through Chrome policies | Not started |
-| 3 | Relay on cPanel hosting, phone web app, push alerts | Not started |
+| 3 | Relay on cPanel hosting, phone web app, push alerts | Built, needs testing on real phones |
 | 4 | MSI installer and hardening (tray restart, tamper alerts, clock checks) | Not started |
 
 ## How it works
@@ -65,8 +65,9 @@ your settings and apps list. To remove it, double-click **Uninstall.cmd** and en
 
 ## Settings
 
-Settings live in `C:\ProgramData\FocusGuard\config.json` and are picked up within a second of saving. Until
-the phone app exists (stage 3), edit this file to change the lists. A rule looks like this:
+Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel (and later the phone
+app): the FocusGuard service is the only thing allowed to write this folder, and it undoes changes made to the file
+from outside, noting them on the Activity page. For reference, a rule looks like this:
 
 ```json
 {
@@ -90,6 +91,17 @@ midnight.
 
 To find a program's file name, open Task Manager, right-click it and choose **Open file location**.
 
+## Phone app
+
+In the Parent panel, open **Phones**, press **Connect a phone** and scan the code. The phone app (`phone/`) is a web page at
+`https://focusguard.uk/app/` that can be added to the Home Screen on iPhone (iOS 16.4 or later for alerts) and Android. The PC and
+the phone talk through `server/api/relay.php`, which can't read their messages. [docs/phone-link.md](docs/phone-link.md) explains how
+it works.
+
+To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
+`server/relay-setup.php` once with PHP 8.1 or later. `server/relay-test.php` checks the relay against an empty test database, and
+`tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.
+
 ## Build
 
 Needs the .NET 8 SDK. `dotnet test` runs the rule engine tests on any OS; the service and tray build for
@@ -108,7 +120,7 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
   tray icons and both services, backs up `C:\Program Files\FocusGuard` to `C:\ProgramData\FocusGuard\updates\backup`,
   copies the new files in and starts everything again. If the new version doesn't stay running, the backup is put back.
   A log is kept at `C:\ProgramData\FocusGuard\updates\update.log`.
-- Set `"autoUpdate": false` in `config.json` to turn it off.
+- Automatic updates are on by default (`autoUpdate` in the settings).
 
 ### Publishing a release
 

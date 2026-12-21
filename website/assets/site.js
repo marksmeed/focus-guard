@@ -7,6 +7,14 @@
     toggle.setAttribute('aria-expanded', open ? 'true' : 'false');
   });
 
+  // A link straight to a question (such as /help.html#administrator) opens it.
+  function openLinked() {
+    var target = location.hash.length > 1 && document.getElementById(location.hash.slice(1));
+    if (target && target.tagName === 'DETAILS') target.open = true;
+  }
+  openLinked();
+  window.addEventListener('hashchange', openLinked);
+
   // Hero video: only for people without Reduce Motion or Save-Data, and only once the file is there.
   var hero = document.querySelector('.hero[data-video]');
   if (hero) {
@@ -51,7 +59,7 @@
     var msg = form.querySelector('.form-msg');
     msg.textContent = 'Sending\u2026';
     fetch(form.action, { method: 'POST', body: new FormData(form) }).then(function (r) { return r.json(); }).then(function (res) {
-      msg.textContent = res.ok ? 'Thank you. Your idea is in, and we read every one.' : (res.error || 'That didn\u2019t send. Please try again.');
+      msg.textContent = res.ok ? 'Thank you, your idea has been sent.' : (res.error || 'That didn\u2019t send. Please try again.');
       if (res.ok) form.reset();
     }).catch(function () { msg.textContent = 'That didn\u2019t send. Please try again.'; });
   });

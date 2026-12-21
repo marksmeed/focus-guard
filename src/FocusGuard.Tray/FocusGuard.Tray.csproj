@@ -13,6 +13,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="QRCoder" Version="1.6.0" />
     <ProjectReference Include="..\FocusGuard.Core\FocusGuard.Core.csproj" />
   </ItemGroup>
 </Project>

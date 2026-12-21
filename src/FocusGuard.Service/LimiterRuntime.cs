@@ -43,15 +43,48 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
-    public LimiterRuntime(Store store, ILogger<LimiterRuntime> log)
+    /// <summary>
+    /// True in the enforcer service, which owns the settings files: it is the only writer, and changes made to them
+    /// from outside are undone. The guard service only reads them.
+    /// </summary>
+    private readonly bool _owner;
+
+    public LimiterRuntime(Store store, ServiceRoles role, ILogger<LimiterRuntime> log)
     {
         _store = store;
+        _owner = role.IsEnforcer;
         _activity = new ActivityLog(store.ActivityPath);
         _log = log;
-        _config = store.LoadConfig();
-        _state = store.LoadState();
-        var withGroups = AppGroups.Ensure(_config);
-        if (!ReferenceEquals(withGroups, _config) || !File.Exists(store.ConfigPath)) { _config = withGroups; store.SaveConfig(_config); }
+        if (_owner && OperatingSystem.IsWindows()) DataFolderSecurity.Apply(store, log);
+
+        var (config, configSource) = store.TryLoad<LimiterConfig>(store.ConfigPath);
+        var (state, stateSource) = store.TryLoad<LimiterState>(store.StatePath);
+        var restored = false;
+        if (config is null)
+        {
+            config = DefaultConfig.Create();
+            if (store.LooksUsed())
+            {
+                // The settings were deleted or destroyed after FocusGuard had been set up. Don't fall back to an open
+                // state: keep blocking on, so the parent notices and sets things up again.
+                config = config with { Enabled = true };
+                _log.LogWarning("The settings file was missing or unreadable; starting with blocking on");
+                restored = true;
+            }
+        }
+        else if (configSource == Store.LoadSource.Backup)
+        {
+            _log.LogWarning("The settings file was missing or unreadable; using the backup copy");
+            restored = true;
+        }
+        if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
+        _config = AppGroups.Ensure(config);
+        _state = state ?? new LimiterState();
+        if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) store.SaveConfig(_config);
+        if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
+        if (_owner && restored)
+            _activity.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, "FocusGuard settings",
+                "The settings file was missing or damaged, so FocusGuard restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
@@ -240,7 +273,13 @@ public sealed class LimiterRuntime
 
     public LimiterState State { get { lock (_gate) return _state; } }
 
-    /// <summary>Picks up edits made to the files by another process (the other service, or later the phone sync).</summary>
+    private DateTimeOffset _lastProtectNote = DateTimeOffset.MinValue;
+
+    /// <summary>
+    /// Notices when the settings files change on disk. The guard service follows the enforcer's changes. The enforcer
+    /// makes every change itself, so a change from outside is put back (and noted in Activity), except that ending
+    /// maintenance mode early is allowed, because the updater does that.
+    /// </summary>
     public void ReloadIfChanged()
     {
         lock (_gate)
@@ -250,14 +289,42 @@ public sealed class LimiterRuntime
                 var c = Stamp(_store.ConfigPath);
                 if (c != _configStamp)
                 {
-                    _config = _store.LoadConfig();
-                    var withGroups = AppGroups.Ensure(_config);
-                    if (!ReferenceEquals(withGroups, _config)) { _config = withGroups; _store.SaveConfig(_config); }
+                    var (loaded, _) = _store.TryLoad<LimiterConfig>(_store.ConfigPath);
+                    if (!_owner)
+                    {
+                        if (loaded is not null) _config = AppGroups.Ensure(loaded);
+                    }
+                    else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
+                    {
+                        _store.SaveConfig(_config);
+                        NoteProtected("The settings file was changed outside FocusGuard, so the change was undone");
+                    }
                     _configStamp = Stamp(_store.ConfigPath);
-                    _log.LogInformation("Config reloaded");
                 }
                 var s = Stamp(_store.StatePath);
-                if (s != _stateStamp) { _state = KeepUsage(_store.LoadState(), _state.Usage); _stateStamp = s; }
+                if (s != _stateStamp)
+                {
+                    var (loaded, _) = _store.TryLoad<LimiterState>(_store.StatePath);
+                    if (!_owner)
+                    {
+                        if (loaded is not null) _state = loaded;
+                    }
+                    else
+                    {
+                        var kept = _state;
+                        if (loaded is not null && (loaded.MaintenanceUntil is null || loaded.MaintenanceUntil < kept.MaintenanceUntil))
+                            kept = kept with { MaintenanceUntil = loaded.MaintenanceUntil };
+                        if (loaded is not null) kept = KeepUsage(kept, loaded.Usage);
+                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage }) != Store.ToJson(kept);
+                        _state = kept;
+                        if (outside)
+                        {
+                            _store.SaveState(_state);
+                            NoteProtected("FocusGuard's state file was changed outside FocusGuard, so the change was undone");
+                        }
+                    }
+                    _stateStamp = Stamp(_store.StatePath);
+                }
             }
             catch (Exception ex)
             {
@@ -296,6 +363,16 @@ public sealed class LimiterRuntime
             _store.SaveConfig(_config);
             _configStamp = Stamp(_store.ConfigPath);
         }
+    }
+
+    /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
+    private void NoteProtected(string detail)
+    {
+        _log.LogWarning("{Detail}", detail);
+        var now = DateTimeOffset.Now;
+        if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
+        _lastProtectNote = now;
+        _activity.Add(new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail));
     }
 
     private DateTimeOffset _usageSavedAt = DateTimeOffset.MinValue;

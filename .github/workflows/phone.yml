@@ -1,0 +1,38 @@
+name: Phone link
+
+on:
+  pull_request:
+    paths: ['src/**', 'server/**', 'phone/**', 'tools/**', '.github/workflows/phone.yml']
+  workflow_dispatch:
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mariadb:10.11
+        env: { MARIADB_DATABASE: fg, MARIADB_USER: fg, MARIADB_PASSWORD: test, MARIADB_RANDOM_ROOT_PASSWORD: 'yes' }
+        ports: ['3306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check relay.php against a real database
+        run: |
+          echo test | php server/relay-setup.php "$RUNNER_TEMP/relay" "mysql:host=127.0.0.1;dbname=fg" fg
+          FG_RELAY_CONFIG="$RUNNER_TEMP/relay/config.php" PHP_CLI_SERVER_WORKERS=6 php -S localhost:8080 -t server > /dev/null 2>&1 &
+          sleep 2
+          php server/relay-test.php http://localhost:8080/api/relay.php "$RUNNER_TEMP/relay/config.php"
+
+  pictures:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Draw the Phones page
+        run: dotnet run --project tools/TrayShots -- pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phones-page
+          path: pictures

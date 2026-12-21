@@ -1,42 +1,62 @@
 namespace FocusGuard.Core;
 
+/// <summary>The folders <see cref="Essentials"/> needs to know about on this PC.</summary>
+public sealed record SystemFolders(string Windows, string InstallDir, string ProgramFiles = @"C:\Program Files", string ProgramData = @"C:\ProgramData");
+
 /// <summary>
 /// Processes that are never closed, whatever the rules say, because Windows or FocusGuard itself needs them.
 /// Without this list, "blocked by default" would close the desktop, drivers and installers.
+/// Every exemption is tied to the folder the program really lives in, so copying or renaming a program can't use it.
 /// </summary>
 public static class Essentials
 {
-    /// <summary>Program names allowed wherever they live. Kept short on purpose: anything here is a way round the rules.</summary>
-    private static readonly HashSet<string> ExeNames = new(StringComparer.OrdinalIgnoreCase)
+    /// <summary>
+    /// Folders inside the Windows folder that ordinary users can write to. Programs there are treated like any other,
+    /// because anyone could have put them there.
+    /// </summary>
+    private static readonly string[] WritableWindowsFolders =
     {
-        "FocusGuard.Tray.exe",
-        "FocusGuard.Service.exe",
-        "MsMpEng.exe",      // Microsoft Defender
-        "NisSrv.exe",
-        "SecurityHealthSystray.exe",
-        "OneDrive.exe",
+        @"Temp", @"Tasks", @"tracing", @"debug", @"Registration\CRMLog", @"ServiceProfiles",
+        @"System32\Tasks", @"System32\spool", @"System32\com\dmp", @"System32\FxsTmp", @"System32\Microsoft\Crypto",
+        @"SysWOW64\Tasks", @"SysWOW64\com\dmp", @"SysWOW64\FxsTmp",
     };
 
     /// <summary>
-    /// True when the process must never be closed. Everything under the Windows folder is exempt, as is
-    /// FocusGuard's own install folder and the Windows Defender platform folder.
+    /// True when the process must never be closed: programs in the Windows folder (but not its writable corners),
+    /// FocusGuard's own folder, Microsoft Defender's folders, and OneDrive when it is signed by Microsoft.
     /// </summary>
-    public static bool IsEssential(string fullPath, string windowsDir, string installDir)
+    /// <param name="isSignedByMicrosoft">Checks a program's verified signature. Null means don't exempt anything by signature.</param>
+    public static bool IsEssential(string fullPath, SystemFolders folders, Func<string, bool>? isSignedByMicrosoft = null)
     {
         if (string.IsNullOrWhiteSpace(fullPath)) return true; // Unknown path: we cannot judge it, so leave it alone.
+        var path = fullPath.Replace('/', '\\');
 
-        var exe = Path.GetFileName(fullPath.Replace('/', '\\').Split('\\').Last());
-        if (ExeNames.Contains(exe)) return true;
+        if (IsUnder(path, folders.InstallDir)) return true;
+        if (IsUnder(path, folders.Windows))
+            return !WritableWindowsFolders.Any(w => IsUnder(path, Path.Combine(folders.Windows, w)));
 
-        return IsUnder(fullPath, windowsDir)
-            || IsUnder(fullPath, installDir)
-            || fullPath.Contains(@"\Microsoft\Windows Defender\", StringComparison.OrdinalIgnoreCase);
+        if (IsUnder(path, Path.Combine(folders.ProgramData, @"Microsoft\Windows Defender")) ||
+            IsUnder(path, Path.Combine(folders.ProgramFiles, "Windows Defender")) ||
+            IsUnder(path, Path.Combine(folders.ProgramFiles, "Windows Defender Advanced Threat Protection")))
+            return true;
+
+        // OneDrive installs per user (in AppData) as well as in Program Files, so its folder alone proves nothing.
+        var exe = path.Split('\\').Last();
+        if (string.Equals(exe, "OneDrive.exe", StringComparison.OrdinalIgnoreCase) &&
+            path.Contains(@"\Microsoft\OneDrive\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Microsoft OneDrive\", StringComparison.OrdinalIgnoreCase))
+            return isSignedByMicrosoft?.Invoke(fullPath) == true;
+
+        return false;
     }
+
+    /// <summary>Older form, for callers that only know the Windows and install folders.</summary>
+    public static bool IsEssential(string fullPath, string windowsDir, string installDir) =>
+        IsEssential(fullPath, new SystemFolders(windowsDir, installDir));
 
     private static bool IsUnder(string path, string dir)
     {
         if (string.IsNullOrWhiteSpace(dir)) return false;
-        var prefix = dir.TrimEnd('\\', '/') + "\\";
-        return path.Replace('/', '\\').StartsWith(prefix.Replace('/', '\\'), StringComparison.OrdinalIgnoreCase);
+        var prefix = dir.Replace('/', '\\').TrimEnd('\\') + "\\";
+        return path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase);
     }
 }

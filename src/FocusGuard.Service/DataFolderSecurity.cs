@@ -1,0 +1,49 @@
+using System.Diagnostics;
+using System.Runtime.Versioning;
+using FocusGuard.Core;
+
+namespace FocusGuard.Service;
+
+/// <summary>
+/// Locks FocusGuard's data folder (C:\ProgramData\FocusGuard) so only the service can change it: SYSTEM has full
+/// control, administrators can read it, and other users can't open it at all. The "tray" subfolder is the one place
+/// the tray app (running as the signed-in user) may read, and where Setup leaves its "open the Parent panel" note.
+/// Applied each time the enforcer starts, so updates pick it up without re-running the installer.
+/// Groups are given by SID so this works on Windows in any language.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class DataFolderSecurity
+{
+    private const string SystemSid = "*S-1-5-18";
+    private const string AdminsSid = "*S-1-5-32-544";
+    private const string UsersSid = "*S-1-5-32-545";
+
+    public static void Apply(Store store, ILogger log)
+    {
+        try
+        {
+            Directory.CreateDirectory(store.Directory);
+            Directory.CreateDirectory(store.TrayDirectory);
+            Icacls(log, store.Directory, "/inheritance:r", "/grant:r", $"{SystemSid}:(OI)(CI)F", $"{AdminsSid}:(OI)(CI)RX");
+            Icacls(log, store.TrayDirectory, "/inheritance:r", "/grant:r", $"{SystemSid}:(OI)(CI)F", $"{AdminsSid}:(OI)(CI)M", $"{UsersSid}:(OI)(CI)RX");
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Could not lock the data folder");
+        }
+    }
+
+    private static void Icacls(ILogger log, string path, params string[] args)
+    {
+        var info = new ProcessStartInfo("icacls.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
+        info.ArgumentList.Add(path);
+        foreach (var a in args) info.ArgumentList.Add(a);
+        info.ArgumentList.Add("/Q");
+        using var p = Process.Start(info);
+        if (p is null) return;
+        var error = p.StandardError.ReadToEnd();
+        p.StandardOutput.ReadToEnd();
+        p.WaitForExit(30_000);
+        if (p.ExitCode != 0) log.LogWarning("icacls {Path} failed ({Code}): {Error}", path, p.ExitCode, error.Trim());
+    }
+}

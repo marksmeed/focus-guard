@@ -80,10 +80,7 @@ public sealed class PipeServer : BackgroundService
                 await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 var line = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
-                var response = request is null ? IpcResponse.Fail("Bad request")
-                    : request.Command == IpcCommands.RequestPinReset ? await RequestPinResetAsync(ct)
-                    : request.Command == IpcCommands.PairPhone ? await PairPhoneAsync(request, ct)
-                    : Handle(request);
+                var response = request is null ? IpcResponse.Fail("Bad request") : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -92,6 +89,14 @@ public sealed class PipeServer : BackgroundService
             }
         }
     }
+
+    /// <summary>Answers any request from the tray app, including the two that go out to focusguard.uk.</summary>
+    public async Task<IpcResponse> AnswerAsync(IpcRequest request, CancellationToken ct) => request.Command switch
+    {
+        IpcCommands.RequestPinReset => await RequestPinResetAsync(ct),
+        IpcCommands.PairPhone => await PairPhoneAsync(request, ct),
+        _ => Handle(request),
+    };
 
     public IpcResponse Handle(IpcRequest request)
     {

@@ -44,7 +44,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2);
     private static readonly string OpenParentFlag = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard", "open-parent.flag");
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard", "tray", "open-parent.flag");
 
     /// <summary>Setup leaves a note when it finishes, so the Parent panel opens straight away to sort the apps.</summary>
     private async Task OpenParentIfSetupAskedAsync()

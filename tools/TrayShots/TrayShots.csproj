@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Draws Parent panel pages with made-up data and saves pictures, to check the layout on Windows. Not part of a release. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <UseWindowsForms>true</UseWindowsForms>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Compile Include="..\..\src\FocusGuard.Tray\*.cs" Exclude="..\..\src\FocusGuard.Tray\Program.cs" LinkBase="Tray" />
+    <PackageReference Include="QRCoder" Version="1.6.0" />
+    <ProjectReference Include="..\..\src\FocusGuard.Core\FocusGuard.Core.csproj" />
+  </ItemGroup>
+</Project>

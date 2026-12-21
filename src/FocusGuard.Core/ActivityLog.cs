@@ -22,6 +22,8 @@ public enum ActivityType
     Phone,
     /// <summary>The PIN was changed, or blocking was turned on or off.</summary>
     Setting,
+    /// <summary>The settings were changed or removed from outside FocusGuard, and FocusGuard put them back.</summary>
+    Protected,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

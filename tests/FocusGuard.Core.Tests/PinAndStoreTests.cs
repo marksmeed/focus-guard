@@ -81,3 +81,41 @@ public class PinAndStoreTests
         Assert.Equal(essential, Essentials.IsEssential(path, @"C:\Windows", @"C:\Program Files\FocusGuard"));
     }
 }
+
+public class StoreSafetyTests
+{
+    private static Store NewStore() => new(Path.Combine(Path.GetTempPath(), "fg-safe-" + Guid.NewGuid()));
+
+    [Fact]
+    public void ADamagedFileFallsBackToTheBackup()
+    {
+        var store = NewStore();
+        store.SaveConfig(new LimiterConfig { Enabled = true });
+        store.SaveConfig(new LimiterConfig { Enabled = true, DefaultGroup = Group.Always });
+        File.WriteAllText(store.ConfigPath, "");
+        var (config, source) = store.TryLoad<LimiterConfig>(store.ConfigPath);
+        Assert.Equal(Store.LoadSource.Backup, source);
+        Assert.True(config!.Enabled);
+        Assert.True(store.LoadConfig().Enabled); // LoadConfig uses the backup too instead of throwing.
+    }
+
+    [Fact]
+    public void BothCopiesDamagedIsReportedNotTreatedAsNew()
+    {
+        var store = NewStore();
+        store.SaveState(new LimiterState());
+        File.WriteAllText(store.StatePath, "{broken");
+        File.WriteAllText(store.StatePath + ".bak", "");
+        Assert.Equal(Store.LoadSource.Missing, store.TryLoad<LimiterState>(store.StatePath).Source);
+        Assert.Throws<InvalidDataException>(() => store.LoadState());
+        Assert.True(store.LooksUsed());
+    }
+
+    [Fact]
+    public void AFreshFolderLooksNew()
+    {
+        var store = NewStore();
+        Assert.False(store.LooksUsed());
+        Assert.False(store.LoadConfig().Enabled); // A real first install still starts in setup mode.
+    }
+}
