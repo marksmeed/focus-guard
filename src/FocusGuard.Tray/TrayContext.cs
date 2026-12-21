@@ -22,7 +22,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_askItem);
-        menu.Items.Add("Parent…", null, (_, _) => OpenParent());
+        menu.Items.Add("Parent…", null, async (_, _) => await OpenParentAsync());
         menu.Opening += (_, _) => BuildAskMenu();
 
         _icon = new NotifyIcon
@@ -32,7 +32,7 @@ internal sealed class TrayContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += (_, _) => OpenParent();
+        _icon.DoubleClick += async (_, _) => await OpenParentAsync();
 
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
@@ -88,14 +88,55 @@ internal sealed class TrayContext : ApplicationContext
             response.Ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
     }
 
-    private void OpenParent()
+    private bool _unlocking;
+
+    private async Task OpenParentAsync()
     {
         if (_parentForm is { IsDisposed: false })
         {
             _parentForm.Activate();
             return;
         }
-        _parentForm = new ParentForm();
+        if (_unlocking) return;
+        _unlocking = true;
+        try
+        {
+            var pin = await UnlockAsync();
+            if (pin is null) return;
+            ShowParent(pin);
+        }
+        finally
+        {
+            _unlocking = false;
+        }
+    }
+
+    /// <summary>Asks for the PIN (or for a new one if none is set) and has the service check it. Null if cancelled.</summary>
+    private async Task<string?> UnlockAsync()
+    {
+        if (_status is { PinSet: false })
+        {
+            using var create = new NewPinDialog();
+            if (create.ShowDialog() != DialogResult.OK) return null;
+            var set = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = create.NewPin });
+            if (!set.Ok) { MessageBox.Show(set.Error, "FocusGuard"); return null; }
+            return create.NewPin;
+        }
+
+        string? error = null;
+        while (true)
+        {
+            using var prompt = new PinPromptDialog(error);
+            if (prompt.ShowDialog() != DialogResult.OK) return null;
+            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.VerifyPin, Pin = prompt.Pin });
+            if (response.Ok) return prompt.Pin;
+            error = response.Error;
+        }
+    }
+
+    private void ShowParent(string pin)
+    {
+        _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();

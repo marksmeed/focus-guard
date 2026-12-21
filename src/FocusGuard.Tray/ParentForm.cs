@@ -12,7 +12,10 @@ internal sealed class ParentForm : Form
 
     private readonly Label _status = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
     private readonly ListBox _requests = new() { Height = 70, Dock = DockStyle.Fill };
-    private readonly TextBox _pin = new() { UseSystemPasswordChar = true, Width = 120, MaxLength = 12 };
+    private static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(10);
+    private string _pin;
+    private readonly System.Windows.Forms.Timer _idle = new() { Interval = 30_000 };
+    private DateTime _lastActivity = DateTime.Now;
     private readonly ComboBox _action = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly NumericUpDown _minutes = new() { Minimum = 5, Maximum = 720, Increment = 15, Value = 30, Width = 80 };
@@ -28,8 +31,15 @@ internal sealed class ParentForm : Form
     private readonly Label _message = new() { AutoSize = true, ForeColor = Color.DarkRed, MaximumSize = new Size(380, 0) };
     private StatusInfo? _last;
 
-    public ParentForm()
+    /// <param name="pin">The PIN the parent typed to open the panel; the service checks it again on every change.</param>
+    public ParentForm(string pin)
     {
+        _pin = pin;
+        // Close the panel after 10 minutes without use, so it isn't left unlocked.
+        _idle.Tick += (_, _) => { if (DateTime.Now - _lastActivity > IdleLock) Close(); };
+        _idle.Start();
+        FormClosed += (_, _) => _idle.Dispose();
+
         Text = "FocusGuard – Parent";
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
@@ -92,7 +102,7 @@ internal sealed class ParentForm : Form
         grid.Controls.Add(_toggle);
         grid.SetColumnSpan(_toggle, 2);
         var defaults = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 6, 0, 0) };
-        defaults.Controls.Add(new Label { Text = "Apps and sites on no list (enter PIN first):", AutoSize = true });
+        defaults.Controls.Add(new Label { Text = "Apps and sites on no list:", AutoSize = true });
         defaults.Controls.AddRange(new Control[] { _blockUnlisted, _allowUnlisted });
         grid.Controls.Add(defaults);
         grid.SetColumnSpan(defaults, 2);
@@ -108,7 +118,6 @@ internal sealed class ParentForm : Form
         Row("Requests:", _requests);
         grid.Controls.Add(new Label());
         grid.Controls.Add(approve);
-        Row("Parent PIN:", _pin);
         Row("Allow:", _action);
         Row("App or site:", _item);
         Row("For (minutes):", _minutes);
@@ -131,7 +140,6 @@ internal sealed class ParentForm : Form
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _updatingRadios = false;
         ShowSeenApps(status.SeenApps);
-        if (!status.PinSet) _message.Text = "No parent PIN yet. Use Change PIN to set one.";
 
         var requests = status.PendingRequests.Select(r => $"{r.ItemName}: {r.Minutes} min (asked {Format.When(r.At)})").ToList();
         if (!_requests.Items.Cast<string>().SequenceEqual(requests))
@@ -180,7 +188,8 @@ internal sealed class ParentForm : Form
             _message.Text = "Select one or more apps in the list first.";
             return;
         }
-        var pin = _pin.Text;
+        _lastActivity = DateTime.Now;
+        var pin = _pin;
         foreach (var path in paths)
         {
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = path, Group = group, Pin = pin });
@@ -194,7 +203,6 @@ internal sealed class ParentForm : Form
         }
         _message.ForeColor = Color.DarkGreen;
         _message.Text = group == Group.Always ? $"{paths.Count} app(s) always allowed." : $"{paths.Count} app(s) blocked.";
-        _pin.Clear();
     }
 
     private async Task StartAsync()
@@ -228,21 +236,20 @@ internal sealed class ParentForm : Form
     {
         using var dialog = new NewPinDialog();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
-        await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed.");
+        if (await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed."))
+            _pin = dialog.NewPin;
     }
 
-    private async Task SendWithPinAsync(IpcRequest request, string successMessage)
+    private async Task<bool> SendWithPinAsync(IpcRequest request, string successMessage)
     {
+        _lastActivity = DateTime.Now;
         UseWaitCursor = true;
-        var response = await PipeClient.SendAsync(request with { Pin = _pin.Text });
+        var response = await PipeClient.SendAsync(request with { Pin = _pin });
         UseWaitCursor = false;
         _message.ForeColor = response.Ok ? Color.DarkGreen : Color.DarkRed;
         _message.Text = response.Ok ? successMessage : response.Error;
-        if (response.Ok)
-        {
-            _pin.Clear();
-            if (response.Status is not null) ShowStatus(response.Status);
-        }
+        if (response.Ok && response.Status is not null) ShowStatus(response.Status);
+        return response.Ok;
     }
 }
 
@@ -278,6 +285,43 @@ internal sealed class NewPinDialog : Form
         grid.Controls.Add(_first);
         grid.Controls.Add(new Label { Text = "Repeat it:", AutoSize = true });
         grid.Controls.Add(_second);
+        var buttons = new FlowLayoutPanel { AutoSize = true };
+        buttons.Controls.AddRange(new Control[] { ok, cancel });
+        grid.Controls.Add(buttons);
+        grid.SetColumnSpan(buttons, 2);
+        Controls.Add(grid);
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+}
+
+/// <summary>Asks for the parent PIN before the Parent panel opens.</summary>
+internal sealed class PinPromptDialog : Form
+{
+    private readonly TextBox _pin = new() { UseSystemPasswordChar = true, Width = 140, MaxLength = 12 };
+    private readonly Label _error = new() { AutoSize = true, ForeColor = Color.DarkRed, MaximumSize = new Size(260, 0) };
+
+    public string Pin => _pin.Text;
+
+    public PinPromptDialog(string? error = null)
+    {
+        Text = "FocusGuard – Parent PIN";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        TopMost = true;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(12);
+        _error.Text = error ?? "";
+
+        var ok = new Button { Text = "Open", AutoSize = true, DialogResult = DialogResult.OK };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true };
+        grid.Controls.Add(new Label { Text = "Parent PIN:", AutoSize = true, Anchor = AnchorStyles.Left });
+        grid.Controls.Add(_pin);
+        grid.Controls.Add(_error);
+        grid.SetColumnSpan(_error, 2);
         var buttons = new FlowLayoutPanel { AutoSize = true };
         buttons.Controls.AddRange(new Control[] { ok, cancel });
         grid.Controls.Add(buttons);

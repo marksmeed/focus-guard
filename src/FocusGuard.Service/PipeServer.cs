@@ -103,6 +103,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetEnabled:
             case IpcCommands.SetAppGroup:
             case IpcCommands.SetDefaultGroup:
+            case IpcCommands.VerifyPin:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -113,6 +114,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.SetEnabled => SetEnabled(request, now),
                     IpcCommands.SetAppGroup => SetAppGroup(request, now),
                     IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
+                    IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
                     _ => Maintenance(request, now),
                 };
 
@@ -126,6 +128,8 @@ public sealed class PipeServer : BackgroundService
         var stored = _runtime.Config.ParentPin;
         if (stored is null)
             return allowWhenUnset ? null : "No parent PIN has been set yet.";
+        if (string.IsNullOrEmpty(pin))
+            return "Enter the parent PIN."; // Not a guess, so it doesn't count towards the lockout.
         if (_runtime.PinAttempts.IsLockedOut(now, out var until))
             return $"Too many wrong PINs. Try again after {until.ToLocalTime():HH:mm}.";
 

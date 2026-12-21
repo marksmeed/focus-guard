@@ -35,6 +35,8 @@ public static class IpcCommands
     public const string SetAppGroup = "setAppGroup";
     /// <summary>Choose what happens to apps and sites on no list: Blocked (default) or Always. Needs the PIN.</summary>
     public const string SetDefaultGroup = "setDefaultGroup";
+    /// <summary>Check the PIN without changing anything, to unlock the Parent panel.</summary>
+    public const string VerifyPin = "verifyPin";
 }
 
 public sealed record IpcRequest
