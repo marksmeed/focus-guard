@@ -112,6 +112,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.VerifyPin:
             case IpcCommands.EndMaintenance:
             case IpcCommands.DeclineRequest:
+            case IpcCommands.SetParentEmail:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -125,6 +126,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
                     IpcCommands.EndMaintenance => EndMaintenance(now),
                     IpcCommands.DeclineRequest => DeclineRequest(request, now),
+                    IpcCommands.SetParentEmail => SetParentEmail(request, now),
                     _ => Maintenance(request, now),
                 };
 
@@ -209,6 +211,15 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
+    }
+
+    private IpcResponse SetParentEmail(IpcRequest request, DateTimeOffset now)
+    {
+        var email = request.Email?.Trim() ?? "";
+        if (email.Length > 0 && !ParentEmail.LooksValid(email)) return IpcResponse.Fail("That email address doesn't look right.");
+        _runtime.UpdateConfig(c => c with { ParentEmail = email.Length > 0 ? email : null });
+        _log.LogInformation("Parent email {Action}", email.Length > 0 ? "set" : "removed");
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse SetEnabled(IpcRequest request, DateTimeOffset now)

@@ -22,6 +22,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
+    private readonly GraceTracker _grace = new();
 
     public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
     {
@@ -95,9 +96,19 @@ public sealed class ProcessEnforcer : BackgroundService
                     continue;
                 }
 
+                // Warn first: a short on-screen countdown in which the child can ask for more time, then close.
+                var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
+                var graceKey = rule is null ? ruleId + "|" + path : ruleId;
+                if (_grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
+                {
+                    var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
+                    closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
+                    continue;
+                }
                 Close(process, app, decision, now);
             }
         }
+        _grace.EndScan(now);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
     }

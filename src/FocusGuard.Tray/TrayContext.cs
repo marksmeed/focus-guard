@@ -96,6 +96,15 @@ internal sealed class TrayContext : ApplicationContext
         var now = DateTimeOffset.Now;
         foreach (var c in items)
         {
+            if (c.Grace)
+            {
+                // Outside its allowed time: an on-top countdown until it closes, with a chance to ask first.
+                if (_blockedDialog is { IsDisposed: false } open && open.IsAbout(c.RuleId, c.ItemName, grace: true))
+                    open.UpdateDeadline(c.At);
+                else if (_warned.Add($"grace|{c.RuleId}|{c.ItemName}|{c.At:O}"))
+                    ShowNotice(AppNotice.Grace(c));
+                continue;
+            }
             var left = c.At - now;
             var stage = left <= TimeSpan.FromSeconds(75) ? 1 : 5;
             var key = $"{c.RuleId}|{c.ItemName}|{c.At:O}|{stage}";

@@ -43,6 +43,8 @@ public static class IpcCommands
     public const string CheckForUpdates = "checkForUpdates";
     /// <summary>Turn down a request for more time (by its RuleId). Needs the PIN.</summary>
     public const string DeclineRequest = "declineRequest";
+    /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
+    public const string SetParentEmail = "setParentEmail";
 }
 
 public sealed record IpcRequest
@@ -56,6 +58,7 @@ public sealed record IpcRequest
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }
     public Group? Group { get; init; }
+    public string? Email { get; init; }
 }
 
 public sealed record IpcResponse
@@ -72,7 +75,9 @@ public sealed record IpcResponse
 public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null);
 
 /// <summary>A running app that will be closed soon, so the child can save first.</summary>
-public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset At);
+/// <param name="Reason">Set when the app is already outside its allowed time and is in its short grace period.</param>
+/// <param name="Grace">True during that grace period: the app closes at <paramref name="At"/> unless a parent allows it.</param>
+public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset At, string? Reason = null, bool Grace = false);
 
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
@@ -97,4 +102,6 @@ public sealed record StatusInfo
     public string AppVersion { get; init; } = "";
     /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
     public string UpdateStatus { get; init; } = "";
+    /// <summary>The parent email, masked (e.g. "m*****@example.com"), or null if none is set.</summary>
+    public string? ParentEmailMasked { get; init; }
 }

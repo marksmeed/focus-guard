@@ -582,6 +582,20 @@ internal sealed class ParentForm : ChromeForm
         pinGrid.Controls.Add(changePin, 1, 0);
         pinCard.Controls.Add(pinGrid);
 
+        var emailCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var emailGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        emailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        emailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var emailText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        emailText.Controls.Add(Theme.Label("Parent email", Theme.CardTitle));
+        _emailStatus.MaximumSize = new Size(460, 0);
+        emailText.Controls.Add(_emailStatus);
+        _emailButton.Anchor = AnchorStyles.Right;
+        _emailButton.Click += async (_, _) => await ChangeEmailAsync();
+        emailGrid.Controls.Add(emailText, 0, 0);
+        emailGrid.Controls.Add(_emailButton, 1, 0);
+        emailCard.Controls.Add(emailGrid);
+
         var updates = new Card { Padding = new Padding(16, 12, 16, 12) };
         var upGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -597,7 +611,7 @@ internal sealed class ParentForm : ChromeForm
         updates.Controls.Add(upGrid);
 
         return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 150),
-            (pinCard, SizeType.Absolute, 92), (updates, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (updates, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
     private async Task SetDefaultAsync(Group group)
@@ -605,6 +619,39 @@ internal sealed class ParentForm : ChromeForm
         if (_last?.DefaultGroup == group) return;
         await SendAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
             group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
+    }
+
+    private readonly Label _emailStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _emailButton = new("Add email…");
+    private bool _emailNudged;
+
+    private async Task ChangeEmailAsync()
+    {
+        using var dialog = new EmailDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        await SendAsync(new IpcRequest { Command = IpcCommands.SetParentEmail, Email = dialog.Email },
+            dialog.Email.Length > 0 ? "Parent email saved." : "Parent email removed.");
+    }
+
+    private void ShowEmail(StatusInfo s)
+    {
+        if (s.ParentEmailMasked is { } masked)
+        {
+            _emailStatus.Text = $"PIN reset codes go to {masked}. It's kept only on this PC.";
+            _emailStatus.ForeColor = Theme.TextSecondary;
+            _emailButton.Text = "Change…";
+        }
+        else
+        {
+            _emailStatus.Text = "Not set yet. Add one so you can get a code if you forget the PIN.";
+            _emailStatus.ForeColor = Theme.Stop;
+            _emailButton.Text = "Add email…";
+            if (!_emailNudged)
+            {
+                _emailNudged = true;
+                ShowMessage(false, "Tip: add a parent email in Settings, so a forgotten PIN can be reset.");
+            }
+        }
     }
 
     private async Task ChangePinAsync()
@@ -621,6 +668,7 @@ internal sealed class ParentForm : ChromeForm
     {
         _last = status;
         ShowNowStatus(status);
+        ShowEmail(status);
         ShowSeenApps(status.SeenApps);
         FillRequestRows(_requestRows, status.PendingRequests);
         foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;

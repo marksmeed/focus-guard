@@ -191,6 +191,16 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>When the child last asked for more time for this rule, if they have.</summary>
+    public DateTimeOffset? LatestRequestAt(string ruleId)
+    {
+        lock (_gate)
+        {
+            var times = _state.PendingRequests.Where(r => r.RuleId == ruleId).Select(r => r.At).ToList();
+            return times.Count == 0 ? null : times.Max();
+        }
+    }
+
     public void RecordBlock(BlockEvent e)
     {
         lock (_gate)
@@ -222,6 +232,7 @@ public sealed class LimiterRuntime
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)),
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
+                ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
             };
         }

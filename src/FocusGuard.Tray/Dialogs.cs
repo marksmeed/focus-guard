@@ -186,6 +186,37 @@ internal sealed class NewPinDialog : StyledDialog
     }
 }
 
+/// <summary>Asks for the parent email used for PIN-reset codes.</summary>
+internal sealed class EmailDialog : StyledDialog
+{
+    private readonly TextBox _email = new() { Width = 292, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 254 };
+    private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
+
+    public string Email => _email.Text.Trim();
+
+    public EmailDialog()
+        : base("FocusGuard", "Parent email", "\uE715", Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterParent;
+        var hint = Theme.Label("If you forget the PIN, FocusGuard emails a one-time code here. It's kept only on this PC. Leave it empty to remove it.", Theme.Body, Theme.TextSecondary);
+        hint.MaximumSize = new Size(DialogWidth - 48, 0);
+        hint.Margin = new Padding(0, 0, 0, 10);
+        Body.Controls.Add(hint);
+        Body.Controls.Add(_email);
+        Body.Controls.Add(_error);
+        var ok = AddButton("Save", FlatButton.Kind.Primary);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ok.Click += (_, _) =>
+        {
+            if (Email.Length > 0 && !ParentEmail.LooksValid(Email)) { _error.Text = "That email address doesn't look right."; return; }
+            DialogResult = DialogResult.OK;
+        };
+        Shown += (_, _) => _email.Focus();
+    }
+}
+
 /// <summary>A small notice that slides in above the taskbar and fades after a few seconds, used instead of message boxes.</summary>
 internal sealed class Toast : Form
 {

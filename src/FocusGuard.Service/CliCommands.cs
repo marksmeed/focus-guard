@@ -71,7 +71,7 @@ public static class CliCommands
         {
             var user = Value("--user");
             var email = Value("--email")?.Trim();
-            if (email is { Length: > 0 } && !LooksLikeEmail(email)) throw new ArgumentException("That email address doesn't look right.");
+            if (email is { Length: > 0 } && !ParentEmail.LooksValid(email)) throw new ArgumentException("That email address doesn't look right.");
             var config = DefaultConfig.Create() with
             {
                 ParentPin = PinHasher.Create(pin),
@@ -88,12 +88,6 @@ public static class CliCommands
             Console.Error.WriteLine(ex.Message);
             return 2;
         }
-    }
-
-    public static bool LooksLikeEmail(string s)
-    {
-        var at = s.IndexOf('@');
-        return at > 0 && at == s.LastIndexOf('@') && s.IndexOf('.', at) > at + 1 && !s.EndsWith('.') && !s.Any(char.IsWhiteSpace) && s.Length <= 254;
     }
 
     /// <summary>verify-pin &lt;pin&gt;: exit code 0 if it is the parent PIN in the saved settings, 3 if not.</summary>

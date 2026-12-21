@@ -11,7 +11,21 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
     /// <summary>The app's program file, for its icon badge, when known.</summary>
     public string? ExePath { get; init; }
 
-    public bool IsWarning => ClosesAt is not null;
+    /// <summary>True when the app is already outside its time and closes when the countdown ends.</summary>
+    public bool IsGrace { get; init; }
+
+    public bool IsWarning => ClosesAt is not null && !IsGrace;
+
+    public static AppNotice Grace(ClosingSoon c) => new(
+        GraceTitle(c.ItemName, c.At),
+        $"{c.Reason ?? "It isn't allowed right now"}. Save your work, or ask a parent for more time.",
+        c.RuleId, c.ItemName) { ClosesAt = c.At, IsGrace = true };
+
+    public static string GraceTitle(string name, DateTimeOffset at)
+    {
+        var secs = Math.Max(0, (int)Math.Ceiling((at - DateTimeOffset.Now).TotalSeconds));
+        return secs >= 90 ? $"{name} closes in {(secs + 59) / 60} minutes" : $"{name} closes in {secs} seconds";
+    }
 
     public static AppNotice Closed(BlockEvent e) => new(
         $"{e.ItemName} was closed",
@@ -88,7 +102,7 @@ internal sealed class BlockedDialog : ChromeForm
         _title.Text = notice.Title;
         _detail.Text = notice.Detail;
         var badgeIcon = notice.ExePath is { } p ? AppIcons.For(p, notice.ItemName, 20) : null;
-        if (notice.IsWarning)
+        if (notice.IsWarning || notice.IsGrace)
         {
             _strip.SetColour(Theme.Warn);
             _badge.Set(Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg);
@@ -102,7 +116,7 @@ internal sealed class BlockedDialog : ChromeForm
         }
         _minutes.SetItems(AskChoices, 0);
         UpdateCountdown();
-        if (notice.IsWarning) _tick.Start(); else _tick.Stop();
+        if (notice.ClosesAt is not null) _tick.Start(); else _tick.Stop();
         Rebuild();
     }
 
@@ -117,7 +131,7 @@ internal sealed class BlockedDialog : ChromeForm
         _detail.Location = new Point(84, y);
         y = _detail.Bottom + 12;
 
-        _countdown.Visible = _event.IsWarning && !_asked;
+        _countdown.Visible = _event.ClosesAt is not null && (!_asked || _event.IsGrace);
         if (_countdown.Visible) { _countdown.Location = new Point(84, y); y = _countdown.Bottom + 14; }
 
         var showChips = !_asked && (!_event.IsWarning || _asking);
@@ -179,9 +193,26 @@ internal sealed class BlockedDialog : ChromeForm
         return b;
     }
 
+    /// <summary>True if this window is showing a notice about that app (and of that kind).</summary>
+    public bool IsAbout(string ruleId, string itemName, bool grace) =>
+        _event.RuleId == ruleId && _event.ItemName == itemName && _event.IsGrace == grace;
+
+    /// <summary>A new close time for the countdown, e.g. extended while a parent looks at a request.</summary>
+    public void UpdateDeadline(DateTimeOffset at)
+    {
+        if (_event.ClosesAt == at) return;
+        _event = _event with { ClosesAt = at };
+        UpdateCountdown();
+    }
+
     private void UpdateCountdown()
     {
         if (_event.ClosesAt is not { } at) return;
+        if (_event.IsGrace)
+        {
+            var title = AppNotice.GraceTitle(_event.ItemName, at);
+            if (_title.Text != title) _title.Text = title;
+        }
         var total = (at - _warnedAt).TotalSeconds;
         var left = (at - DateTimeOffset.Now).TotalSeconds;
         _countdown.Fraction = total <= 0 ? 0 : Math.Clamp(left / total, 0, 1);
