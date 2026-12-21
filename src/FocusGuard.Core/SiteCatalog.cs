@@ -1,6 +1,6 @@
 namespace FocusGuard.Core;
 
-/// <summary>A well-known website: every domain it needs, and where it starts out.</summary>
+/// <summary>A well-known website, or part of one: every domain it needs, and where it starts out.</summary>
 /// <param name="GroupId">An app group ("games", "videos", "social"), or null for always allowed (or blocked).</param>
 public sealed record KnownSite(string Id, string Name, string? GroupId, string[] Domains, bool Blocked = false);
 
@@ -36,6 +36,7 @@ public static class SiteCatalog
         new KnownSite("google-sites", "Google Sites (often used for games)", null, new[] { "sites.google.com" }, Blocked: true),
 
         In("videos", "youtube", "YouTube", "youtube.com", "youtu.be", "youtubekids.com", "youtube-nocookie.com"),
+        In("videos", "bbc-iplayer", "BBC iPlayer and Sounds", "bbc.co.uk/iplayer", "bbc.co.uk/sounds", "bbc.com/iplayer", "bbc.com/sounds", "bbc.com/audio"),
         In("videos", "netflix", "Netflix", "netflix.com"),
         In("videos", "disney-plus", "Disney+", "disneyplus.com"),
         In("videos", "prime-video", "Prime Video", "primevideo.com"),
@@ -43,6 +44,8 @@ public static class SiteCatalog
         In("videos", "itvx", "ITVX", "itv.com"),
         In("videos", "channel-4", "Channel 4", "channel4.com"),
 
+        In("games", "cbbc", "CBBC and CBeebies", "bbc.co.uk/cbbc", "bbc.co.uk/cbeebies", "bbc.com/cbbc", "bbc.com/cbeebies"),
+        In("games", "google-games", "Google's own games", "google.com/logos", "google.co.uk/logos", "google.com/fbx", "google.co.uk/fbx", "doodles.google"),
         In("games", "roblox", "Roblox", "roblox.com"),
         In("games", "minecraft", "Minecraft", "minecraft.net"),
         In("games", "poki", "Poki", "poki.com"),

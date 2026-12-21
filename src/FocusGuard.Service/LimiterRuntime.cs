@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -205,7 +206,7 @@ public sealed class LimiterRuntime
         var verdicts = new List<SiteVerdict>();
         lock (_gate)
         {
-            var hosts = showing.Select(SiteNames.FromAddress).OfType<string>().Distinct().Take(50).ToList();
+            var hosts = showing.Select(SiteNames.PageFromAddress).OfType<string>().Distinct().Take(50).ToList();
             foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now);
             if (_seenSitesDirty && now - _seenSitesSavedAt >= TimeSpan.FromSeconds(30)) SaveSeenSitesNow(now);
 
@@ -222,11 +223,11 @@ public sealed class LimiterRuntime
             _siteGroupsInUse = scan.GroupsInUse;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
-            foreach (var host in background.Select(SiteNames.FromAddress).OfType<string>().Distinct().Take(100).Except(hosts))
+            foreach (var host in background.Select(SiteNames.PageFromAddress).OfType<string>().Distinct().Take(100).Except(hosts))
             {
                 // The same countdown applies whether or not the tab is showing.
                 var decision = engine.EvaluateSite(host, now);
-                var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(host));
+                var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
                 verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
             }
         }
@@ -244,6 +245,13 @@ public sealed class LimiterRuntime
     {
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
+
+    private readonly ConcurrentDictionary<int, DateTimeOffset> _trayHeard = new();
+
+    /// <summary>The tray in this session has just reported.</summary>
+    public void TrayHeard(int session, DateTimeOffset now) => _trayHeard[session] = now;
+
+    public DateTimeOffset? TrayLastHeard(int session) => _trayHeard.TryGetValue(session, out var at) ? at : null;
 
     public SitePolicy CurrentSitePolicy(DateTimeOffset now)
     {
@@ -614,7 +622,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
-            if (SiteNames.FromId(ruleId) is { } site) return site;
+            if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
             var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];

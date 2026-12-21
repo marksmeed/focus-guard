@@ -120,10 +120,15 @@ public sealed class RuleEngine
         return null;
     }
 
-    /// <summary>Finds the site rule for a host name. The most specific domain wins, so "music.youtube.com" beats "youtube.com".</summary>
-    public Rule? MatchSite(string host)
+    /// <summary>
+    /// Finds the rule for a website or a page on it. The most specific entry wins, the same as in the browsers' own
+    /// lists: "music.youtube.com" beats "youtube.com", and "bbc.co.uk/iplayer" beats "bbc.co.uk".
+    /// </summary>
+    public Rule? MatchSite(string page)
     {
-        host = NormalizeHost(host);
+        page = SiteNames.Key(page);
+        var host = SiteNames.HostOf(page);
+        var path = page[host.Length..];
         Rule? best = null;
         var bestLength = -1;
         foreach (var rule in _config.Rules)
@@ -131,13 +136,16 @@ public sealed class RuleEngine
             if (rule.Kind != RuleKind.Site) continue;
             foreach (var raw in rule.Domains)
             {
-                var domain = NormalizeHost(raw);
+                var entry = SiteNames.Key(raw);
+                var domain = SiteNames.HostOf(entry);
                 if (domain.Length == 0) continue;
                 var matches = host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
-                if (matches && domain.Length > bestLength)
+                if (!matches || !path.StartsWith(entry[domain.Length..], StringComparison.OrdinalIgnoreCase)) continue;
+                var length = domain.Length * 1000 + entry.Length;
+                if (length > bestLength)
                 {
                     best = rule;
-                    bestLength = domain.Length;
+                    bestLength = length;
                 }
             }
         }
@@ -154,8 +162,8 @@ public sealed class RuleEngine
 
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
-        host = NormalizeHost(host);
         if (MatchSite(host) is { } rule) return Evaluate(rule, at, from, null);
+        host = NormalizeHost(host);
 
         // A parent can unlock one site that is on no list, without unlocking all the others.
         if (_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&

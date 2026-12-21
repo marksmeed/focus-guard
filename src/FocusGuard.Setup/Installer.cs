@@ -240,7 +240,7 @@ internal sealed class Installer
         }
         using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
         // Take the website rules out of Chrome, Edge and Brave (the service does this too when it stops for removal).
-        foreach (var browser in new[] { @"Google\Chrome", @"Microsoft\Edge", @"BraveSoftware\Brave" })
+        foreach (var browser in new[] { @"Google\Chrome", @"Microsoft\Edge", @"BraveSoftware\Brave", "Chromium", @"Google\Chrome for Testing" })
             foreach (var list in new[] { "URLBlocklist", "URLAllowlist" })
                 Registry.LocalMachine.DeleteSubKeyTree($@"SOFTWARE\Policies\{browser}\{list}", throwOnMissingSubKey: false);
         Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);

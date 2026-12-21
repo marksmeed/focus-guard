@@ -20,6 +20,7 @@ public sealed class BrowserPolicyService : BackgroundService
     private const string BlockKey = "URLBlocklist";
     private const string AllowKey = "URLAllowlist";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan GiveUpAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TrayCheckInterval = TimeSpan.FromSeconds(10);
 
     private readonly LimiterRuntime _runtime;
@@ -27,6 +28,7 @@ public sealed class BrowserPolicyService : BackgroundService
     private readonly string _trayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
     private DateTimeOffset _trayCheckedAt = DateTimeOffset.Now;
     private bool _childAtPc = true;
+    private readonly Dictionary<int, TrayWatch> _trays = new();
 
     public BrowserPolicyService(LimiterRuntime runtime, ILogger<BrowserPolicyService> log)
     {
@@ -61,17 +63,99 @@ public sealed class BrowserPolicyService : BackgroundService
         // With nobody at the PC, keep what was there: whoever comes back next decides.
         if (sessions.Count > 0) _childAtPc = childSessions.Count > 0;
 
-        Apply(_childAtPc ? _runtime.CurrentSitePolicy(now) : SitePolicy.None);
+        var policy = _childAtPc ? _runtime.CurrentSitePolicy(now) : SitePolicy.None;
+        ApplyOrCloseBrowsers(policy, childSessions.Select(s => s.Id).ToList(), now);
+        WatchTray(childSessions.Select(s => s.Id).ToList(), now);
 
         if (now - _trayCheckedAt < TrayCheckInterval && now >= _trayCheckedAt) return;
         _trayCheckedAt = now;
         if (_runtime.Config.Enabled) KeepTrayRunning(childSessions.Select(s => s.Id));
     }
 
+    private DateTimeOffset? _failingSince;
+    private DateTimeOffset _notedAt = DateTimeOffset.MinValue;
+
+    /// <summary>If the rules can't be put in place, a browser would show everything, so it can't stay open.</summary>
+    private void ApplyOrCloseBrowsers(SitePolicy policy, List<int> childSessions, DateTimeOffset now)
+    {
+        try
+        {
+            Apply(policy);
+            _failingSince = null;
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            if (_failingSince is null) _log.LogWarning(ex, "Could not write the website rules");
+            _failingSince ??= now;
+            if (policy.IsNone || now - _failingSince < GiveUpAfter) return;
+            CloseBrowsers(childSessions, "Website rules couldn't be put in place, so the browser was closed", now);
+        }
+    }
+
+    /// <summary>Restarts a tray that has stopped answering, and closes the browsers if that doesn't help.</summary>
+    private void WatchTray(List<int> childSessions, DateTimeOffset now)
+    {
+        if (!File.Exists(_trayPath)) return;
+        var config = _runtime.Config;
+        var open = config.Enabled && config.WebsitesOn && childSessions.Count > 0
+            ? BrowserProcesses(childSessions).Select(p => { using (p) return p.SessionId; }).ToHashSet() : new HashSet<int>();
+        foreach (var gone in _trays.Keys.Except(childSessions).ToList()) _trays.Remove(gone);
+        foreach (var session in childSessions)
+        {
+            if (!_trays.TryGetValue(session, out var watch)) _trays[session] = watch = new TrayWatch();
+            switch (watch.Check(open.Contains(session), _runtime.TrayLastHeard(session), now))
+            {
+                case TrayAction.Restart:
+                    _log.LogWarning("The tray in session {Session} stopped answering; restarting it", session);
+                    foreach (var p in Process.GetProcessesByName("FocusGuard.Tray"))
+                        using (p)
+                            if (p.SessionId == session) Kill(p);
+                    SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));
+                    break;
+                case TrayAction.CloseBrowsers:
+                    CloseBrowsers(new List<int> { session }, "FocusGuard's icon by the clock was stopped, so the browser was closed", now);
+                    break;
+            }
+        }
+    }
+
+    private static IEnumerable<Process> BrowserProcesses(List<int> sessions)
+    {
+        foreach (var (exe, _) in Browsers.Controlled)
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                if (sessions.Contains(p.SessionId)) yield return p;
+                else p.Dispose();
+    }
+
+    private void CloseBrowsers(List<int> sessions, string why, DateTimeOffset now)
+    {
+        var closed = false;
+        foreach (var p in BrowserProcesses(sessions))
+            using (p) closed |= Kill(p);
+        if (!closed) return;
+        _log.LogWarning("{Why}", why);
+        if (now - _notedAt < TimeSpan.FromMinutes(10) && now >= _notedAt) return;
+        _notedAt = now;
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Protected, "Website rules", why));
+    }
+
+    private static bool Kill(Process process)
+    {
+        try
+        {
+            process.Kill();
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return false; // Already closed.
+        }
+    }
+
     private void Apply(SitePolicy policy)
     {
         var changed = false;
-        foreach (var (_, browser) in Browsers.Controlled)
+        foreach (var browser in Browsers.PolicyKeys)
         {
             changed |= SetList($@"{PoliciesRoot}\{browser}", BlockKey, policy.Blocklist);
             changed |= SetList($@"{PoliciesRoot}\{browser}", AllowKey, policy.Allowlist);
@@ -85,6 +169,20 @@ public sealed class BrowserPolicyService : BackgroundService
     private static bool SetList(string browserKey, string name, IReadOnlyList<string> wanted)
     {
         var path = $@"{browserKey}\{name}";
+        try
+        {
+            return WriteList(path, wanted);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // The permissions aren't the usual ones: put them right and try again.
+            RegistryAccess.Restore($@"{PoliciesRoot}\{browserKey[(PoliciesRoot.Length + 1)..].Split('\\')[0]}", browserKey, path);
+            return WriteList(path, wanted);
+        }
+    }
+
+    private static bool WriteList(string path, IReadOnlyList<string> wanted)
+    {
         using (var existing = Registry.LocalMachine.OpenSubKey(path))
         {
             if (existing is null && wanted.Count == 0) return false;

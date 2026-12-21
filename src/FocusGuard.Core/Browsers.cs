@@ -11,6 +11,13 @@ public static class Browsers
         ("brave.exe", @"BraveSoftware\Brave"),
     };
 
+    /// <summary>
+    /// Every place the rules are written, under SOFTWARE\Policies. Other builds of Chrome read
+    /// their own.
+    /// </summary>
+    public static IReadOnlyList<string> PolicyKeys { get; } =
+        Controlled.Select(b => b.PolicyKey).Append("Chromium").Append(@"Google\Chrome for Testing").ToList();
+
     private static readonly HashSet<string> Others = new(StringComparer.OrdinalIgnoreCase)
     {
         "firefox.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "zen.exe", "palemoon.exe",

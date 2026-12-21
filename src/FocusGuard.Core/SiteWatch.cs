@@ -1,9 +1,10 @@
 namespace FocusGuard.Core;
 
 /// <summary>What the tray should do about one website that is open in a browser window.</summary>
+/// <param name="Page">The site, with the path in it if there is one.</param>
 /// <param name="Allowed">The rules allow it right now.</param>
 /// <param name="CloseNow">The rules don't allow it and any countdown is over: reload the tab so the browser blocks it.</param>
-public sealed record SiteVerdict(string Host, bool Allowed, bool CloseNow);
+public sealed record SiteVerdict(string Page, bool Allowed, bool CloseNow);
 
 /// <summary>What one look at the open websites found.</summary>
 public sealed record SiteScan
@@ -40,7 +41,7 @@ public sealed class SiteWatch
         foreach (var host in hosts.Distinct())
         {
             var decision = engine.EvaluateSite(host, now);
-            var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(host));
+            var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
             if (!checkedKeys.TryGetValue(id, out var result))
                 checkedKeys[id] = result = CheckOne(engine, host, id, decision, now, latestRequestAt, wantsCloseNow, scan);
             scan.Verdicts.Add(new SiteVerdict(host, result.Allowed, result.CloseNow));
@@ -54,7 +55,7 @@ public sealed class SiteWatch
     private (bool Allowed, bool CloseNow) CheckOne(RuleEngine engine, string host, string id, Decision decision, DateTimeOffset now,
         Func<string, DateTimeOffset?> latestRequestAt, Func<string, string, bool> wantsCloseNow, SiteScan scan)
     {
-        var name = decision.Rule?.Name is { Length: > 0 } n ? n : SiteNames.MainSite(host);
+        var name = decision.Rule?.Name is { Length: > 0 } n ? n : SiteNames.Display(SiteNames.MainSite(SiteNames.HostOf(host)));
         if (decision.Allowed)
         {
             _allowedAt[id] = now;

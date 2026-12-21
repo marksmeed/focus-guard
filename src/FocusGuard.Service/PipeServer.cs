@@ -80,6 +80,7 @@ public sealed class PipeServer : BackgroundService
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.RequestPinReset ? await RequestPinResetAsync(ct)
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
+                    : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : Handle(request);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
@@ -382,6 +383,17 @@ public sealed class PipeServer : BackgroundService
         _log.LogInformation("Sorting new apps automatically is {State}", on ? "on" : "off");
         if (on) _runtime.AutoSortKnownApps();
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
+
+    /// <summary>Only FocusGuard's own tray counts, not another program saying so.</summary>
+    private IpcResponse TrayAlive(NamedPipeServerStream pipe)
+    {
+        var fromTray = NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
+            string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
+        if (fromTray && NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session) _runtime.TrayHeard(session, DateTimeOffset.Now);
+        return new IpcResponse { Ok = fromTray };
     }
 
     /// <summary>Only sites in a limited user's own session count: nobody else's browsing is looked at or kept.</summary>

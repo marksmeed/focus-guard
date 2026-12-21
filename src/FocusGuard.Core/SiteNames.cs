@@ -42,6 +42,64 @@ public static class SiteNames
         return Valid.IsMatch(host) && !(IsEnding(host.Split('.')) && !RealSites.Contains(host)) ? host : null;
     }
 
+    /// <summary>
+    /// The page in a browser's address, as far as the rules need it: the site and the path, e.g. "bbc.co.uk/iplayer/live".
+    /// Web pages saved on this PC and pages inside browser extensions count as sites of their own. Null when it's none of these.
+    /// </summary>
+    public static string? PageFromAddress(string? text)
+    {
+        text = text?.Trim() ?? "";
+        if (text.Length > 4096) return null;
+        if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
+        if (ExtensionPage.IsMatch(text)) return ExtensionPages;
+        if (LocalFile.IsMatch(text))
+        {
+            var file = text.Split('?', '#')[0];
+            return file.EndsWith('/') || file.EndsWith('\\') || NotWebPages.Contains(Path.GetExtension(file)) ? null : SavedPages;
+        }
+        if (FromAddress(text) is not { } host) return null;
+        var path = PathOf(text);
+        return path.Length > 200 ? host + path[..200] : host + path;
+    }
+
+    /// <summary>A rule's entry in its plain form: a site such as "bbc.co.uk", or part of one such as "bbc.co.uk/iplayer".</summary>
+    public static string Key(string entry) => RuleEngine.NormalizeHost(entry) + PathOf(entry);
+
+    /// <summary>The site in "bbc.co.uk/iplayer".</summary>
+    public static string HostOf(string page) => page.Split('/')[0];
+
+    /// <summary>The path in an address without its last slash, or "" for a site's front page.</summary>
+    private static string PathOf(string address)
+    {
+        address = address.Trim();
+        var scheme = address.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0) address = address[(scheme + 3)..];
+        address = address.Split('?', '#')[0].Replace('\\', '/');
+        var slash = address.IndexOf('/');
+        return slash < 0 ? "" : Uri.UnescapeDataString(address[slash..]).TrimEnd('/');
+    }
+
+    private const string SavedPages = "saved-pages.local", ExtensionPages = "extension-pages.local";
+    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex LocalFile = new(@"^(file:|/?[a-z]:[/\\]|\\\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>Files a browser only shows. Anything else could be a web page.</summary>
+    private static readonly HashSet<string> NotWebPages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".txt", ".csv", ".log", ".md", ".json", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".ico",
+        ".mp3", ".m4a", ".wav", ".ogg", ".flac", ".mp4", ".webm", ".mov",
+    };
+
+    /// <summary>True for pages that don't come from the web, which the browser's own lists can't block one kind of.</summary>
+    public static bool IsOnThisPc(string page) => page is SavedPages or ExtensionPages;
+
+    /// <summary>What to call a site on no list.</summary>
+    public static string Display(string site) => site switch
+    {
+        SavedPages => "Web pages saved on this PC",
+        ExtensionPages => "Pages inside browser extensions",
+        _ => site,
+    };
+
     private static bool IsEnding(string[] labels) =>
         labels.Length == 2 && labels[1].Length == 2 && CountrySecondLevel.Contains(labels[0]);
 

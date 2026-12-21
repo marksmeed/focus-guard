@@ -375,7 +375,7 @@ internal sealed class ParentForm : ChromeForm
         {
             var o = unlocks.OrderBy(u => u.Until).First();
             var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list"
-                : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? SiteNames.FromId(o.RuleId) ?? o.RuleId;
+                : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
             sub = unlocks.Count > 1 ? $"and {unlocks.Count - 1} more unlocked" : "Normal rules for everything else";

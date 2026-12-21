@@ -26,7 +26,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
 
         var block = new SortedSet<string>(StringComparer.Ordinal);
         var allow = new SortedSet<string>(StringComparer.Ordinal);
-        var domains = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(RuleEngine.NormalizeHost)
+        var domains = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key)
             .Concat(state.Overrides.Where(o => o.Until > now && o.Kind == OverrideKind.UnlockItem).Select(o => SiteNames.FromId(o.RuleId) ?? ""))
             .Concat(SiteCatalog.WaysRound)
             .Where(d => d.Length > 0).Distinct();

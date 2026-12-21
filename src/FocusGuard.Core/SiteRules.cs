@@ -15,7 +15,7 @@ public static class SiteRules
         if (config.SitesStarted) return config;
         config = AppGroups.Ensure(config);
         var rules = config.Rules.ToList();
-        var listed = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(RuleEngine.NormalizeHost).ToHashSet();
+        var listed = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();
         foreach (var site in SiteCatalog.All)
         {
             if (site.Domains.Any(listed.Contains)) continue;
@@ -41,14 +41,17 @@ public static class SiteRules
         if (groupId is not null && config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");
 
         var rules = config.Rules.ToList();
-        var index = rules.FindIndex(r => r.Kind == RuleKind.Site && r.Domains.Any(d => RuleEngine.NormalizeHost(d) == host));
+        // The list sends back a rule's own entry, which can be part of a site ("bbc.co.uk/iplayer").
+        int Listing(string key) => rules.FindIndex(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == key));
+        var index = Listing(SiteNames.Key(address!));
+        if (index < 0) index = Listing(host);
         if (index < 0)
         {
-            var taken = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(RuleEngine.NormalizeHost).ToHashSet();
+            var taken = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();
             var known = SiteCatalog.Find(host);
             var domains = (known?.Domains ?? new[] { host }).Where(d => !taken.Contains(d)).ToArray();
             if (taken.Count + domains.Length > MaxDomains) throw new ArgumentException($"The list is full ({MaxDomains} websites). Remove some first.");
-            rules.Insert(0, NewRule(rules, known?.Name ?? host, domains));
+            rules.Insert(0, NewRule(rules, known?.Name ?? SiteNames.Display(host), domains));
             index = 0;
         }
         var rule = rules[index];
@@ -67,7 +70,7 @@ public static class SiteRules
 
     private static Rule NewRule(List<Rule> rules, string name, string[] domains)
     {
-        var baseId = "web-" + domains[0].Replace('.', '-');
+        var baseId = "web-" + domains[0].Replace('.', '-').Replace('/', '-');
         var id = baseId;
         for (var n = 2; rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
         return new Rule { Id = id, Name = name, Kind = RuleKind.Site, Domains = domains.ToList() };

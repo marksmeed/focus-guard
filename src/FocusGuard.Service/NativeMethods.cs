@@ -123,6 +123,12 @@ internal static class NativeMethods
     public static int? GetPipeClientSession(Microsoft.Win32.SafeHandles.SafePipeHandle pipe) =>
         GetNamedPipeClientSessionId(pipe, out var id) ? (int)id : null;
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    public static int? GetPipeClientProcess(Microsoft.Win32.SafeHandles.SafePipeHandle pipe) =>
+        GetNamedPipeClientProcessId(pipe, out var id) ? (int)id : null;
+
     [DllImport("userenv.dll", SetLastError = true)]
     private static extern bool RefreshPolicyEx(bool machine, uint options);
 

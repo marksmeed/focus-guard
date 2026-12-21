@@ -61,6 +61,8 @@ public static class IpcCommands
     public const string SetAutoSort = "setAutoSort";
     /// <summary>The tray says which websites are open (Sites), and gets back which to close. No PIN: it can't loosen anything.</summary>
     public const string SitesOpen = "sitesOpen";
+    /// <summary>The tray says it is still running and looking at the browsers. No PIN.</summary>
+    public const string TrayAlive = "trayAlive";
     /// <summary>Turn website rules on or off (Enabled). Needs the PIN.</summary>
     public const string SetWebsites = "setWebsites";
     /// <summary>Put a website (Site) into a group, adding it to the list if needed. Needs the PIN.</summary>

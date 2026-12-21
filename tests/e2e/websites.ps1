@@ -164,6 +164,31 @@ Get-Process FocusGuard.Tray | Stop-Process -Force
 Check 'Tampering: a closed tray comes back' 25 { Get-Process FocusGuard.Tray }
 Check 'Tampering: the page approved earlier is closed by the new tray' 60 { -not (HasTab 'Welcome - Real other.test') }
 
+# The key's permissions changed so that the service can't write to it.
+& {
+    $path = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+    $acl = Get-Acl $path
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule('SYSTEM', 'SetValue,CreateSubKey,Delete', 'ContainerInherit', 'None', 'Deny')))
+    Set-Acl $path $acl
+    Remove-Item -Recurse -Force "$path\URLBlocklist"
+}
+Check 'Tampering: policies come back after their permissions change' 8 { (Get-Item $blockKey).ValueCount -gt 5 }
+
+$page = Join-Path $env:TEMP 'saved game.html'
+Set-Content $page '<title>Saved game</title>'
+Open $page
+Check 'Saved web page: it opens' 10 { HasTab 'Saved game' }
+Check 'Saved web page: it is closed as an unlisted site' 40 { -not (HasTab 'Saved game') }
+
+# A tray that is there but frozen. This debug-port browser stays open meanwhile.
+Add-Type -Name Nt -Namespace Win32 -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);'
+Open "http://www.school.test:$port/"
+$frozen = Get-Process FocusGuard.Tray
+$frozen | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }
+Check 'Tampering: a frozen tray is replaced' 40 { $now = Get-Process FocusGuard.Tray; $now -and -not ($now | Where-Object Id -in $frozen.Id) }
+Start-Sleep 50
+Check 'Tampering: the new tray answers, so the browser stays open' 1 { HasTab 'Welcome - Real www.school.test' }
+
 VideoTimes $true
 Start-Sleep 6
 & $browser "--user-data-dir=$userData" "--app=http://video.test:$port/"

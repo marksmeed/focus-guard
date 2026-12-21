@@ -38,7 +38,7 @@ public sealed class SeenSitesTracker
     /// <summary>Notes an open site. Returns true when the list changed in a way worth saving.</summary>
     public bool Observe(string host, DateTimeOffset now)
     {
-        var site = SiteNames.MainSite(host);
+        var site = SiteNames.MainSite(SiteNames.HostOf(host));
         if (_sites.TryGetValue(site, out var seen))
         {
             if (now - seen.LastSeen < TimeSpan.FromMinutes(1) && now >= seen.LastSeen) return false;
@@ -65,14 +65,14 @@ public sealed class SeenSitesTracker
             var visits = seen.Where(s => s.Rule?.Id == rule.Id).Select(s => s.Seen).ToList();
             list.Add(new SiteSummary
             {
-                Site = RuleEngine.NormalizeHost(rule.Domains[0]), Name = rule.Name, Domains = rule.Domains.ToList(), RuleId = rule.Id,
+                Site = SiteNames.Key(rule.Domains[0]), Name = rule.Name, Domains = rule.Domains.ToList(), RuleId = rule.Id,
                 Group = rule.Group, GroupId = rule.GroupId, GroupName = engine.GroupOf(rule)?.Name, AutoSorted = rule.AutoSorted,
                 LastSeen = visits.Count > 0 ? visits.Max(v => v.LastSeen) : null, Visits = visits.Sum(v => v.Visits),
             });
         }
         list.AddRange(seen.Where(s => s.Rule is null).Select(s => new SiteSummary
         {
-            Site = s.Seen.Site, Name = s.Seen.Site, Domains = new() { s.Seen.Site }, Group = config.SiteDefaultGroup,
+            Site = s.Seen.Site, Name = SiteNames.Display(s.Seen.Site), Domains = new() { s.Seen.Site }, Group = config.SiteDefaultGroup,
             LastSeen = s.Seen.LastSeen, Visits = s.Seen.Visits,
         }));
         return list;

@@ -52,7 +52,7 @@ public class WebsiteTests
         var without = SiteRules.Ensure(SiteRules.Remove(config, youtube));
         Assert.DoesNotContain(without.Rules, r => r.Name == "YouTube");
         Assert.Equal(config.Rules.Count, config.Rules.Select(r => r.Id).Distinct().Count());
-        Assert.All(SiteCatalog.All.SelectMany(s => s.Domains), d => Assert.Equal(d, SiteNames.FromAddress(d)));
+        Assert.All(SiteCatalog.All.SelectMany(s => s.Domains), d => Assert.Equal(d, SiteNames.PageFromAddress(d)));
     }
 
     [Fact]
@@ -261,5 +261,63 @@ public class WebsiteTests
         Assert.True(PageTitles.HasMark("YouTube", mark!));
         Assert.False(PageTitles.HasMark("My essay about YouTube videos - Google Docs", mark!));
         Assert.Null(PageTitles.SiteMark("Post / X"[..3]));
+    }
+
+    [Theory]
+    [InlineData("https://www.bbc.co.uk/iplayer/live?x=1#y", "bbc.co.uk/iplayer/live")]
+    [InlineData("bbc.co.uk/%69player", "bbc.co.uk/iplayer")]
+    [InlineData("bbc.co.uk/", "bbc.co.uk")]
+    [InlineData("school.test:8123", "school.test")]
+    [InlineData("file:///C:/Users/Sam/Downloads/game.html", "saved-pages.local")]
+    [InlineData("C:/Users/Sam/My Downloads/game.htm?a", "saved-pages.local")]
+    [InlineData("file:///C:/Users/Sam/essay.pdf", null)]
+    [InlineData("chrome-extension://abcdef/popup.html", "extension-pages.local")]
+    [InlineData("chrome://settings", null)]
+    [InlineData("how do I spell necessary", null)]
+    public void Reads_the_page_from_an_address(string address, string? page) => Assert.Equal(page, SiteNames.PageFromAddress(address));
+
+    [Fact]
+    public void Part_of_a_site_can_have_its_own_rule()
+    {
+        var config = Config();
+        var engine = new RuleEngine(config, new(), Utc);
+        Assert.Equal(Group.Always, engine.MatchSite("bbc.co.uk/bitesize")!.Group);
+        Assert.Equal("videos", engine.MatchSite("bbc.co.uk/iplayer/episode/1")!.GroupId);
+        Assert.Equal("games", engine.MatchSite("bbc.co.uk/cbbc")!.GroupId);
+        Assert.Equal("games", engine.MatchSite("google.com/logos/2010/pacman10-i.html")!.GroupId);
+
+        // The list sends back a rule's own entry; the rest of the site keeps its rule.
+        var changed = SiteRules.Set(config, "bbc.co.uk/iplayer", Group.Blocked);
+        Assert.Equal(Group.Blocked, new RuleEngine(changed, new(), Utc).MatchSite("bbc.co.uk/iplayer")!.Group);
+        Assert.Equal(Group.Always, new RuleEngine(changed, new(), Utc).MatchSite("bbc.co.uk")!.Group);
+        var policy = SitePolicy.Build(changed with { Enabled = true, WebsitesOn = true }, new(), At(12), Utc);
+        Assert.Contains("bbc.co.uk/iplayer", policy.Blocklist);
+        Assert.Contains("bbc.co.uk", policy.Allowlist);
+    }
+
+    [Fact]
+    public void Web_pages_saved_on_the_pc_follow_the_setting_for_unlisted_sites()
+    {
+        var page = SiteNames.PageFromAddress("file:///C:/game.html")!;
+        var config = Config() with { Enabled = true, WebsitesOn = true, SiteDefaultGroup = Group.Blocked };
+        Assert.False(new RuleEngine(config, new(), Utc).EvaluateSite(page, At(12)).Allowed);
+        Assert.True(new RuleEngine(SiteRules.Set(config, page, Group.Always), new(), Utc).EvaluateSite(page, At(12)).Allowed);
+        Assert.True(new RuleEngine(config with { SiteDefaultGroup = Group.Always }, new(), Utc).EvaluateSite(page, At(12)).Allowed);
+    }
+
+    [Fact]
+    public void A_silent_tray_is_restarted_then_the_browsers_close()
+    {
+        var watch = new TrayWatch();
+        var start = At(12);
+        var actions = Enumerable.Range(0, 100).Select(s => watch.Check(true, start.AddSeconds(Math.Min(s, 5)), start.AddSeconds(s))).ToList();
+        Assert.Equal(25, actions.IndexOf(TrayAction.Restart));
+        Assert.Equal(65, actions.IndexOf(TrayAction.CloseBrowsers));
+
+        // Answering, not needed, or just back from sleep: nothing to do.
+        watch = new TrayWatch();
+        Assert.All(Enumerable.Range(0, 100), s => Assert.Equal(TrayAction.None, watch.Check(true, start.AddSeconds(s - s % 4), start.AddSeconds(s))));
+        Assert.Equal(TrayAction.None, watch.Check(true, start.AddSeconds(96), start.AddHours(8)));
+        Assert.Equal(TrayAction.None, watch.Check(true, start.AddSeconds(96), start.AddHours(8).AddSeconds(1)));
     }
 }
