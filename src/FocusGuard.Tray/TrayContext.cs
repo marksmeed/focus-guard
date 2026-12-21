@@ -38,9 +38,31 @@ internal sealed class TrayContext : ApplicationContext
         };
         _icon.DoubleClick += async (_, _) => await OpenParentAsync();
 
+        ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
         _ = RefreshAsync();
+    }
+
+    /// <summary>After an update, says so once, so it's clear FocusGuard came back (as just an icon by the clock).</summary>
+    private void ShowIfUpdated()
+    {
+        try
+        {
+            var version = typeof(TrayContext).Assembly.GetName().Version is { } v ? $"{v.Major}.{v.Minor}.{v.Build}" : "";
+            var dir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard");
+            var file = Path.Combine(dir, "last-version.txt");
+            var last = File.Exists(file) ? File.ReadAllText(file).Trim() : "";
+            if (last == version) return;
+            Directory.CreateDirectory(dir);
+            File.WriteAllText(file, version);
+            if (last.Length > 0)
+                _icon.ShowBalloonTip(6000, "FocusGuard", $"Updated to version {version}. FocusGuard is running; it lives here by the clock.", ToolTipIcon.Info);
+        }
+        catch
+        {
+            // Only a courtesy message.
+        }
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2);

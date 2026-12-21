@@ -155,12 +155,12 @@ public class WebsiteTests
     {
         var firefox = new AppInfo(@"C:\Program Files\Mozilla Firefox\firefox.exe");
         var open = Config() with { DefaultGroup = Group.Always };
-        Assert.False(new RuleEngine(open, new(), Utc).EvaluateProcess(firefox, null, At(12)).Allowed);
-        Assert.True(new RuleEngine(open, With(OverrideKind.FreeTime, At(13)), Utc).EvaluateProcess(firefox, null, At(12)).Allowed);
-        Assert.True(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateProcess(firefox, null, At(12)).Allowed);
+        Assert.False(new RuleEngine(open, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        Assert.True(new RuleEngine(open, With(OverrideKind.FreeTime, At(13)), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        Assert.True(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
         var listed = RuleEditor.SetAppGroup(open, firefox.FullPath, Group.Always);
         var engine = new RuleEngine(listed, new(), Utc);
-        Assert.True(engine.EvaluateProcess(firefox, engine.MatchApp(firefox), At(12)).Allowed);
+        Assert.True(engine.EvaluateApp(firefox, At(12)).Allowed);
     }
 
     private static SiteScan Scan(SiteWatch watch, LimiterConfig config, DateTimeOffset now, params string[] hosts) =>

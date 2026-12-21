@@ -19,6 +19,16 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly ILogger<ProcessEnforcer> _log;
     private readonly string _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
     private readonly string _installDir = AppContext.BaseDirectory;
+    private readonly SystemFolders _folders = new(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+    private readonly Dictionary<string, bool> _microsoftCache = new(StringComparer.OrdinalIgnoreCase);
+
+    private bool IsSignedByMicrosoftCached(string path)
+    {
+        if (!_microsoftCache.TryGetValue(path, out var ok)) _microsoftCache[path] = ok = NativeMethods.IsSignedByMicrosoft(path);
+        return ok;
+    }
     private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
@@ -57,7 +67,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
         var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0);
-        var sessionUsers = new Dictionary<int, string?>();
+        var sessionLimited = new Dictionary<int, bool>();
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
@@ -71,14 +81,15 @@ public sealed class ProcessEnforcer : BackgroundService
                 running.Add(process.Id);
                 if (process.SessionId == 0 || process.Id == self) continue; // Session 0 is services, not people.
 
-                if (!sessionUsers.TryGetValue(process.SessionId, out var user))
-                    sessionUsers[process.SessionId] = user = NativeMethods.GetSessionUserName(process.SessionId);
-                if (user is null) continue;
-                if (config.EnforcedUsers.Count > 0 &&
-                    !config.EnforcedUsers.Contains(user, StringComparer.OrdinalIgnoreCase)) continue;
+                if (!sessionLimited.TryGetValue(process.SessionId, out var limited))
+                {
+                    limited = _runtime.IsSessionLimited(process.SessionId) == true;
+                    sessionLimited[process.SessionId] = limited;
+                }
+                if (!limited) continue;
 
                 var path = NativeMethods.GetProcessPath(process.Id);
-                if (path is null || Essentials.IsEssential(path, _windowsDir, _installDir)) continue;
+                if (path is null || Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached)) continue;
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);
@@ -92,7 +103,8 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
-                var decision = engine.EvaluateProcess(app, rule, now);
+                var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
+                var decision = engine.Evaluate(rule, now, unlistedId);
                 if (!config.Enabled)
                 {
                     // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is
@@ -108,7 +120,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
 
                 // Warn first: a short on-screen countdown in which the child can ask for more time, then close.
-                var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
+                var ruleId = rule?.Id ?? unlistedId!;
                 var graceKey = rule is null ? ruleId + "|" + path : ruleId;
                 var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
                 if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
@@ -141,9 +153,9 @@ public sealed class ProcessEnforcer : BackgroundService
     private void NoteClosingSoon(RuleEngine engine, Rule? rule, string path, DateTimeOffset now,
         Dictionary<string, DateTimeOffset?> cache, Dictionary<string, ClosingSoon> closingSoon)
     {
-        var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
+        var ruleId = rule?.Id ?? RuleEngine.UnlistedAppId(path);
         if (!cache.TryGetValue(ruleId, out var until))
-            cache[ruleId] = until = engine.AllowedUntil(rule, now, WarningTime);
+            cache[ruleId] = until = engine.AllowedUntil(rule, now, WarningTime, rule is null ? ruleId : null);
         if (until is not { } at) return;
 
         var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
@@ -166,7 +178,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _lastLogged[name] = now;
 
         _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt,
-            decision.Rule?.Id ?? RuleEngine.UnlistedRuleId));
+            decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath)));
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason));
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }
@@ -205,7 +217,8 @@ public sealed class ProcessEnforcer : BackgroundService
         string? subject = null;
         try
         {
-            subject = X509Certificate.CreateFromSignedFile(path).Subject;
+            // Only a valid, trusted signature counts: a copied certificate on an unsigned file must not match a publisher rule.
+            subject = NativeMethods.TrustedPublisher(path);
         }
         catch
         {

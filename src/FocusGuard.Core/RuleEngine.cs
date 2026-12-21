@@ -6,6 +6,40 @@ public sealed record AppInfo(string FullPath, string? Publisher = null)
     public string ExeName => Path.GetFileName(FullPath.Replace('/', '\\').Split('\\').Last());
 }
 
+/// <summary>Folder matching for app rules, ignoring version folders so a rule still matches after the app updates.</summary>
+public static class AppFolders
+{
+    private static readonly System.Text.RegularExpressions.Regex VersionSegment =
+        new(@"^(app-\d+(\.\d+)*|version-[0-9a-z]+|v?\d+(\.\d+)+)([-_+.][0-9a-z.]*)?$", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+    private static readonly System.Text.RegularExpressions.Regex PackageVersion =
+        new(@"_\d+(\.\d+)+_", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+
+    /// <summary>The folder of a program path, ending in a backslash, with version folders taken out.</summary>
+    public static string Of(string exePath)
+    {
+        var path = exePath.Replace('/', '\\');
+        var cut = path.LastIndexOf('\\');
+        return cut < 0 ? "" : Normalize(path[..(cut + 1)]);
+    }
+
+    /// <summary>A folder or fragment in the same form: backslashes, version folders taken out, trailing backslash.</summary>
+    public static string Normalize(string folder)
+    {
+        var parts = folder.Replace('/', '\\').Split('\\');
+        var kept = parts.Select((p, i) => VersionSegment.IsMatch(p) && i > 0 ? null : PackageVersion.Replace(p, "_*_"))
+            .Where(p => p is not null);
+        var result = string.Join('\\', kept);
+        return result.EndsWith('\\') ? result : result + "\\";
+    }
+
+    public static bool Matches(Rule rule, string exePath)
+    {
+        if (rule.Folders.Count == 0) return true;
+        var folder = Of(exePath);
+        return rule.Folders.Any(f => f.Length > 0 && folder.Contains(Normalize(f), StringComparison.OrdinalIgnoreCase));
+    }
+}
+
 /// <summary>
 /// Decides whether an app or website is allowed right now, given the config and active overrides.
 /// Pure logic with no Windows dependencies, so it is fully unit tested.
@@ -13,6 +47,14 @@ public sealed record AppInfo(string FullPath, string? Publisher = null)
 public sealed class RuleEngine
 {
     public const string UnlistedRuleId = "*unlisted*";
+
+    /// <summary>The id for one app that is on no list, e.g. "*unlisted*:game.exe", so a parent can unlock just that app.</summary>
+    public static string UnlistedAppId(string exePath) =>
+        UnlistedRuleId + ":" + new AppInfo(exePath).ExeName.ToLowerInvariant();
+
+    /// <summary>True for "*unlisted*" and for the id of one unlisted app.</summary>
+    public static bool IsUnlisted(string? ruleId) =>
+        ruleId == UnlistedRuleId || ruleId?.StartsWith(UnlistedRuleId + ":", StringComparison.Ordinal) == true;
 
     private readonly LimiterConfig _config;
     private readonly LimiterState _state;
@@ -32,7 +74,8 @@ public sealed class RuleEngine
         foreach (var rule in _config.Rules)
         {
             if (rule.Kind != RuleKind.App) continue;
-            if (rule.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))) return rule;
+            if (rule.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)) &&
+                AppFolders.Matches(rule, app.FullPath)) return rule;
             if (rule.PathContains.Any(p => p.Length > 0 && app.FullPath.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;
             if (app.Publisher is { Length: > 0 } pub &&
                 rule.Publishers.Any(p => p.Length > 0 && pub.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;
@@ -64,48 +107,53 @@ public sealed class RuleEngine
         return best;
     }
 
-    public Decision EvaluateApp(AppInfo app, DateTimeOffset now) => Evaluate(MatchApp(app), now);
+    public Decision EvaluateApp(AppInfo app, DateTimeOffset now)
+    {
+        var rule = MatchApp(app);
+        return Evaluate(rule, now, now, rule is null ? UnlistedAppId(app.FullPath) : null);
+    }
 
     public Decision EvaluateSite(string host, DateTimeOffset now) => EvaluateSite(host, now, now);
 
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
         host = NormalizeHost(host);
-        if (MatchSite(host) is { } rule) return Evaluate(rule, at, from);
+        if (MatchSite(host) is { } rule) return Evaluate(rule, at, from, null);
 
         // A parent can unlock one site that is on no list, without unlocking all the others.
         if (_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&
                 SiteNames.FromId(o.RuleId) is { } site && SiteNames.IsUnder(host, site)))
             return Decision.Allow("Unlocked by a parent", null);
-        var decision = Evaluate(null, at, from, _config.SiteDefaultGroup);
+        var decision = Evaluate(null, at, from, null, _config.SiteDefaultGroup);
         if (decision.Allowed && ActiveMode(at)?.Kind != OverrideKind.FreeTime && SiteCatalog.WaysRound.Any(d => SiteNames.IsUnder(host, d)))
             return Decision.Block("It can be used to get round the rules", null);
         return decision;
     }
 
     /// <summary>Evaluates websites on no list as a whole.</summary>
-    public Decision EvaluateUnlistedSites(DateTimeOffset now) => Evaluate(null, now, now, _config.SiteDefaultGroup);
-
-    /// <summary>
-    /// Evaluates a running app. While website rules are on, browsers they can't be applied to are treated as blocked
-    /// unless a parent has listed them, even when other unlisted apps are allowed.
-    /// </summary>
-    public Decision EvaluateProcess(AppInfo app, Rule? rule, DateTimeOffset now) =>
-        rule is null && _config.WebsitesOn && _config.DefaultGroup == Group.Always && Browsers.IsUncontrolled(app.ExeName)
-            ? Evaluate(null, now, now, Group.Blocked)
-            : Evaluate(rule, now);
+    public Decision EvaluateUnlistedSites(DateTimeOffset now) => Evaluate(null, now, now, null, _config.SiteDefaultGroup);
 
     /// <summary>Evaluates a matched rule, or the default group when <paramref name="rule"/> is null.</summary>
-    public Decision Evaluate(Rule? rule, DateTimeOffset now) => Evaluate(rule, now, now);
+    public Decision Evaluate(Rule? rule, DateTimeOffset now) => Evaluate(rule, now, now, null);
+
+    /// <summary>
+    /// Evaluates a matched rule, or for an app on no list (<paramref name="rule"/> null) the default group, where a
+    /// parent's unlock of that one app (<paramref name="unlistedAppId"/>) counts as well as an unlock of all of them.
+    /// </summary>
+    public Decision Evaluate(Rule? rule, DateTimeOffset now, string? unlistedAppId) => Evaluate(rule, now, now, unlistedAppId);
 
     /// <summary>
     /// Evaluates at <paramref name="at"/>, assuming the app keeps running from <paramref name="from"/> until then,
     /// so the time in between counts towards its group's daily limit.
     /// </summary>
-    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, Group? unlisted = null)
+    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted = null)
     {
         var now = at;
-        var group = rule?.Group ?? unlisted ?? _config.DefaultGroup;
+        // While website rules are on, browsers they can't be applied to are blocked unless a parent has listed them,
+        // even when other apps on no list are allowed.
+        var group = rule?.Group ?? unlisted ??
+            (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
+                ? Group.Blocked : _config.DefaultGroup);
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
@@ -113,7 +161,8 @@ public sealed class RuleEngine
             return Decision.Allow("Always allowed", rule);
 
         // A parent unlocking this specific item wins over homework mode: it is the more specific instruction.
-        if (active.Any(o => o.Kind == OverrideKind.UnlockItem && o.RuleId == ruleId))
+        if (active.Any(o => o.Kind == OverrideKind.UnlockItem &&
+                (o.RuleId == ruleId || (rule is null && unlistedAppId is not null && o.RuleId == unlistedAppId))))
             return Decision.Allow("Unlocked by a parent", rule);
 
         var mode = ActiveMode(now);
@@ -225,10 +274,10 @@ public sealed class RuleEngine
     /// If the item is allowed now but that ends within <paramref name="horizon"/>, the moment it stops being allowed.
     /// Null when it is blocked now, or stays allowed past the horizon. Used to warn before an app is closed.
     /// </summary>
-    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon) =>
-        AllowedUntil(rule, now, horizon, at => Evaluate(rule, at, now));
+    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, string? unlistedAppId = null) =>
+        AllowedUntil(rule, now, horizon, at => Evaluate(rule, at, now, unlistedAppId));
 
-    /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan)"/>, for a website.</summary>
+    /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan, string?)"/>, for a website.</summary>
     public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
         AllowedUntil(MatchSite(host), now, horizon, at => EvaluateSite(host, at, now));
 

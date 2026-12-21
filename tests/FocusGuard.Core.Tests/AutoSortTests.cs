@@ -29,7 +29,8 @@ public class AutoSortTests
         }, List);
         Assert.Equal(2, sorted.Count);
         Assert.Equal("games", Match(config, @"C:\Users\sam\AppData\Local\Roblox\Versions\version-2\RobloxPlayerBeta.exe")?.GroupId);
-        var discord = Match(config, @"D:\Other\Discord.exe");
+        Assert.Null(Match(config, @"D:\Other\Discord.exe"));
+        var discord = Match(config, @"C:\Users\sam\AppData\Local\Discord\app-1.1\Discord.exe");
         Assert.Equal("social", discord?.GroupId);
         Assert.True(discord!.AutoSorted);
         Assert.Null(Match(config, @"C:\Program Files\Notepad++\notepad++.exe"));

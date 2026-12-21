@@ -75,9 +75,15 @@ public sealed class LimiterRuntime
             restored = true;
         }
         if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
-        _config = SiteRules.Ensure(AppGroups.Ensure(config));
+        _config = SiteRules.Ensure(DefaultConfig.AddKnownFolders(AppGroups.Ensure(config)));
+        if (_owner && OperatingSystem.IsWindows() && _config.ExemptUserSids is null && _config.EnforcedUsers.Count > 0)
+        {
+            try { _config = Accounts.MigrateToSids(_config, Accounts.LocalProfiles(), log); }
+            catch (Exception ex) { log.LogWarning(ex, "Could not read this PC's accounts"); }
+        }
         _state = state ?? new LimiterState();
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) store.SaveConfig(_config);
+        _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
         if (_owner && restored)
             _activity.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, "FocusGuard settings",
@@ -362,6 +368,33 @@ public sealed class LimiterRuntime
 
     public LimiterState State { get { lock (_gate) return _state; } }
 
+    private readonly HashSet<string> _accountsSeen;
+
+    /// <summary>
+    /// Whether to limit this signed-in account. With <see cref="LimiterConfig.ExemptUserSids"/> set, every account
+    /// except the parent's is limited; a new one is noted in Activity the first time it is seen.
+    /// </summary>
+    public bool IsLimited(string? sid, string? name)
+    {
+        var config = Config;
+        if (config.ExemptUserSids is { } exempt && sid is not null)
+        {
+            if (exempt.Contains(sid)) return false;
+            bool first;
+            lock (_gate) first = _accountsSeen.Add(sid);
+            if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
+                RecordActivity(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, name ?? "Another account",
+                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too"));
+            return true;
+        }
+        if (config.EnforcedUsers.Count == 0) return true;
+        return name is not null && config.EnforcedUsers.Contains(name, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Whether someone FocusGuard limits is signed in to this Windows session. Null when nobody is signed in to it.</summary>
+    public bool? IsSessionLimited(int sessionId) =>
+        NativeMethods.GetSessionUserName(sessionId) is { } name ? IsLimited(NativeMethods.GetSessionUserSid(sessionId), name) : null;
+
     private DateTimeOffset _lastProtectNote = DateTimeOffset.MinValue;
 
     /// <summary>
@@ -381,7 +414,7 @@ public sealed class LimiterRuntime
                     var (loaded, _) = _store.TryLoad<LimiterConfig>(_store.ConfigPath);
                     if (!_owner)
                     {
-                        if (loaded is not null) _config = SiteRules.Ensure(AppGroups.Ensure(loaded));
+                        if (loaded is not null) _config = SiteRules.Ensure(DefaultConfig.AddKnownFolders(AppGroups.Ensure(loaded)));
                     }
                     else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
                     {
@@ -564,7 +597,17 @@ public sealed class LimiterRuntime
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
     public string NameForRule(string? ruleId)
     {
-        lock (_gate) return _config.Rules.FirstOrDefault(r => r.Id == ruleId)?.Name ?? SiteNames.FromId(ruleId) ?? "Other apps and sites";
+        lock (_gate)
+        {
+            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (SiteNames.FromId(ruleId) is { } site) return site;
+            if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
+            // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
+            var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];
+            var seen = _seen.Snapshot().Where(a => string.Equals(a.ExeName, exe, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(a => a.LastSeen).FirstOrDefault();
+            return seen?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(exe);
+        }
     }
 
     public void RecordBlock(BlockEvent e)

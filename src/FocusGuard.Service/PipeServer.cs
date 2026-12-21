@@ -185,7 +185,7 @@ public sealed class PipeServer : BackgroundService
     {
         var ruleId = string.IsNullOrWhiteSpace(request.RuleId) ? RuleEngine.UnlistedRuleId : request.RuleId;
         var rule = _runtime.Config.Rules.FirstOrDefault(r => r.Id == ruleId);
-        if (rule is null && ruleId != RuleEngine.UnlistedRuleId && SiteNames.FromId(ruleId) is null) return IpcResponse.Fail("Unknown app or website.");
+        if (rule is null && !RuleEngine.IsUnlisted(ruleId) && SiteNames.FromId(ruleId) is null) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
         var name = _runtime.NameForRule(ruleId);
 
@@ -388,12 +388,10 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    /// <summary>Only sites in an enforced user's own session count: nobody else's browsing is looked at or kept.</summary>
+    /// <summary>Only sites in a limited user's own session count: nobody else's browsing is looked at or kept.</summary>
     private IpcResponse SitesOpen(NamedPipeServerStream pipe, IpcRequest request)
     {
-        var user = NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session ? NativeMethods.GetSessionUserName(session) : null;
-        var enforced = _runtime.Config.EnforcedUsers;
-        if (user is null || (enforced.Count > 0 && !enforced.Contains(user, StringComparer.OrdinalIgnoreCase)))
+        if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), DateTimeOffset.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };

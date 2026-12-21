@@ -62,7 +62,9 @@ public class SetupModeTests
         Assert.Equal(config.Rules.Count + 1, updated.Rules.Count);
 
         var engine = new RuleEngine(updated, new LimiterState(), TimeZoneInfo.Utc);
-        Assert.True(engine.EvaluateApp(new AppInfo(@"D:\Spotify\spotify.exe"), Now).Allowed);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Program Files\Spotify\spotify.exe"), Now).Allowed);
+        // Only that program: a file with the same name somewhere else is not allowed with it.
+        Assert.False(engine.EvaluateApp(new AppInfo(@"D:\Spotify\spotify.exe"), Now).Allowed);
     }
 
     [Fact]
@@ -87,9 +89,62 @@ public class SetupModeTests
     public void SettingAGroupOnAListedAppChangesItsRule()
     {
         var config = DefaultConfig.Create();
-        var updated = RuleEditor.SetAppGroup(config, @"C:\Steam\steam.exe", Group.Always);
-        Assert.Equal(config.Rules.Count, updated.Rules.Count);
-        Assert.Equal(Group.Always, updated.Rules.Single(r => r.Id == "steam").Group);
+        var spotify = RuleEditor.SetAppGroup(config, @"C:\Program Files\Spotify\Spotify.exe", Group.Always);
+        var updated = RuleEditor.SetAppGroup(spotify, @"C:\Program Files\Spotify\Spotify.exe", Group.Blocked);
+        Assert.Equal(spotify.Rules.Count, updated.Rules.Count);
+        Assert.Equal(Group.Blocked, updated.Rules.Single(r => r.Id == "spotify").Group);
+    }
+
+    [Fact]
+    public void SettingAGroupOnOneAppLeavesOthersInItsRule()
+    {
+        // steam.exe shares a rule with every Steam game: allowing Steam itself must not allow the games.
+        var config = DefaultConfig.Create();
+        var updated = RuleEditor.SetAppGroup(config, @"C:\Program Files (x86)\Steam\steam.exe", Group.Always);
+        Assert.Equal(config.Rules.Count + 1, updated.Rules.Count);
+        Assert.Equal(Group.Blocked, updated.Rules.Single(r => r.Id == "steam").Group);
+        var engine = new RuleEngine(updated, new LimiterState(), TimeZoneInfo.Utc);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Program Files (x86)\Steam\steam.exe"), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Program Files (x86)\Steam\steamapps\common\Game\game.exe"), Now).Allowed);
+        // Office: changing Word leaves Excel alone.
+        var word = RuleEditor.SetAppGroup(config, @"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", Group.Blocked);
+        var e2 = new RuleEngine(word, new LimiterState(), TimeZoneInfo.Utc);
+        Assert.False(e2.EvaluateApp(new AppInfo(@"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"), Now).Allowed);
+        Assert.True(e2.EvaluateApp(new AppInfo(@"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"), Now).Allowed);
+    }
+
+    [Fact]
+    public void RulesMatchTheAppAfterItUpdates()
+    {
+        var config = RuleEditor.SetAppGroup(DefaultConfig.Create(), @"C:\Users\sam\AppData\Local\Discord\app-1.0.9015\Discord.exe", Group.Always);
+        var engine = new RuleEngine(config, new LimiterState(), TimeZoneInfo.Utc);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\AppData\Local\Discord\app-1.0.9020\Discord.exe"), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\Downloads\Discord.exe"), Now).Allowed);
+    }
+
+    [Fact]
+    public void ChromeIsOnlyChromeInItsOwnFolder()
+    {
+        var engine = new RuleEngine(DefaultConfig.Create(), new LimiterState(), TimeZoneInfo.Utc);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Program Files\Google\Chrome\Application\chrome.exe"), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\Downloads\chrome.exe"), Now).Allowed);
+        // Older settings get the folders added.
+        var old = DefaultConfig.Create() with { Rules = DefaultConfig.Create().Rules.Select(r => r with { Folders = new() }).ToList() };
+        var migrated = DefaultConfig.AddKnownFolders(old);
+        Assert.NotEmpty(migrated.Rules.Single(r => r.Id == "chrome").Folders);
+        Assert.NotEmpty(migrated.Rules.Single(r => r.Id == "office").Folders);
+    }
+
+    [Fact]
+    public void ParentUnlockingOneUnlistedAppUnlocksOnlyThatApp()
+    {
+        var id = RuleEngine.UnlistedAppId(@"C:\Games\Foo\Foo.exe");
+        Assert.Equal("*unlisted*:foo.exe", id);
+        var state = new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.UnlockItem, RuleId = id, Until = Now.AddHours(1) } } };
+        var engine = new RuleEngine(DefaultConfig.Create(), state, TimeZoneInfo.Utc);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Games\Foo\Foo.exe"), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Games\Bar\Bar.exe"), Now).Allowed);
+        Assert.True(RuleEngine.IsUnlisted(id));
     }
 
     [Fact]

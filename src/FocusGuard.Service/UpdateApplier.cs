@@ -54,6 +54,7 @@ public static class UpdateApplier
                 CopyFolder(source, target);
                 Log("New files copied");
                 StartServices();
+                TryDeleteFile(Path.Combine(updatesDir, FailedVersionFile));
             }
             catch (Exception ex)
             {
@@ -64,21 +65,52 @@ public static class UpdateApplier
                 CopyFolder(backup, target);
                 StartServices();
                 Log("Previous version restored");
+                NoteFailed(updatesDir);
             }
         }
         catch (Exception ex)
         {
             Log($"Update failed: {ex}");
+            NoteFailed(updatesDir);
             TryStartServices();
         }
         finally
         {
             EndMaintenance(store);
             UpdateAppsListVersion();
+            if (args.Contains("--open-parent")) AskTrayToOpenParent(store);
             SessionLauncher.StartInEverySession(Path.Combine(target, "FocusGuard.Tray.exe"), Log);
         }
         Log("Done");
         return 0;
+    }
+
+    /// <summary>The parent started this update from the Parent panel: open it again (at the PIN screen) once the tray is back.</summary>
+    private static void AskTrayToOpenParent(Store store)
+    {
+        try
+        {
+            Directory.CreateDirectory(store.TrayDirectory);
+            File.WriteAllText(Path.Combine(store.TrayDirectory, "open-parent.flag"), DateTime.UtcNow.ToString("O"));
+        }
+        catch (Exception ex)
+        {
+            Log($"Could not ask the tray to reopen the Parent panel: {ex.Message}");
+        }
+    }
+
+    /// <summary>Remembers a version that failed to install, so the updater doesn't try it again every few minutes.</summary>
+    public const string FailedVersionFile = "failed-version.txt";
+
+    private static void NoteFailed(string updatesDir)
+    {
+        try { File.WriteAllText(Path.Combine(updatesDir, FailedVersionFile), LimiterRuntime.AppVersion); }
+        catch (Exception ex) { Log($"Could not note the failed version: {ex.Message}"); }
+    }
+
+    private static void TryDeleteFile(string path)
+    {
+        try { if (File.Exists(path)) File.Delete(path); } catch { /* not important */ }
     }
 
     private static void StopTrayIcons()

@@ -120,7 +120,9 @@ public sealed class InstalledAppsScanner : BackgroundService
         foreach (var app in StartMenuApps().Concat(StoreApps()))
         {
             if (!app.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Essentials.IsEssential(app.Path, _windowsDir, _installDir)) continue;
+            if (Essentials.IsEssential(app.Path, new SystemFolders(_windowsDir, _installDir,
+                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)),
+                    NativeMethods.IsSignedByMicrosoft)) continue;
             if (LooksLikeUninstaller(app)) continue;
             found.TryAdd(app.Path, app);
         }

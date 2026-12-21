@@ -55,10 +55,9 @@ public sealed class BrowserPolicyService : BackgroundService
         // During an update or removal, leave things as they are; stopping (below) takes the policies out.
         if (_runtime.InMaintenance(now)) return;
 
-        var enforced = _runtime.Config.EnforcedUsers;
         var sessions = SessionLauncher.ActiveSessions(m => _log.LogDebug("{Message}", m))
-            .Select(id => (Id: id, User: NativeMethods.GetSessionUserName(id))).Where(s => s.User is not null).ToList();
-        var childSessions = sessions.Where(s => enforced.Count == 0 || enforced.Contains(s.User!, StringComparer.OrdinalIgnoreCase)).ToList();
+            .Select(id => (Id: id, Limited: _runtime.IsSessionLimited(id))).Where(s => s.Limited is not null).ToList();
+        var childSessions = sessions.Where(s => s.Limited == true).ToList();
         // With nobody at the PC, keep what was there: whoever comes back next decides.
         if (sessions.Count > 0) _childAtPc = childSessions.Count > 0;
 
