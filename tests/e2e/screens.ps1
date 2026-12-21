@@ -18,13 +18,22 @@ using System; using System.Runtime.InteropServices;
 public static class Win {
   [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr FindWindow(string c, string t);
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder t, int max);
   [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
-  [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
-  [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
   public struct R { public int L, T, Rt, B; }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
+  // The front-most visible window with exactly this title.
+  public static IntPtr Find(string title) {
+    var found = IntPtr.Zero;
+    EnumWindows((h, p) => {
+      var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200);
+      if (!IsWindowVisible(h) || t.ToString() != title || Rect(h)[2] < 100) return true;
+      found = h; return false; }, IntPtr.Zero);
+    return found; }
   public static void MoveAway() { SetCursorPos(2, 2); }
   public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.Rt - r.L, r.B - r.T }; }
   public static void Hide(IntPtr h) { ShowWindow(h, 6); }
@@ -52,7 +61,7 @@ function Send([hashtable] $request) {
 function Window([string] $title, [int] $seconds = 20) {
     $until = (Get-Date).AddSeconds($seconds)
     do {
-        $h = [Win]::FindWindow($null, $title)
+        $h = [Win]::Find($title)
         if ($h -ne [IntPtr]::Zero) { return $h }
         Start-Sleep -Milliseconds 300
     } while ((Get-Date) -lt $until)
