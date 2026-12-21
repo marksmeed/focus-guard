@@ -1,0 +1,372 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using System.IO.Pipes;
+using System.Linq;
+using System.Reflection;
+using System.ServiceProcess;
+using System.Text.RegularExpressions;
+using System.Threading;
+using Microsoft.Win32;
+
+namespace FocusGuard.Setup;
+
+/// <summary>What Setup finds on the PC when it starts.</summary>
+internal enum PcState
+{
+    /// <summary>Never installed, or removed along with its settings.</summary>
+    Fresh,
+    /// <summary>Removed earlier but the settings were kept; reinstalling needs the old PIN.</summary>
+    SettingsKept,
+    /// <summary>Installed and running: Setup updates it in place, or removes it.</summary>
+    Installed,
+}
+
+internal sealed class InstallOptions
+{
+    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden)
+    {
+        Pin = pin;
+        ChildAccount = childAccount;
+        StartBlocking = startBlocking;
+        Harden = harden;
+    }
+
+    public string Pin { get; }
+    public string? ChildAccount { get; }
+    public bool StartBlocking { get; }
+    public bool Harden { get; }
+}
+
+/// <summary>A reply from the FocusGuard service.</summary>
+internal sealed class ServiceReply
+{
+    public ServiceReply(bool ok, string? error) { Ok = ok; Error = error; }
+    public bool Ok { get; }
+    public string? Error { get; }
+}
+
+/// <summary>
+/// Does the work of installing, updating and removing FocusGuard. The same steps the old install.ps1 took,
+/// now behind the Setup wizard. Progress goes to <see cref="Log"/>; failures throw with a message for the parent.
+/// </summary>
+internal sealed class Installer
+{
+    private const string EnforcerName = "FocusGuard";
+    private const string GuardName = "FocusGuardGuard";
+    private const string RunKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Run";
+    private const string UninstallKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard";
+
+    public static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FocusGuard");
+    public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard");
+    private static string ServiceExe => Path.Combine(InstallDir, "FocusGuard.Service.exe");
+    private static string TrayExe => Path.Combine(InstallDir, "FocusGuard.Tray.exe");
+    private static string ConfigPath => Path.Combine(DataDir, "config.json");
+
+    public event Action<string>? Log;
+
+    public static string Version
+    {
+        get
+        {
+            var v = typeof(Installer).Assembly.GetName().Version ?? new Version(0, 0, 0, 0);
+            return v.Revision <= 0 ? v.ToString(3) : v.ToString();
+        }
+    }
+
+    public static PcState DetectState() =>
+        ServiceExists(EnforcerName) ? PcState.Installed
+        : File.Exists(ConfigPath) ? PcState.SettingsKept
+        : PcState.Fresh;
+
+    /// <summary>The Windows accounts that people sign in with, for the "which account is your child's" list.</summary>
+    public static List<string> LocalAccounts()
+    {
+        var skip = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "Public", "Default", "Default User", "All Users", "defaultuser0", "WDAGUtilityAccount" };
+        var usersDir = Path.GetDirectoryName(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile)) ?? @"C:\Users";
+        try
+        {
+            return Directory.GetDirectories(usersDir).Select(d => Path.GetFileName(d))
+                .Where(n => !skip.Contains(n) && !n.StartsWith(".")).OrderBy(n => n).ToList();
+        }
+        catch
+        {
+            return new();
+        }
+    }
+
+    /// <summary>
+    /// Checks a PIN against settings kept from an earlier install. The program files are gone by then, so this runs
+    /// the check from the FocusGuard copy inside this Setup, unpacked to a temporary folder.
+    /// </summary>
+    public static bool KeptPinMatches(string pin)
+    {
+        var temp = Path.Combine(Path.GetTempPath(), "FocusGuard-Setup-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            Directory.CreateDirectory(temp);
+            new Installer().ExtractPayload(temp);
+            return RunExit(Path.Combine(temp, "FocusGuard.Service.exe"), $"verify-pin {pin}") == 0;
+        }
+        finally
+        {
+            TryDelete(temp);
+        }
+    }
+
+    public void Install(InstallOptions options, bool keepExistingSettings)
+    {
+        Step("Copying FocusGuard into Program Files…");
+        Directory.CreateDirectory(InstallDir);
+        ExtractPayload(InstallDir);
+
+        Step("Creating the settings folder…");
+        Directory.CreateDirectory(DataDir);
+        // SYSTEM and Administrators can change settings; everyone else can only read them.
+        Run("icacls", $"\"{DataDir}\" /inheritance:r /grant:r SYSTEM:(OI)(CI)F Administrators:(OI)(CI)F Users:(OI)(CI)RX");
+
+        if (keepExistingSettings && File.Exists(ConfigPath))
+        {
+            Step("Keeping your settings from before.");
+        }
+        else
+        {
+            var args = $"configure --pin {options.Pin}";
+            if (options.ChildAccount is { Length: > 0 } child) args += $" --user \"{child.Replace("\"", "")}\"";
+            if (options.StartBlocking) args += " --enabled";
+            if (options.Harden) args += " --harden";
+            if (RunExit(ServiceExe, args) != 0) throw new InvalidOperationException("Could not save the settings.");
+        }
+
+        Step("Creating the two FocusGuard services…");
+        CreateService(EnforcerName, "enforcer", "FocusGuard", "Limits which apps and websites can be used, and when.");
+        CreateService(GuardName, "guard", "FocusGuard Guard", "Keeps the FocusGuard service running.");
+        StartService(EnforcerName);
+        StartService(GuardName);
+
+        Step("Starting the tray icon for every user at sign-in…");
+        using (var run = Registry.LocalMachine.CreateSubKey(RunKey)) run.SetValue("FocusGuard", $"\"{TrayExe}\"");
+        RegisterInAppsList();
+        StartTray();
+        Step("Done.");
+    }
+
+    public void Update(string pin)
+    {
+        Step("Asking FocusGuard to pause for the update…");
+        var reply = Send("maintenance", pin, 15);
+        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        Thread.Sleep(4000); // Let both watchdogs see maintenance mode.
+
+        Step("Stopping FocusGuard…");
+        StopTray();
+        StopService(GuardName);
+        StopService(EnforcerName);
+        Thread.Sleep(1500);
+
+        Step("Copying the new version…");
+        ExtractPayload(InstallDir);
+
+        Step("Starting FocusGuard again…");
+        StartService(EnforcerName);
+        StartService(GuardName);
+        Thread.Sleep(2000);
+        reply = Send("endMaintenance", pin);
+        if (!reply.Ok) Step("Note: maintenance mode ends by itself within 15 minutes.");
+        RegisterInAppsList();
+        StartTray();
+        Step("Done. Your settings and apps list are unchanged.");
+    }
+
+    public void Uninstall(string pin, bool keepSettings)
+    {
+        Step("Asking FocusGuard to pause so it can be removed…");
+        var reply = Send("maintenance", pin, 30);
+        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        Thread.Sleep(4000);
+
+        Step("Stopping and removing the services…");
+        StopTray();
+        foreach (var name in new[] { GuardName, EnforcerName })
+        {
+            StopService(name);
+            Run("sc.exe", $"delete {name}");
+        }
+        using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
+        Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
+        Thread.Sleep(2000);
+
+        Step("Deleting the program files…");
+        TryDelete(InstallDir);
+        if (!keepSettings)
+        {
+            Step("Deleting your settings and apps list…");
+            TryDelete(DataDir);
+        }
+        Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+    }
+
+    private void Step(string message) => Log?.Invoke(message);
+
+    internal void ExtractPayload(string target)
+    {
+        using var payload = Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip");
+        if (payload is not null)
+        {
+            using var zip = new ZipArchive(payload, ZipArchiveMode.Read);
+            foreach (var entry in zip.Entries)
+            {
+                var dest = Path.GetFullPath(Path.Combine(target, entry.FullName));
+                if (!dest.StartsWith(Path.GetFullPath(target) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    continue; // Never write outside the install folder.
+                if (string.IsNullOrEmpty(entry.Name)) { Directory.CreateDirectory(dest); continue; }
+                Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+                Retry(() => entry.ExtractToFile(dest, overwrite: true));
+            }
+            return;
+        }
+
+        // A developer build without the bundled files: copy from the folder Setup runs in.
+        var source = AppDomain.CurrentDomain.BaseDirectory;
+        if (!File.Exists(Path.Combine(source, "FocusGuard.Service.exe")))
+            throw new FileNotFoundException("This Setup doesn't contain FocusGuard. Download it again.");
+        foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
+        {
+            var dest = Path.Combine(target, file.Substring(source.TrimEnd('\\').Length + 1));
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            Retry(() => File.Copy(file, dest, overwrite: true));
+        }
+    }
+
+    private static void Retry(Action action)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try { action(); return; }
+            catch (IOException) when (attempt < 10) { Thread.Sleep(1000); }
+            catch (UnauthorizedAccessException) when (attempt < 10) { Thread.Sleep(1000); }
+        }
+    }
+
+    private void CreateService(string name, string role, string display, string description)
+    {
+        if (ServiceExists(name)) Run("sc.exe", $"delete {name}");
+        var binPath = $"\\\"{ServiceExe}\\\" --role {role}";
+        Run("sc.exe", $"create {name} binPath= \"{binPath}\" start= auto DisplayName= \"{display}\"", mustSucceed: true);
+        Run("sc.exe", $"description {name} \"{description}\"");
+        Run("sc.exe", $"failure {name} reset= 60 actions= restart/1000/restart/1000/restart/1000");
+    }
+
+    private static bool ServiceExists(string name) => ServiceController.GetServices().Any(s => s.ServiceName == name);
+
+    private static void StartService(string name)
+    {
+        using var sc = new ServiceController(name);
+        if (sc.Status == ServiceControllerStatus.Running) return;
+        if (sc.Status != ServiceControllerStatus.StartPending) sc.Start();
+        sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(45));
+    }
+
+    private static void StopService(string name)
+    {
+        if (!ServiceExists(name)) return;
+        using var sc = new ServiceController(name);
+        if (sc.Status == ServiceControllerStatus.Stopped) return;
+        try
+        {
+            if (sc.Status != ServiceControllerStatus.StopPending) sc.Stop();
+            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(45));
+        }
+        catch (InvalidOperationException)
+        {
+            // Already stopping or stopped by its own failure; carry on.
+        }
+    }
+
+    private static void StopTray()
+    {
+        foreach (var p in Process.GetProcessesByName("FocusGuard.Tray"))
+        {
+            try { p.Kill(); p.WaitForExit(5000); } catch { /* already closed */ }
+            p.Dispose();
+        }
+    }
+
+    /// <summary>Starts the tray icon as the signed-in user, not as administrator, by asking Explorer to open it.</summary>
+    private static void StartTray()
+    {
+        try { Process.Start(new ProcessStartInfo("explorer.exe", $"\"{TrayExe}\"") { UseShellExecute = false }); }
+        catch { /* It starts at the next sign-in anyway. */ }
+    }
+
+    /// <summary>Shows FocusGuard in Settings > Apps, with this Setup (copied into Program Files) as its uninstaller.</summary>
+    private void RegisterInAppsList()
+    {
+        try
+        {
+            var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
+            var self = Program.ExecutablePath;
+            if (self is not null && !string.Equals(self, setupCopy, StringComparison.OrdinalIgnoreCase))
+                File.Copy(self, setupCopy, overwrite: true);
+            using var key = Registry.LocalMachine.CreateSubKey(UninstallKey);
+            key.SetValue("DisplayName", "FocusGuard");
+            key.SetValue("DisplayVersion", Version);
+            key.SetValue("Publisher", "FocusGuard");
+            key.SetValue("DisplayIcon", TrayExe);
+            key.SetValue("InstallLocation", InstallDir);
+            key.SetValue("UninstallString", $"\"{setupCopy}\"");
+            key.SetValue("NoModify", 1, RegistryValueKind.DWord);
+            key.SetValue("NoRepair", 1, RegistryValueKind.DWord);
+        }
+        catch (Exception ex)
+        {
+            Step($"Note: couldn't add FocusGuard to the Apps list ({ex.Message}).");
+        }
+    }
+
+    /// <summary>Sends one command to the service over its pipe (one JSON line each way). PINs are digits only.</summary>
+    private static ServiceReply Send(string command, string pin, int minutes = 0)
+    {
+        try
+        {
+            using var pipe = new NamedPipeClientStream(".", "FocusGuard", PipeDirection.InOut);
+            pipe.Connect(5000);
+            var writer = new StreamWriter(pipe) { AutoFlush = true };
+            var reader = new StreamReader(pipe);
+            writer.WriteLine($"{{\"command\":\"{command}\",\"pin\":\"{pin}\",\"minutes\":{minutes}}}");
+            var line = reader.ReadLine() ?? "";
+            if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true")) return new ServiceReply(true, null);
+            var error = Regex.Match(line, "\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
+            return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusGuard.");
+        }
+        catch (Exception)
+        {
+            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.");
+        }
+    }
+
+    private static int RunExit(string file, string arguments)
+    {
+        using var p = Process.Start(new ProcessStartInfo(file, arguments) { CreateNoWindow = true, UseShellExecute = false })!;
+        p.WaitForExit(60_000);
+        return p.HasExited ? p.ExitCode : -1;
+    }
+
+    private void Run(string file, string arguments, bool mustSucceed = false)
+    {
+        using var p = Process.Start(new ProcessStartInfo(file, arguments) { CreateNoWindow = true, UseShellExecute = false })!;
+        p.WaitForExit(30_000);
+        if (mustSucceed && p.ExitCode != 0) throw new InvalidOperationException($"{file} {arguments} failed (exit {p.ExitCode}).");
+    }
+
+    private static void TryDelete(string dir)
+    {
+        for (var attempt = 0; attempt < 5 && Directory.Exists(dir); attempt++)
+        {
+            try { Directory.Delete(dir, recursive: true); }
+            catch { Thread.Sleep(1000); }
+        }
+    }
+}

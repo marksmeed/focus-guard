@@ -117,3 +117,14 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
 3. Upload those three files to `public_html/updates/` on the focusguard.uk hosting.
 
 The private signing key is not in this repository. Anyone holding it can push software to the PCs, so keep it private.
+
+## Setup wizard
+
+`FocusGuard-Setup-<version>.exe` (built by `tools/make-release.sh`) is the normal way to install. It's a small
+.NET Framework 4.8 program (built into Windows 10 and 11) with the app's zip inside. It asks for administrator rights, then:
+
+- **New PC:** which account is the child's, a parent PIN, and whether to start blocking straight away or in setup mode.
+- **Settings kept from before:** the old PIN, then reinstalls with those settings.
+- **Already installed:** update in place (PIN), or remove it, with the choice to keep settings.
+
+It also adds FocusGuard to Settings > Apps, so it can be removed from there. `Install.cmd` still works as a fallback.

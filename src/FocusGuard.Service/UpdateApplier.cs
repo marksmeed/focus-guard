@@ -74,6 +74,7 @@ public static class UpdateApplier
         finally
         {
             EndMaintenance(store);
+            UpdateAppsListVersion();
             SessionLauncher.StartInEverySession(Path.Combine(target, "FocusGuard.Tray.exe"), Log);
         }
         Log("Done");
@@ -183,6 +184,20 @@ public static class UpdateApplier
         catch (Exception ex)
         {
             Log($"Could not end maintenance mode; it ends by itself within 20 minutes ({ex.Message})");
+        }
+    }
+
+    /// <summary>Keeps the version shown in Settings > Apps in step.</summary>
+    private static void UpdateAppsListVersion()
+    {
+        try
+        {
+            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard", writable: true);
+            key?.SetValue("DisplayVersion", LimiterRuntime.AppVersion);
+        }
+        catch (Exception ex)
+        {
+            Log($"Could not update the version in the Apps list: {ex.Message}");
         }
     }
 

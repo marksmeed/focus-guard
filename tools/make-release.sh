@@ -18,6 +18,11 @@ find "$pub" -name '*.pdb' -delete
 zip="FocusGuard-$version.zip"
 rm -f "$out/$zip"
 (cd "$pub" && zip -qr -X "../release/$zip" .)
+# The Setup wizard carries the same files inside one exe.
+setup="FocusGuard-Setup-$version.exe"
+rm -rf out/setup
+dotnet publish src/FocusGuard.Setup -c Release -o out/setup -p:PayloadZip="$PWD/$out/$zip" >/dev/null
+cp out/setup/FocusGuard-Setup.exe "$out/$setup"  # .NET Framework 4.8 exe with the app zip inside
 sha=$(sha256sum "$out/$zip" | cut -d' ' -f1)
 size=$(stat -c %s "$out/$zip")
 python3 - "$version" "$zip" "$sha" "$size" "$notes" > "$out/latest.json" <<'PY'
@@ -27,4 +32,4 @@ print(json.dumps({"version": v, "url": f"https://focusguard.uk/updates/{z}", "sh
 PY
 openssl dgst -sha256 -sign "$key" -out "$out/latest.json.sig" "$out/latest.json"
 openssl dgst -sha256 -verify <(openssl ec -in "$key" -pubout 2>/dev/null) -signature "$out/latest.json.sig" "$out/latest.json"
-echo "Release $version ready in $out"
+echo "Release $version ready in $out (Setup: $setup)"

@@ -46,4 +46,44 @@ public static class CliCommands
         Console.WriteLine($"Default config written to {store.ConfigPath}");
         return 0;
     }
+
+    /// <summary>
+    /// configure --pin &lt;pin&gt; [--user &lt;name&gt;] [--enabled] [--harden]. Used by Setup on a fresh install:
+    /// writes new settings with the PIN, the child's account and the chosen options.
+    /// </summary>
+    public static int Configure(string[] args)
+    {
+        string? Value(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
+        var pin = Value("--pin");
+        if (pin is null)
+        {
+            Console.Error.WriteLine("Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--enabled] [--harden]");
+            return 2;
+        }
+        try
+        {
+            var user = Value("--user");
+            var config = DefaultConfig.Create() with
+            {
+                ParentPin = PinHasher.Create(pin),
+                EnforcedUsers = string.IsNullOrWhiteSpace(user) ? new List<string>() : new List<string> { user.Trim() },
+                Enabled = args.Contains("--enabled"),
+                HardenServices = args.Contains("--harden"),
+            };
+            new Store(Store.DefaultDirectory).SaveConfig(config);
+            return 0;
+        }
+        catch (ArgumentException ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 2;
+        }
+    }
+
+    /// <summary>verify-pin &lt;pin&gt;: exit code 0 if it is the parent PIN in the saved settings, 3 if not.</summary>
+    public static int VerifyPin(string[] args)
+    {
+        var config = new Store(Store.DefaultDirectory).LoadConfig();
+        return args.Length > 0 && config.ParentPin is { } hash && PinHasher.Verify(args[0], hash) ? 0 : 3;
+    }
 }
