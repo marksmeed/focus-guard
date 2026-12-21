@@ -50,20 +50,16 @@ Parent overrides, all with an end time:
 ## Install (stage 1)
 
 1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
-2. Open PowerShell **as administrator** in the unzipped folder and run:
+2. Double-click **Install.cmd** and say yes to the administrator prompt. It asks which Windows account to apply
+   to and for a parent PIN, then installs. FocusGuard starts in setup mode, so nothing is closed yet.
+3. Let your son use the PC as normal for a day or two, then right-click the shield icon in the taskbar, open
+   **Parent…**, sort the apps it has seen, and turn blocking on.
 
-   ```powershell
-   Set-ExecutionPolicy -Scope Process Bypass
-   .\install.ps1 -Pin 4821 -EnforceUser <your son's Windows user name> -Harden
-   ```
+Advanced: `install.ps1` can be run directly from an administrator PowerShell, e.g.
+`.\install.ps1 -Pin 4821 -EnforceUser Sam -StartEnabled -Harden`. `-Harden` stops even administrators from
+stopping the services; leave it out until you're happy everything works.
 
-   Leave out `-Harden` for the first try, so it is easy to remove if something goes wrong. FocusGuard starts
-   in setup mode; add `-StartEnabled` to start blocking straight away.
-
-3. Let your son use the PC as normal for a day or two, then open the tray icon's **Parent…** panel to sort the
-   apps it has seen and turn blocking on.
-
-To remove it: `.\uninstall.ps1 -Pin 4821` from an administrator PowerShell.
+To remove it, double-click **Uninstall.cmd** and enter your PIN.
 
 ## Settings
 

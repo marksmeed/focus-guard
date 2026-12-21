@@ -23,7 +23,7 @@ jobs:
         run: |
           dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
           dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
-          Copy-Item installer/*.ps1 out/FocusGuard/
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
 
       - uses: actions/upload-artifact@v4
         with:
