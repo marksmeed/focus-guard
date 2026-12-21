@@ -8,6 +8,8 @@ DIST = ROOT / "dist"
 STRIPE_LINK = "https://buy.stripe.com/REPLACE_WITH_PAYMENT_LINK"
 
 SHIELD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 6.5v8.3c0 7.4 5.1 13.6 12 15.2 6.9-1.6 12-7.8 12-15.2V6.5z" fill="#0F766E"/><path d="m10.5 16.2 3.8 3.8 7.4-7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+WIN_COL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#F25022" d="M2 2h9.5v9.5H2z"/><path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/><path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/></svg>'
+PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M6 4l14 8-14 8z"/></svg>'
 WIN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 4.5 10.5 3.4v8.1H3zm8.5-1.2L21 2v9.5h-9.5zM3 12.5h7.5v8.1L3 19.5zm8.5 0H21V22l-9.5-1.3z"/></svg>'
 def icon(path): return f'<span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg></span>'
 I_HOME = icon('<path d="M3 11 12 4l9 7v9H3z"/><rect x="9" y="12" width="6" height="5" rx="1"/><path d="M10 12v-1.5a2 2 0 0 1 4 0V12"/>')
@@ -20,9 +22,15 @@ I_CLOUD = icon('<path d="M7 18a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1
 I_ID = icon('<rect x="3" y="6" width="18" height="13" rx="2"/><circle cx="8.5" cy="12" r="2"/><path d="M6 16.5c.6-1.2 1.5-1.8 2.5-1.8s1.9.6 2.5 1.8M14 11h4M14 14h3"/>')
 I_EYE = icon('<path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path d="M4 20 20 4"/>')
 I_CLOCK = icon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>')
+I_DISK = icon('<path d="M3 13 6 6h12l3 7v5H3z"/><path d="M3 13h18M17 16h.01"/>')
+NO_COOKIE = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="9" r="1"/><circle cx="14" cy="14" r="1"/><circle cx="15" cy="8.5" r=".8"/><path d="M5 19 19 5"/></svg>'
 I_HAND = icon('<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11M11 10V4.5a1.5 1.5 0 0 1 3 0V11M14 10.5V6a1.5 1.5 0 0 1 3 0v8c0 4-2.5 7-6.5 7S5 18.5 4 15l-1-3a1.5 1.5 0 0 1 2.7-1.2L8 14"/>')
 
-NAV = [("how-it-works.html", "How it works"), ("parent-app.html", "Parent app"), ("ideas.html", "Ideas"), ("privacy.html", "Privacy"), ("help.html", "Help")]
+def ill(path): return f'<svg class="ill" viewBox="0 0 96 80" fill="none" stroke="#0F766E" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">{path}</svg>'
+ILL_HOME = ill('<path d="M14 40 48 10l34 30"/><path d="M22 34v38h52V34"/><rect x="36" y="44" width="24" height="18" rx="3" fill="#CCEDE9"/><path d="M41 44v-5a7 7 0 0 1 14 0v5"/>')
+ILL_HEART = ill('<path d="M48 70S16 52 16 30a15 15 0 0 1 32-6 15 15 0 0 1 32 6c0 22-32 40-32 40z" fill="#CCEDE9"/>')
+ILL_DEV = ill('<rect x="4" y="6" width="34" height="26" rx="2" fill="#CCEDE9"/><path d="M0 37h42"/><rect x="58" y="6" width="34" height="26" rx="2" fill="#CCEDE9"/><path d="M54 37h42"/><rect x="30" y="38" width="16" height="36" rx="4" fill="#fff"/><rect x="50" y="38" width="16" height="36" rx="4" fill="#fff"/>')
+NAV = [("how-it-works.html", "How it works"), ("parent-app.html", "Parent app"), ("privacy.html", "Privacy"), ("help.html", "Help")]
 
 def page(file, title, desc, body):
     nav = "".join(f'<a href="/{f}"{" aria-current=page" if f == file else ""}>{t}</a>' for f, t in NAV)
@@ -50,44 +58,44 @@ def page(file, title, desc, body):
 </main>
 <footer class="site-footer"><div class="wrap">
 <div class="top"><a class="brand" href="/">{SHIELD}FocusGuard</a>
-<nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/download.html">Download</a><a href="/parent-app.html">Parent app</a><a href="/ideas.html">Ideas</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/donate.html">Support FocusGuard</a><a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a></nav></div>
-<div class="bottom"><span>Made by a parent in the UK. Free forever.</span><span>focusguard.uk</span></div>
+<nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/donate.html">Support FocusGuard</a></nav></div>
+<div class="bottom"><span>© 2026 FocusGuard · Made by a parent in the UK</span><span>focusguard.uk</span></div>
 </div></footer>
 </body>
 </html>
 '''
 
-DL_BTN = f'<a class="btn btn-white" href="/download.html#start">{WIN}Download for Windows</a>'
+DL_BTN = f'<a class="btn btn-white" href="/download.html#start">{WIN_COL}Download for Windows</a>'
 
 HOME = f'''
 <section class="hero" data-video="/media/hero">
-  <div class="hero-media" aria-hidden="true"><video muted loop playsinline preload="none"></video></div>
+  <div class="hero-media" aria-hidden="true"><img class="hero-still" src="/assets/img/hero-bg.jpg" alt=""><video muted loop playsinline preload="none"></video></div>
   <div class="wrap">
     <div>
       <h1>Homework first.<br>Games later.</h1>
       <p class="lead">A free app for Windows that keeps homework time focused. Your family’s data stays at home.</p>
-      <div class="ctas">{DL_BTN}<a class="btn btn-ghost" href="/how-it-works.html">See how it works</a></div>
-      <p class="small">Windows 10 and 11 · Free forever · No adverts</p>
+      <div class="ctas">{DL_BTN}<a class="btn btn-ghost" href="/how-it-works.html">{PLAY}See how it works</a></div>
+      <p class="small">Windows 10 and 11 · Free · No adverts</p>
     </div>
-    <img class="hero-pic" src="/assets/img/hero-laptop.jpg" width="504" height="450" alt="The FocusGuard Parent panel on a laptop: homework time, Minecraft closes in 5 minutes, Roblox blocked, Chrome allowed.">
+    <p class="sr-only">Picture: the FocusGuard Parent panel on a laptop at a desk, showing homework time, Minecraft closing in 5 minutes, Roblox blocked and Chrome allowed.</p>
   </div>
   <button class="pause" aria-label="Pause video">&#10074;&#10074;</button>
 </section>
 <section class="tint"><div class="wrap">
   <div class="cards feature">
-    <div class="card">{I_HOME}<h3>Your data stays home</h3><p class="muted">Rules and activity stay on your PC. Our server can’t read your messages.</p></div>
-    <div class="card">{I_HEART}<h3>Free, no adverts</h3><p class="muted">Free forever. No subscription, no selling data.</p></div>
-    <div class="card">{I_DEVICES}<h3>Whole family</h3><p class="muted">Several PCs, both parents’ phones, iPhone and Android.</p></div>
+    <div class="card">{ILL_HOME}<h3>Your data stays home</h3><p class="muted">Our server can’t read your messages.</p></div>
+    <div class="card">{ILL_HEART}<h3>Free, no adverts</h3><p class="muted">No subscriptions or hidden costs.</p></div>
+    <div class="card">{ILL_DEV}<h3>Whole family</h3><p class="muted">One setup for everyone at home.</p></div>
   </div>
 </div></section>
 <section><div class="wrap">
   <h2 class="center">How it works in 3 steps</h2>
   <ol class="steps">
-    <li>Install and let it list your apps<span>Nothing is blocked while it learns what’s on the PC.</span></li>
-    <li>Sort them<span>Always fine, set times, or needs your OK.</span></li>
-    <li>Approve extra time<span>From your phone, or at the PC with your PIN.</span></li>
+    <li>Install and let it<br>list your apps</li>
+    <li>Sort them: always fine,<br>set times, needs your OK</li>
+    <li>Approve extra time<br>from your phone</li>
   </ol>
-  <div class="shot" style="margin-top:40px"><img src="/assets/img/popup-phone.jpg" width="975" height="320" alt="A pop-up on the PC says Minecraft closes in 5 minutes, with Ask for more time. On the parent’s phone: Sam asked for 30 minutes of Minecraft, with Decline and Approve."></div>
+  <div class="shot mint" style="margin-top:40px"><img src="/assets/img/popup-phone.jpg" width="975" height="320" alt="A pop-up on the PC says Minecraft closes in 5 minutes, with Ask for more time. On the parent’s phone: Sam asked for 30 minutes of Minecraft, with Decline and Approve."></div>
 </div></section>
 <section class="tint"><div class="wrap">
   <h2>Questions parents ask</h2>
@@ -130,8 +138,8 @@ HOW = f'''
 '''
 
 DOWNLOAD = f'''
-<div class="page-head"><div class="wrap"><h1>Download FocusGuard</h1></div></div>
-<section class="tint" style="padding-top:0"><div class="wrap">
+<section class="tint dl-top"><div class="wrap">
+  <h1 class="center">Download FocusGuard</h1>
   <div class="download-box">
     <a class="btn btn-primary btn-big" href="/download/FocusGuard-Setup.exe" data-autostart>{WIN}Download for Windows</a>
     <p class="meta" data-version>Windows 10 and 11 · Free</p>
@@ -151,9 +159,9 @@ DOWNLOAD = f'''
 </div></section>
 <section class="tint"><div class="wrap">
   <h2>What you need</h2>
-  <div class="cards two">
-    <div class="card">{I_PC}<h3>A Windows PC you’re an admin on</h3><p class="muted">Windows 10 or 11.</p></div>
-    <div class="card">{I_PHONE}<h3>A phone for the parent app, if you like</h3><p class="muted">iPhone or Android. Optional: everything works at the PC too.</p></div>
+  <div class="needs">
+    <div>{I_PC}<p>A Windows PC you’re<br>an admin on</p></div>
+    <div>{I_PHONE}<p>A phone for the parent<br>app (iPhone or Android)<span>Optional: everything works at the PC too.</span></p></div>
   </div>
 </div></section>
 '''
@@ -207,15 +215,20 @@ DONATE = f'''
 PRIVACY = f'''
 <div class="page-head"><div class="wrap"><h1>Your family’s data stays at home</h1><p>Plain English. No small print.</p></div></div>
 <section><div class="wrap">
-  <div class="shot"><img src="/assets/img/privacy-diagram.jpg" width="1022" height="265" alt="Your PC keeps the rules, apps list and history. Our server passes on locked messages and can’t read them. Your phone."></div>
+  <div class="shot mint"><img src="/assets/img/privacy-diagram.jpg" width="1022" height="265" alt="Your PC keeps the rules, apps list and history. Our server passes on locked messages and can’t read them. Your phone."></div>
   <div class="cards two" style="margin-top:24px">
-    <div class="card">{I_PC}<h3>What stays on your PC</h3><p class="muted">Your rules, the list of apps, activity history, and your PIN (stored only as a scrambled hash). Your parent email, if you add one for PIN resets, is kept on the PC too.</p></div>
-    <div class="card">{I_CLOUD}<h3>What passes through our server</h3><p class="muted">Encrypted messages between your phone and your PC: requests, approvals and status. Our server can’t read them, and deletes them once delivered.</p></div>
-    <div class="card">{I_ID}<h3>What we keep</h3><p class="muted">A pairing ID for each device and the time it last checked in, so messages reach the right place. No names, and no account needed.</p></div>
-    <div class="card">{I_EYE}<h3>What we never do</h3><p class="muted">Adverts, tracking cookies, analytics that identify you, or selling or sharing data.</p></div>
+    <a class="card row" href="#stays">{I_DISK}<p><strong>What stays on your PC.</strong></p></a>
+    <a class="card row" href="#passes">{I_CLOUD}<p><strong>What passes through</strong> our server.</p></a>
+    <div class="card row">{I_ID}<p><strong>What we keep:</strong> a device ID and last check-in time.</p></div>
+    <div class="card row">{I_EYE}<p><strong>What we never do:</strong> adverts, tracking, selling data.</p></div>
   </div>
+  <p class="nocookies">{NO_COOKIE}No cookies on this website.</p>
 </div></section>
 <section class="tint"><div class="wrap prose">
+  <h2 id="stays">What stays on your PC</h2>
+  <p>Your rules, the list of apps, activity history, and your PIN (stored only as a scrambled hash). Your parent email, if you add one for PIN resets, is kept on the PC too.</p>
+  <h2 id="passes">What passes through our server</h2>
+  <p>Encrypted messages between your phone and your PC: requests, approvals and status. Our server can’t read them, and deletes them once delivered. It keeps only a pairing ID for each device and the time it last checked in. No names, and no account needed.</p>
   <h2>Forgotten PIN emails</h2>
   <p>If you forget your PIN, your PC makes a one-time code and asks our server to email it to your parent email. The server sends the email and keeps nothing except a short-lived count to stop abuse.</p>
   <h2>This website</h2>
