@@ -1,0 +1,128 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace FocusGuard.Core;
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum ActivityType
+{
+    /// <summary>An app was closed because the rules didn't allow it.</summary>
+    Blocked,
+    /// <summary>The child asked for more time.</summary>
+    Asked,
+    /// <summary>A parent allowed something (extra time, free time, homework mode).</summary>
+    Allowed,
+    /// <summary>A parent turned a request down.</summary>
+    Declined,
+}
+
+/// <summary>One line in the Activity page: what happened, to which app, and when.</summary>
+public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string ItemName, string? Detail = null);
+
+/// <summary>
+/// The activity history, kept only on this PC (one JSON line per event). Entries older than <see cref="KeepFor"/>
+/// are dropped, so the file stays small.
+/// </summary>
+public sealed class ActivityLog
+{
+    public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
+    private const int MaxEntries = 5000;
+
+    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    private readonly object _gate = new();
+    private readonly string _path;
+    private readonly List<ActivityEntry> _entries;
+
+    public ActivityLog(string path)
+    {
+        _path = path;
+        _entries = Load(path);
+    }
+
+    public void Add(ActivityEntry entry)
+    {
+        lock (_gate)
+        {
+            _entries.Add(entry);
+            var cutoff = entry.At - KeepFor;
+            var stale = _entries.Count > MaxEntries || (_entries.Count > 0 && _entries[0].At < cutoff);
+            if (stale)
+            {
+                _entries.RemoveAll(e => e.At < cutoff);
+                if (_entries.Count > MaxEntries) _entries.RemoveRange(0, _entries.Count - MaxEntries);
+                Rewrite();
+            }
+            else
+            {
+                Append(entry);
+            }
+        }
+    }
+
+    /// <summary>"30 minutes", "1 hour", "1 hour 30 minutes".</summary>
+    public static string Duration(int minutes)
+    {
+        string Part(int n, string unit) => $"{n} {unit}{(n == 1 ? "" : "s")}";
+        if (minutes < 60) return Part(minutes, "minute");
+        return minutes % 60 == 0 ? Part(minutes / 60, "hour") : $"{Part(minutes / 60, "hour")} {Part(minutes % 60, "minute")}";
+    }
+
+    /// <summary>The newest entries first, at most <paramref name="max"/>, since <paramref name="since"/>.</summary>
+    public List<ActivityEntry> Recent(DateTimeOffset since, int max)
+    {
+        lock (_gate)
+            return _entries.Where(e => e.At >= since).OrderByDescending(e => e.At).Take(max).ToList();
+    }
+
+    private static List<ActivityEntry> Load(string path)
+    {
+        var list = new List<ActivityEntry>();
+        try
+        {
+            if (!File.Exists(path)) return list;
+            foreach (var line in File.ReadLines(path))
+            {
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                try
+                {
+                    if (JsonSerializer.Deserialize<ActivityEntry>(line, Json) is { } e) list.Add(e);
+                }
+                catch (JsonException)
+                {
+                    // A damaged line (e.g. power cut mid-write) is skipped, not fatal.
+                }
+            }
+        }
+        catch (IOException)
+        {
+        }
+        list.Sort((a, b) => a.At.CompareTo(b.At));
+        return list;
+    }
+
+    private void Append(ActivityEntry entry)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            File.AppendAllText(_path, JsonSerializer.Serialize(entry, Json) + "\n");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+
+    private void Rewrite()
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
+            var temp = _path + ".tmp";
+            File.WriteAllLines(temp, _entries.Select(e => JsonSerializer.Serialize(e, Json)));
+            File.Move(temp, _path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

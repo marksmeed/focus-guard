@@ -44,6 +44,10 @@ internal sealed class ParentForm : ChromeForm
     private readonly Card _newBanner = new() { Fill = Theme.AccentLight, Outline = Theme.AccentLight, Height = 52, Dock = DockStyle.Top, Padding = new Padding(14, 8, 10, 8) };
     private readonly Label _newBannerText = Theme.Label("");
     private readonly AppList _apps = new() { Dock = DockStyle.Fill };
+    private readonly SelectAllHeader _selectAll;
+    private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
+    private readonly Label _activitySummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 0, 0, 10) };
+    private DateTime _activityLoaded = DateTime.MinValue;
     private readonly Card _selectionBar = new() { Height = 60, Dock = DockStyle.Bottom, Padding = new Padding(16, 12, 12, 12), Visible = false };
     private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     private List<SeenApp> _allSeen = new();
@@ -60,6 +64,7 @@ internal sealed class ParentForm : ChromeForm
     public ParentForm(string pin)
     {
         _pin = pin;
+        _selectAll = new SelectAllHeader(_apps) { Dock = DockStyle.Top };
         Text = "FocusGuard – Parent";
         Icon = SystemIcons.Shield;
         StartPosition = FormStartPosition.CenterScreen;
@@ -81,6 +86,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["now"] = BuildNowPage();
         _pages["apps"] = BuildAppsPage();
         _pages["requests"] = BuildRequestsPage();
+        _pages["activity"] = BuildActivityPage();
         _pages["settings"] = BuildSettingsPage();
         _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
@@ -113,7 +119,8 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (key, glyph, text) in new[]
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
-                     ("requests", Theme.Glyph.Inbox, "Requests"), ("settings", Theme.Glyph.Settings, "Settings"),
+                     ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
+                     ("settings", Theme.Glyph.Settings, "Settings"),
                      ("about", Theme.Glyph.Info, "About"),
                  })
         {
@@ -158,6 +165,7 @@ internal sealed class ParentForm : ChromeForm
         _lastActivity = DateTime.Now;
         foreach (var (k, page) in _pages) page.Visible = k == key;
         foreach (var item in _nav) item.Selected = item.Key == key;
+        if (key == "activity") _ = LoadActivityAsync();
     }
 
     private static Label PageTitle(string text) => new()
@@ -462,6 +470,7 @@ internal sealed class ParentForm : ChromeForm
 
         var listCard = new Card { Padding = new Padding(1) };
         listCard.Controls.Add(_apps);
+        listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
         _apps.CheckedChanged += (_, _) => UpdateSelectionBar();
         _apps.GroupChosen += async (_, e) => await SetGroupAsync(new[] { e.App }, e.Group);
 
@@ -527,6 +536,7 @@ internal sealed class ParentForm : ChromeForm
                 _ => true,
             }).ToList();
         _apps.SetApps(apps);
+        _selectAll.Invalidate();
         UpdateSelectionBar();
     }
 
@@ -728,6 +738,37 @@ internal sealed class ParentForm : ChromeForm
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
+        if (_pages.TryGetValue("activity", out var activityPage) && activityPage.Visible && DateTime.Now - _activityLoaded > TimeSpan.FromSeconds(10))
+            _ = LoadActivityAsync();
+    }
+
+    // ---------- Activity ----------
+
+    private Control BuildActivityPage()
+    {
+        var card = new Card { Padding = new Padding(1) };
+        card.Controls.Add(_activity);
+        var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg };
+        var title = PageTitle("Activity");
+        title.Margin = new Padding(0, 0, 0, 2);
+        head.Controls.Add(title);
+        head.Controls.Add(_activitySummary);
+        _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC only, for 30 days.";
+        return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100));
+    }
+
+    private async Task LoadActivityAsync()
+    {
+        _activityLoaded = DateTime.Now;
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Activity, Pin = _pin });
+        if (!response.Ok || response.Activity is null) return;
+        var entries = response.Activity;
+        _activity.SetEntries(entries);
+        var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
+        int Count(ActivityType t) => today.Count(a => a.Kind == t);
+        _activitySummary.Text = today.Count == 0
+            ? "Nothing yet today. Kept on this PC only, for 30 days."
+            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined. Kept on this PC only, for 30 days.";
     }
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)

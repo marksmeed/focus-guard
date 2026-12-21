@@ -14,6 +14,7 @@ public sealed class Store
     public string ConfigPath => Path.Combine(Directory, "config.json");
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
+    public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
 
     public Store(string directory)
     {

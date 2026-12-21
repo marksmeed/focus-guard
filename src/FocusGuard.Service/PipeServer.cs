@@ -125,6 +125,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.EndMaintenance:
             case IpcCommands.DeclineRequest:
             case IpcCommands.SetParentEmail:
+            case IpcCommands.Activity:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -139,6 +140,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.EndMaintenance => EndMaintenance(now),
                     IpcCommands.DeclineRequest => DeclineRequest(request, now),
                     IpcCommands.SetParentEmail => SetParentEmail(request, now),
+                    IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
                     _ => Maintenance(request, now),
                 };
 
@@ -177,6 +179,7 @@ public sealed class PipeServer : BackgroundService
             PendingRequests = s.PendingRequests.Where(r => r.RuleId != ruleId)
                 .Append(new TimeRequest(now, ruleId, name, minutes)).ToList(),
         });
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, name, $"Asked for {ActivityLog.Duration(minutes)}"));
         _log.LogInformation("Time requested: {Name} for {Minutes} minutes", name, minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -199,6 +202,13 @@ public sealed class PipeServer : BackgroundService
                 ? new List<TimeRequest>()
                 : s.PendingRequests.Where(r => r.RuleId != ruleId).ToList(),
         });
+        var what = kind switch
+        {
+            OverrideKind.FreeTime => "Everything",
+            OverrideKind.UnlockItem => _runtime.NameForRule(ruleId),
+            _ => "Homework mode",
+        };
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, with the PIN at this PC"));
         _log.LogInformation("Override started at the PC: {Kind} {Rule} for {Minutes} minutes", kind, ruleId, request.Minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -325,7 +335,10 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse DeclineRequest(IpcRequest request, DateTimeOffset now)
     {
+        var declined = _runtime.State.PendingRequests.FirstOrDefault(r => r.RuleId == request.RuleId);
         _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => r.RuleId != request.RuleId).ToList() });
+        if (declined is not null)
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}"));
         _log.LogInformation("Request for {Rule} declined at the PC", request.RuleId);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

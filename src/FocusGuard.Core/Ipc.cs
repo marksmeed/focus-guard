@@ -47,6 +47,8 @@ public static class IpcCommands
     public const string SetParentEmail = "setParentEmail";
     /// <summary>Forgot PIN: email a one-time code to the parent email. No PIN.</summary>
     public const string RequestPinReset = "requestPinReset";
+    /// <summary>The activity history (blocked apps, requests, approvals), newest first. Needs the PIN.</summary>
+    public const string Activity = "activity";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
     public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
@@ -74,6 +76,7 @@ public sealed record IpcResponse
     public bool Ok { get; init; }
     public string? Error { get; init; }
     public StatusInfo? Status { get; init; }
+    public List<ActivityEntry>? Activity { get; init; }
 
     public static IpcResponse Success(StatusInfo? status = null) => new() { Ok = true, Status = status };
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };

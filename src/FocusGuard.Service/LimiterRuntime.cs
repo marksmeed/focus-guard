@@ -11,6 +11,7 @@ public sealed class LimiterRuntime
     private const int MaxRecentBlocks = 50;
 
     private readonly Store _store;
+    private readonly ActivityLog _activity;
     private readonly ILogger<LimiterRuntime> _log;
     private readonly object _gate = new();
     private readonly LinkedList<BlockEvent> _recentBlocks = new();
@@ -42,6 +43,7 @@ public sealed class LimiterRuntime
     public LimiterRuntime(Store store, ILogger<LimiterRuntime> log)
     {
         _store = store;
+        _activity = new ActivityLog(store.ActivityPath);
         _log = log;
         _config = store.LoadConfig();
         _state = store.LoadState();
@@ -219,6 +221,17 @@ public sealed class LimiterRuntime
             var times = _state.PendingRequests.Where(r => r.RuleId == ruleId).Select(r => r.At).ToList();
             return times.Count == 0 ? null : times.Max();
         }
+    }
+
+    /// <summary>Adds an event to the Activity history (kept on this PC only).</summary>
+    public void RecordActivity(ActivityEntry entry) => _activity.Add(entry);
+
+    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
+
+    /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
+    public string NameForRule(string? ruleId)
+    {
+        lock (_gate) return _config.Rules.FirstOrDefault(r => r.Id == ruleId)?.Name ?? "Other apps and sites";
     }
 
     public void RecordBlock(BlockEvent e)

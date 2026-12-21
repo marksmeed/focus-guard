@@ -67,6 +67,26 @@ internal sealed class AppList : UserControl
         if (_checked.Count != before) CheckedChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Ticked, unticked or partly ticked, counting only the apps the list is showing.</summary>
+    public CheckState AllState
+    {
+        get
+        {
+            var n = _apps.Count(a => _checked.Contains(a.Path));
+            return n == 0 ? CheckState.Unchecked : n == _apps.Count ? CheckState.Checked : CheckState.Indeterminate;
+        }
+    }
+
+    public int ShownCount => _apps.Count;
+
+    /// <summary>Ticks (or unticks) every app the list is showing, so the current filter and search decide what "all" means.</summary>
+    public void SetAllChecked(bool on)
+    {
+        foreach (var a in _apps) { if (on) _checked.Add(a.Path); else _checked.Remove(a.Path); }
+        Invalidate();
+        CheckedChanged?.Invoke(this, EventArgs.Empty);
+    }
+
     public void ClearChecks()
     {
         if (_checked.Count == 0) return;
@@ -222,7 +242,7 @@ internal sealed class AppList : UserControl
                     g.FillRectangle(hb, row);
             if (i < _apps.Count - 1) g.DrawLine(linePen, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
 
-            DrawCheck(g, CheckBounds(row), isChecked);
+            DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
 
             var icon = AppIcons.For(app.Path, app.DisplayName, 32);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
@@ -255,11 +275,18 @@ internal sealed class AppList : UserControl
         }
     }
 
-    private static void DrawCheck(Graphics g, Rectangle r, bool on)
+    internal static void DrawCheck(Graphics g, Rectangle r, CheckState state)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var path = Theme.Rounded(r, 4);
-        if (on)
+        if (state == CheckState.Indeterminate)
+        {
+            using var fill = new SolidBrush(Theme.Accent);
+            g.FillPath(fill, path);
+            using var dash = new Pen(Color.White, 2f);
+            g.DrawLine(dash, r.X + 5, r.Y + r.Height / 2f, r.Right - 5, r.Y + r.Height / 2f);
+        }
+        else if (state == CheckState.Checked)
         {
             using var fill = new SolidBrush(Theme.Accent);
             g.FillPath(fill, path);
@@ -273,5 +300,43 @@ internal sealed class AppList : UserControl
             g.FillPath(white, path);
             g.DrawPath(pen, path);
         }
+    }
+}
+
+/// <summary>The "Select all" row above the apps list, lined up with the rows' tick boxes.</summary>
+internal sealed class SelectAllHeader : Control
+{
+    private readonly AppList _list;
+
+    public SelectAllHeader(AppList list)
+    {
+        _list = list;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Height = 40;
+        BackColor = Theme.CardBg;
+        Cursor = Cursors.Hand;
+        AccessibleName = "Select all";
+        AccessibleRole = AccessibleRole.CheckButton;
+        list.CheckedChanged += (_, _) => Invalidate();
+    }
+
+    protected override void OnClick(EventArgs e)
+    {
+        base.OnClick(e);
+        if (_list.ShownCount == 0) return;
+        _list.SetAllChecked(_list.AllState != CheckState.Checked);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        var box = new Rectangle(16, (Height - 18) / 2, 18, 18);
+        AppList.DrawCheck(g, box, _list.ShownCount == 0 ? CheckState.Unchecked : _list.AllState);
+        var text = _list.ShownCount == 0 ? "Select all" : $"Select all ({_list.ShownCount})";
+        TextRenderer.DrawText(g, text, Theme.BodyBold, new Rectangle(48, 0, Width - 56, Height), Theme.Text,
+            TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
+        using var pen = new Pen(Theme.Border);
+        g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
     }
 }

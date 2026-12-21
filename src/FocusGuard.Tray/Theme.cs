@@ -58,6 +58,7 @@ internal static class Theme
         public const string ChevronDown = "\uE70D";
         public const string Check = "\uE73E";
         public const string Unlock = "\uE785";
+        public const string History = "\uE81C";
     }
 
     private static bool Installed(string family)

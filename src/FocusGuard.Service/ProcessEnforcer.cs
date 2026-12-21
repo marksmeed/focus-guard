@@ -144,6 +144,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
         _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt,
             decision.Rule?.Id ?? RuleEngine.UnlistedRuleId));
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason));
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }
 
