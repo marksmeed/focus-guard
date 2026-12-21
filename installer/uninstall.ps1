@@ -1,0 +1,50 @@
+<#
+.SYNOPSIS
+  Removes FocusGuard. Needs the parent PIN. Run from an administrator PowerShell.
+.EXAMPLE
+  .\uninstall.ps1 -Pin 4821
+#>
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)] [string] $Pin,
+    [switch] $KeepSettings
+)
+
+$ErrorActionPreference = 'Stop'
+
+function Send-FocusGuard([hashtable] $request) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe)
+        $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress))
+        return $reader.ReadLine() | ConvertFrom-Json
+    }
+    finally {
+        $pipe.Dispose()
+    }
+}
+
+if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
+    Write-Host 'Asking FocusGuard to pause so it can be removed...'
+    $reply = Send-FocusGuard @{ command = 'maintenance'; pin = $Pin; minutes = 30 }
+    if (-not $reply.ok) { throw "FocusGuard refused: $($reply.error)" }
+    Start-Sleep -Seconds 4 # Let the watchdogs see maintenance mode.
+
+    foreach ($name in 'FocusGuardGuard', 'FocusGuard') {
+        Stop-Service $name -Force -ErrorAction SilentlyContinue
+        sc.exe delete $name | Out-Null
+    }
+}
+
+Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
+Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'FocusGuard' -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 2
+Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAction SilentlyContinue
+if (-not $KeepSettings) {
+    Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
+}
+
+Write-Host 'FocusGuard has been removed.' -ForegroundColor Green

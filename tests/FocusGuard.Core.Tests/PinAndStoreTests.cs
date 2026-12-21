@@ -1,0 +1,83 @@
+using FocusGuard.Core;
+
+namespace FocusGuard.Core.Tests;
+
+public class PinAndStoreTests
+{
+    [Fact]
+    public void PinVerifiesOnlyWithTheRightDigits()
+    {
+        var hash = PinHasher.Create("4821");
+        Assert.True(PinHasher.Verify("4821", hash));
+        Assert.False(PinHasher.Verify("4822", hash));
+        Assert.False(PinHasher.Verify("", hash));
+        Assert.False(PinHasher.Verify("4821", null));
+    }
+
+    [Theory]
+    [InlineData("123")]
+    [InlineData("12a4")]
+    [InlineData("1234567890123")]
+    public void InvalidPinsAreRejected(string pin)
+    {
+        Assert.Throws<ArgumentException>(() => PinHasher.Create(pin));
+    }
+
+    [Fact]
+    public void FiveWrongPinsLockEntryForFiveMinutes()
+    {
+        var limiter = new PinAttemptLimiter();
+        var now = DateTimeOffset.UtcNow;
+        for (var i = 0; i < 4; i++) limiter.RecordResult(false, now);
+        Assert.False(limiter.IsLockedOut(now, out _));
+        limiter.RecordResult(false, now);
+        Assert.True(limiter.IsLockedOut(now.AddMinutes(4), out _));
+        Assert.False(limiter.IsLockedOut(now.AddMinutes(5), out _));
+    }
+
+    [Fact]
+    public void ConfigAndStateRoundTripThroughJson()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "fg-test-" + Guid.NewGuid());
+        try
+        {
+            var store = new Store(dir);
+            var config = DefaultConfig.Create() with { ParentPin = PinHasher.Create("1234") };
+            store.SaveConfig(config);
+            var until = DateTimeOffset.UtcNow.AddMinutes(30);
+            store.SaveState(new LimiterState { Overrides = new() { new() { Kind = OverrideKind.FreeTime, Until = until } } });
+
+            var loaded = store.LoadConfig();
+            Assert.Equal(config.Rules.Count, loaded.Rules.Count);
+            Assert.Equal(Group.Blocked, loaded.DefaultGroup);
+            Assert.Equal(new TimeOnly(18, 0), loaded.Rules.Single(r => r.Id == "minecraft").Schedule[0].Start);
+            Assert.True(PinHasher.Verify("1234", loaded.ParentPin));
+            Assert.Equal(until, store.LoadState().Overrides.Single().Until);
+            Assert.Contains("\"blocked\"", File.ReadAllText(store.ConfigPath), StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void MissingFilesFallBackToDefaults()
+    {
+        var store = new Store(Path.Combine(Path.GetTempPath(), "fg-missing-" + Guid.NewGuid()));
+        Assert.Equal(Group.Blocked, store.LoadConfig().DefaultGroup);
+        Assert.Empty(store.LoadState().Overrides);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\explorer.exe", true)]
+    [InlineData(@"C:\Windows\System32\svchost.exe", true)]
+    [InlineData(@"C:\Program Files\FocusGuard\FocusGuard.Tray.exe", true)]
+    [InlineData(@"C:\WindowsGames\game.exe", false)]
+    [InlineData(@"C:\Users\kid\Downloads\game.exe", false)]
+    [InlineData(@"", true)]
+    public void EssentialProcessesAreNeverClosed(string path, bool essential)
+    {
+        Assert.Equal(essential, Essentials.IsEssential(path, @"C:\Windows", @"C:\Program Files\FocusGuard"));
+    }
+}

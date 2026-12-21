@@ -1,0 +1,185 @@
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>The parent panel on the PC. Every action is checked against the PIN by the service.</summary>
+internal sealed class ParentForm : Form
+{
+    private sealed record Choice(string Label, string? RuleId)
+    {
+        public override string ToString() => Label;
+    }
+
+    private readonly Label _status = new() { AutoSize = true, Font = new Font(SystemFonts.MessageBoxFont!, FontStyle.Bold) };
+    private readonly ListBox _requests = new() { Height = 70, Dock = DockStyle.Fill };
+    private readonly TextBox _pin = new() { UseSystemPasswordChar = true, Width = 120, MaxLength = 12 };
+    private readonly ComboBox _action = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
+    private readonly NumericUpDown _minutes = new() { Minimum = 5, Maximum = 720, Increment = 15, Value = 30, Width = 80 };
+    private readonly Label _message = new() { AutoSize = true, ForeColor = Color.DarkRed, MaximumSize = new Size(380, 0) };
+    private StatusInfo? _last;
+
+    public ParentForm()
+    {
+        Text = "FocusGuard – Parent";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        StartPosition = FormStartPosition.CenterScreen;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(12);
+
+        _action.Items.AddRange(new object[] { "Free time (allow everything)", "Homework mode (school apps only)", "Unlock one app or site" });
+        _action.SelectedIndex = 0;
+        _action.SelectedIndexChanged += (_, _) => _item.Enabled = _action.SelectedIndex == 2;
+        _item.Enabled = false;
+
+        var approve = new Button { Text = "Approve selected request", AutoSize = true };
+        approve.Click += async (_, _) => await ApproveAsync();
+        var start = new Button { Text = "Start", AutoSize = true };
+        start.Click += async (_, _) => await StartAsync();
+        var endAll = new Button { Text = "End all overrides", AutoSize = true };
+        endAll.Click += async (_, _) => await SendWithPinAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "All overrides ended.");
+        var changePin = new Button { Text = "Change PIN…", AutoSize = true };
+        changePin.Click += async (_, _) => await ChangePinAsync();
+
+        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, Dock = DockStyle.Fill };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        void Row(string label, Control control)
+        {
+            grid.Controls.Add(new Label { Text = label, AutoSize = true, Anchor = AnchorStyles.Left, Margin = new Padding(0, 6, 8, 0) });
+            grid.Controls.Add(control);
+        }
+
+        grid.Controls.Add(_status);
+        grid.SetColumnSpan(_status, 2);
+        Row("Requests:", _requests);
+        grid.Controls.Add(new Label());
+        grid.Controls.Add(approve);
+        Row("Parent PIN:", _pin);
+        Row("Allow:", _action);
+        Row("App or site:", _item);
+        Row("For (minutes):", _minutes);
+        var buttons = new FlowLayoutPanel { AutoSize = true };
+        buttons.Controls.AddRange(new Control[] { start, endAll, changePin });
+        grid.Controls.Add(buttons);
+        grid.SetColumnSpan(buttons, 2);
+        grid.Controls.Add(_message);
+        grid.SetColumnSpan(_message, 2);
+        Controls.Add(grid);
+        AcceptButton = start;
+    }
+
+    public void ShowStatus(StatusInfo status)
+    {
+        _status.Text = Format.Status(status);
+        if (!status.PinSet) _message.Text = "No parent PIN yet. Use Change PIN to set one.";
+
+        var requests = status.PendingRequests.Select(r => $"{r.ItemName}: {r.Minutes} min (asked {Format.When(r.At)})").ToList();
+        if (!_requests.Items.Cast<string>().SequenceEqual(requests))
+        {
+            _requests.Items.Clear();
+            _requests.Items.AddRange(requests.Cast<object>().ToArray());
+        }
+
+        var rulesChanged = _last is null || !_last.Rules.SequenceEqual(status.Rules);
+        _last = status;
+        if (!rulesChanged) return;
+        _item.Items.Clear();
+        foreach (var r in status.Rules.Where(r => r.Group != Group.Always))
+            _item.Items.Add(new Choice(r.Name, r.Id));
+        _item.Items.Add(new Choice("Everything not on a list", RuleEngine.UnlistedRuleId));
+        _item.SelectedIndex = 0;
+    }
+
+    private async Task StartAsync()
+    {
+        var kind = _action.SelectedIndex switch
+        {
+            0 => OverrideKind.FreeTime,
+            1 => OverrideKind.HomeworkMode,
+            _ => OverrideKind.UnlockItem,
+        };
+        var ruleId = kind == OverrideKind.UnlockItem ? (_item.SelectedItem as Choice)?.RuleId : null;
+        await SendWithPinAsync(
+            new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = (int)_minutes.Value },
+            "Done.");
+    }
+
+    private async Task ApproveAsync()
+    {
+        if (_last is null || _requests.SelectedIndex < 0 || _requests.SelectedIndex >= _last.PendingRequests.Count)
+        {
+            _message.Text = "Pick a request first.";
+            return;
+        }
+        var request = _last.PendingRequests[_requests.SelectedIndex];
+        await SendWithPinAsync(
+            new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = request.RuleId, Minutes = request.Minutes },
+            $"{request.ItemName} allowed for {request.Minutes} minutes.");
+    }
+
+    private async Task ChangePinAsync()
+    {
+        using var dialog = new NewPinDialog();
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed.");
+    }
+
+    private async Task SendWithPinAsync(IpcRequest request, string successMessage)
+    {
+        UseWaitCursor = true;
+        var response = await PipeClient.SendAsync(request with { Pin = _pin.Text });
+        UseWaitCursor = false;
+        _message.ForeColor = response.Ok ? Color.DarkGreen : Color.DarkRed;
+        _message.Text = response.Ok ? successMessage : response.Error;
+        if (response.Ok)
+        {
+            _pin.Clear();
+            if (response.Status is not null) ShowStatus(response.Status);
+        }
+    }
+}
+
+internal sealed class NewPinDialog : Form
+{
+    private readonly TextBox _first = new() { UseSystemPasswordChar = true, Width = 120, MaxLength = 12 };
+    private readonly TextBox _second = new() { UseSystemPasswordChar = true, Width = 120, MaxLength = 12 };
+
+    public string NewPin => _first.Text;
+
+    public NewPinDialog()
+    {
+        Text = "New parent PIN";
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = MinimizeBox = false;
+        StartPosition = FormStartPosition.CenterParent;
+        AutoSize = true;
+        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        Padding = new Padding(12);
+
+        var ok = new Button { Text = "OK", AutoSize = true };
+        ok.Click += (_, _) =>
+        {
+            if (_first.Text != _second.Text) { MessageBox.Show(this, "The PINs don't match."); return; }
+            try { PinHasher.ValidatePin(_first.Text); }
+            catch (ArgumentException ex) { MessageBox.Show(this, ex.Message); return; }
+            DialogResult = DialogResult.OK;
+        };
+        var cancel = new Button { Text = "Cancel", AutoSize = true, DialogResult = DialogResult.Cancel };
+
+        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true };
+        grid.Controls.Add(new Label { Text = "New PIN (4–12 digits):", AutoSize = true });
+        grid.Controls.Add(_first);
+        grid.Controls.Add(new Label { Text = "Repeat it:", AutoSize = true });
+        grid.Controls.Add(_second);
+        var buttons = new FlowLayoutPanel { AutoSize = true };
+        buttons.Controls.AddRange(new Control[] { ok, cancel });
+        grid.Controls.Add(buttons);
+        grid.SetColumnSpan(buttons, 2);
+        Controls.Add(grid);
+        AcceptButton = ok;
+        CancelButton = cancel;
+    }
+}

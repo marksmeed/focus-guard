@@ -1,0 +1,116 @@
+using System.Diagnostics;
+using System.Security.Cryptography.X509Certificates;
+using FocusGuard.Core;
+
+namespace FocusGuard.Service;
+
+/// <summary>
+/// Once a second, checks every program running in a signed-in user's session and closes the ones the rules
+/// don't allow right now. Re-checking running programs (not just new ones) means a game closes when its
+/// allowed time ends or homework mode starts.
+/// </summary>
+public sealed class ProcessEnforcer : BackgroundService
+{
+    private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan RepeatLogWindow = TimeSpan.FromSeconds(30);
+
+    private readonly LimiterRuntime _runtime;
+    private readonly ILogger<ProcessEnforcer> _log;
+    private readonly string _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+    private readonly string _installDir = AppContext.BaseDirectory;
+    private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
+
+    public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
+    {
+        _runtime = runtime;
+        _log = log;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        _log.LogInformation("FocusGuard enforcer started");
+        using var timer = new PeriodicTimer(ScanInterval);
+        do
+        {
+            try
+            {
+                Scan();
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Scan failed");
+            }
+        } while (await timer.WaitForNextTickAsync(stoppingToken));
+    }
+
+    private void Scan()
+    {
+        _runtime.ReloadIfChanged();
+        var now = DateTimeOffset.Now;
+        if (_runtime.InMaintenance(now)) return;
+
+        var engine = _runtime.CreateEngine(now);
+        var config = _runtime.Config;
+        var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0);
+        var sessionUsers = new Dictionary<int, string?>();
+        var self = Environment.ProcessId;
+
+        foreach (var process in Process.GetProcesses())
+        {
+            using (process)
+            {
+                if (process.SessionId == 0 || process.Id == self) continue; // Session 0 is services, not people.
+
+                if (!sessionUsers.TryGetValue(process.SessionId, out var user))
+                    sessionUsers[process.SessionId] = user = NativeMethods.GetSessionUserName(process.SessionId);
+                if (user is null) continue;
+                if (config.EnforcedUsers.Count > 0 &&
+                    !config.EnforcedUsers.Contains(user, StringComparer.OrdinalIgnoreCase)) continue;
+
+                var path = NativeMethods.GetProcessPath(process.Id);
+                if (path is null || Essentials.IsEssential(path, _windowsDir, _installDir)) continue;
+
+                var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
+                var decision = engine.EvaluateApp(app, now);
+                if (decision.Allowed) continue;
+
+                Close(process, app, decision, now);
+            }
+        }
+    }
+
+    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now)
+    {
+        try
+        {
+            process.Kill();
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            return; // Already exited, or Windows refused; try again next scan.
+        }
+
+        var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
+        if (_lastLogged.TryGetValue(name, out var last) && now - last < RepeatLogWindow) return;
+        _lastLogged[name] = now;
+
+        _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt));
+        _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
+    }
+
+    private string? GetPublisher(string path)
+    {
+        if (_publisherCache.TryGetValue(path, out var cached)) return cached;
+        string? subject = null;
+        try
+        {
+            subject = X509Certificate.CreateFromSignedFile(path).Subject;
+        }
+        catch
+        {
+            // Unsigned program: no publisher to match.
+        }
+        return _publisherCache[path] = subject;
+    }
+}

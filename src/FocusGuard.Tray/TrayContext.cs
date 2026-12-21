@@ -1,0 +1,116 @@
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>
+/// The taskbar icon. Shows the current mode, pops up a message when something is closed, lets the child
+/// ask for time, and opens the parent panel (PIN protected).
+/// </summary>
+internal sealed class TrayContext : ApplicationContext
+{
+    private readonly NotifyIcon _icon;
+    private readonly ToolStripMenuItem _statusItem = new("Connecting…") { Enabled = false };
+    private readonly ToolStripMenuItem _askItem = new("Ask for more time");
+    private readonly System.Windows.Forms.Timer _poll = new() { Interval = 3000 };
+    private StatusInfo? _status;
+    private DateTimeOffset _lastSeenBlock = DateTimeOffset.Now;
+    private ParentForm? _parentForm;
+
+    public TrayContext()
+    {
+        var menu = new ContextMenuStrip();
+        menu.Items.Add(_statusItem);
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(_askItem);
+        menu.Items.Add("Parent…", null, (_, _) => OpenParent());
+        menu.Opening += (_, _) => BuildAskMenu();
+
+        _icon = new NotifyIcon
+        {
+            Icon = SystemIcons.Shield,
+            Text = "FocusGuard",
+            ContextMenuStrip = menu,
+            Visible = true,
+        };
+        _icon.DoubleClick += (_, _) => OpenParent();
+
+        _poll.Tick += async (_, _) => await RefreshAsync();
+        _poll.Start();
+        _ = RefreshAsync();
+    }
+
+    private async Task RefreshAsync()
+    {
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status });
+        if (!response.Ok || response.Status is null)
+        {
+            _statusItem.Text = response.Error ?? "FocusGuard is not responding";
+            _icon.Text = "FocusGuard: not running";
+            return;
+        }
+
+        _status = response.Status;
+        var text = Format.Status(_status);
+        _statusItem.Text = text;
+        _icon.Text = Truncate("FocusGuard: " + text, 63);
+
+        var fresh = _status.RecentBlocks.Where(b => b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
+        if (fresh.Count > 0)
+        {
+            _lastSeenBlock = fresh[^1].At;
+            _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(fresh[^1]), ToolTipIcon.Info);
+        }
+        _parentForm?.ShowStatus(_status);
+    }
+
+    private void BuildAskMenu()
+    {
+        _askItem.DropDownItems.Clear();
+        var rules = _status?.Rules.Where(r => r.Group != Group.Always).ToList() ?? new();
+        foreach (var rule in rules)
+        {
+            var item = new ToolStripMenuItem(rule.Name);
+            foreach (var minutes in new[] { 15, 30, 60 })
+                item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes));
+            _askItem.DropDownItems.Add(item);
+        }
+        var other = new ToolStripMenuItem("Something else");
+        foreach (var minutes in new[] { 15, 30, 60 })
+            other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
+        _askItem.DropDownItems.Add(other);
+    }
+
+    private async Task AskAsync(string ruleId, string name, int minutes)
+    {
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleId = ruleId, Minutes = minutes });
+        _icon.ShowBalloonTip(4000, "FocusGuard",
+            response.Ok ? $"Asked for {minutes} minutes of {name}. A parent can approve it." : response.Error ?? "Request failed",
+            response.Ok ? ToolTipIcon.Info : ToolTipIcon.Warning);
+    }
+
+    private void OpenParent()
+    {
+        if (_parentForm is { IsDisposed: false })
+        {
+            _parentForm.Activate();
+            return;
+        }
+        _parentForm = new ParentForm();
+        _parentForm.FormClosed += (_, _) => _parentForm = null;
+        if (_status is not null) _parentForm.ShowStatus(_status);
+        _parentForm.Show();
+    }
+
+    private static string Truncate(string s, int max) => s.Length <= max ? s : s[..(max - 1)] + "…";
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _poll.Dispose();
+            _icon.Visible = false;
+            _icon.Dispose();
+        }
+        base.Dispose(disposing);
+    }
+}

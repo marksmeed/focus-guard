@@ -1,0 +1,90 @@
+# FocusGuard
+
+FocusGuard limits which apps and websites can be used on a Windows 10 or 11 PC, and when. A parent controls it
+with a PIN at the PC and, from stage 3, from a phone web app (iPhone or Android).
+
+Every app and website is in one of three groups:
+
+| Group | When it is allowed |
+| --- | --- |
+| Always | Always, even in homework mode |
+| Scheduled | Inside its time windows, e.g. weekdays 18:00 to 19:30 |
+| Blocked | Only while a parent override is active |
+
+Apps and sites that aren't on any list are **blocked by default** (`defaultGroup` in the settings).
+
+Parent overrides, all with an end time:
+
+- **Free time:** everything is allowed.
+- **Homework mode:** only the Always group is allowed, even inside scheduled windows.
+- **Unlock one item:** one app or site (or everything unlisted) is allowed.
+
+## Status
+
+| Stage | What | State |
+| --- | --- | --- |
+| 1 | PC blocker: closes blocked apps, schedules, PIN overrides, tray icon, two watchdog services | Built, needs testing on a real PC |
+| 2 | Website control through Chrome policies | Not started |
+| 3 | Relay on cPanel hosting, phone web app, push alerts | Not started |
+| 4 | MSI installer and hardening (tray restart, tamper alerts, clock checks) | Not started |
+
+## How it works
+
+- `FocusGuard.Service.exe` runs as two Windows services under the SYSTEM account:
+  - **FocusGuard** (enforcer) checks every program in a signed-in user's session once a second and closes
+    ones the rules don't allow right now. Running programs are re-checked, so a game closes when its time ends.
+  - **FocusGuardGuard** only watches the enforcer. Each service restarts the other within about 3 seconds
+    if it stops, and re-creates it if it is deleted.
+- With `-Harden`, the services lock their own permissions so administrators can't stop or delete them from
+  Services, Task Manager or `sc`. An administrator who takes ownership of the services can still get round
+  this; tamper alerts to the phone arrive in stage 4.
+- `FocusGuard.Tray.exe` shows the current mode, pops up a message when something is closed, lets the child
+  **Ask for more time**, and opens the **Parent** panel. Every parent action is checked against the PIN
+  inside the service, with a 5 minute lockout after 5 wrong PINs.
+- Windows itself (anything under `C:\Windows`), Microsoft Defender and FocusGuard are never closed.
+
+## Install (stage 1)
+
+1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
+2. Open PowerShell **as administrator** in the unzipped folder and run:
+
+   ```powershell
+   Set-ExecutionPolicy -Scope Process Bypass
+   .\install.ps1 -Pin 4821 -EnforceUser <your son's Windows user name> -Harden
+   ```
+
+   Leave out `-Harden` for the first try, so it is easy to remove if something goes wrong.
+
+To remove it: `.\uninstall.ps1 -Pin 4821` from an administrator PowerShell.
+
+## Settings
+
+Settings live in `C:\ProgramData\FocusGuard\config.json` and are picked up within a second of saving. Until
+the phone app exists (stage 3), edit this file to change the lists. A rule looks like this:
+
+```json
+{
+  "id": "minecraft",
+  "name": "Minecraft",
+  "kind": "App",
+  "group": "Scheduled",
+  "exeNames": ["Minecraft.Windows.exe", "MinecraftLauncher.exe"],
+  "pathContains": ["\\.minecraft\\"],
+  "publishers": [],
+  "domains": [],
+  "schedule": [
+    { "days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"], "start": "18:00:00", "end": "19:30:00" }
+  ]
+}
+```
+
+An app matches a rule by program file name, by part of its folder path, or by the publisher on its code
+signature. Rules are checked in order and the first match wins. Window ends at or before the start run past
+midnight.
+
+To find a program's file name, open Task Manager, right-click it and choose **Open file location**.
+
+## Build
+
+Needs the .NET 8 SDK. `dotnet test` runs the rule engine tests on any OS; the service and tray build for
+Windows (`win-x64`). GitHub Actions builds, tests and packages everything on each push.

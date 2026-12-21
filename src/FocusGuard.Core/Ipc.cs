@@ -1,0 +1,71 @@
+using System.Text.Json;
+
+namespace FocusGuard.Core;
+
+/// <summary>
+/// Messages between the tray app (running as the signed-in user) and the service (running as SYSTEM),
+/// sent as one JSON object per line over a named pipe. The service checks the PIN itself; the tray is never trusted.
+/// </summary>
+public static class Ipc
+{
+    public const string PipeName = "FocusGuard";
+
+    public static string Serialize<T>(T value) => JsonSerializer.Serialize(value, Store.JsonOptions).ReplaceLineEndings("");
+
+    public static T? Deserialize<T>(string line) => JsonSerializer.Deserialize<T>(line, Store.JsonOptions);
+}
+
+public static class IpcCommands
+{
+    /// <summary>Get the current mode, recent blocks and requests.</summary>
+    public const string Status = "status";
+    /// <summary>Start an override. Needs the PIN.</summary>
+    public const string StartOverride = "startOverride";
+    /// <summary>End all free time, homework mode and unlocks. Needs the PIN.</summary>
+    public const string ClearOverrides = "clearOverrides";
+    /// <summary>The child asks for time on an item. No PIN.</summary>
+    public const string AskForTime = "askForTime";
+    /// <summary>Change the PIN. Needs the current PIN.</summary>
+    public const string SetPin = "setPin";
+    /// <summary>Pause the watchdogs and enforcement so FocusGuard can be updated or removed. Needs the PIN.</summary>
+    public const string Maintenance = "maintenance";
+}
+
+public sealed record IpcRequest
+{
+    public string Command { get; init; } = IpcCommands.Status;
+    public string? Pin { get; init; }
+    public OverrideKind? Kind { get; init; }
+    public string? RuleId { get; init; }
+    public int Minutes { get; init; }
+    public string? NewPin { get; init; }
+}
+
+public sealed record IpcResponse
+{
+    public bool Ok { get; init; }
+    public string? Error { get; init; }
+    public StatusInfo? Status { get; init; }
+
+    public static IpcResponse Success(StatusInfo? status = null) => new() { Ok = true, Status = status };
+    public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
+}
+
+public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt);
+
+public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
+
+public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group);
+
+public sealed record StatusInfo
+{
+    /// <summary>"Normal", "FreeTime" or "HomeworkMode".</summary>
+    public string Mode { get; init; } = "Normal";
+    public DateTimeOffset? ModeUntil { get; init; }
+    public List<Override> ActiveOverrides { get; init; } = new();
+    public List<BlockEvent> RecentBlocks { get; init; } = new();
+    public List<TimeRequest> PendingRequests { get; init; } = new();
+    public List<RuleSummary> Rules { get; init; } = new();
+    public bool PinSet { get; init; }
+    public DateTimeOffset? MaintenanceUntil { get; init; }
+}

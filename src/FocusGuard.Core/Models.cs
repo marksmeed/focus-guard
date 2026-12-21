@@ -1,0 +1,117 @@
+using System.Text.Json.Serialization;
+
+namespace FocusGuard.Core;
+
+/// <summary>Which of the three groups an app or website belongs to.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum Group
+{
+    /// <summary>Allowed at all times, even in homework mode.</summary>
+    Always,
+    /// <summary>Allowed only inside the configured schedule windows.</summary>
+    Scheduled,
+    /// <summary>Allowed only while a parent override is active.</summary>
+    Blocked,
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum RuleKind
+{
+    App,
+    Site,
+}
+
+/// <summary>A recurring window of time, e.g. weekdays 18:00 to 19:30.</summary>
+public sealed record ScheduleWindow
+{
+    public List<DayOfWeek> Days { get; init; } = new();
+
+    /// <summary>Local start time, "HH:mm".</summary>
+    public TimeOnly Start { get; init; }
+
+    /// <summary>Local end time, "HH:mm". An end at or before the start means the window runs past midnight.</summary>
+    public TimeOnly End { get; init; }
+}
+
+/// <summary>One app or website and the group it belongs to.</summary>
+public sealed record Rule
+{
+    /// <summary>Stable id used by overrides, e.g. "minecraft".</summary>
+    public string Id { get; init; } = "";
+
+    /// <summary>Friendly name shown to the child and parent.</summary>
+    public string Name { get; init; } = "";
+
+    public RuleKind Kind { get; init; } = RuleKind.App;
+
+    public Group Group { get; init; } = Group.Blocked;
+
+    /// <summary>For apps: executable file names, e.g. "Minecraft.exe". Case-insensitive.</summary>
+    public List<string> ExeNames { get; init; } = new();
+
+    /// <summary>For apps: path fragments, e.g. "\\Steam\\steamapps\\". Any process whose full path contains one matches.</summary>
+    public List<string> PathContains { get; init; } = new();
+
+    /// <summary>For apps: code-signing publisher names, e.g. "Valve". Matches the certificate subject.</summary>
+    public List<string> Publishers { get; init; } = new();
+
+    /// <summary>For sites: domains, e.g. "youtube.com". Subdomains match too.</summary>
+    public List<string> Domains { get; init; } = new();
+
+    /// <summary>Only used when <see cref="Group"/> is <see cref="Group.Scheduled"/>.</summary>
+    public List<ScheduleWindow> Schedule { get; init; } = new();
+}
+
+public sealed record LimiterConfig
+{
+    public int Version { get; init; } = 1;
+
+    /// <summary>The group used for apps and sites that match no rule. Blocked by default.</summary>
+    public Group DefaultGroup { get; init; } = Group.Blocked;
+
+    /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
+    public List<string> EnforcedUsers { get; init; } = new();
+
+    /// <summary>PBKDF2 hash of the parent PIN. Null until a PIN is set.</summary>
+    public PinHash? ParentPin { get; init; }
+
+    public List<Rule> Rules { get; init; } = new();
+
+    /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
+    public bool HardenServices { get; init; }
+}
+
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum OverrideKind
+{
+    /// <summary>Everything is allowed until the override ends.</summary>
+    FreeTime,
+    /// <summary>Only the Always group is allowed until the override ends.</summary>
+    HomeworkMode,
+    /// <summary>One rule (or the default group for unlisted items) is allowed until the override ends.</summary>
+    UnlockItem,
+}
+
+public sealed record Override
+{
+    public OverrideKind Kind { get; init; }
+
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, or "*unlisted*" for items that match no rule.</summary>
+    public string? RuleId { get; init; }
+
+    public DateTimeOffset Until { get; init; }
+
+    /// <summary>Who started it: "pin" on the PC, or "phone".</summary>
+    public string Source { get; init; } = "pin";
+}
+
+public sealed record LimiterState
+{
+    public List<Override> Overrides { get; init; } = new();
+
+    /// <summary>"Ask for time" requests waiting for a parent.</summary>
+    public List<TimeRequest> PendingRequests { get; init; } = new();
+
+    /// <summary>While set and in the future, enforcement and the watchdogs pause so FocusGuard can be updated or removed.</summary>
+    public DateTimeOffset? MaintenanceUntil { get; init; }
+}

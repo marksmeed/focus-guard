@@ -1,0 +1,32 @@
+using FocusGuard.Core;
+using FocusGuard.Service;
+
+// FocusGuard.Service.exe runs as one of two Windows services that watch each other:
+//   --role enforcer  closes blocked apps and answers the tray app (service "FocusGuard")
+//   --role guard     only restarts the enforcer if it stops (service "FocusGuardGuard")
+// It also has two admin commands used by the installer:
+//   FocusGuard.Service.exe set-pin <new> [current]
+//   FocusGuard.Service.exe init-config
+
+if (args.Length > 0 && args[0] == "set-pin")
+    return CliCommands.SetPin(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "init-config")
+    return CliCommands.InitConfig();
+
+var role = ServiceRoles.Parse(args);
+
+var builder = Host.CreateApplicationBuilder(args);
+builder.Services.AddWindowsService(options => options.ServiceName = role.ServiceName);
+builder.Services.AddSingleton(role);
+builder.Services.AddSingleton(new Store(Store.DefaultDirectory));
+builder.Services.AddSingleton<LimiterRuntime>();
+builder.Services.AddHostedService<Watchdog>();
+
+if (role.IsEnforcer)
+{
+    builder.Services.AddHostedService<ProcessEnforcer>();
+    builder.Services.AddHostedService<PipeServer>();
+}
+
+builder.Build().Run();
+return 0;

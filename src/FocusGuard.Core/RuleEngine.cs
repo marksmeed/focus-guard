@@ -1,0 +1,153 @@
+namespace FocusGuard.Core;
+
+/// <summary>Facts about a running process that rules can match on.</summary>
+public sealed record AppInfo(string FullPath, string? Publisher = null)
+{
+    public string ExeName => Path.GetFileName(FullPath.Replace('/', '\\').Split('\\').Last());
+}
+
+/// <summary>
+/// Decides whether an app or website is allowed right now, given the config and active overrides.
+/// Pure logic with no Windows dependencies, so it is fully unit tested.
+/// </summary>
+public sealed class RuleEngine
+{
+    public const string UnlistedRuleId = "*unlisted*";
+
+    private readonly LimiterConfig _config;
+    private readonly LimiterState _state;
+    private readonly TimeZoneInfo _zone;
+
+    public RuleEngine(LimiterConfig config, LimiterState state, TimeZoneInfo? zone = null)
+    {
+        _config = config;
+        _state = state;
+        _zone = zone ?? TimeZoneInfo.Local;
+    }
+
+    /// <summary>Finds the app rule for a process. Rules are checked in config order; the first match wins.</summary>
+    public Rule? MatchApp(AppInfo app)
+    {
+        var exe = app.ExeName;
+        foreach (var rule in _config.Rules)
+        {
+            if (rule.Kind != RuleKind.App) continue;
+            if (rule.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))) return rule;
+            if (rule.PathContains.Any(p => p.Length > 0 && app.FullPath.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;
+            if (app.Publisher is { Length: > 0 } pub &&
+                rule.Publishers.Any(p => p.Length > 0 && pub.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;
+        }
+        return null;
+    }
+
+    /// <summary>Finds the site rule for a host name. The most specific domain wins, so "music.youtube.com" beats "youtube.com".</summary>
+    public Rule? MatchSite(string host)
+    {
+        host = NormalizeHost(host);
+        Rule? best = null;
+        var bestLength = -1;
+        foreach (var rule in _config.Rules)
+        {
+            if (rule.Kind != RuleKind.Site) continue;
+            foreach (var raw in rule.Domains)
+            {
+                var domain = NormalizeHost(raw);
+                if (domain.Length == 0) continue;
+                var matches = host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
+                if (matches && domain.Length > bestLength)
+                {
+                    best = rule;
+                    bestLength = domain.Length;
+                }
+            }
+        }
+        return best;
+    }
+
+    public Decision EvaluateApp(AppInfo app, DateTimeOffset now) => Evaluate(MatchApp(app), now);
+
+    public Decision EvaluateSite(string host, DateTimeOffset now) => Evaluate(MatchSite(host), now);
+
+    /// <summary>Evaluates a matched rule, or the default group when <paramref name="rule"/> is null.</summary>
+    public Decision Evaluate(Rule? rule, DateTimeOffset now)
+    {
+        var group = rule?.Group ?? _config.DefaultGroup;
+        var ruleId = rule?.Id ?? UnlistedRuleId;
+        var active = _state.Overrides.Where(o => o.Until > now).ToList();
+
+        if (group == Group.Always)
+            return Decision.Allow("Always allowed", rule);
+
+        // A parent unlocking this specific item wins over homework mode: it is the more specific instruction.
+        if (active.Any(o => o.Kind == OverrideKind.UnlockItem && o.RuleId == ruleId))
+            return Decision.Allow("Unlocked by a parent", rule);
+
+        var mode = ActiveMode(now);
+        if (mode?.Kind == OverrideKind.HomeworkMode)
+            return Decision.Block("Homework mode is on", rule, mode.Until);
+        if (mode?.Kind == OverrideKind.FreeTime)
+            return Decision.Allow("Free time", rule);
+
+        if (group == Group.Scheduled)
+        {
+            var schedule = rule?.Schedule ?? new List<ScheduleWindow>();
+            if (IsInSchedule(schedule, now))
+                return Decision.Allow("Inside its allowed time", rule);
+            return Decision.Block("Outside its allowed time", rule, NextWindowStart(schedule, now));
+        }
+
+        return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
+    }
+
+    /// <summary>The latest-started free time or homework mode override that is still running, if any.</summary>
+    public Override? ActiveMode(DateTimeOffset now) =>
+        _state.Overrides
+            .Where(o => o.Until > now && o.Kind is OverrideKind.FreeTime or OverrideKind.HomeworkMode)
+            .LastOrDefault();
+
+    public bool IsInSchedule(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, _zone);
+        var today = local.DayOfWeek;
+        var yesterday = local.AddDays(-1).DayOfWeek;
+        var time = TimeOnly.FromDateTime(local.DateTime);
+
+        foreach (var w in windows)
+        {
+            var overnight = w.End <= w.Start;
+            if (w.Days.Contains(today) && time >= w.Start && (overnight || time < w.End)) return true;
+            if (overnight && w.Days.Contains(yesterday) && time < w.End) return true;
+        }
+        return false;
+    }
+
+    /// <summary>When the next schedule window opens, looking up to a week ahead. Null if there are no windows.</summary>
+    public DateTimeOffset? NextWindowStart(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
+    {
+        var local = TimeZoneInfo.ConvertTime(now, _zone);
+        DateTimeOffset? best = null;
+        for (var offset = 0; offset <= 7; offset++)
+        {
+            var date = local.Date.AddDays(offset);
+            foreach (var w in windows)
+            {
+                if (!w.Days.Contains(date.DayOfWeek)) continue;
+                var startLocal = date + w.Start.ToTimeSpan();
+                var start = new DateTimeOffset(startLocal, _zone.GetUtcOffset(startLocal));
+                if (start > now && (best is null || start < best)) best = start;
+            }
+        }
+        return best;
+    }
+
+    public static string NormalizeHost(string host)
+    {
+        host = host.Trim().ToLowerInvariant();
+        if (host.Contains("://")) host = host[(host.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        var cut = host.IndexOfAny(new[] { '/', ':', '?', '#' });
+        if (cut >= 0) host = host[..cut];
+        if (host.StartsWith("*.")) host = host[2..];
+        if (host.StartsWith("www.")) host = host[4..];
+        return host.TrimEnd('.');
+    }
+}

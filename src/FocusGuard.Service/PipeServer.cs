@@ -1,0 +1,202 @@
+using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
+using FocusGuard.Core;
+
+namespace FocusGuard.Service;
+
+/// <summary>
+/// Answers the tray app over a named pipe. Any signed-in user can connect, but everything that loosens the
+/// rules needs the parent PIN, which is checked here in the service, with a lockout after repeated wrong guesses.
+/// </summary>
+public sealed class PipeServer : BackgroundService
+{
+    private const int MaxMinutes = 12 * 60;
+
+    private readonly LimiterRuntime _runtime;
+    private readonly ILogger<PipeServer> _log;
+
+    public PipeServer(LimiterRuntime runtime, ILogger<PipeServer> log)
+    {
+        _runtime = runtime;
+        _log = log;
+    }
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            NamedPipeServerStream? pipe = null;
+            try
+            {
+                pipe = CreatePipe();
+                await pipe.WaitForConnectionAsync(stoppingToken);
+                var connected = pipe;
+                pipe = null;
+                _ = Task.Run(() => HandleAsync(connected, stoppingToken), stoppingToken);
+            }
+            catch (OperationCanceledException)
+            {
+                break;
+            }
+            catch (Exception ex)
+            {
+                _log.LogError(ex, "Pipe accept failed");
+                await Task.Delay(1000, stoppingToken);
+            }
+            finally
+            {
+                pipe?.Dispose();
+            }
+        }
+    }
+
+    private static NamedPipeServerStream CreatePipe()
+    {
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.AuthenticatedUserSid, null),
+            PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        security.AddAccessRule(new PipeAccessRule(
+            new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null),
+            PipeAccessRights.FullControl, AccessControlType.Allow));
+        return NamedPipeServerStreamAcl.Create(
+            Ipc.PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security);
+    }
+
+    private async Task HandleAsync(NamedPipeServerStream pipe, CancellationToken ct)
+    {
+        await using (pipe)
+        {
+            try
+            {
+                using var reader = new StreamReader(pipe, leaveOpen: true);
+                await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
+                var line = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+                var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
+                var response = request is null ? IpcResponse.Fail("Bad request") : Handle(request);
+                await writer.WriteLineAsync(Ipc.Serialize(response));
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogWarning(ex, "Pipe request failed");
+            }
+        }
+    }
+
+    public IpcResponse Handle(IpcRequest request)
+    {
+        var now = DateTimeOffset.Now;
+        switch (request.Command)
+        {
+            case IpcCommands.Status:
+                return IpcResponse.Success(_runtime.BuildStatus(now));
+
+            case IpcCommands.AskForTime:
+                return AskForTime(request, now);
+
+            case IpcCommands.StartOverride:
+            case IpcCommands.ClearOverrides:
+            case IpcCommands.SetPin:
+            case IpcCommands.Maintenance:
+                if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
+                    return IpcResponse.Fail(pinError);
+                return request.Command switch
+                {
+                    IpcCommands.StartOverride => StartOverride(request, now),
+                    IpcCommands.ClearOverrides => ClearOverrides(now),
+                    IpcCommands.SetPin => SetPin(request, now),
+                    _ => Maintenance(request, now),
+                };
+
+            default:
+                return IpcResponse.Fail("Unknown command");
+        }
+    }
+
+    private string? CheckPin(string? pin, DateTimeOffset now, bool allowWhenUnset)
+    {
+        var stored = _runtime.Config.ParentPin;
+        if (stored is null)
+            return allowWhenUnset ? null : "No parent PIN has been set yet.";
+        if (_runtime.PinAttempts.IsLockedOut(now, out var until))
+            return $"Too many wrong PINs. Try again after {until.ToLocalTime():HH:mm}.";
+
+        var ok = PinHasher.Verify(pin ?? "", stored);
+        _runtime.PinAttempts.RecordResult(ok, now);
+        if (ok) return null;
+        _log.LogWarning("Wrong parent PIN entered");
+        return "Wrong PIN.";
+    }
+
+    private IpcResponse AskForTime(IpcRequest request, DateTimeOffset now)
+    {
+        var ruleId = string.IsNullOrWhiteSpace(request.RuleId) ? RuleEngine.UnlistedRuleId : request.RuleId;
+        var rule = _runtime.Config.Rules.FirstOrDefault(r => r.Id == ruleId);
+        if (rule is null && ruleId != RuleEngine.UnlistedRuleId) return IpcResponse.Fail("Unknown app or website.");
+        var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
+        var name = rule?.Name ?? "Other apps and sites";
+
+        _runtime.UpdateState(s => s with
+        {
+            PendingRequests = s.PendingRequests.Where(r => r.RuleId != ruleId)
+                .Append(new TimeRequest(now, ruleId, name, minutes)).ToList(),
+        });
+        _log.LogInformation("Time requested: {Name} for {Minutes} minutes", name, minutes);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Kind is not { } kind) return IpcResponse.Fail("Choose what to allow.");
+        if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 12 hours.");
+        if (kind == OverrideKind.UnlockItem && string.IsNullOrWhiteSpace(request.RuleId)) return IpcResponse.Fail("Choose an app or website.");
+
+        var ruleId = kind == OverrideKind.UnlockItem ? request.RuleId : null;
+        var entry = new Override { Kind = kind, RuleId = ruleId, Until = now.AddMinutes(request.Minutes), Source = "pin" };
+        _runtime.UpdateState(s => s with
+        {
+            // A new mode replaces any running mode, so "latest wins" is also what the parent sees.
+            Overrides = s.Overrides
+                .Where(o => kind == OverrideKind.UnlockItem ? !(o.Kind == kind && o.RuleId == ruleId) : o.Kind == OverrideKind.UnlockItem)
+                .Append(entry).ToList(),
+            PendingRequests = kind == OverrideKind.FreeTime
+                ? new List<TimeRequest>()
+                : s.PendingRequests.Where(r => r.RuleId != ruleId).ToList(),
+        });
+        _log.LogInformation("Override started at the PC: {Kind} {Rule} for {Minutes} minutes", kind, ruleId, request.Minutes);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ClearOverrides(DateTimeOffset now)
+    {
+        _runtime.UpdateState(s => s with { Overrides = new List<Override>() });
+        _log.LogInformation("All overrides ended at the PC");
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetPin(IpcRequest request, DateTimeOffset now)
+    {
+        try
+        {
+            var hash = PinHasher.Create(request.NewPin ?? "");
+            _runtime.UpdateConfig(c => c with { ParentPin = hash });
+            _log.LogInformation("Parent PIN changed");
+            return IpcResponse.Success(_runtime.BuildStatus(now));
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+    }
+
+    private IpcResponse Maintenance(IpcRequest request, DateTimeOffset now)
+    {
+        var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 1, 120);
+        _runtime.UpdateState(s => s with { MaintenanceUntil = now.AddMinutes(minutes) });
+        ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
+        _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+}
