@@ -75,7 +75,7 @@ public sealed class LimiterRuntime
             restored = true;
         }
         if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
-        _config = AppGroups.Ensure(config);
+        _config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
         if (_owner && OperatingSystem.IsWindows() && _config.ExemptUserSids is null && _config.EnforcedUsers.Count > 0)
         {
             try { _config = Accounts.MigrateToSids(_config, Accounts.LocalProfiles(), log); }
@@ -318,7 +318,7 @@ public sealed class LimiterRuntime
                     var (loaded, _) = _store.TryLoad<LimiterConfig>(_store.ConfigPath);
                     if (!_owner)
                     {
-                        if (loaded is not null) _config = AppGroups.Ensure(loaded);
+                        if (loaded is not null) _config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(loaded));
                     }
                     else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
                     {
@@ -501,7 +501,16 @@ public sealed class LimiterRuntime
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
     public string NameForRule(string? ruleId)
     {
-        lock (_gate) return _config.Rules.FirstOrDefault(r => r.Id == ruleId)?.Name ?? "Other apps and sites";
+        lock (_gate)
+        {
+            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
+            // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
+            var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];
+            var seen = _seen.Snapshot().Where(a => string.Equals(a.ExeName, exe, StringComparison.OrdinalIgnoreCase))
+                .OrderByDescending(a => a.LastSeen).FirstOrDefault();
+            return seen?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(exe);
+        }
     }
 
     public void RecordBlock(BlockEvent e)

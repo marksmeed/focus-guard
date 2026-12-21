@@ -104,7 +104,8 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
-                var decision = engine.Evaluate(rule, now);
+                var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
+                var decision = engine.Evaluate(rule, now, unlistedId);
                 if (!config.Enabled)
                 {
                     // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is
@@ -120,7 +121,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
 
                 // Warn first: a short on-screen countdown in which the child can ask for more time, then close.
-                var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
+                var ruleId = rule?.Id ?? unlistedId!;
                 var graceKey = rule is null ? ruleId + "|" + path : ruleId;
                 var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
                 if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
@@ -152,9 +153,9 @@ public sealed class ProcessEnforcer : BackgroundService
     private void NoteClosingSoon(RuleEngine engine, Rule? rule, string path, DateTimeOffset now,
         Dictionary<string, DateTimeOffset?> cache, Dictionary<string, ClosingSoon> closingSoon)
     {
-        var ruleId = rule?.Id ?? RuleEngine.UnlistedRuleId;
+        var ruleId = rule?.Id ?? RuleEngine.UnlistedAppId(path);
         if (!cache.TryGetValue(ruleId, out var until))
-            cache[ruleId] = until = engine.AllowedUntil(rule, now, WarningTime);
+            cache[ruleId] = until = engine.AllowedUntil(rule, now, WarningTime, rule is null ? ruleId : null);
         if (until is not { } at) return;
 
         var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
@@ -177,7 +178,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _lastLogged[name] = now;
 
         _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt,
-            decision.Rule?.Id ?? RuleEngine.UnlistedRuleId));
+            decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath)));
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason));
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }

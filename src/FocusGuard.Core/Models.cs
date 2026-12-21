@@ -64,6 +64,13 @@ public sealed record Rule
     /// <summary>For apps: executable file names, e.g. "Minecraft.exe". Case-insensitive.</summary>
     public List<string> ExeNames { get; init; } = new();
 
+    /// <summary>
+    /// For apps: when set, a match on <see cref="ExeNames"/> counts only if the program is in one of these folders,
+    /// so one "launcher.exe" doesn't stand for every "launcher.exe". A whole path (e.g. "C:\\Games\\Foo\\") or a
+    /// fragment (e.g. "\\Google\\Chrome\\Application\\"). Version folders such as "app-1.2.3" are ignored.
+    /// </summary>
+    public List<string> Folders { get; init; } = new();
+
     /// <summary>For apps: path fragments, e.g. "\\Steam\\steamapps\\". Any process whose full path contains one matches.</summary>
     public List<string> PathContains { get; init; } = new();
 
