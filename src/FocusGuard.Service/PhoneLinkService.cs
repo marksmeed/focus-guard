@@ -1,5 +1,3 @@
-using System.Security.AccessControl;
-using System.Security.Principal;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -27,10 +25,15 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         _log = log;
         var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
-        // The two addresses can be changed for testing against a local relay.
+        PhoneKeyFolder.Lock(store.PhoneDirectory, log);
+#if DEBUG
+        // For testing against a local relay. Not in released versions, where the addresses must not be changeable.
         _link = new PhoneLink(this,
             new PhoneRelay(http, Environment.GetEnvironmentVariable("FOCUSGUARD_RELAY") ?? PhoneRelay.DefaultUrl),
             Environment.GetEnvironmentVariable("FOCUSGUARD_APP") ?? PhoneRelay.DefaultAppUrl);
+#else
+        _link = new PhoneLink(this, new PhoneRelay(http));
+#endif
         _runtime.PhonesSource = () => _link.Phones;
         _commands.Phones = _link;
     }
@@ -77,7 +80,8 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public LimiterConfig Config => _runtime.Config;
     public StatusInfo Status(DateTimeOffset now) => _runtime.BuildStatus(now);
     public List<ActivityEntry> Activity(DateTimeOffset now) => _runtime.RecentActivity(now.AddDays(-7), 200);
-    public IpcResponse Execute(IpcRequest request, string phoneName) => _commands.HandleFromPhone(request, phoneName);
+    public IpcResponse Execute(IpcRequest request, PhoneSummary phone) => _commands.HandleFromPhone(request, phone);
+    public void PhoneChanged(string phoneName, string what) => _runtime.RecordActivity(new ActivityEntry(DateTimeOffset.Now, ActivityType.Phone, phoneName, what));
 
     public PhoneLinkData LoadLink()
     {
@@ -92,29 +96,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         }
     }
 
-    public void SaveLink(PhoneLinkData data)
-    {
-        LockFolder();
-        _store.SavePhoneLink(data);
-    }
+    public void SaveLink(PhoneLinkData data) => _store.SavePhoneLink(data);
 
     public void Log(string message, Exception? error = null) => _log.LogInformation(error, "{Message}", message);
-
-    private bool _locked;
-
-    /// <summary>The main folder can be read by every user, so the phone keys go in one that can't.</summary>
-    private void LockFolder()
-    {
-        if (_locked || !OperatingSystem.IsWindows()) return;
-        var security = new DirectorySecurity();
-        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        foreach (var who in new[] { WellKnownSidType.LocalSystemSid, WellKnownSidType.BuiltinAdministratorsSid })
-        {
-            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(who, null), FileSystemRights.FullControl,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
-        }
-        var folder = Directory.CreateDirectory(_store.PhoneDirectory);
-        folder.SetAccessControl(security);
-        _locked = true;
-    }
 }

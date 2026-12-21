@@ -17,10 +17,28 @@ public sealed record PairedPhone
     /// <summary>The highest message number accepted, so no message works twice.</summary>
     public long LastNumber { get; init; }
     public PushSubscription? Push { get; init; }
+    /// <summary>Hash of the phone's password at the relay, so the PC can put the phone back if the relay loses its data.</summary>
+    public string TokenHash { get; init; } = "";
 }
 
 /// <summary>Where to send alerts for a phone, as given by its browser.</summary>
-public sealed record PushSubscription(string Endpoint, string P256dh, string Auth);
+public sealed record PushSubscription(string Endpoint, string P256dh, string Auth)
+{
+    /// <summary>True if it can be used: an https address, a P-256 key and a 16-byte secret.</summary>
+    public bool IsValid()
+    {
+        try
+        {
+            return Endpoint is { Length: <= 1000 } && Endpoint.StartsWith("https://", StringComparison.Ordinal) && Endpoint.All(c => c is > ' ' and < '\x7f')
+                && P256dh is { Length: < 100 } && PhoneCrypto.Decode(P256dh) is { Length: 65 } key && key[0] == 4
+                && Auth is { Length: < 40 } && PhoneCrypto.Decode(Auth).Length == 16;
+        }
+        catch (FormatException)
+        {
+            return false;
+        }
+    }
+}
 
 /// <summary>What the PC keeps about the phone link, in its own file away from the settings.</summary>
 public sealed record PhoneLinkData
@@ -89,7 +107,7 @@ public static class PhoneSnapshots
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.DailyLimitMinutes, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         defaultGroup = s.DefaultGroup,
         version = s.AppVersion,
-        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId }).ToList(),
+        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts }).ToList(),
         results = results.ToList(),
     };
 

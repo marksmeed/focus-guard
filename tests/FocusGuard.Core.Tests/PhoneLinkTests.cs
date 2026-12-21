@@ -259,8 +259,65 @@ public class PhoneLinkTests
         await ConnectAsync();
         _relay.Forget();
         await _link.StepAsync(default);
-        Assert.Empty(_link.Phones);
-        Assert.NotNull(await _link.CreateOfferAsync(default));
+        Assert.Single(_link.Phones);
+        Assert.Single(_relay.Phones); // put back, so the phone carries on working
+    }
+
+    private async Task<FakePhone> ConnectWithAlertsAsync(string name, string endpoint = "https://push.test/1")
+    {
+        var phone = await ConnectAsync(name);
+        using var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        phone.Send(new { @do = "setPush", id = "a", push = new { endpoint, p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth = PhoneCrypto.RandomId() } });
+        await _link.StepAsync(default);
+        return phone;
+    }
+
+    [Fact]
+    public async Task Connecting_another_phone_is_noted_and_the_first_phone_is_told()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        await ConnectAsync("Stranger");
+        Assert.Equal(new[] { "Mum: Connected", "Stranger: Connected" }, _host.Noted);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
+    public async Task Asking_again_and_again_sends_few_alerts()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        for (var i = 0; i < 5; i++)
+        {
+            _host.Requests.Clear();
+            _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+            await _link.StepAsync(default);
+        }
+        Assert.Single(_relay.Alerts);
+        _host.Requests.Clear();
+        for (var i = 0; i < 30; i++) _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, $"app{i}", $"App {i}", 30));
+        await _link.StepAsync(default);
+        Assert.Equal(6, _relay.Alerts.Count);
+    }
+
+    [Fact]
+    public async Task Alert_details_that_cannot_work_are_refused()
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "setPush", id = "a", push = new { endpoint = "https://push.test/1" } });
+        _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        await _link.StepAsync(default);
+        Assert.False(phone.Read("now").GetProperty("results")[0].GetProperty("ok").GetBoolean());
+        Assert.False(_link.Phones[0].Alerts);
+    }
+
+    [Fact]
+    public async Task Trouble_with_one_phone_does_not_stop_the_others()
+    {
+        var bad = await ConnectAsync("Bad");
+        var good = await ConnectAsync("Good");
+        _relay.RefusePuts = bad.Id;
+        _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        await _link.StepAsync(default);
+        Assert.Equal(1, good.Read("now").GetProperty("requests").GetArrayLength());
     }
 
     // ---------- Stand-ins ----------
@@ -279,7 +336,9 @@ public class PhoneLinkTests
             SeenApps = new() { new SeenApp { Path = AppPath, ExeName = "RobloxPlayer.exe", DisplayName = "Roblox" } },
         };
         public List<ActivityEntry> Activity(DateTimeOffset now) => new();
-        public IpcResponse Execute(IpcRequest request, string phoneName) { Ran.Add(request); return IpcResponse.Success(); }
+        public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
+        public readonly List<string> Noted = new();
+        public void PhoneChanged(string phoneName, string what) => Noted.Add($"{phoneName}: {what}");
         public PhoneLinkData LoadLink() => _saved;
         public void SaveLink(PhoneLinkData data) => _saved = JsonSerializer.Deserialize<PhoneLinkData>(JsonSerializer.Serialize(data, Store.JsonOptions), Store.JsonOptions)!;
         public void Log(string message, Exception? error = null) { }
@@ -307,7 +366,7 @@ public class PhoneLinkTests
         {
             using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
             (_up, _down) = PhoneCrypto.LinkKeys(key, _pcPublic, _secret, _pc, Id);
-            var body = JsonSerializer.SerializeToUtf8Bytes(new { pub = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(key)), name });
+            var body = JsonSerializer.SerializeToUtf8Bytes(new { pub = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(key)), name, tokenHash = new string('a', 64) });
             _relay.Phones.Add(Id);
             _relay.Deliver(Id, "pair", PhoneCrypto.Seal(PhoneCrypto.PairKey(_secret), $"pair|{_pc}|{Id}", body));
         }
@@ -339,6 +398,7 @@ public class PhoneLinkTests
         public readonly Dictionary<(string, string), string> Slots = new();
         public readonly List<string> Alerts = new();
         public int Puts;
+        public string? RefusePuts;
         public TimeSpan TimeOffset;
 
         public void Deliver(string phone, string kind, string body) => _messages.Add(new RelayMessage(++_next, phone, kind, body));
@@ -349,10 +409,15 @@ public class PhoneLinkTests
             var r = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
             string S(string name) => r.GetProperty(name).GetString()!;
             var op = S("op");
-            if (op == "pc.register") _known = true;
+            if (op == "pc.register")
+            {
+                if (!_known) foreach (var p in r.GetProperty("phones").EnumerateArray()) Phones.Add(p.GetProperty("id").GetString()!);
+                _known = true;
+            }
             object answer = !_known ? new { ok = false, error = "unknown" } : op switch
             {
                 "pc.poll" => Poll(r.GetProperty("ack").EnumerateArray().Select(a => a.GetInt64()).ToHashSet()),
+                "pc.put" when S("phone") == RefusePuts => new { ok = false, error = "bad body" },
                 "pc.put" => Put(S("phone"), S("slot"), S("body")),
                 "pc.remove" => Remove(S("phone")),
                 "pc.push" when S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },

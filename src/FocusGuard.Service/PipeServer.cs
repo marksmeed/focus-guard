@@ -147,11 +147,11 @@ public sealed class PipeServer : BackgroundService
     /// Runs a parent command from a paired phone. The phone proved itself with its key, so there is no PIN.
     /// <see cref="PhoneLink"/> decides which commands a phone may send.
     /// </summary>
-    public IpcResponse HandleFromPhone(IpcRequest request, string phoneName)
+    public IpcResponse HandleFromPhone(IpcRequest request, PhoneSummary phone)
     {
         var now = DateTimeOffset.Now;
-        _log.LogInformation("{Command} from {Phone}", request.Command, phoneName);
-        var response = Run(request, now, phoneName);
+        _log.LogInformation("{Command} from {Phone}", request.Command, phone.Name);
+        var response = Run(request, now, phone);
         // A parent who sets a new PIN from their phone shouldn't then be locked out by earlier wrong guesses.
         if (request.Command == IpcCommands.SetPin && response.Ok) _runtime.PinAttempts.RecordResult(true, now);
         return response;
@@ -184,12 +184,12 @@ public sealed class PipeServer : BackgroundService
     }
 
     /// <summary>Runs a command that has already passed its PIN or phone check. <paramref name="phone"/> is null at the PC.</summary>
-    private IpcResponse Run(IpcRequest request, DateTimeOffset now, string? phone = null) => request.Command switch
+    private IpcResponse Run(IpcRequest request, DateTimeOffset now, PhoneSummary? phone = null) => request.Command switch
     {
         IpcCommands.StartOverride => StartOverride(request, now, phone),
         IpcCommands.ClearOverrides => ClearOverrides(now),
-        IpcCommands.SetPin => SetPin(request, now),
-        IpcCommands.SetEnabled => SetEnabled(request, now),
+        IpcCommands.SetPin => SetPin(request, now, phone),
+        IpcCommands.SetEnabled => SetEnabled(request, now, phone),
         IpcCommands.SetAppGroup => SetAppGroup(request, now),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
@@ -240,7 +240,7 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now, string? phone = null)
+    private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Kind is not { } kind) return IpcResponse.Fail("Choose what to allow.");
         if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 12 hours.");
@@ -264,7 +264,7 @@ public sealed class PipeServer : BackgroundService
             OverrideKind.UnlockItem => _runtime.NameForRule(ruleId),
             _ => "Homework mode",
         };
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone}")}"));
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
         _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, ruleId, request.Minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -276,13 +276,14 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse SetPin(IpcRequest request, DateTimeOffset now)
+    private IpcResponse SetPin(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         try
         {
             var hash = PinHasher.Create(request.NewPin ?? "");
             _runtime.UpdateConfig(c => c with { ParentPin = hash });
             _log.LogInformation("Parent PIN changed");
+            NoteSetting("Parent PIN", "Changed", "The parent PIN was changed", now, phone);
             return IpcResponse.Success(_runtime.BuildStatus(now));
         }
         catch (ArgumentException ex)
@@ -338,6 +339,7 @@ public sealed class PipeServer : BackgroundService
             _runtime.UpdateConfig(c => c with { ParentPin = hash });
             _runtime.PinAttempts.RecordResult(true, now);
             _log.LogInformation("Parent PIN reset with an emailed code");
+            NoteSetting("Parent PIN", "Changed with an emailed code", "The parent PIN was changed", now, null);
             return IpcResponse.Success(_runtime.BuildStatus(now));
         }
         catch (ArgumentException ex)
@@ -355,12 +357,22 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse SetEnabled(IpcRequest request, DateTimeOffset now)
+    private IpcResponse SetEnabled(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Enabled is not { } enabled) return IpcResponse.Fail("Say whether to turn blocking on or off.");
+        var changed = _runtime.Config.Enabled != enabled;
         _runtime.UpdateConfig(c => c with { Enabled = enabled });
-        _log.LogWarning("Blocking turned {State} at the PC", enabled ? "on" : "off (setup mode)");
+        _log.LogWarning("Blocking turned {State} {From}", enabled ? "on" : "off (setup mode)", phone is null ? "at the PC" : "from a phone");
+        if (changed) NoteSetting("Blocking", enabled ? "Turned on" : "Turned off", $"Blocking was turned {(enabled ? "on" : "off")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>Puts a change that matters in the Activity history and tells the parents' other phones.</summary>
+    private void NoteSetting(string setting, string what, string alert, DateTimeOffset now, PhoneSummary? phone)
+    {
+        var where = phone is null ? "at this PC" : $"from {phone.Name}";
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, setting, $"{what} {where}"));
+        Phones?.Tell(alert, phone is null ? $"At {Environment.MachineName}. If that wasn't you, check the PC." : $"From {phone.Name}.", phone?.Id);
     }
 
     private IpcResponse SetAppGroup(IpcRequest request, DateTimeOffset now)

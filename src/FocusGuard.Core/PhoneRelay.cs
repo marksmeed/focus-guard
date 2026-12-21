@@ -33,7 +33,9 @@ public sealed class PhoneRelay
         _url = url;
     }
 
-    public Task RegisterAsync(string pc, string token, CancellationToken ct) => CallAsync(new { op = "pc.register", pc, token }, ct);
+    /// <param name="phones">Phones to put back if the relay has lost this PC, with the hashes of their tokens.</param>
+    public Task RegisterAsync(string pc, string token, IEnumerable<PairedPhone> phones, CancellationToken ct) =>
+        CallAsync(new { op = "pc.register", pc, token, phones = phones.Select(p => new { id = p.Id, token = p.TokenHash }).ToList() }, ct);
 
     public Task OfferAsync(string pc, string token, string pair, CancellationToken ct) => CallAsync(new { op = "pc.offer", pc, token, pair }, ct);
 

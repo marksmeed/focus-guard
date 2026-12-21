@@ -116,7 +116,9 @@ function handle(PDO $db, array $config, array $in): array {
     $op = is_string($in['op'] ?? null) ? $in['op'] : '';
     if ($op === 'key') return ['key' => $config['vapid_public']];
 
+    // One IPv6 connection has a whole /64 to itself, so that part is what counts.
     $connection = (string)($_SERVER['REMOTE_ADDR'] ?? '');
+    if (str_contains($connection, ':')) $connection = bin2hex(substr((string)inet_pton($connection), 0, 8));
     $pc = id($in, 'pc');
     $token = text($in, 'token', '/^[A-Za-z0-9_-]{43}$/D');
 
@@ -124,7 +126,14 @@ function handle(PDO $db, array $config, array $in): array {
         $row = run($db, 'SELECT token FROM fg_pcs WHERE id = ?', [$pc])->fetch();
         if (!$row) {
             limit($db, "register:$connection", 20);
-            run($db, 'INSERT IGNORE INTO fg_pcs (id, token, seen) VALUES (?, ?, ?)', [$pc, hash('sha256', $token), $now]);
+            $db->beginTransaction();
+            $new = run($db, 'INSERT IGNORE INTO fg_pcs (id, token, seen) VALUES (?, ?, ?)', [$pc, hash('sha256', $token), $now])->rowCount();
+            // A PC this server has forgotten brings its phones back with it.
+            foreach ($new ? array_slice(is_array($in['phones'] ?? null) ? $in['phones'] : [], 0, MAX_PHONES) : [] as $p) {
+                if (!is_array($p)) throw new Refusal('bad phones');
+                run($db, 'INSERT IGNORE INTO fg_phones (id, pc, token, seen) VALUES (?, ?, ?, ?)', [id($p, 'id'), $pc, text($p, 'token', '/^[0-9a-f]{64}$/D'), $now - WATCHING_SECONDS]);
+            }
+            $db->commit();
         }
         signIn($db, 'fg_pcs', $pc, $token, 'unknown');
         return [];
@@ -143,7 +152,10 @@ function handle(PDO $db, array $config, array $in): array {
             $db->rollBack();
             throw new Refusal('too many phones', 409);
         }
-        run($db, 'INSERT INTO fg_phones (id, pc, token, seen) VALUES (?, ?, ?, ?)', [$phone, $pc, hash('sha256', $token), $now]);
+        if (run($db, 'INSERT IGNORE INTO fg_phones (id, pc, token, seen) VALUES (?, ?, ?, ?)', [$phone, $pc, hash('sha256', $token), $now])->rowCount() !== 1) {
+            $db->rollBack();
+            throw new Refusal('bad phone', 409);
+        }
         run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, 'pair', $body, $now + MESSAGE_SECONDS]);
         $db->commit();
         return [];
@@ -151,7 +163,9 @@ function handle(PDO $db, array $config, array $in): array {
 
     if (str_starts_with($op, 'phone.')) {
         $phone = id($in, 'phone');
-        $row = signIn($db, 'fg_phones', $phone, $token, 'gone');
+        // If the PC is missing too, this server has lost its data and the PC will put both back.
+        $known = run($db, 'SELECT 1 FROM fg_pcs WHERE id = ?', [$pc])->fetchColumn();
+        $row = signIn($db, 'fg_phones', $phone, $token, $known ? 'gone' : 'waiting');
         if ($row['pc'] !== $pc) throw new Refusal('gone', 403);
         switch ($op) {
             case 'phone.poll':
@@ -215,6 +229,7 @@ function handle(PDO $db, array $config, array $in): array {
             $slot = is_string($in['slot'] ?? null) && isset(SLOTS[$in['slot']]) ? $in['slot'] : throw new Refusal('bad slot');
             $body = body($in, SLOTS[$slot]);
             if (!run($db, 'SELECT 1 FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->fetchColumn()) throw new Refusal('gone', 410);
+            limit($db, "put:$pc", 6000);
             run($db, 'INSERT INTO fg_slots (phone, slot, version, body) VALUES (?, ?, 1, ?) ON DUPLICATE KEY UPDATE version = version + 1, body = VALUES(body)', [$phone, $slot, $body]);
             return [];
 
@@ -243,7 +258,8 @@ function tidy(PDO $db, int $now): void {
     run($db, 'DELETE FROM fg_limits WHERE hour < ?', [intdiv($now, 3600)]);
     foreach (run($db, 'SELECT p.id, p.pc FROM fg_phones p LEFT JOIN fg_pcs c ON c.id = p.pc WHERE p.seen < ? OR c.id IS NULL OR c.seen < ? LIMIT 100',
         [$now - UNUSED_SECONDS, $now - UNUSED_SECONDS])->fetchAll() as $old) removePhone($db, $old['pc'], $old['id']);
-    run($db, 'DELETE FROM fg_pcs WHERE seen < ?', [$now - UNUSED_SECONDS]);
+    // A PC that has no phones doesn't connect, and registers again when it next needs to.
+    run($db, 'DELETE FROM fg_pcs WHERE seen < ? AND NOT EXISTS (SELECT 1 FROM fg_phones WHERE fg_phones.pc = fg_pcs.id)', [$now - 86400]);
 }
 
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') answer(['ok' => false, 'error' => 'POST only'], 405);

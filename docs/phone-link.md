@@ -19,7 +19,7 @@ phone web app  <--- https --->  /api/relay.php  <--- https --->  FocusGuard serv
    Each part is base64url. Everything after `#` stays in the browser: it is never sent to the website.
 3. The PC registers the offer with the relay under `pairId = HKDF(secret, "focusguard/pair-id/v1")`, so the relay can
    check that the offer exists without learning the secret.
-4. The phone makes its own ECDH key, seals `{pub, name}` with `HKDF(secret, "focusguard/pair/v1")` and sends it.
+4. The phone makes its own ECDH key, seals `{pub, name, tokenHash}` with `HKDF(secret, "focusguard/pair/v1")` and sends it.
    An offer works once.
 5. Both ends work out two keys from the ECDH result, with the secret as the HKDF salt:
    - `up` (phone to PC): info `focusguard/up/v1|pcId|phoneId`
@@ -41,7 +41,7 @@ Screen first, and the code is scanned inside that app.
 | Phone to PC | `up\|pcId\|phoneId` |
 | PC to phone | `down\|pcId\|phoneId\|<slot>` |
 
-- **Phone to PC** messages hold `n`, a number that always rises (the phone's clock in milliseconds, or the last `n` + 1).
+- **Phone to PC** messages hold `n`, a number that always rises (the phone's clock in milliseconds, corrected to the relay's, or the last `n` + 1).
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
   nothing. The relay's clock is used because the child can change the PC's.
@@ -63,7 +63,7 @@ It holds no names, email addresses, PINs, rules or app lists.
 
 The phone sends its push subscription to the PC in a sealed message. The PC encrypts each alert for that phone (RFC 8291) and
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
-The relay doesn't store the subscription, and neither it nor the push service can read the alert.
+The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. The relay doesn't store the subscription, and neither it nor the push service can read the alert.
 
 ## How often the PC connects
 
@@ -76,10 +76,14 @@ The same things as the Parent panel, through the same code in the service, witho
 mode and unlocks, answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, set a
 new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
+If the relay loses all its data, the PC registers again and puts its phones back.
+
+Connecting or removing a phone, changing the PIN and turning blocking on or off are all noted in Activity, and the other connected
+phones get an alert.
 
 ## Limits
 
-- The child's account is an administrator, so it could read the keys on the PC (`C:\ProgramData\FocusGuard\phone`, SYSTEM and
-  Administrators only). That gives no more power than editing FocusGuard's settings files, which an administrator can also do.
+- The keys on the PC are in `C:\ProgramData\FocusGuard\phone`, which only SYSTEM can open. A child whose account is an administrator
+  could still get to them by taking ownership, so this makes it harder but can't rule it out.
 - The relay can delay or drop messages, and could hide the delay by lying about the time. It can't read, change or repeat them.
 - The website serves the phone app's code, so whoever controls the hosting could change what the app does.

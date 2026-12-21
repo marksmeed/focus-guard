@@ -11,7 +11,9 @@ public interface IPhoneHost
     StatusInfo Status(DateTimeOffset now);
     List<ActivityEntry> Activity(DateTimeOffset now);
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
-    IpcResponse Execute(IpcRequest request, string phoneName);
+    IpcResponse Execute(IpcRequest request, PhoneSummary phone);
+    /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
+    void PhoneChanged(string phoneName, string what);
     PhoneLinkData LoadLink();
     void SaveLink(PhoneLinkData data);
     void Log(string message, Exception? error = null);
@@ -32,6 +34,10 @@ public sealed class PhoneLink
     private const int KeepResults = 10;
     private static readonly TimeSpan MaxAge = TimeSpan.FromMinutes(10);
     private static readonly TimeSpan AlertWindow = TimeSpan.FromMinutes(30);
+    // The child decides when to ask, so asking again and again mustn't mean an alert every time.
+    private static readonly TimeSpan SameItemGap = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan BusyPeriod = TimeSpan.FromMinutes(10);
+    private const int MaxAlertsPerPeriod = 6;
 
     private sealed record Offer(string PairId, byte[] Secret, ECDiffieHellman Key, DateTimeOffset Expires);
 
@@ -40,8 +46,13 @@ public sealed class PhoneLink
     {
         public readonly Dictionary<string, string> Sent = new();
         public readonly List<PhoneResult> Results = new();
-        public readonly HashSet<string> Alerted = new();
+        /// <summary>The request last alerted for each item, and when.</summary>
+        public readonly Dictionary<string, (DateTimeOffset Asked, DateTimeOffset Sent)> Asked = new();
+        /// <summary>Other news waiting to be sent, e.g. that another phone was connected.</summary>
+        public readonly List<Notice> Notices = new();
     }
+
+    private sealed record Notice(string Title, string Body, DateTimeOffset At);
 
     private readonly IPhoneHost _host;
     private readonly PhoneRelay _relay;
@@ -90,7 +101,7 @@ public sealed class PhoneLink
             if (_data.PcId is null) Save(_data with { PcId = PhoneCrypto.RandomId(), PcToken = PhoneCrypto.RandomId(32) });
             (pc, token) = (_data.PcId!, _data.PcToken!);
         }
-        await _relay.RegisterAsync(pc, token, ct);
+        await _relay.RegisterAsync(pc, token, PhonesNow(), ct);
 
         var secret = RandomNumberGenerator.GetBytes(16);
         var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
@@ -110,10 +121,25 @@ public sealed class PhoneLink
     {
         lock (_gate)
         {
-            if (_data.Phones.All(p => p.Id != phoneId)) return false;
+            if (_data.Phones.FirstOrDefault(p => p.Id == phoneId) is not { } phone) return false;
             Save(_data with { Phones = _data.Phones.Where(p => p.Id != phoneId).ToList(), Removed = _data.Removed.Append(phoneId).ToList() });
             _views.Remove(phoneId);
+            _host.PhoneChanged(phone.Name, "Removed");
             return true;
+        }
+    }
+
+    /// <summary>Tells every phone about something a parent would want to know, except the one that did it.</summary>
+    public void Tell(string title, string body, string? exceptPhoneId = null)
+    {
+        lock (_gate)
+        {
+            foreach (var phone in _data.Phones.Where(p => p.Push is not null && p.Id != exceptPhoneId))
+            {
+                var notices = ViewOf(phone.Id).Notices;
+                notices.RemoveAll(n => n.Title == title); // Only the latest of a kind.
+                notices.Add(new Notice(title, body, DateTimeOffset.Now));
+            }
         }
     }
 
@@ -140,9 +166,9 @@ public sealed class PhoneLink
         }
         catch (RelayException ex) when (ex.Code == "unknown")
         {
-            // The relay has lost this PC (e.g. its database was reset). Its phones can't connect any more, so start again.
+            // The relay has lost its data. Put this PC and its phones back, so nobody has to scan a code again.
             _host.Log("The relay no longer knows this PC; registering again");
-            await _relay.RegisterAsync(pc, token, ct);
+            await _relay.RegisterAsync(pc, token, PhonesNow(), ct);
             poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), ct);
         }
 
@@ -159,11 +185,19 @@ public sealed class PhoneLink
         if (phones.Count > 0)
         {
             var status = _host.Status(now);
-            await SendAlertsAsync(pc, token, phones, status, now, ct);
-            foreach (var phone in PhonesNow())
+            foreach (var phone in phones)
             {
                 var watching = poll.Watching.Contains(phone.Id) || poll.Messages.Any(m => m.Phone == phone.Id);
-                await SendSnapshotsAsync(pc, token, phone, status, watching, poll.Time, now, ct);
+                // Trouble with one phone mustn't hold up the others.
+                try
+                {
+                    await SendAlertsAsync(pc, token, phone, status, now, ct);
+                    await SendSnapshotsAsync(pc, token, phone, status, watching, poll.Time, now, ct);
+                }
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+                {
+                    _host.Log($"Couldn't update {phone.Name}; will try again", ex);
+                }
             }
         }
         return TimeSpan.FromSeconds(Math.Clamp(poll.Next, 1, 300));
@@ -191,7 +225,7 @@ public sealed class PhoneLink
         }
     }
 
-    private sealed record PairBody(string Pub, string? Name);
+    private sealed record PairBody(string? Pub, string? Name, string? TokenHash);
 
     private void Pair(string pc, RelayMessage message)
     {
@@ -207,15 +241,18 @@ public sealed class PhoneLink
                 catch (CryptographicException) { continue; }
 
                 var body = JsonSerializer.Deserialize<PairBody>(plain, PhoneSnapshots.Json) ?? throw new JsonException("Empty pairing.");
+                if (body.Pub is null || body.TokenHash is not { Length: 64 } || !body.TokenHash.All(char.IsAsciiHexDigitLower)) throw new JsonException("Incomplete pairing.");
                 var (up, down) = PhoneCrypto.LinkKeys(offer.Key, PhoneCrypto.Decode(body.Pub), offer.Secret, pc, message.Phone);
                 var phone = new PairedPhone
                 {
                     Id = message.Phone, Name = CleanName(body.Name), PairedAt = DateTimeOffset.Now,
-                    UpKey = PhoneCrypto.Encode(up), DownKey = PhoneCrypto.Encode(down),
+                    UpKey = PhoneCrypto.Encode(up), DownKey = PhoneCrypto.Encode(down), TokenHash = body.TokenHash,
                 };
                 DropOffer(offer);
                 Save(_data with { Phones = _data.Phones.Append(phone).ToList() });
                 _host.Log($"Phone connected: {phone.Name}");
+                _host.PhoneChanged(phone.Name, "Connected");
+                Tell("Another phone was connected", $"{phone.Name} can now control {_host.PcName}. If that isn't right, remove it in Settings.", phone.Id);
                 return;
             }
             throw new CryptographicException("No code matches this phone.");
@@ -262,6 +299,7 @@ public sealed class PhoneLink
         switch (c.Do)
         {
             case "setPush":
+                if (c.Push is not null && !c.Push.IsValid()) return new PhoneResult(c.Id, false, "This phone's browser gave alert details that can't be used.");
                 Update(phone.Id, p => p with { Push = c.Push });
                 return new PhoneResult(c.Id, true);
 
@@ -295,7 +333,7 @@ public sealed class PhoneLink
 
     private PhoneResult Run(PairedPhone phone, PhoneCommand c, IpcRequest request)
     {
-        var response = _host.Execute(request, phone.Name);
+        var response = _host.Execute(request, new PhoneSummary(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null));
         return new PhoneResult(c.Id, response.Ok, response.Error);
     }
 
@@ -334,44 +372,54 @@ public sealed class PhoneLink
         }
     }
 
-    private async Task SendAlertsAsync(string pc, string token, List<PairedPhone> phones, StatusInfo status, DateTimeOffset now, CancellationToken ct)
+    private async Task SendAlertsAsync(string pc, string token, PairedPhone phone, StatusInfo status, DateTimeOffset now, CancellationToken ct)
     {
-        foreach (var phone in phones.Where(p => p.Push is not null))
+        if (phone.Push is null) return;
+        var view = ViewOf(phone.Id);
+        try
         {
-            var view = ViewOf(phone.Id);
+            List<Notice> notices;
+            lock (_gate)
+            {
+                view.Notices.RemoveAll(n => now - n.At > AlertWindow);
+                notices = view.Notices.ToList();
+            }
+            foreach (var notice in notices)
+            {
+                await SendAsync(notice.Title, notice.Body, "news");
+                lock (_gate) view.Notices.Remove(notice);
+            }
+
             foreach (var request in status.PendingRequests.Where(r => now - r.At < AlertWindow && r.At >= _started.AddMinutes(-2)))
             {
-                var key = $"{request.RuleId}|{request.At.ToUnixTimeMilliseconds()}";
-                if (view.Alerted.Contains(key)) continue;
+                if (view.Asked.TryGetValue(request.RuleId, out var last) && (last.Asked == request.At || now - last.Sent < SameItemGap)) continue;
+                if (view.Asked.Values.Count(a => now - a.Sent < BusyPeriod) >= MaxAlertsPerPeriod) break;
                 var who = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : _host.PcName;
-                var alert = JsonSerializer.SerializeToUtf8Bytes(new
-                {
-                    title = $"{who} asked for more time",
-                    body = $"{request.ItemName}, {ActivityLog.Duration(request.Minutes)}",
-                    pc,
-                    tag = $"{pc}-{request.RuleId}",
-                    waiting = status.PendingRequests.Count,
-                }, PhoneSnapshots.Json);
-                try
-                {
-                    var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(phone.Push!.P256dh), PhoneCrypto.Decode(phone.Push.Auth));
-                    await _relay.PushAsync(pc, token, phone.Push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
-                    view.Alerted.Add(key);
-                }
-                catch (Exception ex) when (ex is CryptographicException or FormatException or RelayException { Code: "gone" or "bad endpoint" })
-                {
-                    _host.Log($"{phone.Name} no longer takes alerts", ex);
-                    lock (_gate) Update(phone.Id, p => p with { Push = null });
-                    break;
-                }
-                catch (Exception ex) when (ex is RelayException or HttpRequestException)
-                {
-                    _host.Log($"Couldn't alert {phone.Name}; will try again", ex);
-                    break;
-                }
+                await SendAsync($"{who} asked for more time", $"{request.ItemName}, {ActivityLog.Duration(request.Minutes)}", PhoneSnapshots.AppId(request.RuleId));
+                view.Asked[request.RuleId] = (request.At, now);
             }
+            foreach (var old in view.Asked.Where(a => now - a.Value.Sent > AlertWindow).Select(a => a.Key).ToList()) view.Asked.Remove(old);
+        }
+        catch (Exception ex) when (ex is CryptographicException or FormatException or RelayException { Code: "gone" or "bad endpoint" })
+        {
+            _host.Log($"{phone.Name} no longer takes alerts", ex);
+            // Unless the phone has just given a new address.
+            Update(phone.Id, p => p.Push == phone.Push ? p with { Push = null } : p);
+        }
+        catch (Exception ex) when (ex is RelayException or HttpRequestException)
+        {
+            _host.Log($"Couldn't alert {phone.Name}; will try again", ex);
+        }
+
+        async Task SendAsync(string title, string body, string about)
+        {
+            var alert = JsonSerializer.SerializeToUtf8Bytes(new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", waiting = status.PendingRequests.Count }, PhoneSnapshots.Json);
+            var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(phone.Push.P256dh), PhoneCrypto.Decode(phone.Push.Auth));
+            await _relay.PushAsync(pc, token, phone.Push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
         }
     }
+
+    private static string Shorten(string text) => text.Length <= 200 ? text : text[..199] + "…";
 
     // ---------- State ----------
 
@@ -407,7 +455,7 @@ public sealed class PhoneLink
         {
             var missing = _data.Phones.Where(p => !known.Contains(p.Id)).ToList();
             if (missing.Count == 0) return;
-            foreach (var p in missing) { _host.Log($"Phone disconnected: {p.Name}"); _views.Remove(p.Id); }
+            foreach (var p in missing) { _host.PhoneChanged(p.Name, "Disconnected on the phone"); _views.Remove(p.Id); }
             Save(_data with { Phones = _data.Phones.Except(missing).ToList() });
         }
     }
