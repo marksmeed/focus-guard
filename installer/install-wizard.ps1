@@ -23,6 +23,13 @@ if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
     return
 }
 
+if (Test-Path (Join-Path $env:ProgramData 'FocusGuard\config.json')) {
+    Write-Host 'Settings from an earlier FocusGuard install were found. They will be kept.'
+    $pin = Read-Pin 'Parent PIN you used before'
+    & (Join-Path $PSScriptRoot 'install.ps1') -Pin $pin
+    return
+}
+
 $users = @(Get-LocalUser | Where-Object { $_.Enabled } | Select-Object -ExpandProperty Name)
 Write-Host 'Which Windows account should FocusGuard apply to?'
 for ($i = 0; $i -lt $users.Count; $i++) { Write-Host ("  {0}. {1}" -f ($i + 1), $users[$i]) }

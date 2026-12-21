@@ -15,12 +15,17 @@ public sealed record SeenApp
     public string? RuleId { get; init; }
     public string? RuleName { get; init; }
     public Group Group { get; init; }
+    /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
+    public bool Installed { get; init; }
 }
+
+/// <summary>A program found in the Start menu or among Store apps.</summary>
+public sealed record InstalledApp(string Path, string DisplayName);
 
 /// <summary>Keeps the list of seen apps, one entry per program path.</summary>
 public sealed class SeenAppsTracker
 {
-    private const int MaxApps = 300;
+    private const int MaxApps = 1000;
     private static readonly TimeSpan LastSeenResolution = TimeSpan.FromMinutes(1);
 
     private readonly Dictionary<string, SeenApp> _apps = new(StringComparer.OrdinalIgnoreCase);
@@ -70,14 +75,65 @@ public sealed class SeenAppsTracker
         foreach (var pid in _processes.Keys.Where(p => !runningProcessIds.Contains(p)).ToList()) _processes.Remove(pid);
     }
 
-    public List<SeenApp> Snapshot() => _apps.Values.OrderByDescending(a => a.LastSeen).ToList();
+    /// <summary>
+    /// Adds installed programs that haven't run yet (0 starts) and marks known ones as installed. Uses the Start
+    /// menu or Store name when the list only had a file name. Returns true when anything changed.
+    /// </summary>
+    public bool AddInstalled(IEnumerable<InstalledApp> installed, Func<string, (Rule? Rule, Group Group)> classify)
+    {
+        var changed = false;
+        foreach (var item in installed)
+        {
+            if (string.IsNullOrWhiteSpace(item.Path)) continue;
+            if (_apps.TryGetValue(item.Path, out var app))
+            {
+                var exeOnly = string.Equals(app.DisplayName, System.IO.Path.GetFileNameWithoutExtension(app.ExeName), StringComparison.OrdinalIgnoreCase);
+                var updated = app with
+                {
+                    Installed = true,
+                    DisplayName = exeOnly && !string.IsNullOrWhiteSpace(item.DisplayName) ? item.DisplayName.Trim() : app.DisplayName,
+                };
+                if (updated == app) continue;
+                _apps[item.Path] = updated;
+                changed = true;
+                continue;
+            }
+            var (rule, group) = classify(item.Path);
+            var exe = System.IO.Path.GetFileName(item.Path.Replace('/', '\\').Split('\\').Last());
+            _apps[item.Path] = new SeenApp
+            {
+                ExeName = exe,
+                DisplayName = string.IsNullOrWhiteSpace(item.DisplayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : item.DisplayName.Trim(),
+                Path = item.Path, FirstSeen = DateTimeOffset.MinValue, LastSeen = DateTimeOffset.MinValue, Starts = 0,
+                RuleId = rule?.Id, RuleName = rule?.Name, Group = group, Installed = true,
+            };
+            changed = true;
+        }
+        if (changed) Trim();
+        return changed;
+    }
+
+    /// <summary>
+    /// The list with each app's rule and group worked out again from the current rules, so a change the parent
+    /// just made shows at once, not only the next time the app runs. Rules that match on the publisher can only be
+    /// checked while the app runs, so those apps keep what was last seen.
+    /// </summary>
+    public List<SeenApp> Snapshot(Func<SeenApp, (Rule? Rule, Group Group)?>? classify)
+    {
+        var list = _apps.Values.OrderByDescending(a => a.LastSeen).ToList();
+        if (classify is null) return list;
+        return list.Select(a => classify(a) is { } c ? a with { RuleId = c.Rule?.Id, RuleName = c.Rule?.Name, Group = c.Group } : a).ToList();
+    }
+
+    public List<SeenApp> Snapshot() => Snapshot(null);
 
     public SeenApp? Find(string path) => _apps.TryGetValue(path, out var app) ? app : null;
 
     private void Trim()
     {
         if (_apps.Count <= MaxApps) return;
-        foreach (var old in _apps.Values.OrderBy(a => a.LastSeen).Take(_apps.Count - MaxApps).ToList()) _apps.Remove(old.Path);
+        // Installed programs stay; the oldest of the rest go first.
+        foreach (var old in _apps.Values.Where(a => !a.Installed).OrderBy(a => a.LastSeen).Take(_apps.Count - MaxApps).ToList()) _apps.Remove(old.Path);
     }
 }
 

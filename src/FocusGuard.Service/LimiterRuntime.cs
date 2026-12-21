@@ -70,6 +70,48 @@ public sealed class LimiterRuntime
         lock (_gate) _closingSoon = items;
     }
 
+    /// <summary>Adds programs found in the Start menu and Store apps to the list.</summary>
+    public void AddInstalledApps(IReadOnlyList<InstalledApp> installed)
+    {
+        lock (_gate)
+        {
+            var engine = new RuleEngine(_config, _state);
+            var config = _config;
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(new AppInfo(path)); return (r, r?.Group ?? config.DefaultGroup); }))
+                return;
+            _seenDirty = true;
+            SaveSeenNow();
+        }
+    }
+
+    /// <summary>Writes the apps list now, e.g. when the service stops.</summary>
+    public void FlushSeenApps()
+    {
+        lock (_gate) if (_seenDirty) SaveSeenNow();
+    }
+
+    private void SaveSeenNow()
+    {
+        try
+        {
+            _store.SaveSeenApps(_seen.Snapshot());
+            _seenDirty = false;
+            _seenSavedAt = DateTimeOffset.Now;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not save the seen apps list");
+        }
+    }
+
+    private (Rule? Rule, Group Group)? Classify(RuleEngine engine, SeenApp app)
+    {
+        var rule = engine.MatchApp(new AppInfo(app.Path));
+        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { Publishers.Count: > 0 })
+            return null; // Matched on its publisher while running; can't re-check that from the path alone.
+        return (rule, rule?.Group ?? _config.DefaultGroup);
+    }
+
     public SeenApp? FindSeen(string path)
     {
         lock (_gate) return _seen.Find(path);
@@ -163,7 +205,8 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             PruneExpired(now);
-            var mode = new RuleEngine(_config, _state).ActiveMode(now);
+            var engine = new RuleEngine(_config, _state);
+            var mode = engine.ActiveMode(now);
             return new StatusInfo
             {
                 Mode = mode?.Kind.ToString() ?? "Normal",
@@ -176,7 +219,7 @@ public sealed class LimiterRuntime
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
                 DefaultGroup = _config.DefaultGroup,
-                SeenApps = _seen.Snapshot(),
+                SeenApps = _seen.Snapshot(a => Classify(engine, a)),
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",

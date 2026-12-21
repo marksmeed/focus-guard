@@ -25,8 +25,14 @@ internal sealed class ParentForm : Form
     private bool _updatingRadios;
 
     // Now
-    private readonly Panel _banner = new() { AutoSize = true, Padding = new Padding(10), Margin = new Padding(0, 0, 0, 8), Width = PanelWidth };
-    private readonly Label _bannerText = new() { AutoSize = true, MaximumSize = new Size(PanelWidth - 130, 0), Font = Bold() };
+    // A slim strip across the top: grows only as tall as its text, always the full panel width.
+    private readonly FlowLayoutPanel _banner = new()
+    {
+        AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, WrapContents = false,
+        Padding = new Padding(8, 6, 8, 6), Margin = new Padding(0, 0, 0, 8),
+        MinimumSize = new Size(PanelWidth, 0), MaximumSize = new Size(PanelWidth, 0),
+    };
+    private readonly Label _bannerText = new() { AutoSize = true, MaximumSize = new Size(PanelWidth - 130, 0), Font = Bold(), Margin = new Padding(0, 6, 6, 0) };
     private readonly Button _bannerEnd = new() { Text = "End it now", AutoSize = true };
 
     // Blocking
@@ -52,7 +58,7 @@ internal sealed class ParentForm : Form
     private readonly ListView _seen = new()
     {
         View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, ShowItemToolTips = true,
-        Width = PanelWidth - 30, Height = 200,
+        Width = PanelWidth - 30, Height = 300,
     };
 
     // About
@@ -78,12 +84,14 @@ internal sealed class ParentForm : Form
         _idle.Start();
         FormClosed += (_, _) => _idle.Dispose();
 
+        // The status strip sits above two tabs, so the window stays a sensible size on any screen.
         var page = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false };
         page.Controls.Add(BuildBanner());
-        page.Controls.Add(BuildBlockingSection());
-        page.Controls.Add(BuildExtraTimeSection());
-        page.Controls.Add(BuildRequestsSection());
-        page.Controls.Add(BuildAppsSection());
+
+        var tabs = new TabControl { Size = new Size(PanelWidth + 30, 470), Margin = new Padding(0, 0, 0, 6) };
+        tabs.TabPages.Add(Tab("Rules and extra time", BuildBlockingSection(), BuildExtraTimeSection(), BuildRequestsSection()));
+        tabs.TabPages.Add(Tab("Apps on this PC", BuildAppsSection()));
+        page.Controls.Add(tabs);
 
         var changePin = new Button { Text = "Change PIN…", AutoSize = true };
         changePin.Click += async (_, _) => await ChangePinAsync();
@@ -96,11 +104,18 @@ internal sealed class ParentForm : Form
         Controls.Add(page);
     }
 
+    private static TabPage Tab(string title, params Control[] sections)
+    {
+        var tab = new TabPage(title) { AutoScroll = true, Padding = new Padding(6) };
+        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, Location = new Point(6, 6) };
+        stack.Controls.AddRange(sections);
+        tab.Controls.Add(stack);
+        return tab;
+    }
+
     private Control BuildBanner()
     {
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = Padding.Empty };
-        row.Controls.AddRange(new Control[] { _bannerText, _bannerEnd });
-        _banner.Controls.Add(row);
+        _banner.Controls.AddRange(new Control[] { _bannerText, _bannerEnd });
         _banner.Visible = false;
         _bannerEnd.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
         return _banner;
@@ -186,7 +201,7 @@ internal sealed class ParentForm : Form
 
     private Control BuildAppsSection()
     {
-        var box = Section("Apps on this PC");
+        var box = Section("Programs installed or used on this PC");
         var body = Stack();
 
         _search.TextChanged += (_, _) => ShowSeenApps(_allSeen);
@@ -208,7 +223,7 @@ internal sealed class ParentForm : Form
         var buttons = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty };
         buttons.Controls.AddRange(new Control[] { allow, block });
 
-        body.Controls.AddRange(new Control[] { searchRow, _seen, Hint("Ctrl+click to select several. Hover an app to see its file."), buttons });
+        body.Controls.AddRange(new Control[] { searchRow, _seen, Hint("Includes programs in the Start menu and Store apps, even if they haven't been opened yet. Ctrl+click to select several; hover to see the file."), buttons });
         box.Controls.Add(body);
         return box;
     }
@@ -300,6 +315,7 @@ internal sealed class ParentForm : Form
         var active = status.ActiveOverrides.Count > 0;
         _bannerText.Text = string.Join(Environment.NewLine, lines);
         _bannerEnd.Visible = active;
+        _bannerText.MaximumSize = new Size(active ? PanelWidth - 130 : PanelWidth - 20, 0);
         _banner.BackColor = !active ? Color.Gainsboro : status.Mode == "HomeworkMode" ? Color.LightSteelBlue : Color.Khaki;
         _banner.Visible = true;
     }
@@ -341,8 +357,8 @@ internal sealed class ParentForm : Form
         {
             string.IsNullOrWhiteSpace(a.DisplayName) ? a.ExeName : a.DisplayName,
             StatusText(a),
-            a.Starts.ToString(),
-            Format.When(a.LastSeen),
+            a.Starts == 0 ? "–" : a.Starts.ToString(),
+            a.Starts == 0 ? "never" : Format.When(a.LastSeen),
         };
 
         var byPath = apps.ToDictionary(a => a.Path, StringComparer.OrdinalIgnoreCase);

@@ -89,17 +89,25 @@ New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
 # SYSTEM and Administrators can change settings; everyone else can only read them.
 icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
 
-& $serviceExe init-config
-if ($LASTEXITCODE -ne 0) { throw 'Could not write the default settings.' }
-& $serviceExe set-pin $Pin
-if ($LASTEXITCODE -ne 0) { throw 'Could not set the parent PIN.' }
-
 $configPath = Join-Path $dataDir 'config.json'
-$config = Get-Content $configPath -Raw | ConvertFrom-Json
-$config.enforcedUsers = @($EnforceUser)
-$config.hardenServices = [bool]$Harden
-$config.enabled = [bool]$StartEnabled
-$config | ConvertTo-Json -Depth 10 | Set-Content -Path $configPath -Encoding UTF8
+if (Test-Path $configPath) {
+    # Settings kept from an earlier install: keep them as they are, but only with the PIN that goes with them.
+    Write-Host 'Found your settings from before; keeping them.'
+    & $serviceExe set-pin $Pin $Pin | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'That is not the PIN for the settings kept from before. Use your old PIN.' }
+}
+else {
+    & $serviceExe init-config
+    if ($LASTEXITCODE -ne 0) { throw 'Could not write the default settings.' }
+    & $serviceExe set-pin $Pin
+    if ($LASTEXITCODE -ne 0) { throw 'Could not set the parent PIN.' }
+
+    $config = Get-Content $configPath -Raw | ConvertFrom-Json
+    $config.enforcedUsers = @($EnforceUser)
+    $config.hardenServices = [bool]$Harden
+    $config.enabled = [bool]$StartEnabled
+    $config | ConvertTo-Json -Depth 10 | Set-Content -Path $configPath -Encoding UTF8
+}
 
 Write-Host 'Creating the two services...'
 foreach ($svc in @(

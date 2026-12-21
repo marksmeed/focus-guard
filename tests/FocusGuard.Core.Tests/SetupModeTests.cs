@@ -120,3 +120,46 @@ public class SetupModeTests
         }
     }
 }
+
+public class InstalledAppsTests
+{
+    private static readonly Rule Chat = new() { Id = "chatgpt", Name = "ChatGPT", Kind = RuleKind.App, Group = Group.Blocked, ExeNames = new() { "ChatGPT.exe" } };
+
+    [Fact]
+    public void Installed_apps_are_listed_before_they_run_and_keep_their_names()
+    {
+        var t = new SeenAppsTracker();
+        var changed = t.AddInstalled(
+            new[] { new InstalledApp(@"C:\Program Files\WindowsApps\OpenAI.ChatGPT\app\ChatGPT.exe", "ChatGPT") },
+            _ => (Chat, Group.Blocked));
+        Assert.True(changed);
+        var app = Assert.Single(t.Snapshot());
+        Assert.Equal("ChatGPT", app.DisplayName);
+        Assert.Equal(0, app.Starts);
+        Assert.True(app.Installed);
+        Assert.Equal(Group.Blocked, app.Group);
+
+        Assert.False(t.AddInstalled(new[] { new InstalledApp(app.Path, "ChatGPT") }, _ => (Chat, Group.Blocked)));
+    }
+
+    [Fact]
+    public void Running_app_found_later_in_the_start_menu_gets_its_proper_name()
+    {
+        var t = new SeenAppsTracker();
+        t.Observe(1, @"C:\Games\game.exe", null, Group.Blocked, DateTimeOffset.Now);
+        t.AddInstalled(new[] { new InstalledApp(@"C:\Games\game.exe", "Space Game") }, _ => (null, Group.Blocked));
+        var app = Assert.Single(t.Snapshot());
+        Assert.Equal("Space Game", app.DisplayName);
+        Assert.Equal(1, app.Starts);
+    }
+
+    [Fact]
+    public void Snapshot_uses_the_current_rules()
+    {
+        var t = new SeenAppsTracker();
+        t.Observe(1, @"C:\x\ChatGPT.exe", null, Group.Blocked, DateTimeOffset.Now);
+        var app = Assert.Single(t.Snapshot(_ => (Chat with { Group = Group.Always }, Group.Always)));
+        Assert.Equal(Group.Always, app.Group);
+        Assert.Equal("chatgpt", app.RuleId);
+    }
+}
