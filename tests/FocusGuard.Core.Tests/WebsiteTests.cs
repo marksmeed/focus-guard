@@ -240,12 +240,14 @@ public class WebsiteTests
     [InlineData("youtube.com", "youtube.com", true)]
     [InlineData("www.youtube.com", "youtube.com", true)]
     [InlineData("www.youtube.com - Memory usage - 40 MB", "youtube.com", true)]
+    [InlineData("youtube.com - Network error", "youtube.com", true)]
+    [InlineData("www.youtube.com - Network error - Memory usage - 40 MB", "youtube.com", true)]
     [InlineData("Song - YouTube", "youtube.com", false)]
     [InlineData("chess.com - Play Chess Online", "chess.com", false)]
     public void Knows_the_browsers_blocked_page(string title, string host, bool blocked)
     {
         Assert.Equal(blocked, PageTitles.IsBlockedPage(title, host));
-        Assert.Equal(blocked, PageTitles.IsBlockedWindow(title + " - Google Chrome", host) || title.Contains("Memory"));
+        Assert.Equal(blocked, PageTitles.IsBlockedWindow(title + " - Google Chrome", host) || title.Contains("Memory") || title.Contains("Network"));
     }
 
     [Fact]
@@ -253,6 +255,7 @@ public class WebsiteTests
     {
         var mark = PageTitles.SiteMark("(2) Song one - YouTube");
         Assert.Equal("YouTube", mark);
+        Assert.Equal("YouTube", PageTitles.SiteMark("Song one - YouTube - Audio playing - Memory usage - 210 MB"));
         Assert.True(PageTitles.HasMark("Song two - YouTube", mark!));
         Assert.True(PageTitles.HasMark("Song two - YouTube - Audio playing", mark!));
         Assert.True(PageTitles.HasMark("YouTube", mark!));

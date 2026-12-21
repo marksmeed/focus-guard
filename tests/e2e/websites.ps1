@@ -35,7 +35,16 @@ function Check([string] $what, [int] $seconds, [scriptblock] $test) {
     Write-Host "FAIL  $what (waited ${seconds}s)" -ForegroundColor Red
     Write-Host "      tabs: $((Tabs | ForEach-Object { $_.title }) -join ' | ')"
     Write-Host "      windows: $((Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ' | ')"
+    Write-Host "      tab names: $(TabNames)"
     $script:failed++
+}
+# What the browser tells screen readers its tabs are called, which is what FocusGuard sees.
+function TabNames {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+    (Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object {
+        [System.Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle).FindAll('Descendants', $tab) | ForEach-Object { $_.Current.Name }
+    }) -join ' | '
 }
 
 function Tabs { try { (Invoke-RestMethod "http://127.0.0.1:$debug/json" -TimeoutSec 3) | Where-Object type -eq 'page' } catch { @() } }
@@ -127,6 +136,7 @@ Shot 'countdown'
 Check 'Times end: the page is then blocked' 60 { HasTab 'video.test' }
 Check 'Times end: it is in the activity list' 10 { (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'video.test' -and $_.kind -eq 'Blocked' } }
 Start-Sleep 3
+Write-Host "      tab names: $(TabNames)"
 Shot 'blocked'
 
 $rule = (Send @{ command = 'status' }).status.sites | Where-Object site -eq 'video.test'
@@ -144,9 +154,8 @@ Check 'Background: the allowed tabs are untouched' 1 { (HasTab 'Welcome - Real s
 Send @{ command = 'askForTime'; ruleId = 'site:other.test'; minutes = 15 } | Out-Null
 Check 'Asking: one unlisted site can be asked for' 5 { (Send @{ command = 'status' }).status.pendingRequests | Where-Object itemName -eq 'other.test' }
 Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = 'site:other.test'; minutes = 10 } | Out-Null
-Start-Sleep 8
-Open "http://other.test:$port/"
-Check 'Asking: once approved it opens' 20 { HasTab 'Welcome - Real other.test' }
+# The browser needs a moment to hear about the change, so keep trying the way a child would.
+Check 'Asking: once approved it opens' 30 { Open "http://other.test:$port/"; Start-Sleep 1; HasTab 'Welcome - Real other.test' }
 Send @{ command = 'clearOverrides' } | Out-Null
 
 Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\Policies\Google\Chrome'
@@ -169,37 +178,12 @@ VideoTimes $true
 Start-Sleep 4
 StartBrowser $edge 9333 @("http://other.test:$port/", "http://video.test:$port/")
 Check 'Edge: an unlisted site is blocked' 40 { HasTab 'other.test' }
+Write-Host "      tab names: $(TabNames)"
 Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
 Start-Sleep 6
 VideoTimes $false
 Check 'Edge: the page is blocked when its time ends' 75 { HasTab 'video.test' }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
-
-# The Parent panel's new page, for a look.
-Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
-Start-Sleep 8
-Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
-[System.Windows.Forms.SendKeys]::SendWait("$pin{ENTER}")
-Start-Sleep 5
-Add-Type @'
-using System; using System.Runtime.InteropServices; using System.Text;
-public static class Win {
-  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
-  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
-  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string c, string t);
-  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
-  public struct R { public int L, T, Rt, B; }
-  public static bool Click(string title, int x, int y) {
-    var h = FindWindow(null, title); if (h == IntPtr.Zero) return false;
-    GetWindowRect(h, out var r); SetCursorPos(r.L + x, r.T + y); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); return true; }
-}
-'@
-foreach ($y in 184, 144) {
-    $found = [Win]::Click("FocusGuard $([char]0x2013) Parent", 80, $y)
-    Write-Host "Parent panel open: $found"
-    Start-Sleep 2
-    Shot "parent-$y"
-}
 
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) -and -not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') }

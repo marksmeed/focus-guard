@@ -24,3 +24,29 @@ jobs:
       - name: Check the website rules
         shell: pwsh
         run: tests/e2e/websites.ps1 -Build out/FocusGuard
+
+  # Pictures of every screen, with a made-up child and apps, for checking the look and for the user guide.
+  screens:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build Setup
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+          Compress-Archive out/FocusGuard/* out/payload.zip
+          dotnet publish src/FocusGuard.Setup -c Release -o out/setup "-p:PayloadZip=$PWD/out/payload.zip"
+      - name: Take the pictures
+        shell: pwsh
+        run: tests/e2e/screens.ps1 -Setup out/setup/FocusGuard-Setup.exe -Out out/shots
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screens
+          path: out/shots

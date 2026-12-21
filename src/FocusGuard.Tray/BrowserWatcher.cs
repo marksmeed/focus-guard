@@ -22,6 +22,7 @@ internal sealed class BrowserWatcher : IDisposable
         public string? Host;
         public string Title = "";
         public bool Blocked;      // The page showing was not allowed when last checked.
+        public bool Reloaded;     // It has been reloaded since then, so what shows now is the browser's own answer.
         public int Tries;
         public DateTime TriedAt;
     }
@@ -101,24 +102,25 @@ internal sealed class BrowserWatcher : IDisposable
 
     private static bool IsBlockedPage(BrowserWindows browsers, BrowserWindows.Window window, string host) =>
         browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected) is { } tab
-            ? PageTitles.IsBlockedPage(tab.Name, host)
-            : PageTitles.IsBlockedWindow(BrowserWindows.Title(window.Handle), host);
+            && PageTitles.IsBlockedPage(tab.Name, host) || PageTitles.IsBlockedWindow(BrowserWindows.Title(window.Handle), host);
 
     private void Act(BrowserWindows browsers, BrowserWindows.Window window, WindowState state, SiteVerdict verdict, DateTime now)
     {
         var due = now - state.TriedAt >= BetweenTries;
         if (verdict.CloseNow)
         {
-            if (!state.Blocked) { state.Blocked = true; state.Tries = 0; }
+            if (!state.Blocked) { state.Blocked = true; state.Reloaded = false; state.Tries = 0; }
             if (!due) return;
-            if (IsBlockedPage(browsers, window, verdict.Host)) { state.Tries = 0; return; }
+            // A page can call itself anything, so its title only counts after a reload.
+            if (state.Reloaded && IsBlockedPage(browsers, window, verdict.Host)) { state.Tries = 0; return; }
             state.TriedAt = now;
-            // Reload first. A page can object ("Leave site?"), so then close the tab, then the window, then the browser.
+            // Reload first; the browser can take several seconds to pick up a rule change. A page can also object
+            // ("Leave site?"), so then close the tab, then the window, then the browser.
             switch (++state.Tries)
             {
-                case <= 3: browsers.Reload(window.Handle); break;
-                case <= 5: if (!browsers.CloseTab(window.Handle)) BrowserWindows.CloseWindow(window.Handle); break;
-                case <= 7: BrowserWindows.CloseWindow(window.Handle); break;
+                case <= 5: browsers.Reload(window.Handle); state.Reloaded = true; break;
+                case <= 7: if (!browsers.CloseTab(window.Handle)) BrowserWindows.CloseWindow(window.Handle); break;
+                case <= 9: BrowserWindows.CloseWindow(window.Handle); break;
                 default: Kill(window.ProcessId); break;
             }
             return;
@@ -131,7 +133,7 @@ internal sealed class BrowserWatcher : IDisposable
             if (!due) return;
             state.TriedAt = now;
             browsers.Reload(window.Handle);
-            if (++state.Tries >= 6) state.Blocked = false;
+            if (++state.Tries >= 10) state.Blocked = false;
             return;
         }
         state.Blocked = false;
