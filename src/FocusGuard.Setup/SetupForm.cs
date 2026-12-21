@@ -60,7 +60,8 @@ internal sealed class SetupForm : Form
     public SetupForm()
     {
         Text = "FocusGuard Setup";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
+        // No Windows title bar: the teal design runs to the top, with our own minimise and close buttons.
+        FormBorderStyle = FormBorderStyle.None;
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -79,6 +80,8 @@ internal sealed class SetupForm : Form
         Controls.Add(_content);
         Controls.Add(footer);
         Controls.Add(_steps);
+        AddCaptionButtons();
+        foreach (var c in new Control[] { _steps, _content, footer }) c.MouseDown += DragWindow;
 
         _doUpdate.Selected = true;
         _doUpdate.Click += (_, _) => { _doUpdate.Selected = true; _doRemove.Selected = false; _keepSettings.Visible = false; };
@@ -103,6 +106,65 @@ internal sealed class SetupForm : Form
         ShowPage(Page.Welcome);
     }
 
+    private readonly Label _close = CaptionButton("\uE8BB");
+    private readonly Label _minimise = CaptionButton("\uE921");
+
+    private static Label CaptionButton(string glyph) => new()
+    {
+        Text = glyph, Font = Ui.Icon(9f), ForeColor = Ui.TextSecondary, BackColor = Color.White, AutoSize = false,
+        Size = new Size(46, 32), TextAlign = ContentAlignment.MiddleCenter,
+    };
+
+    private void AddCaptionButtons()
+    {
+        void Place()
+        {
+            _close.Location = new Point(_content.ClientSize.Width - 46, 0);
+            _minimise.Location = new Point(_content.ClientSize.Width - 92, 0);
+        }
+        _content.Resize += (_, _) => Place();
+        Place();
+        _close.MouseEnter += (_, _) => { _close.BackColor = Color.FromArgb(196, 43, 28); _close.ForeColor = Color.White; };
+        _close.MouseLeave += (_, _) => { _close.BackColor = Color.White; _close.ForeColor = Ui.TextSecondary; };
+        _minimise.MouseEnter += (_, _) => _minimise.BackColor = Ui.WindowBg;
+        _minimise.MouseLeave += (_, _) => _minimise.BackColor = Color.White;
+        _close.Click += (_, _) => Close();
+        _minimise.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        new ToolTip().SetToolTip(_close, "Close");
+        new ToolTip().SetToolTip(_minimise, "Minimise");
+    }
+
+    private void DragWindow(object? sender, MouseEventArgs e)
+    {
+        if (e.Button != MouseButtons.Left) return;
+        ReleaseCapture();
+        SendMessage(Handle, 0xA1 /* WM_NCLBUTTONDOWN */, (IntPtr)2 /* HTCAPTION */, IntPtr.Zero);
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool ReleaseCapture();
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ClassStyle |= 0x20000; // CS_DROPSHADOW, so the borderless window still stands out
+            cp.Style |= 0x20000;      // WS_MINIMIZEBOX, so the taskbar button can minimise and restore it
+            return cp;
+        }
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        using var pen = new Pen(Ui.Border);
+        e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+    }
+
     private bool Removing => _state == PcState.Installed && _doRemove.Selected;
 
     /// <summary>The pages this run goes through, for the step list on the left.</summary>
@@ -122,7 +184,8 @@ internal sealed class SetupForm : Form
         Control? focus = null;
         _content.SuspendLayout();
         _content.Controls.Clear();
-        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 26), BackColor = Color.White };
+        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 36), BackColor = Color.White };
+        stack.MouseDown += DragWindow;
         _back.Visible = page is Page.Account or Page.Pin or Page.Ready;
         _cancel.Visible = page is Page.Welcome;
         _next.Visible = page != Page.Working;
@@ -267,6 +330,11 @@ internal sealed class SetupForm : Form
                 break;
         }
         _content.Controls.Add(stack);
+        _content.Controls.Add(_minimise);
+        _content.Controls.Add(_close);
+        _minimise.BringToFront();
+        _close.BringToFront();
+        _close.Visible = page != Page.Working; // never leave FocusGuard half installed
         _content.ResumeLayout();
         // Focus only once the page is on screen: WinForms refuses to focus a control that isn't visible yet.
         if (focus is not null) BeginInvoke((Action)(() => { if (focus.CanFocus) focus.Focus(); }));
