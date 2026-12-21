@@ -213,6 +213,8 @@ public sealed class PipeServer : BackgroundService
     private string? CheckPin(string? pin, DateTimeOffset now, bool allowWhenUnset)
     {
         var stored = _runtime.Config.ParentPin;
+        if (stored is null && _runtime.SettingsLost)
+            return "FocusGuard's settings were lost, so blocking stays on. To set a new PIN, run FocusGuard Setup again.";
         if (stored is null)
             return allowWhenUnset ? null : "No parent PIN has been set yet.";
         if (string.IsNullOrEmpty(pin))

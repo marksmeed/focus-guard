@@ -25,6 +25,12 @@ public sealed class LimiterRuntime
 
     public PinAttemptLimiter PinAttempts { get; private set; } = new();
 
+    /// <summary>
+    /// The settings and every copy of them were lost after FocusGuard had been set up, so there is no PIN. A new
+    /// PIN can't then be chosen from the tray, or anyone at the PC could choose it.
+    /// </summary>
+    public bool SettingsLost { get; private set; }
+
     /// <summary>The running version, e.g. "0.2.0".</summary>
     public static string AppVersion
     {
@@ -39,6 +45,8 @@ public sealed class LimiterRuntime
 
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
     public string UpdateStatus { get => _updateStatus; set => _updateStatus = value; }
+    public int? UpdatePercent { get; set; }
+    public string? UpdatingTo { get; set; }
 
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
@@ -65,14 +73,23 @@ public sealed class LimiterRuntime
         var (config, configSource) = store.TryLoad<LimiterConfig>(store.ConfigPath);
         var (state, stateSource) = store.TryLoad<LimiterState>(store.StatePath);
         var restored = false;
-        if (config is null)
+        if (config is null && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { } vaulted)
+        {
+            // Both settings files are gone, but the protected copy is there: carry on with the parent's own settings.
+            config = vaulted;
+            configSource = Store.LoadSource.Backup;
+            _log.LogWarning("The settings files were missing or unreadable; restored them from the protected copy");
+            restored = true;
+        }
+        else if (config is null)
         {
             config = DefaultConfig.Create();
-            if (store.LooksUsed())
+            if (store.LooksUsed() || (OperatingSystem.IsWindows() && ConfigVault.Exists()))
             {
                 // The settings were deleted or destroyed after FocusGuard had been set up. Don't fall back to an open
                 // state: keep blocking on, so the parent notices and sets things up again.
                 config = config with { Enabled = true };
+                SettingsLost = true;
                 _log.LogWarning("The settings file was missing or unreadable; starting with blocking on");
                 restored = true;
             }
@@ -92,7 +109,8 @@ public sealed class LimiterRuntime
         _state = state ?? new LimiterState();
         PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
         PinAttempts.Changed = attempts => UpdateState(s => s with { PinAttempts = attempts });
-        if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) store.SaveConfig(_config);
+        if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
+        else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
         if (_owner && restored)
@@ -176,7 +194,7 @@ public sealed class LimiterRuntime
             var (next, done) = AppCategories.AutoSort(_config, toSort, _categories);
             if (done.Count == 0) return false;
             _config = next;
-            _store.SaveConfig(_config);
+            SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
             sorted = done;
         }
@@ -214,7 +232,7 @@ public sealed class LimiterRuntime
         {
             var engine = new RuleEngine(_config, _state);
             var config = _config;
-            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(new AppInfo(path)); return (r, r?.Group ?? config.DefaultGroup); }))
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
                 return;
             _seenDirty = true;
             SaveSeenNow();
@@ -241,10 +259,31 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>Saves the settings file and, on Windows, the protected copy (only once a PIN is set).</summary>
+    private void SaveConfigNow()
+    {
+        _store.SaveConfig(_config);
+        if (OperatingSystem.IsWindows() && _config.ParentPin is not null)
+        {
+            ConfigVault.Save(_config, _log);
+            SettingsLost = false;
+        }
+    }
+
+    /// <summary>The app at a path, with its signer when a rule for its file name needs one (e.g. Chrome).</summary>
+    private static AppInfo AppForPath(string path, LimiterConfig config)
+    {
+        var exe = new AppInfo(path).ExeName;
+        if (OperatingSystem.IsWindows() && config.Rules.Any(r => r.SignedBy.Count > 0 &&
+                r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))))
+            return new AppInfo(path, NativeMethods.TrustedPublisher(path));
+        return new AppInfo(path);
+    }
+
     private (Rule? Rule, Group Group)? Classify(RuleEngine engine, SeenApp app)
     {
-        var rule = engine.MatchApp(new AppInfo(app.Path));
-        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { Publishers.Count: > 0 })
+        var rule = engine.MatchApp(AppForPath(app.Path, _config));
+        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
         return (rule, rule?.Group ?? _config.DefaultGroup);
     }
@@ -336,7 +375,7 @@ public sealed class LimiterRuntime
                     }
                     else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
                     {
-                        _store.SaveConfig(_config);
+                        SaveConfigNow();
                         NoteProtected("The settings file was changed outside FocusGuard, so the change was undone");
                     }
                     _configStamp = Stamp(_store.ConfigPath);
@@ -400,12 +439,30 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             _config = change(_config);
-            _store.SaveConfig(_config);
+            SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
         }
     }
 
     /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _lastAlert = new();
+
+    /// <summary>
+    /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
+    /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
+    /// </summary>
+    public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
+    {
+        _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
+        var now = DateTimeOffset.Now;
+        lock (_gate)
+        {
+            if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
+            _lastAlert[key] = now;
+        }
+        _activity.Add(new ActivityEntry(now, ActivityType.Alert, item, detail));
+    }
+
     private void NoteProtected(string detail)
     {
         _log.LogWarning("{Detail}", detail);
@@ -566,6 +623,8 @@ public sealed class LimiterRuntime
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
+                UpdatePercent = UpdatePercent,
+                UpdatingTo = UpdatingTo,
             };
         }
     }

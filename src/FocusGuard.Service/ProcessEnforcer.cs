@@ -26,8 +26,55 @@ public sealed class ProcessEnforcer : BackgroundService
 
     private bool IsSignedByMicrosoftCached(string path)
     {
-        if (!_microsoftCache.TryGetValue(path, out var ok)) _microsoftCache[path] = ok = NativeMethods.IsSignedByMicrosoft(path);
+        var key = FileKey(path);
+        if (_microsoftCache.Count > 5000) _microsoftCache.Clear();
+        if (!_microsoftCache.TryGetValue(key, out var ok)) _microsoftCache[key] = ok = NativeMethods.IsSignedByMicrosoft(path);
         return ok;
+    }
+
+    private readonly Dictionary<string, bool> _placedCache = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Windows' own files in the Windows folder belong to TrustedInstaller or SYSTEM. One that belongs to an
+    /// administrator or a user was copied there by a person, so the parent hears about it.
+    /// </summary>
+    private void NoteIfPlacedInWindows(string path)
+    {
+        if (!path.StartsWith(_folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return;
+        var key = FileKey(path);
+        if (!_placedCache.TryGetValue(key, out var placed))
+        {
+            placed = false;
+            try
+            {
+                var owner = new FileInfo(path).GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value;
+                placed = owner is not null && (owner == "S-1-5-32-544" || owner.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
+                                               owner.StartsWith("S-1-12-1-", StringComparison.Ordinal));
+            }
+            catch
+            {
+                // Can't read the owner: say nothing.
+            }
+            if (_placedCache.Count > 5000) _placedCache.Clear();
+            _placedCache[key] = placed;
+        }
+        if (placed)
+            _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
+                $"Running from the Windows folder, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
+    }
+
+    /// <summary>A cache key that changes when the file is replaced: its path, size and last change time.</summary>
+    private static string FileKey(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{info.CreationTimeUtc.Ticks}";
+        }
+        catch
+        {
+            return path + "|?";
+        }
     }
     private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
@@ -66,7 +113,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
-        var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0);
+        var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0 || r.SignedBy.Count > 0);
         var sessionLimited = new Dictionary<int, bool>();
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
@@ -90,7 +137,12 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (!limited) continue;
 
                 var path = NativeMethods.GetProcessPath(process.Id);
-                if (path is null || Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached)) continue;
+                if (path is null) continue;
+                if (Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached))
+                {
+                    NoteIfPlacedInWindows(path);
+                    continue;
+                }
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);
@@ -213,7 +265,8 @@ public sealed class ProcessEnforcer : BackgroundService
 
     private string? GetPublisher(string path)
     {
-        if (_publisherCache.TryGetValue(path, out var cached)) return cached;
+        var key = FileKey(path);
+        if (_publisherCache.TryGetValue(key, out var cached)) return cached;
         string? subject = null;
         try
         {
@@ -224,6 +277,7 @@ public sealed class ProcessEnforcer : BackgroundService
         {
             // Unsigned program: no publisher to match.
         }
-        return _publisherCache[path] = subject;
+        if (_publisherCache.Count > 5000) _publisherCache.Clear();
+        return _publisherCache[key] = subject;
     }
 }

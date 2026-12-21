@@ -22,6 +22,17 @@ public static class Essentials
     };
 
     /// <summary>
+    /// Programs in the Windows folder that open another computer, a whole other Windows, or web pages outside the
+    /// website rules. They are treated like any other app: blocked unless the parent allows them.
+    /// </summary>
+    private static readonly HashSet<string> WindowsToolsTreatedAsApps = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "mstsc.exe", "msrdc.exe", "msra.exe", "quickassist.exe", "WindowsSandbox.exe", "WindowsSandboxClient.exe",
+        "WindowsSandboxRemoteSession.exe", "vmconnect.exe", "hh.exe", "mshta.exe", "wsl.exe", "wslhost.exe",
+        "wslg.exe", "bash.exe", "iexplore.exe",
+    };
+
+    /// <summary>
     /// True when the process must never be closed: programs in the Windows folder (but not its writable corners),
     /// FocusGuard's own folder, Microsoft Defender's folders, and OneDrive when it is signed by Microsoft.
     /// </summary>
@@ -31,9 +42,14 @@ public static class Essentials
         if (string.IsNullOrWhiteSpace(fullPath)) return true; // Unknown path: we cannot judge it, so leave it alone.
         var path = fullPath.Replace('/', '\\');
 
-        if (IsUnder(path, folders.InstallDir)) return true;
+        var exe = path.Split('\\').Last();
+        // FocusGuard's own programs, by name and only directly in its folder: anything else put there is an ordinary app.
+        if (IsUnder(path, folders.InstallDir))
+            return exe.StartsWith("FocusGuard.", StringComparison.OrdinalIgnoreCase) && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+                   string.Equals(path[..path.LastIndexOf('\\')], folders.InstallDir.Replace('/', '\\').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         if (IsUnder(path, folders.Windows))
-            return !WritableWindowsFolders.Any(w => IsUnder(path, Path.Combine(folders.Windows, w)));
+            return !WindowsToolsTreatedAsApps.Contains(exe) &&
+                   !WritableWindowsFolders.Any(w => IsUnder(path, Path.Combine(folders.Windows, w)));
 
         if (IsUnder(path, Path.Combine(folders.ProgramData, @"Microsoft\Windows Defender")) ||
             IsUnder(path, Path.Combine(folders.ProgramFiles, "Windows Defender")) ||
@@ -41,7 +57,6 @@ public static class Essentials
             return true;
 
         // OneDrive installs per user (in AppData) as well as in Program Files, so its folder alone proves nothing.
-        var exe = path.Split('\\').Last();
         if (string.Equals(exe, "OneDrive.exe", StringComparison.OrdinalIgnoreCase) &&
             (path.Contains(@"\Microsoft\OneDrive\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Microsoft OneDrive\", StringComparison.OrdinalIgnoreCase)))
             return isSignedByMicrosoft?.Invoke(fullPath) == true;

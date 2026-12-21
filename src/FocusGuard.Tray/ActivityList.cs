@@ -81,6 +81,7 @@ internal sealed class ActivityList : UserControl
         ActivityType.Asked => (Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, "Asked for more time"),
         ActivityType.Allowed => (Theme.Glyph.Unlock, Theme.Ok, Theme.OkBg, "Allowed"),
         ActivityType.Protected => (Theme.Glyph.Shield, Theme.Stop, Theme.StopBg, "Settings protected"),
+        ActivityType.Alert => (Theme.Glyph.Shield, Theme.Stop, Theme.StopBg, "Check this"),
         ActivityType.Sorted => (Theme.Glyph.Calendar, Theme.Accent, Theme.AccentLight, "Sorted"),
         ActivityType.Phone => (Theme.Glyph.Phone, Theme.Accent, Theme.AccentLight, "Phone"),
         ActivityType.Setting => (Theme.Glyph.Settings, Theme.Neutral, Theme.NeutralBg, "Setting"),

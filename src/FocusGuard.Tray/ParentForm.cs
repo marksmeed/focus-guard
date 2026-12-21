@@ -62,6 +62,8 @@ internal sealed class ParentForm : ChromeForm
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
     private readonly RadioCard _allowUnlisted = new("Allowed, except apps I block", "Anything not on a list can be used.");
     private readonly Label _updateStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly ProgressBar _updateBar = new() { Width = 300, Height = 8, Minimum = 0, Maximum = 100, Visible = false, Margin = new Padding(3, 6, 3, 0), Style = ProgressBarStyle.Continuous };
+    private string? _updatingShown;
 
     /// <param name="pin">The PIN the parent typed to open the panel; the service checks it again on every change.</param>
     public ParentForm(string pin)
@@ -686,8 +688,10 @@ internal sealed class ParentForm : ChromeForm
         upText.Controls.Add(Theme.Label("Updates", Theme.CardTitle));
         _updateStatus.MaximumSize = new Size(460, 0);
         upText.Controls.Add(_updateStatus);
+        upText.Controls.Add(_updateBar);
         var check = new FlatButton("Check for updates") { Anchor = AnchorStyles.Right };
-        check.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckForUpdates }, "Checking for updates…");
+        check.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckForUpdates },
+            "Checking for updates… If there is one, FocusGuard downloads it, then closes and opens again here.");
         upGrid.Controls.Add(upText, 0, 0);
         upGrid.Controls.Add(check, 1, 0);
         updates.Controls.Add(upGrid);
@@ -791,6 +795,13 @@ internal sealed class ParentForm : ChromeForm
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
+        _updateBar.Visible = status.UpdatePercent is not null;
+        if (status.UpdatePercent is { } percent) _updateBar.Value = Math.Clamp(percent, 0, 100);
+        if (status.UpdatingTo is { } version && _updatingShown != version)
+        {
+            _updatingShown = version;
+            ShowMessage(true, $"Installing version {version}. This window will close and open again in about a minute.");
+        }
         if (_pages.TryGetValue("activity", out var activityPage) && activityPage.Visible && DateTime.Now - _activityLoaded > TimeSpan.FromSeconds(10))
             _ = LoadActivityAsync();
     }

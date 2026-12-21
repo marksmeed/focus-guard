@@ -24,6 +24,8 @@ public enum ActivityType
     Setting,
     /// <summary>The settings were changed or removed from outside FocusGuard, and FocusGuard put them back.</summary>
     Protected,
+    /// <summary>Something that may be an attempt to get round FocusGuard (clock changed, FocusGuard stopped, Safe Mode...).</summary>
+    Alert,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

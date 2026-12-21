@@ -4,6 +4,9 @@ namespace FocusGuard.Core.Tests;
 
 public class SetupModeTests
 {
+    private const string Google = "CN=Google LLC, O=Google LLC, L=Mountain View, S=California, C=US";
+    private const string Ms = "CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US";
+
     private static readonly DateTimeOffset Now = new(2026, 12, 21, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
@@ -110,7 +113,7 @@ public class SetupModeTests
         var word = RuleEditor.SetAppGroup(config, @"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE", Group.Blocked);
         var e2 = new RuleEngine(word, new LimiterState(), TimeZoneInfo.Utc);
         Assert.False(e2.EvaluateApp(new AppInfo(@"C:\Program Files\Microsoft Office\root\Office16\WINWORD.EXE"), Now).Allowed);
-        Assert.True(e2.EvaluateApp(new AppInfo(@"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE"), Now).Allowed);
+        Assert.True(e2.EvaluateApp(new AppInfo(@"C:\Program Files\Microsoft Office\root\Office16\EXCEL.EXE", Ms), Now).Allowed);
     }
 
     [Fact]
@@ -126,10 +129,17 @@ public class SetupModeTests
     public void ChromeIsOnlyChromeInItsOwnFolder()
     {
         var engine = new RuleEngine(DefaultConfig.Create(), new LimiterState(), TimeZoneInfo.Utc);
-        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Program Files\Google\Chrome\Application\chrome.exe"), Now).Allowed);
-        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\Downloads\chrome.exe"), Now).Allowed);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Program Files\Google\Chrome\Application\chrome.exe", Google), Now).Allowed);
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\AppData\Local\Google\Chrome\Application\chrome.exe", Google), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\Downloads\chrome.exe", Google), Now).Allowed);
+        // Same folder names somewhere else, or no valid Google signature: not Chrome.
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\Program Files\Google\Chrome\Application\chrome.exe"), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"C:\Users\sam\AppData\Local\Google\Chrome\Application\chrome.exe"), Now).Allowed);
+        Assert.False(engine.EvaluateApp(new AppInfo(@"D:\x\Program Files\Google\Chrome\Application\chrome.exe", null), Now).Allowed);
+        // Word from the Microsoft Store.
+        Assert.True(engine.EvaluateApp(new AppInfo(@"C:\Program Files\WindowsApps\Microsoft.Office.Desktop.Word_16051.17126.20132.0_x86__8wekyb3d8bbwe\Office16\WINWORD.EXE", Ms), Now).Allowed);
         // Older settings get the folders added.
-        var old = DefaultConfig.Create() with { Rules = DefaultConfig.Create().Rules.Select(r => r with { Folders = new() }).ToList() };
+        var old = DefaultConfig.Create() with { Rules = DefaultConfig.Create().Rules.Select(r => r with { Folders = new(), SignedBy = new() }).ToList() };
         var migrated = DefaultConfig.AddKnownFolders(old);
         Assert.NotEmpty(migrated.Rules.Single(r => r.Id == "chrome").Folders);
         Assert.NotEmpty(migrated.Rules.Single(r => r.Id == "office").Folders);
