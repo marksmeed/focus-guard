@@ -1,5 +1,7 @@
 using System.Diagnostics;
 using System.Runtime.Versioning;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -14,23 +16,35 @@ namespace FocusGuard.Service;
 [SupportedOSPlatform("windows")]
 public static class DataFolderSecurity
 {
-    private const string SystemSid = "*S-1-5-18";
-    private const string AdminsSid = "*S-1-5-32-544";
-    private const string UsersSid = "*S-1-5-32-545";
-
     public static void Apply(Store store, ILogger log)
     {
         try
         {
             Directory.CreateDirectory(store.Directory);
             Directory.CreateDirectory(store.TrayDirectory);
-            Icacls(log, store.Directory, "/inheritance:r", "/grant:r", $"{SystemSid}:(OI)(CI)F", $"{AdminsSid}:(OI)(CI)RX");
-            Icacls(log, store.TrayDirectory, "/inheritance:r", "/grant:r", $"{SystemSid}:(OI)(CI)F", $"{AdminsSid}:(OI)(CI)M", $"{UsersSid}:(OI)(CI)RX");
+            // The folder's list is built from scratch, so entries left by older versions (such as Users: read) go.
+            SetOnly(store.Directory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl),
+                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.ReadAndExecute));
+            // Everything inside takes the folder's list, dropping any entries of its own.
+            Icacls(log, Path.Combine(store.Directory, "*"), "/reset", "/T", "/C");
+            SetOnly(store.TrayDirectory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl),
+                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.Modify),
+                (WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute));
         }
         catch (Exception ex)
         {
             log.LogWarning(ex, "Could not lock the data folder");
         }
+    }
+
+    private static void SetOnly(string folder, params (WellKnownSidType Sid, FileSystemRights Rights)[] entries)
+    {
+        var security = new DirectorySecurity();
+        security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
+        foreach (var (sid, rights) in entries)
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null), rights,
+                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        new DirectoryInfo(folder).SetAccessControl(security);
     }
 
     private static void Icacls(ILogger log, string path, params string[] args)

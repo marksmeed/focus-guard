@@ -158,6 +158,10 @@ public sealed record StatusInfo
     public string AppVersion { get; init; } = "";
     /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
     public string UpdateStatus { get; init; } = "";
+    /// <summary>How much of an update has downloaded (0 to 100), or null when nothing is downloading.</summary>
+    public int? UpdatePercent { get; init; }
+    /// <summary>The version being installed right now: FocusGuard is about to close and open again. Null otherwise.</summary>
+    public string? UpdatingTo { get; init; }
     /// <summary>The parent email, masked (e.g. "m*****@example.com"), or null if none is set.</summary>
     public string? ParentEmailMasked { get; init; }
 }

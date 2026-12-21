@@ -23,7 +23,7 @@ public sealed class LimiterRuntime
     private bool _seenDirty;
     private DateTimeOffset _seenSavedAt = DateTimeOffset.MinValue;
 
-    public PinAttemptLimiter PinAttempts { get; } = new();
+    public PinAttemptLimiter PinAttempts { get; private set; } = new();
 
     /// <summary>The running version, e.g. "0.2.0".</summary>
     public static string AppVersion
@@ -39,6 +39,8 @@ public sealed class LimiterRuntime
 
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
     public string UpdateStatus { get => _updateStatus; set => _updateStatus = value; }
+    public int? UpdatePercent { get; set; }
+    public string? UpdatingTo { get; set; }
 
     /// <summary>
     /// True in the enforcer service, which owns the settings files: it is the only writer, and changes made to them
@@ -82,6 +84,8 @@ public sealed class LimiterRuntime
             catch (Exception ex) { log.LogWarning(ex, "Could not read this PC's accounts"); }
         }
         _state = state ?? new LimiterState();
+        PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
+        PinAttempts.Changed = attempts => UpdateState(s => s with { PinAttempts = attempts });
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) store.SaveConfig(_config);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
@@ -292,7 +296,7 @@ public sealed class LimiterRuntime
         {
             var engine = new RuleEngine(_config, _state);
             var config = _config;
-            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(new AppInfo(path)); return (r, r?.Group ?? config.DefaultGroup); }))
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
                 return;
             _seenDirty = true;
             SaveSeenNow();
@@ -323,10 +327,20 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The app at a path, with its signer when a rule for its file name needs one (e.g. Chrome).</summary>
+    private static AppInfo AppForPath(string path, LimiterConfig config)
+    {
+        var exe = new AppInfo(path).ExeName;
+        if (OperatingSystem.IsWindows() && config.Rules.Any(r => r.SignedBy.Count > 0 &&
+                r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))))
+            return new AppInfo(path, NativeMethods.TrustedPublisher(path));
+        return new AppInfo(path);
+    }
+
     private (Rule? Rule, Group Group)? Classify(RuleEngine engine, SeenApp app)
     {
-        var rule = engine.MatchApp(new AppInfo(app.Path));
-        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { Publishers.Count: > 0 })
+        var rule = engine.MatchApp(AppForPath(app.Path, _config));
+        if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
         return (rule, rule?.Group ?? _config.DefaultGroup);
     }
@@ -651,6 +665,8 @@ public sealed class LimiterRuntime
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
+                UpdatePercent = UpdatePercent,
+                UpdatingTo = UpdatingTo,
             };
         }
     }

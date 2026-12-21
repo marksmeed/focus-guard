@@ -171,14 +171,10 @@ public sealed class PipeServer : BackgroundService
             return allowWhenUnset ? null : "No parent PIN has been set yet.";
         if (string.IsNullOrEmpty(pin))
             return "Enter the parent PIN."; // Not a guess, so it doesn't count towards the lockout.
-        if (_runtime.PinAttempts.IsLockedOut(now, out var until))
-            return $"Too many wrong PINs. Try again after {until.ToLocalTime():HH:mm}.";
-
-        var ok = PinHasher.Verify(pin ?? "", stored);
-        _runtime.PinAttempts.RecordResult(ok, now);
+        var (ok, lockedUntil) = _runtime.PinAttempts.Check(() => PinHasher.Verify(pin, stored), now);
         if (ok) return null;
         _log.LogWarning("Wrong parent PIN entered");
-        return "Wrong PIN.";
+        return lockedUntil is { } until ? $"Too many wrong PINs. Try again after {TimeText(until)}." : "Wrong PIN.";
     }
 
     private IpcResponse AskForTime(IpcRequest request, DateTimeOffset now)
@@ -449,4 +445,11 @@ public sealed class PipeServer : BackgroundService
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
+
+    private static string TimeText(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        return local.Date == DateTimeOffset.Now.Date ? local.ToString("HH:mm") : local.ToString("ddd HH:mm");
+    }
+
 }

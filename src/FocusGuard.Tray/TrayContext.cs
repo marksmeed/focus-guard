@@ -8,6 +8,7 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class TrayContext : ApplicationContext
 {
+    private string? _updatingShown;
     private readonly NotifyIcon _icon;
     private readonly ToolStripMenuItem _statusItem = new("Connecting…") { Enabled = false };
     private readonly ToolStripMenuItem _askItem = new("Ask for more time");
@@ -112,6 +113,12 @@ internal sealed class TrayContext : ApplicationContext
                 ShowNotice(AppNotice.Closed(latest));
         }
         WarnClosingSoon(_status.ClosingSoon);
+        if (_status.UpdatingTo is { } version && _updatingShown != version)
+        {
+            _updatingShown = version;
+            _icon.ShowBalloonTip(6000, "FocusGuard is updating",
+                $"Installing version {version}. FocusGuard will close and open again in about a minute.", ToolTipIcon.Info);
+        }
         _parentForm?.ShowStatus(_status);
         await OpenParentIfSetupAskedAsync();
     }

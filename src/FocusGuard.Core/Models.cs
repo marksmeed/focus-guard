@@ -71,6 +71,12 @@ public sealed record Rule
     /// </summary>
     public List<string> Folders { get; init; } = new();
 
+    /// <summary>
+    /// For apps: when set, a match on <see cref="ExeNames"/> also needs a valid code signature whose subject
+    /// contains one of these, e.g. "O=Google LLC". Used for apps that are always allowed, so a look-alike isn't.
+    /// </summary>
+    public List<string> SignedBy { get; init; } = new();
+
     /// <summary>For apps: path fragments, e.g. "\\Steam\\steamapps\\". Any process whose full path contains one matches.</summary>
     public List<string> PathContains { get; init; } = new();
 
@@ -182,6 +188,9 @@ public sealed record LimiterState
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
+
+    /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
+    public PinAttempts? PinAttempts { get; init; }
 }
 
 /// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>

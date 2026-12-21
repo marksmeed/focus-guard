@@ -22,22 +22,59 @@ public static class AppFolders
         return cut < 0 ? "" : Normalize(path[..(cut + 1)]);
     }
 
-    /// <summary>A folder or fragment in the same form: backslashes, version folders taken out, trailing backslash.</summary>
+    /// <summary>
+    /// A folder or fragment in the same form: backslashes, version folders taken out. A whole folder ends in a
+    /// backslash; without one the last part is the start of a folder name (e.g. "\\WindowsApps\\Microsoft.Office.").
+    /// </summary>
     public static string Normalize(string folder)
     {
         var parts = folder.Replace('/', '\\').Split('\\');
         var kept = parts.Select((p, i) => VersionSegment.IsMatch(p) && i > 0 ? null : PackageVersion.Replace(p, "_*_"))
             .Where(p => p is not null);
-        var result = string.Join('\\', kept);
-        return result.EndsWith('\\') ? result : result + "\\";
+        return string.Join('\\', kept);
     }
+
+    /// <summary>
+    /// Folder entries may start with %ProgramFiles% or %ProgramFiles(x86)%, so they stand for the real
+    /// Program Files folders and not a folder of the same name anywhere on the disk.
+    /// </summary>
+    public static string? Expand(string entry)
+    {
+        foreach (var (token, value) in Roots)
+            if (entry.StartsWith(token, StringComparison.OrdinalIgnoreCase))
+                return value.Length == 0 ? null : value.TrimEnd('\\') + entry[token.Length..];
+        return entry;
+    }
+
+    private static readonly (string Token, string Value)[] Roots =
+    {
+        ("%ProgramFiles%", Root(Environment.SpecialFolder.ProgramFiles, @"C:\Program Files")),
+        ("%ProgramFiles(x86)%", Root(Environment.SpecialFolder.ProgramFilesX86, @"C:\Program Files (x86)")),
+    };
+
+    private static string Root(Environment.SpecialFolder folder, string elsewhere) =>
+        OperatingSystem.IsWindows() ? Environment.GetFolderPath(folder) : elsewhere;
 
     public static bool Matches(Rule rule, string exePath)
     {
         if (rule.Folders.Count == 0) return true;
         var folder = Of(exePath);
-        return rule.Folders.Any(f => f.Length > 0 && folder.Contains(Normalize(f), StringComparison.OrdinalIgnoreCase));
+        foreach (var raw in rule.Folders)
+        {
+            if (raw.Length == 0 || Expand(raw) is not { } entry) continue;
+            var f = Normalize(entry);
+            // A whole path must be where the program's folder starts, not somewhere in the middle of it.
+            var whole = f.Length > 1 && f[1] == ':';
+            if (whole ? folder.StartsWith(f, StringComparison.OrdinalIgnoreCase) : folder.Contains(f, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+        return false;
     }
+
+    /// <summary>True if the rule needs no signature, or the program is validly signed by one it names.</summary>
+    public static bool SignedOk(Rule rule, AppInfo app) =>
+        rule.SignedBy.Count == 0 ||
+        (app.Publisher is { Length: > 0 } pub && rule.SignedBy.Any(s => s.Length > 0 && pub.Contains(s, StringComparison.OrdinalIgnoreCase)));
 }
 
 /// <summary>
@@ -75,7 +112,7 @@ public sealed class RuleEngine
         {
             if (rule.Kind != RuleKind.App) continue;
             if (rule.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)) &&
-                AppFolders.Matches(rule, app.FullPath)) return rule;
+                AppFolders.Matches(rule, app.FullPath) && AppFolders.SignedOk(rule, app)) return rule;
             if (rule.PathContains.Any(p => p.Length > 0 && app.FullPath.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;
             if (app.Publisher is { Length: > 0 } pub &&
                 rule.Publishers.Any(p => p.Length > 0 && pub.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;

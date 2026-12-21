@@ -70,7 +70,9 @@ internal static class NativeMethods
             {
                 StructSize = (uint)Marshal.SizeOf<WinTrustData>(),
                 UiChoice = 2, RevocationChecks = 0, UnionChoice = 1, FileInfo = filePtr, StateAction = 0,
-                ProvFlags = 0x00000080, // WTD_CACHE_ONLY_URL_RETRIEVAL: never go online
+                // WTD_CACHE_ONLY_URL_RETRIEVAL (0x1000) | WTD_REVOCATION_CHECK_NONE (0x10): never go online, so a
+                // scan never waits on the network and works the same offline.
+                ProvFlags = 0x00001000 | 0x00000010,
             };
             return WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data) == 0;
         }
