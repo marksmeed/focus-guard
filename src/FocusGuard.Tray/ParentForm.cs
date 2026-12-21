@@ -55,6 +55,9 @@ internal sealed class ParentForm : Form
         Width = PanelWidth - 30, Height = 200,
     };
 
+    // About
+    private readonly Label _version = new() { AutoSize = true, MaximumSize = new Size(PanelWidth - 150, 0), Margin = new Padding(0, 8, 6, 0), ForeColor = SystemColors.GrayText };
+
     private readonly Label _message = new() { AutoSize = true, MaximumSize = new Size(PanelWidth, 0), Margin = new Padding(0, 6, 0, 0) };
 
     private static Font Bold() => new(SystemFonts.MessageBoxFont!, FontStyle.Bold);
@@ -84,7 +87,11 @@ internal sealed class ParentForm : Form
 
         var changePin = new Button { Text = "Change PIN…", AutoSize = true };
         changePin.Click += async (_, _) => await ChangePinAsync();
-        page.Controls.Add(changePin);
+        var checkUpdates = new Button { Text = "Check for updates", AutoSize = true };
+        checkUpdates.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckForUpdates }, "Checking for updates…");
+        var footer = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Margin = new Padding(0) };
+        footer.Controls.AddRange(new Control[] { changePin, checkUpdates, _version });
+        page.Controls.Add(footer);
         page.Controls.Add(_message);
         Controls.Add(page);
     }
@@ -240,6 +247,7 @@ internal sealed class ParentForm : Form
     public void ShowStatus(StatusInfo status)
     {
         ShowBanner(status);
+        _version.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}. {status.UpdateStatus}";
 
         _blockingText.Text = status.Enabled
             ? "Blocking is ON. Apps are closed when they're not allowed."

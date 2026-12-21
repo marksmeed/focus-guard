@@ -7,11 +7,15 @@ using FocusGuard.Service;
 // It also has two admin commands used by the installer:
 //   FocusGuard.Service.exe set-pin <new> [current]
 //   FocusGuard.Service.exe init-config
+// and one the updater starts from the downloaded copy of a new version:
+//   FocusGuard.Service.exe apply-update <new files folder> <install folder>
 
 if (args.Length > 0 && args[0] == "set-pin")
     return CliCommands.SetPin(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "init-config")
     return CliCommands.InitConfig();
+if (args.Length > 0 && args[0] == "apply-update")
+    return UpdateApplier.Run(args.Skip(1).ToArray());
 
 var role = ServiceRoles.Parse(args);
 
@@ -26,6 +30,8 @@ if (role.IsEnforcer)
 {
     builder.Services.AddHostedService<ProcessEnforcer>();
     builder.Services.AddHostedService<PipeServer>();
+    builder.Services.AddSingleton<UpdateService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 }
 
 builder.Build().Run();

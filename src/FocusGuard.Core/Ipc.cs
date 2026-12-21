@@ -39,6 +39,8 @@ public static class IpcCommands
     public const string VerifyPin = "verifyPin";
     /// <summary>End maintenance mode early, after an update. Needs the PIN.</summary>
     public const string EndMaintenance = "endMaintenance";
+    /// <summary>Check the update feed now instead of waiting for the next automatic check. No PIN.</summary>
+    public const string CheckForUpdates = "checkForUpdates";
 }
 
 public sealed record IpcRequest
@@ -89,4 +91,8 @@ public sealed record StatusInfo
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
+    /// <summary>The FocusGuard version running, e.g. "0.2.0".</summary>
+    public string AppVersion { get; init; } = "";
+    /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
+    public string UpdateStatus { get; init; } = "";
 }

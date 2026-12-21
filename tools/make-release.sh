@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# Builds a release zip and the signed update feed for focusguard.uk/updates/.
+# Usage: tools/make-release.sh <signing-key.pem> ["notes"]
+# Output in out/release/: FocusGuard-<version>.zip, latest.json, latest.json.sig. Upload all three to
+# public_html/updates/ on the hosting. The version comes from Directory.Build.props; bump it first.
+set -euo pipefail
+key="${1:?signing key .pem}"
+notes="${2:-}"
+cd "$(dirname "$0")/.."
+version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+out=out/release
+pub=out/FocusGuard
+rm -rf "$pub" && mkdir -p "$out"
+dotnet publish src/FocusGuard.Service -c Release -o "$pub" >/dev/null
+dotnet publish src/FocusGuard.Tray -c Release -o "$pub" >/dev/null
+cp installer/*.ps1 installer/*.cmd "$pub"/
+find "$pub" -name '*.pdb' -delete
+zip="FocusGuard-$version.zip"
+rm -f "$out/$zip"
+(cd "$pub" && zip -qr -X "../release/$zip" .)
+sha=$(sha256sum "$out/$zip" | cut -d' ' -f1)
+size=$(stat -c %s "$out/$zip")
+python3 - "$version" "$zip" "$sha" "$size" "$notes" > "$out/latest.json" <<'PY'
+import json, sys
+v, z, sha, size, notes = sys.argv[1:]
+print(json.dumps({"version": v, "url": f"https://focusguard.uk/updates/{z}", "sha256": sha, "size": int(size), "notes": notes}, indent=2))
+PY
+openssl dgst -sha256 -sign "$key" -out "$out/latest.json.sig" "$out/latest.json"
+openssl dgst -sha256 -verify <(openssl ec -in "$key" -pubout 2>/dev/null) -signature "$out/latest.json.sig" "$out/latest.json"
+echo "Release $version ready in $out"

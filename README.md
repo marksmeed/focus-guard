@@ -94,3 +94,26 @@ To find a program's file name, open Task Manager, right-click it and choose **Op
 
 Needs the .NET 8 SDK. `dotnet test` runs the rule engine tests on any OS; the service and tray build for
 Windows (`win-x64`). GitHub Actions builds, tests and packages everything on each push.
+
+## Automatic updates
+
+From version 0.2.0 the FocusGuard service checks `https://focusguard.uk/updates/latest.json` about 3 minutes
+after it starts and then every 6 hours (or straight away with **Check for updates** in the Parent panel).
+If a newer version is listed it downloads the zip, checks it, and installs it, keeping all settings:
+
+- `latest.json` must be signed (`latest.json.sig`, ECDSA P-256) with the release key whose public half is
+  built into `Updates.PublicKey`. A feed with a bad signature is ignored.
+- The zip must match the size and SHA-256 in the signed feed.
+- The new version installs itself (`FocusGuard.Service.exe apply-update`): it pauses the watchdogs, stops the
+  tray icons and both services, backs up `C:\Program Files\FocusGuard` to `C:\ProgramData\FocusGuard\updates\backup`,
+  copies the new files in and starts everything again. If the new version doesn't stay running, the backup is put back.
+  A log is kept at `C:\ProgramData\FocusGuard\updates\update.log`.
+- Set `"autoUpdate": false` in `config.json` to turn it off.
+
+### Publishing a release
+
+1. Bump `<Version>` in `Directory.Build.props`.
+2. `tools/make-release.sh <signing-key.pem> "What changed"` builds `out/release/` with the zip, `latest.json` and `latest.json.sig`.
+3. Upload those three files to `public_html/updates/` on the focusguard.uk hosting.
+
+The private signing key is not in this repository. Anyone holding it can push software to the PCs, so keep it private.

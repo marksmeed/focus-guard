@@ -14,11 +14,13 @@ public sealed class PipeServer : BackgroundService
     private const int MaxMinutes = 12 * 60;
 
     private readonly LimiterRuntime _runtime;
+    private readonly UpdateService _updates;
     private readonly ILogger<PipeServer> _log;
 
-    public PipeServer(LimiterRuntime runtime, ILogger<PipeServer> log)
+    public PipeServer(LimiterRuntime runtime, UpdateService updates, ILogger<PipeServer> log)
     {
         _runtime = runtime;
+        _updates = updates;
         _log = log;
     }
 
@@ -95,6 +97,10 @@ public sealed class PipeServer : BackgroundService
 
             case IpcCommands.AskForTime:
                 return AskForTime(request, now);
+
+            case IpcCommands.CheckForUpdates:
+                _updates.CheckNow();
+                return IpcResponse.Success(_runtime.BuildStatus(now));
 
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:

@@ -85,6 +85,9 @@ public sealed record LimiterConfig
 
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
+
+    /// <summary>Install signed updates from the parent's hosting automatically. On by default.</summary>
+    public bool AutoUpdate { get; init; } = true;
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

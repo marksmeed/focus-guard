@@ -24,6 +24,21 @@ public sealed class LimiterRuntime
 
     public PinAttemptLimiter PinAttempts { get; } = new();
 
+    /// <summary>The running version, e.g. "0.2.0".</summary>
+    public static string AppVersion
+    {
+        get
+        {
+            var v = Updates.Normalize(typeof(LimiterRuntime).Assembly.GetName().Version ?? new Version(0, 0));
+            return v.Revision == 0 ? v.ToString(3) : v.ToString();
+        }
+    }
+
+    private volatile string _updateStatus = "Not checked yet";
+
+    /// <summary>A short line for the Parent panel, set by the updater.</summary>
+    public string UpdateStatus { get => _updateStatus; set => _updateStatus = value; }
+
     public LimiterRuntime(Store store, ILogger<LimiterRuntime> log)
     {
         _store = store;
@@ -163,6 +178,8 @@ public sealed class LimiterRuntime
                 DefaultGroup = _config.DefaultGroup,
                 SeenApps = _seen.Snapshot(),
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
+                AppVersion = AppVersion,
+                UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
             };
         }
     }
