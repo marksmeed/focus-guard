@@ -67,7 +67,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
         var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0);
-        var sessionUsers = new Dictionary<int, string?>();
+        var sessionLimited = new Dictionary<int, bool>();
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
@@ -81,11 +81,13 @@ public sealed class ProcessEnforcer : BackgroundService
                 running.Add(process.Id);
                 if (process.SessionId == 0 || process.Id == self) continue; // Session 0 is services, not people.
 
-                if (!sessionUsers.TryGetValue(process.SessionId, out var user))
-                    sessionUsers[process.SessionId] = user = NativeMethods.GetSessionUserName(process.SessionId);
-                if (user is null) continue;
-                if (config.EnforcedUsers.Count > 0 &&
-                    !config.EnforcedUsers.Contains(user, StringComparer.OrdinalIgnoreCase)) continue;
+                if (!sessionLimited.TryGetValue(process.SessionId, out var limited))
+                {
+                    var user = NativeMethods.GetSessionUserName(process.SessionId);
+                    limited = user is not null && _runtime.IsLimited(NativeMethods.GetSessionUserSid(process.SessionId), user);
+                    sessionLimited[process.SessionId] = limited;
+                }
+                if (!limited) continue;
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null || Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached)) continue;

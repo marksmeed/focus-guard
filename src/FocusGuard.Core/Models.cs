@@ -100,7 +100,14 @@ public sealed record LimiterConfig
     public Group DefaultGroup { get; init; } = Group.Blocked;
 
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
+    /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>
     public List<string> EnforcedUsers { get; init; } = new();
+
+    /// <summary>
+    /// Accounts (by SID, which stays the same if an account is renamed) that are NOT limited: the parent's own
+    /// accounts. When set, every other account is limited, including any created later.
+    /// </summary>
+    public List<string>? ExemptUserSids { get; init; }
 
     /// <summary>PBKDF2 hash of the parent PIN. Null until a PIN is set.</summary>
     public PinHash? ParentPin { get; init; }

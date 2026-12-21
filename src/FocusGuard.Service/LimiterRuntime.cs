@@ -76,8 +76,14 @@ public sealed class LimiterRuntime
         }
         if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
         _config = AppGroups.Ensure(config);
+        if (_owner && OperatingSystem.IsWindows() && _config.ExemptUserSids is null && _config.EnforcedUsers.Count > 0)
+        {
+            try { _config = Accounts.MigrateToSids(_config, Accounts.LocalProfiles(), log); }
+            catch (Exception ex) { log.LogWarning(ex, "Could not read this PC's accounts"); }
+        }
         _state = state ?? new LimiterState();
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) store.SaveConfig(_config);
+        _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
         if (_owner && restored)
             _activity.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, "FocusGuard settings",
@@ -269,6 +275,29 @@ public sealed class LimiterRuntime
     public LimiterConfig Config { get { lock (_gate) return _config; } }
 
     public LimiterState State { get { lock (_gate) return _state; } }
+
+    private readonly HashSet<string> _accountsSeen;
+
+    /// <summary>
+    /// Whether to limit this signed-in account. With <see cref="LimiterConfig.ExemptUserSids"/> set, every account
+    /// except the parent's is limited; a new one is noted in Activity the first time it is seen.
+    /// </summary>
+    public bool IsLimited(string? sid, string? name)
+    {
+        var config = Config;
+        if (config.ExemptUserSids is { } exempt && sid is not null)
+        {
+            if (exempt.Contains(sid)) return false;
+            bool first;
+            lock (_gate) first = _accountsSeen.Add(sid);
+            if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
+                RecordActivity(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, name ?? "Another account",
+                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too"));
+            return true;
+        }
+        if (config.EnforcedUsers.Count == 0) return true;
+        return name is not null && config.EnforcedUsers.Contains(name, StringComparer.OrdinalIgnoreCase);
+    }
 
     private DateTimeOffset _lastProtectNote = DateTimeOffset.MinValue;
 

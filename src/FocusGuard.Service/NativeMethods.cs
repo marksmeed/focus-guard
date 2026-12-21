@@ -114,6 +114,28 @@ internal static class NativeMethods
         }
     }
 
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSQueryUserToken(int sessionId, out IntPtr token);
+
+    /// <summary>The SID of the user signed in to a session (stays the same if the account is renamed), or null.</summary>
+    public static string? GetSessionUserSid(int sessionId)
+    {
+        if (!WTSQueryUserToken(sessionId, out var token)) return null;
+        try
+        {
+            using var identity = new System.Security.Principal.WindowsIdentity(token);
+            return identity.User?.Value;
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            CloseHandle(token);
+        }
+    }
+
     /// <summary>The Windows user name signed in to a session, or null for sessions with no user.</summary>
     public static string? GetSessionUserName(int sessionId)
     {
