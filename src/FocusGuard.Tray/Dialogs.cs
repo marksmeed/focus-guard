@@ -2,55 +2,67 @@ using FocusGuard.Core;
 
 namespace FocusGuard.Tray;
 
-/// <summary>A small dialog in the FocusGuard style: white body, glyph badge, title, and a button row on a light strip.</summary>
-internal abstract class StyledDialog : Form
+/// <summary>
+/// A small dialog in the FocusGuard style, like Setup: a teal title bar instead of the Windows one, a glyph badge and title,
+/// body text and boxes all lined up on one left edge, and a button row on a light strip.
+/// </summary>
+internal abstract class StyledDialog : ChromeForm
 {
+    protected const int DialogWidth = 340;
+    private const int Side = 24;
+
     protected readonly FlowLayoutPanel Body = new()
     {
         FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-        BackColor = Color.White, Padding = new Padding(0), Margin = new Padding(0),
+        BackColor = Color.White, Padding = Padding.Empty, Margin = Padding.Empty,
     };
     protected readonly FlowLayoutPanel Buttons = new()
     {
         FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Theme.WindowBg,
-        Padding = new Padding(16, 12, 16, 12),
+        Padding = new Padding(Side - 8, 12, Side - 8, 12),
     };
 
-    protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle, int width = 380)
+    protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle)
     {
         Text = windowTitle;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
         ShowInTaskbar = false;
-        BackColor = Color.White;
         Font = Theme.Body;
         AutoScaleMode = AutoScaleMode.Dpi;
         Icon = SystemIcons.Shield;
 
-        var badge = new GlyphBadge(44) { Margin = new Padding(0, 0, 14, 0) };
+        var badge = new GlyphBadge(40) { Margin = new Padding(0, 0, 12, 0) };
         badge.Set(glyph, tint, circle);
         var heading = Theme.Label(title, Theme.DialogTitle);
-        heading.MaximumSize = new Size(width - 100, 0);
+        heading.MaximumSize = new Size(DialogWidth - 2 * Side - 52, 0);
         heading.Anchor = AnchorStyles.Left;
-        var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 12) };
+        heading.Margin = Padding.Empty;
+        var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 14) };
         head.Controls.Add(badge);
         head.Controls.Add(heading);
 
         var outer = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Color.White,
-            Padding = new Padding(22, 20, 22, 12),
+            Padding = new Padding(Side, 18, Side, 10),
         };
         outer.Controls.Add(head);
         outer.Controls.Add(Body);
+        // Everything in the body starts on the same left edge as the badge.
+        Body.ControlAdded += (_, e) => e.Control!.Margin = new Padding(0, e.Control.Margin.Top, 0, e.Control.Margin.Bottom);
+
+        var titleBar = new TitleBar(this, windowTitle, Theme.Accent);
         Controls.Add(outer);
         Controls.Add(Buttons);
-        ClientSize = new Size(width, 220);
+        Controls.Add(titleBar);
+        DragFrom(outer, head, heading);
+        ClientSize = new Size(DialogWidth, 240);
         Load += (_, _) =>
         {
             outer.PerformLayout();
-            ClientSize = new Size(width, outer.PreferredSize.Height + Buttons.Height);
+            ClientSize = new Size(DialogWidth, titleBar.Height + outer.PreferredSize.Height + Buttons.Height + 2);
         };
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
     }
 
     protected FlatButton AddButton(string text, FlatButton.Kind kind, DialogResult result = DialogResult.None)
@@ -67,18 +79,18 @@ internal sealed class PinBox : Panel
     public readonly TextBox Box = new()
     {
         UseSystemPasswordChar = true, MaxLength = 12, Font = new Font(Theme.Body.FontFamily, 13f), BorderStyle = BorderStyle.None,
-        Width = 180, Location = new Point(10, 8),
+        Width = 240, Location = new Point(10, 9),
     };
 
     public PinBox()
     {
-        Size = new Size(240, 40);
+        Size = new Size(292, 40);
         BackColor = Color.White;
         Margin = new Padding(0, 4, 0, 8);
         var show = new Label
         {
-            Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(36, 38),
-            Location = new Point(202, 1), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
+            Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(32, 36),
+            Location = new Point(258, 2), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
         };
         new ToolTip().SetToolTip(show, "Show or hide the PIN");
         show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
@@ -114,7 +126,7 @@ internal sealed class PinPromptDialog : StyledDialog
         if (!string.IsNullOrEmpty(error))
         {
             var e = Theme.Label(error, Theme.Body, Theme.Stop);
-            e.MaximumSize = new Size(320, 0);
+            e.MaximumSize = new Size(DialogWidth - 48, 0);
             Body.Controls.Add(e);
         }
         var ok = AddButton("Unlock", FlatButton.Kind.Primary, DialogResult.OK);

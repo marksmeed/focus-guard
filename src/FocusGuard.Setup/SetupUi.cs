@@ -133,8 +133,8 @@ internal sealed class PinBox : Panel
         {
             var show = new Label
             {
-                Text = Ui.GlyphEye, Font = Ui.Icon(12f), ForeColor = Ui.TextSecondary, AutoSize = false, Size = new Size(36, 38),
-                Location = new Point(width - 38, 1), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
+                Text = Ui.GlyphEye, Font = Ui.Icon(12f), ForeColor = Ui.TextSecondary, AutoSize = false, Size = new Size(32, 36),
+                Location = new Point(width - 34, 2), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
             };
             new ToolTip().SetToolTip(show, "Show or hide the PIN");
             show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };

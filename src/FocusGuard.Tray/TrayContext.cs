@@ -25,6 +25,8 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_askItem);
         menu.Items.Add("Parent…", null, async (_, _) => await OpenParentAsync());
         menu.Opening += (_, _) => BuildAskMenu();
+        MenuRenderer.Apply(menu);
+        menu.ShowImageMargin = false;
 
         _icon = new NotifyIcon
         {

@@ -29,7 +29,7 @@ internal sealed class AppList : UserControl
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5 };
     private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
-    private readonly ContextMenuStrip _menu = new() { Font = Theme.Body, ShowImageMargin = false };
+    private readonly ContextMenuStrip _menu = new() { Font = Theme.Body, ShowImageMargin = true };
     private readonly HashSet<string> _checked = new(StringComparer.OrdinalIgnoreCase);
     private List<SeenApp> _apps = new();
     private int _hover = -1;
@@ -42,6 +42,7 @@ internal sealed class AppList : UserControl
         BackColor = Theme.CardBg;
         Font = Theme.Body;
         Controls.Add(_scroll);
+        MenuRenderer.Apply(_menu);
         _scroll.ValueChanged += (_, _) => Invalidate();
 
         AddMenuItem("Always allowed", Group.Always, Theme.Ok);
@@ -54,11 +55,12 @@ internal sealed class AppList : UserControl
 
     public IReadOnlyList<SeenApp> CheckedApps => _apps.Where(a => _checked.Contains(a.Path)).ToList();
 
-    /// <summary>Shows these apps. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
+    /// <summary>Shows these apps, A to Z. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
     public void SetApps(List<SeenApp> apps)
     {
         var before = _checked.Count;
-        _apps = apps;
+        // A fixed A to Z order, so rows don't move about as apps are opened and the list refreshes.
+        _apps = apps.OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
         _checked.IntersectWith(apps.Select(a => a.Path));
         UpdateScroll();
         Invalidate();
@@ -75,18 +77,23 @@ internal sealed class AppList : UserControl
 
     private void AddMenuItem(string text, Group group, Color dot)
     {
-        var item = new ToolStripMenuItem(text) { Padding = new Padding(4, 4, 4, 4) };
-        item.Paint += (_, e) =>
-        {
-            using var b = new SolidBrush(dot);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            e.Graphics.FillEllipse(b, 4, item.Height / 2 - 4, 8, 8);
-        };
+        var item = new ToolStripMenuItem(text, Dot(dot)) { Tag = group, ImageScaling = ToolStripItemImageScaling.None };
         item.Click += (_, _) =>
         {
             if (_menuApp is { } app) GroupChosen?.Invoke(this, new GroupChosenEventArgs(app, group));
         };
         _menu.Items.Add(item);
+    }
+
+    /// <summary>A small round status dot for the menu, in the pill's colour.</summary>
+    private static Bitmap Dot(Color colour)
+    {
+        var bmp = new Bitmap(16, 16);
+        using var g = Graphics.FromImage(bmp);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using var b = new SolidBrush(colour);
+        g.FillEllipse(b, 3, 3, 10, 10);
+        return bmp;
     }
 
     private int ContentWidth => Width - (_scroll.Visible ? _scroll.Width : 0);
@@ -164,6 +171,8 @@ internal sealed class AppList : UserControl
         if (e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
             _menuApp = app;
+            foreach (ToolStripMenuItem mi in _menu.Items)
+                mi.Font = mi.Tag is Group g && g == app.Group && app.RuleId is not null ? Theme.BodyBold : Theme.Body;
             var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
             _menu.Show(this, at);
             return;

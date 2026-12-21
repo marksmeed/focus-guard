@@ -7,7 +7,7 @@ namespace FocusGuard.Tray;
 /// The Parent panel (design spec v1): a side menu with Now, Apps, Requests and Settings pages at 900 × 600.
 /// Every change is checked against the PIN by the service.
 /// </summary>
-internal sealed class ParentForm : Form
+internal sealed class ParentForm : ChromeForm
 {
     private static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(10);
     private static readonly (string Label, int Minutes)[] Durations = { ("15m", 15), ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
@@ -18,7 +18,7 @@ internal sealed class ParentForm : Form
     private StatusInfo? _last;
 
     // Shell
-    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(24, 18, 24, 8) };
+    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(24, 30, 24, 8) };
     private readonly Label _toast = new() { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 6000 };
     private readonly List<NavItem> _nav = new();
@@ -65,6 +65,7 @@ internal sealed class ParentForm : Form
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(900, 600);
         MinimumSize = new Size(760, 520);
+        Resizable = true;
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
         KeyPreview = true;
@@ -85,6 +86,9 @@ internal sealed class ParentForm : Form
 
         Controls.Add(_content);
         Controls.Add(BuildNav());
+        AddCaptionButtons();
+        DragFrom(_content);
+        foreach (var page in _pages.Values) DragFrom(page);
         ShowPage("now");
     }
 
@@ -92,8 +96,18 @@ internal sealed class ParentForm : Form
 
     private Control BuildNav()
     {
-        var nav = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.NavBg, Padding = new Padding(10, 16, 10, 12) };
-        var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.NavBg };
+        // Teal side panel, the same as Setup's: shield and name at the top, then the pages.
+        var nav = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Accent, Padding = new Padding(10, 8, 10, 12) };
+        var brand = new Panel { Dock = DockStyle.Top, Height = 72, BackColor = Theme.Accent };
+        brand.Paint += (_, e) =>
+        {
+            using (var icon = Theme.Icon(22f))
+                TextRenderer.DrawText(e.Graphics, Theme.Glyph.Shield, icon, new Rectangle(4, 10, 40, 40), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            using (var name = new Font(Theme.CardTitle.FontFamily, 14f, FontStyle.Bold))
+                TextRenderer.DrawText(e.Graphics, "FocusGuard", name, new Point(46, 12), Color.White);
+            TextRenderer.DrawText(e.Graphics, "Parent", Theme.Hint, new Point(48, 36), Theme.AccentLight);
+        };
+        var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.Accent };
         foreach (var (key, glyph, text) in new[]
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
@@ -106,14 +120,35 @@ internal sealed class ParentForm : Form
             list.Controls.Add(item);
         }
 
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.TopDown, BackColor = Theme.NavBg, Padding = new Padding(8, 0, 0, 0) };
-        var lockLink = new LinkLabel { Text = "Lock", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark };
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.TopDown, BackColor = Theme.Accent, Padding = new Padding(8, 0, 0, 0) };
+        var lockLink = new LinkLabel { Text = "Lock", AutoSize = true, Font = Theme.Body, LinkColor = Color.White, ActiveLinkColor = Theme.AccentLight, BackColor = Theme.Accent };
+        _navVersion.ForeColor = Theme.AccentLight;
         lockLink.LinkClicked += (_, _) => Close();
         footer.Controls.AddRange(new Control[] { _navVersion, lockLink });
 
         nav.Controls.Add(list);
+        nav.Controls.Add(brand);
         nav.Controls.Add(footer);
+        DragFrom(nav, brand, list, footer);
         return nav;
+    }
+
+    private void AddCaptionButtons()
+    {
+        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = Padding.Empty };
+        var close = new CaptionButton(CaptionButton.Close, Theme.WindowBg, Theme.TextSecondary);
+        var max = new CaptionButton(CaptionButton.Maximise, Theme.WindowBg, Theme.TextSecondary);
+        var min = new CaptionButton(CaptionButton.Minimise, Theme.WindowBg, Theme.TextSecondary);
+        close.Click += (_, _) => Close();
+        max.Click += (_, _) => ToggleMaximise();
+        min.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        buttons.Controls.AddRange(new Control[] { close, max, min });
+        _content.Controls.Add(buttons);
+        void Place() => buttons.Location = new Point(_content.ClientSize.Width - buttons.Width, 0);
+        _content.Resize += (_, _) => Place();
+        buttons.SizeChanged += (_, _) => Place();
+        Place();
+        buttons.BringToFront();
     }
 
     private void ShowPage(string key)
@@ -193,7 +228,8 @@ internal sealed class ParentForm : Form
         forLabel.Location = new Point(4, 20);
         durationRow.Controls.Add(forLabel);
         _duration.Location = new Point(110, 12);
-        _duration.Anchor = AnchorStyles.Left | AnchorStyles.Top;
+        // Fill the rest of the row so the last choice is never cut off.
+        durationRow.Resize += (_, _) => _duration.Width = Math.Max(300, durationRow.ClientSize.Width - 114);
         durationRow.Controls.Add(_duration);
         extra.Controls.Add(durationRow);
         extra.Controls.Add(tiles);
@@ -226,6 +262,7 @@ internal sealed class ParentForm : Form
     private void ShowUnlockMenu(Control anchor)
     {
         var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
         var rules = _last?.Rules.Where(r => r.Group != Group.Always).OrderBy(r => r.Name).ToList() ?? new();
         foreach (var rule in rules)
             menu.Items.Add(rule.Name, null, async (_, _) => await StartOverrideAsync(OverrideKind.UnlockItem, rule.Id, rule.Name));
@@ -589,29 +626,31 @@ internal sealed class ParentForm : Form
         public string Glyph { get; }
         public bool Selected { get => _selected; set { _selected = value; Invalidate(); } }
         public int Badge { get => _badge; set { if (_badge != value) { _badge = value; Invalidate(); } } }
+        private bool _hover;
+        protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+        protected override void OnMouseLeave(EventArgs e) { _hover = false; Invalidate(); base.OnMouseLeave(e); }
 
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
-            g.Clear(Theme.NavBg);
-            if (_selected)
+            g.Clear(Theme.Accent);
+            if (_selected || _hover)
             {
-                using var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 6);
-                using var b = new SolidBrush(Theme.AccentLight);
+                using var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Height / 2);
+                using var b = new SolidBrush(Color.FromArgb(_selected ? 48 : 22, 255, 255, 255));
                 g.FillPath(b, path);
-                using var bar = new SolidBrush(Theme.Accent);
-                g.FillRectangle(bar, 0, 8, 3, Height - 16);
             }
+            var fore = _selected ? Color.White : Color.FromArgb(225, 245, 242);
             using var icon = Theme.Icon(13f);
-            TextRenderer.DrawText(g, Glyph, icon, new Rectangle(12, 0, 28, Height), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-            TextRenderer.DrawText(g, Text, _selected ? new Font(Theme.Nav, FontStyle.Bold) : Theme.Nav, new Rectangle(46, 0, Width - 90, Height), Theme.Text, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            TextRenderer.DrawText(g, Glyph, icon, new Rectangle(14, 0, 28, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            TextRenderer.DrawText(g, Text, _selected ? new Font(Theme.Nav, FontStyle.Bold) : Theme.Nav, new Rectangle(48, 0, Width - 90, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
             if (_badge > 0)
             {
                 var r = new Rectangle(Width - 36, (Height - 22) / 2, 24, 22);
-                using var b = new SolidBrush(Theme.Accent);
+                using var b = new SolidBrush(Color.White);
                 g.FillEllipse(b, r);
-                TextRenderer.DrawText(g, _badge.ToString(), Theme.BodyBold, r, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, _badge.ToString(), Theme.BodyBold, r, Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             }
         }
     }

@@ -28,12 +28,12 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
 /// Pops up when FocusGuard closes an app, or is about to (design spec v1, section 3): a coloured strip, an icon in a tinted circle,
 /// the title and reason, and choices to ask a parent for more time or let a parent at the PC allow it with the PIN.
 /// </summary>
-internal sealed class BlockedDialog : Form
+internal sealed class BlockedDialog : ChromeForm
 {
     private const int DialogWidth = 420;
     private static readonly (string Label, object Value)[] AskChoices = { ("15 min", 15), ("30 min", 30), ("1 hour", 60) };
 
-    private readonly Panel _strip = new() { Dock = DockStyle.Top, Height = 4 };
+    private readonly TitleBar _strip;
     private readonly GlyphBadge _badge = new(48) { Location = new Point(22, 24) };
     private readonly Label _title = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.DialogTitle, ForeColor = Theme.Text, Location = new Point(84, 22) };
     private readonly Label _detail = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.TextSecondary };
@@ -57,8 +57,7 @@ internal sealed class BlockedDialog : Form
         _event = notice;
         Text = "FocusGuard";
         Icon = SystemIcons.Shield;
-        FormBorderStyle = FormBorderStyle.FixedDialog;
-        MaximizeBox = MinimizeBox = false;
+        _strip = new TitleBar(this, "FocusGuard", Theme.Warn);
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
         ShowInTaskbar = true;
@@ -72,6 +71,7 @@ internal sealed class BlockedDialog : Form
         Controls.Add(_body);
         Controls.Add(_buttons);
         Controls.Add(_strip);
+        DragFrom(_body);
         _tick.Tick += (_, _) => UpdateCountdown();
         FormClosed += (_, _) => _tick.Dispose();
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
@@ -90,13 +90,13 @@ internal sealed class BlockedDialog : Form
         var badgeIcon = notice.ExePath is { } p ? AppIcons.For(p, notice.ItemName, 20) : null;
         if (notice.IsWarning)
         {
-            _strip.BackColor = Theme.Warn;
+            _strip.SetColour(Theme.Warn);
             _badge.Set(Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg);
             _badge.Badge = null;
         }
         else
         {
-            _strip.BackColor = Theme.Stop;
+            _strip.SetColour(Theme.Stop);
             _badge.Set(Theme.Glyph.Blocked, Theme.Stop, Theme.StopBg);
             _badge.Badge = badgeIcon;
         }
@@ -168,7 +168,7 @@ internal sealed class BlockedDialog : Form
             AcceptButton = ask;
         }
 
-        ClientSize = new Size(DialogWidth, Math.Max(y, _badge.Bottom + 16) + 8 + _strip.Height + _buttons.Height);
+        ClientSize = new Size(DialogWidth, Math.Max(y, _badge.Bottom + 16) + 8 + _strip.Height + _buttons.Height + 2);
         ResumeLayout();
     }
 

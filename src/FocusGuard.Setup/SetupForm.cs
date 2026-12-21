@@ -158,6 +158,23 @@ internal sealed class SetupForm : Form
         }
     }
 
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        try
+        {
+            var round = 2; // DWMWCP_ROUND: rounded corners on Windows 11, ignored on Windows 10
+            DwmSetWindowAttribute(Handle, 33, ref round, sizeof(int));
+        }
+        catch
+        {
+            // Older Windows: square corners.
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
+
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
