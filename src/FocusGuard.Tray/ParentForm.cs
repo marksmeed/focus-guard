@@ -17,6 +17,9 @@ internal sealed class ParentForm : Form
     private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly NumericUpDown _minutes = new() { Minimum = 5, Maximum = 720, Increment = 15, Value = 30, Width = 80 };
     private readonly Button _toggle = new() { AutoSize = true };
+    private readonly RadioButton _blockUnlisted = new() { Text = "Block everything not on a list (stricter)", AutoSize = true };
+    private readonly RadioButton _allowUnlisted = new() { Text = "Allow everything except what I block", AutoSize = true };
+    private bool _updatingRadios;
     private readonly ListView _seen = new()
     {
         View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, ShowItemToolTips = true,
@@ -51,6 +54,16 @@ internal sealed class ParentForm : Form
             await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
                 turnOn ? "Blocking is on." : "Blocking is off (setup mode).");
         };
+        async Task SetDefault(Group group)
+        {
+            if (_updatingRadios) return;
+            await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
+                group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
+            if (_last is not null) ShowStatus(_last); // Puts the radio back if the PIN was wrong.
+        }
+        _blockUnlisted.CheckedChanged += async (_, _) => { if (_blockUnlisted.Checked) await SetDefault(Group.Blocked); };
+        _allowUnlisted.CheckedChanged += async (_, _) => { if (_allowUnlisted.Checked) await SetDefault(Group.Always); };
+
         var allowSeen = new Button { Text = "Always allow", AutoSize = true };
         allowSeen.Click += async (_, _) => await SetSeenGroupAsync(Group.Always);
         var blockSeen = new Button { Text = "Block", AutoSize = true };
@@ -78,6 +91,11 @@ internal sealed class ParentForm : Form
         grid.SetColumnSpan(_status, 2);
         grid.Controls.Add(_toggle);
         grid.SetColumnSpan(_toggle, 2);
+        var defaults = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.TopDown, Margin = new Padding(0, 6, 0, 0) };
+        defaults.Controls.Add(new Label { Text = "Apps and sites on no list (enter PIN first):", AutoSize = true });
+        defaults.Controls.AddRange(new Control[] { _blockUnlisted, _allowUnlisted });
+        grid.Controls.Add(defaults);
+        grid.SetColumnSpan(defaults, 2);
         var seenLabel = new Label { Text = "Apps seen on this PC (newest first). Select some, then:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
         grid.Controls.Add(seenLabel);
         grid.SetColumnSpan(seenLabel, 2);
@@ -108,6 +126,10 @@ internal sealed class ParentForm : Form
     {
         _status.Text = Format.Status(status);
         _toggle.Text = status.Enabled ? "Turn blocking off (setup mode)" : "Turn blocking on";
+        _updatingRadios = true;
+        _blockUnlisted.Checked = status.DefaultGroup != Group.Always;
+        _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
+        _updatingRadios = false;
         ShowSeenApps(status.SeenApps);
         if (!status.PinSet) _message.Text = "No parent PIN yet. Use Change PIN to set one.";
 

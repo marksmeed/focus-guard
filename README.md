@@ -11,7 +11,8 @@ Every app and website is in one of three groups:
 | Scheduled | Inside its time windows, e.g. weekdays 18:00 to 19:30 |
 | Blocked | Only while a parent override is active |
 
-Apps and sites that aren't on any list are **blocked by default** (`defaultGroup` in the settings).
+Apps and sites that aren't on any list are **blocked by default**. The Parent panel can switch this to
+**allow everything except what I block** (`defaultGroup` in the settings).
 
 **Setup mode.** A fresh install starts with blocking off. Nothing is closed, but FocusGuard lists every app that
 runs. In the Parent panel, select apps from that list and press **Always allow** or **Block**, then press

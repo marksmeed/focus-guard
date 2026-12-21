@@ -102,6 +102,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.Maintenance:
             case IpcCommands.SetEnabled:
             case IpcCommands.SetAppGroup:
+            case IpcCommands.SetDefaultGroup:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -111,6 +112,7 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.SetPin => SetPin(request, now),
                     IpcCommands.SetEnabled => SetEnabled(request, now),
                     IpcCommands.SetAppGroup => SetAppGroup(request, now),
+                    IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
                     _ => Maintenance(request, now),
                 };
 
@@ -216,6 +218,15 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail(ex.Message);
         }
         _log.LogInformation("{Exe} set to {Group} at the PC", request.ExePath, group);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetDefaultGroup(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
+            return IpcResponse.Fail("Choose allow or block for apps on no list.");
+        _runtime.UpdateConfig(c => c with { DefaultGroup = group });
+        _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

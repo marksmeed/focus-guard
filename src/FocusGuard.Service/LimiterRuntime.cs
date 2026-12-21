@@ -148,6 +148,7 @@ public sealed class LimiterRuntime
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
+                DefaultGroup = _config.DefaultGroup,
                 SeenApps = _seen.Snapshot(),
             };
         }

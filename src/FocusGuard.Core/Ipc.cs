@@ -33,6 +33,8 @@ public static class IpcCommands
     public const string SetEnabled = "setEnabled";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
     public const string SetAppGroup = "setAppGroup";
+    /// <summary>Choose what happens to apps and sites on no list: Blocked (default) or Always. Needs the PIN.</summary>
+    public const string SetDefaultGroup = "setDefaultGroup";
 }
 
 public sealed record IpcRequest
@@ -76,5 +78,6 @@ public sealed record StatusInfo
     public bool PinSet { get; init; }
     public DateTimeOffset? MaintenanceUntil { get; init; }
     public bool Enabled { get; init; }
+    public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
 }
