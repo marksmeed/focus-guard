@@ -112,3 +112,20 @@ public class AutoSortTests
         Assert.Same(newer, AppCategories.Newest(newer));
     }
 }
+
+public class StoreCategoryTests
+{
+    [Fact]
+    public void GamesCountAsGamesWhateverTheirGenre()
+    {
+        const string json = """{"Products":[{"ProductKind":"Game","ProductFamily":"Games","Properties":{"Category":"Action & adventure"}}]}""";
+        Assert.Equal("Games", AppCategories.ParseStoreCategory(json));
+    }
+
+    [Fact]
+    public void AppsUseTheirCategory()
+    {
+        Assert.Equal("Social", AppCategories.ParseStoreCategory("""{"Products":[{"ProductKind":"Application","ProductFamily":"Apps","Properties":{"Category":"Social"}}]}"""));
+        Assert.Null(AppCategories.ParseStoreCategory("""{"Products":[]}"""));
+    }
+}

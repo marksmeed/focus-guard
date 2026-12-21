@@ -18,7 +18,7 @@ public sealed class Store
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
     public string CategoriesPath => Path.Combine(Directory, "app-categories.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
-    public string StoreCategoriesPath => Path.Combine(Directory, "store-categories.json");
+    public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
 
     public Store(string directory)
     {

@@ -83,7 +83,7 @@ public sealed class InstalledAppsScanner : BackgroundService
                 using var response = await http.GetAsync(url, ct);
                 if (response.StatusCode == System.Net.HttpStatusCode.NotFound) { found[key!] = ""; continue; }
                 if (!response.IsSuccessStatusCode) continue; // Try again next scan.
-                found[key!] = StoreCategory(await response.Content.ReadAsStringAsync(ct)) ?? "";
+                found[key!] = AppCategories.ParseStoreCategory(await response.Content.ReadAsStringAsync(ct)) ?? "";
             }
             catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
             {
@@ -93,21 +93,6 @@ public sealed class InstalledAppsScanner : BackgroundService
             }
         }
         _runtime.AddStoreCategories(found);
-    }
-
-    /// <summary>Reads the category from a Store catalogue answer: Products[0].Properties.Category (or Categories[0]).</summary>
-    internal static string? StoreCategory(string json)
-    {
-        using var doc = System.Text.Json.JsonDocument.Parse(json);
-        if (!doc.RootElement.TryGetProperty("Products", out var products) || products.ValueKind != System.Text.Json.JsonValueKind.Array ||
-            products.GetArrayLength() == 0) return null;
-        if (!products[0].TryGetProperty("Properties", out var props)) return null;
-        if (props.TryGetProperty("Category", out var c) && c.ValueKind == System.Text.Json.JsonValueKind.String && c.GetString() is { Length: > 0 } category)
-            return category;
-        if (props.TryGetProperty("Categories", out var list) && list.ValueKind == System.Text.Json.JsonValueKind.Array && list.GetArrayLength() > 0 &&
-            list[0].ValueKind == System.Text.Json.JsonValueKind.String)
-            return list[0].GetString();
-        return null;
     }
 
     /// <summary>"Name_PublisherId" from a path in WindowsApps\Name_Version_Arch_Resource_PublisherId\.</summary>

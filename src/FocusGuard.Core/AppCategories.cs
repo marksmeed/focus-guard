@@ -65,6 +65,24 @@ public static class AppCategories
         _ => null,
     };
 
+    /// <summary>
+    /// Reads a Microsoft Store catalogue answer. Games come back with a genre as their category (e.g. "Action &amp;
+    /// adventure"), so a product of kind Game counts as "Games"; anything else uses its category, e.g. "Social".
+    /// </summary>
+    public static string? ParseStoreCategory(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        if (!doc.RootElement.TryGetProperty("Products", out var products) || products.ValueKind != JsonValueKind.Array ||
+            products.GetArrayLength() == 0) return null;
+        var product = products[0];
+        string? Text(JsonElement e, string name) =>
+            e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+        if (string.Equals(Text(product, "ProductKind"), "Game", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Text(product, "ProductFamily"), "Games", StringComparison.OrdinalIgnoreCase))
+            return "Games";
+        return product.TryGetProperty("Properties", out var props) ? Text(props, "Category") : null;
+    }
+
     /// <summary>Suggests an app group for one app, or null when nothing points to one.</summary>
     public static Suggestion? Suggest(CategoryList list, AppToSort app)
     {
