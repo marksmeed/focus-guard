@@ -100,13 +100,30 @@ public sealed class LimiterRuntime
         }
         _state = state ?? new LimiterState();
         PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
-        PinAttempts.Changed = attempts => UpdateState(s => s with { PinAttempts = attempts });
+        PinAttempts.Changed = attempts =>
+        {
+            UpdateState(s => s with { PinAttempts = attempts });
+            if (attempts.LockedUntil is { } until && attempts.Failures == 0)
+                Alert("pin-lockout", "Parent PIN", $"Several wrong PINs were typed at this PC. The PIN can't be used until {until.ToLocalTime():HH:mm}.", TimeSpan.Zero);
+        };
+        TrustedClock.Start(TimeSpan.FromSeconds(_state.ClockCorrectionSeconds));
+        if (_owner)
+        {
+            TrustedClock.CorrectionChanged += c => UpdateState(s => s with { ClockCorrectionSeconds = c.TotalSeconds });
+            TrustedClock.Jumped += j => Alert("clock", "Windows clock",
+                $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration((int)Math.Round(j.Duration().TotalMinutes))}. FocusGuard carries on with the real time.");
+            if (_config.TimeZoneId is null)
+            {
+                _config = _config with { TimeZoneId = TimeZoneInfo.Local.Id };
+                if (_config.ParentPin is not null) store.SaveConfig(_config);
+            }
+        }
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
         if (_owner && restored)
-            _activity.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, "FocusGuard settings",
+            _activity.Add(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
                 "The settings file was missing or damaged, so FocusGuard restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
@@ -174,7 +191,7 @@ public sealed class LimiterRuntime
             if (!_config.AutoSortApps) return false;
             apps = _seen.Snapshot().Select(a => (a.Path, (string?)a.DisplayName)).ToList();
         }
-        return AutoSort(apps, DateTimeOffset.Now);
+        return AutoSort(apps, TrustedClock.Now);
     }
 
     private bool AutoSort(IEnumerable<(string Path, string? Name)> apps, DateTimeOffset now)
@@ -222,7 +239,7 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            var engine = new RuleEngine(_config, _state);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var config = _config;
             if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
                 return;
@@ -243,12 +260,24 @@ public sealed class LimiterRuntime
         {
             _store.SaveSeenApps(_seen.Snapshot());
             _seenDirty = false;
-            _seenSavedAt = DateTimeOffset.Now;
+            _seenSavedAt = TrustedClock.Now;
         }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Could not save the seen apps list");
         }
+    }
+
+    /// <summary>
+    /// The time zone the rules go by: the one saved when FocusGuard was set up, so changing Windows' time zone
+    /// doesn't move the allowed times. A change is noted.
+    /// </summary>
+    private TimeZoneInfo RulesZone(LimiterConfig config)
+    {
+        if (config.TimeZoneId is not { } id || id == TimeZoneInfo.Local.Id) return TimeZoneInfo.Local;
+        Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusGuard keeps to the times it was set up with.", TimeSpan.FromHours(12));
+        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        catch (Exception) { return TimeZoneInfo.Local; }
     }
 
     /// <summary>Saves the settings file and, on Windows, the protected copy (only once a PIN is set).</summary>
@@ -332,7 +361,7 @@ public sealed class LimiterRuntime
             bool first;
             lock (_gate) first = _accountsSeen.Add(sid);
             if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
-                RecordActivity(new ActivityEntry(DateTimeOffset.Now, ActivityType.Protected, name ?? "Another account",
+                RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, name ?? "Another account",
                     "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too"));
             return true;
         }
@@ -406,7 +435,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             PruneExpired(now);
-            return new RuleEngine(_config, _state);
+            return new RuleEngine(_config, _state, RulesZone(_config));
         }
     }
 
@@ -442,7 +471,7 @@ public sealed class LimiterRuntime
     public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         lock (_gate)
         {
             if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
@@ -454,7 +483,7 @@ public sealed class LimiterRuntime
     private void NoteProtected(string detail)
     {
         _log.LogWarning("{Detail}", detail);
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
         _lastProtectNote = now;
         _activity.Add(new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail));
@@ -472,7 +501,7 @@ public sealed class LimiterRuntime
         var reached = new List<AppGroup>();
         lock (_gate)
         {
-            var day = new RuleEngine(_config, _state).DayKey(now);
+            var day = new RuleEngine(_config, _state, RulesZone(_config)).DayKey(now);
             var newDay = _state.Usage.Day != day;
             if (groupIds.Count == 0 && !newDay) return;
             var map = newDay ? new Dictionary<string, int>() : new Dictionary<string, int>(_state.Usage.Seconds);
@@ -495,7 +524,7 @@ public sealed class LimiterRuntime
     /// <summary>Writes today's usage now, e.g. when the service stops.</summary>
     public void FlushUsage()
     {
-        lock (_gate) SaveUsageNow(DateTimeOffset.Now);
+        lock (_gate) SaveUsageNow(TrustedClock.Now);
     }
 
     private void SaveUsageNow(DateTimeOffset now)
@@ -586,7 +615,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             PruneExpired(now);
-            var engine = new RuleEngine(_config, _state);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var mode = engine.ActiveMode(now);
             return new StatusInfo
             {

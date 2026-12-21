@@ -41,7 +41,8 @@ public sealed class PinAttemptLimiter
     private readonly object _gate = new();
     private readonly int _maxFailures;
     private readonly TimeSpan _lockout;
-    private static readonly TimeSpan MaxLockout = TimeSpan.FromHours(24);
+    // Capped at an hour: anyone at the PC can type wrong PINs, and a longer lockout would shut the parent out too.
+    private static readonly TimeSpan MaxLockout = TimeSpan.FromHours(1);
     private PinAttempts _now;
 
     public PinAttemptLimiter(int maxFailures = 5, TimeSpan? lockout = null, PinAttempts? saved = null)
@@ -95,7 +96,7 @@ public sealed class PinAttemptLimiter
         }
         else if (_now.Failures + 1 >= _maxFailures)
         {
-            // Each lockout in a row is twice as long as the last: 5 minutes, 10, 20 ... up to a day.
+            // Each lockout in a row is twice as long as the last: 5 minutes, 10, 20, 40, then an hour.
             var length = TimeSpan.FromTicks(Math.Min(MaxLockout.Ticks, _lockout.Ticks << Math.Min(_now.Lockouts, 16)));
             _now = new PinAttempts { Failures = 0, Lockouts = _now.Lockouts + 1, LockedUntil = now + length };
         }
