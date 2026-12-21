@@ -11,12 +11,16 @@
   Windows user name(s) to apply the rules to, e.g. your son's account. Leave out to apply to every account.
 .PARAMETER Harden
   Lock the services so that even an administrator can't stop them from Services or Task Manager.
+.PARAMETER StartEnabled
+  Start blocking straight away. Without it, FocusGuard starts in setup mode: nothing is closed, it only
+  lists the apps that run so you can sort them in the Parent panel, then turn blocking on with your PIN.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [ValidatePattern('^\d{4,12}$')] [string] $Pin,
     [string[]] $EnforceUser = @(),
-    [switch] $Harden
+    [switch] $Harden,
+    [switch] $StartEnabled
 )
 
 $ErrorActionPreference = 'Stop'
@@ -57,6 +61,7 @@ $configPath = Join-Path $dataDir 'config.json'
 $config = Get-Content $configPath -Raw | ConvertFrom-Json
 $config.enforcedUsers = @($EnforceUser)
 $config.hardenServices = [bool]$Harden
+$config.enabled = [bool]$StartEnabled
 $config | ConvertTo-Json -Depth 10 | Set-Content -Path $configPath -Encoding UTF8
 
 Write-Host 'Creating the two services...'
@@ -79,4 +84,7 @@ Start-Process $trayExe
 
 Write-Host ''
 Write-Host 'FocusGuard is installed and running.' -ForegroundColor Green
+if (-not $StartEnabled) {
+    Write-Host 'It is in setup mode: nothing will be closed until you turn blocking on in the Parent panel.' -ForegroundColor Yellow
+}
 Write-Host "Settings: $configPath"

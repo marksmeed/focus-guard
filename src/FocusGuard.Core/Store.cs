@@ -13,6 +13,7 @@ public sealed class Store
     public string Directory { get; }
     public string ConfigPath => Path.Combine(Directory, "config.json");
     public string StatePath => Path.Combine(Directory, "state.json");
+    public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
 
     public Store(string directory)
     {
@@ -29,6 +30,10 @@ public sealed class Store
     public void SaveConfig(LimiterConfig config) => Save(ConfigPath, config);
 
     public void SaveState(LimiterState state) => Save(StatePath, state);
+
+    public List<SeenApp> LoadSeenApps() => Load(SeenAppsPath, () => new List<SeenApp>());
+
+    public void SaveSeenApps(List<SeenApp> apps) => Save(SeenAppsPath, apps);
 
     private static T Load<T>(string path, Func<T> fallback)
     {

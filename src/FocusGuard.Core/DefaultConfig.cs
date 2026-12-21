@@ -12,6 +12,7 @@ public static class DefaultConfig
 
     public static LimiterConfig Create() => new()
     {
+        Enabled = false,
         DefaultGroup = Group.Blocked,
         Rules = new List<Rule>
         {

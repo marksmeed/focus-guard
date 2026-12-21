@@ -16,6 +16,12 @@ internal sealed class ParentForm : Form
     private readonly ComboBox _action = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly ComboBox _item = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = 200 };
     private readonly NumericUpDown _minutes = new() { Minimum = 5, Maximum = 720, Increment = 15, Value = 30, Width = 80 };
+    private readonly Button _toggle = new() { AutoSize = true };
+    private readonly ListView _seen = new()
+    {
+        View = View.Details, FullRowSelect = true, MultiSelect = true, HideSelection = false, ShowItemToolTips = true,
+        Width = 420, Height = 180,
+    };
     private readonly Label _message = new() { AutoSize = true, ForeColor = Color.DarkRed, MaximumSize = new Size(380, 0) };
     private StatusInfo? _last;
 
@@ -33,6 +39,22 @@ internal sealed class ParentForm : Form
         _action.SelectedIndex = 0;
         _action.SelectedIndexChanged += (_, _) => _item.Enabled = _action.SelectedIndex == 2;
         _item.Enabled = false;
+
+        _seen.Columns.Add("App", 150);
+        _seen.Columns.Add("Group now", 120);
+        _seen.Columns.Add("Starts", 50);
+        _seen.Columns.Add("Last seen", 80);
+        _toggle.Click += async (_, _) =>
+        {
+            if (_last is null) return;
+            var turnOn = !_last.Enabled;
+            await SendWithPinAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
+                turnOn ? "Blocking is on." : "Blocking is off (setup mode).");
+        };
+        var allowSeen = new Button { Text = "Always allow", AutoSize = true };
+        allowSeen.Click += async (_, _) => await SetSeenGroupAsync(Group.Always);
+        var blockSeen = new Button { Text = "Block", AutoSize = true };
+        blockSeen.Click += async (_, _) => await SetSeenGroupAsync(Group.Blocked);
 
         var approve = new Button { Text = "Approve selected request", AutoSize = true };
         approve.Click += async (_, _) => await ApproveAsync();
@@ -54,6 +76,17 @@ internal sealed class ParentForm : Form
 
         grid.Controls.Add(_status);
         grid.SetColumnSpan(_status, 2);
+        grid.Controls.Add(_toggle);
+        grid.SetColumnSpan(_toggle, 2);
+        var seenLabel = new Label { Text = "Apps seen on this PC (newest first). Select some, then:", AutoSize = true, Margin = new Padding(0, 8, 0, 2) };
+        grid.Controls.Add(seenLabel);
+        grid.SetColumnSpan(seenLabel, 2);
+        grid.Controls.Add(_seen);
+        grid.SetColumnSpan(_seen, 2);
+        var seenButtons = new FlowLayoutPanel { AutoSize = true };
+        seenButtons.Controls.AddRange(new Control[] { allowSeen, blockSeen });
+        grid.Controls.Add(seenButtons);
+        grid.SetColumnSpan(seenButtons, 2);
         Row("Requests:", _requests);
         grid.Controls.Add(new Label());
         grid.Controls.Add(approve);
@@ -74,6 +107,8 @@ internal sealed class ParentForm : Form
     public void ShowStatus(StatusInfo status)
     {
         _status.Text = Format.Status(status);
+        _toggle.Text = status.Enabled ? "Turn blocking off (setup mode)" : "Turn blocking on";
+        ShowSeenApps(status.SeenApps);
         if (!status.PinSet) _message.Text = "No parent PIN yet. Use Change PIN to set one.";
 
         var requests = status.PendingRequests.Select(r => $"{r.ItemName}: {r.Minutes} min (asked {Format.When(r.At)})").ToList();
@@ -91,6 +126,53 @@ internal sealed class ParentForm : Form
             _item.Items.Add(new Choice(r.Name, r.Id));
         _item.Items.Add(new Choice("Everything not on a list", RuleEngine.UnlistedRuleId));
         _item.SelectedIndex = 0;
+    }
+
+    private void ShowSeenApps(List<SeenApp> apps)
+    {
+        var selected = _seen.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag!).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var rows = apps.Select(a => new ListViewItem(new[]
+        {
+            a.ExeName,
+            a.RuleName is { Length: > 0 } name ? $"{a.Group} ({name})" : $"{a.Group} (not listed)",
+            a.Starts.ToString(),
+            Format.When(a.LastSeen),
+        }) { Tag = a.Path, ToolTipText = a.Path }).ToArray();
+
+        var current = _seen.Items.Cast<ListViewItem>().Select(i => string.Join("|", i.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(x => x.Text)));
+        var next = rows.Select(i => string.Join("|", i.SubItems.Cast<ListViewItem.ListViewSubItem>().Select(x => x.Text)));
+        if (current.SequenceEqual(next)) return;
+
+        _seen.BeginUpdate();
+        _seen.Items.Clear();
+        _seen.Items.AddRange(rows);
+        foreach (ListViewItem item in _seen.Items) item.Selected = selected.Contains((string)item.Tag!);
+        _seen.EndUpdate();
+    }
+
+    private async Task SetSeenGroupAsync(Group group)
+    {
+        var paths = _seen.SelectedItems.Cast<ListViewItem>().Select(i => (string)i.Tag!).ToList();
+        if (paths.Count == 0)
+        {
+            _message.Text = "Select one or more apps in the list first.";
+            return;
+        }
+        var pin = _pin.Text;
+        foreach (var path in paths)
+        {
+            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = path, Group = group, Pin = pin });
+            if (!response.Ok)
+            {
+                _message.ForeColor = Color.DarkRed;
+                _message.Text = response.Error;
+                return;
+            }
+            if (response.Status is not null) ShowStatus(response.Status);
+        }
+        _message.ForeColor = Color.DarkGreen;
+        _message.Text = group == Group.Always ? $"{paths.Count} app(s) always allowed." : $"{paths.Count} app(s) blocked.";
+        _pin.Clear();
     }
 
     private async Task StartAsync()

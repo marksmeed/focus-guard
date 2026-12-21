@@ -29,6 +29,10 @@ public static class IpcCommands
     public const string SetPin = "setPin";
     /// <summary>Pause the watchdogs and enforcement so FocusGuard can be updated or removed. Needs the PIN.</summary>
     public const string Maintenance = "maintenance";
+    /// <summary>Turn blocking on, or off (setup mode). Needs the PIN.</summary>
+    public const string SetEnabled = "setEnabled";
+    /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
+    public const string SetAppGroup = "setAppGroup";
 }
 
 public sealed record IpcRequest
@@ -39,6 +43,9 @@ public sealed record IpcRequest
     public string? RuleId { get; init; }
     public int Minutes { get; init; }
     public string? NewPin { get; init; }
+    public bool? Enabled { get; init; }
+    public string? ExePath { get; init; }
+    public Group? Group { get; init; }
 }
 
 public sealed record IpcResponse
@@ -68,4 +75,6 @@ public sealed record StatusInfo
     public List<RuleSummary> Rules { get; init; } = new();
     public bool PinSet { get; init; }
     public DateTimeOffset? MaintenanceUntil { get; init; }
+    public bool Enabled { get; init; }
+    public List<SeenApp> SeenApps { get; init; } = new();
 }

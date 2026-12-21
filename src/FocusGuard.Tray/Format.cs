@@ -13,7 +13,7 @@ internal static class Format
         return local.ToString("ddd HH:mm");
     }
 
-    public static string Status(StatusInfo s) => s.Mode switch
+    public static string Status(StatusInfo s) => !s.Enabled ? "Setup mode: nothing is blocked" : s.Mode switch
     {
         "FreeTime" => $"Free time until {When(s.ModeUntil!.Value)}",
         "HomeworkMode" => $"Homework mode until {When(s.ModeUntil!.Value)}",

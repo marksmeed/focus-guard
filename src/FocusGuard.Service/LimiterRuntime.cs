@@ -18,6 +18,9 @@ public sealed class LimiterRuntime
     private LimiterState _state;
     private DateTime _configStamp;
     private DateTime _stateStamp;
+    private readonly SeenAppsTracker _seen;
+    private bool _seenDirty;
+    private DateTimeOffset _seenSavedAt = DateTimeOffset.MinValue;
 
     public PinAttemptLimiter PinAttempts { get; } = new();
 
@@ -30,6 +33,38 @@ public sealed class LimiterRuntime
         if (!File.Exists(store.ConfigPath)) store.SaveConfig(_config);
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
+        _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
+    }
+
+    private static List<SeenApp> TryLoadSeenApps(Store store, ILogger log)
+    {
+        try { return store.LoadSeenApps(); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read the seen apps list; starting a new one"); return new(); }
+    }
+
+    /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
+    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now)
+    {
+        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now);
+    }
+
+    public void EndScan(IReadOnlySet<int> runningProcessIds, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            _seen.KeepOnly(runningProcessIds);
+            if (!_seenDirty || now - _seenSavedAt < TimeSpan.FromSeconds(30)) return;
+            try
+            {
+                _store.SaveSeenApps(_seen.Snapshot());
+                _seenDirty = false;
+                _seenSavedAt = now;
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning(ex, "Could not save the seen apps list");
+            }
+        }
     }
 
     public LimiterConfig Config { get { lock (_gate) return _config; } }
@@ -112,6 +147,8 @@ public sealed class LimiterRuntime
                 Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group)).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
+                Enabled = _config.Enabled,
+                SeenApps = _seen.Snapshot(),
             };
         }
     }

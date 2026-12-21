@@ -13,6 +13,10 @@ Every app and website is in one of three groups:
 
 Apps and sites that aren't on any list are **blocked by default** (`defaultGroup` in the settings).
 
+**Setup mode.** A fresh install starts with blocking off. Nothing is closed, but FocusGuard lists every app that
+runs. In the Parent panel, select apps from that list and press **Always allow** or **Block**, then press
+**Turn blocking on** (all need the PIN). Blocking can be turned off again the same way.
+
 Parent overrides, all with an end time:
 
 - **Free time:** everything is allowed.
@@ -53,7 +57,11 @@ Parent overrides, all with an end time:
    .\install.ps1 -Pin 4821 -EnforceUser <your son's Windows user name> -Harden
    ```
 
-   Leave out `-Harden` for the first try, so it is easy to remove if something goes wrong.
+   Leave out `-Harden` for the first try, so it is easy to remove if something goes wrong. FocusGuard starts
+   in setup mode; add `-StartEnabled` to start blocking straight away.
+
+3. Let your son use the PC as normal for a day or two, then open the tray icon's **Parent…** panel to sort the
+   apps it has seen and turn blocking on.
 
 To remove it: `.\uninstall.ps1 -Pin 4821` from an administrator PowerShell.
 

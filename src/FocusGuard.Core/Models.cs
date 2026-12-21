@@ -66,6 +66,12 @@ public sealed record LimiterConfig
 {
     public int Version { get; init; } = 1;
 
+    /// <summary>
+    /// False is setup mode: nothing is closed, FocusGuard only notes which apps run so the parent can sort them.
+    /// A fresh install starts in setup mode.
+    /// </summary>
+    public bool Enabled { get; init; }
+
     /// <summary>The group used for apps and sites that match no rule. Blocked by default.</summary>
     public Group DefaultGroup { get; init; } = Group.Blocked;
 

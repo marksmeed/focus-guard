@@ -55,11 +55,13 @@ public sealed class ProcessEnforcer : BackgroundService
         var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0);
         var sessionUsers = new Dictionary<int, string?>();
         var self = Environment.ProcessId;
+        var running = new HashSet<int>();
 
         foreach (var process in Process.GetProcesses())
         {
             using (process)
             {
+                running.Add(process.Id);
                 if (process.SessionId == 0 || process.Id == self) continue; // Session 0 is services, not people.
 
                 if (!sessionUsers.TryGetValue(process.SessionId, out var user))
@@ -72,12 +74,17 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (path is null || Essentials.IsEssential(path, _windowsDir, _installDir)) continue;
 
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
-                var decision = engine.EvaluateApp(app, now);
+                var rule = engine.MatchApp(app);
+                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now);
+
+                if (!config.Enabled) continue; // Setup mode: only note what runs.
+                var decision = engine.Evaluate(rule, now);
                 if (decision.Allowed) continue;
 
                 Close(process, app, decision, now);
             }
         }
+        _runtime.EndScan(running, now);
     }
 
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now)

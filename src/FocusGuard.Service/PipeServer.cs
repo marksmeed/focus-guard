@@ -100,6 +100,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.ClearOverrides:
             case IpcCommands.SetPin:
             case IpcCommands.Maintenance:
+            case IpcCommands.SetEnabled:
+            case IpcCommands.SetAppGroup:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return request.Command switch
@@ -107,6 +109,8 @@ public sealed class PipeServer : BackgroundService
                     IpcCommands.StartOverride => StartOverride(request, now),
                     IpcCommands.ClearOverrides => ClearOverrides(now),
                     IpcCommands.SetPin => SetPin(request, now),
+                    IpcCommands.SetEnabled => SetEnabled(request, now),
+                    IpcCommands.SetAppGroup => SetAppGroup(request, now),
                     _ => Maintenance(request, now),
                 };
 
@@ -189,6 +193,30 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
+    }
+
+    private IpcResponse SetEnabled(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } enabled) return IpcResponse.Fail("Say whether to turn blocking on or off.");
+        _runtime.UpdateConfig(c => c with { Enabled = enabled });
+        _log.LogWarning("Blocking turned {State} at the PC", enabled ? "on" : "off (setup mode)");
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetAppGroup(IpcRequest request, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(request.ExePath) || request.Group is not { } group)
+            return IpcResponse.Fail("Choose an app and a group.");
+        try
+        {
+            _runtime.UpdateConfig(c => RuleEditor.SetAppGroup(c, request.ExePath, group));
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+        _log.LogInformation("{Exe} set to {Group} at the PC", request.ExePath, group);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse Maintenance(IpcRequest request, DateTimeOffset now)
