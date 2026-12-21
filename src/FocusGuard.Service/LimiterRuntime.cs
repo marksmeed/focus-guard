@@ -31,6 +31,12 @@ public sealed class LimiterRuntime
     /// </summary>
     public bool SettingsLost { get; private set; }
 
+    /// <summary>The data folder (C:\ProgramData\FocusGuard).</summary>
+    public string DataDirectory => _store.Directory;
+
+    /// <summary>No closing countdowns until then, e.g. after FocusGuard was ended without a clean stop.</summary>
+    public DateTimeOffset NoGraceUntil { get; set; } = DateTimeOffset.MinValue;
+
     /// <summary>The running version, e.g. "0.2.0".</summary>
     public static string AppVersion
     {

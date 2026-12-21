@@ -109,6 +109,7 @@ public sealed class ProcessEnforcer : BackgroundService
     {
         _runtime.ReloadIfChanged();
         var now = TrustedClock.Now;
+        _grace.NoGraceUntil = _runtime.NoGraceUntil;
         if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; return; }
 
         var engine = _runtime.CreateEngine(now);
