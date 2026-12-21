@@ -456,6 +456,7 @@ internal sealed class SetupForm : Form
                 await RunAsync();
                 break;
             case Page.Finished:
+                if (!_failed && !Removing) Installer.AskTrayToOpenParent();
                 Close();
                 break;
         }

@@ -396,3 +396,39 @@ internal static class AppIcons
         return bmp;
     }
 }
+
+/// <summary>A rounded search box with a magnifier icon and a teal border while typing.</summary>
+internal sealed class SearchBox : Control
+{
+    public readonly TextBox Box = new() { BorderStyle = BorderStyle.None, Font = Theme.Body, PlaceholderText = "Search apps", BackColor = Color.White };
+
+    public SearchBox()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Height = 36;
+        Width = 260;
+        Cursor = Cursors.IBeam;
+        Controls.Add(Box);
+        Box.GotFocus += (_, _) => Invalidate();
+        Box.LostFocus += (_, _) => Invalidate();
+        Click += (_, _) => Box.Focus();
+        Layout += (_, _) => Box.SetBounds(36, (Height - Box.PreferredHeight) / 2, Width - 48, Box.PreferredHeight);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.WindowBg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var focused = Box.Focused;
+        using (var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), (Height - 3) / 2))
+        using (var fill = new SolidBrush(Color.White))
+        using (var pen = new Pen(focused ? Theme.Accent : Theme.Border, focused ? 2 : 1))
+        {
+            g.FillPath(fill, path);
+            g.DrawPath(pen, path);
+        }
+        using var icon = Theme.Icon(10f);
+        TextRenderer.DrawText(g, Theme.Glyph.Search, icon, new Rectangle(10, 0, 22, Height), Theme.TextSecondary, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+    }
+}

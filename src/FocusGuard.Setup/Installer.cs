@@ -124,6 +124,16 @@ internal sealed class Installer
     }
 
     /// <summary>
+    /// Leaves a note for the tray app to open the Parent panel, so the parent can sort apps straight after Setup.
+    /// The tray opens it once for any note newer than when it started (less two minutes).
+    /// </summary>
+    public static void AskTrayToOpenParent()
+    {
+        try { File.WriteAllText(Path.Combine(DataDir, "open-parent.flag"), DateTime.UtcNow.ToString("O")); }
+        catch { /* not important enough to fail Setup over */ }
+    }
+
+    /// <summary>
     /// Checks a PIN against settings kept from an earlier install. The program files are gone by then, so this runs
     /// the check from the FocusGuard copy inside this Setup, unpacked to a temporary folder.
     /// </summary>

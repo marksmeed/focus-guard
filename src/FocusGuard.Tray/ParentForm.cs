@@ -18,7 +18,7 @@ internal sealed class ParentForm : ChromeForm
     private StatusInfo? _last;
 
     // Shell
-    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(24, 30, 24, 8) };
+    private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(24, 0, 24, 8) };
     private readonly Label _toast = new() { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 6000 };
     private readonly List<NavItem> _nav = new();
@@ -37,7 +37,8 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _nowRequestsTitle = Theme.Label("Requests", Theme.CardTitle);
 
     // Apps
-    private readonly TextBox _search = new() { Width = 260, PlaceholderText = "Search apps", Font = Theme.Body, BorderStyle = BorderStyle.FixedSingle };
+    private readonly SearchBox _searchBox = new() { Width = 260 };
+    private TextBox _search => _searchBox.Box;
     private readonly List<FilterPill> _filters = new();
     private int _filter;
     private readonly Card _newBanner = new() { Fill = Theme.AccentLight, Outline = Theme.AccentLight, Height = 52, Dock = DockStyle.Top, Padding = new Padding(14, 8, 10, 8) };
@@ -81,6 +82,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["apps"] = BuildAppsPage();
         _pages["requests"] = BuildRequestsPage();
         _pages["settings"] = BuildSettingsPage();
+        _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
         _content.Controls.Add(_toast);
 
@@ -112,6 +114,7 @@ internal sealed class ParentForm : ChromeForm
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("settings", Theme.Glyph.Settings, "Settings"),
+                     ("about", Theme.Glyph.Info, "About"),
                  })
         {
             var item = new NavItem(key, glyph, text);
@@ -135,20 +138,19 @@ internal sealed class ParentForm : ChromeForm
 
     private void AddCaptionButtons()
     {
-        var buttons = new FlowLayoutPanel { FlowDirection = FlowDirection.RightToLeft, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = Padding.Empty };
-        var close = new CaptionButton(CaptionButton.Close, Theme.WindowBg, Theme.TextSecondary);
-        var max = new CaptionButton(CaptionButton.Maximise, Theme.WindowBg, Theme.TextSecondary);
-        var min = new CaptionButton(CaptionButton.Minimise, Theme.WindowBg, Theme.TextSecondary);
+        // A slim strip across the top of the content holds the window buttons, so they never sit on top of a card.
+        var strip = new Panel { Dock = DockStyle.Top, Height = 34, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        var close = new CaptionButton(CaptionButton.Close, Theme.WindowBg, Theme.TextSecondary) { Dock = DockStyle.Right };
+        var max = new CaptionButton(CaptionButton.Maximise, Theme.WindowBg, Theme.TextSecondary) { Dock = DockStyle.Right };
+        var min = new CaptionButton(CaptionButton.Minimise, Theme.WindowBg, Theme.TextSecondary) { Dock = DockStyle.Right };
         close.Click += (_, _) => Close();
         max.Click += (_, _) => ToggleMaximise();
         min.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        buttons.Controls.AddRange(new Control[] { close, max, min });
-        _content.Controls.Add(buttons);
-        void Place() => buttons.Location = new Point(_content.ClientSize.Width - buttons.Width, 0);
-        _content.Resize += (_, _) => Place();
-        buttons.SizeChanged += (_, _) => Place();
-        Place();
-        buttons.BringToFront();
+        strip.Controls.AddRange(new Control[] { min, max, close });
+        DragFrom(strip);
+        Controls.Add(strip);
+        strip.BringToFront();
+        _content.BringToFront();
     }
 
     private void ShowPage(string key)
@@ -425,12 +427,16 @@ internal sealed class ParentForm : ChromeForm
         var title = PageTitle("Apps on this PC");
         title.Location = new Point(0, 4);
         header.Controls.Add(title);
-        _search.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        header.Controls.Add(_search);
-        header.Resize += (_, _) => _search.Location = new Point(header.Width - _search.Width, 12);
         _search.TextChanged += (_, _) => ShowSeenApps(_allSeen);
 
-        var pills = new FlowLayoutPanel { Height = 44, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 4, 0, 0) };
+        // One row: filter pills on the left, the search box on the right, lined up on the same centre.
+        var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
+        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
+        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
+        _searchBox.Location = new Point(10, 4);
+        searchHolder.Controls.Add(_searchBox);
+        pillRow.Controls.Add(pills);
+        pillRow.Controls.Add(searchHolder);
         foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New") })
         {
             var pill = new FilterPill(text) { Selected = i == 0 };
@@ -486,7 +492,7 @@ internal sealed class ParentForm : ChromeForm
         gap.Visible = false;
         _selectionBar.VisibleChanged += (_, _) => gap.Visible = _selectionBar.Visible;
 
-        return Rows((header, SizeType.Absolute, 52), (pills, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100));
+        return Rows((header, SizeType.Absolute, 52), (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100));
     }
 
     private void SetFilter(int index)
@@ -596,13 +602,38 @@ internal sealed class ParentForm : ChromeForm
         emailGrid.Controls.Add(_emailButton, 1, 0);
         emailCard.Controls.Add(emailGrid);
 
-        var updates = new Card { Padding = new Padding(16, 12, 16, 12) };
+
+        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 150),
+            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+    }
+
+    // ---------- About ----------
+
+    private readonly Label _aboutVersion = Theme.Label("", Theme.Body, Theme.TextSecondary);
+
+    private Control BuildAboutPage()
+    {
+        var head = new Card { Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0, 0, 0, 12) };
+        var badge = new GlyphBadge(56) { Location = new Point(20, 18) };
+        badge.Set(Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight);
+        var name = Theme.Label("FocusGuard", Theme.PageTitle);
+        name.Location = new Point(92, 14);
+        _aboutVersion.Location = new Point(94, 52);
+        var site = new LinkLabel { Text = "focusguard.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = new Point(94, 74) };
+        site.LinkClicked += (_, _) =>
+        {
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://focusguard.uk") { UseShellExecute = true }); }
+            catch { /* no browser */ }
+        };
+        head.Controls.AddRange(new Control[] { badge, name, _aboutVersion, site });
+
+        var updates = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var upGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         upText.Controls.Add(Theme.Label("Updates", Theme.CardTitle));
-        _updateStatus.MaximumSize = new Size(420, 0);
+        _updateStatus.MaximumSize = new Size(460, 0);
         upText.Controls.Add(_updateStatus);
         var check = new FlatButton("Check for updates") { Anchor = AnchorStyles.Right };
         check.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckForUpdates }, "Checking for updates…");
@@ -610,8 +641,28 @@ internal sealed class ParentForm : ChromeForm
         upGrid.Controls.Add(check, 1, 0);
         updates.Controls.Add(upGrid);
 
-        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 150),
-            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (updates, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+        var privacy = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var privacyText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, BackColor = Theme.CardBg, WrapContents = false };
+        privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
+        foreach (var line in new[]
+                 {
+                     "Your rules, PIN, parent email and the list of apps stay on this PC.",
+                     "FocusGuard only goes online to check focusguard.uk for signed updates.",
+                     "Later, phone control will send messages end to end encrypted, so the website can't read them.",
+                 })
+        {
+            var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
+            l.MaximumSize = new Size(600, 0);
+            privacyText.Controls.Add(l);
+        }
+        privacy.Controls.Add(privacyText);
+
+        var credits = Theme.Label("Free software for families. Built with .NET and Windows Forms (MIT licence). App icons come from each program's own files.", Theme.Hint, Theme.TextSecondary);
+        credits.MaximumSize = new Size(640, 0);
+        credits.Margin = new Padding(4, 4, 0, 0);
+
+        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92),
+            (privacy, SizeType.Absolute, 132), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
     private async Task SetDefaultAsync(Group group)
@@ -675,6 +726,7 @@ internal sealed class ParentForm : ChromeForm
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
+        _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
     }
 

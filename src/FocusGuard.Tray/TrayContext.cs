@@ -42,6 +42,27 @@ internal sealed class TrayContext : ApplicationContext
         _ = RefreshAsync();
     }
 
+    private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2);
+    private static readonly string OpenParentFlag = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard", "open-parent.flag");
+
+    /// <summary>Setup leaves a note when it finishes, so the Parent panel opens straight away to sort the apps.</summary>
+    private async Task OpenParentIfSetupAskedAsync()
+    {
+        try
+        {
+            if (!File.Exists(OpenParentFlag)) return;
+            var written = File.GetLastWriteTimeUtc(OpenParentFlag);
+            if (written <= _openParentHandled) return;
+            _openParentHandled = written;
+        }
+        catch
+        {
+            return;
+        }
+        await OpenParentAsync();
+    }
+
     private async Task RefreshAsync()
     {
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status });
@@ -69,6 +90,7 @@ internal sealed class TrayContext : ApplicationContext
         }
         WarnClosingSoon(_status.ClosingSoon);
         _parentForm?.ShowStatus(_status);
+        await OpenParentIfSetupAskedAsync();
     }
 
     private void BuildAskMenu()
