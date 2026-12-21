@@ -85,15 +85,19 @@ New-Item -ItemType Directory -Force -Path $installDir | Out-Null
 Copy-Item -Path (Join-Path $source '*') -Destination $installDir -Recurse -Force
 
 Write-Host 'Creating settings...'
-New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-# SYSTEM and Administrators can change settings; everyone else can only read them.
-icacls $dataDir /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' 'Users:(OI)(CI)RX' | Out-Null
-
 $configPath = Join-Path $dataDir 'config.json'
+if (-not (Test-Path $configPath)) {
+    New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
+    # Open to SYSTEM and Administrators while the first settings are written (groups by SID, for any language).
+    # The service locks the folder when it starts, so after that only FocusGuard can change it.
+    icacls $dataDir /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' /Q | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Could not set permissions on the settings folder.' }
+}
+
 if (Test-Path $configPath) {
     # Settings kept from an earlier install: keep them as they are, but only with the PIN that goes with them.
     Write-Host 'Found your settings from before; keeping them.'
-    & $serviceExe set-pin $Pin $Pin | Out-Null
+    $Pin | & $serviceExe verify-pin - | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'That is not the PIN for the settings kept from before. Use your old PIN.' }
 }
 else {

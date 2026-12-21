@@ -165,7 +165,7 @@ Check 'Edge: the page is blocked when its time ends' 75 { HasTab 'video.test' }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # The Parent panel's new page, for a look.
-Set-Content "$env:ProgramData\FocusGuard\open-parent.flag" 'x'
+Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
 Start-Sleep 8
 Add-Type -AssemblyName System.Windows.Forms, UIAutomationClient, UIAutomationTypes
 [System.Windows.Forms.SendKeys]::SendWait("$pin{ENTER}")

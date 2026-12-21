@@ -51,6 +51,12 @@ Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' 
 Start-Sleep -Seconds 2
 Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAction SilentlyContinue
 if (-not $KeepSettings) {
+    # The service keeps its folder locked; take it back before deleting it.
+    $data = Join-Path $env:ProgramData 'FocusGuard'
+    if (Test-Path $data) {
+        takeown /F $data /R /A | Out-Null
+        icacls $data /reset /T /C /Q | Out-Null
+    }
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
 }
 

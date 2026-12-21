@@ -129,7 +129,12 @@ internal sealed class Installer
     /// </summary>
     public static void AskTrayToOpenParent()
     {
-        try { File.WriteAllText(Path.Combine(DataDir, "open-parent.flag"), DateTime.UtcNow.ToString("O")); }
+        try
+        {
+            var tray = Path.Combine(DataDir, "tray");
+            Directory.CreateDirectory(tray);
+            File.WriteAllText(Path.Combine(tray, "open-parent.flag"), DateTime.UtcNow.ToString("O"));
+        }
         catch { /* not important enough to fail Setup over */ }
     }
 
@@ -144,7 +149,7 @@ internal sealed class Installer
         {
             Directory.CreateDirectory(temp);
             new Installer().ExtractPayload(temp);
-            return RunExit(Path.Combine(temp, "FocusGuard.Service.exe"), $"verify-pin {pin}") == 0;
+            return RunExit(Path.Combine(temp, "FocusGuard.Service.exe"), "verify-pin -", pin) == 0;
         }
         finally
         {
@@ -158,23 +163,25 @@ internal sealed class Installer
         Directory.CreateDirectory(InstallDir);
         ExtractPayload(InstallDir);
 
-        Step("Creating the settings folder…");
-        Directory.CreateDirectory(DataDir);
-        // SYSTEM and Administrators can change settings; everyone else can only read them.
-        Run("icacls", $"\"{DataDir}\" /inheritance:r /grant:r SYSTEM:(OI)(CI)F Administrators:(OI)(CI)F Users:(OI)(CI)RX");
-
         if (keepExistingSettings && File.Exists(ConfigPath))
         {
+            // The service keeps this folder locked; leave it as it is.
             Step("Keeping your settings from before.");
         }
         else
         {
-            var args = $"configure --pin {options.Pin}";
+            Step("Creating the settings folder…");
+            if (Directory.Exists(DataDir)) UnlockDataDir();
+            Directory.CreateDirectory(DataDir);
+            // Open to SYSTEM and administrators while Setup writes the first settings. The service locks it when it
+            // starts, so after that only FocusGuard itself can change it. Groups by SID, so any Windows language works.
+            Run("icacls", $"\"{DataDir}\" /inheritance:r /grant:r *S-1-5-18:(OI)(CI)F *S-1-5-32-544:(OI)(CI)F /Q");
+            var args = "configure --pin -";
             if (options.ChildAccount is { Length: > 0 } child) args += $" --user \"{child.Replace("\"", "")}\"";
             if (options.ParentEmail is { Length: > 0 } email) args += $" --email \"{email.Replace("\"", "")}\"";
             if (options.StartBlocking) args += " --enabled";
             if (options.Harden) args += " --harden";
-            if (RunExit(ServiceExe, args) != 0) throw new InvalidOperationException("Could not save the settings.");
+            if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }
 
         Step("Creating the two FocusGuard services…");
@@ -244,9 +251,21 @@ internal sealed class Installer
         if (!keepSettings)
         {
             Step("Deleting your settings and apps list…");
+            UnlockDataDir();
             TryDelete(DataDir);
         }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+    }
+
+    /// <summary>
+    /// The service locks the data folder so only it can change the settings. To remove or replace them, Setup (as an
+    /// administrator) takes ownership and puts the folder back to normal permissions.
+    /// </summary>
+    private void UnlockDataDir()
+    {
+        if (!Directory.Exists(DataDir)) return;
+        Run("takeown", $"/F \"{DataDir}\" /R /A");
+        Run("icacls", $"\"{DataDir}\" /reset /T /C /Q");
     }
 
     private void Step(string message) => Log?.Invoke(message);
@@ -388,9 +407,18 @@ internal sealed class Installer
         }
     }
 
-    private static int RunExit(string file, string arguments)
+    /// <param name="input">A line written to the program's standard input, e.g. the PIN, so it never appears on a command line.</param>
+    private static int RunExit(string file, string arguments, string? input = null)
     {
-        using var p = Process.Start(new ProcessStartInfo(file, arguments) { CreateNoWindow = true, UseShellExecute = false })!;
+        using var p = Process.Start(new ProcessStartInfo(file, arguments)
+        {
+            CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = input is not null,
+        })!;
+        if (input is not null)
+        {
+            p.StandardInput.WriteLine(input);
+            p.StandardInput.Close();
+        }
         p.WaitForExit(60_000);
         return p.HasExited ? p.ExitCode : -1;
     }

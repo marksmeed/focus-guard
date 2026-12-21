@@ -2,7 +2,10 @@ using System.Text.Json;
 
 namespace FocusGuard.Core;
 
-/// <summary>Reads and writes the config and state JSON files. Writes go to a temp file first so a crash never leaves half a file.</summary>
+/// <summary>
+/// Reads and writes the config and state JSON files. Writes go to a temp file that is flushed to disk first, and the
+/// previous copy is kept as .bak, so a crash or power cut never leaves FocusGuard without readable settings.
+/// </summary>
 public sealed class Store
 {
     public static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
@@ -29,9 +32,48 @@ public sealed class Store
     public static string DefaultDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard");
 
+    /// <summary>Folder the tray app (running as the signed-in user) may read, e.g. for open-parent.flag.</summary>
+    public string TrayDirectory => Path.Combine(Directory, "tray");
+
     public LimiterConfig LoadConfig() => Load(ConfigPath, DefaultConfig.Create);
 
     public LimiterState LoadState() => Load(StatePath, () => new LimiterState());
+
+    /// <summary>How a settings file was read.</summary>
+    public enum LoadSource { File, Backup, Missing }
+
+    /// <summary>
+    /// Reads a settings file, falling back to its .bak copy when it is missing, empty or damaged. Returns null with
+    /// <see cref="LoadSource.Missing"/> when neither can be read.
+    /// </summary>
+    public (T? Value, LoadSource Source) TryLoad<T>(string path) where T : class
+    {
+        if (TryRead<T>(path) is { } value) return (value, LoadSource.File);
+        if (TryRead<T>(path + ".bak") is { } backup) return (backup, LoadSource.Backup);
+        return (null, LoadSource.Missing);
+    }
+
+    private static T? TryRead<T>(string path) where T : class
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var stream = File.OpenRead(path);
+            if (stream.Length == 0) return null;
+            return JsonSerializer.Deserialize<T>(stream, JsonOptions);
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>True when FocusGuard has run here before (so missing settings mean they were lost, not a new install).</summary>
+    public bool LooksUsed() =>
+        File.Exists(ConfigPath + ".bak") || File.Exists(StatePath) || File.Exists(SeenAppsPath) || File.Exists(ActivityPath);
+
+    /// <summary>The JSON text a value is saved as, for comparing what's on disk with what's in memory.</summary>
+    public static string ToJson<T>(T value) => JsonSerializer.Serialize(value, JsonOptions);
 
     public void SaveConfig(LimiterConfig config) => Save(ConfigPath, config);
 
@@ -71,18 +113,27 @@ public sealed class Store
         File.WriteAllBytes(CategoriesPath, data);
     }
 
-    private static T Load<T>(string path, Func<T> fallback)
+    private static T Load<T>(string path, Func<T> fallback) where T : class
     {
-        if (!File.Exists(path)) return fallback();
-        using var stream = File.OpenRead(path);
-        return JsonSerializer.Deserialize<T>(stream, JsonOptions) ?? fallback();
+        if (!File.Exists(path) && !File.Exists(path + ".bak")) return fallback();
+        if (TryRead<T>(path) is { } value) return value;
+        if (TryRead<T>(path + ".bak") is { } backup) return backup;
+        // Neither copy is readable: say so rather than quietly starting from defaults.
+        throw new InvalidDataException($"{Path.GetFileName(path)} and its backup can't be read.");
     }
 
     private void Save<T>(string path, T value)
     {
         System.IO.Directory.CreateDirectory(Directory);
         var temp = path + ".tmp";
-        File.WriteAllText(temp, JsonSerializer.Serialize(value, JsonOptions));
+        using (var file = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None))
+        {
+            var bytes = System.Text.Encoding.UTF8.GetBytes(JsonSerializer.Serialize(value, JsonOptions));
+            file.Write(bytes);
+            file.Flush(flushToDisk: true);
+        }
+        // Keep the previous good copy as .bak, then swap the new file in.
+        if (File.Exists(path) && TryRead<object>(path) is not null) File.Copy(path, path + ".bak", overwrite: true);
         File.Move(temp, path, overwrite: true);
     }
 }

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Builds the static focusguard.uk site into dist/. Run: python3 build.py"""
-import pathlib, shutil
+import json, pathlib, shutil
 
+SITE = "https://focusguard.uk"
+UPDATED = "2026-12-21"  # Change this when the wording changes; it goes in sitemap.xml.
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
@@ -46,7 +48,25 @@ NAV = [("how-it-works.html", "How it works"), ("parent-app.html", "Parent app"),
 
 DLICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>'
 
+# The basic facts in the form search engines and AI assistants read. Keep it matching the visible text.
+FACTS = json.dumps({
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "FocusGuard",
+    "url": SITE + "/",
+    "description": "A free Windows app that lets parents choose which apps their child can use on a PC, and when, so that homework gets done before games.",
+    "applicationCategory": "UtilitiesApplication",
+    "operatingSystem": "Windows 10, Windows 11",
+    "downloadUrl": SITE + "/download.html",
+    "inLanguage": "en-GB",
+    "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"},
+    "author": {"@type": "Person", "name": "Mark Smeed"},
+}, indent=1)
+
+def url(file): return SITE + "/" + ("" if file == "index.html" else file)
+
 def page(file, title, desc, body):
+    facts = f'<script type="application/ld+json">{FACTS}</script>\n' if file == "index.html" else ""
     nav = "".join(f'<a href="/{f}"{" aria-current=page" if f == file else ""}>{t}</a>' for f, t in NAV)
     return f'''<!DOCTYPE html>
 <html lang="en-GB">
@@ -55,11 +75,16 @@ def page(file, title, desc, body):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{title}</title>
 <meta name="description" content="{desc}">
+<link rel="canonical" href="{url(file)}">
+<meta property="og:title" content="{title}">
+<meta property="og:description" content="{desc}">
+<meta property="og:url" content="{url(file)}">
+<meta property="og:type" content="website">
 <meta name="theme-color" content="#0F766E">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/style.css">
 <script src="/assets/site.js" defer></script>
-</head>
+{facts}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="site-header"><div class="wrap">
@@ -88,7 +113,7 @@ HOME = f'''
     <div>
       <p class="made-pill">{HEART_O}Made by a parent in the UK</p>
       <h1>Homework first.<br><span class="soft">Games later.</span></h1>
-      <p class="lead">A free Windows app that limits games during homework time. Your family’s data stays at home.</p>
+      <p class="lead">FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.</p>
       <div class="ctas">{DL_BTN}<a class="text-link" href="#how">How it works {ARROW_D}</a></div>
       <ul class="ticks"><li>{TICK}Windows 10 &amp; 11</li><li>{TICK}Free forever</li><li>{TICK}No adverts</li></ul>
     </div>
@@ -97,58 +122,59 @@ HOME = f'''
   <button class="pause" aria-label="Pause video">&#10074;&#10074;</button>
 </section>
 <section class="promise"><div class="wrap">
-  <div>{I_HOME}<p><strong>Your data stays home</strong><span>Rules and activity stay on your PC.</span></p></div>
-  <div>{I_HEART}<p><strong>Free, no adverts</strong><span>No subscriptions. No selling data.</span></p></div>
-  <div>{I_DEVICES}<p><strong>Whole family</strong><span>Multiple PCs, iPhone and Android.</span></p></div>
+  <div>{I_HOME}<p><strong>Your data stays home</strong><span>Your rules and activity are kept on your PC.</span></p></div>
+  <div>{I_HEART}<p><strong>Free, no adverts</strong><span>There is nothing to pay, now or later.</span></p></div>
+  <div>{I_DEVICES}<p><strong>One PC or several</strong><span>With a phone app for parents on the way.</span></p></div>
 </div></section>
 <section id="how"><div class="wrap">
-  <h2 class="center">How it works in 3 steps</h2>
+  <h2 class="center">How does FocusGuard work?</h2>
   <ol class="how">
-    <li><div class="pic"><img src="/assets/img/how1.jpg" width="250" height="186" alt="FocusGuard listing the apps on the PC."></div><h3>Install FocusGuard</h3><p>It lists the apps on your PC without blocking anything.</p></li>
-    <li><div class="pic"><img src="/assets/img/how2.jpg" width="256" height="186" alt="Choosing a rule for an app: Always allowed, Set times or Needs approval."></div><h3>Set your rules</h3><p>Choose which apps are allowed and when.</p></li>
-    <li><div class="pic"><img src="/assets/img/how3.jpg" width="242" height="186" alt="The parent app: Sam asked for 30 minutes, with Decline and Approve."></div><h3>Approve extra time</h3><p>Use your phone or enter your PIN on the PC.</p></li>
+    <li><div class="pic"><img src="/assets/img/how1.jpg" width="250" height="186" alt="FocusGuard listing the apps on the PC."></div><h3>Install FocusGuard</h3><p>To begin with it only lists the apps on the PC. Nothing is blocked.</p></li>
+    <li><div class="pic"><img src="/assets/img/how2.jpg" width="256" height="186" alt="Choosing a rule for an app: Always allowed, Set times or Needs approval."></div><h3>Set your rules</h3><p>Choose which apps are always allowed, and which have set times.</p></li>
+    <li><div class="pic"><img src="/assets/img/how3.jpg" width="242" height="186" alt="The parent app: Sam asked for 30 minutes, with Decline and Approve."></div><h3>Allow extra time</h3><p>If your child asks for longer, you can say yes with your PIN.</p></li>
   </ol>
 </div></section>
 <section class="tint"><div class="wrap faq2">
-  <div><h2>Questions parents ask</h2><a class="arrow-link" href="/help.html">Visit the help centre →</a></div>
+  <div><h2>Questions parents ask</h2><a class="arrow-link" href="/help.html">More questions and answers →</a></div>
   <div class="faq">
-    <details open><summary>Does it cost anything?</summary><p>No. FocusGuard is free forever, with no adverts or subscriptions. If you’d like to help with the hosting costs, you can <a href="/donate.html">support it</a>, but you never have to.</p></details>
-    <details><summary>Can my child just close it?</summary><p>FocusGuard runs as two Windows services that watch each other, and changes need your PIN. It’s built to keep working even on an administrator account.</p></details>
-    <details><summary>Does it block websites too?</summary><p>Yes, from version 0.6.0, in Chrome, Edge and Brave. Other browsers, such as Firefox, are blocked while website rules are on, unless you allow them.</p></details>
-    <details><summary>Do I need the phone app?</summary><p>No. Everything works at the PC with your PIN. The phone app just means you can say yes from the sofa.</p></details>
-    <details><summary>Where is my family’s data stored?</summary><p>On your PC. Rules, the apps list and activity never leave it. Messages between your phone and PC pass through our server encrypted, so we can’t read them. <a href="/privacy.html">Read the privacy page</a>.</p></details>
+    <details open><summary>Does FocusGuard cost anything?</summary><p>No, FocusGuard is free and will stay free. There are no adverts and no subscriptions. If you would like to help with the hosting costs you can <a href="/donate.html">make a donation</a>, but please don’t feel you have to.</p></details>
+    <details><summary>Who made FocusGuard?</summary><p>I did. I’m Mark Smeed, a parent in the UK, and I made FocusGuard for my own family. It seemed a shame not to share it, so other families are welcome to use it too.</p></details>
+    <details><summary>Can my child just close FocusGuard?</summary><p>Not easily. FocusGuard runs as two Windows services, and if one is stopped the other starts it again within a few seconds. Changing the rules or removing FocusGuard needs your PIN. If your child’s account is an administrator, there is an extra option to tick during setup. <a href="/help.html#administrator">More about administrator accounts</a>.</p></details>
+    <details><summary>Does FocusGuard block websites as well as apps?</summary><p>Not yet. At the moment FocusGuard controls apps. Website rules for Chrome, Edge and Firefox are being worked on.</p></details>
+    <details><summary>Do I need the phone app?</summary><p>No. Everything can be done at the PC with your PIN. The phone app isn’t out yet, but when it is, you will be able to say yes to extra time without getting up from the sofa.</p></details>
+    <details><summary>Where is my family’s data stored?</summary><p>On your own PC. That includes your rules, the list of apps and the activity history. The <a href="/privacy.html">privacy page</a> explains the few things that do go over the internet, and why.</p></details>
   </div>
 </div></section>
 <section class="cta-band"><div class="wrap">
-  <div><h2>Ready for calmer homework time?</h2><p>Free forever. Private by design.</p></div>
+  <div><h2>Would you like to give it a try?</h2><p>FocusGuard is free, and nothing is blocked until you turn it on.</p></div>
   <div class="center">{DL_BTN}<p class="small">Windows 10 &amp; 11</p></div>
 </div></section>
 '''
 
 HOW = f'''
-<div class="page-head"><div class="wrap"><h1>How FocusGuard works</h1><p>Three groups, a polite pop-up, and you in charge.</p></div></div>
+<div class="page-head"><div class="wrap"><h1>How FocusGuard works</h1><p>You sort the apps into groups, and FocusGuard closes the ones that aren’t allowed at that time.</p></div></div>
 <section><div class="wrap">
-  <h2>Every app goes in one of three groups</h2>
+  <h2>What can I do with each app?</h2>
   <div class="cards">
-    <div class="card"><span class="pill ok">Always allowed</span><h3 style="margin-top:12px">Always fine</h3><p class="muted">Homework tools, school sites, music. These never close.</p></div>
-    <div class="card"><span class="pill warn">At set times</span><h3 style="margin-top:12px">Set times</h3><p class="muted">Games and video, for example after 6pm or at weekends.</p></div>
-    <div class="card"><span class="pill stop">Needs your OK</span><h3 style="margin-top:12px">Needs your OK</h3><p class="muted">Blocked unless you allow it, for as long as you choose.</p></div>
+    <div class="card"><span class="pill ok">Always allowed</span><h3 style="margin-top:12px">Can be used at any time</h3><p class="muted">This is for the things your child needs for homework, such as Word or Chrome.</p></div>
+    <div class="card"><span class="pill warn">Set times</span><h3 style="margin-top:12px">Can be used at the times you choose</h3><p class="muted">This suits games and videos, for example after 6pm on a school day. You can add a daily limit as well, such as an hour of games a day.</p></div>
+    <div class="card"><span class="pill stop">Blocked</span><h3 style="margin-top:12px">Closed unless you say yes</h3><p class="muted">Your child can still ask, and you can allow the app for as long as you think is right.</p></div>
   </div>
-  <p class="muted" style="margin-top:16px">Apps and sites that aren’t on any list are blocked by default. You can switch that to “allowed, except the ones I block”.</p>
+  <p class="muted" style="margin-top:16px">Any app you haven’t sorted is blocked. If you find that too strict, there is a setting to allow everything except the apps you block.</p>
 </div></section>
 <section class="tint"><div class="wrap cards two">
   <div>
-    <h2>Setup mode first</h2>
-    <p>When you install FocusGuard nothing is blocked. It quietly lists the apps your child actually uses. After a day or two, open the Parent panel, sort the list into the three groups, and turn blocking on.</p>
+    <h2>Will it block things straight away?</h2>
+    <p>No, not unless you ask it to. FocusGuard starts in setup mode, where it lists the apps on the PC but doesn’t close any of them. I would suggest leaving it like that for a day or two, so you can see what your child actually uses. Then open the Parent panel, sort the apps and turn blocking on.</p>
   </div>
   <div>
-    <h2>Kind to your child</h2>
-    <p>Before an app closes, a pop-up counts down and lets your child ask for more time. You get the request on your phone, or you can approve it at the PC with your PIN. If you say no, the app closes as planned.</p>
+    <h2>What will my child see?</h2>
+    <p>When an app isn’t allowed, a message appears with a 30 second countdown, so there is a chance to save any work before it closes. Your child can ask for 15 minutes, 30 minutes or an hour more. If you are there you can type your PIN and allow it. Otherwise the request waits for you in the Parent panel.</p>
   </div>
 </div></section>
 <section><div class="wrap">
-  <h2>Approving from your phone (optional)</h2>
-  <p class="prose">Add the FocusGuard parent app to your phone’s home screen and pair it with the PC by scanning a QR code. Requests and approvals travel as encrypted messages that our server passes on but can’t read. Everything also works at the PC with your PIN, so the phone is just a convenience. <a href="/parent-app.html">Set up the parent app</a>.</p>
+  <h2>Can I approve requests from my phone?</h2>
+  <p class="prose">Not yet, but I am working on it. The parent app will work on iPhone and Android, and you will connect it to the PC by scanning a QR code. It will be optional, as everything can be done at the PC with your PIN. <a href="/parent-app.html">Read more about the parent app</a>.</p>
   <p style="margin-top:28px"><a class="btn btn-primary" href="/download.html#start">{WIN}Download free</a></p>
 </div></section>
 '''
@@ -158,126 +184,137 @@ DOWNLOAD = f'''
   <div class="dl-grid">
     <div>
       <h1>Download FocusGuard</h1>
-      <p class="lead">Free homework-time app for Windows families.</p>
+      <p class="lead">FocusGuard is free, and works on Windows 10 and Windows 11.</p>
       <a class="btn btn-primary btn-big" href="/download/FocusGuard-Setup.exe" data-autostart>{WIN}Download for Windows</a>
       <p class="meta" data-version>Windows 10 and 11 · Free</p>
-      <p class="signed">{SHIELD_O}Not yet digitally signed · <a href="#smartscreen">SmartScreen tip</a></p>
+      <p class="signed">{SHIELD_O}Not yet digitally signed · <a href="#smartscreen">What this means</a></p>
     </div>
     <img src="/assets/img/dl-laptop.jpg" width="340" height="140" alt="" class="dl-pic">
   </div>
-  <ul class="reqs"><li>{I_PC}Windows 10 or 11</li><li>{I_KEY}Administrator access</li><li>{I_PHONE}Parent phone optional</li></ul>
+  <ul class="reqs"><li>{I_PC}Windows 10 or 11</li><li>{I_KEY}Administrator access</li><li>{I_PHONE}No phone needed</li></ul>
 </div></section>
 <section><div class="wrap">
-  <h2>Set up in 4 steps</h2>
+  <h2>How do I set up FocusGuard?</h2>
   <ol class="steps4">
-    <li><div><h3>Open the installer</h3><p>Run FocusGuard Setup from your Downloads.</p></div><img src="/assets/img/inst1.jpg" width="110" height="105" alt=""></li>
-    <li><div><h3>Choose your child</h3><p>Select their Windows account.</p></div><img src="/assets/img/inst2.jpg" width="113" height="90" alt=""></li>
-    <li><div><h3>Set a parent PIN</h3><p>Choose 4 digits to protect your settings.</p></div><img src="/assets/img/inst3.jpg" width="125" height="100" alt=""></li>
-    <li><div><h3>You’re all set!</h3><p>FocusGuard starts in setup mode.</p></div><img src="/assets/img/inst4.jpg" width="113" height="100" alt=""></li>
+    <li><div><h3>Open the installer</h3><p>Find FocusGuard Setup in your Downloads folder and open it.</p></div><img src="/assets/img/inst1.jpg" width="110" height="105" alt=""></li>
+    <li><div><h3>Choose your child’s account</h3><p>This is the one they use to sign in to Windows. Yours isn’t limited.</p></div><img src="/assets/img/inst2.jpg" width="113" height="90" alt=""></li>
+    <li><div><h3>Set a parent PIN</h3><p>Use 4 to 12 digits. Add your email too, in case you forget it.</p></div><img src="/assets/img/inst3.jpg" width="125" height="100" alt=""></li>
+    <li><div><h3>Press Install</h3><p>FocusGuard starts in setup mode, so nothing is blocked yet.</p></div><img src="/assets/img/inst4.jpg" width="113" height="100" alt=""></li>
   </ol>
-  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Seeing a Windows SmartScreen message?</strong><p>The installer isn’t signed yet. If you downloaded it from focusguard.uk and trust the file, select <strong>More info</strong>, then <strong>Run anyway</strong>.</p></div></div>
-  <h2 style="margin-top:40px">After installation</h2>
+  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div></div>
+  <h2 style="margin-top:40px">What should I do next?</h2>
   <ul class="after">
-    <li>{I_CAL}<p><strong>In a day or two, sort your apps and turn on blocking.</strong><span>FocusGuard updates itself.</span></p></li>
-    <li>{I_PHONE}<p><strong>Want to use your phone?</strong><span>The parent app works on iPhone and Android. You can also do everything on the PC. <a href="/parent-app.html">Explore the parent app →</a></span></p></li>
+    <li>{I_CAL}<p><strong>Sort the apps after a day or two, then turn blocking on.</strong><span>Right-click the FocusGuard shield by the clock and choose Parent. FocusGuard keeps itself up to date after that.</span></p></li>
+    <li>{I_PHONE}<p><strong>A phone app for parents is on the way.</strong><span>It will work on iPhone and Android. Until then, everything can be done at the PC. <a href="/parent-app.html">Read about the parent app →</a></span></p></li>
   </ul>
 </div></section>
 '''
 
 PARENT = '''
-<div class="page-head"><div class="wrap"><h1>The parent app</h1><p>Say yes or no from your phone. No app store needed.</p></div></div>
-<section><div class="wrap cards two">
-  <div class="card"><h2 style="font-size:1.5rem">iPhone</h2><ol><li>Open <strong>focusguard.uk/app</strong> in Safari.</li><li>Tap the Share button, then <strong>Add to Home Screen</strong>.</li><li>Open FocusGuard from your home screen and allow notifications.</li></ol></div>
-  <div class="card"><h2 style="font-size:1.5rem">Android</h2><ol><li>Open <strong>focusguard.uk/app</strong> in Chrome.</li><li>Tap the menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li><li>Open FocusGuard and allow notifications.</li></ol></div>
+<div class="page-head"><div class="wrap"><h1>The FocusGuard parent app</h1><p>The parent app isn’t out yet. When it is, you will be able to answer requests for more time from your phone.</p></div></div>
+<section><div class="wrap">
+  <h2>How will I put it on my phone?</h2>
+  <p class="prose">You won’t need an app store, as it is a web app that you add to your home screen.</p>
+  <div class="cards two">
+  <div class="card"><h3 style="font-size:1.5rem">iPhone</h3><ol><li>Open <strong>focusguard.uk/app</strong> in Safari.</li><li>Tap the Share button, then <strong>Add to Home Screen</strong>.</li><li>Open FocusGuard from your home screen and allow notifications.</li></ol></div>
+  <div class="card"><h3 style="font-size:1.5rem">Android</h3><ol><li>Open <strong>focusguard.uk/app</strong> in Chrome.</li><li>Tap the menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li><li>Open FocusGuard and allow notifications.</li></ol></div>
+  </div>
 </div></section>
 <section class="tint"><div class="wrap prose">
-  <h2>Pair it with your PC</h2>
-  <ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Choose <strong>Pair a phone</strong>. A QR code appears.</li><li>In the parent app, tap <strong>Add a PC</strong> and scan the code.</li></ol>
-  <p>A second parent can join by scanning a QR code shown in the first parent’s app. Your phone and PC swap keys when you pair, so the messages between them are encrypted and our server can’t read them.</p>
-  <p class="muted">The parent app is coming soon. Until then, everything works at the PC with your PIN.</p>
+  <h2>How will I connect it to the PC?</h2>
+  <ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Choose <strong>Pair a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Add a PC</strong> and scan the code.</li></ol>
+  <p>A second parent will be able to join by scanning a QR code from the first parent’s phone.</p>
+  <h2>Will the messages be private?</h2>
+  <p>Yes. Messages between your phone and your PC will be encrypted, and only your own devices will have the keys. They will pass through the FocusGuard server, but it won’t be able to read them.</p>
 </div></section>
 '''
 
 IDEAS = '''
-<div class="page-head"><div class="wrap"><h1>Ideas</h1><p>Tell us what would make FocusGuard better.</p></div></div>
+<div class="page-head"><div class="wrap"><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div></div>
 <section><div class="wrap cards two">
   <div>
     <h2>Share an idea</h2>
     <form id="idea-form" action="/api/idea.php" method="post">
       <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200"></div>
-      <div class="field"><label for="why">Why would it help?</label><textarea id="why" name="why" maxlength="2000"></textarea></div>
-      <div class="field"><label for="email">Email (optional, only if you’d like a reply)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email"></div>
+      <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000"></textarea></div>
+      <div class="field"><label for="email">Email (optional, in case you would like a reply)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email"></div>
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
       <button class="btn btn-primary" type="submit">Send idea</button>
       <p class="form-msg" role="status"></p>
     </form>
   </div>
   <div>
-    <h2>What parents have asked for</h2>
+    <h2>What is on the list so far?</h2>
     <ul class="ideas-list" id="ideas-list"><li><span class="muted">Loading…</span></li></ul>
   </div>
 </div></section>
 '''
 
 DONATE = f'''
-<div class="page-head"><div class="wrap"><h1>Support FocusGuard</h1><p>FocusGuard stays free forever, whether or not you give.</p></div></div>
+<div class="page-head"><div class="wrap"><h1>Support FocusGuard</h1><p>FocusGuard is free, and will stay free whether or not you donate.</p></div></div>
 <section><div class="wrap prose">
-  <p>FocusGuard was made by a parent for their own family and is shared free with everyone else. There are no adverts and we never sell data, so the only running costs are paid out of pocket.</p>
-  <h2>What your donation pays for</h2>
-  <ul><li>Hosting for focusguard.uk, the update service and the relay for the parent app.</li><li>Getting FocusGuard signed so Windows trusts it straight away.</li><li>Time to keep building the ideas parents ask for.</li></ul>
+  <p>I made FocusGuard for my own family and I’m happy to share it with yours. There are no adverts and I don’t sell anyone’s data, so I pay the running costs myself. If FocusGuard has been a help and you would like to put something towards them, thank you. It is very much appreciated.</p>
+  <h2>What do donations pay for?</h2>
+  <ul><li>Hosting for this website, for updates, and for the parent app when it is ready.</li><li>Time to work on the ideas that parents send in.</li></ul>
   <p style="margin:32px 0"><a class="btn btn-primary btn-big" href="{STRIPE_LINK}" rel="noopener">Donate with Stripe</a></p>
-  <p class="muted">Payments are handled by Stripe on their own secure page. This website keeps no cookies and never sees your card details.</p>
+  <p class="muted">Stripe takes the payment on its own secure page, so this website never sees your card details.</p>
 </div></section>
 '''
 
 PRIVACY = f'''
-<div class="page-head tint-head"><div class="wrap"><h1>Your family’s data stays at home</h1><p>Plain English. No small print.</p>
+<div class="page-head tint-head"><div class="wrap"><h1>Your family’s data stays at home</h1><p>FocusGuard keeps your rules, apps list and activity on your own PC. This page explains what does go over the internet, and why.</p>
   <div class="flow"><img src="/assets/img/privacy-flow.jpg" width="684" height="140" alt="Your PC keeps the rules, apps and history. Our server relays encrypted messages. Your phone runs the optional parent app. The links between them are locked.">
   <p class="flow-note">{LOCK_S}Only your devices can read the messages.</p></div>
 </div></div>
 <section><div class="wrap">
-  <h2>What happens to your data</h2>
+  <h2>What happens to my family’s data?</h2>
   <div class="cards two">
-    <div class="card row">{I_PC}<p><strong>Stays on your PC</strong><span>Your rules, app and website lists (site names only, never pages), activity history, PIN hash and optional reset email.</span></p></div>
-    <div class="card row">{I_CLOUD}<p><strong>Passes through our server</strong><span>Encrypted requests, approvals and status updates, deleted after delivery.</span></p></div>
-    <div class="card row">{I_ID}<p><strong>What we keep</strong><span>A pairing ID and last check-in time for each device. No names or accounts.</span></p></div>
-    <div class="card row">{I_EYE}<p><strong>What we never do</strong><span>No ads, tracking cookies or identifying analytics. We never sell or share your data.</span></p></div>
+    <div class="card row">{I_PC}<p><strong>What stays on your PC</strong><span>Your rules, the list of apps, 30 days of activity, and your email address if you add one. Your PIN is stored as a hash, so the PIN itself isn’t saved.</span></p></div>
+    <div class="card row">{I_CLOUD}<p><strong>What passes through the server</strong><span>When the parent app is out, its requests, approvals and updates will pass through the server encrypted. They will be deleted once delivered.</span></p></div>
+    <div class="card row">{I_ID}<p><strong>What the server keeps</strong><span>For the parent app, a pairing ID for each device and the time it last checked in. There are no accounts and it doesn’t ask for names.</span></p></div>
+    <div class="card row">{I_EYE}<p><strong>What I will never do</strong><span>I won’t sell or share your data, show adverts, or use tracking cookies or analytics that identify you.</span></p></div>
   </div>
-  <h2 style="margin-top:44px">A few more details</h2>
+  <h2 style="margin-top:44px">When does FocusGuard use the internet?</h2>
   <dl class="details">
-    <div>{I_MAIL}<dt>PIN reset emails</dt><dd>Your PC creates a one-time code. We email it and keep only a temporary count to prevent abuse.</dd></div>
-    <div>{I_GLOBE}<dt>Sorting new apps</dt><dd>To put a new Store app in the right group, the PC asks the Microsoft Store what kind of app it is. Only the app's package name is sent, and you can turn this off in Settings.</dd></div>
-    <div>{I_GLOBE}<dt>This website</dt><dd>No cookies. Security logs last up to 14 days. We keep submitted ideas and use your email only to reply.</dd></div>
-    <div>{I_BIN}<dt>Deleting your data</dt><dd>Uninstall to clear the PC. Unpair your phone to remove its ID from our server.</dd></div>
-    <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>Mark Smeed, UK · <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a></dd></div>
+    <div>{I_GLOBE}<dt>Checking for updates</dt><dd>The PC checks focusguard.uk for new versions of FocusGuard, and for an updated list of common apps.</dd></div>
+    <div>{I_MAIL}<dt>Resetting your PIN</dt><dd>If you forget your PIN, the PC makes a one-time code and sends it to the server with your email address, so the code can be emailed to you. The server doesn’t store your address. It keeps a scrambled count of recent requests for a short time, to prevent misuse.</dd></div>
+    <div>{I_GLOBE}<dt>Sorting new apps</dt><dd>When a new Microsoft Store app is installed, the PC asks the Microsoft Store what kind of app it is, so it can go in the right group. Only the app’s package name is sent, and you can turn this off in Settings.</dd></div>
+  </dl>
+  <h2 style="margin-top:44px">Other things you may want to know</h2>
+  <dl class="details">
+    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. Security logs are kept for up to 14 days. If you send in an idea it is kept, and your email address is only used to reply to you.</dd></div>
+    <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. When the parent app is out, unpairing your phone will remove its ID from the server.</dd></div>
+    <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a>.</dd></div>
   </dl>
 </div></section>
 '''
 
 HELP = '''
-<div class="page-head"><div class="wrap"><h1>Help</h1><p>Answers to common questions.</p></div></div>
+<div class="page-head"><div class="wrap"><h1>FocusGuard help</h1><p>These are the questions that tend to come up. If yours isn’t here, please do email me.</p></div></div>
 <section><div class="wrap prose faq">
-  <details open><summary>I’ve forgotten my PIN</summary><p>On the PIN screen, choose <strong>Forgot PIN?</strong>. If you added a parent email during setup, we’ll email you a one-time code to set a new PIN. A paired phone can also reset it. Running Setup again does not reset the PIN, so a child can’t use it to get around FocusGuard.</p></details>
-  <details><summary>How do I uninstall FocusGuard?</summary><p>Open the Parent panel, enter your PIN, and run Setup again choosing <strong>Uninstall</strong>. This removes FocusGuard and its settings from the PC.</p></details>
-  <details><summary>Which browsers does it work with?</summary><p>Website rules (coming in the next version) work in Chrome, Edge and Firefox. Other browsers are blocked unless you allow them, so website rules can’t be dodged by installing a new browser.</p></details>
-  <details><summary>Can a VPN get round it?</summary><p>App rules work whatever the network. Website rules are applied inside the browser, so they will still apply on a VPN. A VPN app itself can be put in the “needs your OK” group.</p></details>
-  <details><summary>What if the PC is offline?</summary><p>All rules run on the PC, so blocking keeps working offline. Requests to your phone are sent once the PC is back online; you can always approve at the PC with your PIN.</p></details>
-  <details><summary>Windows says “Windows protected your PC”</summary><p>Click <strong>More info</strong>, then <strong>Run anyway</strong>. This appears because FocusGuard isn’t signed yet; we’re working on it.</p></details>
-  <details><summary>An app keeps closing that should be allowed</summary><p>Open the Parent panel, go to <strong>Apps</strong>, find the app and set it to <strong>Always allowed</strong>.</p></details>
+  <details open><summary>What do I do if I forget my PIN?</summary><p>Choose <strong>Forgot PIN?</strong> on the PIN screen. If you have added your email address, you will be sent a 6-digit code that lets you set a new PIN. The code works for 15 minutes. Running Setup again won’t reset the PIN, as otherwise your child could do the same.</p></details>
+  <details><summary>How do I remove FocusGuard?</summary><p>Run FocusGuard Setup again, or find FocusGuard in the list of apps in Windows Settings. Choose <strong>Remove FocusGuard</strong> and enter your PIN. Your settings are kept in case you install it again, so untick that option if you would like them deleted too.</p></details>
+  <details id="administrator"><summary>What if my child’s account is an administrator?</summary><p>FocusGuard still works. During setup, tick <strong>Stop anyone turning FocusGuard off, even administrators</strong>. That said, someone who knows Windows very well and has administrator access could still find a way round it, so a standard account is safer if you are able to use one.</p></details>
+  <details><summary>Why did an app close when it should be allowed?</summary><p>It probably hasn’t been sorted yet, as apps that aren’t on a list are blocked. Open the Parent panel, go to <strong>Apps</strong>, find the app and choose <strong>Always allow</strong>.</p></details>
+  <details><summary>Can I limit how long my child plays each day?</summary><p>Yes. Open the Parent panel, go to <strong>Schedule</strong> and choose a group such as Games. You can set the times it is allowed and a daily limit from 30 minutes to 3 hours. The limit is shared by all the apps in that group.</p></details>
+  <details><summary>Which browsers does FocusGuard work with?</summary><p>You can allow or block any browser, just like any other app. Rules for individual websites aren’t ready yet, but they are planned for Chrome, Edge and Firefox.</p></details>
+  <details><summary>Can my child get round FocusGuard with a VPN?</summary><p>No, a VPN makes no difference to which apps are allowed, because FocusGuard checks the apps on the PC itself. You can also block the VPN app if you would rather it wasn’t used.</p></details>
+  <details><summary>Does FocusGuard work without the internet?</summary><p>Yes. The rules are kept on the PC, so blocking carries on as normal. You only need the internet for updates, for sorting new Store apps and for PIN reset emails.</p></details>
+  <details><summary>Why does Windows say “Windows protected your PC”?</summary><p>Windows shows this for apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></details>
   <h2>Still stuck?</h2>
-  <p>Email <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a> and we’ll help.</p>
+  <p>Email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a> and I will do my best to help.</p>
 </div></section>
 '''
 
 PAGES = [
-    ("index.html", "FocusGuard: homework first, games later", "A free app for Windows that keeps homework time focused. Your family’s data stays at home.", HOME),
-    ("how-it-works.html", "How it works · FocusGuard", "Three groups, a polite pop-up and approvals from your phone.", HOW),
-    ("download.html", "Download · FocusGuard", "Download FocusGuard free for Windows 10 and 11.", DOWNLOAD),
-    ("parent-app.html", "Parent app · FocusGuard", "Approve extra time from your iPhone or Android phone.", PARENT),
-    ("ideas.html", "Ideas · FocusGuard", "Suggest a feature for FocusGuard.", IDEAS),
-    ("donate.html", "Support FocusGuard", "FocusGuard is free forever. Donations help with hosting.", DONATE),
-    ("privacy.html", "Privacy · FocusGuard", "Your family’s data stays at home. Plain-English privacy.", PRIVACY),
-    ("help.html", "Help · FocusGuard", "Forgotten PIN, uninstalling, browsers, VPNs and more.", HELP),
+    ("index.html", "FocusGuard: free Windows app to block games during homework", "FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
+    ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
+    ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
+    ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app will let you answer requests for more time from an iPhone or Android phone. It isn’t out yet.", PARENT),
+    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
+    ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
+    ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
+    ("help.html", "FocusGuard help", "Help with a forgotten PIN, removing FocusGuard, administrator accounts, daily limits, VPNs and Windows warnings.", HELP),
 ]
 
 if __name__ == "__main__":
@@ -285,4 +322,7 @@ if __name__ == "__main__":
     shutil.copytree(ROOT / "assets", DIST / "assets")
     shutil.copytree(ROOT / "static", DIST, dirs_exist_ok=True)
     for f, t, d, b in PAGES: (DIST / f).write_text(page(f, t, d, b), encoding="utf-8")
+    (DIST / "robots.txt").write_text(f"User-agent: *\nAllow: /\n\nSitemap: {SITE}/sitemap.xml\n", encoding="utf-8")
+    urls = "".join(f"  <url><loc>{url(f)}</loc><lastmod>{UPDATED}</lastmod></url>\n" for f, *_ in PAGES)
+    (DIST / "sitemap.xml").write_text(f'<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{urls}</urlset>\n', encoding="utf-8")
     print("Built", len(PAGES), "pages into", DIST)

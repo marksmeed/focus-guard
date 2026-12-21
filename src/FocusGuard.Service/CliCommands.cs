@@ -5,6 +5,9 @@ namespace FocusGuard.Service;
 /// <summary>Commands the installer runs as an administrator, before the services start.</summary>
 public static class CliCommands
 {
+    /// <summary>"-" means read the value from standard input, so a PIN doesn't show up in the list of running programs.</summary>
+    private static string? Secret(string? value) => value == "-" ? Console.In.ReadLine()?.Trim() : value;
+
     /// <summary>set-pin &lt;new&gt; [current]. The current PIN is required once one exists.</summary>
     public static int SetPin(string[] args)
     {
@@ -55,7 +58,7 @@ public static class CliCommands
     public static int Configure(string[] args)
     {
         string? Value(string name) { var i = Array.IndexOf(args, name); return i >= 0 && i + 1 < args.Length ? args[i + 1] : null; }
-        var pin = Value("--pin");
+        var pin = Secret(Value("--pin"));
         if (pin is null)
         {
             Console.Error.WriteLine("Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--email <address>] [--enabled] [--harden]");
@@ -94,6 +97,7 @@ public static class CliCommands
     public static int VerifyPin(string[] args)
     {
         var config = new Store(Store.DefaultDirectory).LoadConfig();
-        return args.Length > 0 && config.ParentPin is { } hash && PinHasher.Verify(args[0], hash) ? 0 : 3;
+        var pin = args.Length > 0 ? Secret(args[0]) : null;
+        return pin is not null && config.ParentPin is { } hash && PinHasher.Verify(pin, hash) ? 0 : 3;
     }
 }
