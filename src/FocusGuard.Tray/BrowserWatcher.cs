@@ -15,7 +15,7 @@ internal sealed class BrowserWatcher : IDisposable
     private static readonly TimeSpan BetweenTries = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan TabCheckInterval = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan TabRetryAfter = TimeSpan.FromMinutes(2);
-    private static readonly TimeSpan UnreadLimit = TimeSpan.FromSeconds(30), ReadCheckInterval = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan UnreadLimit = TimeSpan.FromSeconds(30), FrozenLimit = TimeSpan.FromSeconds(60), ReadCheckInterval = TimeSpan.FromSeconds(5);
     private const int MaxRemembered = 100;
 
     private sealed class WindowState
@@ -30,6 +30,7 @@ internal sealed class BrowserWatcher : IDisposable
         public string? OpenTitle; // The title the page had while it was allowed.
         public DateTime? UnreadSince;
         public DateTime ReadCheckedAt;
+        public bool Frozen;       // Not answering at all, which can be a slow PC, so it gets longer.
         public int ListTries;     // Reloads of a page whose ready-made group is allowed, while the browser catches up.
     }
 
@@ -49,8 +50,8 @@ internal sealed class BrowserWatcher : IDisposable
     }
 
     private readonly System.Threading.Timer _alive;
-    /// <summary>When a look at the browsers last worked, or 0 before the first.</summary>
-    private long _lookedAt;
+    /// <summary>When a look at the browsers last worked, or when this started.</summary>
+    private long _lookedAt = Environment.TickCount64;
 
     /// <summary>
     /// The service closes the browsers if the tray goes quiet. This has its own timer because one look can take a
@@ -58,7 +59,7 @@ internal sealed class BrowserWatcher : IDisposable
     /// </summary>
     private void SayAlive()
     {
-        if (Interlocked.Read(ref _lookedAt) is var at && (at == 0 || Environment.TickCount64 - at > 60_000)) return;
+        if (Environment.TickCount64 - Interlocked.Read(ref _lookedAt) > 60_000) return;
         _ = PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.TrayAlive });
     }
 
@@ -89,18 +90,19 @@ internal sealed class BrowserWatcher : IDisposable
         var windows = browsers.List();
         foreach (var gone in _states.Keys.Except(windows.Select(w => w.Handle)).ToList()) _states.Remove(gone);
         foreach (var window in windows) ReadPage(browsers, window, now);
-        FindPlaying(browsers, windows, now);
+        var answering = windows.Where(w => !_states[w.Handle].Frozen).ToList();
+        FindPlaying(browsers, answering, now);
 
         // A video in a pop-out or a hidden tab is being watched or listened to, so it counts the same as one showing.
         var showing = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_playing).Distinct().ToList();
         var background = windows.Where(w => w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_marks.Values.Select(m => m.Page)).Distinct().ToList();
-        var unreadable = windows.Where(w => _states[w.Handle].UnreadSince is { } since && now - since >= UnreadLimit).Select(w => w.ProcessId).Distinct().ToList();
+        var unreadable = windows.Where(w => _states[w.Handle].UnreadSince is { } since && now - since >= (_states[w.Handle].Frozen ? FrozenLimit : UnreadLimit)).Select(w => w.ProcessId).Distinct().ToList();
         var response = Ask(showing, background, unreadable);
         if (!response.Ok) return true;
         if (response.Verdicts is null) return false;
 
         var verdicts = response.Verdicts.ToDictionary(v => v.Page);
-        foreach (var window in windows)
+        foreach (var window in answering)
         {
             var state = _states[window.Handle];
             if (state.Page is { } page && verdicts.TryGetValue(page, out var verdict)) Act(browsers, window, state, verdict, now);
@@ -109,7 +111,7 @@ internal sealed class BrowserWatcher : IDisposable
         if (closing.Count > 0 && now - _tabsCheckedAt >= TabCheckInterval)
         {
             _tabsCheckedAt = now;
-            foreach (var window in windows) CheckBackgroundTabs(browsers, window, closing.Select(c => c.Key).ToList(), showing, now);
+            foreach (var window in answering) CheckBackgroundTabs(browsers, window, closing.Select(c => c.Key).ToList(), showing, now);
         }
         return true;
     }
@@ -136,6 +138,13 @@ internal sealed class BrowserWatcher : IDisposable
     private void ReadPage(BrowserWindows browsers, BrowserWindows.Window window, DateTime now)
     {
         if (!_states.TryGetValue(window.Handle, out var state)) _states[window.Handle] = state = new WindowState();
+        var frozen = !BrowserWindows.Answers(window.Handle);
+        if (frozen != state.Frozen) { state.Frozen = frozen; state.UnreadSince = null; }
+        if (frozen)
+        {
+            state.UnreadSince ??= now;
+            return;
+        }
         var address = browsers.Address(window.Handle);
         // If the address can't be read (e.g. full-screen video) but the page is the same, it's still the same site.
         var page = address is null && window.Title == state.Title ? state.Page : SiteNames.PageFromAddress(address);
