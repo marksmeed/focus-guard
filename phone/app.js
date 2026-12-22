@@ -338,6 +338,7 @@ function show(name, focus = true) {
 /** Draws again after new information, unless that would interrupt someone typing. */
 function refresh() {
   if (!pc || !SCREENS[screen]) return; // No PC: this phone has just been disconnected.
+  forgetAnswered();
   const focused = document.activeElement?.dataset.key;
   if (LISTS[screen] && document.getElementById('list')) { LISTS[screen](); drawTabs(); root.querySelector('header').replaceWith(header()); }
   else draw();
@@ -474,14 +475,20 @@ function chooseUnlock() {
 
 // ---------- Requests ----------
 
-const unticked = new Set(); // Left out of a request for several, as "time rule".
+/** What the parent left out of the waiting requests, as "PC rule". It stays out until it is answered, even if the child asks again. */
+const unticked = new Set();
+const tickKey = r => `${pc.id} ${r.rule}`;
+function forgetAnswered() {
+  if (!now()) return;
+  const waiting = new Set(now().requests.map(tickKey));
+  for (const key of unticked) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) unticked.delete(key);
+}
 
 /** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
 function askCard(g) {
-  const key = r => `${r.at} ${r.rule}`;
   const other = g[0].minutes === 15 ? 30 : 15;
   const allow = m => busy(async () => {
-    const yes = g.filter(r => !unticked.has(key(r)));
+    const yes = g.filter(r => !unticked.has(tickKey(r)));
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
     await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(m), rules: yes.map(r => r.rule), notRules: g.filter(r => !yes.includes(r)).map(r => r.rule) },
       `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${until(m)}.`);
@@ -490,7 +497,7 @@ function askCard(g) {
     h('div', { class: 'glyph' }, icon('apps')),
     h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(g[0].at)} at ${time(g[0].at)}`),
     h('ul', { class: 'ticks', 'aria-label': 'Allow these' }, g.map(r => h('li', {}, h('label', {},
-      h('input', { type: 'checkbox', checked: !unticked.has(key(r)), 'data-key': `tick-${key(r)}`, onchange: e => e.target.checked ? unticked.delete(key(r)) : unticked.add(key(r)) }),
+      h('input', { type: 'checkbox', checked: !unticked.has(tickKey(r)), 'data-key': `tick-${tickKey(r)}`, onchange: e => e.target.checked ? unticked.delete(tickKey(r)) : unticked.add(tickKey(r)) }),
       h('span', {}, itemName(r)))))),
     h('button', { class: 'primary', 'data-key': `allow-${g[0].at}`, onclick: allow(g[0].minutes) }, `Allow ticked for ${short(g[0].minutes)}`),
     h('button', { class: 'secondary', 'data-key': `other-${g[0].at}`, onclick: allow(other) }, `Allow ticked for ${short(other)}`),

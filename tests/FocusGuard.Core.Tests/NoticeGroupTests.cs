@@ -130,6 +130,21 @@ public class NoticeGroupTests
     }
 
     [Fact]
+    public void What_a_parent_left_out_stays_out_until_it_is_answered()
+    {
+        List<TimeRequest> Asked(int minute, params string[] ids) => ids.Select(id => new TimeRequest(Now.AddMinutes(minute), id, id, 30)).ToList();
+        var leftOut = new LeftOut();
+        leftOut.Update(Asked(0, "steam", "game"));
+        leftOut.Set("game", true);
+        leftOut.Update(Asked(1, "steam", "game")); // Asked again.
+        Assert.True(leftOut.Has("game"));
+        Assert.False(leftOut.Has("steam"));
+        leftOut.Update(Asked(1, "steam")); // Answered.
+        leftOut.Update(Asked(2, "steam", "game"));
+        Assert.False(leftOut.Has("game"));
+    }
+
+    [Fact]
     public void A_request_can_name_one_item_or_several()
     {
         Assert.Equal(new[] { "a" }, new IpcRequest { RuleId = "a" }.Targets());

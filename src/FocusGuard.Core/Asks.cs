@@ -90,3 +90,19 @@ public sealed class AskLimit
         }
     }
 }
+
+/// <summary>What the parent has left out of the waiting requests. It stays left out until the request is answered, even if the child asks again.</summary>
+public sealed class LeftOut
+{
+    private readonly HashSet<string> _rules = new();
+
+    public bool Has(string ruleId) => _rules.Contains(ruleId);
+
+    public void Set(string ruleId, bool leftOut)
+    {
+        if (leftOut) _rules.Add(ruleId); else _rules.Remove(ruleId);
+    }
+
+    /// <summary>Forgets the ones that are no longer waiting. Called with every new list.</summary>
+    public void Update(IEnumerable<TimeRequest> waiting) => _rules.IntersectWith(waiting.Select(r => r.RuleId));
+}

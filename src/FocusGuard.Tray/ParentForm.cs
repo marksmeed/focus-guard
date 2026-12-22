@@ -501,8 +501,7 @@ internal sealed class ParentForm : ChromeForm
         return Rows((PageTitle("Requests for more time"), SizeType.AutoSize, 0), (card, SizeType.Percent, 100));
     }
 
-    /// <summary>What the parent has left out of a request, by its time and rule, so it stays out when the list is drawn again.</summary>
-    private readonly HashSet<(DateTimeOffset At, string RuleId)> _unticked = new();
+    private readonly LeftOut _leftOut = new();
 
     private void FillRequestRows(FlowLayoutPanel panel, List<Ask> asks)
     {
@@ -522,7 +521,7 @@ internal sealed class ParentForm : ChromeForm
             if (ask.Items.Count > 1)
             {
                 // The Now page has no room to list them, and nothing should be allowed without being seen.
-                var group = new AskRow(ask, panel == _requestRows, _unticked) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+                var group = new AskRow(ask, panel == _requestRows, _leftOut) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
                 group.Review += (_, _) => ShowPage("requests");
                 group.Allow += async (_, _) =>
                 {
@@ -951,6 +950,7 @@ internal sealed class ParentForm : ChromeForm
     public void ShowStatus(StatusInfo status)
     {
         _last = status;
+        _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
         ShowEmail(status);
         _apps.SetGroups(status.Groups);
@@ -1492,7 +1492,7 @@ internal sealed class ParentForm : ChromeForm
     {
         private readonly List<(CheckBox Tick, TimeRequest Request)> _ticks = new();
 
-        public AskRow(Ask ask, bool listed, HashSet<(DateTimeOffset, string)> unticked)
+        public AskRow(Ask ask, bool listed, LeftOut leftOut)
         {
             const int lineHeight = 28;
             Height = 52 + (listed ? ask.Items.Count * lineHeight + 8 : 0);
@@ -1511,13 +1511,10 @@ internal sealed class ParentForm : ChromeForm
                 {
                     var tick = new CheckBox
                     {
-                        Text = r.ItemName.Replace("&", "&&"), Checked = !unticked.Contains((r.At, r.RuleId)), AutoSize = false, AutoEllipsis = true, Font = Theme.Body,
+                        Text = r.ItemName.Replace("&", "&&"), Checked = !leftOut.Has(r.RuleId), AutoSize = false, AutoEllipsis = true, Font = Theme.Body,
                         ForeColor = Theme.Text, Location = new Point(12, 50 + _ticks.Count * lineHeight), Height = lineHeight, Cursor = Cursors.Hand,
                     };
-                    tick.CheckedChanged += (_, _) =>
-                    {
-                        if (tick.Checked) unticked.Remove((r.At, r.RuleId)); else unticked.Add((r.At, r.RuleId));
-                    };
+                    tick.CheckedChanged += (_, _) => leftOut.Set(r.RuleId, !tick.Checked);
                     _ticks.Add((tick, r));
                     Controls.Add(tick);
                 }
