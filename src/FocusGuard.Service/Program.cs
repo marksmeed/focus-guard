@@ -34,6 +34,8 @@ var role = ServiceRoles.Parse(args);
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(options => options.ServiceName = role.ServiceName);
+if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
+    builder.Services.AddSingleton<IHostLifetime, ShutdownAwareLifetime>(); // In place of the one just added.
 SafeEventLog.Use(builder.Logging);
 builder.Services.AddSingleton(role);
 builder.Services.AddSingleton(new Store(Store.DefaultDirectory));

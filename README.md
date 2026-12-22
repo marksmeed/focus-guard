@@ -128,7 +128,8 @@ it works. Connecting a phone includes choosing a PIN for the app on that phone, 
 Commands arrive in about a second through `cloudflare/worker.js`, which is optional ([cloudflare/README.md](cloudflare/README.md)).
 
 To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
-`server/relay-setup.php` once with PHP 8.1 or later. `server/relay-test.php` checks the relay against an empty test database, and
+`server/relay-setup.php` once with PHP 8.1 or later. Run `php public_html/api/relay.php watch` every 5 minutes with cron, for
+the alert when a PC goes quiet. `server/relay-test.php` checks the relay against an empty test database, and
 `tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.
 
 ## Build

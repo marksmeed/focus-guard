@@ -258,8 +258,10 @@ $errors = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2
     Where-Object { -not ($shutOutAt -and $_.TimeCreated -ge $shutOutAt -and $_.TimeCreated -le $relockedAt.AddSeconds(5)) }
 foreach ($e in $errors) { Write-Host "EVENT $($e.TimeCreated) $($e.ProviderName): $($e.Message)" }
 # Warnings are shown but don't fail the run (for example what the hosting sent when a signature check failed).
-Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 3; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProviderName -like '*FocusGuard*' } | ForEach-Object { Write-Host "WARNING $($_.Message)" }
+$warnings = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 3 } -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProviderName -like '*FocusGuard*' } | ForEach-Object { $_.Message }
+$warnings | ForEach-Object { Write-Host "WARNING $_" }
+Check 'Windows says when the PC sleeps' (-not ($warnings -like "*won't say when the PC sleeps*"))
 Check 'no FocusGuard errors in the event log' (-not $errors)
 
 Push-Location $out

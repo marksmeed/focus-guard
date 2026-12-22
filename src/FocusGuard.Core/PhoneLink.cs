@@ -56,6 +56,8 @@ public sealed class PhoneLink
         public readonly List<DateTimeOffset> AskAlerts = new();
         /// <summary>Other news waiting to be sent, e.g. that another phone was connected.</summary>
         public readonly List<Notice> Notices = new();
+        /// <summary>What the alert left at the relay was made from, or null when none is there.</summary>
+        public string? Alarm;
     }
 
     private sealed record Notice(string Title, string Body, DateTimeOffset At);
@@ -186,6 +188,7 @@ public sealed class PhoneLink
             // The relay has lost its data. Put this PC and its phones back, so nobody has to scan a code again.
             _host.Log("The relay no longer knows this PC; registering again");
             await _relay.RegisterAsync(pc, token, PhonesNow(), ct);
+            lock (_gate) foreach (var view in _views.Values) view.Alarm = null;
             poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), Line?.IsOpen == true, ct);
         }
 
@@ -212,6 +215,7 @@ public sealed class PhoneLink
                 {
                     await SendAlertsAsync(pc, token, phone, status, now, ct);
                     await SendSnapshotsAsync(pc, token, phone, status, watching, poll.Time, now, ct);
+                    await LeaveAlarmAsync(pc, token, phone, status, ct);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -450,6 +454,46 @@ public sealed class PhoneLink
             var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(phone.Push.P256dh), PhoneCrypto.Decode(phone.Push.Auth));
             await _relay.PushAsync(pc, token, phone.Push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
         }
+    }
+
+    /// <summary>
+    /// Leaves an alert at the relay for it to send if this PC stops asking without saying why. It is sealed beforehand,
+    /// because by then the PC can't do it and the relay can't read or write alerts.
+    /// </summary>
+    private async Task LeaveAlarmAsync(string pc, string token, PairedPhone phone, StatusInfo status, CancellationToken ct)
+    {
+        var view = ViewOf(phone.Id);
+        // An alert that went wrong may have just taken the address away.
+        PushSubscription? push;
+        lock (_gate) push = _data.Phones.FirstOrDefault(p => p.Id == phone.Id)?.Push;
+        if (!status.Enabled) push = null; // Nothing is being blocked, so it doesn't matter.
+        var child = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null;
+        var made = push is null ? null : $"{push.Endpoint}|{push.P256dh}|{child}";
+        if (made == view.Alarm) return;
+        if (push is null)
+        {
+            await _relay.AlarmAsync(pc, token, phone.Id, null, null, ct);
+        }
+        else
+        {
+            var alert = JsonSerializer.SerializeToUtf8Bytes(new
+            {
+                title = $"Not heard from {(child is null ? _host.PcName : $"{child}’s PC")}",
+                body = $"It stopped answering about 15 minutes ago and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look.",
+                pc, tag = $"{pc}-quiet", open = "home",
+            }, PhoneSnapshots.Json);
+            var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(push.P256dh), PhoneCrypto.Decode(push.Auth));
+            await _relay.AlarmAsync(pc, token, phone.Id, push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
+        }
+        view.Alarm = made;
+    }
+
+    /// <summary>Tells the relay that this PC is about to go quiet, so that parents aren't alerted. The next step undoes it.</summary>
+    public async Task SayGoodbyeAsync(CancellationToken ct)
+    {
+        string? pc, token;
+        lock (_gate) (pc, token) = _data.Phones.Count > 0 ? (_data.PcId, _data.PcToken) : (null, null);
+        if (pc is not null && token is not null) await _relay.ByeAsync(pc, token, ct);
     }
 
     private static string Shorten(string text) => text.Length <= 200 ? text : text[..199] + "…";
