@@ -418,6 +418,15 @@ Restart-Service FocusGuard -Force -ErrorAction SilentlyContinue
 Start-Sleep 8
 Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | Where-Object count -eq 0) }
 
+# With sites on no list blocked, a school site opens by itself. This one is on the public list of games as well.
+Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
+Start-Sleep 8
+Open 'https://www.mathsgenie.co.uk/'
+Check 'School: a homework site opens with nothing set up' 40 { OpenPage 'mathsgenie.co.uk' }
+Open 'https://www.phonicsplay.co.uk/'
+Check 'School: one that is also on the list of games opens' 40 { OpenPage 'phonicsplay.co.uk' }
+OpenTabs
+
 # The parent's list of websites visited, with one opened in a private window.
 Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Out-Null
 Start-Sleep 8

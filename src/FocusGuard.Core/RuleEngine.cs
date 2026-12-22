@@ -166,6 +166,7 @@ public sealed class RuleEngine
 
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
+        if (SchoolSites.Current.IsSignIn(SiteNames.HostOf(host)) && !HasOwnRule(SiteNames.HostOf(host))) return Decision.Allow("Needed to sign in", null);
         if (MatchSite(host) is { } rule)
         {
             var own = Evaluate(rule, at, from, null);
@@ -198,8 +199,15 @@ public sealed class RuleEngine
     }
 
     /// <summary>The ready-made group for a site that no rule covers, or null.</summary>
-    public SiteListGroup? ListGroupOf(string host) =>
-        _lists?.Find(NormalizeHost(host)) is { } listed && MatchSite(host) is null ? listed : null;
+    public SiteListGroup? ListGroupOf(string host)
+    {
+        if (MatchSite(host) is not null) return null;
+        host = NormalizeHost(host);
+        return SchoolSites.Current.EntryFor(host) is not null ? SiteListGroups.School : _lists?.Find(host);
+    }
+
+    /// <summary>A parent has a rule for exactly this address, not only for the site it is part of.</summary>
+    private bool HasOwnRule(string host) => _config.Rules.Any(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == host));
 
     /// <summary>
     /// A stand-in rule for a site in a ready-made group. It has the site's own id and name, so asking for it or
@@ -209,7 +217,7 @@ public sealed class RuleEngine
     {
         if (ListGroupOf(host) is not { } listed) return null;
         var choice = SiteListGroups.ChoiceFor(_config, listed);
-        var site = _lists!.SiteFor(NormalizeHost(host));
+        var site = SiteLists.NameFor(NormalizeHost(host), _lists);
         return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId }, listed);
     }
 

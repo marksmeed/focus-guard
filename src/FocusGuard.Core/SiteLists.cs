@@ -7,7 +7,11 @@ namespace FocusGuard.Core;
 /// <param name="Sources">The lists it is made from, by their name on the list's website.</param>
 /// <param name="GroupId">The app group whose times it follows to begin with, or null when it starts blocked.</param>
 /// <param name="Serious">While blocked, it stays blocked in free time too. Only a parent allowing the site itself opens it.</param>
-public sealed record SiteListGroup(string Id, string Name, string[] Sources, string? GroupId = null, bool Serious = false);
+public sealed record SiteListGroup(string Id, string Name, string[] Sources, string? GroupId = null, bool Serious = false)
+{
+    /// <summary>What applies until a parent changes it.</summary>
+    public Group StartsAs { get; init; } = GroupId is null ? Group.Blocked : Group.Scheduled;
+}
 
 /// <summary>What a parent chose for a ready-made group. One that isn't here is still as it started.</summary>
 public sealed record SiteListChoice(string Id, Group Group, string? GroupId = null);
@@ -23,9 +27,13 @@ public sealed record SiteListSummary(string Id, string Name, Group Group, string
 /// </summary>
 public static class SiteListGroups
 {
+    /// <summary>Allowed to begin with, and not from the public lists but from FocusGuard's own (<see cref="SchoolSites"/>).</summary>
+    public static readonly SiteListGroup School = new("school", "School and homework", Array.Empty<string>()) { StartsAs = Group.Always };
+
     /// <summary>In this order, so a site on two lists belongs to the first.</summary>
     public static IReadOnlyList<SiteListGroup> All { get; } = new[]
     {
+        School,
         new SiteListGroup("porn", "Porn", new[] { "porn" }, Serious: true),
         new SiteListGroup("gambling", "Gambling", new[] { "gambling" }, Serious: true),
         new SiteListGroup("dating", "Dating", new[] { "dating" }, Serious: true),
@@ -85,7 +93,7 @@ public static class SiteListGroups
     public static SiteListChoice ChoiceFor(LimiterConfig config, SiteListGroup group)
     {
         var choice = config.SiteLists.FirstOrDefault(c => c.Id == group.Id)
-            ?? new SiteListChoice(group.Id, group.GroupId is null ? Group.Blocked : Group.Scheduled, group.GroupId);
+            ?? new SiteListChoice(group.Id, group.StartsAs, group.GroupId);
         return choice.Group == Group.Scheduled && config.Groups.All(g => g.Id != choice.GroupId)
             ? new SiteListChoice(group.Id, Group.Blocked) : choice;
     }
@@ -109,7 +117,7 @@ public static class SiteListGroups
     {
         var choice = ChoiceFor(config, g);
         return new SiteListSummary(IdFor(g), g.Name, choice.Group, choice.GroupId,
-            config.Groups.FirstOrDefault(a => a.Id == choice.GroupId)?.Name, lists?.CountOf(g) ?? 0);
+            config.Groups.FirstOrDefault(a => a.Id == choice.GroupId)?.Name, g == School ? SchoolSites.Current.Sites.Count : lists?.CountOf(g) ?? 0);
     }).ToList();
 }
 
@@ -148,6 +156,14 @@ public sealed class SiteLists
         var keys = Endings(host).Select(KeyOf).ToList();
         return SiteListGroups.All.FirstOrDefault(g => g.Sources.Any(s =>
             _sources.TryGetValue(s, out var list) && keys.Any(k => Array.BinarySearch(list, k) >= 0)));
+    }
+
+    /// <summary>What to call the site an address is on, whether or not the lists have been downloaded.</summary>
+    public static string NameFor(string host, SiteLists? lists)
+    {
+        var main = SiteNames.MainSite(host);
+        if (SchoolSites.Current.EntryFor(host) is { } school) return school.Length > main.Length ? school : main;
+        return lists?.SiteFor(host) ?? main;
     }
 
     /// <summary>What to call the site an address is on: the whole site, or just the part of it that is listed.</summary>

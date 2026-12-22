@@ -62,6 +62,9 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
 - Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
+- "School and homework" is a ready-made group of about 270 websites that schools set work on, allowed unless a parent changes
+  it. The list is `src/FocusGuard.Core/school-sites.json`; newer copies come signed from focusguard.uk, so a missing site
+  doesn't need a new version (raise its "version", then `tools/sign-list.sh`). Sign-in checks those sites use stay allowed.
 - A switch on the Websites page blocks the browsers' own games, including the dinosaur Chrome shows with no internet
   (`AllowDinosaurEasterEgg`, and `AllowSurfGame` in Edge). Off to start with, and separate from the website rules. The
   browsers read it when they start.

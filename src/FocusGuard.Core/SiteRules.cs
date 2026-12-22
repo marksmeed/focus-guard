@@ -4,7 +4,7 @@ namespace FocusGuard.Core;
 public static class SiteRules
 {
     /// <summary>Chrome reads at most 1,000 entries per list, so stay well inside that.</summary>
-    public const int MaxDomains = 800;
+    public const int MaxDomains = 500;
 
     /// <summary>
     /// Adds the starter websites once, so the parent has a list to look through before turning website rules on.

@@ -52,7 +52,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         if (!config.Enabled || !config.WebsitesOn) return None;
         var engine = new RuleEngine(config, state, zone, lists);
         var listed = lists is null ? new List<string>()
-            : (opened ?? Array.Empty<string>()).Where(s => engine.ListGroupOf(s) is not null).Take(MostListed).ToList();
+            : (opened ?? Array.Empty<string>()).Where(s => engine.ListGroupOf(s) is { } g && g != SiteListGroups.School).Take(MostListed).ToList();
         if (engine.ActiveMode(now)?.Kind == OverrideKind.FreeTime)
         {
             if (lists is null || lists.IsEmpty) return None;
@@ -65,7 +65,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         var allow = new SortedSet<string>(StringComparer.Ordinal);
         var domains = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key)
             .Concat(state.Overrides.Where(o => o.Until > now && o.Kind == OverrideKind.UnlockItem).Select(o => SiteNames.FromId(o.RuleId) ?? ""))
-            .Concat(SiteCatalog.WaysRound).Concat(listed)
+            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn).Concat(SiteCatalog.WaysRound).Concat(listed)
             .Where(d => d.Length > 0).Distinct();
         foreach (var domain in domains)
             (engine.EvaluateSite(domain, now).Allowed ? allow : block).Add(domain);

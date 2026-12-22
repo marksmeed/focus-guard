@@ -51,7 +51,7 @@ public sealed class SeenSitesTracker
     public bool Observe(string host, DateTimeOffset now, SiteLists? lists = null, bool open = true)
     {
         host = SiteNames.HostOf(host);
-        var site = lists?.SiteFor(host) ?? SiteNames.MainSite(host);
+        var site = SiteLists.NameFor(host, lists);
         if (_sites.TryGetValue(site, out var seen))
         {
             if (!open) return false;

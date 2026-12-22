@@ -70,6 +70,14 @@ public sealed class UpdateService : BackgroundService
             }
             try
             {
+                await RefreshSchoolSitesAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogWarning(ex, "Could not refresh the list of school sites; keeping the last good one");
+            }
+            try
+            {
                 await CheckAndInstallAsync(stoppingToken, reopenParent);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -115,6 +123,21 @@ public sealed class UpdateService : BackgroundService
         _store.SaveDownloadedKnownPrograms(data, sig);
         if (KnownPrograms.Use(list, lastUsed) == list.Version) ConfigVault.SaveKnownProgramsVersion(list.Version, _log);
         _log.LogInformation("Using version {Version} of the list of known programs", list.Version);
+    }
+
+    /// <summary>Downloads a newer signed list of the websites schools use, if there is one.</summary>
+    private async Task RefreshSchoolSitesAsync(CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = SchoolSites.MaxBytes };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+        var signed = await FetchSignedAsync(http, Updates.SchoolSitesUrl, Updates.SchoolSitesUrl + ".sig", "list of school sites", ct);
+        if (signed is null) return;
+        var (data, sig, _) = signed.Value;
+        var list = SchoolSites.Parse(data);
+        if (list.Version <= SchoolSites.Current.Version) return;
+        _store.SaveDownloadedSchoolSites(data, sig);
+        SchoolSites.Use(list);
+        _log.LogInformation("Using version {Version} of the list of school sites", list.Version);
     }
 
     private async Task CheckAndInstallAsync(CancellationToken ct, bool reopenParent)
