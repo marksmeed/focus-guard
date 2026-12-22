@@ -76,6 +76,11 @@ Check 'same services after maintenance' ($ids -eq $after) "before $ids, after $a
 $alertsAfter = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 Check 'no alerts after maintenance' ($alertsAfter -eq $alerts) "before $alerts, after $alertsAfter"
 
+# The protected settings copy is put back if it is removed.
+Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 40
+Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
+
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status
 Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Select-Object -First 1 | Stop-Process -Force
@@ -93,6 +98,7 @@ Push-Location $out
 Pop-Location
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
 Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
+Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'All Windows checks passed.'

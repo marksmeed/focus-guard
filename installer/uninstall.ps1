@@ -53,5 +53,10 @@ if (-not $KeepSettings) {
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard' -ErrorAction SilentlyContinue
 }
+foreach ($mode in 'Minimal', 'Network') {
+    foreach ($name in 'FocusGuard', 'FocusGuardGuard') {
+        Remove-Item -Recurse -Force "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\$name" -ErrorAction SilentlyContinue
+    }
+}
 
 Write-Host 'FocusGuard has been removed.' -ForegroundColor Green
