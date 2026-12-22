@@ -51,8 +51,9 @@ Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAct
 # The record of Windows starts goes even when settings are kept, or a reinstall would report every start in between.
 $boots = Join-Path $env:ProgramData 'FocusGuard\boots.json'
 if (Test-Path $boots) {
-    takeown /F (Join-Path $env:ProgramData 'FocusGuard') /R /A | Out-Null
-    icacls (Join-Path $env:ProgramData 'FocusGuard') /reset /T /C /Q | Out-Null
+    # Only this file is unlocked: the rest of the folder stays locked when settings are kept.
+    takeown /F $boots /A | Out-Null
+    icacls $boots /grant '*S-1-5-32-544:F' /Q | Out-Null
     Remove-Item -Force $boots -ErrorAction SilentlyContinue
 }
 if (-not $KeepSettings) {

@@ -171,25 +171,64 @@ public sealed class ServiceHealth
     /// </summary>
     private void CheckEarlierStarts(bool safeMode)
     {
+        var path = Path.Combine(_runtime.DataDirectory, "boots.json");
         try
         {
-            var path = Path.Combine(_runtime.DataDirectory, "boots.json");
             var history = FocusGuard.Core.BootHistory.Load(path);
-            var lastRecord = history.LastStartRecord;
             var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
-            var thisBoot = DateTimeOffset.UtcNow - uptime;
-            var findings = history.Note(thisBoot, safeMode, WindowsStarts(lastRecord), justStarted: uptime < TimeSpan.FromMinutes(15));
+            var tell = history.NoteStart(DateTimeOffset.UtcNow - uptime, safeMode);
+            history.Save(path);
+            if (tell.Count > 0)
+                _runtime.Alert("safe-mode-earlier", "Safe Mode",
+                    $"Windows was started in Safe Mode at {When(tell[^1])}. FocusGuard kept blocking.", TimeSpan.FromHours(1));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not note this Windows start");
+        }
+        // FocusGuard can start before the event log is ready, or before this start's event is written: read it in the
+        // background, trying again for a couple of minutes.
+        _ = Task.Run(() => CheckEventLog(path));
+    }
+
+    private async Task CheckEventLog(string path)
+    {
+        try
+        {
+            var history = FocusGuard.Core.BootHistory.Load(path);
+            var justStarted = Environment.TickCount64 < TimeSpan.FromMinutes(15).TotalMilliseconds;
+            List<FocusGuard.Core.BootHistory.StartEvent>? starts = null;
+            for (var attempt = 0; attempt < 12; attempt++)
+            {
+                try
+                {
+                    starts = WindowsStarts(history.LastStartRecord);
+                    // Just started, so this start's own event should be newer than the last one seen.
+                    if (!justStarted || history.LastStartRecord == 0 || starts.Any(e => e.Record > history.LastStartRecord || e.Record < history.LastStartRecord)) break;
+                }
+                catch (Exception ex) { _log.LogDebug(ex, "Event log not ready"); }
+                starts = null;
+                await Task.Delay(TimeSpan.FromSeconds(10));
+            }
+
+            history = FocusGuard.Core.BootHistory.Load(path); // the start note may have been saved meanwhile
+            if (starts is null)
+            {
+                history.SkipNextReport = true; // this start wasn't found, so the next check can't tell missed from this one
+                history.Save(path);
+                return;
+            }
+            var cleared = false; // checked first, so the very first check only saves what it finds
+            try { cleared = history.NoteClear(NewestClear()); } catch (Exception ex) { _log.LogDebug(ex, "Could not look for a cleared log"); }
+            var missed = history.NoteStarts(starts);
             history.Save(path);
 
-            if (findings.Missed.Count > 0)
-                _runtime.Alert("missed-starts", "FocusGuard", findings.Missed.Count == 1
-                    ? $"Windows was started at {When(findings.Missed[0])} without FocusGuard running."
-                    : $"Windows was started {findings.Missed.Count} times without FocusGuard running, the latest at {When(findings.Missed[^1])}.",
+            if (missed.Count > 0)
+                _runtime.Alert("missed-starts", "FocusGuard", missed.Count == 1
+                    ? $"Windows was started at {When(missed[0])} without FocusGuard running."
+                    : $"Windows was started {missed.Count} times without FocusGuard running, the latest at {When(missed[^1])}.",
                     TimeSpan.FromHours(1));
-            if (findings.SafeModeToTell.Count > 0)
-                _runtime.Alert("safe-mode-earlier", "Safe Mode",
-                    $"Windows was started in Safe Mode at {When(findings.SafeModeToTell[^1])}. FocusGuard kept blocking.", TimeSpan.FromHours(1));
-            if (lastRecord > 0 && LogClearedAfter(lastRecord))
+            if (cleared)
                 _runtime.Alert("log-cleared", "FocusGuard", "Someone cleared Windows' System event log.", TimeSpan.FromHours(1));
         }
         catch (Exception ex)
@@ -223,16 +262,14 @@ public sealed class ServiceHealth
         return found;
     }
 
-    /// <summary>Whether the System log was cleared (event 104) since the start event with this record number.</summary>
-    private static bool LogClearedAfter(long record)
+    /// <summary>The newest "log cleared" event (104) in the System log, as its record number and time, or null.</summary>
+    private static string? NewestClear()
     {
         using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(
             new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
                 "*[System[Provider[@Name='Microsoft-Windows-Eventlog'] and EventID=104]]") { ReverseDirection = true });
         using var e = reader.ReadEvent();
-        if (e is null) return false;
-        // After a clear, event 104 is near the start of the new log, so its number is below the old newest start.
-        return e.RecordId is { } id && id < record;
+        return e is null ? null : $"{e.RecordId}|{e.TimeCreated?.ToUniversalTime():o}";
     }
 
     private readonly object _repairGate = new();

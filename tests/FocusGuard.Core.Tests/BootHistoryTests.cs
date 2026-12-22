@@ -6,12 +6,10 @@ public class BootHistoryTests
     private static BootHistory.StartEvent E(long id, int hours, bool full = true) => new(id, full, T.AddHours(hours));
 
     [Fact]
-    public void FirstStartReportsNothing()
+    public void FirstCheckReportsNothing()
     {
         var h = new BootHistory(new());
-        var f = h.Note(T, false, new[] { E(1, -30), E(2, 0) }, justStarted: true);
-        Assert.Empty(f.Missed);
-        Assert.Empty(f.SafeModeToTell);
+        Assert.Empty(h.NoteStarts(new[] { E(1, -30), E(2, 0) }));
         Assert.Equal(2, h.LastStartRecord);
     }
 
@@ -19,51 +17,66 @@ public class BootHistoryTests
     public void StartWithoutFocusGuardIsFoundOnce()
     {
         var h = new BootHistory(new());
-        h.Note(T, false, new[] { E(5, 0) }, true);
-        var f = h.Note(T.AddHours(5), false, new[] { E(5, 0), E(9, 2), E(12, 5) }, true);
-        Assert.Equal(new[] { T.AddHours(2) }, f.Missed);
-        Assert.Empty(h.Note(T.AddHours(5), false, new[] { E(5, 0), E(9, 2), E(12, 5) }, false).Missed);
+        h.NoteStarts(new[] { E(5, 0) });
+        Assert.Equal(new[] { T.AddHours(2) }, h.NoteStarts(new[] { E(5, 0), E(9, 2), E(12, 5) }));
+        Assert.Empty(h.NoteStarts(new[] { E(5, 0), E(9, 2), E(12, 5) }));
+    }
+
+    [Fact]
+    public void TheCurrentStartIsNeverMissedEvenLongAfter()
+    {
+        var h = new BootHistory(new());
+        h.NoteStarts(new[] { E(5, 0) });
+        // FocusGuard started before this start's event was written, or restarted hours later: still not missed.
+        Assert.Empty(h.NoteStarts(new[] { E(5, 0), E(9, 3) }));
     }
 
     [Fact]
     public void ClockTimesDontMatterAndFastStartupDoesntCount()
     {
         var h = new BootHistory(new());
-        h.Note(T, false, new[] { E(5, 0) }, true);
-        // This start's event has a wrong time; a fast startup came in between.
-        var f = h.Note(T.AddHours(5), false, new[] { E(5, 0), E(7, 3, full: false), E(9, -400) }, true);
-        Assert.Empty(f.Missed);
+        h.NoteStarts(new[] { E(5, 0) });
+        Assert.Empty(h.NoteStarts(new[] { E(5, 0), E(7, 3, full: false), E(9, -400) }));
     }
 
     [Fact]
-    public void ServiceRestartWithoutWindowsStartingReportsNothing()
+    public void SkipNextReportAfterAStartThatWasntFound()
     {
         var h = new BootHistory(new());
-        h.Note(T, false, new[] { E(5, 0) }, true);
-        Assert.Empty(h.Note(T, false, new[] { E(5, 0) }, false).Missed);
+        h.NoteStarts(new[] { E(5, 0) });
+        h.SkipNextReport = true;
+        Assert.Empty(h.NoteStarts(new[] { E(5, 0), E(9, 2), E(12, 5) }));
+        Assert.False(h.SkipNextReport);
     }
 
     [Fact]
     public void ClearedLogStartsAgain()
     {
         var h = new BootHistory(new());
-        h.Note(T, false, new[] { E(500, 0) }, true);
-        Assert.Empty(h.Note(T.AddHours(1), false, new[] { E(3, 1) }, true).Missed);
+        h.NoteStarts(new[] { E(500, 0) });
+        Assert.Empty(h.NoteStarts(new[] { E(3, 1) }));
         Assert.Equal(3, h.LastStartRecord);
+    }
+
+    [Fact]
+    public void EachClearIsReportedOnce()
+    {
+        var h = new BootHistory(new());
+        Assert.False(h.NoteClear("40|2026-12-01"));
+        h.NoteStarts(new[] { E(5, 0) });
+        Assert.False(h.NoteClear("40|2026-12-01"));
+        Assert.True(h.NoteClear("2|2026-12-22"));
+        Assert.False(h.NoteClear("2|2026-12-22"));
     }
 
     [Fact]
     public void SafeModeIsToldAgainAtTheNextNormalStart()
     {
         var h = new BootHistory(new());
-        h.Note(T, false, new[] { E(1, 0) }, true);
-        var inSafe = h.Note(T.AddHours(1), true, new[] { E(1, 0), E(2, 1) }, true);
-        Assert.Empty(inSafe.SafeModeToTell);
-        Assert.Empty(inSafe.Missed);
-        var normal = h.Note(T.AddHours(2), false, new[] { E(1, 0), E(2, 1), E(3, 2) }, true);
-        Assert.Equal(new[] { T.AddHours(1) }, normal.SafeModeToTell);
-        Assert.Empty(normal.Missed);
-        Assert.Empty(h.Note(T.AddHours(3), false, new[] { E(4, 3) }, true).SafeModeToTell);
+        h.NoteStart(T, false);
+        Assert.Empty(h.NoteStart(T.AddHours(1), true));
+        Assert.Equal(new[] { T.AddHours(1) }, h.NoteStart(T.AddHours(2), false));
+        Assert.Empty(h.NoteStart(T.AddHours(3), false));
     }
 
     [Fact]
@@ -71,7 +84,8 @@ public class BootHistoryTests
     {
         var path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".json");
         var h = new BootHistory(new());
-        h.Note(T, true, new[] { E(7, 0) }, true);
+        h.NoteStart(T, true);
+        h.NoteStarts(new[] { E(7, 0) });
         h.Save(path);
         var back = BootHistory.Load(path);
         Assert.Single(back.Boots);
