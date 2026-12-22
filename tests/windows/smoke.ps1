@@ -42,7 +42,8 @@ foreach ($top in $tops.Keys) { Write-Host "TOP   not on our list: $top ($($tops[
 
 $out = Resolve-Path 'out/FocusGuard'
 Push-Location $out
-.\install.ps1 -Pin 4821
+# Hardened, as on a real PC, so the health check is tested with the services' locked permissions.
+.\install.ps1 -Pin 4821 -Harden
 Pop-Location
 Start-Sleep -Seconds 25
 
@@ -65,6 +66,13 @@ Check 'protected settings copy exists' ($null -ne $vault)
 foreach ($mode in 'Minimal', 'Network') {
     Check "Safe Mode entry ($mode)" (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\FocusGuard")
 }
+# Removing a Safe Mode entry or setting a service not to start is put back within a few seconds, not at the next 30-second check.
+Remove-Item -Recurse -Force 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard' -ErrorAction SilentlyContinue
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\FocusGuardGuard' -Name Start -Value 4 -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 4
+Check 'Safe Mode entry put back at once' (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard')
+Check 'service start setting put back at once' ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\FocusGuardGuard').Start -eq 2)
+Check 'boot record kept' (Test-Path (Join-Path $env:ProgramData 'FocusGuard\boots.json'))
 
 $service = Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe'
 $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -169,9 +177,12 @@ Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($repl
 
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
+Start-Sleep -Seconds 25 # the Today counts are worked out at most every 20 seconds
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 $reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
 Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
+Start-Sleep -Seconds 3
+Check 'maintenance unlocks the program folder' ((Get-Acl (Join-Path $env:ProgramFiles 'FocusGuard')).Owner -notmatch 'SYSTEM') (Get-Acl (Join-Path $env:ProgramFiles 'FocusGuard')).Owner
 Start-Sleep -Seconds 90
 $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = '4821' }
 Check 'maintenance ended' ([bool]$reply.ok) "$($reply.error)"
@@ -189,6 +200,48 @@ if ($alertsAfter -ne $alerts) {
 Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 40
 Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
+
+# The program folder is locked: only SYSTEM can change it, and a file that is deleted anyway is put back.
+$programDir = Join-Path $env:ProgramFiles 'FocusGuard'
+# Maintenance (above) unlocks it for Setup; it is locked again within a minute or so of maintenance ending.
+for ($i = 0; $i -lt 18 -and -not ((Get-Acl $programDir).Owner -match 'SYSTEM'); $i++) { Start-Sleep -Seconds 5 }
+$programAcl = Get-Acl $programDir
+$adminWrite = $programAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' -and
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Write) }
+Check 'program folder owned by SYSTEM' ($programAcl.Owner -match 'SYSTEM') $programAcl.Owner
+Check 'program folder: administrators can only read' (-not $adminWrite) (($programAcl.Access | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" }) -join '; ')
+$victim = Join-Path $programDir 'FocusGuard.Service.deps.json'
+Remove-Item $victim -Force -ErrorAction SilentlyContinue
+Check 'an administrator cannot delete a program file' (Test-Path $victim)
+takeown /F $victim /A | Out-Null
+icacls $victim /grant '*S-1-5-32-544:F' /Q | Out-Null
+Remove-Item $victim -Force -ErrorAction SilentlyContinue
+$gone = -not (Test-Path $victim)
+$back = $false
+for ($i = 0; $i -lt 20 -and -not $back; $i++) { Start-Sleep -Seconds 5; $back = Test-Path $victim }
+Check 'a deleted program file is put back' ($gone -and $back) "deleted=$gone back=$back"
+# Taking the folder and shutting SYSTEM out doesn't stop FocusGuard locking it again.
+takeown /F $programDir /A | Out-Null
+icacls $programDir /deny '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
+$relocked = $false
+for ($i = 0; $i -lt 20 -and -not $relocked; $i++) { Start-Sleep -Seconds 5; $relocked = ((Get-Acl $programDir).Owner -match 'SYSTEM') -and -not ((Get-Acl $programDir).Access | Where-Object { $_.AccessControlType -eq 'Deny' }) }
+Check 'program folder locked again after SYSTEM was shut out' $relocked
+
+# Both services frozen together are woken by the scheduled health check.
+schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
+Check 'health check task exists' ($LASTEXITCODE -eq 0)
+Add-Type -Name Freeze -Namespace FG -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p);'
+$frozen = Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 }
+foreach ($p in $frozen) { [void][FG.Freeze]::NtSuspendProcess([FG.Freeze]::OpenProcess(0x0800, $false, $p.Id)) }
+$beat = Join-Path $env:ProgramData 'FocusGuard\heartbeat-enforcer.txt'
+$before = Get-Content $beat
+$awake = $false
+for ($i = 0; $i -lt 40 -and -not $awake; $i++) { Start-Sleep -Seconds 5; $awake = (Get-Content $beat) -ne $before }
+Check 'both services frozen together come back' $awake
+Start-Sleep -Seconds 10
+$reply = Send-FocusGuard @{ command = 'activity'; pin = '4821' }
+Check 'the pause is noted in Activity' (($reply.activity | Where-Object { $_.detail -like '*paused*' }).Count -gt 0) "$($reply.error)"
 
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status
@@ -209,6 +262,7 @@ Push-Location $out
 .\uninstall.ps1 -Pin 4821
 Pop-Location
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
+Check 'program folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')))
 Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
 

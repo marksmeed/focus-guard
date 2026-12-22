@@ -178,8 +178,10 @@ internal sealed class Installer
     public void Install(InstallOptions options, bool keepExistingSettings)
     {
         Step("Copying FocusGuard into Program Files…");
+        UnlockProgramDir();
         Directory.CreateDirectory(InstallDir);
         ExtractPayload(InstallDir);
+        CopySetupIn();
 
         if (keepExistingSettings && (File.Exists(ConfigPath) || SettingsCopyExists()))
         {
@@ -229,7 +231,9 @@ internal sealed class Installer
         Thread.Sleep(1500);
 
         Step("Copying the new version…");
+        UnlockProgramDir();
         ExtractPayload(InstallDir);
+        CopySetupIn();
 
         Step("Starting FocusGuard again…");
         StartService(EnforcerName);
@@ -257,6 +261,7 @@ internal sealed class Installer
             Run("sc.exe", $"delete {name}");
         }
         using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
+        Run("schtasks.exe", "/Delete /TN \"FocusGuard Health Check\" /F");
         // Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
         var service = Path.Combine(InstallDir, "FocusGuard.Service.exe");
         if (File.Exists(service)) Run(service, "remove-website-rules");
@@ -264,6 +269,7 @@ internal sealed class Installer
         Thread.Sleep(2000);
 
         Step("Deleting the program files…");
+        UnlockProgramDir();
         TryDelete(InstallDir);
         if (!keepSettings)
         {
@@ -287,6 +293,19 @@ internal sealed class Installer
                     hklm.DeleteSubKeyTree($@"SYSTEM\CurrentControlSet\Control\SafeBoot\{mode}\{name}", throwOnMissingSubKey: false);
         }
         catch (Exception) { /* not there, or not allowed */ }
+        // The record of Windows starts goes too, or a reinstall would report every start in between as missed.
+        try
+        {
+            var boots = Path.Combine(DataDir, "boots.json");
+            if (File.Exists(boots))
+            {
+                // Only this file is unlocked: the rest of the folder stays locked when settings are kept.
+                Run("takeown.exe", $"/F \"{boots}\" /A");
+                Run("icacls.exe", $"\"{boots}\" /grant *S-1-5-32-544:F");
+                File.Delete(boots);
+            }
+        }
+        catch (Exception) { /* not there, or not allowed */ }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
     }
 
@@ -299,6 +318,17 @@ internal sealed class Installer
         if (!Directory.Exists(DataDir)) return;
         Run("takeown", $"/F \"{DataDir}\" /R /A");
         Run("icacls", $"\"{DataDir}\" /reset /T /C /Q");
+    }
+
+    /// <summary>
+    /// The service locks the program folder so only SYSTEM can change it. Setup (as an administrator) takes ownership
+    /// and puts it back to normal permissions before copying a new version or removing it. The service locks it again.
+    /// </summary>
+    private void UnlockProgramDir()
+    {
+        if (!Directory.Exists(InstallDir)) return;
+        Run("takeown", $"/F \"{InstallDir}\" /R /A /D Y");
+        Run("icacls", $"\"{InstallDir}\" /reset /T /C /Q");
     }
 
     private void Step(string message) => Log?.Invoke(message);
@@ -394,8 +424,11 @@ internal sealed class Installer
         catch { /* It starts at the next sign-in anyway. */ }
     }
 
-    /// <summary>Shows FocusGuard in Settings > Apps, with this Setup (copied into Program Files) as its uninstaller.</summary>
-    private void RegisterInAppsList()
+    /// <summary>
+    /// Copies this Setup into the program folder as the uninstaller, before the services start, so FocusGuard's record
+    /// of its files is made after it (FocusGuard leaves this one file out of the record, as Setup may replace it).
+    /// </summary>
+    private void CopySetupIn()
     {
         try
         {
@@ -403,6 +436,19 @@ internal sealed class Installer
             var self = Program.ExecutablePath;
             if (self is not null && !string.Equals(self, setupCopy, StringComparison.OrdinalIgnoreCase))
                 File.Copy(self, setupCopy, overwrite: true);
+        }
+        catch (Exception ex)
+        {
+            Step($"Note: couldn't copy the uninstaller ({ex.Message}).");
+        }
+    }
+
+    /// <summary>Shows FocusGuard in Settings > Apps, with this Setup (copied into Program Files) as its uninstaller.</summary>
+    private void RegisterInAppsList()
+    {
+        try
+        {
+            var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
             using var key = Registry.LocalMachine.CreateSubKey(UninstallKey);
             key.SetValue("DisplayName", "FocusGuard");
             key.SetValue("DisplayVersion", Version);

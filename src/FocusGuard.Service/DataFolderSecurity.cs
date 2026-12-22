@@ -47,7 +47,7 @@ public static class DataFolderSecurity
         new DirectoryInfo(folder).SetAccessControl(security);
     }
 
-    private static void Icacls(ILogger log, string path, params string[] args)
+    internal static void Icacls(ILogger log, string path, params string[] args)
     {
         var info = new ProcessStartInfo("icacls.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         info.ArgumentList.Add(path);

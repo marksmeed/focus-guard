@@ -167,7 +167,7 @@ internal static class ProgramFiles
     /// Changes when the file is replaced or altered: its path, size, dates and <see cref="NativeMethods.FileStamp"/>.
     /// Where the disk keeps no journal, answers are only remembered for a minute. Null when there is no such file.
     /// </summary>
-    private static string? KeyFor(string path)
+    internal static string? KeyFor(string path)
     {
         try
         {

@@ -25,6 +25,8 @@ if (args.Length > 0 && args[0] == "check-webview" && OperatingSystem.IsWindows()
     return CliCommands.CheckWebView(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWindows())
     return CliCommands.RemoveWebsiteRules();
+if (args.Length > 0 && args[0] == "health-check" && OperatingSystem.IsWindows())
+    return HealthTask.Run();
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
@@ -48,6 +50,7 @@ if (role.IsEnforcer)
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SiteListService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ProgramFolderGuard>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 }
