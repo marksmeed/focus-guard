@@ -30,6 +30,10 @@ jobs:
           name: FocusGuard
           path: out/FocusGuard
 
+      - name: Which file a running program came from (information)
+        shell: pwsh
+        run: ./tests/windows/running-program.ps1
+
       - name: Windows checks (install, permissions, signatures, uninstall)
         shell: pwsh
         run: ./tests/windows/smoke.ps1
