@@ -1601,7 +1601,7 @@ internal sealed class ParentForm : ChromeForm
         if (_groupId == AppGroups.UtilitiesId && AllDayNoLimit) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
         // As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.
         if (_groupInfo is { } info)
-            info.Height = Math.Max(64, info.Padding.Vertical + _groupSummary.PreferredHeight + _groupSummary.Margin.Vertical + _groupApps.PreferredHeight + _groupApps.Margin.Vertical);
+            info.Height = Math.Max(64, info.Padding.Vertical + _groupSummary.Height + _groupSummary.Margin.Vertical + _groupApps.Height + _groupApps.Margin.Vertical);
         _usedToday.Text = limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
