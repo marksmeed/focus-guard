@@ -132,6 +132,20 @@ public class StartupAppsTests
         Assert.False(StartupApps.IsStopped(new SeenApp { Path = path, Group = Group.Scheduled, GroupAlways = true }, stopped));
     }
 
+    /// <summary>With apps on no list allowed, a browser the website rules can't reach is still blocked, so the Apps page must say so.</summary>
+    [Theory]
+    [InlineData(true, Group.Blocked)]
+    [InlineData(false, Group.Always)]
+    public void A_blocked_browser_on_no_list_is_shown_as_stopped(bool othersBlocked, Group expected)
+    {
+        const string path = @"C:\Program Files\Mozilla Firefox\firefox.exe";
+        var engine = new RuleEngine(new LimiterConfig { DefaultGroup = Group.Always, OtherBrowsersBlocked = othersBlocked }, new LimiterState());
+        var app = new SeenApp { Path = path, Group = engine.GroupForPath(null, path) };
+        Assert.Equal(expected, app.Group);
+        Assert.Equal(othersBlocked, StartupApps.IsStopped(app, new[] { path }));
+        Assert.Equal(Group.Always, engine.GroupForPath(null, @"C:\Games\a.exe"));
+    }
+
     [Fact]
     public void Notes_keep_the_name_and_the_program()
     {

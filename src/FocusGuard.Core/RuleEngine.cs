@@ -307,6 +307,9 @@ public sealed class RuleEngine
     public Group GroupFor(Rule? rule, string? unlistedAppId) =>
         rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.DefaultGroup);
 
+    /// <summary>The same for a program file, given the rule it matches.</summary>
+    public Group GroupForPath(Rule? rule, string path) => GroupFor(rule, rule is null ? UnlistedAppId(path) : null);
+
     private bool IsBlockedBrowser(string? unlistedAppId) =>
         _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
 

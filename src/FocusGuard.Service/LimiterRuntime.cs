@@ -735,7 +735,7 @@ public sealed class LimiterRuntime
         var rule = engine.MatchApp(AppForPath(app.Path, _config));
         if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
-        return (rule, rule?.Group ?? _config.DefaultGroup);
+        return (rule, engine.GroupForPath(rule, app.Path));
     }
 
     private SeenApp WithGroup(SeenApp app)
