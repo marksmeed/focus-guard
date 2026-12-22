@@ -257,6 +257,13 @@ public sealed record StatusInfo
     public bool IsAlways(Group group, string? groupId) =>
         group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed));
 
+    /// <summary>True for something that is never closed, homework mode included, so there's nothing to ask for or unlock.</summary>
+    public bool NeverCloses(Group group, string? groupId) =>
+        group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed && g.InHomework));
+
+    /// <summary>The same for one rule, which a parent may have taken out of homework mode by itself.</summary>
+    public bool NeverCloses(Rule rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
+
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch
     {

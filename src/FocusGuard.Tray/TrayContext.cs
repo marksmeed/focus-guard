@@ -132,7 +132,7 @@ internal sealed class TrayContext : ApplicationContext
     private void BuildAskMenu()
     {
         _askItem.DropDownItems.Clear();
-        var rules = _status?.Rules.Where(r => !_status.IsAlways(r.Group, r.GroupId)).ToList() ?? new();
+        var rules = _status?.Rules.Where(r => !_status.NeverCloses(r)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
         foreach (var rule in rules)
         {

@@ -21,7 +21,7 @@ runs. In the Parent panel, select apps from that list and press **Always allow**
 Parent overrides, all with an end time:
 
 - **Free time:** everything is allowed.
-- **Homework mode:** only the Always group and what a parent added on the Homework page are allowed, even inside scheduled windows. It can run by itself at set times each week.
+- **Homework mode:** only always-allowed apps work, even inside scheduled windows, plus any app group the parent has set to "Allow in homework mode" (its time still counts towards its daily limit, but doesn't close it until homework mode ends). An always-allowed group with that switch off is closed in homework mode. The Homework page sets this for single apps and websites too, and the times homework mode runs by itself each week.
 - **Unlock one item:** one app or site (or everything unlisted) is allowed.
 
 ## Status

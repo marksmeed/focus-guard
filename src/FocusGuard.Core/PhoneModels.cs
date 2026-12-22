@@ -139,7 +139,7 @@ public static class PhoneSnapshots
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
         }).ToList(),
-        rules = s.Rules.Where(r => !s.IsAlways(r.Group, r.GroupId) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
+        rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
     };
 
     /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>

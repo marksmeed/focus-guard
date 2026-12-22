@@ -86,10 +86,12 @@ const day = d => {
 const long = m => m === ALL_DAY ? 'the rest of today' : m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
 // What works in homework mode: always-allowed apps, plus groups the parent allows for homework (same words as the PC).
 const homeworkLine = (groups = []) => {
-  const names = groups.filter(g => g.homework).map(g => g.name);
-  if (names.length === 0) return 'Only always-allowed apps work.';
-  const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-  return `Always-allowed apps work, and ${list}.`;
+  const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  const allowed = groups.filter(g => g.homework).map(g => g.name);
+  const closed = groups.filter(g => g.closedInHomework).map(g => g.name);
+  if (allowed.length === 0 && closed.length === 0) return 'Only always-allowed apps work.';
+  const line = allowed.length === 0 ? 'Always-allowed apps work' : `Always-allowed apps work, and ${list(allowed)}`;
+  return closed.length === 0 ? `${line}.` : `${line}, but not ${list(closed)}.`;
 };
 const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 

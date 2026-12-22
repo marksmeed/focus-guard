@@ -491,7 +491,7 @@ internal sealed class ParentForm : ChromeForm
     {
         var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
         MenuRenderer.Apply(menu);
-        var rules = _last?.Rules.Where(r => !_last.IsAlways(r.Group, r.GroupId)).OrderBy(r => r.Name).ToList() ?? new();
+        var rules = _last?.Rules.Where(r => !_last.NeverCloses(r)).OrderBy(r => r.Name).ToList() ?? new();
         void Add(ToolStripItemCollection to, string id, string name) =>
             to.Add(name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, id, name));
         foreach (var rule in rules.Where(r => r.Kind == RuleKind.App)) Add(menu.Items, rule.Id, rule.Name);
@@ -1352,9 +1352,13 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>What works in homework mode: always-allowed apps, plus any groups allowed for homework.</summary>
     internal static string HomeworkLine(IEnumerable<AppGroup> groups)
     {
-        var names = groups.Where(g => g.InHomework && !g.AlwaysAllowed).Select(g => g.Name).ToList();
-        return names.Count == 0 ? "Only always-allowed apps work"
-            : $"Always-allowed apps work, and {(names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1])}";
+        static string List(List<string> n) => n.Count == 1 ? n[0] : string.Join(", ", n.Take(n.Count - 1)) + " and " + n[^1];
+        var list = groups.ToList();
+        var allowed = list.Where(g => g.InHomework && !g.AlwaysAllowed).Select(g => g.Name).ToList();
+        var closed = list.Where(g => g.AlwaysAllowed && !g.InHomework).Select(g => g.Name).ToList();
+        if (allowed.Count == 0 && closed.Count == 0) return "Only always-allowed apps work";
+        var line = allowed.Count == 0 ? "Always-allowed apps work" : $"Always-allowed apps work, and {List(allowed)}";
+        return closed.Count == 0 ? line : $"{line}, but not {List(closed)}";
     }
 
     /// <summary>"Daily limit: 1h on school days, 3h at weekends." or "No daily limit."</summary>
