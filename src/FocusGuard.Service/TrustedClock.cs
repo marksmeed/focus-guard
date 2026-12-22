@@ -70,8 +70,13 @@ public static class TrustedClock
             }
             if (jump is { } j)
             {
-                Jumped?.Invoke(j);
-                CorrectionChanged?.Invoke(Correction);
+                // Raised on another thread: whoever read the time may be holding a lock that the handlers need.
+                var correction = Correction;
+                Task.Run(() =>
+                {
+                    Jumped?.Invoke(j);
+                    CorrectionChanged?.Invoke(correction);
+                });
             }
             return result;
         }
@@ -97,6 +102,6 @@ public static class TrustedClock
                 changed = _correction = serverUtc - wall;
             }
         }
-        if (changed is { } c) CorrectionChanged?.Invoke(c);
+        if (changed is { } c) Task.Run(() => CorrectionChanged?.Invoke(c));
     }
 }

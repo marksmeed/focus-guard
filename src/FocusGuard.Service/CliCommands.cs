@@ -18,6 +18,9 @@ public static class CliCommands
         }
         var store = new Store(Store.DefaultDirectory);
         var config = store.LoadConfig();
+        // The protected copy wins: deleting the settings files doesn't make the PIN go away.
+        var kept = OperatingSystem.IsWindows() ? ConfigVault.Load() : null;
+        if (kept?.ParentPin is not null) config = kept;
         if (config.ParentPin is not null && (args.Length < 2 || !PinHasher.Verify(args[1], config.ParentPin)))
         {
             Console.Error.WriteLine("A PIN is already set. Give the current PIN as the second argument.");
@@ -25,7 +28,9 @@ public static class CliCommands
         }
         try
         {
-            store.SaveConfig(config with { ParentPin = PinHasher.Create(args[0]) });
+            config = config with { ParentPin = PinHasher.Create(args[0]) };
+            store.SaveConfig(config);
+            if (OperatingSystem.IsWindows()) ConfigVault.Save(config, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
             Console.WriteLine("Parent PIN set.");
             return 0;
         }
