@@ -14,7 +14,8 @@ internal sealed class BrowserWatcher : IDisposable
     private static readonly TimeSpan NotWatchedInterval = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan BetweenTries = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan TabCheckInterval = TimeSpan.FromSeconds(6);
-    private static readonly TimeSpan TabRetryAfter = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan TabRetryAfter = TimeSpan.FromMinutes(2), TabRetrySoon = TimeSpan.FromSeconds(15);
+    private const int SoonTabTries = 3;
     private static readonly TimeSpan UnreadLimit = TimeSpan.FromSeconds(30), FrozenLimit = TimeSpan.FromSeconds(60), ReadCheckInterval = TimeSpan.FromSeconds(5);
     private const int MaxRemembered = 100;
 
@@ -39,7 +40,7 @@ internal sealed class BrowserWatcher : IDisposable
     private readonly Dictionary<IntPtr, WindowState> _states = new();
     /// <summary>The part of a title that gives a site away when its tab isn't showing, with the last page seen that had it.</summary>
     private readonly Dictionary<string, (string Page, DateTime At)> _marks = new();
-    private readonly Dictionary<string, DateTime> _tabsTried = new();
+    private readonly Dictionary<string, (DateTime Next, int Tries)> _tabsTried = new();
     private DateTime _tabsCheckedAt;
 
     public BrowserWatcher()
@@ -198,6 +199,8 @@ internal sealed class BrowserWatcher : IDisposable
             Say($"closing {verdict.Page}, try {state.Tries + 1}: \"{window.Title}\"");
             // Reload first; the browser can take several seconds to pick up a rule change. A page can also object
             // ("Leave site?"), so then close the tab, then the window, then the browser.
+            // If another tab is brought up before the browser blocks this one, its title is how it's found again.
+            Remember(browsers, window, state, now);
             // Reloading does nothing to a page that isn't from the web.
             if (state.Tries == 0 && SiteNames.IsOnThisPc(verdict.Page)) state.Tries = 5;
             switch (++state.Tries)
@@ -209,7 +212,12 @@ internal sealed class BrowserWatcher : IDisposable
             }
             return;
         }
-        if (!verdict.Allowed) return; // In its countdown.
+        if (!verdict.Allowed)
+        {
+            // In its countdown. The page is still open, and its title may only have come, or changed, just now.
+            Remember(browsers, window, state, now);
+            return;
+        }
 
         if (state.Blocked && IsBlockedPage(browsers, window, SiteNames.HostOf(verdict.Page)))
         {
@@ -239,7 +247,7 @@ internal sealed class BrowserWatcher : IDisposable
     {
         var current = state.Page + "|" + window.Title;
         if (state.RememberedAs == current) return;
-        if (browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected)?.Name is not { } name || PageTitles.SiteMark(name) is not { } mark) return;
+        if (browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected)?.Name is not { } name || PageTitles.SaysFailed(name) || PageTitles.SiteMark(name) is not { } mark) return;
         state.RememberedAs = current;
         _marks[mark] = (state.Page!, now);
         Say($"remembered {state.Page} as \"{mark}\"");
@@ -253,14 +261,19 @@ internal sealed class BrowserWatcher : IDisposable
     private void CheckBackgroundTabs(BrowserWindows browsers, BrowserWindows.Window window, List<string> marks,
         List<string> showing, DateTime now)
     {
-        foreach (var old in _tabsTried.Where(t => now - t.Value > TabRetryAfter).Select(t => t.Key).ToList()) _tabsTried.Remove(old);
+        foreach (var old in _tabsTried.Where(t => now - t.Value.Next > TabRetryAfter).Select(t => t.Key).ToList()) _tabsTried.Remove(old);
         var tabs = browsers.Tabs(window.Handle);
         var current = tabs.FirstOrDefault(t => t.Selected);
         if (current is null) return;
         var moved = false;
         foreach (var tab in tabs.Where(t => !t.Selected && marks.Any(m => PageTitles.HasMark(t.Name, m))))
         {
-            if (!_tabsTried.TryAdd($"{window.Handle}|{tab.Name}", now)) continue;
+            var key = $"{window.Handle}|{tab.Name}";
+            var tries = _tabsTried.TryGetValue(key, out var tried) ? tried.Tries + 1 : 1;
+            if (tried.Next > now) continue;
+            // A blocked tab gets a new title, so one still here next time wasn't read or reloaded properly. Showing a
+            // tab again and again would be a nuisance, so that's soon at first and then now and again.
+            _tabsTried[key] = (now + (tries <= SoonTabTries ? TabRetrySoon : TabRetryAfter), tries);
             if (!browsers.Select(tab)) { Say($"couldn't show the tab \"{tab.Name}\""); continue; }
             moved = true;
             Thread.Sleep(400);
@@ -268,7 +281,9 @@ internal sealed class BrowserWatcher : IDisposable
             Say($"looked at the tab \"{tab.Name}\": {page ?? "no address"}");
             if (page is null) continue;
             // The tab may be on a different page from the one remembered, with a rule of its own.
-            if (Ask(showing, new List<string> { page }).Verdicts?.FirstOrDefault(v => v.Page == page) is not { CloseNow: true }) continue;
+            var verdict = Ask(showing, new List<string> { page }).Verdicts?.FirstOrDefault(v => v.Page == page);
+            if (verdict is { CloseNow: false }) _tabsTried[key] = (now + TabRetryAfter, tries);
+            if (verdict is not { CloseNow: true }) continue;
             browsers.Reload(window.Handle);
             Thread.Sleep(600);
             Say($"reloaded {page}: \"{BrowserWindows.Title(window.Handle)}\"");

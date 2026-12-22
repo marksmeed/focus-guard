@@ -77,25 +77,37 @@ function VideoTimes([bool] $allowed) {
 
 # What the tray says about tabs, through Windows' own channel for debug messages, which has one listener at a time.
 Add-Type -TypeDefinition @'
-using System; using System.Collections.Concurrent; using System.IO.MemoryMappedFiles; using System.Text; using System.Threading;
+using System; using System.Collections.Concurrent; using System.Runtime.InteropServices; using System.Text; using System.Threading;
 public static class DebugMessages {
     public static readonly ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
     public static void Listen() {
-        var ready = new EventWaitHandle(false, EventResetMode.AutoReset, "DBWIN_BUFFER_READY");
-        var sent = new EventWaitHandle(false, EventResetMode.AutoReset, "DBWIN_DATA_READY");
-        var view = MemoryMappedFile.CreateOrOpen("DBWIN_BUFFER", 4096).CreateViewAccessor();
+        // Open to everyone, because the tray has fewer rights than this script.
+        IntPtr rights;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor("D:(A;;GA;;;WD)S:(ML;;NW;;;LW)", 1, out rights, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
+        var security = new Security { Length = Marshal.SizeOf(typeof(Security)), Descriptor = rights };
+        var ready = CreateEvent(ref security, false, false, "DBWIN_BUFFER_READY");
+        var sent = CreateEvent(ref security, false, false, "DBWIN_DATA_READY");
+        var view = MapViewOfFile(CreateFileMapping(new IntPtr(-1), ref security, 4, 0, 4096, "DBWIN_BUFFER"), 4, 0, 0, UIntPtr.Zero);
+        if (ready == IntPtr.Zero || sent == IntPtr.Zero || view == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
         new Thread(() => {
             var bytes = new byte[4092];
             while (true) {
-                ready.Set();
-                if (!sent.WaitOne(1000)) continue;
-                view.ReadArray(4, bytes, 0, bytes.Length);
+                SetEvent(ready);
+                if (WaitForSingleObject(sent, 1000) != 0) continue;
+                Marshal.Copy(IntPtr.Add(view, 4), bytes, 0, bytes.Length);
                 var end = Array.IndexOf(bytes, (byte)0);
                 var text = Encoding.Default.GetString(bytes, 0, end < 0 ? bytes.Length : end).Trim();
                 if (text.StartsWith("FocusGuard")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
             }
         }) { IsBackground = true }.Start();
     }
+    [StructLayout(LayoutKind.Sequential)] struct Security { public int Length; public IntPtr Descriptor; public int Inherit; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string text, int revision, out IntPtr descriptor, IntPtr size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateEvent(ref Security security, bool manual, bool set, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileMapping(IntPtr file, ref Security security, uint protect, uint high, uint low, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr MapViewOfFile(IntPtr mapping, uint access, uint high, uint low, UIntPtr size);
+    [DllImport("kernel32.dll")] static extern bool SetEvent(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
 }
 '@
 [DebugMessages]::Listen()
