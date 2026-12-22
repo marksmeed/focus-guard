@@ -85,6 +85,7 @@ public sealed class PipeServer : BackgroundService
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
+                    : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
@@ -112,6 +113,9 @@ public sealed class PipeServer : BackgroundService
         {
             case IpcCommands.Status:
                 return IpcResponse.Success(_runtime.BuildStatus(now));
+
+            case IpcCommands.AskForTime when request.RuleId == PcHours.RuleId:
+                return AskForPcTime(request, now);
 
             case IpcCommands.AskForTime:
                 return AskForTime(request, now);
@@ -144,7 +148,13 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.Activity:
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
+            case IpcCommands.SiteVisits:
+            case IpcCommands.SetSiteHistory:
+            case IpcCommands.SetSearchWords:
+            case IpcCommands.DeleteSiteVisits:
+            case IpcCommands.SetBrowserGamesOff:
             case IpcCommands.SetAutoSort:
+            case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
@@ -152,6 +162,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSiteDefault:
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
+            case IpcCommands.SetPcHours:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return Run(request, now);
@@ -242,6 +253,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAppGroup => SetAppGroup(request, now),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
+        IpcCommands.SetStartup => SetStartup(request, now, phone),
         IpcCommands.CheckPrograms => IpcResponse.Success(null) with { LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now) },
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
@@ -254,9 +266,15 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
+        IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
+        IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
+        IpcCommands.SetSearchWords => SetSearchWords(request, now),
+        IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
+        IpcCommands.SetPcHours => SetPcHours(request, now, phone),
         _ => IpcResponse.Fail("Unknown command"),
     };
 
@@ -530,6 +548,53 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse SetSiteHistory(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn the list of websites visited on or off.");
+        var changed = _runtime.Config.SiteHistoryOn != on;
+        _runtime.UpdateConfig(c => c with { SiteHistoryOn = on, SiteHistoryTold = true });
+        if (changed) NoteSetting("Websites visited", on ? "Turned on" : "Turned off", $"The list of websites visited was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse DeleteSiteVisits(IpcRequest request, DateTimeOffset now)
+    {
+        var what = request.OnlySearches ? "Search words" : "Websites visited";
+        if (!_runtime.DeleteSiteVisits(request.OnlySearches))
+            return IpcResponse.Fail($"{what} kept so far couldn't be deleted. Turn the switch on and off again to retry.");
+        NoteSetting(what, "Deleted", $"{what} kept so far were deleted", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetSearchWords(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to keep the words searched for.");
+        var changed = _runtime.Config.SearchWordsOn != on;
+        _runtime.UpdateConfig(c => c with { SearchWordsOn = on });
+        if (changed) NoteSetting("Search words", on ? "Turned on" : "Turned off", $"Keeping search words was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetBrowserGamesOff(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } off) return IpcResponse.Fail("Say whether to block the browsers' own games.");
+        var changed = _runtime.Config.BrowserGamesOff != off;
+        _runtime.UpdateConfig(c => c with { BrowserGamesOff = off });
+        if (changed) NoteSetting("Browser games", off ? "Blocked" : "Allowed", $"The browsers' own games were {(off ? "blocked" : "allowed")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetStartup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether blocked apps can start with the PC.");
+        var changed = _runtime.Config.StopStartupApps != on;
+        _runtime.UpdateConfig(c => c with { StopStartupApps = on });
+        _log.LogInformation("Stopping blocked apps from starting with the PC is {State}", on ? "on" : "off");
+        if (changed) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Stop blocked apps starting with the PC",
+            $"Turned {(on ? "on" : "off")} {(phone is null ? "at this PC" : $"from {phone.Name}")}"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
 
     /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
@@ -551,9 +616,57 @@ public sealed class PipeServer : BackgroundService
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
-        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);
+        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now, request.ScreenLocked, request.Searches);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
+    }
+
+    /// <summary>The status, with whether this person's own screen is about to lock.</summary>
+    private IpcResponse StatusFor(NamedPipeServerStream pipe, IpcRequest request)
+    {
+        var session = NativeMethods.GetPipeClientSession(pipe.SafePipeHandle);
+        if (request.CoverUp && session is { } id && IsTray(pipe)) _runtime.CoverUp(id);
+        return IpcResponse.Success(_runtime.BuildStatus(TrustedClock.Now) with { PcTime = _runtime.PcTimeFor(session) });
+    }
+
+    /// <summary>A question for the parent when the hours would lock every account on the PC, or null.</summary>
+    private string? LocksEveryone(PcHours hours)
+    {
+        var config = _runtime.Config;
+        if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
+        var accounts = Accounts.LocalProfiles();
+        if (accounts.Any(a => config.ExemptUserSids is { } exempt ? exempt.Contains(a.Sid)
+                : config.EnforcedUsers.Count > 0 && !config.EnforcedUsers.Contains(a.Name, StringComparer.OrdinalIgnoreCase))) return null;
+        return $"FocusGuard limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
+            "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn PC time on?";
+    }
+
+    private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.PcHours is not { } hours) return IpcResponse.Fail("Choose when the PC can be used.");
+        var wasOn = _runtime.Config.PcHours?.On == true;
+        if (!request.Confirmed && LocksEveryone(hours) is { } question) return new IpcResponse { Error = "Every account on this PC would lock.", Confirm = question };
+        try { _runtime.UpdateConfig(c => PcHours.Save(c, hours)); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        _log.LogInformation("The PC's hours were saved ({State})", hours.On ? "on" : "off");
+        if (hours.On || wasOn)
+            NoteSetting(PcHours.Name, hours.On ? wasOn ? "Hours changed" : "Hours turned on" : "Hours turned off",
+                hours.On ? wasOn ? "The PC's hours were changed" : "The PC's hours were turned on" : "The PC's hours were turned off", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>The child asks for more time on the PC itself. Asking again within a minute changes nothing.</summary>
+    private IpcResponse AskForPcTime(IpcRequest request, DateTimeOffset now)
+    {
+        if (_runtime.Config.PcHours is not { On: true }) return IpcResponse.Fail("The PC has no set hours.");
+        if (_runtime.LatestRequestAt(PcHours.RuleId) is { } last && now - last < TimeSpan.FromMinutes(1)) return IpcResponse.Success(_runtime.BuildStatus(now));
+        var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
+        _runtime.UpdateState(s => s with
+        {
+            PendingRequests = s.PendingRequests.Where(r => r.RuleId != PcHours.RuleId).Append(new TimeRequest(now, PcHours.RuleId, PcHours.Name, minutes)).ToList(),
+        });
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, PcHours.Name, $"Asked for {ActivityLog.Duration(minutes)}"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

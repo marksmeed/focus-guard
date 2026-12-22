@@ -149,7 +149,7 @@ public sealed class RuleEngine
                 var domain = SiteNames.HostOf(entry);
                 if (domain.Length == 0) continue;
                 var matches = host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
-                if (!matches || !path.StartsWith(entry[domain.Length..], StringComparison.OrdinalIgnoreCase)) continue;
+                if (!matches || !IsPathUnder(path, entry[domain.Length..])) continue;
                 var length = domain.Length * 1000 + entry.Length;
                 if (length > bestLength)
                 {
@@ -161,6 +161,10 @@ public sealed class RuleEngine
         return best;
     }
 
+    /// <summary>"/iplayer" covers "/iplayer/live" but not "/iplayer-other", which can be someone else's page.</summary>
+    private static bool IsPathUnder(string path, string part) =>
+        path.StartsWith(part, StringComparison.OrdinalIgnoreCase) && (path.Length == part.Length || path[part.Length] == '/');
+
     public Decision EvaluateApp(AppInfo app, DateTimeOffset now)
     {
         var rule = MatchApp(app);
@@ -171,6 +175,7 @@ public sealed class RuleEngine
 
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
+        if (SchoolSites.Current.IsSignIn(SiteNames.HostOf(host)) && !HasOwnRule(SiteNames.HostOf(host))) return Decision.Allow("Needed to sign in", null);
         if (MatchSite(host) is { } rule)
         {
             var own = Evaluate(rule, at, from, null);
@@ -203,8 +208,17 @@ public sealed class RuleEngine
     }
 
     /// <summary>The ready-made group for a site that no rule covers, or null.</summary>
-    public SiteListGroup? ListGroupOf(string host) =>
-        _lists?.Find(NormalizeHost(host)) is { } listed && MatchSite(host) is null ? listed : null;
+    public SiteListGroup? ListGroupOf(string host)
+    {
+        if (MatchSite(host) is not null) return null;
+        host = NormalizeHost(host);
+        var listed = _lists?.Find(host);
+        // A school site's name can lapse and be bought for something else entirely.
+        return listed is not { Serious: true } && SchoolSites.Current.EntryFor(host) is not null ? SiteListGroups.School : listed;
+    }
+
+    /// <summary>A parent has a rule for exactly this address, not only for the site it is part of.</summary>
+    private bool HasOwnRule(string host) => _config.Rules.Any(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == host));
 
     /// <summary>
     /// A stand-in rule for a site in a ready-made group. It has the site's own id and name, so asking for it or
@@ -214,7 +228,7 @@ public sealed class RuleEngine
     {
         if (ListGroupOf(host) is not { } listed) return null;
         var choice = SiteListGroups.ChoiceFor(_config, listed);
-        var site = _lists!.SiteFor(NormalizeHost(host));
+        var site = SiteLists.NameFor(NormalizeHost(host), _lists);
         return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId }, listed);
     }
 
@@ -237,11 +251,7 @@ public sealed class RuleEngine
     private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted = null)
     {
         var now = at;
-        // While website rules are on, browsers they can't be applied to are blocked unless a parent has listed them,
-        // even when other apps on no list are allowed.
-        var group = rule?.Group ?? unlisted ??
-            (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
-                ? Group.Blocked : _config.DefaultGroup);
+        var group = unlisted is not null && rule is null ? unlisted.Value : GroupFor(rule, unlistedAppId);
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
@@ -278,6 +288,14 @@ public sealed class RuleEngine
 
     /// <summary>True for a rule that is always allowed, by itself or because its app group is.</summary>
     public bool IsAlways(Rule? rule) => rule is { Group: Group.Always } || (rule is { Group: Group.Scheduled } && GroupOf(rule) is { AlwaysAllowed: true });
+
+    /// <summary>
+    /// The group an app is in: its rule's, or the one for apps on no list. While website rules are on, browsers they
+    /// can't be applied to are blocked unless a parent has listed them, even when other apps on no list are allowed.
+    /// </summary>
+    public Group GroupFor(Rule? rule, string? unlistedAppId) => rule?.Group ??
+        (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
+            ? Group.Blocked : _config.DefaultGroup);
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>
@@ -393,6 +411,32 @@ public sealed class RuleEngine
         return null;
     }
 
+    /// <summary>
+    /// Whether a limited account can use the PC at this moment. Free time and a parent's extra PC time count;
+    /// unlocking one app doesn't.
+    /// </summary>
+    public bool PcAllowed(DateTimeOffset at) =>
+        !_config.Enabled || _config.PcHours is not { On: true } hours || IsInSchedule(hours.Schedule, at) ||
+        ActiveMode(at)?.Kind == OverrideKind.FreeTime ||
+        _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == PcHours.RuleId);
+
+    /// <summary>When the PC stops being allowed, if that is within <paramref name="horizon"/>. Null when it isn't allowed now.</summary>
+    public DateTimeOffset? PcAllowedUntil(DateTimeOffset now, TimeSpan horizon)
+    {
+        if (_config.PcHours is not { On: true } hours || !PcAllowed(now)) return null;
+        // One time can lead straight into another, so carry on from each end to the next.
+        for (var at = now; ;)
+        {
+            var next = WindowEnds(hours.Schedule, at).Concat(_state.Overrides.Select(o => o.Until)).Where(t => t > at).Order().Cast<DateTimeOffset?>().FirstOrDefault();
+            if (next is not { } end || end > now + horizon) return null;
+            if (!PcAllowed(end)) return end;
+            at = end;
+        }
+    }
+
+    /// <summary>When the PC's hours next start.</summary>
+    public DateTimeOffset? PcOpensAt(DateTimeOffset now) => NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
+
     /// <summary>End times of the schedule windows that contain <paramref name="now"/>.</summary>
     private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
     {
@@ -410,7 +454,7 @@ public sealed class RuleEngine
     public static string NormalizeHost(string host)
     {
         host = host.Trim().ToLowerInvariant();
-        if (host.Contains("://")) host = host[(host.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        host = host[SiteNames.SchemeLength(host)..];
         var cut = host.IndexOfAny(new[] { '/', '\\', '?', '#' });
         if (cut >= 0) host = host[..cut];
         host = host[(host.LastIndexOf('@') + 1)..]; // "name@example.com" goes to example.com

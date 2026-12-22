@@ -138,6 +138,9 @@ public sealed record LimiterConfig
     /// <summary>True once the starter websites have been added, so ones the parent removes don't come back.</summary>
     public bool SitesStarted { get; init; }
 
+    /// <summary>The edition of the starter list (<see cref="SiteCatalog.Edition"/>) this PC has been given.</summary>
+    public int SitesEdition { get; init; } = 1;
+
     /// <summary>True once the starter apps for school (see <see cref="DefaultConfig.AddStarterApps"/>) have been added, so ones the parent changes or removes don't come back.</summary>
     public bool AppsStarted { get; init; }
 
@@ -168,6 +171,9 @@ public sealed record LimiterConfig
     /// <summary>App groups with their allowed times (Games, Videos, Social, ...).</summary>
     public List<AppGroup> Groups { get; init; } = new();
 
+    /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
+    public PcHours? PcHours { get; init; }
+
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
@@ -176,6 +182,21 @@ public sealed record LimiterConfig
 
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
+
+    /// <summary>Keep a list of the websites visited (names only, on this PC, for 30 days). On by default.</summary>
+    public bool SiteHistoryOn { get; init; } = true;
+
+    /// <summary>Keep the words searched for on Google, Bing and YouTube in that list too. Off unless a parent turns it on.</summary>
+    public bool SearchWordsOn { get; init; }
+
+    /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
+    public bool BrowserGamesOff { get; init; }
+
+    /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
+    public bool SiteHistoryTold { get; init; }
+
+    /// <summary>Stop apps the rules don't always allow from opening by themselves when the PC starts. On by default.</summary>
+    public bool StopStartupApps { get; init; } = true;
 
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
@@ -199,7 +220,7 @@ public sealed record Override
 
     public OverrideKind Kind { get; init; }
 
-    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, or "site:example.com" for one unlisted site.</summary>
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, or "site:example.com" for one unlisted site.</summary>
     public string? RuleId { get; init; }
 
     public DateTimeOffset Until { get; init; }
@@ -220,6 +241,9 @@ public sealed record LimiterState
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
+
+    /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
+    public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }

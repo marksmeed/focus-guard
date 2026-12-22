@@ -73,9 +73,11 @@ The child decides when to ask, so there is at most one alert per app every 5 min
 The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.
 `php relay.php watch`, run every 5 minutes, sends it when a PC hasn't asked for anything for 15 minutes. The PC says goodbye (`pc.bye`) when Windows
 sleeps or shuts down and when FocusGuard is being removed with the PIN, and then nothing is sent. Its next contact cancels the goodbye.
+A laptop can stay half awake with its lid shut. Contact it makes with the screen still off is marked `asleep` and leaves the goodbye standing.
 
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
 - One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
+- The push service keeps it for 24 hours for a phone that is off. If it refuses the alert, the relay tries again an hour later.
 - If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
 
 ## How often the PC connects
@@ -102,7 +104,7 @@ A PC with no phone connected and no code showing never contacts the relay or Clo
 ## What a phone can do
 
 The same things as the Parent panel, through the same code in the service, without the PIN: start or end free time, homework
-mode and unlocks, answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
+mode and unlocks, allow more PC time (an unlock with the rule `*pc*`; the hours themselves are set at the PC), answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
 website rules on or off, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
 websites, set a new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.

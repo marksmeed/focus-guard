@@ -34,8 +34,8 @@ public static class SiteNames
         text = text?.Trim() ?? "";
         if (text.Length is 0 or > 4096 || text.Any(char.IsWhiteSpace)) return null;
         if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
-        var scheme = text.IndexOf("://", StringComparison.Ordinal);
-        if (scheme >= 0 && text[..scheme].ToLowerInvariant() is not ("http" or "https")) return null;
+        var scheme = SchemeLength(text);
+        if (scheme > 0 && text[..(scheme - 3)].ToLowerInvariant() is not ("http" or "https")) return null;
         var host = RuleEngine.NormalizeHost(text);
         if (!host.All(char.IsAscii))
         {
@@ -84,6 +84,28 @@ public static class SiteNames
     /// <summary>A rule's entry in its plain form: a site such as "bbc.co.uk", or part of one such as "bbc.co.uk/iplayer".</summary>
     public static string Key(string entry) => RuleEngine.NormalizeHost(entry) + PathOf(entry);
 
+    /// <summary>One Google Site: "sites.google.com/view/name", or ".../school.org/name" for a school's own.</summary>
+    /// <remarks>An address copied while signed in to several accounts starts with "u/0/", which says nothing about the site.</remarks>
+    private static readonly Regex GoogleSite = new(@"^(https?://)?sites\.google\.com/(u/\d+/)?(?!u/\d+(?:[/?#]|$))([^/\\?#\s]+/[^/\\?#\s]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The entry for an address a parent adds. Usually the whole site, but every Google Site belongs to someone else, so only
+    /// that one is added. Null for the start of a Google Site's address without its name, which would cover many of them.
+    /// </summary>
+    public static string? ToAdd(string? address)
+    {
+        if (GoogleSite.Match(address?.Trim() ?? "") is { Success: true } site) return Key("sites.google.com/" + site.Groups[3].Value);
+        var host = FromAddress(address);
+        return host == "sites.google.com" && PathOf(address!).Length > 0 ? null : host;
+    }
+
+    /// <summary>
+    /// The length of the "https://" an address starts with, or 0. Browsers leave it out of the address bar, and another
+    /// address can follow later on ("example.com/open?page=https://..."), which must not be taken for the start.
+    /// </summary>
+    internal static int SchemeLength(string address) => Scheme.Match(address).Length;
+    private static readonly Regex Scheme = new(@"^[a-z][a-z0-9+.-]*://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     /// <summary>The site in "bbc.co.uk/iplayer".</summary>
     public static string HostOf(string page) => page.Split('/')[0];
 
@@ -91,8 +113,7 @@ public static class SiteNames
     private static string PathOf(string address)
     {
         address = address.Trim();
-        var scheme = address.IndexOf("://", StringComparison.Ordinal);
-        if (scheme >= 0) address = address[(scheme + 3)..];
+        address = address[SchemeLength(address)..];
         address = address.Split('?', '#')[0].Replace('\\', '/');
         var slash = address.IndexOf('/');
         return slash < 0 ? "" : Uri.UnescapeDataString(address[slash..]).TrimEnd('/');

@@ -162,7 +162,9 @@ public sealed class ProcessEnforcer : BackgroundService
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
-                var decision = engine.Evaluate(rule, now, unlistedId);
+                var decision = _runtime.CannotLock(process.SessionId)
+                    ? _runtime.CreateStrictEngine(now).Evaluate(rule, now, unlistedId) with { Reason = "Outside the PC's hours" }
+                    : engine.Evaluate(rule, now, unlistedId);
                 if (!config.Enabled)
                 {
                     // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is

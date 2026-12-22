@@ -90,16 +90,6 @@ public sealed class SiteListService : BackgroundService
         }
     }
 
-    private static bool InSafeMode
-    {
-        get
-        {
-            if (!OperatingSystem.IsWindows()) return false;
-            using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SafeBoot\Option");
-            return key is not null;
-        }
-    }
-
     /// <summary>Tells the parent when the ready-made groups can't do their job.</summary>
     private void NoteProblems(DateTimeOffset now)
     {
@@ -118,7 +108,7 @@ public sealed class SiteListService : BackgroundService
                 : null;
         // In Safe Mode, Windows' web service that the checker needs doesn't run (nor, usually, the internet): expected, and
         // the checker starts at the next normal start.
-        if (_checker is null && !InSafeMode) _runtime.Alert("site-checker", "Website groups", "The ready-made website groups can't be checked, because part of FocusGuard couldn't start.", TimeSpan.FromDays(1));
+        if (_checker is null && !ServiceHealth.InSafeMode()) _runtime.Alert("site-checker", "Website groups", "The ready-made website groups can't be checked, because part of FocusGuard couldn't start.", TimeSpan.FromDays(1));
         else if (_runtime.SiteListsChecked is { } at ? now - at > TooOld : now - _neededSince > TooOld)
             _runtime.Alert("site-lists-old", "Website groups", "The ready-made website groups haven't been updated for a week.", TimeSpan.FromDays(1));
     }

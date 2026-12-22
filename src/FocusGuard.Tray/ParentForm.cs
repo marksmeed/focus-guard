@@ -77,6 +77,8 @@ internal sealed class ParentForm : ChromeForm
 
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _stopStartup = new() { Anchor = AnchorStyles.Right };
+    private readonly Label _startupHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
     private readonly RadioCard _allowUnlisted = new("Allowed, except apps I block", "Anything not on a list can be used.");
     private readonly Label _updateStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -453,6 +455,7 @@ internal sealed class ParentForm : ChromeForm
             menu.Items.Add(websites);
         }
         if (rules.Count > 0) menu.Items.Add(new ToolStripSeparator());
+        if (_last?.PcHours is { On: true }) Add(menu.Items, PcHours.RuleId, PcHours.Name);
         menu.Items.Add("Anything not on a list", null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, RuleEngine.UnlistedRuleId, "anything not on a list"));
         menu.Show(anchor, new Point(0, anchor.Height));
     }
@@ -488,7 +491,7 @@ internal sealed class ParentForm : ChromeForm
         else if (unlocks.Count > 0)
         {
             var o = unlocks.OrderBy(u => u.Until).First();
-            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list"
+            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : o.RuleId == PcHours.RuleId ? PcHours.Name
                 : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
@@ -504,7 +507,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Shield, Theme.Ok, Theme.OkBg);
             title = "Blocking is on";
-            sub = "Normal rules";
+            sub = s.PcAllowed ? "Normal rules" : s.PcOpensAt is { } opens ? $"The PC is locked for your child until {Format.When(opens)}" : "The PC is locked for your child";
         }
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         _statusTitle.Text = title;
@@ -810,6 +813,25 @@ internal sealed class ParentForm : ChromeForm
         sortGrid.Controls.Add(_autoSort, 1, 0);
         sortCard.Controls.Add(sortGrid);
 
+        var startupCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var startupGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        startupGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        startupGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var startupText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        startupText.Controls.Add(Theme.Label("Stop blocked apps starting with the PC", Theme.CardTitle));
+        _startupHint.MaximumSize = new Size(500, 0);
+        startupText.Controls.Add(_startupHint);
+        _stopStartup.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.StopStartupApps;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetStartup, Enabled = on },
+                on ? "Blocked apps won't open by themselves when the PC starts." : "Apps can start with the PC again. Blocked ones are still closed.");
+        };
+        startupGrid.Controls.Add(startupText, 0, 0);
+        startupGrid.Controls.Add(_stopStartup, 1, 0);
+        startupCard.Controls.Add(startupGrid);
+
         var emailCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var emailGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         emailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -825,8 +847,12 @@ internal sealed class ParentForm : ChromeForm
         emailCard.Controls.Add(emailGrid);
 
 
-        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
-            (sortCard, SizeType.Absolute, 104), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
+            (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        // Taller than the smallest window, so it scrolls there.
+        page.AutoScroll = true;
+        page.AutoScrollMinSize = new Size(0, 678);
+        return page;
     }
 
     // ---------- About ----------
@@ -889,7 +915,7 @@ internal sealed class ParentForm : ChromeForm
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
-                     "Your rules, PIN and parent email stay on this PC. For websites only the site's name is kept, for 30 days, never the page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
+                     "Your rules, PIN and parent email stay on this PC. For websites, only the site's name and when and how long it was open are kept, for 30 days, never the page. Words searched for are kept only if you turn that on. Both switches are on the Activity page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
@@ -907,7 +933,7 @@ internal sealed class ParentForm : ChromeForm
         credits.Margin = new Padding(4, 4, 0, 0);
 
         var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 262), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 284), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
         page.AutoScrollMinSize = new Size(0, 700);
@@ -1003,6 +1029,14 @@ internal sealed class ParentForm : ChromeForm
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
+        _historyOn.Checked = status.SiteHistoryOn;
+        _searchesOn.Checked = status.SearchWordsOn;
+        _searchesOn.Enabled = status.SiteHistoryOn;
+        if (status.PinSet && !status.SiteHistoryTold && Visible && !IsLocked) BeginInvoke(async () => await TellAboutHistoryAsync());
+        _stopStartup.Checked = status.StopStartupApps;
+        _startupHint.Text = "Apps that are blocked or on set times won't open by themselves when the PC starts. They start again if you allow them." +
+            (!status.StopStartupApps ? "" : !status.Enabled ? "\nThis begins when you turn blocking on."
+                : status.StartupStopped.Count > 0 ? $"\nStopped: {StartupApps.Names(status.StartupStopped)}." : "\nNothing needs stopping at the moment.");
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
         _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";
@@ -1050,6 +1084,17 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>The parts that set times and limits, hidden while the group is always allowed.</summary>
     private readonly List<Control> _timesParts = new();
     private string _groupsKey = "";
+    private readonly Label _limitLabel = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) };
+    private FlowLayoutPanel? _groupNameRow;
+    private FlowLayoutPanel? _alwaysRow;
+    private FlatButton? _deleteGroup;
+    private const string LimitHelp = "The most time the apps in this group can be used each day, inside their allowed times. Free time and extra time from a parent don't count.";
+    private readonly ToolTip _limitTip = new();
+
+    /// <summary>The PC's own hours are shown on this page as one more group, after the app groups.</summary>
+    private bool ShowingPc => _groupId == PcHours.RuleId;
+    private static AppGroup PcGroup(StatusInfo? s) => new() { Id = PcHours.RuleId, Name = PcHours.Name, Schedule = (s?.PcHours ?? PcHours.Starter).Schedule };
+    private AppGroup? GroupById(string? id) => id == PcHours.RuleId ? PcGroup(_last) : _last?.Groups.FirstOrDefault(g => g.Id == id);
 
     private Control BuildSchedulePage()
     {
@@ -1057,7 +1102,7 @@ internal sealed class ParentForm : ChromeForm
         var title = PageTitle("Schedule");
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
-        head.Controls.Add(Theme.Label("Choose a group, then click or drag on the grid to paint when its apps are allowed.", Theme.Body, Theme.TextSecondary));
+        head.Controls.Add(Theme.Label("Choose a group, or PC time for the whole PC, then paint when it is allowed.", Theme.Body, Theme.TextSecondary));
 
         var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
         var addGroup = new FlatButton("New group", FlatButton.Kind.Secondary) { Dock = DockStyle.Right };
@@ -1071,6 +1116,7 @@ internal sealed class ParentForm : ChromeForm
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
+        _groupNameRow = nameRow;
         nameRow.Controls.Add(new FieldFrame(_groupName, 220) { Margin = new Padding(0, 2, 0, 0) });
         var presets = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
         var afterSchool = new FlatButton("After school");
@@ -1086,17 +1132,16 @@ internal sealed class ParentForm : ChromeForm
         top.Controls.Add(nameRow, 0, 0);
         top.Controls.Add(presets, 1, 0);
 
-        var alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
+        var alwaysRow = _alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
         var alwaysText = new Label { Text = "Always allowed, in homework mode too", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
         _always.AccessibleName = alwaysText.Text;
         _always.Toggled += (_, _) => { _always.Checked = !_always.Checked; _groupDirty = true; UpdateGroupSummary(); };
         alwaysRow.Controls.AddRange(new Control[] { _always, alwaysText });
 
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
-        limitRow.Controls.Add(new Label { Text = "Daily limit", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
+        limitRow.Controls.Add(_limitLabel);
         _limit.SetItems(Limits.Select(l => (l.Label, (object)(l.Minutes ?? 0))), 0);
         _limit.SelectionChanged += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
-        new ToolTip().SetToolTip(_limit, "The most time the apps in this group can be used each day, inside their allowed times. Free time and extra time from a parent don't count.");
         limitRow.Controls.Add(_limit);
 
         var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
@@ -1106,6 +1151,7 @@ internal sealed class ParentForm : ChromeForm
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
         var delete = new FlatButton("Delete group", FlatButton.Kind.Danger);
         _saveGroup.Click += async (_, _) => await SaveGroupAsync();
+        _deleteGroup = delete;
         delete.Click += async (_, _) => await DeleteGroupAsync();
         buttons.Controls.AddRange(new Control[] { _saveGroup, delete, _usedToday });
 
@@ -1127,6 +1173,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void ShowGroups(List<AppGroup> groups)
     {
+        groups = groups.Append(PcGroup(_last)).ToList();
         var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Name));
         if (key != _groupsKey)
         {
@@ -1163,7 +1210,7 @@ internal sealed class ParentForm : ChromeForm
         _groupId = id;
         _groupDirty = false;
         foreach (Control c in _groupPills.Controls) if (c is FilterPill p) p.Selected = (string?)p.Tag == id;
-        if (_last?.Groups.FirstOrDefault(g => g.Id == id) is { } group) LoadGroup(group);
+        if (GroupById(id) is { } group) LoadGroup(group);
     }
 
     private void LoadGroup(AppGroup group)
@@ -1171,6 +1218,16 @@ internal sealed class ParentForm : ChromeForm
         if (!_groupName.Focused) _groupName.Text = group.Name;
         _always.Checked = group.AlwaysAllowed;
         _grid.SetWindows(group.Schedule);
+        _groupNameRow!.Visible = _deleteGroup!.Visible = _alwaysRow!.Visible = !ShowingPc;
+        _limitLabel.Text = ShowingPc ? "Lock the PC at other times" : "Daily limit";
+        _limit.Width = ShowingPc ? 140 : 420;
+        _limitTip.SetToolTip(_limit, ShowingPc ? "At other times your child's account is locked. It isn't signed out, so nothing they had open is lost. Accounts FocusGuard doesn't limit aren't affected." : LimitHelp);
+        if (ShowingPc)
+        {
+            _limit.SetItems(new (string, object)[] { ("Off", 0), ("On", 1) }, _last?.PcHours?.On == true ? 1 : 0);
+            UpdateGroupSummary();
+            return;
+        }
         var limitIndex = Array.FindIndex(Limits, l => l.Minutes == group.DailyLimitMinutes);
         if (limitIndex < 0)
         {
@@ -1185,7 +1242,19 @@ internal sealed class ParentForm : ChromeForm
     private void UpdateGroupSummary()
     {
         var windows = _grid.GetWindows();
+        _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
+        _saveGroup.Enabled = _groupDirty;
         foreach (var part in _timesParts) part.Visible = !_always.Checked;
+        if (ShowingPc)
+        {
+            var on = _limit.SelectedValue is 1;
+            _groupSummary.Text = windows.Count == 0 ? "Paint at least one time when the PC can be used."
+                : (on ? "The PC can be used: " : "Off, so the PC can be used at any time. Times chosen: ") + string.Join(" · ", windows.Select(Describe));
+            _groupApps.Text = on && _last is { Enabled: false } ? "This starts once blocking is turned on, on the Now page."
+                : "Your child gets a warning 10 minutes and 1 minute before it locks, and can ask you for more time.";
+            _usedToday.Text = "";
+            return;
+        }
         _groupSummary.Text = _always.Checked
             ? "These apps never close and have no daily limit. Turn this off to choose times for them."
             : windows.Count == 0
@@ -1204,8 +1273,6 @@ internal sealed class ParentForm : ChromeForm
         _usedToday.Text = _always.Checked ? "" : limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
-        _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
-        _saveGroup.Enabled = _groupDirty;
     }
 
     private static string Describe(ScheduleWindow w)
@@ -1220,8 +1287,26 @@ internal sealed class ParentForm : ChromeForm
         return $"{days} {w.Start:HH:mm}–{end}";
     }
 
+    private async Task SavePcHoursAsync()
+    {
+        _idle.Reset();
+        var hours = new PcHours { On = _limit.SelectedValue is 1, Schedule = _grid.GetWindows() };
+        var request = new IpcRequest { Command = IpcCommands.SetPcHours, PcHours = hours, Pin = _pin };
+        var response = await SendChecked(request);
+        if (response.Confirm is { } question)
+        {
+            if (MessageBox.Show(this, question, "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            response = await SendChecked(request with { Confirmed = true });
+        }
+        if (!response.Ok) { ShowMessage(false, response.Error); return; }
+        _groupDirty = false;
+        if (response.Status is not null) ShowStatus(response.Status);
+        ShowMessage(true, hours.On ? "PC time saved. Outside these times your child's account is locked." : "PC time saved. It is off, so the PC can be used at any time.");
+    }
+
     private async Task SaveGroupAsync()
     {
+        if (ShowingPc) { await SavePcHoursAsync(); return; }
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
         _idle.Reset();
         var changed = group with
@@ -1284,15 +1369,51 @@ internal sealed class ParentForm : ChromeForm
         var title = PageTitle("Activity");
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
+        var views = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 4, 0, 8) };
+        _happenedPill.Click += async (_, _) => { ShowVisits(false); await LoadActivityAsync(); };
+        _visitsPill.Click += async (_, _) => { ShowVisits(true); await LoadActivityAsync(); };
+        views.Controls.Add(_happenedPill);
+        views.Controls.Add(_visitsPill);
+        _historySwitch.Controls.Add(_historyOn);
+        _historySwitch.Controls.Add(new Label { Text = "Keep this list", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(4, 5, 0, 0) });
+        _historyOn.AccessibleName = "Keep a list of websites visited";
+        _historyOn.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.SiteHistoryOn;
+            var delete = !on ? AskToDelete("the list of websites visited") : DialogResult.No;
+            if (delete == DialogResult.Cancel || IsLocked) { _historyOn.Checked = !on; return; }
+            var saved = await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = on },
+                on ? "FocusGuard will list the websites visited." : "Websites visited won't be listed from now on.");
+            if (saved && delete == DialogResult.Yes) await SendAsync(new IpcRequest { Command = IpcCommands.DeleteSiteVisits }, "The list is off, and what was kept is deleted.");
+            await LoadActivityAsync();
+        };
+        _historySwitch.Controls.Add(_searchesOn);
+        _historySwitch.Controls.Add(new Label { Text = "Search words", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(4, 5, 0, 0) });
+        _searchesOn.AccessibleName = "Keep the words searched for";
+        _searchesOn.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.SearchWordsOn;
+            var delete = !on ? AskToDelete("the search words") : DialogResult.No;
+            if (delete == DialogResult.Cancel || IsLocked) { _searchesOn.Checked = !on; return; }
+            var saved = await SendAsync(new IpcRequest { Command = IpcCommands.SetSearchWords, Enabled = on },
+                on ? "Words searched for on Google, Bing and YouTube will be listed too." : "Words searched for won't be listed from now on.");
+            if (saved && delete == DialogResult.Yes) await SendAsync(new IpcRequest { Command = IpcCommands.DeleteSiteVisits, OnlySearches = true }, "Search words are off, and what was kept is deleted.");
+            await LoadActivityAsync();
+        };
+        views.Controls.Add(_historySwitch);
+        head.Controls.Add(views);
         head.Controls.Add(_activitySummary);
         _activityFilter.SetItems(new (string, object)[]
         {
-            ("All", ActivityFilter.All), ("Things to check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
-            ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
+            ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
+            ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
         }, 0);
         _activityFilter.Margin = new Padding(0, 10, 0, 10);
         _activityFilter.SelectionChanged += (_, _) => _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
         head.Controls.Add(_activityFilter);
+        head.SizeChanged += (_, _) => _activityFilter.Width = Math.Clamp(head.ClientSize.Width - 2, 420, 660); // Narrow windows too.
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -1306,11 +1427,24 @@ internal sealed class ParentForm : ChromeForm
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
     }
 
-    private readonly Segmented _activityFilter = new() { Width = 560 };
+    private readonly Segmented _activityFilter = new() { Width = 660 };
+    private readonly FilterPill _happenedPill = new("What happened") { Selected = true };
+    private readonly FilterPill _visitsPill = new("Websites visited");
+
+    /// <summary>Switches the Activity page between what happened and the websites visited.</summary>
+    private void ShowVisits(bool visits)
+    {
+        _showVisits = visits;
+        _happenedPill.Selected = !visits;
+        _visitsPill.Selected = visits;
+        _historySwitch.Visible = visits;
+        _activityFilter.Visible = !visits;
+    }
 
     /// <summary>Opens the Activity page showing only one kind of entry (the Now page's "things to check" link).</summary>
     private void ShowActivity(ActivityFilter filter)
     {
+        ShowVisits(false);
         _activityFilter.Select((int)filter);
         _activity.Filter = filter;
         ShowPage("activity");
@@ -1337,12 +1471,59 @@ internal sealed class ParentForm : ChromeForm
         await LoadActivityAsync();
     }
 
+    private bool _showVisits;
+    private readonly ToggleSwitch _historyOn = new() { Margin = new Padding(12, 2, 0, 0) };
+    private readonly ToggleSwitch _searchesOn = new() { Margin = new Padding(12, 2, 0, 0) };
+    private readonly FlowLayoutPanel _historySwitch = new() { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Visible = false };
+
+    private async Task LoadVisitsAsync()
+    {
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.SiteVisits, Pin = _pin });
+        if (!response.Ok || response.SiteVisits is null || !_showVisits) return;
+        _activity.Filter = ActivityFilter.All;
+        _activity.SetEntries(response.SiteVisits.Select(v => v.Search is { } words
+                ? new ActivityEntry(v.At, ActivityType.Searched, $"\u201C{words}\u201D", $"Searched on {v.Name}")
+                : new ActivityEntry(v.At, ActivityType.Visited, v.Name, v.HowLong())).ToList(), "No websites yet",
+            "Websites opened in Chrome, Edge or Brave show here, private windows included. Other browsers don't.");
+        _activitySummary.Text = (_last?.SearchWordsOn == true ? "Names and search words only, never the pages." : "Names only, never the pages or searches.") + " Kept on this PC for 30 days. Works in Chrome, Edge and Brave.";
+    }
+
+    /// <summary>When keeping something is turned off: should what was kept so far go too? Cancel leaves it on.</summary>
+    private DialogResult AskToDelete(string what) => MessageBox.Show(this,
+        $"Delete {what} kept so far as well?\n\nIf you choose No, what was kept stays for up to 30 days.",
+        "Websites visited", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+    private bool _askingAboutHistory;
+
+    /// <summary>Says once that the websites visited are listed, because that is on unless a parent turns it off.</summary>
+    private async Task TellAboutHistoryAsync()
+    {
+        if (_askingAboutHistory || IsLocked) return;
+        _askingAboutHistory = true;
+        var keep = MessageBox.Show(this,
+            "FocusGuard keeps a list of the websites visited on this PC, for you to look at on the Activity page.\n\n" +
+            "It keeps the websites' names only, never the pages or searches. The list stays on this PC and goes back 30 days. " +
+            "Your child can see that it's on, in FocusGuard's menu by the clock.\n\nKeep the list on?",
+            "Websites visited", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        // If the panel locked in the meantime, the answer isn't saved, and the question comes back once it's unlocked.
+        if (!IsLocked)
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = keep },
+                keep ? "The websites visited are on the Activity page." : "Websites visited won't be listed.");
+        _askingAboutHistory = false;
+    }
+
     private async Task LoadActivityAsync()
     {
         _activityLoaded = DateTime.Now;
+        if (_showVisits)
+        {
+            await LoadVisitsAsync();
+            return;
+        }
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.Activity, Pin = _pin });
-        if (!response.Ok || response.Activity is null) return;
+        if (!response.Ok || response.Activity is null || _showVisits) return;
         var entries = response.Activity;
+        _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
         _activity.SetEntries(entries);
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
         int Count(ActivityType t) => today.Count(a => a.Kind == t);

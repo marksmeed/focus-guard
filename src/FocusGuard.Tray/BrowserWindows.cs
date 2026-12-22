@@ -119,6 +119,9 @@ internal sealed class BrowserWindows
         return Try(() => Search(_uia.ElementFromHandle(window.Handle), e => e.CachedControlType is ButtonType or DocumentType or EditType or TabItemType, 1).Count > 0);
     }
 
+    /// <summary>True when the address bar can be read and is empty, as on a new tab: no website is open.</summary>
+    public bool ShowsNoAddress(IntPtr window) => Try(() => _addressBars.TryGetValue(window, out var bar) && Value(bar) == "");
+
     /// <summary>The page's own address, for windows with no address bar (installed web apps, full screen).</summary>
     private string? PageAddress(IntPtr window) =>
         Find(window, e => e.CachedControlType == DocumentType) is { } page ? Value(page) : null;

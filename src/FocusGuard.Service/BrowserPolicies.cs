@@ -30,8 +30,11 @@ public static class BrowserPolicies
             }
         foreach (var browser in Browsers.PolicyKeys)
         {
-            try { changed |= Repaired(browser, "", () => SetValue(browser, "ProxySettings", policy.ProxySettings)); }
-            catch (Exception ex) { failed ??= ex; }
+            foreach (var (name, wanted) in new (string, object?)[] { ("ProxySettings", policy.ProxySettings), (Browsers.GameSetting(browser), policy.GamesOff ? 0 : null) })
+            {
+                try { changed |= Repaired(browser, "", () => SetValue(browser, name, wanted)); }
+                catch (Exception ex) { failed ??= ex; }
+            }
         }
         if (changed)
         {
@@ -64,8 +67,8 @@ public static class BrowserPolicies
         }
     }
 
-    /// <summary>Makes a single setting match, or with null puts back what the PC had there. Returns true if it changed anything.</summary>
-    private static bool SetValue(string browser, string name, string? wanted)
+    /// <summary>Makes a single setting (text or a number) match, or with null puts back what the PC had there. Returns true if it changed anything.</summary>
+    private static bool SetValue(string browser, string name, object? wanted)
     {
         var note = $"{browser}|{name}";
         var path = $@"{PoliciesRoot}\{browser}";
@@ -74,22 +77,26 @@ public static class BrowserPolicies
         {
             if (before is null) return false; // Not FocusGuard's.
             using (var key = Registry.LocalMachine.CreateSubKey(path))
-                if (before.Length > 0) key.SetValue(name, before[0], RegistryValueKind.String);
+                if (before.Length > 1) key.SetValue(name, int.Parse(before[0]), RegistryValueKind.DWord);
+                else if (before.Length > 0) key.SetValue(name, before[0], RegistryValueKind.String);
                 else key.DeleteValue(name, throwOnMissingValue: false);
             using (var notes = Registry.LocalMachine.OpenSubKey(NotesKey, writable: true)) notes?.DeleteValue(note, throwOnMissingValue: false);
             Written.Remove(note);
             return true;
         }
         using var settings = Registry.LocalMachine.CreateSubKey(path);
-        var now = settings.GetValue(name) as string;
+        var now = settings.GetValue(name);
+        // A number is noted as two entries, so it can be told from text when it's put back.
+        string[] kept = now switch { string text => new[] { text }, int number => new[] { number.ToString(), "number" }, _ => Array.Empty<string>() };
         if (before is null)
         {
             using var notes = Registry.LocalMachine.CreateSubKey(NotesKey);
-            notes.SetValue(note, now is null || Written.Contains(note) ? Array.Empty<string>() : new[] { now }, RegistryValueKind.MultiString);
+            notes.SetValue(note, Written.Contains(note) ? Array.Empty<string>() : kept, RegistryValueKind.MultiString);
         }
         Written.Add(note);
-        if (now == wanted && settings.GetValueKind(name) == RegistryValueKind.String) return false;
-        settings.SetValue(name, wanted, RegistryValueKind.String);
+        var kind = wanted is int ? RegistryValueKind.DWord : RegistryValueKind.String;
+        if (Equals(now, wanted) && settings.GetValueKind(name) == kind) return false;
+        settings.SetValue(name, wanted, kind);
         return true;
     }
 

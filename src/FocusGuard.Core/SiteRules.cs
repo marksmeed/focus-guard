@@ -4,21 +4,25 @@ namespace FocusGuard.Core;
 public static class SiteRules
 {
     /// <summary>Chrome reads at most 1,000 entries per list, so stay well inside that.</summary>
-    public const int MaxDomains = 800;
+    public const int MaxDomains = 500;
 
     /// <summary>
-    /// Adds the starter websites once, so the parent has a list to look through before turning website rules on.
+    /// Adds the starter websites once, so the parent has a list to look through before turning website rules on. Ones that
+    /// came in a later version are added once too, and any that a parent has taken off stay off.
     /// Sites a parent has already listed are left alone. Returns the same instance when there is nothing to do.
     /// </summary>
     public static LimiterConfig Ensure(LimiterConfig config)
     {
-        if (config.SitesStarted) return config;
+        if (config.SitesStarted && config.SitesEdition >= SiteCatalog.Edition) return config;
+        var have = config.SitesStarted ? config.SitesEdition : 0;
         config = AppGroups.Ensure(config);
         var rules = config.Rules.ToList();
         var listed = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();
-        foreach (var site in SiteCatalog.All)
+        // On a PC in use, a parent's choice for a whole site also covers a part of it that is new here.
+        var chosen = have == 0 ? new HashSet<string>() : listed.Select(SiteNames.HostOf).ToHashSet();
+        foreach (var site in SiteCatalog.All.Where(s => s.Since > have))
         {
-            if (site.Domains.Any(listed.Contains)) continue;
+            if (site.Domains.Any(d => listed.Contains(d) || chosen.Contains(SiteNames.HostOf(d)))) continue;
             var timed = site.GroupId is { } id && config.Groups.Any(g => g.Id == id);
             rules.Add(NewRule(rules, site.Name, site.Domains) with
             {
@@ -27,7 +31,7 @@ public static class SiteRules
                 AutoSorted = true,
             });
         }
-        return config with { Rules = rules, SitesStarted = true };
+        return config with { Rules = rules, SitesStarted = true, SitesEdition = SiteCatalog.Edition };
     }
 
     /// <summary>
@@ -38,14 +42,14 @@ public static class SiteRules
     {
         if (SiteListGroups.FromId(address) is { } listGroup) return SiteListGroups.Set(config, listGroup, group, groupId);
         config = AppGroups.Ensure(config);
-        var host = SiteNames.FromAddress(address) ?? throw new ArgumentException("That doesn't look like a website. Try something like example.com.");
+        var host = SiteNames.ToAdd(address) ?? throw new ArgumentException("That doesn't look like a website. Try something like example.com.");
         if (groupId is not null && config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");
 
         var rules = config.Rules.ToList();
         // The list sends back a rule's own entry, which can be part of a site ("bbc.co.uk/iplayer").
         int Listing(string key) => rules.FindIndex(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == key));
         var index = Listing(SiteNames.Key(address!));
-        if (index < 0) index = Listing(host);
+        if (index < 0) index = Listing(SiteNames.Key(host));
         if (index < 0)
         {
             var taken = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();

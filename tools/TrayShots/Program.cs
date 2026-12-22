@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the report dialog, the pop-up for several apps at once and the Requests page.
+/// the Activity page, the PC time settings, the report dialog, the pop-up for several apps at once and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -23,7 +23,7 @@ internal static class Program
         var showPage = typeof(ParentForm).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var phones = (PhonesPage)typeof(ParentForm).GetField("_phones", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         var faults = 0;
-        var status = new StatusInfo { Enabled = true, PinSet = true, AppVersion = "0.7.0" };
+        var status = new StatusInfo { Enabled = true, PinSet = true, AppVersion = "0.7.0", SiteHistoryOn = true, SiteHistoryTold = true }; // Told, or a question would wait for an answer.
         form.ShowStatus(status);
         // The Now page's Today strip with big counts, at the normal size and at the narrowest window.
         var games = new AppGroup { Id = "games", Name = "Games" };
@@ -50,11 +50,13 @@ internal static class Program
         for (var i = 0; i < 12; i++) entries.Add(new ActivityEntry(now.AddMinutes(-i), ActivityType.Blocked, "wa_3rd_party_host_64", "Not on the allowed list"));
         entries.Add(new ActivityEntry(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."));
         entries.Add(new ActivityEntry(now.AddMinutes(-30), ActivityType.Setting, "Parent panel", "Opened with the PIN at this PC"));
-        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries });
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries, "Nothing here yet", ActivityList.NoActivity });
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
         var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        // Names long enough to need a second line.
+        form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
         Check("settings", pages["settings"]);
@@ -72,6 +74,10 @@ internal static class Program
             Save("schedule-" + group);
             Check("schedule-" + group, pages["schedule"]);
         }
+        form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
+        showPage.Invoke(form, new object[] { "schedule" });
+        typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { PcHours.RuleId });
+        Save("schedule-pc");
         using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();
@@ -147,10 +153,12 @@ internal static class Program
         {
             var shown = parent.Controls.Cast<Control>().Where(c => c.Visible).ToList();
             var area = parent.DisplayRectangle;
+            // A page that scrolls can be taller than the window: what matters is that it fits in the part you can scroll to.
+            var height = parent is ScrollableControl { AutoScroll: true } ? Math.Max(area.Bottom, parent.ClientSize.Height) : parent.ClientSize.Height;
             foreach (var c in shown)
             {
                 Console.WriteLine($"  {parent.GetType().Name} > {c.GetType().Name} {c.Bounds} {c.Text.ReplaceLineEndings(" / ")}");
-                if (c.Left < 0 || c.Top < 0 || c.Right > parent.ClientSize.Width || c.Bottom > parent.ClientSize.Height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
+                if (c.Left < 0 || c.Top < 0 || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
                 if (c is Label or ButtonBase)
                 {
                     var needs = c.GetPreferredSize(c is Label ? new Size(c.Width, 0) : Size.Empty);

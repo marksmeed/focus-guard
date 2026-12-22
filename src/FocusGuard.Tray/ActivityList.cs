@@ -7,7 +7,7 @@ namespace FocusGuard.Tray;
 /// The Activity page's list: one row per event (closed app, request, approval), grouped under day headings, newest first.
 /// Owner-drawn like the apps list so it scrolls smoothly with hundreds of rows.
 /// </summary>
-internal enum ActivityFilter { All, ToCheck, Closed, Requests, Settings }
+internal enum ActivityFilter { All, ToCheck, Closed, SitesClosed, Requests, Settings }
 
 internal sealed class ActivityList : UserControl
 {
@@ -21,12 +21,13 @@ internal sealed class ActivityList : UserControl
         set { if (_filter == value) return; _filter = value; _scroll.Value = 0; Rebuild(); }
     }
 
-    public static bool Matches(ActivityFilter filter, ActivityType kind) => filter switch
+    public static bool Matches(ActivityFilter filter, ActivityEntry entry) => filter switch
     {
-        ActivityFilter.ToCheck => kind is ActivityType.Alert or ActivityType.Protected,
-        ActivityFilter.Closed => kind is ActivityType.Blocked or ActivityType.LimitReached,
-        ActivityFilter.Requests => kind is ActivityType.Asked or ActivityType.Allowed or ActivityType.Declined,
-        ActivityFilter.Settings => kind is ActivityType.Setting or ActivityType.Sorted or ActivityType.Phone,
+        ActivityFilter.ToCheck => entry.Kind is ActivityType.Alert or ActivityType.Protected,
+        ActivityFilter.Closed => entry.Kind is (ActivityType.Blocked or ActivityType.LimitReached) && !entry.IsClosedSite,
+        ActivityFilter.SitesClosed => entry.IsClosedSite || entry.Kind is ActivityType.LimitReached, // A group's limit covers both.
+        ActivityFilter.Requests => entry.Kind is ActivityType.Asked or ActivityType.Allowed or ActivityType.Declined,
+        ActivityFilter.Settings => entry.Kind is ActivityType.Setting or ActivityType.Sorted or ActivityType.Phone,
         _ => true,
     };
 
@@ -46,9 +47,19 @@ internal sealed class ActivityList : UserControl
         _scroll.ValueChanged += (_, _) => Invalidate();
     }
 
-    public void SetEntries(List<ActivityEntry> entries)
+    /// <summary>What to say while there is nothing to show.</summary>
+    private string _emptyTitle = "Nothing here yet", _emptyText = NoActivity;
+    public const string NoActivity = "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.";
+
+    public void SetEntries(List<ActivityEntry> entries, string emptyTitle = "Nothing here yet", string emptyText = NoActivity)
     {
-        var key = entries.Count == 0 ? "" : $"{entries.Count}:{entries[0].At:O}";
+        if (emptyText != _emptyText)
+        {
+            // The page has been switched between what happened and the websites visited.
+            (_emptyTitle, _emptyText, _key) = (emptyTitle, emptyText, "?");
+            _scroll.Value = 0;
+        }
+        var key = entries.Count == 0 ? "" : $"{entries.Count}:{entries[0].At:O}:{entries[0].Detail}";
         if (key == _key) return; // Unchanged: keep the scroll position.
         _key = key;
         _entries = entries;
@@ -63,11 +74,12 @@ internal sealed class ActivityList : UserControl
     {
         var rows = new List<(DateTime?, ActivityEntry?, int)>();
         DateTime? day = null;
-        foreach (var e in _entries.Where(e => Matches(_filter, e.Kind)).OrderByDescending(e => e.At))
+        foreach (var e in _entries.Where(e => Matches(_filter, e)).OrderByDescending(e => e.At))
         {
             var d = e.At.LocalDateTime.Date;
             if (day != d) { rows.Add((d, null, 0)); day = d; }
-            else if (rows[^1] is (null, { } last, var count) && last.Kind == e.Kind && last.ItemName == e.ItemName && last.Detail == e.Detail)
+            // Each visit keeps its own time.
+            else if (e.Kind is not (ActivityType.Visited or ActivityType.Searched) && rows[^1] is (null, { } last, var count) && last.Kind == e.Kind && last.ItemName == e.ItemName && last.Detail == e.Detail)
             {
                 rows[^1] = (null, last, count + 1);
                 continue;
@@ -121,7 +133,10 @@ internal sealed class ActivityList : UserControl
         ActivityType.Sorted => (Theme.Glyph.Calendar, Theme.Accent, Theme.AccentLight, "Sorted"),
         ActivityType.Phone => (Theme.Glyph.Phone, Theme.Accent, Theme.AccentLight, "Phone"),
         ActivityType.Setting => (Theme.Glyph.Settings, Theme.Neutral, Theme.NeutralBg, "Setting"),
+        ActivityType.Visited => (Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight, ""),
+        ActivityType.Searched => (Theme.Glyph.Search, Theme.Neutral, Theme.NeutralBg, ""),
         ActivityType.LimitReached => (Theme.Glyph.Clock, Theme.Warn, Theme.WarnBg, "Daily limit reached"),
+        ActivityType.Locked => (Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg, "Locked"),
         _ => (Theme.Glyph.Blocked, Theme.Neutral, Theme.NeutralBg, "Declined"),
     };
 
@@ -132,8 +147,7 @@ internal sealed class ActivityList : UserControl
         if (_rows.Count == 0)
         {
             if (_filter == ActivityFilter.All || _entries.Count == 0)
-                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, "Nothing here yet",
-                    "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.");
+                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, _emptyTitle, _emptyText);
             else
                 EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Check, "Nothing of this kind",
                     "Nothing in the last 30 days. Choose All to see everything.");
@@ -166,7 +180,8 @@ internal sealed class ActivityList : UserControl
                 var timeW = 60;
                 var textX = 60;
                 var textW = ContentWidth - textX - timeW - 16;
-                TextRenderer.DrawText(g, times > 1 ? $"{look.Verb}: {entry.ItemName} ({times} times)" : $"{look.Verb}: {entry.ItemName}", Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
+                var what = look.Verb.Length == 0 ? entry.ItemName : $"{look.Verb}: {entry.ItemName}";
+                TextRenderer.DrawText(g, times > 1 ? $"{what} ({times} times)" : what, Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if (!string.IsNullOrEmpty(entry.Detail))
                     TextRenderer.DrawText(g, entry.Detail, Theme.Hint, new Rectangle(textX, y + 28, textW, 18), Theme.TextSecondary,

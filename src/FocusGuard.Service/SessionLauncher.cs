@@ -16,12 +16,12 @@ internal static class SessionLauncher
     }
 
     /// <summary>Starts a program as the user of one session.</summary>
-    public static void Start(string exePath, int sessionId, Action<string> log)
+    public static void Start(string exePath, int sessionId, Action<string> log, string? argument = null)
     {
         try
         {
-            StartAsSessionUser(exePath, sessionId);
-            log($"Started the tray icon in session {sessionId}");
+            StartAsSessionUser(exePath, sessionId, argument);
+            log($"Started {(argument is null ? "the tray icon" : "FocusGuard.Tray " + argument)} in session {sessionId}");
         }
         catch (Exception ex)
         {
@@ -30,7 +30,12 @@ internal static class SessionLauncher
     }
 
     /// <summary>Sessions someone is using now (not ones left signed in behind another user).</summary>
-    public static List<int> ActiveSessions(Action<string> log)
+    public static List<int> ActiveSessions(Action<string> log) => Sessions(log, onlyActive: true);
+
+    /// <summary>Every session, including ones left signed in behind another user.</summary>
+    public static List<int> AllSessions() => Sessions(_ => { }, onlyActive: false);
+
+    private static List<int> Sessions(Action<string> log, bool onlyActive)
     {
         var active = new List<int>();
         if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out var sessions, out var count))
@@ -44,7 +49,7 @@ internal static class SessionLauncher
             for (var i = 0; i < count; i++)
             {
                 var info = Marshal.PtrToStructure<WtsSessionInfo>(sessions + i * size);
-                if (info.State == WtsActive) active.Add(info.SessionId);
+                if (!onlyActive || info.State == WtsActive) active.Add(info.SessionId);
             }
         }
         finally
@@ -54,7 +59,7 @@ internal static class SessionLauncher
         return active;
     }
 
-    private static void StartAsSessionUser(string exePath, int sessionId)
+    private static void StartAsSessionUser(string exePath, int sessionId, string? argument)
     {
         if (!WTSQueryUserToken(sessionId, out var token)) throw new Win32Exception();
         var environment = IntPtr.Zero;
@@ -62,7 +67,7 @@ internal static class SessionLauncher
         {
             if (!CreateEnvironmentBlock(out environment, token, false)) throw new Win32Exception();
             var startup = new StartupInfo { cb = Marshal.SizeOf<StartupInfo>(), lpDesktop = @"winsta0\default" };
-            var commandLine = $"\"{exePath}\"";
+            var commandLine = $"\"{exePath}\"" + (argument is null ? "" : " " + argument);
             if (!CreateProcessAsUser(token, null, commandLine, IntPtr.Zero, IntPtr.Zero, false,
                     CreateUnicodeEnvironment, environment, Path.GetDirectoryName(exePath), ref startup, out var process))
                 throw new Win32Exception();

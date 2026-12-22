@@ -18,10 +18,12 @@ public sealed class Store
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
     public string SeenSitesPath => Path.Combine(Directory, "seen-sites.json");
+    public string SiteVisitsPath => Path.Combine(Directory, "site-visits.jsonl");
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
     public string CategoriesPath => Path.Combine(Directory, "app-categories.json");
 
+    public string SchoolSitesPath => Path.Combine(Directory, "school-sites.json");
     public string KnownProgramsPath => Path.Combine(Directory, "known-programs.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
@@ -113,6 +115,8 @@ public sealed class Store
     public KnownPrograms? LoadDownloadedKnownPrograms(string publicKey = Updates.PublicKey) =>
         LoadSigned(KnownProgramsPath, KnownPrograms.Parse, publicKey);
 
+    public SchoolSites? LoadDownloadedSchoolSites() => LoadSigned(SchoolSitesPath, SchoolSites.Parse);
+
     private static T? LoadSigned<T>(string path, Func<byte[], T> parse, string publicKey = Updates.PublicKey) where T : class
     {
         try
@@ -130,6 +134,8 @@ public sealed class Store
     public void SaveDownloadedCategories(byte[] data, byte[] signature) => SaveSigned(CategoriesPath, data, signature);
 
     public void SaveDownloadedKnownPrograms(byte[] data, byte[] signature) => SaveSigned(KnownProgramsPath, data, signature);
+
+    public void SaveDownloadedSchoolSites(byte[] data, byte[] signature) => SaveSigned(SchoolSitesPath, data, signature);
 
     private void SaveSigned(string path, byte[] data, byte[] signature)
     {

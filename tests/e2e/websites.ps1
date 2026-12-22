@@ -146,7 +146,7 @@ function ServiceLog {
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
 
 # Three made-up sites, all served from this machine.
-"`n127.0.0.1 school.test www.school.test video.test other.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
+"`n127.0.0.1 school.test www.school.test video.test other.test private.test hidden.test sites.google.com" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
 $server = Join-Path $env:TEMP 'site.py'
 @"
 from http.server import *
@@ -159,6 +159,26 @@ class H(BaseHTTPRequestHandler):
 ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
 "@ | Set-Content $server
 Start-Process python "`"$server`"" -WindowStyle Hidden
+# Google Sites is played by this machine too, over https, with a certificate the browsers here trust.
+$openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+$cert = Join-Path $env:TEMP 'sites.crt'; $certKey = Join-Path $env:TEMP 'sites.key'
+& $openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=sites.google.com' -addext 'subjectAltName=DNS:sites.google.com' -keyout $certKey -out $cert 2>$null
+Import-Certificate -FilePath $cert -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+$secureServer = Join-Path $env:TEMP 'secure-site.py'
+@"
+import ssl
+from http.server import *
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = ('<title>Site ' + self.path.split('/')[-1] + '</title><h1>' + self.path + '</h1>').encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+s = ThreadingHTTPServer(('127.0.0.1', 443), H)
+c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(r'$cert', r'$certKey')
+s.socket = c.wrap_socket(s.socket, server_side=True)
+s.serve_forever()
+"@ | Set-Content $secureServer
+Start-Process python "`"$secureServer`"" -WindowStyle Hidden
 
 Write-Host "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"
 # This PC already has a list of its own, which has to be there again at the end.
@@ -166,6 +186,7 @@ $ownList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
 New-Item $ownList -Force | Out-Null
 Set-ItemProperty $ownList -Name 1 -Value 'already-blocked.test'
 Set-ItemProperty (Split-Path $ownList) -Name ProxySettings -Value '{"ProxyMode":"direct"}'
+Set-ItemProperty (Split-Path $ownList) -Name AllowSurfGame -Value 1 -Type DWord
 function EdgeProxy { (Get-Item (Split-Path $ownList)).GetValue('ProxySettings') }
 function HasOwnList { $key = Get-Item $ownList; $key.ValueCount -eq 1 -and $key.GetValue('1') -eq 'already-blocked.test' }
 
@@ -237,6 +258,34 @@ TraySaid | ForEach-Object { Write-Host "        $_" }
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Send @{ command = 'setWebsites'; enabled = $false } | Out-Null
 Start-Sleep 5
+
+# The browsers' own games, with website rules off. A browser reads this setting when it starts.
+function EdgeGame { (Get-Item (Split-Path $ownList)).GetValue('AllowSurfGame') }
+function GameTitle([string] $exe, [int] $debugPort, [string] $address) {
+    StartBrowser $exe $debugPort @('about:blank')
+    for ($i = 0; $i -lt 30 -and -not (Tabs); $i++) { Start-Sleep 1 }
+    Start-Sleep 2
+    $id = (Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?$address").id
+    Start-Sleep 6
+    $title = (Tabs | Where-Object id -eq $id).title
+    Shot "game-$debugPort"
+    Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    Write-Host "      ${address}: '$title'"
+    $title
+}
+$dinosaur = GameTitle $chrome 9223 'chrome://dino'
+$surf = GameTitle $edge 9334 'edge://surf'
+Check 'Browser games: they work until a parent blocks them' 1 { $dinosaur -match 'Dino game' -and $surf }
+Send @{ command = 'setBrowserGamesOff'; enabled = $true } | Out-Null
+Check 'Browser games: the setting reaches Chrome and Edge' 10 { (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).GetValue('AllowDinosaurEasterEgg') -eq 0 -and (EdgeGame) -eq 0 }
+$blocked = GameTitle $chrome 9223 'chrome://dino'
+Check 'Browser games: Chrome''s dinosaur is blocked' 1 { $blocked -and $blocked -notmatch 'Dino game' }
+$blocked = GameTitle $edge 9334 'edge://surf' # A refused page has the address as its title, with a slash at the end.
+Check 'Browser games: Edge''s surfing game is blocked' 1 { $blocked -eq 'edge://surf/' -and $surf -ne $blocked }
+Send @{ command = 'setBrowserGamesOff'; enabled = $false } | Out-Null
+Check 'Browser games: allowing them puts back what the PC had' 10 { $null -eq (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue)?.GetValue('AllowDinosaurEasterEgg') -and (EdgeGame) -eq 1 }
+Send @{ command = 'setBrowserGamesOff'; enabled = $true } | Out-Null # Left on, so that removal has something to put back.
 
 StartBrowser $chrome 9222 @("http://other.test:$port/")
 Check 'Off: an unlisted site opens' 30 { HasTab 'Welcome - Real other.test' }
@@ -397,6 +446,62 @@ Restart-Service FocusGuard -Force -ErrorAction SilentlyContinue
 Start-Sleep 8
 Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | Where-Object count -eq 0) }
 
+# With sites on no list blocked, a school site opens by itself. This one is on the public list of games as well.
+Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
+Start-Sleep 8
+# These are the real sites, so one of them being slow or down is no failure. One that is blocked is.
+$homework = 'mathsgenie.co.uk', 'corbettmaths.com', 'educake.co.uk'
+$homework | ForEach-Object { Open "https://www.$_/"; Start-Sleep 3 }
+Check 'School: homework sites open with nothing set up' 40 { [bool]($homework | Where-Object { OpenPage $_ }) }
+Check 'School: none of them is blocked' 1 { -not ($homework | Where-Object { BlockedPage $_ }) }
+Open 'https://www.phonicsplay.co.uk/'
+Check 'School: one that is also on the list of games opens' 40 { OpenPage 'phonicsplay.co.uk' }
+OpenTabs
+
+# One Google Site is allowed by itself. The browser goes by the start of an address, so it lets one through whose name starts
+# the same, and the tray has to close that.
+Send @{ command = 'setSiteGroup'; site = 'https://sites.google.com/view/focusguard-test/home'; group = 'Always' } | Out-Null
+Start-Sleep 8
+function GoogleSite([string] $name) { HasTab "Site $name" }
+Open 'https://sites.google.com/view/focusguard-test'
+Check 'Google Sites: the one a parent allowed opens' 40 { GoogleSite 'focusguard-test' }
+Open 'https://sites.google.com/view/focusguard-test-games'
+$seen = $false
+Check 'Google Sites: one whose name starts the same is closed' 60 {
+    $open = GoogleSite 'focusguard-test-games'
+    if ($open) { $script:seen = $true }
+    $script:seen -and -not $open
+}
+Write-Host "      it was open first: $seen"
+Check 'Google Sites: the allowed one stays open' 1 { GoogleSite 'focusguard-test' }
+OpenTabs
+
+# The parent's list of websites visited, with one opened in a private window.
+Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Out-Null
+Start-Sleep 8
+& $browser "--user-data-dir=$userData" --incognito "http://private.test:$port/secret-page"
+function Visits { (Send @{ command = 'siteVisits' }).siteVisits }
+# Searches are only kept once a parent turns that on.
+Open 'https://www.bing.com/search?q=first+words&form=QBLH'
+Start-Sleep 12
+Check 'Searches: not kept to start with' 1 { -not (Visits | Where-Object search) }
+Send @{ command = 'setSearchWords'; enabled = $true } | Out-Null
+Open 'https://www.bing.com/search?q=second+words&form=QBLH'
+Check 'Searches: the words are listed once a parent turns that on' 30 { Visits | Where-Object { $_.search -eq 'second words' } }
+OpenTabs
+Visits | Where-Object search | ForEach-Object { Write-Host "      $($_.name): $($_.search)" }
+Check 'Visited: a site in a private window is listed' 40 { Visits | Where-Object { $_.site -eq 'private.test' -and $_.seconds -ge 5 } }
+Visits | ForEach-Object { Write-Host "      $($_.at) $($_.name), $($_.seconds) s" }
+Check 'Visited: an allowed site is listed' 1 { Visits | Where-Object { $_.site -eq 'school.test' -and $_.seconds -ge 5 } }
+Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 'bet365.com') }
+& $browser "--user-data-dir=$userData" --incognito "http://hidden.test:$port/"
+Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'hidden.test' }
+Start-Sleep 65
+Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
+
+Send @{ command = 'deleteSiteVisits' } | Out-Null
+Check 'Visited: deleting the list removes what was kept' 1 { -not ((Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl") -match 'school|words') }
+
 # A browser window that doesn't answer.
 Get-Process chrome | Where-Object MainWindowTitle | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }
 Check 'Tampering: a browser that can''t be read is closed' 150 { -not (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0) }
@@ -442,6 +547,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
 Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
+Check 'Removal: the PC''s own setting for Edge''s game is back' 5 { (EdgeGame) -eq 1 }
 Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"direct"}' }
 
 if ($failed) { ServiceLog; throw "$failed check(s) failed" }

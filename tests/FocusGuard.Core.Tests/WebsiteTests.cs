@@ -397,6 +397,23 @@ public class WebsiteTests
     }
 
     [Fact]
+    public void The_browsers_own_games_have_a_switch_that_starts_off()
+    {
+        var config = Config() with { Enabled = true, WebsitesOn = false };
+        Assert.False(SitePolicy.Build(config, new(), At(12), Utc).GamesOff);
+
+        // It works without the website rules, and isn't a website rule itself.
+        var policy = SitePolicy.Build(config with { BrowserGamesOff = true }, new(), At(12), Utc);
+        Assert.True(policy.GamesOff);
+        Assert.True(policy.IsNone);
+        Assert.True(SitePolicy.Build(config with { BrowserGamesOff = true, WebsitesOn = true }, new(), At(12), Utc).GamesOff);
+        Assert.False(SitePolicy.Build(config with { BrowserGamesOff = true, Enabled = false }, new(), At(12), Utc).GamesOff);
+
+        Assert.Equal("AllowSurfGame", Browsers.GameSetting(@"Microsoft\Edge"));
+        Assert.Equal("AllowDinosaurEasterEgg", Browsers.GameSetting(@"BraveSoftware\Brave"));
+    }
+
+    [Fact]
     public void Web_pages_saved_on_the_pc_follow_the_setting_for_unlisted_sites()
     {
         var page = SiteNames.PageFromAddress("file:///C:/game.html")!;

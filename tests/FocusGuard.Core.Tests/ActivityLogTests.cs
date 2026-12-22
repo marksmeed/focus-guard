@@ -46,4 +46,15 @@ public class ActivityLogTests
     [InlineData(90, "1 hour 30 minutes")]
     [InlineData(120, "2 hours")]
     public void DescribesDurations(int minutes, string text) => Assert.Equal(text, ActivityLog.Duration(minutes));
+
+    [Fact]
+    public void Closed_websites_are_told_apart_from_closed_apps()
+    {
+        var at = new DateTimeOffset(2026, 12, 22, 13, 0, 0, TimeSpan.Zero);
+        Assert.True(new ActivityEntry(at, ActivityType.Blocked, "video.test", "Not on the list", Site: true).IsClosedSite);
+        Assert.True(new ActivityEntry(at, ActivityType.Blocked, "video.test", "Not on the list. It's on the Parent panel's Websites page").IsClosedSite);
+        Assert.False(new ActivityEntry(at, ActivityType.Blocked, "Steam", "Not on the list").IsClosedSite);
+        var kept = System.Text.Json.JsonSerializer.Deserialize<ActivityEntry>("""{"At":"2026-12-22T13:00:00Z","Kind":"Blocked","ItemName":"Steam"}""");
+        Assert.False(kept!.IsClosedSite);
+    }
 }

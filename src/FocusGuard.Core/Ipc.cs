@@ -61,6 +61,18 @@ public static class IpcCommands
     public const string ResetPin = "resetPin";
     /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
     public const string SetAutoSort = "setAutoSort";
+    /// <summary>The websites visited in the last 30 days. Needs the PIN.</summary>
+    public const string SiteVisits = "siteVisits";
+    /// <summary>Turn the list of websites visited on or off (Enabled). Needs the PIN.</summary>
+    public const string SetSiteHistory = "setSiteHistory";
+    /// <summary>Keep the words searched for in that list, or not (Enabled). Needs the PIN.</summary>
+    public const string SetSearchWords = "setSearchWords";
+    /// <summary>Delete the list of websites visited, or only the search words in it (OnlySearches). Needs the PIN.</summary>
+    public const string DeleteSiteVisits = "deleteSiteVisits";
+    /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
+    public const string SetBrowserGamesOff = "setBrowserGamesOff";
+    /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
+    public const string SetStartup = "setStartup";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
@@ -81,6 +93,8 @@ public static class IpcCommands
     public const string MakeReport = "makeReport";
     /// <summary>Send the last report made (with an optional Note and Email) to FocusGuard. Needs the PIN.</summary>
     public const string SendReport = "sendReport";
+    /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
+    public const string SetPcHours = "setPcHours";
 }
 
 public sealed record IpcRequest
@@ -109,12 +123,24 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For DeleteSiteVisits.</summary>
+    public bool OnlySearches { get; init; }
+    /// <summary>For SitesOpen: words searched for on the pages showing.</summary>
+    public List<SiteSearch>? Searches { get; init; }
+    /// <summary>For SitesOpen: the PC is locked, so nobody is looking at them.</summary>
+    public bool ScreenLocked { get; init; }
     /// <summary>For SitesOpen: what the browser extensions among those call themselves, by id.</summary>
     public Dictionary<string, string>? Extensions { get; init; }
     /// <summary>For SitesOpen: browsers (process ids) with a window whose address couldn't be read for half a minute.</summary>
     public List<int>? Unreadable { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
+    /// <summary>For SetPcHours.</summary>
+    public PcHours? PcHours { get; init; }
+    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>.</summary>
+    public bool Confirmed { get; init; }
+    /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
+    public bool CoverUp { get; init; }
     /// <summary>For RemovePhone.</summary>
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
@@ -131,12 +157,15 @@ public sealed record IpcResponse
     public string? Error { get; init; }
     public StatusInfo? Status { get; init; }
     public List<ActivityEntry>? Activity { get; init; }
+    public List<SiteVisit>? SiteVisits { get; init; }
     /// <summary>For SaveGroup: the id of the group saved.</summary>
     public string? GroupId { get; init; }
     /// <summary>For PairPhone: the code to show as a QR code.</summary>
     public PhoneOffer? PhoneOffer { get; init; }
     /// <summary>How many unknown programs were just left open, when the running programs were checked (see <see cref="RunningScan"/>).</summary>
     public int? LeftOpen { get; init; }
+    /// <summary>A question to ask the parent first. Nothing was changed. Send it again with Confirmed for yes.</summary>
+    public string? Confirm { get; init; }
     /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
 
@@ -177,9 +206,20 @@ public sealed record StatusInfo
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
 
+    /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
+    public PcHours? PcHours { get; init; }
+    /// <summary>The PC's hours allow it to be used now. Also true when no hours are set.</summary>
+    public bool PcAllowed { get; init; } = true;
+    /// <summary>When the PC's hours next start, while it can't be used.</summary>
+    public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>Set for the person asking, when their screen is about to lock.</summary>
+    public PcTimeLeft? PcTime { get; init; }
+
     /// <summary>Website rules are applied in Chrome and Edge.</summary>
     public bool WebsitesOn { get; init; }
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
+    /// <summary>The browsers' own games are blocked.</summary>
+    public bool BrowserGamesOff { get; init; }
     /// <summary>Every website rule, plus opened sites on no list.</summary>
     public List<SiteSummary> Sites { get; init; } = new();
     /// <summary>The ready-made website groups (porn, social media, games and so on).</summary>
@@ -191,6 +231,14 @@ public sealed record StatusInfo
 
     /// <summary>New games, video and social apps go into those groups by themselves.</summary>
     public bool AutoSortApps { get; init; }
+    public bool SiteHistoryOn { get; init; }
+    public bool SiteHistoryTold { get; init; }
+    public bool SearchWordsOn { get; init; }
+
+    /// <summary>Apps the rules don't always allow are stopped from starting with the PC.</summary>
+    public bool StopStartupApps { get; init; }
+    /// <summary>The names of the apps stopped that way.</summary>
+    public List<string> StartupStopped { get; init; } = new();
 
     /// <summary>True for something always allowed, by itself or because its app group is.</summary>
     public bool IsAlways(Group group, string? groupId) =>

@@ -31,6 +31,12 @@ public sealed class ServiceHealth
     private string Me => _role.IsEnforcer ? "enforcer" : "guard";
     private string Partner => _role.IsEnforcer ? "guard" : "enforcer";
 
+    public static bool InSafeMode()
+    {
+        using var option = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SafeBoot\Option");
+        return option is not null;
+    }
+
     /// <summary>
     /// At start: notes Safe Mode, and whether the last run ended without a clean stop (ended in Task Manager,
     /// a crash or lost power). Returns true for an unclean end.
@@ -40,13 +46,8 @@ public sealed class ServiceHealth
         var unclean = false;
         try
         {
-            var safeMode = false;
-            if (_role.IsEnforcer && Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SafeBoot\Option") is { } option)
-            {
-                option.Dispose();
-                safeMode = true;
-                _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
-            }
+            var safeMode = _role.IsEnforcer && InSafeMode();
+            if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
             if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
             var marker = MarkerPath(Me);
             if (File.Exists(marker))

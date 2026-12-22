@@ -26,10 +26,21 @@ public enum ActivityType
     Protected,
     /// <summary>Something that may be an attempt to get round FocusGuard (clock changed, FocusGuard stopped, Safe Mode...).</summary>
     Alert,
+    /// <summary>A website that was visited. Only for showing: these are kept by <see cref="SiteVisitLog"/>.</summary>
+    Visited,
+    /// <summary>Words that were searched for. Only for showing, the same.</summary>
+    Searched,
+    /// <summary>An account was locked because it was outside the PC's hours.</summary>
+    Locked,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>
-public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string ItemName, string? Detail = null);
+public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string ItemName, string? Detail = null, bool Site = false)
+{
+    /// <summary>A website was closed, not an app. Entries from before <see cref="Site"/> was kept are known by their text.</summary>
+    [JsonIgnore]
+    public bool IsClosedSite => Kind == ActivityType.Blocked && (Site || Detail?.EndsWith("Websites page", StringComparison.Ordinal) == true);
+}
 
 /// <summary>
 /// The activity history, kept only on this PC (one JSON line per event). Entries older than <see cref="KeepFor"/>

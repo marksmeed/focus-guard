@@ -7,7 +7,7 @@ using FocusGuard.Service;
 // It also has admin commands used by the installers:
 //   FocusGuard.Service.exe set-pin <new> [current]
 //   FocusGuard.Service.exe init-config
-//   FocusGuard.Service.exe remove-website-rules   (takes them out of the browsers, for uninstalling)
+//   FocusGuard.Service.exe remove-website-rules   (for uninstalling: also lets stopped apps start with the PC again)
 // and one the updater starts from the downloaded copy of a new version:
 //   FocusGuard.Service.exe apply-update <new files folder> <install folder>
 
@@ -52,6 +52,8 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<PhoneLinkService>();
     builder.Services.AddHostedService<BrowserPolicyService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SiteListService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<StartupAppsService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ProgramFolderGuard>();

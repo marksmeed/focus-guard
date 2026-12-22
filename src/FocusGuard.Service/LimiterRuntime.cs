@@ -56,6 +56,11 @@ public sealed class LimiterRuntime
     public int? UpdatePercent { get; set; }
     public string? UpdatingTo { get; set; }
 
+    private volatile IReadOnlyList<string> _startupStopped = Array.Empty<string>();
+
+    /// <summary>Names of the apps kept from starting with the PC, set by <see cref="StartupAppsService"/>.</summary>
+    public IReadOnlyList<string> StartupStopped { get => _startupStopped; set => _startupStopped = value; }
+
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
@@ -104,6 +109,7 @@ public sealed class LimiterRuntime
         _store = store;
         _owner = role.IsEnforcer;
         _activity = new ActivityLog(store.ActivityPath);
+        if (_owner) _siteVisits = new SiteVisitLog(store.SiteVisitsPath, TrustedClock.Now);
         _log = log;
         if (_owner && OperatingSystem.IsWindows()) DataFolderSecurity.Apply(store, log);
 
@@ -199,6 +205,7 @@ public sealed class LimiterRuntime
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
+        SchoolSites.Use(store.LoadDownloadedSchoolSites());
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
@@ -303,6 +310,8 @@ public sealed class LimiterRuntime
     // ---------- Websites ----------
 
     private readonly SeenSitesTracker _seenSites;
+    /// <summary>Only in the enforcer service, which is the one the tray talks to.</summary>
+    private readonly SiteVisitLog? _siteVisits;
     private readonly SiteWatch _siteWatch = new();
     private DateTimeOffset _seenSitesSavedAt = DateTimeOffset.MinValue;
     private bool _seenSitesDirty;
@@ -316,7 +325,8 @@ public sealed class LimiterRuntime
     /// The tray says which sites are showing in the child's browser windows. Notes them for the parent's list and,
     /// when website rules are on, works out warnings, countdowns and which tabs to close.
     /// </summary>
-    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now)
+    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now, bool locked = false,
+        IReadOnlyList<SiteSearch>? searches = null)
     {
         SiteScan scan;
         var verdicts = new List<SiteVerdict>();
@@ -332,6 +342,7 @@ public sealed class LimiterRuntime
             {
                 _sitesClosingSoon = new();
                 _siteGroupsInUse = new();
+                if (!locked) NoteVisits(hosts, searches, now);
                 return verdicts;
             }
             PruneExpired(now);
@@ -341,6 +352,8 @@ public sealed class LimiterRuntime
             _siteGroupsInUse = scan.GroupsInUse;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
+            // The browser's own "blocked" page isn't a visit. Those are on the Activity page.
+            if (!locked) NoteVisits(scan.Verdicts.Where(v => !v.CloseNow).Select(v => v.Page).ToList(), searches, now);
             foreach (var host in background.Where(SiteNames.IsPage).Distinct().Take(100).Except(hosts))
             {
                 // The same countdown applies whether or not the tab is showing.
@@ -352,17 +365,63 @@ public sealed class LimiterRuntime
         foreach (var block in scan.Blocked)
         {
             RecordBlock(block);
-            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, $"{block.Reason}. It's on the Parent panel's Websites page"));
+            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, $"{block.Reason}. It's on the Parent panel's Websites page", Site: true));
             _log.LogInformation("Blocked website {Name}: {Reason}", block.ItemName, block.Reason);
         }
         return verdicts;
     }
+
+    private void NoteVisits(List<string> pages, IReadOnlyList<SiteSearch>? searches, DateTimeOffset now)
+    {
+        if (!_config.SiteHistoryOn) return;
+        static (string, string, string?) Row(string page, string? words) => SiteNames.MainSite(SiteNames.HostOf(page)) is var site ? (site, SiteNames.Display(site), words) : default;
+        var words = _config.SearchWordsOn ? (searches ?? Array.Empty<SiteSearch>()).Take(20).Where(s => s is { Page: not null, Words: not null } && pages.Contains(s.Page)) : Array.Empty<SiteSearch>();
+        _siteVisits?.Note(pages.Select(p => Row(p, null)).Concat(words.Select(s => Row(s.Page, SearchWords.Clean(s.Words)))), now);
+    }
+
+    public bool DeleteSiteVisits(bool onlySearches) => _siteVisits?.Delete(onlySearches) ?? true;
+
+    /// <summary>Keeps the list to 30 days, also when it's off or no website is opened.</summary>
+    public void DropOldSiteVisits(DateTimeOffset now) => _siteVisits?.DropOld(now);
+
+    public List<SiteVisit> RecentSiteVisits(DateTimeOffset now) => _siteVisits?.Recent(now - SiteVisitLog.KeepFor, 2000) ?? new();
 
     /// <summary>App groups whose daily time an open website is using.</summary>
     public IReadOnlyCollection<string> SiteGroupsInUse(DateTimeOffset now)
     {
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
+
+    private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
+
+    /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
+    public void SetPcTime(Dictionary<int, PcTimeLeft> sessions) => _pcTime = sessions;
+
+    private readonly ConcurrentDictionary<int, long> _coverSeen = new();
+
+    /// <summary>The tray says the cover is on this session's screen.</summary>
+    public void CoverUp(int session) => _coverSeen[session] = Environment.TickCount64;
+
+    public long? CoverSeen(int session) => _coverSeen.TryGetValue(session, out var at) ? at : null;
+
+    private volatile HashSet<int> _cannotLock = new();
+
+    /// <summary>
+    /// Sessions that should be locked but Windows won't. Only always-allowed apps stay open in them, so there is nothing
+    /// to gain (see <see cref="ProcessEnforcer"/>).
+    /// </summary>
+    public void SetCannotLock(HashSet<int> sessions) => _cannotLock = sessions;
+
+    public bool CannotLock(int session) => _cannotLock.Contains(session);
+
+    /// <summary>The rules as they are in homework mode, without anything a parent has unlocked.</summary>
+    public RuleEngine CreateStrictEngine(DateTimeOffset now)
+    {
+        lock (_gate)
+            return new RuleEngine(_config, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+    }
+
+    public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
 
     private readonly ConcurrentDictionary<int, DateTimeOffset> _trayHeard = new();
 
@@ -378,8 +437,8 @@ public sealed class LimiterRuntime
             var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
                 _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
             if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
-            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules))
-                _scriptFor = (lists, _config.Rules, $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
+            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.School != SchoolSites.Current.Version)
+                _scriptFor = (lists, _config.Rules, SchoolSites.Current.Version, $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
             return policy with
             {
                 // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
@@ -415,7 +474,7 @@ public sealed class LimiterRuntime
 
     private SiteLists? _siteLists;
     private SiteChecker? _checker;
-    private (SiteLists? Lists, List<Rule>? Rules, string Version) _scriptFor = (null, null, "");
+    private (SiteLists? Lists, List<Rule>? Rules, int School, string Version) _scriptFor = (null, null, 0, "");
 
     public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
 
@@ -441,7 +500,8 @@ public sealed class LimiterRuntime
 
     /// <summary>Whole sites a rule covers. A rule for part of a site ("bbc.co.uk/iplayer") doesn't cover the site.</summary>
     private IEnumerable<string> RuledSites() =>
-        _config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).Where(d => !d.Contains('/'));
+        _config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).Where(d => !d.Contains('/'))
+            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn);
 
     /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
     public string? SiteScript(int port)
@@ -533,6 +593,7 @@ public sealed class LimiterRuntime
         {
             if (_seenDirty) SaveSeenNow();
             if (_seenSitesDirty) SaveSeenSitesNow(TrustedClock.Now);
+            _siteVisits?.Flush();
         }
     }
 
@@ -878,10 +939,6 @@ public sealed class LimiterRuntime
     public void ClockMoved(TimeSpan j) => Alert("clock", "Windows clock",
         $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusGuard carries on with the real time.");
 
-    /// <summary>
-    /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
-    /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
-    /// </summary>
     private readonly object _toldGate = new();
 
     /// <summary>
@@ -909,6 +966,10 @@ public sealed class LimiterRuntime
         return true;
     }
 
+    /// <summary>
+    /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
+    /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
+    /// </summary>
     public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
@@ -1076,6 +1137,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (ruleId == PcHours.RuleId) return PcHours.Name;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
@@ -1133,11 +1195,20 @@ public sealed class LimiterRuntime
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
+                SiteHistoryOn = _config.SiteHistoryOn,
+                SearchWordsOn = _config.SearchWordsOn,
+                BrowserGamesOff = _config.BrowserGamesOff,
+                SiteHistoryTold = _config.SiteHistoryTold,
+                StopStartupApps = _config.StopStartupApps,
+                StartupStopped = StartupStopped.ToList(),
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
+                PcHours = _config.PcHours,
+                PcAllowed = engine.PcAllowed(now),
+                PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
                 Sites = _seenSites.Summarise(_config, now, _siteLists),

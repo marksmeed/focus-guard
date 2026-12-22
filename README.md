@@ -47,6 +47,10 @@ Parent overrides, all with an end time:
   **Ask for more time**, and opens the **Parent** panel. Every parent action is checked against the PIN
   inside the service, with a 5 minute lockout after 5 wrong PINs.
 - Windows itself (anything under `C:\Windows`), Microsoft Defender and FocusGuard are never closed.
+- Apps that aren't always allowed are stopped from starting with the PC, using the same switches as Task Manager's Startup
+  page (`StartupApproved`, and the Store's own for Store apps). How each one was is noted and put back when the app is
+  allowed, the setting is turned off, or FocusGuard is removed. Scheduled tasks aren't covered: those apps still open and
+  are closed. Entries shared by every account are turned back on while only a parent is using the PC.
 
 ## Website rules
 
@@ -62,8 +66,19 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
 - Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
+- "School and homework" is a ready-made group of about 270 websites that schools set work on, allowed unless a parent changes
+  it. The list is `src/FocusGuard.Core/school-sites.json`; newer copies come signed from focusguard.uk, so a missing site
+  doesn't need a new version (raise its "version", then `tools/sign-list.sh`). Sign-in checks those sites use stay allowed.
+- A switch on the Websites page blocks the browsers' own games, including the dinosaur Chrome shows with no internet
+  (`AllowDinosaurEasterEgg`, and `AllowSurfGame` in Edge). Off to start with, and separate from the website rules. The
+  browsers read it when they start.
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
+- Websites visited, with when and roughly how long they were showing, are kept in `site-visits.jsonl` for 30 days, for the
+  parent to read on the Activity page. Names only, never pages, and never sent with a report. A parent can also have the words
+  searched for on Google, Bing and YouTube kept (off to start with); nothing else in an address ever is. On unless a parent
+  turns it off; the child's menu by the clock says when it's on. Private windows are included, because the browser's own
+  address bar is read. Firefox and other browsers can't be seen, and are blocked while website rules are on.
 - Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a
   parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
@@ -74,6 +89,21 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 
 Known limits: browsers built into other apps (such as Steam's), and what an allowed page shows inside itself without
 opening a new page. An administrator who removes FocusGuard's services by force also stops the website rules.
+
+## PC time
+
+A parent can set when the PC itself can be used, on the **Schedule** page under **PC time**. It is off until then, and works only while blocking is on.
+
+- Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
+  signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.
+- The child is warned 10 minutes and 1 minute before, and can ask for more time. If the time ends without notice (a parent ends free
+  time early, say), there is a minute to save first.
+- After signing in outside the hours, the screen is covered for a minute and then locks again. A parent can type the PIN there to allow
+  more time, or allow it from a phone. After three of these in half an hour parents' phones are told, and it locks at once except for
+  half a minute every five minutes, so a parent can still get in.
+- If every account on the PC is limited, the Parent panel says so and asks before PC time is turned on.
+- If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
+- Free time counts as PC time. Unlocking one app doesn't.
 
 ## Install (stage 1)
 

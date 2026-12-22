@@ -113,6 +113,8 @@ public static class PhoneSnapshots
             .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : g.DailyLimitMinutes, always = g.AlwaysAllowed ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
+        pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         maxMinutes = Override.MaxMinutes,
         defaultGroup = s.DefaultGroup,
         version = s.AppVersion,
@@ -170,6 +172,7 @@ public static class PhoneSnapshots
     private static string RuleName(StatusInfo s, string? ruleId)
     {
         if (s.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+        if (ruleId == PcHours.RuleId) return PcHours.Name;
         if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
         if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
         // One app on no list: the name it gives itself, or its file name.

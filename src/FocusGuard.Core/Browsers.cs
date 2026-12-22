@@ -18,6 +18,9 @@ public static class Browsers
     public static IReadOnlyList<string> PolicyKeys { get; } =
         Controlled.Select(b => b.PolicyKey).Append("Chromium").Append(@"Google\Chrome for Testing").ToList();
 
+    /// <summary>The setting that turns off a browser's own game: Edge has a surfing game, the others Chrome's dinosaur.</summary>
+    public static string GameSetting(string policyKey) => policyKey == @"Microsoft\Edge" ? "AllowSurfGame" : "AllowDinosaurEasterEgg";
+
     private static readonly HashSet<string> Others = new(StringComparer.OrdinalIgnoreCase)
     {
         "firefox.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "zen.exe", "palemoon.exe",
