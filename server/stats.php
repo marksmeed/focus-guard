@@ -257,7 +257,9 @@ if (PHP_SAPI === 'cli') {
     $what = $argv[1] ?? '';
     if ($what === 'setup') { setup($dir); exit; }
     if ($what !== 'count') { fwrite(STDERR, "Usage: php stats.php setup|count\n"); exit(2); }
-    count_up(require "$dir/config.php", $dir);
+    $config = require "$dir/config.php";
+    $totals = count_up($config, $dir);
+    echo date('Y-m-d H:i'), ' counted up to ', date('Y-m-d H:i', $totals['upto']), ', PCs with a phone in 1, 7 and 30 days: ', implode(', ', connected($config)), "\n";
     exit;
 }
 web(require "$dir/config.php", $dir);
