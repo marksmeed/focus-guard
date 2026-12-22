@@ -29,8 +29,18 @@ public class PcHelpersTests
     [InlineData("CN=Valve Corp., O=Valve Corp., C=US", "AMD External Events Client Module", false)]
     [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "Some Game", false)]
     [InlineData(null, "AMD External Events Client Module", false)]
+    [InlineData("CN=Google LLC, O=Google LLC, C=US", "Google Chrome | Google Chrome | chrome.exe", false)]
+    [InlineData("CN=Google LLC, O=Google LLC, C=US", "Google Chrome", false)]
+    [InlineData("CN=Microsoft Corporation, O=Microsoft Corporation, C=US", "PWA Identity Proxy Host | Microsoft Edge", false)]
+    [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "External Events | chrome.exe", false)]
     public void APartOfADriverIsKnownByItsSignerAndDetails(string? signer, string details, bool known) =>
         Assert.Equal(known, PcHelpers.IsDriverPart(new ProgramFacts(signer, details)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void NothingWithABrowserEngineIsAPartOfADriver(bool? engine) =>
+        Assert.False(PcHelpers.IsDriverPart(new ProgramFacts("O=\"Advanced Micro Devices, Inc.\"", "External Events", engine)));
 
     private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\FocusGuard\");
     private const string Widgets = "MicrosoftWindows.Client.WebExperience_524.1_x64__cw5n1h2txyewy";

@@ -54,12 +54,12 @@ public static class PcHelpers
     }
 
     /// <summary>
-    /// True for a part of a driver, wherever its installer put it: signed by its maker or by Microsoft's driver testing,
+    /// True for a part of a driver, wherever its installer put it: signed by a hardware maker or by Microsoft's driver testing,
     /// and saying it is a part we know. Only used to decide if a file in the Windows folder is worth a parent's attention.
     /// </summary>
     public static bool IsDriverPart(ProgramFacts facts) =>
-        facts.Publisher is { } publisher && KnownPrograms.Current.Makers.Any(m =>
-            m.Details is { Count: > 0 } known && known.Any(d => Has(facts.Details, d)) &&
+        facts is { Publisher: { } publisher, HasBrowserEngine: false } && !OrdinaryApps.Any(a => Has(facts.Details, a)) && KnownPrograms.Current.Makers.Any(m =>
+            m.Driver && m.Details is { Count: > 0 } known && known.Any(d => Has(facts.Details, d)) &&
             (m.Companies.Any(c => Signers.IsBy(publisher, c)) ||
              (Signers.IsBy(publisher, "Microsoft Corporation") && Has(publisher, "CN=Microsoft Windows Hardware Compatibility Publisher"))));
 
