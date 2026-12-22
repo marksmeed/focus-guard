@@ -77,7 +77,7 @@ internal sealed class WebsitesPage : UserControl
         pillRow.Controls.Add(pills);
         header.Controls.Add(title);
         header.Controls.Add(searchHolder);
-        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New") })
+        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New"), (5, "Groups") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = i == 0 };
             pill.Click += (_, _) =>
@@ -165,6 +165,8 @@ internal sealed class WebsitesPage : UserControl
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
             ? "Look through the list first, then turn this on. Works in Chrome, Edge and Brave."
+            : status.SiteListsProblem is { } problem
+                ? problem
             : !status.Enabled
                 ? "Blocking is off, so nothing is blocked yet. Turn blocking on from the Now page."
                 : "Working in Chrome, Edge and Brave. Other browsers are blocked unless you allow them on the Apps page.";
@@ -176,7 +178,7 @@ internal sealed class WebsitesPage : UserControl
     private void Fill()
     {
         var all = _status?.Sites ?? new List<SiteSummary>();
-        var fresh = all.Count(s => s.RuleId is null);
+        var fresh = all.Count(IsNew);
         _filters[4].Text = fresh > 0 ? $"New ({fresh})" : "New";
         var term = _search.Box.Text.Trim();
         _list.SetApps(all.Where(s =>
@@ -185,20 +187,40 @@ internal sealed class WebsitesPage : UserControl
                 {
                     1 => s.Group == Group.Always,
                     2 => s.Group == Group.Scheduled,
-                    3 => s.Group == Group.Blocked && s.RuleId is not null,
-                    4 => s.RuleId is null,
+                    3 => s.Group == Group.Blocked && !IsNew(s),
+                    4 => IsNew(s),
+                    5 => false,
                     _ => true,
                 })
-            .Select(AsRow).ToList());
+            .Select(AsRow).Concat((_status?.SiteLists ?? new())
+                .Where(l => (term.Length == 0 || l.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) &&
+                    (_filter is 0 or 5 || (_filter == 1 && l.Group == Group.Always) || (_filter == 2 && l.Group == Group.Scheduled) || (_filter == 3 && l.Group == Group.Blocked)))
+                .Select(AsRow)).ToList());
         UpdateSelectionBar();
     }
 
     /// <summary>The list draws apps; a website fits the same row, with its domains where the file name goes.</summary>
     private static SeenApp AsRow(SiteSummary s) => new()
     {
-        Path = s.Site, DisplayName = s.Name, ExeName = string.Join(", ", s.Domains), RuleId = s.RuleId, RuleName = s.Name,
+        Path = s.Site, DisplayName = s.Name, ExeName = s.ListName is { } list ? $"In the group {list}" : string.Join(", ", s.Domains),
+        RuleId = s.RuleId ?? (s.ListName is null ? null : InList), RuleName = s.Name,
         Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
     };
+
+    private static SeenApp AsRow(SiteListSummary l) => new()
+    {
+        Path = l.Id, DisplayName = l.Name, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName,
+        ExeName = l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
+    };
+
+    /// <summary>Marks a row that goes by a ready-made group and not by a rule of its own.</summary>
+    private const string InList = "*list*";
+
+    /// <summary>Only a website the parent (or the starter list) has a rule for can be taken off the list.</summary>
+    internal static bool CanRemove(SeenApp row) => row.RuleId is not null and not InList;
+
+    /// <summary>Opened, and neither a rule nor a ready-made group covers it.</summary>
+    private static bool IsNew(SiteSummary s) => s.RuleId is null && s.ListName is null;
 
     private void UpdateSelectionBar()
     {
@@ -254,7 +276,7 @@ internal sealed class WebsitesPage : UserControl
     }
 
     private Task RemoveAsync(IReadOnlyList<SeenApp> sites) =>
-        EachAsync(sites.Where(s => s.RuleId is not null).ToList(), s => new IpcRequest { Command = IpcCommands.RemoveSite, RuleId = s.RuleId }, "taken off the list");
+        EachAsync(sites.Where(CanRemove).ToList(), s => new IpcRequest { Command = IpcCommands.RemoveSite, RuleId = s.RuleId }, "taken off the list");
 
     private async Task EachAsync(IReadOnlyList<SeenApp> sites, Func<SeenApp, IpcRequest> request, string how)
     {

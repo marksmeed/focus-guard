@@ -93,6 +93,32 @@ public static class ConfigVault
         }
     }
 
+    /// <summary>The fingerprint of a saved website list, or null when none is kept.</summary>
+    public static string? LoadListHash(string source)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath);
+            return key?.GetValue("SiteList-" + source) as string;
+        }
+        catch { return null; }
+    }
+
+    public static void SaveListHash(string source, byte[] list, ILogger log)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath, writable: true);
+            key?.SetValue("SiteList-" + source, ListHash(list), RegistryValueKind.String);
+        }
+        catch (Exception ex)
+        {
+            log.LogDebug(ex, "Could not save the fingerprint of the list {Source}", source);
+        }
+    }
+
+    public static string ListHash(byte[] list) => Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(list));
+
     /// <summary>SYSTEM may change the key; administrators may read it or remove it (uninstall); nobody else can open it.</summary>
     private static void Protect(RegistryKey key)
     {

@@ -64,6 +64,13 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
+- Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a
+  parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
+  (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
+  browsers get a proxy script (`ProxySettings`) that sends likely matches to a checker inside the service. It passes
+  allowed sites straight through, still encrypted, and refuses the rest. Nothing about the sites opened leaves the PC.
+  A proxy the PC already uses is skipped while the script is on. The browsers wait for FocusGuard rather than go without
+  the check, so if it is broken, run Setup again or uninstall it to get them working.
 
 Known limits: browsers built into other apps (such as Steam's), and what an allowed page shows inside itself without
 opening a new page. An administrator who removes FocusGuard's services by force also stops the website rules.

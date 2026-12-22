@@ -65,7 +65,7 @@ public static class IpcCommands
     public const string TrayAlive = "trayAlive";
     /// <summary>Turn website rules on or off (Enabled). Needs the PIN.</summary>
     public const string SetWebsites = "setWebsites";
-    /// <summary>Put a website (Site) into a group, adding it to the list if needed. Needs the PIN.</summary>
+    /// <summary>Put a website (Site), or a ready-made group of them ("group:porn"), into a group. Needs the PIN.</summary>
     public const string SetSiteGroup = "setSiteGroup";
     /// <summary>Take a website off the list (RuleId). Needs the PIN.</summary>
     public const string RemoveSite = "removeSite";
@@ -95,6 +95,8 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For SitesOpen: browsers (process ids) with a window whose address couldn't be read for half a minute.</summary>
+    public List<int>? Unreadable { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
 }
@@ -149,6 +151,12 @@ public sealed record StatusInfo
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
     /// <summary>Every website rule, plus opened sites on no list.</summary>
     public List<SiteSummary> Sites { get; init; } = new();
+    /// <summary>The ready-made website groups (porn, social media, games and so on).</summary>
+    public List<SiteListSummary> SiteLists { get; init; } = new();
+    /// <summary>When the ready-made groups were last checked for changes. Null before the first download.</summary>
+    public DateTimeOffset? SiteListsUpdated { get; init; }
+    /// <summary>What is wrong with the ready-made groups, for the parent, or null when they work.</summary>
+    public string? SiteListsProblem { get; init; }
 
     /// <summary>New games, video and social apps go into those groups by themselves.</summary>
     public bool AutoSortApps { get; init; }
