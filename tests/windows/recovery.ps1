@@ -124,7 +124,7 @@ Push-Location "$old\files"; .\uninstall.ps1 -Pin 4821 -KeepSettings; Pop-Locatio
 if (Test-Task $taskName) { Start-ScheduledTask -TaskName $taskName }
 Check 'older uninstaller: the startup check removes itself' (Wait-Until 60 { -not (Test-Task $taskName) })
 Start-Sleep -Seconds 5
-$left = @(Get-ChildItem $recovery -Recurse -File -ErrorAction SilentlyContinue)
+$left = @(if (Test-Path $recovery) { Get-ChildItem $recovery -Recurse -File })
 Write-Host "NOTE  left until the next restart: $($left.Name -join ', ')"
 $pending = (Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager' -Name PendingFileRenameOperations -ErrorAction SilentlyContinue).PendingFileRenameOperations -join "`n"
 Check 'older uninstaller: what is left goes at the next restart' (-not ($left | Where-Object { -not $pending.Contains($_.FullName) }))
@@ -135,12 +135,13 @@ foreach ($keep in $true, $false) {
     $how = if ($keep) { 'keeping settings' } else { 'with settings' }
     Install
     Check "installed again ($how): running" (Test-Running)
-    if (-not $keep) { Check 'installed again: not left paused' (-not (Send-FocusGuard @{ command = 'status' }).status.maintenanceUntil) }
+    $status = (Send-FocusGuard @{ command = 'status' }).status
+    Check "installed again ($how): not left paused" ($status -and -not $status.maintenanceUntil) "$($status.maintenanceUntil)"
     Check "installed again ($how): the second copy is made" (Wait-Ready)
     Check "installed again: nothing to report ($how)" ((Get-Alerts '*second copy*').Count -eq 0 -and (Get-Alerts '*startup check was*').Count -le 1)
     Push-Location $out; .\uninstall.ps1 -Pin 4821 -KeepSettings:$keep; Pop-Location
     Check "uninstalled ($how): task gone" (-not (Test-Task $taskName))
-    Check "uninstalled ($how): second copy gone" (-not (Test-Path $recovery)) "$(@(Get-ChildItem $recovery -Recurse -File -ErrorAction SilentlyContinue).Name -join ', ')"
+    Check "uninstalled ($how): second copy gone" (-not (Test-Path $recovery)) "$(if (Test-Path $recovery) { (Get-ChildItem $recovery -Recurse -File).Name -join ', ' })"
     Check "uninstalled ($how): services and program gone" (-not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and -not (Test-Path $program))
 }
 Check 'uninstalled: settings gone' (-not (Test-Path $data) -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery'))
