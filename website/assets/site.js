@@ -91,3 +91,20 @@
     });
   });
 })();
+
+// Contact form: posts to our own server, which emails it on. The app's Email support button adds ?v=<version>.
+(function () {
+  var form = document.getElementById('contact-form');
+  if (!form) return;
+  var v = new URLSearchParams(location.search).get('v');
+  if (v && /^[0-9.]{1,20}$/.test(v)) document.getElementById('app-version').value = v;
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var msg = form.querySelector('.form-msg');
+    msg.textContent = 'Sending\u2026';
+    fetch(form.action, { method: 'POST', body: new FormData(form) }).then(function (r) { return r.json(); }).then(function (res) {
+      msg.textContent = res.ok ? 'Thanks, I\u2019ll get back to you by email.' : (res.error || 'That didn\u2019t send. Please try again.');
+      if (res.ok) form.reset();
+    }).catch(function () { msg.textContent = 'That didn\u2019t send. Please try again.'; });
+  });
+})();

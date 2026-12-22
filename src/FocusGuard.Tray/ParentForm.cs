@@ -742,7 +742,7 @@ internal sealed class ParentForm : ChromeForm
         supText.Controls.Add(supHint);
         var help = new FlatButton("Help pages") { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
         help.Click += (_, _) => OpenLink("https://focusguard.uk/help.html");
-        var email = new FlatButton("Email support", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
+        var email = new FlatButton("Contact support", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
         email.Click += (_, _) => OpenLink(SupportEmailLink());
         supGrid.Controls.Add(supText, 0, 0);
         supGrid.Controls.Add(help, 1, 0);
@@ -784,11 +784,11 @@ internal sealed class ParentForm : ChromeForm
         catch { /* no browser or mail app */ }
     }
 
+    /// <summary>The website's contact form, with this version filled in (the email address isn't shown anywhere).</summary>
     private string SupportEmailLink()
     {
-        var version = _last?.AppVersion is { Length: > 0 } v ? v : "unknown";
-        var body = $"Tell us what happened:\n\n\n---\nFocusGuard {version}\n{System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
-        return "mailto:hello@focusguard.uk?subject=" + Uri.EscapeDataString("FocusGuard help") + "&body=" + Uri.EscapeDataString(body);
+        var version = _last?.AppVersion is { Length: > 0 } v ? v : "";
+        return "https://focusguard.uk/contact.html" + (version.Length > 0 ? "?v=" + Uri.EscapeDataString(version) : "");
     }
 
     private async Task SetDefaultAsync(Group group)
