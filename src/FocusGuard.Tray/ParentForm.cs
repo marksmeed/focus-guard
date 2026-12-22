@@ -325,7 +325,7 @@ internal sealed class ParentForm : ChromeForm
         }
         var viewActivity = _todayLink;
         viewActivity.Text = "View activity";
-        viewActivity.LinkClicked += (_, _) => ShowPage("activity");
+        viewActivity.LinkClicked += (_, _) => ShowActivity(_last?.AlertsToday > 0 ? ActivityFilter.ToCheck : ActivityFilter.All);
         viewActivity.AutoSize = true;
         viewActivity.Font = Theme.Body;
         viewActivity.LinkColor = Theme.Accent;
@@ -1258,20 +1258,10 @@ internal sealed class ParentForm : ChromeForm
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
         var views = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 4, 0, 8) };
-        var pills = new[] { new FilterPill("What happened") { Selected = true }, new FilterPill("Websites visited") };
-        for (var i = 0; i < pills.Length; i++)
-        {
-            var visits = i == 1;
-            pills[i].Click += async (_, _) =>
-            {
-                _showVisits = visits;
-                pills[0].Selected = !visits;
-                pills[1].Selected = visits;
-                _historySwitch.Visible = visits;
-                await LoadActivityAsync();
-            };
-        }
-        views.Controls.AddRange(pills);
+        _happenedPill.Click += async (_, _) => { ShowVisits(false); await LoadActivityAsync(); };
+        _visitsPill.Click += async (_, _) => { ShowVisits(true); await LoadActivityAsync(); };
+        views.Controls.Add(_happenedPill);
+        views.Controls.Add(_visitsPill);
         _historySwitch.Controls.Add(_historyOn);
         _historySwitch.Controls.Add(new Label { Text = "Keep this list", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(4, 5, 0, 0) });
         _historyOn.AccessibleName = "Keep a list of websites visited";
@@ -1303,6 +1293,15 @@ internal sealed class ParentForm : ChromeForm
         views.Controls.Add(_historySwitch);
         head.Controls.Add(views);
         head.Controls.Add(_activitySummary);
+        _activityFilter.SetItems(new (string, object)[]
+        {
+            ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
+            ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
+        }, 0);
+        _activityFilter.Margin = new Padding(0, 10, 0, 10);
+        _activityFilter.SelectionChanged += (_, _) => _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+        head.Controls.Add(_activityFilter);
+        head.SizeChanged += (_, _) => _activityFilter.Width = Math.Clamp(head.ClientSize.Width - 2, 420, 660); // Narrow windows too.
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -1314,6 +1313,29 @@ internal sealed class ParentForm : ChromeForm
         _reportButton.Click += async (_, _) => await SendReportAsync();
         foot.Controls.Add(_reportButton, 1, 0);
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
+    }
+
+    private readonly Segmented _activityFilter = new() { Width = 660 };
+    private readonly FilterPill _happenedPill = new("What happened") { Selected = true };
+    private readonly FilterPill _visitsPill = new("Websites visited");
+
+    /// <summary>Switches the Activity page between what happened and the websites visited.</summary>
+    private void ShowVisits(bool visits)
+    {
+        _showVisits = visits;
+        _happenedPill.Selected = !visits;
+        _visitsPill.Selected = visits;
+        _historySwitch.Visible = visits;
+        _activityFilter.Visible = !visits;
+    }
+
+    /// <summary>Opens the Activity page showing only one kind of entry (the Now page's "things to check" link).</summary>
+    private void ShowActivity(ActivityFilter filter)
+    {
+        ShowVisits(false);
+        _activityFilter.Select((int)filter);
+        _activity.Filter = filter;
+        ShowPage("activity");
     }
 
     private const string ReportQuestion = "Did FocusGuard close something this PC needs?";
@@ -1346,6 +1368,7 @@ internal sealed class ParentForm : ChromeForm
     {
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.SiteVisits, Pin = _pin });
         if (!response.Ok || response.SiteVisits is null || !_showVisits) return;
+        _activity.Filter = ActivityFilter.All;
         _activity.SetEntries(response.SiteVisits.Select(v => v.Search is { } words
                 ? new ActivityEntry(v.At, ActivityType.Searched, $"\u201C{words}\u201D", $"Searched on {v.Name}")
                 : new ActivityEntry(v.At, ActivityType.Visited, v.Name, v.HowLong())).ToList(), "No websites yet",
@@ -1388,6 +1411,7 @@ internal sealed class ParentForm : ChromeForm
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.Activity, Pin = _pin });
         if (!response.Ok || response.Activity is null || _showVisits) return;
         var entries = response.Activity;
+        _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
         _activity.SetEntries(entries);
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
         int Count(ActivityType t) => today.Count(a => a.Kind == t);

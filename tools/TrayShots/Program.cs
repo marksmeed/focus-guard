@@ -43,6 +43,17 @@ internal static class Program
         Save("phones-list");
         showPage.Invoke(form, new object[] { "activity" });
         Save("activity");
+        // Activity with repeats joined and a filter chosen.
+        var list = typeof(ParentForm).GetField("_activity", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        var now = DateTimeOffset.Now;
+        var entries = new List<ActivityEntry>();
+        for (var i = 0; i < 12; i++) entries.Add(new ActivityEntry(now.AddMinutes(-i), ActivityType.Blocked, "wa_3rd_party_host_64", "Not on the allowed list"));
+        entries.Add(new ActivityEntry(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."));
+        entries.Add(new ActivityEntry(now.AddMinutes(-30), ActivityType.Setting, "Parent panel", "Opened with the PIN at this PC"));
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries });
+        Save("activity-joined");
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
+        Save("activity-to-check");
         using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();
