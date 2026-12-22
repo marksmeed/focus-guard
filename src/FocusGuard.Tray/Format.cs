@@ -29,4 +29,17 @@ internal static class Format
         e.NextAllowedAt is { } next
             ? $"{e.ItemName} was closed. {e.Reason}. Allowed again {When(next)}."
             : $"{e.ItemName} was closed. {e.Reason}.";
+
+    /// <summary>One stretch of allowed time, such as Mon–Fri 16:00–19:30.</summary>
+    public static string Times(ScheduleWindow w)
+    {
+        var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
+        var idx = w.Days.Select(d => Array.IndexOf(order, d)).OrderBy(i => i).ToList();
+        string Day(int i) => order[i].ToString()[..3];
+        var days = idx.Count > 2 && idx.Last() - idx.First() == idx.Count - 1
+            ? $"{Day(idx.First())}–{Day(idx.Last())}"
+            : string.Join(", ", idx.Select(Day));
+        var end = w.End == TimeOnly.MinValue ? "midnight" : w.End.ToString("HH:mm");
+        return $"{days} {w.Start:HH:mm}–{end}";
+    }
 }

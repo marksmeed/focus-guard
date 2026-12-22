@@ -200,12 +200,18 @@ internal sealed class FlatButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (Glyph is null) return;
-        // Repaint with the icon glyph to the left of the text.
+        if (Glyph is null && Enabled) return;
+        // Repaint: Windows' own text for a button that can't be pressed is dark, and unreadable on teal.
         e.Graphics.Clear(Enabled ? BackColor : Theme.WindowBg);
-        if (Style != Kind.Primary)
+        if (Style != Kind.Primary || !Enabled)
             using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         var fore = Enabled ? ForeColor : Theme.TextSecondary;
+        if (Glyph is null)
+        {
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, fore, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            return;
+        }
+        // The icon goes to the left of the text.
         var textSize = TextRenderer.MeasureText(e.Graphics, Text, Font);
         var total = 20 + textSize.Width;
         var x = (Width - total) / 2;
