@@ -12,6 +12,12 @@ public static class RunningScan
 {
     public const int MaxPrograms = 300;
 
+    /// <summary>Tools that run whatever they are given, so leaving one open would leave anything open.</summary>
+    private static readonly HashSet<string> RunsAnything = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "pwsh", "powershell", "cmd", "python", "pythonw", "py", "pyw", "java", "javaw", "autohotkey", "autohotkey32", "autohotkey64", "windowsterminal", "openconsole", "wt",
+    };
+
     /// <summary>True while apps on no list are being closed.</summary>
     public static bool ClosesUnlisted(LimiterConfig config) => config.Enabled && config.DefaultGroup != Group.Always;
 
@@ -20,7 +26,7 @@ public static class RunningScan
 
     /// <summary>
     /// True for a program the check may leave open. Browsers and known games, video and social apps aren't unknown, and
-    /// the Windows tools that FocusGuard doesn't leave open can run anything.
+    /// the Windows tools that FocusGuard doesn't leave open, like others that run scripts, can run anything.
     /// </summary>
     public static bool MayLeaveOpen(string path, string? displayName, SystemFolders folders, CategoryList categories)
     {
@@ -28,7 +34,7 @@ public static class RunningScan
         var exe = path.Split('\\').Last();
         return exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) && AppFolders.Of(path).Length > 0
             && !path.StartsWith(folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)
-            && !Browsers.IsControlled(exe) && !Browsers.IsUncontrolled(exe) && !PcHelpers.IsWebView(path)
+            && !RunsAnything.Contains(Path.GetFileNameWithoutExtension(exe)) && !Browsers.IsControlled(exe) && !Browsers.IsUncontrolled(exe) && !PcHelpers.IsWebView(path)
             && AppCategories.Suggest(categories, new AppToSort(path, displayName ?? "")) is null;
     }
 

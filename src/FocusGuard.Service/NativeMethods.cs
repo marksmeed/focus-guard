@@ -330,6 +330,33 @@ internal static class NativeMethods
         }
     }
 
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, ref IntPtr value, int size, IntPtr returned);
+
+    /// <summary>
+    /// Whether the file at this path is the one the process was started from. Windows can keep giving the old path after a
+    /// folder is renamed, so the path alone doesn't say. Null when Windows can't tell, or there is no file there.
+    /// </summary>
+    public static bool? RunsFrom(int processId, string path)
+    {
+        const uint queryInformation = 0x400, execute = 0x100020, shareAll = 7, openExisting = 3; // execute = SYNCHRONIZE | FILE_EXECUTE
+        const int imageFileMapping = 44, notTheSame = unchecked((int)0xC0000001), accessDenied = 5;
+        var process = OpenProcess(queryInformation, false, processId);
+        if (process == IntPtr.Zero) return null; // It exited, or is protected by Windows.
+        try
+        {
+            using var file = CreateFile(path, execute, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
+            // Windows' own services can open every program that people can run.
+            if (file.IsInvalid) return Marshal.GetLastWin32Error() == accessDenied ? false : null;
+            var handle = file.DangerousGetHandle();
+            return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch { 0 => true, notTheSame => false, _ => null };
+        }
+        finally
+        {
+            CloseHandle(process);
+        }
+    }
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);
 

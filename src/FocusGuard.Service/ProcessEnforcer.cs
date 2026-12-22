@@ -52,6 +52,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
+    private readonly RunningFiles _files = new();
     private readonly GraceTracker _grace = new();
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
@@ -111,23 +112,32 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null) continue;
-                if (Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive))
+                AppInfo app;
+                Rule? rule;
+                var ownFile = NativeMethods.RunsFrom(process.Id, path) != false;
+                if (ownFile)
                 {
-                    NoteIfPlacedInWindows(path);
-                    continue;
+                    app = new AppInfo(path, needPublisher ? ProgramFiles.Publisher(path) : null);
+                    var essential = Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive);
+                    if (essential) NoteIfPlacedInWindows(path);
+                    // Before any rule or mode: closing antivirus would leave the PC unprotected. Setup asks for the parent PIN itself.
+                    var leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
+                    rule = leftOpen ? null : engine.MatchApp(app);
+                    leftOpen = leftOpen || (rule is null && LeaveOpen(process.Id, path, engine, now));
+                    _files.Note(process.Id, app, leftOpen, NativeMethods.GetProcessStart);
+                    if (leftOpen) continue;
                 }
-
-                // Before any rule or mode: closing antivirus would leave the PC unprotected.
-                if (ProgramFiles.IsSecuritySoftware(path)) continue;
-                if (ProgramFiles.IsOwnSetup(path)) continue; // It asks for the parent PIN itself.
-
-                var app = new AppInfo(path, needPublisher ? ProgramFiles.Publisher(path) : null);
-                var rule = engine.MatchApp(app);
-                if (rule is null)
+                else
                 {
-                    if (LeaveOpen(process.Id, path, engine, now)) continue;
+                    var judged = _files.Judge(process.Id, path, NativeMethods.GetProcessStart(process.Id));
+                    if (judged.Unknown)
+                        _runtime.Alert("moved-file|" + path, Path.GetFileNameWithoutExtension(path),
+                            $"It is running, but its file was moved and another put in its place, so FocusGuard can't tell what it is: {path}");
+                    if (judged.LeftOpen) continue;
+                    app = judged.App;
+                    rule = RunningFiles.RuleFor(judged, engine);
                 }
-                if (rule is null && _runtime.TryAutoSort(path, GetDisplayName(path), now))
+                if (rule is null && ownFile && _runtime.TryAutoSort(path, GetDisplayName(path), now))
                 {
                     // A new game, video or social app was just put in its group: use the new rules straight away.
                     engine = _runtime.CreateEngine(now);
@@ -174,6 +184,7 @@ public sealed class ProcessEnforcer : BackgroundService
         groupsInUse.UnionWith(_runtime.SiteGroupsInUse(now)); // A website and an app in one group share its daily limit.
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
+        _files.KeepOnly(running);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
     }

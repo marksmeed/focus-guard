@@ -51,6 +51,7 @@ public class RunningScanTests
     [Theory]
     [InlineData(Tool, true)]
     [InlineData(@"C:\Windows\System32\mshta.exe", false)]
+    [InlineData(@"C:\Program Files\PowerShell\7\pwsh.exe", false)]
     [InlineData(@"C:\Program Files\Mozilla Firefox\firefox.exe", false)]
     [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", false)]
     [InlineData(@"D:\SteamLibrary\steamapps\common\Space Game\game.exe", false)]

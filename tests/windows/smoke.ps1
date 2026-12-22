@@ -167,6 +167,28 @@ Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
 
+# A running program is known by its own file, also after that file or its folder is moved and another is put there.
+foreach ($what in 'file', 'folder') {
+    $work = Join-Path $env:SystemDrive "fgrun-$what"
+    New-Item -ItemType Directory -Force "$work\a" | Out-Null
+    Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$work\a\one.exe"
+    $running = Start-Process "$work\a\one.exe" -ArgumentList '-n 60 127.0.0.1' -WorkingDirectory $env:WINDIR -WindowStyle Hidden -PassThru
+    Start-Sleep -Seconds 1
+    $result = & $service check-process $running.Id
+    Check "own file ($what): at its path" ($result -contains 'ownfile=True') ($result -join ' ')
+    if ($what -eq 'file') { Rename-Item "$work\a\one.exe" 'two.exe' } else { Rename-Item "$work\a" 'b'; New-Item -ItemType Directory "$work\a" | Out-Null }
+    Copy-Item (Get-Command dotnet).Source "$work\a\one.exe"
+    $result = & $service check-process $running.Id
+    $right = if ($what -eq 'file') { ($result -contains 'ownfile=True') -and ($result -contains "path=$work\a\two.exe") } else { $result -contains 'ownfile=False' }
+    Check "own file ($what): after another took its place" $right ($result -join ' ')
+    Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+$others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=True') { "$($_.Name): $($r -join ' ')" } }
+$others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
+Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=False')) ($others -join '; ')
+
 # The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
 $scan = Join-Path $env:ProgramFiles 'FgScan'
 New-Item -ItemType Directory -Force $scan | Out-Null
@@ -188,6 +210,10 @@ Check 'a parent can then block it' ($reply.ok -and -not $row.unchecked -and $row
 Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
+
+# The service itself, which has looked at every program once a second since it was installed, agrees.
+$moved = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like '*its file was moved*' -and $_.detail -notlike '*fgrun-*' }
+Check 'the service found no moved programs' (-not $moved) (($moved | ForEach-Object { $_.detail }) -join '; ')
 
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','

@@ -73,7 +73,7 @@ internal static class ProgramFiles
             return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
                 ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
         }
-        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host) return null;
+        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host) == false) return null;
         var fine = PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host);
         return fine ? host : null;
     }

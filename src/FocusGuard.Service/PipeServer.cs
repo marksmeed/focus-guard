@@ -532,7 +532,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
     private static bool IsTray(NamedPipeServerStream pipe) =>
         NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
-        string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
+        string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase) && NativeMethods.RunsFrom(id, TrayPath) != false;
 
     private IpcResponse TrayAlive(NamedPipeServerStream pipe)
     {

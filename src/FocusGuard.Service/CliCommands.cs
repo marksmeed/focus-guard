@@ -149,6 +149,20 @@ public static class CliCommands
     }
 
     /// <summary>
+    /// check-process &lt;process id&gt;: says where Windows thinks a program is and whether its own file is still there.
+    /// For testing on a real PC.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int CheckProcess(string[] args)
+    {
+        if (args.Length == 0 || !int.TryParse(args[0], out var id)) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-process <process id>"); return 2; }
+        var path = NativeMethods.GetProcessPath(id);
+        Console.WriteLine($"path={path ?? "(none)"}");
+        Console.WriteLine($"ownfile={(path is null ? null : NativeMethods.RunsFrom(id, path))?.ToString() ?? "unknown"}");
+        return 0;
+    }
+
+    /// <summary>
     /// check-webview &lt;process id&gt;: says which program a running WebView2 belongs to and whether that alone would keep
     /// it open. For testing on a real PC.
     /// </summary>

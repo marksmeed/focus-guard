@@ -32,7 +32,7 @@ internal static class RunningPrograms
             {
                 if (process.SessionId == 0 || process.Id == Environment.ProcessId) continue;
                 if (!sessions.TryGetValue(process.SessionId, out var limited)) sessions[process.SessionId] = limited = isLimited(process.SessionId);
-                if (!limited || NativeMethods.GetProcessPath(process.Id) is not { } path) continue;
+                if (!limited || NativeMethods.GetProcessPath(process.Id) is not { } path || NativeMethods.RunsFrom(process.Id, path) == false) continue;
                 var id = process.Id;
                 Look(path, () => ProgramFiles.IsHelper(id, path));
             }
