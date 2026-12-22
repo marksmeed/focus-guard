@@ -45,10 +45,19 @@ if (Test-Path $service) { & $service remove-website-rules }
 
 Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'FocusGuard' -ErrorAction SilentlyContinue
+schtasks.exe /Delete /TN 'FocusGuard Health Check' /F 2>$null | Out-Null
 Start-Sleep -Seconds 2
 # FocusGuard locks its program folder; take it back first (it is locked again when FocusGuard starts).
 if (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')) { takeown /F (Join-Path $env:ProgramFiles 'FocusGuard') /R /A /D Y | Out-Null; icacls (Join-Path $env:ProgramFiles 'FocusGuard') /reset /T /C /Q | Out-Null }
 Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAction SilentlyContinue
+# The record of Windows starts goes even when settings are kept, or a reinstall would report every start in between.
+$boots = Join-Path $env:ProgramData 'FocusGuard\boots.json'
+if (Test-Path $boots) {
+    # Only this file is unlocked: the rest of the folder stays locked when settings are kept.
+    takeown /F $boots /A | Out-Null
+    icacls $boots /grant '*S-1-5-32-544:F' /Q | Out-Null
+    Remove-Item -Force $boots -ErrorAction SilentlyContinue
+}
 if (-not $KeepSettings) {
     # The service keeps its folder locked; take it back before deleting it.
     $data = Join-Path $env:ProgramData 'FocusGuard'

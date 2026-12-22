@@ -261,6 +261,7 @@ internal sealed class Installer
             Run("sc.exe", $"delete {name}");
         }
         using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
+        Run("schtasks.exe", "/Delete /TN \"FocusGuard Health Check\" /F");
         // Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
         var service = Path.Combine(InstallDir, "FocusGuard.Service.exe");
         if (File.Exists(service)) Run(service, "remove-website-rules");
@@ -290,6 +291,19 @@ internal sealed class Installer
             foreach (var mode in new[] { "Minimal", "Network" })
                 foreach (var name in new[] { "FocusGuard", "FocusGuardGuard" })
                     hklm.DeleteSubKeyTree($@"SYSTEM\CurrentControlSet\Control\SafeBoot\{mode}\{name}", throwOnMissingSubKey: false);
+        }
+        catch (Exception) { /* not there, or not allowed */ }
+        // The record of Windows starts goes too, or a reinstall would report every start in between as missed.
+        try
+        {
+            var boots = Path.Combine(DataDir, "boots.json");
+            if (File.Exists(boots))
+            {
+                // Only this file is unlocked: the rest of the folder stays locked when settings are kept.
+                Run("takeown.exe", $"/F \"{boots}\" /A");
+                Run("icacls.exe", $"\"{boots}\" /grant *S-1-5-32-544:F");
+                File.Delete(boots);
+            }
         }
         catch (Exception) { /* not there, or not allowed */ }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");

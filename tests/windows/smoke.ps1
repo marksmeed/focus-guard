@@ -42,7 +42,8 @@ foreach ($top in $tops.Keys) { Write-Host "TOP   not on our list: $top ($($tops[
 
 $out = Resolve-Path 'out/FocusGuard'
 Push-Location $out
-.\install.ps1 -Pin 4821
+# Hardened, as on a real PC, so the health check is tested with the services' locked permissions.
+.\install.ps1 -Pin 4821 -Harden
 Pop-Location
 Start-Sleep -Seconds 25
 
@@ -65,6 +66,13 @@ Check 'protected settings copy exists' ($null -ne $vault)
 foreach ($mode in 'Minimal', 'Network') {
     Check "Safe Mode entry ($mode)" (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\FocusGuard")
 }
+# Removing a Safe Mode entry or setting a service not to start is put back within a few seconds, not at the next 30-second check.
+Remove-Item -Recurse -Force 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard' -ErrorAction SilentlyContinue
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\FocusGuardGuard' -Name Start -Value 4 -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 4
+Check 'Safe Mode entry put back at once' (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard')
+Check 'service start setting put back at once' ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\FocusGuardGuard').Start -eq 2)
+Check 'boot record kept' (Test-Path (Join-Path $env:ProgramData 'FocusGuard\boots.json'))
 
 $service = Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe'
 $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
@@ -169,6 +177,7 @@ Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($repl
 
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
+Start-Sleep -Seconds 25 # the Today counts are worked out at most every 20 seconds
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 $reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
 Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
@@ -218,6 +227,21 @@ icacls $programDir /deny '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
 $relocked = $false
 for ($i = 0; $i -lt 20 -and -not $relocked; $i++) { Start-Sleep -Seconds 5; $relocked = ((Get-Acl $programDir).Owner -match 'SYSTEM') -and -not ((Get-Acl $programDir).Access | Where-Object { $_.AccessControlType -eq 'Deny' }) }
 Check 'program folder locked again after SYSTEM was shut out' $relocked
+
+# Both services frozen together are woken by the scheduled health check.
+schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
+Check 'health check task exists' ($LASTEXITCODE -eq 0)
+Add-Type -Name Freeze -Namespace FG -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p);'
+$frozen = Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 }
+foreach ($p in $frozen) { [void][FG.Freeze]::NtSuspendProcess([FG.Freeze]::OpenProcess(0x0800, $false, $p.Id)) }
+$beat = Join-Path $env:ProgramData 'FocusGuard\heartbeat-enforcer.txt'
+$before = Get-Content $beat
+$awake = $false
+for ($i = 0; $i -lt 40 -and -not $awake; $i++) { Start-Sleep -Seconds 5; $awake = (Get-Content $beat) -ne $before }
+Check 'both services frozen together come back' $awake
+Start-Sleep -Seconds 10
+$reply = Send-FocusGuard @{ command = 'activity'; pin = '4821' }
+Check 'the pause is noted in Activity' (($reply.activity | Where-Object { $_.detail -like '*paused*' }).Count -gt 0) "$($reply.error)"
 
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status
