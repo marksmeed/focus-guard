@@ -135,12 +135,13 @@ internal static class RecoveryCopy
         HealthTask.RemoveStartupCheck();
         ForgetMade(dataFolder);
         if (!Directory.Exists(Folder)) return;
-        foreach (var file in Directory.GetFiles(Folder, "*", SearchOption.AllDirectories))
+        var (files, folders) = ProgramFolderGuard.Inside(Folder);
+        foreach (var file in files)
         {
             try { File.Delete(file); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { DeleteAtNextStart(file); }
         }
-        foreach (var folder in Directory.GetDirectories(Folder, "*", SearchOption.AllDirectories).OrderByDescending(f => f.Length).Append(Folder))
+        foreach (var folder in folders.OrderByDescending(f => f.Length).Append(Folder))
         {
             try { Directory.Delete(folder); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { DeleteAtNextStart(folder); }

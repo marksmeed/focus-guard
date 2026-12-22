@@ -80,7 +80,7 @@ Check 'a harmless one is left' ((Get-ItemProperty $pcEnvironment).DOTNET_NOLOGO 
 # 1. Turned off: services disabled, a program file deleted, and Windows told to start something else instead.
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FocusGuard.Service.exe'
 Check 'a removed task is put back' (Wait-Until 330 { Test-Task $taskName })
-Invoke-AsSystem "$unlock $stopAll Remove-Item '$program\FocusGuard.Core.dll' -Force; New-Item '$ifeo' -Force | Out-Null; Set-ItemProperty '$ifeo' Debugger 'C:\nothing.exe'; Set-Content '$program\extra.txt' 'x'" | ForEach-Object { Write-Host "NOTE  $_" }
+Invoke-AsSystem "$unlock $stopAll Remove-Item '$program\FocusGuard.Core.dll' -Force; New-Item '$ifeo' -Force | Out-Null; Set-ItemProperty '$ifeo' Debugger 'C:\nothing.exe'; Set-Content '$program\extra.txt' 'x'; New-Item -ItemType Directory C:\fgoutside -Force | Out-Null; Set-Content C:\fgoutside\keep.txt x; New-Item -ItemType Junction '$program\link' -Target C:\fgoutside | Out-Null" | ForEach-Object { Write-Host "NOTE  $_" }
 $off = @(Get-Service FocusGuard, FocusGuardGuard | Where-Object { $_.StartType -eq 'Disabled' -and $_.Status -eq 'Stopped' }).Count -eq 2 -and -not (Test-Path "$program\FocusGuard.Core.dll")
 Start-ScheduledTask -TaskName $taskName
 Check 'turned off: it comes back' ($off -and (Wait-Until 150 { Test-Running })) "was off: $off"
@@ -88,6 +88,7 @@ Show-Log
 Check 'turned off: starts with Windows again' (@(Get-Service FocusGuard, FocusGuardGuard | Where-Object StartType -eq 'Automatic').Count -eq 2)
 Check 'turned off: the file is back' (Test-Path "$program\FocusGuard.Core.dll")
 Check 'turned off: a file that is not ours is moved out' (-not (Test-Path "$program\extra.txt"))
+Check 'turned off: a file outside the folder is left' (Test-Path C:\fgoutside\keep.txt)
 Check 'turned off: the PIN still works' (Wait-Until 60 { (Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }).ok })
 Check 'turned off: the parent is told once' ((Get-Alerts '*startup check put*').Count -eq 1) (Get-Alerts '*startup check*' | ForEach-Object detail)
 Check 'turned off: the services are locked again' (Wait-Until 60 { (sc.exe sdshow FocusGuard) -join '' -match '\(A;;CCLCSWLOCRRC;;;BA\)' }) ((sc.exe sdshow FocusGuard) -join '')

@@ -191,7 +191,7 @@ public static class StartupCheck
     {
         if (!Directory.Exists(ProgramFolder)) return new();
         var ours = record.Files.Select(f => f.Path).Append(ProgramFolderGuard.SetupCopy).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return Directory.EnumerateFiles(ProgramFolder, "*", SearchOption.AllDirectories)
+        return ProgramFolderGuard.Inside(ProgramFolder).Files
             .Select(f => Path.GetRelativePath(ProgramFolder, f)).Where(f => !ours.Contains(f)).ToList();
     }
 

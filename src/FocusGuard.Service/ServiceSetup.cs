@@ -6,7 +6,18 @@ namespace FocusGuard.Service;
 /// <summary>Creates FocusGuard's Windows services, or puts their settings right, the way Setup makes them.</summary>
 internal static class ServiceSetup
 {
-    public static bool Exists(string name) => ServiceController.GetServices().Any(s => string.Equals(s.ServiceName, name, StringComparison.OrdinalIgnoreCase));
+    /// <summary>
+    /// The service is set up. One that was deleted while another program had it open stays in Windows' list until that
+    /// program closes, and doesn't count.
+    /// </summary>
+    public static bool Exists(string name)
+    {
+        if (!IsListed(name)) return false;
+        using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey($@"SYSTEM\CurrentControlSet\Services\{name}");
+        return key?.GetValue("DeleteFlag") is not 1;
+    }
+
+    private static bool IsListed(string name) => ServiceController.GetServices().Any(s => string.Equals(s.ServiceName, name, StringComparison.OrdinalIgnoreCase));
 
     public static void Create(string name, string exe, ILogger log) => Set("create", name, exe, log);
 

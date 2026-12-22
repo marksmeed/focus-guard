@@ -172,6 +172,25 @@ public sealed class ProgramFolderGuard : BackgroundService
         return Convert.ToHexString(SHA256.HashData(stream));
     }
 
+    /// <summary>
+    /// Everything inside a folder. A link to another folder is listed but not followed, so nothing outside is ever moved
+    /// or deleted.
+    /// </summary>
+    internal static (List<string> Files, List<string> Folders) Inside(string folder)
+    {
+        var files = new List<string>(Directory.GetFiles(folder));
+        var folders = new List<string>();
+        foreach (var inside in Directory.GetDirectories(folder))
+        {
+            folders.Add(inside);
+            if ((File.GetAttributes(inside) & FileAttributes.ReparsePoint) != 0) continue;
+            var (moreFiles, moreFolders) = Inside(inside);
+            files.AddRange(moreFiles);
+            folders.AddRange(moreFolders);
+        }
+        return (files, folders);
+    }
+
     private static IEnumerable<string> FilesInFolder() =>
         Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)
             .Where(p => !string.Equals(Path.GetRelativePath(Folder, p), SetupCopy, StringComparison.OrdinalIgnoreCase));
