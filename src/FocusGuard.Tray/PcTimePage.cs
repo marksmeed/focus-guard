@@ -58,9 +58,10 @@ internal sealed class PcTimePage : UserControl
         // As tall as its text, which takes more lines in a small window or with many times.
         info.Layout += (_, _) =>
         {
-            _summary.MaximumSize = _hint.MaximumSize = new Size(Math.Max(200, info.ClientSize.Width - 8), 0);
-            var bottom = _hint.Bottom + LogicalToDeviceUnits(6);
-            if (info.Height != bottom) info.Height = bottom;
+            var room = new Size(Math.Max(200, info.ClientSize.Width - 8), 0);
+            _summary.MaximumSize = _hint.MaximumSize = room;
+            var height = info.Padding.Vertical + new[] { _summary, _hint }.Sum(l => l.GetPreferredSize(room).Height + l.Margin.Vertical) + LogicalToDeviceUnits(6);
+            if (info.Height != height) info.Height = height;
         };
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
