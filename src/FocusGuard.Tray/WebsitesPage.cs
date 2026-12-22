@@ -165,6 +165,8 @@ internal sealed class WebsitesPage : UserControl
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
             ? "Look through the list first, then turn this on. Works in Chrome, Edge and Brave."
+            : status.SiteListsProblem is { } problem
+                ? problem
             : !status.Enabled
                 ? "Blocking is off, so nothing is blocked yet. Turn blocking on from the Now page."
                 : "Working in Chrome, Edge and Brave. Other browsers are blocked unless you allow them on the Apps page.";

@@ -207,6 +207,17 @@ internal sealed class BrowserWindows
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int max);
+    /// <summary>False while the PC is locked, or Windows is showing a secure screen of its own.</summary>
+    public static bool DesktopShowing()
+    {
+        var desktop = OpenInputDesktop(0, false, 0x0001);
+        if (desktop == IntPtr.Zero) return false;
+        CloseDesktop(desktop);
+        return true;
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
     private const uint ProcessTerminate = 0x0001, AbortIfHung = 0x0002;
     [DllImport("user32.dll")] private static extern IntPtr SendMessageTimeout(IntPtr window, uint message, IntPtr wParam, IntPtr lParam, uint flags, uint milliseconds, out IntPtr result);
     [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int processId);

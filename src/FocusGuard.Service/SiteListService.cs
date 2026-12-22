@@ -11,7 +11,8 @@ namespace FocusGuard.Service;
 [SupportedOSPlatform("windows")]
 public sealed class SiteListService : BackgroundService
 {
-    private static readonly TimeSpan Every = TimeSpan.FromHours(24), RetryAfter = TimeSpan.FromHours(1), LookEvery = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan Every = TimeSpan.FromHours(24), RetryAfter = TimeSpan.FromHours(1), FirstRetryAfter = TimeSpan.FromMinutes(1),
+        TooOld = TimeSpan.FromDays(7), LookEvery = TimeSpan.FromSeconds(5);
     private const long MaxListBytes = 32L * 1024 * 1024;
 
     private readonly LimiterRuntime _runtime;
@@ -36,20 +37,13 @@ public sealed class SiteListService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         LoadSaved();
-        try
-        {
-            _checker = new SiteChecker(_runtime.CheckListedSite, _runtime.SiteScript);
-            _runtime.UseChecker(_checker);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "The website checker could not start"); // The browsers' own lists still work.
-        }
         using var timer = new PeriodicTimer(LookEvery);
         try
         {
             do
             {
+                StartChecker();
+                NoteProblems(DateTimeOffset.UtcNow);
                 if (!IsDue(DateTimeOffset.UtcNow)) continue;
                 try
                 {
@@ -73,9 +67,54 @@ public sealed class SiteListService : BackgroundService
         }
     }
 
+    private DateTimeOffset _checkerTriedAt = DateTimeOffset.MinValue;
+    private DateTimeOffset? _neededSince;
+    /// <summary>Saved lists that weren't as FocusGuard left them. They are used until a fresh copy arrives.</summary>
+    private readonly HashSet<string> _doubtful = new();
+
+    private bool Missing => Sources.Any(s => _runtime.SiteLists?.Sources.ContainsKey(s) != true) || _doubtful.Count > 0;
+
+    private void StartChecker()
+    {
+        var now = DateTimeOffset.UtcNow;
+        if (_checker is not null || (now >= _checkerTriedAt && now - _checkerTriedAt < FirstRetryAfter)) return;
+        _checkerTriedAt = now;
+        try
+        {
+            _checker = new SiteChecker(_runtime.CheckListedSite, _runtime.SiteScript);
+            _runtime.UseChecker(_checker);
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "The website checker could not start"); // The browsers' own lists still work.
+        }
+    }
+
+    /// <summary>Tells the parent when the ready-made groups can't do their job.</summary>
+    private void NoteProblems(DateTimeOffset now)
+    {
+        if (!_runtime.Config.WebsitesOn)
+        {
+            _neededSince = null;
+            _runtime.SiteListsProblem = null;
+            return;
+        }
+        _neededSince ??= now;
+        var waited = now - _neededSince > TimeSpan.FromMinutes(5);
+        _runtime.SiteListsProblem = _checker is null
+            ? "The ready-made groups aren't working at the moment. Restart the PC, and if this message stays, email support from the About page."
+            : Missing && waited
+                ? "The ready-made groups haven't been downloaded, so sites in them aren't blocked yet. FocusGuard keeps trying. Check the internet connection."
+                : null;
+        if (_checker is null) _runtime.Alert("site-checker", "Website groups", "The ready-made website groups can't be checked, because part of FocusGuard couldn't start.", TimeSpan.FromDays(1));
+        else if (_runtime.SiteListsChecked is { } at ? now - at > TooOld : now - _neededSince > TooOld)
+            _runtime.Alert("site-lists-old", "Website groups", "The ready-made website groups haven't been updated for a week.", TimeSpan.FromDays(1));
+    }
+
     private bool IsDue(DateTimeOffset now)
     {
-        if (!_runtime.Config.WebsitesOn || (now >= _failedAt && now - _failedAt < RetryAfter)) return false;
+        if (!_runtime.Config.WebsitesOn || (now >= _failedAt && now - _failedAt < (Missing ? FirstRetryAfter : RetryAfter))) return false;
+        if (Missing) return true;
         // A clock that was wrong for a while mustn't stop the updates, so a time in the future counts as due.
         return _runtime.SiteListsChecked is not { } at || now - at >= Every + _spread || at > now + TimeSpan.FromHours(1);
     }
@@ -87,10 +126,23 @@ public sealed class SiteListService : BackgroundService
         {
             try
             {
-                if (File.Exists(FileFor(source))) saved[source] = SiteLists.FromBytes(File.ReadAllBytes(FileFor(source)));
+                var kept = ConfigVault.LoadListHash(source);
+                if (!File.Exists(FileFor(source)))
+                {
+                    if (kept is not null) _runtime.Alert("site-lists-changed", "Website groups", "A ready-made website group was deleted from this PC. It is being downloaded again.");
+                    continue;
+                }
+                var bytes = File.ReadAllBytes(FileFor(source));
+                if (kept != ConfigVault.ListHash(bytes))
+                {
+                    _doubtful.Add(source);
+                    if (kept is not null) _runtime.Alert("site-lists-changed", "Website groups", "A ready-made website group was changed on this PC. It is being downloaded again.");
+                }
+                saved[source] = SiteLists.FromBytes(bytes);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
             {
+                _doubtful.Add(source);
                 _log.LogWarning(ex, "Could not read the saved list {Source}", source);
             }
         }
@@ -137,7 +189,8 @@ public sealed class SiteListService : BackgroundService
     {
         var file = FileFor(source);
         using var request = new HttpRequestMessage(HttpMethod.Get, SiteListGroups.SourceUrl(source));
-        if (have is not null && File.Exists(file)) request.Headers.IfModifiedSince = File.GetLastWriteTimeUtc(file);
+        var trusted = have is not null && !_doubtful.Contains(source) && File.Exists(file) && File.GetLastWriteTimeUtc(file) <= DateTime.UtcNow;
+        if (trusted) request.Headers.IfModifiedSince = File.GetLastWriteTimeUtc(file);
         using var response = await http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.StatusCode == HttpStatusCode.NotModified) return null;
         response.EnsureSuccessStatusCode();
@@ -153,10 +206,13 @@ public sealed class SiteListService : BackgroundService
         using var reader = new StreamReader(data);
         var keys = SiteLists.Parse(reader);
         // A list that has suddenly lost most of its sites is a mistake at their end.
-        if (have is not null && keys.Length < have.Length / 2) throw new InvalidDataException($"The list {source} has shrunk from {have.Length} to {keys.Length} websites.");
-        await File.WriteAllBytesAsync(file + ".tmp", SiteLists.ToBytes(keys), ct);
+        if (trusted && keys.Length < have!.Length / 2) throw new InvalidDataException($"The list {source} has shrunk from {have.Length} to {keys.Length} websites.");
+        var bytes = SiteLists.ToBytes(keys);
+        await File.WriteAllBytesAsync(file + ".tmp", bytes, ct);
         if (response.Content.Headers.LastModified is { } modified) File.SetLastWriteTimeUtc(file + ".tmp", modified.UtcDateTime);
         File.Move(file + ".tmp", file, overwrite: true);
+        ConfigVault.SaveListHash(source, bytes, _log);
+        _doubtful.Remove(source);
         return keys;
     }
 }

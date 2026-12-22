@@ -44,6 +44,7 @@ public static class SiteListGroups
     {
         ["curseforge.com"] = "games", ["poki.com"] = "games", ["wordle.com"] = "games", ["bet365.com"] = "gambling",
         ["nationalgeographic.com"] = "", ["goodreads.com"] = "", ["tynker.com"] = "", ["ictgames.com"] = "",
+        ["educationquizzes.com"] = "", ["mathplayground.com"] = "", ["abcya.com"] = "", ["prodigygame.com"] = "", ["disqus.com"] = "",
     };
 
     /// <summary>
@@ -149,6 +150,28 @@ public sealed class SiteLists
             _sources.TryGetValue(s, out var list) && keys.Any(k => Array.BinarySearch(list, k) >= 0)));
     }
 
+    /// <summary>What to call the site an address is on: the whole site, or just the part of it that is listed.</summary>
+    public string SiteFor(string host)
+    {
+        var main = SiteNames.MainSite(host);
+        if (Find(main) is not null || Find(host) is null) return main;
+        return Endings(host).Last(e => e.Length > main.Length && Find(e) is not null);
+    }
+
+    /// <summary>The whole endings that belong on a list. Any other, such as "com" or "co.uk", would be a mistake in it.</summary>
+    private static readonly HashSet<string> ListedEndings = new() { "adult", "porn", "sex", "sexy", "xxx", "dating", "casino", "bet", "poker" };
+
+    /// <summary>Sites that are never taken from a list, because a mistake there would do too much harm.</summary>
+    private static readonly HashSet<string> NeverListed = new()
+    {
+        "focusguard.uk", "google.com", "google.co.uk", "googleapis.com", "gstatic.com", "microsoft.com", "microsoftonline.com", "office.com",
+        "live.com", "windows.com", "windowsupdate.com", "bbc.co.uk", "bbc.com", "gov.uk", "nhs.uk", "wikipedia.org", "apple.com",
+        "cloudfront.net", "amazonaws.com", "cloudflare.com", "github.com",
+    };
+
+    private static bool CanBeListed(string name) => !NeverListed.Contains(name) &&
+        (name.Contains('.') ? !SiteNames.IsEnding(name.Split('.')) : ListedEndings.Contains(name));
+
     /// <summary>"a.example.com" gives itself, "example.com" and "com": the lists name some whole endings, such as "xxx".</summary>
     public static IEnumerable<string> Endings(string host)
     {
@@ -170,7 +193,7 @@ public sealed class SiteLists
             if (line.Length is 0 or > 253 || line[0] == '#') continue;
             if (!line.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')) throw new InvalidDataException("That isn't a list of websites.");
             if (line.StartsWith("www.", StringComparison.Ordinal)) line = line[4..];
-            keys.Add(KeyOf(line));
+            if (CanBeListed(line)) keys.Add(KeyOf(line));
         }
         if (keys.Count < FewestSites) throw new InvalidDataException("The list is too short to be right.");
         return keys.Distinct().Order().ToArray();

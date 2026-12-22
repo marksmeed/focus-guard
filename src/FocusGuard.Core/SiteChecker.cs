@@ -101,8 +101,7 @@ public sealed class SiteChecker : IDisposable
         {
             using var connectTime = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             connectTime.CancelAfter(TimeSpan.FromSeconds(20));
-            // This runs with more rights than the person at the PC, so it never reaches this PC's own services for them.
-            var addresses = (await Dns.GetHostAddressesAsync(target.IdnHost, connectTime.Token)).Where(a => !IPAddress.IsLoopback(a) && !a.Equals(IPAddress.Any)).ToArray();
+            var addresses = (await Dns.GetHostAddressesAsync(target.IdnHost, connectTime.Token)).Where(IsOnTheInternet).ToArray();
             if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
             await ConnectAsync(site, addresses, target.Port, connectTime.Token);
         }
@@ -136,6 +135,36 @@ public sealed class SiteChecker : IDisposable
         // The site finishing ends it. The browser finishing first doesn't: the answer may still be on its way.
         await Task.WhenAny(down, cut, Task.WhenAll(up, down));
         done.Cancel();
+    }
+
+    /// <summary>
+    /// False for this PC and the home network. A browser has its own protection for those, which it can't use on a
+    /// connection that goes through here.
+    /// </summary>
+    public static bool IsOnTheInternet(IPAddress address)
+    {
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (IPAddress.IsLoopback(address)) return false;
+        var b = address.GetAddressBytes();
+        var special = address.AddressFamily == AddressFamily.InterNetwork
+            ? b[0] is 0 or 10 or 127 or >= 224 || (b[0] == 172 && b[1] is >= 16 and < 32) || (b[0] == 192 && b[1] == 168) ||
+              (b[0] == 169 && b[1] == 254) || (b[0] == 100 && b[1] is >= 64 and < 128)
+            // Only 2000::/3 is the internet. An address there can still be this PC's own.
+            : (b[0] & 0xE0) != 0x20;
+        return !special && !OwnAddresses().Contains(address);
+    }
+
+    private static HashSet<IPAddress> OwnAddresses()
+    {
+        try
+        {
+            return System.Net.NetworkInformation.NetworkInterface.GetAllNetworkInterfaces()
+                .SelectMany(n => n.GetIPProperties().UnicastAddresses).Select(a => a.Address).ToHashSet();
+        }
+        catch (System.Net.NetworkInformation.NetworkInformationException)
+        {
+            return new();
+        }
     }
 
     private static async Task ConnectAsync(TcpClient site, IPAddress[] addresses, int port, CancellationToken ct)

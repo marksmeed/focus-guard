@@ -38,9 +38,11 @@ public sealed class SeenSitesTracker
     }
 
     /// <summary>Notes an open site. Returns true when the list changed in a way worth saving.</summary>
-    public bool Observe(string host, DateTimeOffset now)
+    /// <param name="lists">The ready-made groups: when only part of a site is in one, that part is noted by its own name.</param>
+    public bool Observe(string host, DateTimeOffset now, SiteLists? lists = null)
     {
-        var site = SiteNames.MainSite(SiteNames.HostOf(host));
+        host = SiteNames.HostOf(host);
+        var site = lists?.SiteFor(host) ?? SiteNames.MainSite(host);
         if (_sites.TryGetValue(site, out var seen))
         {
             if (now - seen.LastSeen < TimeSpan.FromMinutes(1) && now >= seen.LastSeen) return false;

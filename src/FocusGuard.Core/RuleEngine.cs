@@ -165,7 +165,15 @@ public sealed class RuleEngine
 
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
-        if (MatchSite(host) is { } rule) return Evaluate(rule, at, from, null);
+        if (MatchSite(host) is { } rule)
+        {
+            var own = Evaluate(rule, at, from, null);
+            // Blocking one site by hand must not make it easier to open than its group is.
+            return own.Allowed && rule.Group == Group.Blocked && ActiveMode(at)?.Kind == OverrideKind.FreeTime &&
+                !_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id) &&
+                _lists?.Find(NormalizeHost(host)) is { Serious: true } group && SiteListGroups.ChoiceFor(_config, group).Group == Group.Blocked
+                    ? Decision.Block($"{group.Name} websites are blocked", rule) : own;
+        }
         host = NormalizeHost(host);
 
         // A parent can unlock one site that is on no list, without unlocking all the others.
@@ -200,7 +208,7 @@ public sealed class RuleEngine
     {
         if (ListGroupOf(host) is not { } listed) return null;
         var choice = SiteListGroups.ChoiceFor(_config, listed);
-        var site = SiteNames.MainSite(NormalizeHost(host));
+        var site = _lists!.SiteFor(NormalizeHost(host));
         return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId }, listed);
     }
 

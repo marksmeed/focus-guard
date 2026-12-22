@@ -45,8 +45,9 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         if (engine.ActiveMode(now)?.Kind == OverrideKind.FreeTime)
         {
             if (lists is null || lists.IsEmpty) return None;
-            // Free time opens everything except groups such as porn.
-            return new SitePolicy(listed.Where(s => !engine.EvaluateSite(s, now).Allowed).Order(StringComparer.Ordinal).ToList(), Array.Empty<string>()) { ChecksLists = true };
+            // Free time opens everything except groups such as porn, and sites in them that a parent has blocked by hand.
+            var ruled = config.Rules.Where(r => r.Kind == RuleKind.Site && r.Group == Group.Blocked).SelectMany(r => r.Domains).Select(SiteNames.Key);
+            return new SitePolicy(listed.Concat(ruled).Distinct().Where(s => !engine.EvaluateSite(s, now).Allowed).Order(StringComparer.Ordinal).ToList(), Array.Empty<string>()) { ChecksLists = true };
         }
 
         var block = new SortedSet<string>(StringComparer.Ordinal);

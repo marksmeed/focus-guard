@@ -155,6 +155,8 @@ public sealed record StatusInfo
     public List<SiteListSummary> SiteLists { get; init; } = new();
     /// <summary>When the ready-made groups were last checked for changes. Null before the first download.</summary>
     public DateTimeOffset? SiteListsUpdated { get; init; }
+    /// <summary>What is wrong with the ready-made groups, for the parent, or null when they work.</summary>
+    public string? SiteListsProblem { get; init; }
 
     /// <summary>New games, video and social apps go into those groups by themselves.</summary>
     public bool AutoSortApps { get; init; }

@@ -258,6 +258,12 @@ Check 'Groups: gambling stays blocked in free time' 30 { BlockedPage 'betfair.co
 Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = 'site:betfair.com'; minutes = 10 } | Out-Null
 Check 'Groups: a parent can still allow one site' 40 { -not (BlockedPage 'betfair.com') }
 Send @{ command = 'clearOverrides' } | Out-Null
+Send @{ command = 'setSiteGroup'; site = 'paddypower.com'; group = 'Blocked' } | Out-Null
+Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
+Start-Sleep 10
+Open 'https://www.paddypower.com/'
+Check 'Groups: a gambling site also blocked by hand stays blocked in free time' 30 { BlockedPage 'paddypower.com' }
+Send @{ command = 'clearOverrides' } | Out-Null
 Restart-Service FocusGuard -Force -ErrorAction SilentlyContinue
 Start-Sleep 8
 Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | Where-Object count -eq 0) }
@@ -293,6 +299,13 @@ Write-Host "      surf: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
 Shot 'surf'
 Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
 Open "http://www.school.test:$port/"
+# A locked PC: nothing on the screen can be read, and that's no reason to close the browser.
+$tabsBefore = @(Tabs).Count
+rundll32.exe user32.dll,LockWorkStation
+Start-Sleep 10
+Write-Host "      locked: $([bool](Get-Process LogonUI -ErrorAction SilentlyContinue))"
+Start-Sleep 110
+Check 'Locked for two minutes: the browser stays open' 1 { @(Tabs).Count -ge $tabsBefore -and $tabsBefore -gt 0 }
 Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 

@@ -272,7 +272,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             var hosts = showing.Where(SiteNames.IsPage).Distinct().Take(50).ToList();
-            foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now);
+            foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now, _siteLists);
             if (_seenSitesDirty && now - _seenSitesSavedAt >= TimeSpan.FromSeconds(30)) SaveSeenSitesNow(now);
 
             if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now))
@@ -368,6 +368,9 @@ public sealed class LimiterRuntime
 
     /// <summary>When every list was last known to be up to date.</summary>
     public DateTimeOffset? SiteListsChecked { get; private set; }
+
+    /// <summary>Why the ready-made groups aren't working, for the parent, or null.</summary>
+    public string? SiteListsProblem { get; set; }
 
     public void UseSiteLists(SiteLists lists, DateTimeOffset? checkedAt)
     {
@@ -943,6 +946,7 @@ public sealed class LimiterRuntime
                 Sites = _seenSites.Summarise(_config, now, _siteLists),
                 SiteLists = SiteListGroups.Summarise(_config, _siteLists),
                 SiteListsUpdated = SiteListsChecked,
+                SiteListsProblem = _config.WebsitesOn ? SiteListsProblem : null,
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",

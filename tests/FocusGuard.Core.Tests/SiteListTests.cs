@@ -96,6 +96,68 @@ public class SiteListTests
     }
 
     [Fact]
+    public void Blocking_a_site_by_hand_keeps_it_blocked_in_free_time()
+    {
+        var config = SiteRules.Set(SiteRules.Set(Config(), "adult.example", Group.Blocked), "arcade.example", Group.Blocked);
+        var free = With(OverrideKind.FreeTime);
+        Assert.False(Engine(config, free).EvaluateSite("www.adult.example", At(12)).Allowed);
+        Assert.True(Engine(config, free).EvaluateSite("arcade.example", At(12)).Allowed);
+        Assert.Contains("adult.example", SitePolicy.Build(config, free, At(12), Utc, Lists).Blocklist);
+
+        var rule = Engine(config).MatchSite("adult.example")!.Id;
+        var both = free with { Overrides = free.Overrides.Append(new Override { Kind = OverrideKind.UnlockItem, RuleId = rule, Until = At(23) }).ToList() };
+        Assert.True(Engine(config, both).EvaluateSite("adult.example", At(12)).Allowed);
+        Assert.DoesNotContain("adult.example", SitePolicy.Build(config, both, At(12), Utc, Lists).Blocklist);
+    }
+
+    [Fact]
+    public void A_site_listed_only_in_part_goes_by_that_part()
+    {
+        var lists = new SiteLists(new Dictionary<string, ulong[]> { ["games"] = List("arcade.shared.example") });
+        Assert.Equal("arcade.shared.example", lists.SiteFor("level1.arcade.shared.example"));
+        Assert.Equal("shared.example", lists.SiteFor("www2.shared.example"));
+
+        var seen = new SeenSitesTracker();
+        seen.Observe("level1.arcade.shared.example/play", At(17), lists);
+        var opened = seen.Snapshot(At(17)).Select(s => s.Site).ToList();
+        Assert.Equal(new[] { "arcade.shared.example" }, opened);
+        Assert.Contains("arcade.shared.example", SitePolicy.Build(Config(), new(), At(17), Utc, lists, opened).Allowlist);
+
+        var blocked = new RuleEngine(Config(), new(), Utc, lists).EvaluateSite("level1.arcade.shared.example", At(12));
+        Assert.Equal("site:arcade.shared.example", blocked.Rule!.Id);
+    }
+
+    [Fact]
+    public void Mistakes_in_a_list_are_left_out()
+    {
+        var lists = new SiteLists(new Dictionary<string, ulong[]> { ["porn"] = List("adult.example", "com", "co.uk", "google.com", "bbc.co.uk", "sites.google.com") });
+        Assert.Null(lists.Find("example.com"));
+        Assert.Null(lists.Find("shop.co.uk"));
+        Assert.Null(lists.Find("bbc.co.uk"));
+        Assert.Null(lists.Find("google.com"));
+        Assert.NotNull(lists.Find("sites.google.com"));
+    }
+
+    [Theory]
+    [InlineData("93.184.215.14", true)]
+    [InlineData("2606:2800:21f:cb07::1", true)]
+    [InlineData("172.32.0.1", true)]
+    [InlineData("127.0.0.2", false)]
+    [InlineData("::ffff:127.0.0.2", false)]
+    [InlineData("192.168.1.1", false)]
+    [InlineData("10.0.0.1", false)]
+    [InlineData("172.16.5.5", false)]
+    [InlineData("169.254.1.1", false)]
+    [InlineData("100.64.0.1", false)]
+    [InlineData("0.0.0.0", false)]
+    [InlineData("::", false)]
+    [InlineData("::1", false)]
+    [InlineData("fe80::1", false)]
+    [InlineData("fd00::1", false)]
+    public void The_checker_only_connects_to_the_internet(string address, bool expected) =>
+        Assert.Equal(expected, SiteChecker.IsOnTheInternet(IPAddress.Parse(address)));
+
+    [Fact]
     public void Allowing_one_site_does_not_allow_its_group()
     {
         var blocked = Engine(Config(Group.Always)).EvaluateSite("www.adult.example", At(12));

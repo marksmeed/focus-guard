@@ -28,8 +28,9 @@ internal sealed class BrowserWatcher : IDisposable
         public int Tries;
         public DateTime TriedAt;
         public string? OpenTitle; // The title the page had while it was allowed.
-        public DateTime? UnreadSince;
+        public TimeSpan Unread;   // How long it has gone unread, adding up the looks, so time asleep doesn't count.
         public DateTime ReadCheckedAt;
+        public bool CanRead = true;
         public bool Frozen;       // Not answering at all, which can be a slow PC, so it gets longer.
         public int ListTries;     // Reloads of a page whose ready-made group is allowed, while the browser catches up.
     }
@@ -87,6 +88,10 @@ internal sealed class BrowserWatcher : IDisposable
     private bool Check(BrowserWindows browsers)
     {
         var now = DateTime.UtcNow;
+        var gap = TimeSpan.FromMilliseconds(Environment.TickCount64 - _startedLookAt);
+        _startedLookAt = Environment.TickCount64;
+        // Nothing can be read while the PC is locked, and after a long gap (asleep, or held up) the count starts again.
+        _sinceLook = gap > MostBetweenLooks || !BrowserWindows.DesktopShowing() ? null : gap;
         var windows = browsers.List();
         foreach (var gone in _states.Keys.Except(windows.Select(w => w.Handle)).ToList()) _states.Remove(gone);
         foreach (var window in windows) ReadPage(browsers, window, now);
@@ -96,7 +101,7 @@ internal sealed class BrowserWatcher : IDisposable
         // A video in a pop-out or a hidden tab is being watched or listened to, so it counts the same as one showing.
         var showing = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_playing).Distinct().ToList();
         var background = windows.Where(w => w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_marks.Values.Select(m => m.Page)).Distinct().ToList();
-        var unreadable = windows.Where(w => _states[w.Handle].UnreadSince is { } since && now - since >= (_states[w.Handle].Frozen ? FrozenLimit : UnreadLimit)).Select(w => w.ProcessId).Distinct().ToList();
+        var unreadable = windows.Where(w => _states[w.Handle] is var s && s.Unread >= (s.Frozen ? FrozenLimit : UnreadLimit)).Select(w => w.ProcessId).Distinct().ToList();
         var response = Ask(showing, background, unreadable);
         if (!response.Ok) return true;
         if (response.Verdicts is null) return false;
@@ -115,6 +120,13 @@ internal sealed class BrowserWatcher : IDisposable
         }
         return true;
     }
+
+    private static readonly TimeSpan MostBetweenLooks = TimeSpan.FromSeconds(15);
+    private long _startedLookAt;
+    private TimeSpan? _sinceLook;
+
+    private void CountUnread(WindowState state, bool unread) =>
+        state.Unread = unread && _sinceLook is { } time ? state.Unread + time : TimeSpan.Zero;
 
     private static IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null) =>
         PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable }).GetAwaiter().GetResult();
@@ -139,22 +151,22 @@ internal sealed class BrowserWatcher : IDisposable
     {
         if (!_states.TryGetValue(window.Handle, out var state)) _states[window.Handle] = state = new WindowState();
         var frozen = !BrowserWindows.Answers(window.Handle);
-        if (frozen != state.Frozen) { state.Frozen = frozen; state.UnreadSince = null; }
+        if (frozen != state.Frozen) { state.Frozen = frozen; state.Unread = TimeSpan.Zero; }
         if (frozen)
         {
-            state.UnreadSince ??= now;
+            CountUnread(state, true);
             return;
         }
         var address = browsers.Address(window.Handle);
         // If the address can't be read (e.g. full-screen video) but the page is the same, it's still the same site.
         var page = address is null && window.Title == state.Title ? state.Page : SiteNames.PageFromAddress(address);
         if (HostOf(page) != HostOf(state.Page)) { state.Tries = 0; state.ListTries = 0; state.Blocked = false; state.OpenTitle = null; }
-        if (address is not null) state.UnreadSince = null;
-        else if (now - state.ReadCheckedAt >= ReadCheckInterval || now < state.ReadCheckedAt)
+        if (address is null && (now - state.ReadCheckedAt >= ReadCheckInterval || now < state.ReadCheckedAt))
         {
             state.ReadCheckedAt = now;
-            state.UnreadSince = browsers.CanRead(window) ? null : state.UnreadSince ?? now;
+            state.CanRead = browsers.CanRead(window);
         }
+        CountUnread(state, address is null && !state.CanRead);
         state.Page = page;
         state.Title = window.Title;
     }
