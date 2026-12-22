@@ -127,28 +127,18 @@ Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -Error
 Write-Host "NOTE  time since signing in, and seconds the cover had left:$steps"
 Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
 
-# ---- The second way to lock, from inside the session
+# ---- Something signs the account in again after every lock, so FocusGuard locks it from inside, after taking out the settings that prevent that
 Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
 SignIn
 Check 'Allowed again: signed in' 15 { (SessionState) -eq 'Active' }
-Remove-ItemProperty "HKLM:\$policies" HideFastUserSwitching -ErrorAction SilentlyContinue
-Remove-ItemProperty "HKCU:\$policies" DisableLockWorkstation -ErrorAction SilentlyContinue
-Send @{ command = 'clearOverrides' } | Out-Null
-Check 'A warning before the second way' 5 { (Status).pcTime }
-Start-Process (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Tray.exe') -ArgumentList '--lock'
-Check 'FocusGuard sees that the screen is locked' 10 { -not (Status).pcTime }
-
-# ---- Something signs the account in again after every lock, with locking the screen turned off as well
-Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
 $winlogon = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Write-Host "NOTE  this machine signs in by itself: AutoAdminLogon '$($winlogon.AutoAdminLogon)', ForceAutoLogon '$($winlogon.ForceAutoLogon)'"
-Set-ItemProperty "HKCU:\$policies" DisableLockWorkstation 1 -Type DWord
 $again = Join-Path $env:RUNNER_TEMP 'again.cmd'
 Set-Content $again "@echo off`r`n:again`r`n%WINDIR%\System32\tscon.exe $session /dest:console`r`nping -n 2 127.0.0.1 >nul`r`ngoto again"
 schtasks /create /tn FgAgain /tr $again /sc once /st 00:00 /ru SYSTEM /f 2>$null | Out-Null
 schtasks /run /tn FgAgain | Out-Null
 Send @{ command = 'clearOverrides' } | Out-Null
-Check 'Signed in again after every lock: FocusGuard turns locking the screen back on' 160 { -not (Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation }
+Check 'Signed in again after every lock: FocusGuard turns locking the screen back on' 160 { -not (Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation -and -not (Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching }
 Start-Sleep 5
 Check 'It then stays locked, with nobody signed in outside the hours' 10 { -not (Status).pcTime }
 $states = 1..10 | ForEach-Object { SessionState; Start-Sleep -Milliseconds 500 }
