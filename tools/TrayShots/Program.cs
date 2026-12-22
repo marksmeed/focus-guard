@@ -25,6 +25,16 @@ internal static class Program
         var faults = 0;
         var status = new StatusInfo { Enabled = true, PinSet = true, AppVersion = "0.7.0" };
         form.ShowStatus(status);
+        // The Now page's Today strip with big counts, at the normal size and at the narrowest window.
+        var games = new AppGroup { Id = "games", Name = "Games" };
+        form.ShowStatus(status with { ClosedToday = 240, AskedToday = 5, AlertsToday = 20, Groups = new() { games }, UsedToday = new() { ["games"] = 0 } });
+        showPage.Invoke(form, new object[] { "now" });
+        SaveWhole("now-busy");
+        var size = form.Size;
+        form.Size = form.MinimumSize;
+        SaveWhole("now-busy-narrow");
+        form.Size = size;
+        form.ShowStatus(status);
         showPage.Invoke(form, new object[] { "phones" });
         Save("phones-none");
         phones.ShowOffer(new PhoneOffer("https://focusguard.uk/app/#1." + new string('a', 22) + "." + new string('b', 22) + "." + new string('C', 87), DateTimeOffset.Now.AddMinutes(15)));
@@ -59,6 +69,17 @@ internal static class Program
             picture.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
             Console.WriteLine($"{name}: page {phones.Width} x {phones.Height}");
             Check(name, phones);
+        }
+
+        void SaveWhole(string name)
+        {
+            Application.DoEvents();
+            using var picture = new Bitmap(form.Width, form.Height);
+            form.DrawToBitmap(picture, new Rectangle(Point.Empty, form.Size));
+            picture.Save(Path.Combine(folder, name + ".png"), ImageFormat.Png);
+            var strip = (Control)typeof(ParentForm).GetField("_todayGrid", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            Console.WriteLine($"{name}: strip {strip.Width} x {strip.Height}");
+            Check(name, strip);
         }
 
         void Check(string name, Control parent)
