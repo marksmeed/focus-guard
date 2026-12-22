@@ -177,7 +177,7 @@ public sealed class LimiterRuntime
             if (_config.TimeZoneId is null)
             {
                 _config = _config with { TimeZoneId = TimeZoneInfo.Local.Id };
-                if (_config.ParentPin is not null) store.SaveConfig(_config);
+                if (_config.ParentPin is not null) _configSavePending = !TrySave(() => store.SaveConfig(_config), "settings");
             }
         }
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
@@ -475,14 +475,42 @@ public sealed class LimiterRuntime
             ConfigVault.Save(_config, _log);
             SettingsLost = false;
         }
-        _store.SaveConfig(_config);
+        _configSavePending = !TrySave(() => _store.SaveConfig(_config), "settings");
     }
 
     /// <summary>Saves state.json, with its fingerprint in the protected key first so changes made while stopped show.</summary>
     private void SaveStateNow()
     {
         if (_owner && OperatingSystem.IsWindows()) ConfigVault.SaveStateHash(_state, _log);
-        _store.SaveState(_state);
+        _stateSavePending = !TrySave(() => _store.SaveState(_state), "state");
+    }
+
+    private bool _configSavePending, _stateSavePending;
+
+    /// <summary>
+    /// A save that keeps failing (the file held open by another program) mustn't stop FocusGuard: it carries on with
+    /// what it has in memory, notes it, and tries again on the next check.
+    /// </summary>
+    private bool TrySave(Action save, string what)
+    {
+        try
+        {
+            save();
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _log.LogWarning(ex, "Could not save the {What} file; will try again", what);
+            Alert("save-failed", "FocusGuard settings", "FocusGuard couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
+            return false;
+        }
+    }
+
+    /// <summary>Retries saves that failed earlier.</summary>
+    private void RetryPendingSaves()
+    {
+        if (_configSavePending) SaveConfigNow();
+        if (_stateSavePending) SaveStateNow();
     }
 
     /// <summary>The app at a path, with its signer when a rule for its file name needs one (e.g. Chrome).</summary>
@@ -583,6 +611,7 @@ public sealed class LimiterRuntime
         {
             try
             {
+                if (_owner) RetryPendingSaves();
                 var c = Stamp(_store.ConfigPath);
                 if (c != _configStamp)
                 {

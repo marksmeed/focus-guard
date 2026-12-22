@@ -206,7 +206,7 @@ DOWNLOAD = f'''
     <img src="/assets/img/dl-laptop.jpg" width="340" height="140" alt="" class="dl-pic">
   </div>
   <ul class="reqs"><li>{I_PC}Windows 10 or 11</li><li>{I_KEY}Administrator access</li><li>{I_PHONE}No phone needed</li></ul>
-  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div>
+  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div></div>
 </div></section>
 <section><div class="wrap">
   <h2>How do I set up FocusGuard?</h2>
@@ -216,7 +216,6 @@ DOWNLOAD = f'''
     <li><div><h3>Set a parent PIN</h3><p>Use 4 to 12 digits. Add your email too, in case you forget it.</p></div><img src="/assets/img/inst3.jpg" width="125" height="100" alt=""></li>
     <li><div><h3>Press Install</h3><p>FocusGuard starts in setup mode, so nothing is blocked yet.</p></div><img src="/assets/img/inst4.jpg" width="113" height="100" alt=""></li>
   </ol>
-</div>
   <h2 style="margin-top:40px">What should I do next?</h2>
   <ul class="after">
     <li>{I_CAL}<p><strong>Sort the apps after a day or two, then turn blocking on.</strong><span>Right-click the FocusGuard shield by the clock and choose Parent. FocusGuard keeps itself up to date after that.</span></p></li>

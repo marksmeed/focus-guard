@@ -1199,7 +1199,14 @@ internal sealed class ParentForm : ChromeForm
             var fore = _selected ? Color.White : Color.FromArgb(225, 245, 242);
             using var icon = Theme.Icon(13f);
             TextRenderer.DrawText(g, Glyph, icon, new Rectangle(14, 0, 28, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-            TextRenderer.DrawText(g, Text, _selected ? new Font(Theme.Nav, FontStyle.Bold) : Theme.Nav, new Rectangle(48, 0, Width - 90, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            // Room for the badge only when there is one; a label too long for one line wraps onto two rather than being cut.
+            var font = _selected ? new Font(Theme.Nav, FontStyle.Bold) : Theme.Nav;
+            var textWidth = Width - (_badge > 0 ? 90 : 52);
+            var flags = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
+            var size = TextRenderer.MeasureText(g, Text, font, new Size(textWidth, Height), flags);
+            var top = Math.Max(0, (Height - size.Height) / 2);
+            TextRenderer.DrawText(g, Text, font, new Rectangle(48, top, textWidth, Height - top), fore, flags);
+            if (_selected) font.Dispose();
             if (_badge > 0)
             {
                 var r = new Rectangle(Width - 36, (Height - 22) / 2, 24, 22);

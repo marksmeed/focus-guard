@@ -62,7 +62,8 @@ public sealed class Store
         try
         {
             if (!File.Exists(path)) return null;
-            using var stream = File.OpenRead(path);
+            // Shared fully, so reading never stops the other service from saving.
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (stream.Length == 0) return null;
             return JsonSerializer.Deserialize<T>(stream, JsonOptions);
         }
@@ -145,7 +146,25 @@ public sealed class Store
             file.Flush(flushToDisk: true);
         }
         // Keep the previous good copy as .bak, then swap the new file in.
-        if (File.Exists(path) && TryRead<object>(path) is not null) File.Copy(path, path + ".bak", overwrite: true);
-        File.Move(temp, path, overwrite: true);
+        try
+        {
+            if (File.Exists(path) && TryRead<object>(path) is not null) File.Copy(path, path + ".bak", overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No fresh .bak this time; the save itself matters more.
+        }
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                File.Move(temp, path, overwrite: true);
+                return;
+            }
+            catch (Exception ex) when (attempt < 10 && ex is (IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(100); // Another program, such as a virus checker, has the file open for a moment.
+            }
+        }
     }
 }
