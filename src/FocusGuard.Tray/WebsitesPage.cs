@@ -17,8 +17,8 @@ internal sealed class WebsitesPage : UserControl
     private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly Segmented _unlisted = new() { Width = 190 };
-    private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Left };
-    private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Left };
+    private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly List<ParentForm.FilterPill> _filters = new();
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true };
@@ -69,16 +69,25 @@ internal sealed class WebsitesPage : UserControl
                     group == Group.Always ? "Websites on no list are now allowed." : "Websites on no list are now blocked.")) ShowStatus(_status);
         };
 
-        // Each switch in front of its own words, side by side.
-        var browserRow = new FlowLayoutPanel { BackColor = Theme.WindowBg, Margin = Padding.Empty, WrapContents = false };
-        void Switch(ToggleSwitch toggle, string text, int gap)
+        // Two cards side by side, in the style of the website rules card above them.
+        var browserCards = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        browserCards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        void BrowserCard(ToggleSwitch toggle, string name, string hint, Padding margin)
         {
-            toggle.Margin = new Padding(0, 5, 6, 0);
-            browserRow.Controls.Add(toggle);
-            browserRow.Controls.Add(new Label { Text = text, AutoSize = true, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 9, gap, 0) });
+            var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 6, 16, 6), Margin = margin };
+            var grid = Columns(Theme.CardBg);
+            var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+            var label = Theme.Label(name, Theme.CardTitle);
+            label.Margin = new Padding(3, 0, 3, 2);
+            text.Controls.AddRange(new Control[] { label, Theme.Label(hint, Theme.Body, Theme.TextSecondary) });
+            grid.Controls.Add(text, 0, 0);
+            grid.Controls.Add(toggle, 1, 0);
+            card.Controls.Add(grid);
+            browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            browserCards.Controls.Add(card);
         }
-        Switch(_othersBlocked, "Block other browsers (Firefox, Opera…)", 24);
-        Switch(_gamesOff, "Block browsers' own games", 0);
+        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", new Padding(0, 0, 4, 8));
+        BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", new Padding(4, 0, 0, 8));
         _othersBlocked.AccessibleName = "Block other browsers";
         _othersBlocked.Toggled += async (_, _) =>
         {
@@ -162,7 +171,7 @@ internal sealed class WebsitesPage : UserControl
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (addRow, SizeType.Absolute, 42), (browserRow, SizeType.Absolute, 38),
+                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (browserCards, SizeType.Absolute, 74), (addRow, SizeType.Absolute, 42),
                      (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100),
                  })
         {
