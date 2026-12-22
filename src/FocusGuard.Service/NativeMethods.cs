@@ -167,6 +167,31 @@ internal static class NativeMethods
         }
     }
 
+    // ---------- Protected antivirus ----------
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessInformation(IntPtr process, int informationClass, out uint information, uint size);
+
+    /// <summary>
+    /// True when Windows runs this process as protected antivirus, which it only does for programs signed with a
+    /// certificate Microsoft gives to antivirus makers.
+    /// </summary>
+    public static bool IsProtectedAntivirus(int processId)
+    {
+        const int protectionLevelInfo = 7;
+        const uint antimalwareLight = 3;
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            return GetProcessInformation(handle, protectionLevelInfo, out var level, sizeof(uint)) && level == antimalwareLight;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
     // ---------- What started a process ----------
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]

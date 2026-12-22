@@ -141,6 +141,9 @@ public sealed class ProcessEnforcer : BackgroundService
                     continue;
                 }
 
+                // Before any rule or mode: closing antivirus would leave the PC unprotected.
+                if (ProgramFiles.IsSecuritySoftware(path)) continue;
+
                 var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
                 var rule = engine.MatchApp(app);
                 if (rule is null)

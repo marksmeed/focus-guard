@@ -58,6 +58,10 @@ if ($chrome) {
     Check 'look-alike Chrome is not Chrome' ($result -contains 'rule=(none)') ($result -join ' ')
 } else { Write-Host 'SKIP  Chrome is not installed on this machine' }
 $result = & $service check-app (Join-Path $env:WINDIR 'explorer.exe')
+Write-Host "NOTE  $($result -like 'antivirus running=*')"
+$defender = Get-Process MsMpEng -ErrorAction SilentlyContinue
+if ($defender) { Check 'Windows says which antivirus is running' (($result -join ' ') -match 'MsMpEng\.exe') ($result -join ' ') }
+else { Write-Host 'SKIP  Microsoft Defender is not running on this machine' }
 Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join ' ')
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')

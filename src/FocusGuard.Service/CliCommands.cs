@@ -136,6 +136,8 @@ public static class CliCommands
         var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
         Console.WriteLine($"essential={essential}");
         Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
+        Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
+        Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");

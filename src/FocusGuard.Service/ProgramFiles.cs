@@ -20,7 +20,41 @@ internal static class ProgramFiles
     /// <summary>True for a background program Windows or the hardware needs (see <see cref="PcHelpers"/>).</summary>
     public static bool IsHelper(string path) => PcHelpers.IsHelper(path, Folders, Lookup);
 
-    /// <summary>The same for a running program, which in a Store package must have been started as part of that package.</summary>
+    private static readonly ConcurrentDictionary<string, bool> SecurityFound = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object ProtectedLock = new();
+    private static IReadOnlyCollection<string> _protected = Array.Empty<string>();
+    private static long _protectedAt = long.MinValue / 2;
+
+    /// <summary>True for antivirus and other security software, which is never closed (see <see cref="SecuritySoftware"/>).</summary>
+    public static bool IsSecuritySoftware(string path)
+    {
+        if (!SecuritySoftware.IsSecuritySoftware(path, Folders, FactsFor, ProtectedAntivirus)) return false;
+        SecurityFound[path] = true;
+        return true;
+    }
+
+    /// <summary>
+    /// True for a program already found to be security software. For the apps list, where checking every program's
+    /// signature would take too long.
+    /// </summary>
+    public static bool IsKnownSecuritySoftware(string path) => SecurityFound.ContainsKey(path);
+
+    /// <summary>The programs Windows is running as protected antivirus, looked up at most every 10 seconds.</summary>
+    public static IReadOnlyCollection<string> ProtectedAntivirus()
+    {
+        lock (ProtectedLock)
+        {
+            if (Environment.TickCount64 - _protectedAt < 10_000) return _protected;
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var process in Process.GetProcesses())
+                using (process)
+                    if (NativeMethods.IsProtectedAntivirus(process.Id) && NativeMethods.GetProcessPath(process.Id) is { } path) found.Add(path);
+            _protectedAt = Environment.TickCount64;
+            return _protected = found;
+        }
+    }
+
+    /// <summary><see cref="IsHelper(string)"/> for a running program, which in a Store package must have been started as part of that package.</summary>
     public static bool IsHelper(int processId, string path) =>
         IsHelper(path) && (PcHelpers.PackageOf(path, Folders) is not { } package ||
                            string.Equals(NativeMethods.PackageOfProcess(processId), package, StringComparison.OrdinalIgnoreCase));

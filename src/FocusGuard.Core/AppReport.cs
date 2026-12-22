@@ -54,7 +54,7 @@ public static class AppReport
         text.AppendLine($"Programs closed in the last 30 days: {closed.Count}");
         foreach (var (app, times, last) in closed)
         {
-            var state = app.RuleId is not null ? "always allowed by a parent" : isLeftAlone(app.Path) ? "left open by this version" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
+            var state = isLeftAlone(app.Path) ? "left open by this version" : app.RuleId is not null ? "always allowed by a parent" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
             text.AppendLine();
             text.AppendLine(string.Equals(app.DisplayName, Path.GetFileNameWithoutExtension(app.ExeName), StringComparison.OrdinalIgnoreCase)
                 ? app.ExeName : $"{app.ExeName} ({OneLine(app.DisplayName)})");

@@ -946,7 +946,7 @@ public sealed class LimiterRuntime
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
         return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
-            p => ProgramFiles.FactsFor(p).Publisher, ProgramFiles.IsHelper, ProgramFiles.Folders,
+            p => ProgramFiles.FactsFor(p).Publisher, p => ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
             OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers);
     }
 
@@ -982,7 +982,7 @@ public sealed class LimiterRuntime
         var status = StatusWithHelpers(now);
         // Programs the PC needs are left out of the apps list, like Windows' own, unless a parent has put one on a list.
         // Outside the lock, because the first look at a program reads its signature.
-        return status with { SeenApps = status.SeenApps.Where(a => a.RuleId is not null || !ProgramFiles.IsHelper(a.Path)).ToList() };
+        return status with { SeenApps = status.SeenApps.Where(a => !ProgramFiles.IsKnownSecuritySoftware(a.Path) && (a.RuleId is not null || !ProgramFiles.IsHelper(a.Path))).ToList() };
     }
 
     private StatusInfo StatusWithHelpers(DateTimeOffset now)
