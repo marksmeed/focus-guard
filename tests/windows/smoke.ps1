@@ -195,6 +195,24 @@ $others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $
 $others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
 Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
 
+# The service runs as SYSTEM, which can open Store apps' files where an administrator can't. Ask as SYSTEM too.
+$ids = @(Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $_.Id })
+$answers = Join-Path $env:SystemDrive 'fgsystem.txt'
+$ask = Join-Path $env:SystemDrive 'fgsystem.ps1'
+"foreach (`$id in $($ids -join ',')) { (& '$service' check-process `$id) -join ' ' | Add-Content '$answers' }; 'done' | Add-Content '$answers'" | Set-Content $ask
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$ask`""
+Register-ScheduledTask -TaskName 'FocusGuardAskTest' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'FocusGuardAskTest'
+$deadline = (Get-Date).AddMinutes(2)
+do { Start-Sleep -Seconds 1; $said = @(Get-Content $answers -ErrorAction SilentlyContinue) } while ($said -notcontains 'done' -and (Get-Date) -lt $deadline)
+Unregister-ScheduledTask -TaskName 'FocusGuardAskTest' -Confirm:$false
+Remove-Item $ask, $answers -ErrorAction SilentlyContinue
+$store = @($said | Where-Object { $_ -match '\\WindowsApps\\' })
+$store | ForEach-Object { Write-Host "NOTE  Store app, asked as SYSTEM: $_" }
+$unsure = @($said | Where-Object { $_ -match '^path=' -and $_ -notmatch 'path=\(none\)' -and $_ -notmatch 'ownfile=Yes$' })
+Check 'the service can tell a Store app is its own file' ($store.Count -gt 0 -and -not ($store -notmatch 'ownfile=Yes$')) "$($store.Count) Store apps"
+Check 'the service can tell for every running program' ($said -contains 'done' -and $unsure.Count -eq 0) ($unsure -join '; ')
+
 # The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
 $scan = Join-Path $env:ProgramFiles 'FgScan'
 New-Item -ItemType Directory -Force $scan | Out-Null
