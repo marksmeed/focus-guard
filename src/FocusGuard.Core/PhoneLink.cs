@@ -67,7 +67,8 @@ public sealed class PhoneLink
         public PhoneReport? Report;
         /// <summary>The id of the command that asked for the report being made now, or null.</summary>
         public string? MakingReport;
-        public bool ReportShown;
+        /// <summary>One may be at the relay. True at first, because one could be left from before a restart.</summary>
+        public bool ReportShown = true;
     }
 
     private sealed record PhoneReport(string Id, string? Text, string? Error, DateTimeOffset At);
@@ -454,13 +455,17 @@ public sealed class PhoneLink
         // An empty one takes the last one away.
         if (report is not null || view.ReportShown)
         {
-            view.ReportShown = report is not null;
-            try { await SendAsync("report", new { id = report?.Id, text = report?.Text, error = report?.Error }); }
+            if (report is not null) view.ReportShown = true;
+            try
+            {
+                await SendAsync("report", new { id = report?.Id, text = report?.Text, error = report?.Error });
+                view.ReportShown = report is not null; // Only once it has gone, so a send that fails is tried again.
+            }
             catch (RelayException ex) when (ex.Code == "bad slot")
             {
                 lock (_gate) view.Report = null;
                 view.ReportShown = false;
-                _host.Log("The relay doesn't take reports yet", ex);
+                if (report is not null) _host.Log("The relay doesn't take reports yet", ex);
             }
         }
         if (!watching) return;

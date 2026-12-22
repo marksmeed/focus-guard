@@ -865,7 +865,7 @@ const sure = (name, words, yes, stops = true) => pinJustTyped() ? Promise.resolv
   pinSheet(name, words, null, yes, () => { answer = true; closeSheet(); }, () => resolve(answer), stops);
 });
 /** Everything on no list is nearly everything, so that needs the PIN as well. */
-const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every app you haven’t sorted will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
+const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every app and website on no list will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
 /** The same as sure, but with a question even when the PIN isn't needed. */
 const certain = (name, words, yes) => pinJustTyped() ? confirm(name, words, yes) : sure(name, words, yes);
 
