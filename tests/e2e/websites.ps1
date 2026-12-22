@@ -298,18 +298,6 @@ Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
 Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
-# TEMPORARY: repeats
-foreach ($round in 1..4) {
-    Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
-    Start-Sleep 8
-    Open 'https://www.chess.com/'
-    Check "Round ${round}: a game site opens" 60 { OpenPage 'chess.com' }
-    Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = @() } } | Out-Null
-    Start-Sleep 10
-    Open 'https://example.com/'
-    Check "Round ${round}: the hidden game site is blocked when Games time ends" 90 { -not (OpenPage 'chess.com') }
-}
-TraySaid | ForEach-Object { Write-Host "TRAY $_" }
 Open 'https://www.flickr.com/'
 Check 'Groups: a social site is blocked outside its times' 30 { BlockedPage 'flickr.com' }
 Send @{ command = 'setSiteGroup'; site = 'group:social'; group = 'Always' } | Out-Null

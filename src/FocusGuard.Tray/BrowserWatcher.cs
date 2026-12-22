@@ -271,9 +271,9 @@ internal sealed class BrowserWatcher : IDisposable
             var key = $"{window.Handle}|{tab.Name}";
             var tries = _tabsTried.TryGetValue(key, out var tried) ? tried.Tries + 1 : 1;
             if (tried.Next > now) continue;
-            // A blocked tab gets a new title, so one still here next time wasn't read or reloaded properly. Showing a
-            // tab again and again would be a nuisance, so that's soon at first and then now and again.
-            _tabsTried[key] = (now + (tries <= SoonTabTries ? TabRetrySoon : TabRetryAfter), tries);
+            // A blocked tab says its page failed, so one that doesn't wasn't read or reloaded properly. Showing a tab again
+            // and again would be a nuisance, so that's soon at first and then now and again.
+            _tabsTried[key] = (now + (tries <= SoonTabTries && !PageTitles.SaysFailed(tab.Name) ? TabRetrySoon : TabRetryAfter), tries);
             if (!browsers.Select(tab)) { Say($"couldn't show the tab \"{tab.Name}\""); continue; }
             moved = true;
             Thread.Sleep(400);
