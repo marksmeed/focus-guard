@@ -183,13 +183,14 @@ internal sealed class NewPinDialog : StyledDialog
         CancelButton = cancel;
         ok.Enabled = false;
 
+        const string longer = "6 digits or more are harder to guess.";
         void Check()
         {
             var valid = _first.Text.Length >= 4;
             var same = valid && _first.Text == _second.Text;
             ok.Enabled = same;
-            if (_second.Text.Length == 0) { _match.Text = valid ? " " : "At least 4 digits."; _match.ForeColor = Theme.TextSecondary; }
-            else if (same) { _match.Text = "\u2713 PINs match"; _match.ForeColor = Theme.Ok; }
+            if (_second.Text.Length == 0) { _match.Text = !valid ? "At least 4 digits." : _first.Text.Length < 6 ? longer : " "; _match.ForeColor = Theme.TextSecondary; }
+            else if (same) { _match.Text = _first.Text.Length < 6 ? "\u2713 PINs match. " + longer : "\u2713 PINs match"; _match.ForeColor = Theme.Ok; }
             else { _match.Text = "The PINs don't match yet."; _match.ForeColor = Theme.Stop; }
         }
         _first.Box.TextChanged += (_, _) => Check();

@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the PC time settings, the report dialog, the pop-up for several apps at once and the Requests page.
+/// the Activity page, the PC time settings, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -35,6 +35,48 @@ internal static class Program
         SaveWhole("now-busy-narrow");
         form.Size = size;
         form.ShowStatus(status);
+        // Learning mode: the Now page while it lasts and at its end, and what was found.
+        var all = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
+        var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), Sorted = 41, NeedYou = 7 } };
+        form.ShowStatus(learning);
+        SaveWindow("now-learning", form, check: false);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
+        SaveWindow("now-learning-finished", form, check: false);
+        var found = (FoundPage)typeof(ParentForm).GetField("_found", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        showPage.Invoke(form, new object[] { "found" });
+        SaveWindow("found-looking", form, check: false);
+        UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64));
+        FoundItem Item(string name, string company, string what, Advice advice, string? group = null, bool known = true) => new()
+            { Path = $@"C:\Program Files\{name}\{name}.exe", Name = name, Company = company, What = what, Advice = advice, GroupId = group, Known = known, WouldClose = true, Send = known ? null : Sent(name) };
+        found.SetFound(new()
+        {
+            Item("Dolby Atmos", "Dolby Laboratories, Inc.", "Controls the sound on this PC. It came with the PC.", Advice.LeaveOpen),
+            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen),
+            Item("Armoury Crate", "ASUSTeK COMPUTER INC.", "Controls fans, lights and speed on ASUS gaming PCs. It can also start games, which keep their own rules.", Advice.LeaveOpen),
+            Item("7-Zip", "Igor Pavlov", "An everyday tool.", Advice.LeaveOpen, "utilities"),
+            Item("OMEN Gaming Hub", "HP Inc", "Controls the speed and lights on an HP gaming PC. It can also open games and play them online.", Advice.SetTimes, "games"),
+            Item("Sound Helper", "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false),
+            Item("A program with a really very long name that goes on", "A company with a long name as well, Incorporated", ProgramGuide.UnknownText, Advice.YouChoose, known: false),
+            Item("Realtek HD Audio", "Realtek Semiconductor Corp", "Part of Windows, or something this PC’s own hardware needs.", Advice.LeaveOpen) with { AlwaysOpen = true, WouldClose = false },
+        });
+        SaveWindow("found-open", form, check: false);
+        Check("found-open", found);
+        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names") })
+        {
+            var show = typeof(FoundPage).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == "Show" && m.DeclaringType == typeof(FoundPage) && m.GetParameters().Length == 1);
+            show.Invoke(found, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, view) });
+            SaveWindow(name, form, check: false);
+            Check(name, found);
+        }
+        form.Size = form.MinimumSize;
+        SaveWindow("found-narrow", form, check: false);
+        form.Size = size;
+        using (var notRight = new ReportDialog("FocusGuard 0.7.8, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusGuard said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
+        {
+            notRight.Show();
+            SaveWindow("not-right", notRight);
+        }
+        form.ShowStatus(status);
         showPage.Invoke(form, new object[] { "phones" });
         Save("phones-none");
         phones.ShowOffer(new PhoneOffer("https://focusguard.uk/app/#1." + new string('a', 22) + "." + new string('b', 22) + "." + new string('C', 87), DateTimeOffset.Now.AddMinutes(15)));
@@ -60,6 +102,11 @@ internal static class Program
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
         Check("settings", pages["settings"]);
+        ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 2000);
+        SaveWindow("settings-bottom", form, check: false);
+        showPage.Invoke(form, new object[] { "about" });
+        SaveWindow("about", form, check: false);
+        Check("about", pages["about"]);
         form.ShowStatus(status with { SeenApps = new() { new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = @"C:\Program Files\Acme\acme.exe", Starts = 1, RuleId = "acme", RuleName = "Acme Tray", Group = Group.Always, Unchecked = true } } });
         showPage.Invoke(form, new object[] { "apps" });
         Save("apps");
@@ -106,6 +153,61 @@ internal static class Program
             pin.Show();
             SaveWindow("pin-several", pin);
         }
+        // The time left, over a window that fills the screen and has put itself on top, as some games do.
+        using (var game = new Form { FormBorderStyle = FormBorderStyle.None, BackColor = Color.DarkSlateBlue, StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen!.Bounds, TopMost = true, Text = "Pretend game" })
+        using (var bar = new TimeLeftWindow())
+        {
+            game.Show();
+            // Windows can take a moment to make it the window in use.
+            for (var tries = 0; tries < 20 && GetForegroundWindow() != game.Handle; tries++) { game.Activate(); Wait(250); }
+            var before = GetForegroundWindow();
+            Console.WriteLine($"time-left: the pretend game is in use: {before == game.Handle}");
+            bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
+            StaysQuiet("time-left", bar);
+            SaveWindow("time-left", bar);
+            game.TopMost = false;
+            game.TopMost = true; // On top again, above the bar.
+            game.BringToFront();
+            Wait(1000);
+            if (!Above(bar.Handle, game.Handle)) Fault("time-left: the game covers it");
+            using var screen = new Bitmap(game.Width, game.Height);
+            using (var g = Graphics.FromImage(screen)) g.CopyFromScreen(game.Location, Point.Empty, game.Size);
+            screen.Save(Path.Combine(folder, "time-left-screen.png"), ImageFormat.Png);
+            Console.WriteLine($"SHOT time-left-screen {Convert.ToBase64String(File.ReadAllBytes(Path.Combine(folder, "time-left-screen.png")))}");
+            bar.Set(new() { new ClosingSoon("game", "A game with a name that is far too long to fit on one line of the bar at the top", DateTimeOffset.Now.AddSeconds(58)), new ClosingSoon("two", "Steam", DateTimeOffset.Now.AddSeconds(58)) }, null);
+            SaveWindow("time-left-long", bar);
+            bar.Set(new(), 590);
+            SaveWindow("time-left-pc", bar);
+            bar.Set(new(), null);
+            if (bar.Visible) Fault("time-left: it stays after nothing is closing");
+            using (var popUp = new BlockedDialog())
+            {
+                popUp.Add(new[] { new NoticeItem("game", "Minecraft", NoticeKind.EndingSoon) { ClosesAt = DateTimeOffset.Now.AddMinutes(5) } });
+                popUp.Show();
+                QuietTop.Raise(popUp);
+                StaysQuiet("pop-up", popUp);
+            }
+            using (var locks = new PcLocksSoonDialog(new PcTimeLeft(600, false, null)))
+            {
+                locks.Show();
+                StaysQuiet("pc-locks-soon", locks);
+            }
+
+            // It has to stay up in front of the game, and never be the window in use, not even for a moment.
+            void StaysQuiet(string name, Form window)
+            {
+                var looks = "";
+                for (var look = 0; look < 40; look++)
+                {
+                    looks += !window.Visible ? "h" : GetForegroundWindow() != before ? "k" : !Above(window.Handle, game.Handle) ? "b" : ".";
+                    Wait(50);
+                }
+                Console.WriteLine($"{name}: over 2 seconds: {looks}");
+                if (looks.Contains('h')) Fault($"{name}: it isn't showing all the time");
+                if (looks.Contains('k')) Fault($"{name}: it took the keyboard from the game");
+                if (looks.Contains('b')) Fault($"{name}: the game covers it");
+            }
+        }
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with
         {
@@ -116,6 +218,22 @@ internal static class Program
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
         return faults == 0 ? 0 : 1;
+
+        void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
+
+        static void Wait(int milliseconds)
+        {
+            for (var until = Environment.TickCount64 + milliseconds; Environment.TickCount64 < until; Thread.Sleep(20)) Application.DoEvents();
+        }
+
+        // Windows lists its windows from the front to the back.
+        static bool Above(IntPtr first, IntPtr second)
+        {
+            for (var w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero; w = GetWindow(w, 2))
+                if (w == first) return true;
+                else if (w == second) return false;
+            return false;
+        }
 
         void SaveWindow(string name, Form window, bool check = true)
         {
@@ -172,4 +290,8 @@ internal static class Program
             void Fault(string what) { faults++; Console.WriteLine($"FAULT {name}: {what}"); }
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr parent);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);
 }

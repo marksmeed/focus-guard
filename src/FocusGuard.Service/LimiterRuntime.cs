@@ -117,11 +117,16 @@ public sealed class LimiterRuntime
         var (state, stateSource) = store.TryLoad<LimiterState>(store.StatePath);
         var restored = false;
         var changedWhileStopped = false;
-        var fromFiles = config is not null;
-        if (config is null && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { } vaulted)
+        var choice = new SettingsCopies.Choice(config);
+        if (_owner && OperatingSystem.IsWindows())
         {
-            // Both settings files are gone, but the protected copy is there: carry on with the parent's own settings.
-            config = vaulted;
+            var (first, spare) = ConfigVault.LoadBoth(log);
+            choice = SettingsCopies.Choose(config, first, spare);
+        }
+        if (choice.FileMissing)
+        {
+            // Both settings files are gone, but a protected copy is there: carry on with the parent's own settings.
+            config = choice.Config!;
             configSource = Store.LoadSource.Backup;
             _log.LogWarning("The settings files were missing or unreadable; restored them from the protected copy");
             restored = true;
@@ -144,11 +149,10 @@ public sealed class LimiterRuntime
             _log.LogWarning("The settings file was missing or unreadable; using the backup copy");
             restored = true;
         }
-        if (fromFiles && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { ParentPin: not null } kept &&
-            Store.ToJson(kept) != Store.ToJson(config))
+        if (choice.FileChanged)
         {
             // The settings file was changed while FocusGuard wasn't running. The protected copy is the parent's.
-            config = kept;
+            config = choice.Config!;
             _log.LogWarning("The settings file differed from the protected copy; using the protected copy");
             restored = true;
             changedWhileStopped = true;
@@ -188,7 +192,8 @@ public sealed class LimiterRuntime
             }
         }
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
-        else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
+        // At every start, so a copy from an older version gets the newer lock.
+        else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
         if (_owner && stateChangedWhileStopped)
@@ -628,17 +633,35 @@ public sealed class LimiterRuntime
 
     private TimeZoneInfo? _zone;
 
-    /// <summary>Puts back the protected settings copy if someone removed it (checked every 30 seconds).</summary>
+    /// <summary>A parent has typed the PIN to pause FocusGuard: administrators may delete its settings until the pause ends.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void UnlockSettings()
+    {
+        ConfigVault.AllowRemoval(_log);
+        DataFolderSecurity.Unlock(_store, _log);
+    }
+
+    /// <summary>The pause is over: only the service can open the settings again.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void LockSettings()
+    {
+        if (ConfigVault.EndRemoval(_log)) DataFolderSecurity.Apply(_store, _log);
+    }
+
+    /// <summary>Puts back a protected settings copy if someone removed or changed it (checked every 30 seconds).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void EnsureVault()
     {
         lock (_gate)
         {
-            if (!_owner || SettingsLost || _config.ParentPin is null || ConfigVault.Exists()) return;
+            if (!_owner || SettingsLost || _config.ParentPin is null || InMaintenance(TrustedClock.Now)) return;
+            LockSettings(); // The pause ran out without FocusGuard being removed.
+            if (ConfigVault.Holds(_config)) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);
         }
-        Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed. It was put back.");
+        CopyMissing?.Invoke();
+        Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed or changed. It was put back.");
     }
 
     /// <summary>Saves the settings file and, on Windows, the protected copy (only once a PIN is set).</summary>
@@ -659,6 +682,9 @@ public sealed class LimiterRuntime
         if (_owner && OperatingSystem.IsWindows()) ConfigVault.SaveStateHash(_state, _log);
         _stateSavePending = !TrySave(() => _store.SaveState(_state), "state");
     }
+
+    /// <summary>Called after a protected copy was put back, for whoever keeps something else in it.</summary>
+    public Action? CopyMissing { get; set; }
 
     private bool _configSavePending, _stateSavePending;
     private long _lastSaveFailure;
@@ -893,7 +919,8 @@ public sealed class LimiterRuntime
         try
         {
             // Reads many files, so not while holding the lock.
-            found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor);
+            // The pretend PC used to test the phone app (tools/FakePc) has none to look at.
+            found = OperatingSystem.IsWindows() ? RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor) : new();
             UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
         }
         finally

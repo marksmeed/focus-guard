@@ -35,7 +35,6 @@ internal sealed class PcLocksSoonDialog : StyledDialog
 {
     // It pops up while the child may be typing or in a game: shown on top, but it doesn't take the keyboard.
     protected override bool TakesFocusWhenShown => false;
-    protected override bool ShowWithoutActivation => true;
 
     private const int Wide = 460;
     private readonly Countdown _countdown;
@@ -49,7 +48,6 @@ internal sealed class PcLocksSoonDialog : StyledDialog
         : base("FocusGuard", "This PC locks soon", Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
     {
         StartPosition = FormStartPosition.CenterScreen;
-        TopMost = true;
         _countdown = new Countdown(time.SecondsLeft);
         _minutes.SetItems(PcTimeRequests.Choices, 0);
         var detail = Theme.Label("Save your work now. Your programs stay open, and you can carry on " +

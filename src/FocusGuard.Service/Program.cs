@@ -11,6 +11,7 @@ using FocusGuard.Service;
 // and one the updater starts from the downloaded copy of a new version:
 //   FocusGuard.Service.exe apply-update <new files folder> <install folder>
 
+if (args.Length > 0 && args[0] != "--role" && OperatingSystem.IsWindows()) Store.OpenLocked = RegistryAccess.OpenFileForBackup;
 if (args.Length > 0 && args[0] == "set-pin")
     return CliCommands.SetPin(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "init-config")

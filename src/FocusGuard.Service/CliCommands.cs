@@ -17,11 +17,12 @@ public static class CliCommands
             return 2;
         }
         var store = new Store(Store.DefaultDirectory);
+        if (CannotRead(store)) return 3;
         var config = store.LoadConfig();
         // The protected copy wins: deleting the settings files doesn't make the PIN go away.
         var kept = OperatingSystem.IsWindows() ? ConfigVault.Load() : null;
         if (kept?.ParentPin is not null) config = kept;
-        if (config.ParentPin is not null && (args.Length < 2 || !PinHasher.Verify(args[1], config.ParentPin)))
+        if (config.ParentPin is not null && (args.Length < 2 || !VerifySlowly(args[1], config.ParentPin)))
         {
             Console.Error.WriteLine("A PIN is already set. Give the current PIN as the second argument.");
             return 3;
@@ -39,6 +40,15 @@ public static class CliCommands
             Console.Error.WriteLine(ex.Message);
             return 2;
         }
+    }
+
+    /// <summary>Settings that are there but can't be read may have a parent PIN, so they are never taken for "none yet".</summary>
+    private static bool CannotRead(Store store)
+    {
+        if (!(File.Exists(store.ConfigPath) && store.TryLoad<LimiterConfig>(store.ConfigPath).Value is null) &&
+            !(OperatingSystem.IsWindows() && ConfigVault.Unreadable())) return false;
+        Console.Error.WriteLine("FocusGuard already has settings here, and they can't be read.");
+        return true;
     }
 
     /// <summary>Writes the default config if there is none yet.</summary>
@@ -71,7 +81,8 @@ public static class CliCommands
             return 2;
         }
         var store = new Store(Store.DefaultDirectory);
-        if ((File.Exists(store.ConfigPath) && store.LoadConfig().ParentPin is not null) ||
+        if (CannotRead(store)) return 3;
+        if (store.TryLoad<LimiterConfig>(store.ConfigPath).Value?.ParentPin is not null ||
             (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is not null))
         {
             Console.Error.WriteLine("FocusGuard already has settings with a parent PIN. Use set-pin with the current PIN instead.");
@@ -125,13 +136,37 @@ public static class CliCommands
     /// <summary>verify-pin &lt;pin&gt;: exit code 0 if it is the parent PIN in the saved settings, 3 if not.</summary>
     public static int VerifyPin(string[] args)
     {
-        var config = new Store(Store.DefaultDirectory).LoadConfig();
         var pin = args.Length > 0 ? Secret(args[0]) : null;
         if (pin is null) return 3;
-        if (config.ParentPin is { } hash && PinHasher.Verify(pin, hash)) return 0;
-        // The settings files may be gone with only the protected copy left: check the PIN there too.
-        if (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is { } kept && PinHasher.Verify(pin, kept)) return 0;
-        return 3;
+        var store = new Store(Store.DefaultDirectory);
+        var (config, _) = store.TryLoad<LimiterConfig>(store.ConfigPath);
+        // The settings files may be gone with only a protected copy left: check the PIN there too.
+        return VerifySlowly(pin, config?.ParentPin, OperatingSystem.IsWindows() ? ConfigVault.Load()?.ParentPin : null) ? 0 : 3;
+    }
+
+    /// <summary>
+    /// Checks a PIN after ten seconds, one check at a time on the whole PC, as a limit on guessing. The service
+    /// has its own limit; this is for when it isn't there to ask.
+    /// </summary>
+    private static bool VerifySlowly(string pin, params PinHash?[] hashes)
+    {
+        try
+        {
+            using var turn = new Mutex(false, @"Global\FocusGuardVerifyPin");
+            try { if (!turn.WaitOne(TimeSpan.FromSeconds(45))) return false; }
+            catch (AbandonedMutexException) { /* the last one was ended; it's ours now */ }
+            try
+            {
+                // Before the check, so ending a slow command early gives nothing away.
+                Thread.Sleep(TimeSpan.FromSeconds(10));
+                return hashes.Any(h => PinHasher.Verify(pin, h));
+            }
+            finally { turn.ReleaseMutex(); }
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException or WaitHandleCannotBeOpenedException)
+        {
+            return false;
+        }
     }
 
     /// <summary>
