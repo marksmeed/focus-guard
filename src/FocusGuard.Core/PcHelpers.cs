@@ -109,10 +109,11 @@ public static class PcHelpers
     /// Adobe Acrobat's own web pages come from these. They are part of Acrobat, so they go by its rule while Acrobat started
     /// them, and count as an app on no list otherwise.
     /// </summary>
-    public static bool IsWebPart(string fullPath)
+    /// <param name="details">The file's own details (see <see cref="ProgramFacts"/>).</param>
+    public static bool IsWebPart(string fullPath, string details)
     {
-        var path = fullPath.Replace('/', '\\');
-        return path.EndsWith(@"\AcroCEF.exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(@"\RdrCEF.exe", StringComparison.OrdinalIgnoreCase);
+        var file = fullPath[(fullPath.Replace('/', '\\').LastIndexOf('\\') + 1)..];
+        return new[] { "AcroCEF", "RdrCEF" }.Any(p => file.Equals(p + ".exe", StringComparison.OrdinalIgnoreCase) || details.Contains(p, StringComparison.OrdinalIgnoreCase));
     }
 
     /// <summary>The first program up the line that isn't a part (<paramref name="isPart"/>) itself, or null when it has gone.</summary>

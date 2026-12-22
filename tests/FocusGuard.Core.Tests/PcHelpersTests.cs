@@ -123,6 +123,7 @@ public class PcHelpersTests
     public void AcrobatsWebPagesBelongToTheProgramThatStartedThem()
     {
         var t = new DateTime(2026, 12, 22);
+        static bool IsPart(string path) => PcHelpers.IsWebPart(path, "Adobe Acrobat");
         const string part = @"C:\Program Files\Adobe\Acrobat DC\Acrobat\acrocef_1\AcroCEF.exe";
         var running = new Dictionary<int, RunningProgram>
         {
@@ -132,10 +133,11 @@ public class PcHelpersTests
             [4] = new(5, t.AddMinutes(1), part),
             [5] = new(0, t, @"C:\Windows\explorer.exe"),
         };
-        Assert.True(PcHelpers.IsWebPart(part));
-        Assert.False(PcHelpers.IsWebPart(running[1].Path!));
-        Assert.Same(running[1], PcHelpers.StarterOf(3, running.GetValueOrDefault, PcHelpers.IsWebPart));
-        Assert.Same(running[5], PcHelpers.StarterOf(4, running.GetValueOrDefault, PcHelpers.IsWebPart));
+        Assert.True(IsPart(part));
+        Assert.False(IsPart(running[1].Path!));
+        Assert.True(PcHelpers.IsWebPart(running[1].Path!, "Adobe AcroCEF | Adobe Acrobat | AcroCEF.exe | AcroCEF"));
+        Assert.Same(running[1], PcHelpers.StarterOf(3, running.GetValueOrDefault, IsPart));
+        Assert.Same(running[5], PcHelpers.StarterOf(4, running.GetValueOrDefault, IsPart));
     }
 
     [Theory]

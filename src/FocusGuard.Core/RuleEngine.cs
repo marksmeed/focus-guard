@@ -286,6 +286,16 @@ public sealed class RuleEngine
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
     }
 
+    /// <summary>
+    /// Evaluates a part of an app that only belongs to it while the app started it. When the app didn't, the part must
+    /// be allowed both by the app's rule and as an app on no list. Returns the rule the answer comes from.
+    /// </summary>
+    public (Rule? Rule, Decision Decision) EvaluatePart(Rule rule, DateTimeOffset now, string unlistedAppId, Func<bool> startedByItsApp)
+    {
+        var decision = Evaluate(rule, now);
+        return !decision.Allowed || startedByItsApp() ? (rule, decision) : (null, Evaluate(null, now, unlistedAppId));
+    }
+
     /// <summary>True for a rule that is always allowed, by itself or because its app group is.</summary>
     public bool IsAlways(Rule? rule) => rule is { Group: Group.Always } || (rule is { Group: Group.Scheduled } && GroupOf(rule) is { AlwaysAllowed: true });
 

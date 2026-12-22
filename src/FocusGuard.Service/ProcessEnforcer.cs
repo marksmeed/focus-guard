@@ -60,10 +60,12 @@ public sealed class ProcessEnforcer : BackgroundService
     {
         if (NativeMethods.GetProcessStart(processId) is not { } started) return false;
         if (_webParts.TryGetValue(processId, out var known) && known == started) return true;
-        if (ProgramFiles.Starter(processId, PcHelpers.IsWebPart) is not var (_, starter) || engine.MatchApp(ProgramFiles.AppFor(starter, config))?.Id != rule.Id) return false;
+        if (ProgramFiles.Starter(processId, IsWebPart) is not var (_, starter) || engine.MatchApp(ProgramFiles.AppFor(starter, config))?.Id != rule.Id) return false;
         _webParts[processId] = started;
         return true;
     }
+
+    private static bool IsWebPart(string path) => PcHelpers.IsWebPart(path, ProgramFiles.FactsFor(path).Details);
 
     private readonly Dictionary<int, DateTime> _webParts = new();
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
@@ -175,12 +177,14 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
-                if (rule is { WithHelpers: true } && PcHelpers.IsWebPart(path) && !StartedByItsApp(process.Id, rule, engine, config)) rule = null;
-
+                var outsideHours = _runtime.CannotLock(process.SessionId);
+                var judge = outsideHours ? _runtime.CreateStrictEngine(now) : engine;
+                Decision decision;
+                if (rule is { WithHelpers: true } appRule && IsWebPart(path))
+                    (rule, decision) = judge.EvaluatePart(appRule, now, RuleEngine.UnlistedAppId(path), () => StartedByItsApp(process.Id, appRule, engine, config));
+                else decision = judge.Evaluate(rule, now, rule is null ? RuleEngine.UnlistedAppId(path) : null);
+                if (outsideHours) decision = decision with { Reason = "Outside the PC's hours" };
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
-                var decision = _runtime.CannotLock(process.SessionId)
-                    ? _runtime.CreateStrictEngine(now).Evaluate(rule, now, unlistedId) with { Reason = "Outside the PC's hours" }
-                    : engine.Evaluate(rule, now, unlistedId);
                 if (!config.Enabled)
                 {
                     // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is

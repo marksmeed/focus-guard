@@ -1269,7 +1269,7 @@ internal sealed class ParentForm : ChromeForm
         var limit = _limit.SelectedValue is int m && m > 0 ? m : (int?)null;
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.
-        if (_groupId == AppGroups.UtilitiesId && _always.Checked) _groupApps.Text += " OneDrive is always left open too.";
+        if (_groupId == AppGroups.UtilitiesId && _always.Checked) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
         _usedToday.Text = _always.Checked ? "" : limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";

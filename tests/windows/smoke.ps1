@@ -286,6 +286,10 @@ foreach ($name in $tools.Keys) {
     Check "$name goes into Utilities" ($row.groupId -eq 'utilities' -and $row.groupAlways) ($row | ConvertTo-Json -Compress)
 }
 foreach ($part in Get-Process AcroCEF, RdrCEF -ErrorAction SilentlyContinue) { Write-Host "NOTE  Acrobat started $($part.Path)" }
+foreach ($part in Get-ChildItem "$env:ProgramFiles\Adobe", "${env:ProgramFiles(x86)}\Adobe" -Recurse -Include AcroCEF.exe, RdrCEF.exe, Acrobat.exe -ErrorAction SilentlyContinue) {
+    $v = $part.VersionInfo
+    Write-Host "NOTE  details of $($part.FullName): $($v.FileDescription) | $($v.ProductName) | $($v.OriginalFilename) | $($v.InternalName)"
+}
 $row = $apps | Where-Object { $_.path -eq "$fake\7zFM.exe" }
 Check "a program with a tool's name stays unsorted" ($row -and -not $row.ruleId) ($row | ConvertTo-Json -Compress)
 $opened | Stop-Process -Force -ErrorAction SilentlyContinue

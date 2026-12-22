@@ -11,6 +11,21 @@ public class UtilitiesTests
     private const string SevenZip = @"C:\Program Files\7-Zip\7zFM.exe";
     private static readonly ToolEntry SevenZipEntry = AppCategories.BuiltIn.Tools.Single(t => t.Name == "7-Zip");
 
+    [Theory]
+    [InlineData(Group.Always, Group.Always, false, true)]
+    [InlineData(Group.Always, Group.Blocked, false, false)]
+    [InlineData(Group.Always, Group.Blocked, true, true)]
+    [InlineData(Group.Blocked, Group.Always, false, false)]
+    [InlineData(Group.Blocked, Group.Always, true, false)]
+    [InlineData(Group.Scheduled, Group.Always, false, false)] // Outside its times.
+    public void APartGoesByItsAppsRuleFirst(Group app, Group unlisted, bool startedByIt, bool allowed)
+    {
+        var rule = new Rule { Id = "reader", Name = "Reader", Group = app, ExeNames = new() { "reader.exe" }, WithHelpers = true };
+        var engine = new RuleEngine(new LimiterConfig { Enabled = true, DefaultGroup = unlisted, Rules = new() { rule } }, new LimiterState());
+        var answer = engine.EvaluatePart(rule, new DateTimeOffset(2026, 12, 22, 12, 0, 0, TimeSpan.Zero), RuleEngine.UnlistedAppId(@"C:\Reader\part.exe"), () => startedByIt);
+        Assert.Equal(allowed, answer.Decision.Allowed);
+    }
+
     private static LimiterConfig Fresh() => DefaultConfig.AddKnownFolders(AppGroups.Ensure(DefaultConfig.Create())) with { Enabled = true };
 
     private static LimiterConfig Sorted(LimiterConfig config, params AppToSort[] apps) => AppCategories.AutoSort(config, apps, AppCategories.BuiltIn).Config;
