@@ -99,7 +99,7 @@ internal sealed class ParentForm : ChromeForm
         var response = await PipeClient.SendAsync(request);
         if (!response.Ok && !IsLocked && response.Error is { } error
             && (error.StartsWith("Wrong PIN", StringComparison.Ordinal) || error.StartsWith("Too many wrong PINs", StringComparison.Ordinal)))
-            Lock("The PIN has changed. Type the new PIN to carry on.");
+            Lock(error.StartsWith("Too many", StringComparison.Ordinal) ? error : "The PIN has changed. Type the new PIN to carry on.");
         return response;
     }
 
