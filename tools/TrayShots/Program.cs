@@ -79,6 +79,8 @@ internal static class Program
         SaveWindow("pctime", form, check: false);
         Check("pctime", pages["pctime"]);
         form.Size = form.MinimumSize;
+        // Off, with times that take two lines.
+        form.ShowStatus(status with { PcHours = new PcHours { Schedule = AppGroups.StarterSchedule() } });
         SaveWindow("pctime-narrow", form, check: false);
         Check("pctime-narrow", pages["pctime"]);
         form.Size = size;
