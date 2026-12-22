@@ -21,8 +21,9 @@ public static class SecuritySoftware
     {
         var path = (fullPath ?? "").Replace('/', '\\');
         if (TopFolder(path, folders) is null) return false;
+        // Antivirus often keeps others out of its folders, so one that can't be looked in doesn't count against it.
         var (publisher, details, isBrowser) = facts(path);
-        if (publisher is null || isBrowser || Signers.Organisation(publisher) is not { Length: > 0 } company) return false;
+        if (publisher is null || isBrowser is true || Signers.Organisation(publisher) is not { Length: > 0 } company) return false;
         var file = path[(path.LastIndexOf('\\') + 1)..];
         if (OrdinaryApps.IsMatch($"{file} | {details}")) return false;
         if (KnownPrograms.Current.Security.Any(c => Signers.IsBy(publisher, c))) return true;

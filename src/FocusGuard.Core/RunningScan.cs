@@ -30,7 +30,7 @@ public static class RunningScan
         var exe = path.Split('\\').Last();
         if (!exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || AppFolders.Of(path).Length == 0) return false;
         if (path.StartsWith(folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return false;
-        if (facts.HasBrowserEngine || PcHelpers.IsWebView(path)) return false;
+        if (facts.HasBrowserEngine is not false || PcHelpers.IsWebView(path)) return false;
         if (categories.GamePaths.Any(p => path.Contains(p, StringComparison.OrdinalIgnoreCase))) return false;
         if (AppCategories.StorePackage(path) is not null && storeCategory is null) return false;
 
