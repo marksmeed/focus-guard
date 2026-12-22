@@ -28,6 +28,8 @@ public enum ActivityType
     Alert,
     /// <summary>A website that was visited. Only for showing: these are kept by <see cref="SiteVisitLog"/>.</summary>
     Visited,
+    /// <summary>Words that were searched for. Only for showing, the same.</summary>
+    Searched,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

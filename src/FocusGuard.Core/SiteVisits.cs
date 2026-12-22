@@ -1,11 +1,13 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FocusGuard.Core;
 
-/// <summary>A website that was on the screen, for the parent's list. Only the site's name, never the page or a search.</summary>
+/// <summary>A website that was on the screen, for the parent's list. Only the site's name, never the page.</summary>
 /// <param name="At">When it was opened.</param>
 /// <param name="Seconds">How long it was showing, adding up the looks.</param>
-public sealed record SiteVisit(DateTimeOffset At, string Site, string Name, int Seconds)
+/// <param name="Search">The words searched for there, which only a parent can have kept, or null for the visit itself.</param>
+public sealed record SiteVisit(DateTimeOffset At, string Site, string Name, int Seconds, [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Search = null)
 {
     /// <summary>"Less than a minute", "About 12 minutes".</summary>
     public string HowLong() => Seconds < 60 ? "Less than a minute" : $"About {ActivityLog.Duration(Seconds / 60)}";
@@ -30,13 +32,15 @@ public sealed class SiteVisitLog
         public double Seconds;
         public DateTimeOffset SeenAt, SavedAt;
         public SiteVisit Now => Visit with { Seconds = (int)Seconds };
+        /// <summary>A page that was only passed through isn't worth a row, but a search often is only on its way somewhere.</summary>
+        public bool Counts => Seconds >= ShortestSeconds || Visit.Search is not null;
     }
 
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly object _gate = new();
     private readonly string _path;
     private readonly List<SiteVisit> _done;
-    private readonly Dictionary<string, Open> _open = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Site, string? Search), Open> _open = new();
 
     public SiteVisitLog(string path, DateTimeOffset now)
     {
@@ -46,28 +50,29 @@ public sealed class SiteVisitLog
         if (lines > _done.Count) Rewrite(); // Too old, or saved more than once.
     }
 
-    /// <summary>One look: the sites showing right now, each with the name to show.</summary>
-    public void Note(IEnumerable<(string Site, string Name)> showing, DateTimeOffset now)
+    /// <summary>One look: the sites showing right now, each with the name to show, and any searches as rows of their own.</summary>
+    public void Note(IEnumerable<(string Site, string Name, string? Search)> showing, DateTimeOffset now)
     {
         lock (_gate)
         {
-            foreach (var (site, name) in showing.DistinctBy(s => s.Site))
+            foreach (var (site, name, search) in showing.DistinctBy(s => (s.Site, s.Search)))
             {
-                if (_open.TryGetValue(site, out var visit) && now >= visit.SeenAt && now - visit.SeenAt <= SameVisit)
+                var key = (site, search);
+                if (_open.TryGetValue(key, out var visit) && now >= visit.SeenAt && now - visit.SeenAt <= SameVisit)
                 {
                     if (now - visit.SeenAt <= LongestLook) visit.Seconds += (now - visit.SeenAt).TotalSeconds;
                     visit.SeenAt = now;
                 }
                 else
                 {
-                    if (visit is not null) Finish(site, visit);
-                    _open[site] = visit = new Open { Visit = new SiteVisit(now, site, name, 0), SeenAt = now, SavedAt = now };
+                    if (visit is not null) Finish(key, visit);
+                    _open[key] = visit = new Open { Visit = new SiteVisit(now, site, name, 0, search), SeenAt = now, SavedAt = now };
                 }
                 if (now - visit.SavedAt < SaveEvery) continue;
                 visit.SavedAt = now;
                 Append(visit.Now);
             }
-            foreach (var (site, visit) in _open.Where(o => now - o.Value.SeenAt > SameVisit || now < o.Value.SeenAt).ToList()) Finish(site, visit);
+            foreach (var (key, visit) in _open.Where(o => now - o.Value.SeenAt > SameVisit || now < o.Value.SeenAt).ToList()) Finish(key, visit);
         }
     }
 
@@ -75,22 +80,40 @@ public sealed class SiteVisitLog
     public void Flush()
     {
         lock (_gate)
-            foreach (var (site, visit) in _open.ToList()) Finish(site, visit);
+            foreach (var (key, visit) in _open.ToList()) Finish(key, visit);
+    }
+
+    /// <summary>Removes visits past their 30 days, also when nothing new is being added.</summary>
+    public void DropOld(DateTimeOffset now)
+    {
+        lock (_gate)
+            if (_done.RemoveAll(v => now - v.At > KeepFor) > 0) Rewrite();
+    }
+
+    /// <summary>Deletes the whole list, or only the words searched for.</summary>
+    public void Delete(bool onlySearches)
+    {
+        lock (_gate)
+        {
+            _done.RemoveAll(v => !onlySearches || v.Search is not null);
+            foreach (var key in _open.Keys.Where(k => !onlySearches || k.Search is not null).ToList()) _open.Remove(key);
+            Rewrite();
+        }
     }
 
     /// <summary>The newest visits first.</summary>
     public List<SiteVisit> Recent(DateTimeOffset since, int max)
     {
         lock (_gate)
-            return _done.Concat(_open.Values.Select(o => o.Now).Where(v => v.Seconds >= ShortestSeconds))
+            return _done.Concat(_open.Values.Where(o => o.Counts).Select(o => o.Now))
                 .Where(v => v.At >= since).OrderByDescending(v => v.At).Take(max).ToList();
     }
 
-    /// <summary>A page that was only passed through isn't worth a row.</summary>
-    private void Finish(string site, Open visit)
+    private void Finish((string, string?) key, Open visit)
     {
-        _open.Remove(site);
-        if (visit.Now is not { Seconds: >= ShortestSeconds } done) return;
+        _open.Remove(key);
+        if (!visit.Counts) return;
+        var done = visit.Now;
         _done.Add(done);
         if (_done.Count <= MaxVisits && done.At - _done[0].At <= KeepFor)
         {
@@ -104,7 +127,7 @@ public sealed class SiteVisitLog
 
     private static (List<SiteVisit> Visits, int Lines) Load(string path)
     {
-        var visits = new Dictionary<(DateTimeOffset, string), SiteVisit>();
+        var visits = new Dictionary<(DateTimeOffset, string, string?), SiteVisit>();
         var lines = 0;
         try
         {
@@ -113,7 +136,7 @@ public sealed class SiteVisitLog
                 lines++;
                 try
                 {
-                    if (JsonSerializer.Deserialize<SiteVisit>(line, Json) is { Site: not null, Name: not null } v) visits[(v.At, v.Site)] = v;
+                    if (JsonSerializer.Deserialize<SiteVisit>(line, Json) is { Site: not null, Name: not null } v) visits[(v.At, v.Site, v.Search)] = v;
                 }
                 catch (JsonException)
                 {

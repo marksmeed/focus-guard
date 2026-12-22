@@ -306,7 +306,8 @@ public sealed class LimiterRuntime
     /// The tray says which sites are showing in the child's browser windows. Notes them for the parent's list and,
     /// when website rules are on, works out warnings, countdowns and which tabs to close.
     /// </summary>
-    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now, bool locked = false)
+    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now, bool locked = false,
+        IReadOnlyList<SiteSearch>? searches = null)
     {
         SiteScan scan;
         var verdicts = new List<SiteVerdict>();
@@ -322,7 +323,7 @@ public sealed class LimiterRuntime
             {
                 _sitesClosingSoon = new();
                 _siteGroupsInUse = new();
-                if (!locked) NoteVisits(hosts, now);
+                if (!locked) NoteVisits(hosts, searches, now);
                 return verdicts;
             }
             PruneExpired(now);
@@ -333,7 +334,7 @@ public sealed class LimiterRuntime
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
             // The browser's own "blocked" page isn't a visit. Those are on the Activity page.
-            if (!locked) NoteVisits(scan.Verdicts.Where(v => !v.CloseNow).Select(v => v.Page), now);
+            if (!locked) NoteVisits(scan.Verdicts.Where(v => !v.CloseNow).Select(v => v.Page).ToList(), searches, now);
             foreach (var host in background.Where(SiteNames.IsPage).Distinct().Take(100).Except(hosts))
             {
                 // The same countdown applies whether or not the tab is showing.
@@ -351,11 +352,18 @@ public sealed class LimiterRuntime
         return verdicts;
     }
 
-    private void NoteVisits(IEnumerable<string> pages, DateTimeOffset now)
+    private void NoteVisits(List<string> pages, IReadOnlyList<SiteSearch>? searches, DateTimeOffset now)
     {
         if (!_config.SiteHistoryOn) return;
-        _siteVisits?.Note(pages.Select(p => SiteNames.MainSite(SiteNames.HostOf(p))).Select(s => (s, SiteNames.Display(s))), now);
+        static (string, string, string?) Row(string page, string? words) => SiteNames.MainSite(SiteNames.HostOf(page)) is var site ? (site, SiteNames.Display(site), words) : default;
+        var words = _config.SearchWordsOn ? (searches ?? Array.Empty<SiteSearch>()).Take(20).Where(s => s is { Page: not null, Words: not null } && pages.Contains(s.Page)) : Array.Empty<SiteSearch>();
+        _siteVisits?.Note(pages.Select(p => Row(p, null)).Concat(words.Select(s => Row(s.Page, SearchWords.Clean(s.Words)))), now);
     }
+
+    public void DeleteSiteVisits(bool onlySearches) => _siteVisits?.Delete(onlySearches);
+
+    /// <summary>Keeps the list to 30 days, also when it's off or no website is opened.</summary>
+    public void DropOldSiteVisits(DateTimeOffset now) => _siteVisits?.DropOld(now);
 
     public List<SiteVisit> RecentSiteVisits(DateTimeOffset now) => _siteVisits?.Recent(now - SiteVisitLog.KeepFor, 2000) ?? new();
 
@@ -1034,6 +1042,7 @@ public sealed class LimiterRuntime
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
                 SiteHistoryOn = _config.SiteHistoryOn,
+                SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),

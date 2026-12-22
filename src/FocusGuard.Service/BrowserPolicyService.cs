@@ -65,6 +65,7 @@ public sealed class BrowserPolicyService : BackgroundService
 
         if (now - _trayCheckedAt < TrayCheckInterval && now >= _trayCheckedAt) return;
         _trayCheckedAt = now;
+        _runtime.DropOldSiteVisits(now);
         if (_runtime.Config.Enabled) KeepTrayRunning(childSessions.Select(s => s.Id));
     }
 

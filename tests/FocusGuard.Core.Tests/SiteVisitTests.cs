@@ -10,7 +10,7 @@ public class SiteVisitTests : IDisposable
 
     private static void Look(SiteVisitLog log, string site, double fromSeconds, double toSeconds)
     {
-        for (var s = fromSeconds; s <= toSeconds; s += 2) log.Note(new[] { (site, site) }, Start.AddSeconds(s));
+        for (var s = fromSeconds; s <= toSeconds; s += 2) log.Note(new[] { (site, site, (string?)null) }, Start.AddSeconds(s));
     }
 
     [Fact]
@@ -41,6 +41,54 @@ public class SiteVisitTests : IDisposable
     }
 
     [Fact]
+    public void A_search_is_a_row_of_its_own_however_short()
+    {
+        var log = new SiteVisitLog(File, Start);
+        log.Note(new[] { ("google.com", "Google", (string?)null), ("google.com", "Google", "volcano facts") }, Start);
+        log.Note(new[] { ("google.com", "Google", (string?)"volcano facts") }, Start.AddSeconds(60)); // Back to the results.
+        log.Flush();
+        var search = Assert.Single(new SiteVisitLog(File, Start.AddHours(1)).Recent(Start, 10));
+        Assert.Equal(("google.com", "volcano facts"), (search.Site, search.Search));
+    }
+
+    [Fact]
+    public void The_list_can_be_deleted_and_old_visits_go_without_new_ones()
+    {
+        var log = new SiteVisitLog(File, Start);
+        Look(log, "bbc.co.uk", 0, 90);
+        log.Note(new[] { ("google.com", "Google", (string?)"volcano facts") }, Start.AddSeconds(92));
+        log.Delete(onlySearches: true);
+        Assert.Equal("bbc.co.uk", Assert.Single(log.Recent(Start, 10)).Site);
+        Assert.DoesNotContain("volcano", System.IO.File.ReadAllText(File));
+        log.Flush();
+        log.DropOld(Start.AddDays(31));
+        Assert.Equal("", System.IO.File.ReadAllText(File));
+
+        Look(log, "bbc.co.uk", 100, 190);
+        log.Delete(onlySearches: false);
+        Assert.Empty(log.Recent(Start, 10));
+        Assert.Equal("", System.IO.File.ReadAllText(File));
+    }
+
+    [Theory]
+    [InlineData("https://www.google.com/search?q=volcano+facts&sca_esv=abc&ved=secret", "volcano facts")]
+    [InlineData("google.co.uk/search?hl=en&q=caf%C3%A9%20%22near%20me%22#top", "café \"near me\"")]
+    [InlineData("https://www.google.com/search?q=volcano facts", "volcano facts")]
+    [InlineData("https://www.bing.com/images/search?q=cats", "cats")]
+    [InlineData("https://www.youtube.com/results?search_query=minecraft+houses", "minecraft houses")]
+    [InlineData("https://www.youtube.com/watch?v=1&q=private", null)]
+    [InlineData("https://accounts.google.com/search?q=private", null)]
+    [InlineData("https://www.google.com/maps?q=1+Home+Street", null)]
+    [InlineData("https://google.evil.test/search?q=x", null)]
+    [InlineData("https://www.nhs.uk/search?q=private", null)]
+    [InlineData("https://www.google.com/search?q=", null)]
+    [InlineData("https://www.google.com/search", null)]
+    [InlineData("volcano facts", null)]
+    [InlineData(null, null)]
+    public void Only_the_words_searched_for_are_taken_and_only_from_known_search_sites(string? address, string? words) =>
+        Assert.Equal(words, SearchWords.FromAddress(address)?.Words);
+
+    [Fact]
     public void Visits_are_dropped_after_30_days()
     {
         var log = new SiteVisitLog(File, Start);
@@ -54,7 +102,7 @@ public class SiteVisitTests : IDisposable
     public void Several_windows_and_a_clock_put_back_are_fine()
     {
         var log = new SiteVisitLog(File, Start);
-        for (var s = 0; s <= 20; s += 2) log.Note(new[] { ("a.test", "A"), ("b.test", "B"), ("a.test", "A") }, Start.AddSeconds(s));
+        for (var s = 0; s <= 20; s += 2) log.Note(new[] { ("a.test", "A", (string?)null), ("b.test", "B", null), ("a.test", "A", null) }, Start.AddSeconds(s));
         Look(log, "a.test", -600, -590);
         Assert.Equal(new[] { 20, 20, 10 }, log.Recent(Start.AddDays(-1), 10).Select(v => v.Seconds));
     }

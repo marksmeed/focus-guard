@@ -102,6 +102,7 @@ internal sealed class TrayContext : ApplicationContext
 
         _status = response.Status;
         _historyItem.Visible = _status.SiteHistoryOn;
+        _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
         _statusItem.Text = text;
         _icon.Text = Truncate("FocusGuard: " + text, 63);

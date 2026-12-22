@@ -1,0 +1,46 @@
+using System.Text.RegularExpressions;
+
+namespace FocusGuard.Core;
+
+/// <summary>Words searched for on a page that is open. <paramref name="Page"/> is as <see cref="SiteNames.PageFromAddress"/> gives it.</summary>
+public sealed record SiteSearch(string Page, string Words);
+
+/// <summary>
+/// The words typed into Google, Bing or YouTube, read from the address of the results. Everything else in an address can
+/// hold private things (names, sign-in codes), so nothing but these words is ever taken, and only from these sites.
+/// </summary>
+public static class SearchWords
+{
+    private const int MaxLength = 200;
+
+    private static readonly Regex Google = new(@"^google\.(com|[a-z]{2}|(co|com)\.[a-z]{2})$", RegexOptions.CultureInvariant);
+
+    public static SiteSearch? FromAddress(string? address)
+    {
+        address = address?.Trim() ?? "";
+        if (SiteNames.PageFromAddress(address) is not { } page) return null;
+        var host = SiteNames.HostOf(page);
+        if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
+        var rest = address[(address.IndexOf("://", StringComparison.Ordinal) is var scheme and >= 0 ? scheme + 3 : 0)..];
+        rest = rest.Split('#')[0];
+        var question = rest.IndexOf('?');
+        var slash = rest.IndexOf('/');
+        if (slash < 0 || question < slash) return null;
+        var path = rest[slash..question].TrimEnd('/').ToLowerInvariant();
+        var name = Google.IsMatch(host) && path == "/search" ? "q"
+            : host == "bing.com" && path is "/search" or "/images/search" or "/videos/search" ? "q"
+            : host is "youtube.com" or "m.youtube.com" && path == "/results" ? "search_query"
+            : null;
+        if (name is null) return null;
+        var value = rest[(question + 1)..].Split('&').FirstOrDefault(p => p.StartsWith(name + "=", StringComparison.Ordinal));
+        if (value is null || Clean(Uri.UnescapeDataString(value[(name.Length + 1)..].Replace('+', ' '))) is not { Length: > 0 } words) return null;
+        return new SiteSearch(page, words);
+    }
+
+    /// <summary>One line of a sensible length.</summary>
+    public static string Clean(string words)
+    {
+        var line = string.Join(' ', new string(words.Select(c => char.IsControl(c) ? ' ' : c).ToArray()).Split(' ', StringSplitOptions.RemoveEmptyEntries));
+        return line.Length <= MaxLength ? line : line[..MaxLength];
+    }
+}

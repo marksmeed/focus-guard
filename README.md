@@ -68,7 +68,8 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
 - Websites visited, with when and roughly how long they were showing, are kept in `site-visits.jsonl` for 30 days, for the
-  parent to read on the Activity page. Names only, never pages or searches, and never sent with a report. On unless a parent
+  parent to read on the Activity page. Names only, never pages, and never sent with a report. A parent can also have the words
+  searched for on Google, Bing and YouTube kept (off to start with); nothing else in an address ever is. On unless a parent
   turns it off; the child's menu by the clock says when it's on. Private windows are included, because the browser's own
   address bar is read. Firefox and other browsers can't be seen, and are blocked while website rules are on.
 - Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a

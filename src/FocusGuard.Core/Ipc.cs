@@ -63,6 +63,10 @@ public static class IpcCommands
     public const string SiteVisits = "siteVisits";
     /// <summary>Turn the list of websites visited on or off (Enabled). Needs the PIN.</summary>
     public const string SetSiteHistory = "setSiteHistory";
+    /// <summary>Keep the words searched for in that list, or not (Enabled). Needs the PIN.</summary>
+    public const string SetSearchWords = "setSearchWords";
+    /// <summary>Delete the list of websites visited, or only the search words in it (OnlySearches). Needs the PIN.</summary>
+    public const string DeleteSiteVisits = "deleteSiteVisits";
     /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
@@ -109,6 +113,10 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For DeleteSiteVisits.</summary>
+    public bool OnlySearches { get; init; }
+    /// <summary>For SitesOpen: words searched for on the pages showing.</summary>
+    public List<SiteSearch>? Searches { get; init; }
     /// <summary>For SitesOpen: the PC is locked, so nobody is looking at them.</summary>
     public bool ScreenLocked { get; init; }
     /// <summary>For SitesOpen: what the browser extensions among those call themselves, by id.</summary>
@@ -191,6 +199,7 @@ public sealed record StatusInfo
     public bool AutoSortApps { get; init; }
     public bool SiteHistoryOn { get; init; }
     public bool SiteHistoryTold { get; init; }
+    public bool SearchWordsOn { get; init; }
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();

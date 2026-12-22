@@ -423,6 +423,17 @@ Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Ou
 Start-Sleep 8
 & $browser "--user-data-dir=$userData" --incognito "http://private.test:$port/secret-page"
 function Visits { (Send @{ command = 'siteVisits' }).siteVisits }
+# Searches are only kept once a parent turns that on.
+Send @{ command = 'setSiteGroup'; site = 'bing.com'; group = 'Always' } | Out-Null
+Start-Sleep 8
+Open 'https://www.bing.com/search?q=first+words&form=QBLH'
+Start-Sleep 12
+Check 'Searches: not kept to start with' 1 { -not (Visits | Where-Object search) }
+Send @{ command = 'setSearchWords'; enabled = $true } | Out-Null
+Open 'https://www.bing.com/search?q=second+words&form=QBLH'
+Check 'Searches: the words are listed once a parent turns that on' 30 { Visits | Where-Object { $_.search -eq 'second words' } }
+OpenTabs
+Visits | Where-Object search | ForEach-Object { Write-Host "      $($_.name): $($_.search)" }
 Check 'Visited: a site in a private window is listed' 40 { Visits | Where-Object { $_.site -eq 'private.test' -and $_.seconds -ge 5 } }
 Visits | ForEach-Object { Write-Host "      $($_.at) $($_.name), $($_.seconds) s" }
 Check 'Visited: an allowed site is listed' 1 { Visits | Where-Object { $_.site -eq 'school.test' -and $_.seconds -ge 5 } }
@@ -431,6 +442,9 @@ Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 
 Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'other.test' }
 Start-Sleep 65
 Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
+
+Send @{ command = 'deleteSiteVisits' } | Out-Null
+Check 'Visited: deleting the list removes what was kept' 1 { -not ((Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl") -match 'school|words') }
 
 # A browser window that doesn't answer.
 Get-Process chrome | Where-Object MainWindowTitle | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }

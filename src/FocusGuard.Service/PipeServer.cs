@@ -146,6 +146,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeleteGroup:
             case IpcCommands.SiteVisits:
             case IpcCommands.SetSiteHistory:
+            case IpcCommands.SetSearchWords:
+            case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetWebsites:
@@ -257,6 +259,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
         IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
         IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
+        IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
+        IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
@@ -538,6 +542,23 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse DeleteSiteVisits(IpcRequest request, DateTimeOffset now)
+    {
+        _runtime.DeleteSiteVisits(request.OnlySearches);
+        var what = request.OnlySearches ? "Search words" : "Websites visited";
+        NoteSetting(what, "Deleted", $"{what} kept so far were deleted", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetSearchWords(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to keep the words searched for.");
+        var changed = _runtime.Config.SearchWordsOn != on;
+        _runtime.UpdateConfig(c => c with { SearchWordsOn = on });
+        if (changed) NoteSetting("Search words", on ? "Turned on" : "Turned off", $"Keeping search words was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private IpcResponse SetBrowserGamesOff(IpcRequest request, DateTimeOffset now)
     {
         if (request.Enabled is not { } off) return IpcResponse.Fail("Say whether to block the browsers' own games.");
@@ -568,7 +589,7 @@ public sealed class PipeServer : BackgroundService
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
-        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now, request.ScreenLocked);
+        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now, request.ScreenLocked, request.Searches);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
     }

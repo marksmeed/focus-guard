@@ -827,7 +827,7 @@ internal sealed class ParentForm : ChromeForm
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
-                     "Your rules, PIN and parent email stay on this PC. For websites, only the site's name and when and how long it was open are kept, for 30 days, never the page. You can turn that list off on the Activity page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
+                     "Your rules, PIN and parent email stay on this PC. For websites, only the site's name and when and how long it was open are kept, for 30 days, never the page. Words searched for are kept only if you turn that on. Both switches are on the Activity page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
@@ -939,7 +939,9 @@ internal sealed class ParentForm : ChromeForm
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
         _historyOn.Checked = status.SiteHistoryOn;
-        if (status.PinSet && !status.SiteHistoryTold && Visible) BeginInvoke(async () => await TellAboutHistoryAsync());
+        _searchesOn.Checked = status.SearchWordsOn;
+        _searchesOn.Enabled = status.SiteHistoryOn;
+        if (status.PinSet && !status.SiteHistoryTold && Visible && !IsLocked) BeginInvoke(async () => await TellAboutHistoryAsync());
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
         _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";
@@ -1219,8 +1221,25 @@ internal sealed class ParentForm : ChromeForm
         {
             if (_last is null) return;
             var on = !_last.SiteHistoryOn;
-            await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = on },
+            var delete = !on ? AskToDelete("the list of websites visited") : DialogResult.No;
+            if (delete == DialogResult.Cancel || IsLocked) { _historyOn.Checked = !on; return; }
+            var saved = await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = on },
                 on ? "FocusGuard will list the websites visited." : "Websites visited won't be listed from now on.");
+            if (saved && delete == DialogResult.Yes) await SendAsync(new IpcRequest { Command = IpcCommands.DeleteSiteVisits }, "The list is off, and what was kept is deleted.");
+            await LoadActivityAsync();
+        };
+        _historySwitch.Controls.Add(_searchesOn);
+        _historySwitch.Controls.Add(new Label { Text = "Search words", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(4, 5, 0, 0) });
+        _searchesOn.AccessibleName = "Keep the words searched for";
+        _searchesOn.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.SearchWordsOn;
+            var delete = !on ? AskToDelete("the search words") : DialogResult.No;
+            if (delete == DialogResult.Cancel || IsLocked) { _searchesOn.Checked = !on; return; }
+            var saved = await SendAsync(new IpcRequest { Command = IpcCommands.SetSearchWords, Enabled = on },
+                on ? "Words searched for on Google, Bing and YouTube will be listed too." : "Words searched for won't be listed from now on.");
+            if (saved && delete == DialogResult.Yes) await SendAsync(new IpcRequest { Command = IpcCommands.DeleteSiteVisits, OnlySearches = true }, "Search words are off, and what was kept is deleted.");
             await LoadActivityAsync();
         };
         views.Controls.Add(_historySwitch);
@@ -1262,31 +1281,42 @@ internal sealed class ParentForm : ChromeForm
 
     private bool _showVisits;
     private readonly ToggleSwitch _historyOn = new() { Margin = new Padding(12, 2, 0, 0) };
+    private readonly ToggleSwitch _searchesOn = new() { Margin = new Padding(12, 2, 0, 0) };
     private readonly FlowLayoutPanel _historySwitch = new() { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Visible = false };
 
     private async Task LoadVisitsAsync()
     {
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.SiteVisits, Pin = _pin });
         if (!response.Ok || response.SiteVisits is null || !_showVisits) return;
-        _activity.SetEntries(response.SiteVisits.Select(v => new ActivityEntry(v.At, ActivityType.Visited, v.Name, v.HowLong())).ToList(), "No websites yet",
+        _activity.SetEntries(response.SiteVisits.Select(v => v.Search is { } words
+                ? new ActivityEntry(v.At, ActivityType.Searched, $"\u201C{words}\u201D", $"Searched on {v.Name}")
+                : new ActivityEntry(v.At, ActivityType.Visited, v.Name, v.HowLong())).ToList(), "No websites yet",
             "Websites opened in Chrome, Edge or Brave show here, private windows included. Other browsers don't.");
-        _activitySummary.Text = "Names only, never the pages or searches. Kept on this PC for 30 days. Works in Chrome, Edge and Brave.";
+        _activitySummary.Text = (_last?.SearchWordsOn == true ? "Names and search words only, never the pages." : "Names only, never the pages or searches.") + " Kept on this PC for 30 days. Works in Chrome, Edge and Brave.";
     }
 
-    private bool _historyAsked;
+    /// <summary>When keeping something is turned off: should what was kept so far go too? Cancel leaves it on.</summary>
+    private DialogResult AskToDelete(string what) => MessageBox.Show(this,
+        $"Delete {what} kept so far as well?\n\nIf you choose No, what was kept stays for up to 30 days.",
+        "Websites visited", MessageBoxButtons.YesNoCancel, MessageBoxIcon.Question);
+
+    private bool _askingAboutHistory;
 
     /// <summary>Says once that the websites visited are listed, because that is on unless a parent turns it off.</summary>
     private async Task TellAboutHistoryAsync()
     {
-        if (_historyAsked) return;
-        _historyAsked = true;
+        if (_askingAboutHistory || IsLocked) return;
+        _askingAboutHistory = true;
         var keep = MessageBox.Show(this,
             "FocusGuard keeps a list of the websites visited on this PC, for you to look at on the Activity page.\n\n" +
             "It keeps the websites' names only, never the pages or searches. The list stays on this PC and goes back 30 days. " +
             "Your child can see that it's on, in FocusGuard's menu by the clock.\n\nKeep the list on?",
             "Websites visited", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
-        await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = keep },
-            keep ? "The websites visited are on the Activity page." : "Websites visited won't be listed.");
+        // If the panel locked in the meantime, the answer isn't saved, and the question comes back once it's unlocked.
+        if (!IsLocked)
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = keep },
+                keep ? "The websites visited are on the Activity page." : "Websites visited won't be listed.");
+        _askingAboutHistory = false;
     }
 
     private async Task LoadActivityAsync()

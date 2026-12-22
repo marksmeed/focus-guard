@@ -22,6 +22,7 @@ internal sealed class BrowserWatcher : IDisposable
     private sealed class WindowState
     {
         public string? Page;      // The site and path, e.g. "bbc.co.uk/iplayer".
+        public SiteSearch? Search; // Words searched for on it.
         public string RememberedAs = "";
         public string Title = "";
         public bool Blocked;      // The page showing was not allowed when last checked.
@@ -103,7 +104,8 @@ internal sealed class BrowserWatcher : IDisposable
         var showing = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_playing).Distinct().ToList();
         var background = windows.Where(w => w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_marks.Values.Select(m => m.Page)).Distinct().ToList();
         var unreadable = windows.Where(w => _states[w.Handle] is var s && s.Unread >= (s.Frozen ? FrozenLimit : UnreadLimit)).Select(w => w.ProcessId).Distinct().ToList();
-        var response = Ask(showing, background, unreadable);
+        var searches = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Search).OfType<SiteSearch>().Distinct().ToList();
+        var response = Ask(showing, background, unreadable, searches);
         if (!response.Ok) return true;
         if (response.Verdicts is null) return false;
 
@@ -129,10 +131,10 @@ internal sealed class BrowserWatcher : IDisposable
     private void CountUnread(WindowState state, bool unread) =>
         state.Unread = unread && _sinceLook is { } time ? state.Unread + time : TimeSpan.Zero;
 
-    private IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null) =>
+    private IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null, List<SiteSearch>? searches = null) =>
         PipeClient.SendAsync(new IpcRequest
         {
-            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, ScreenLocked = !BrowserWindows.DesktopShowing(), Extensions = ExtensionNames(showing.Concat(background)),
+            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, ScreenLocked = !BrowserWindows.DesktopShowing(), Extensions = ExtensionNames(showing.Concat(background)),
         }).GetAwaiter().GetResult();
 
     private readonly Dictionary<string, DateTime> _extensionsLookedFor = new();
@@ -189,6 +191,7 @@ internal sealed class BrowserWatcher : IDisposable
             state.CanRead = browsers.ShowsNoAddress(window.Handle) || browsers.CanRead(window);
         }
         CountUnread(state, address is null && !state.CanRead);
+        if (address is not null || page is null) state.Search = SearchWords.FromAddress(address);
         state.Page = page;
         state.Title = window.Title;
     }
