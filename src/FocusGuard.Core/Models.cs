@@ -181,6 +181,9 @@ public sealed record LimiterConfig
     /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
     public bool SiteHistoryTold { get; init; }
 
+    /// <summary>Stop apps the rules don't always allow from opening by themselves when the PC starts. On by default.</summary>
+    public bool StopStartupApps { get; init; } = true;
+
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
 }

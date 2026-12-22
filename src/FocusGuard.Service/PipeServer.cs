@@ -150,6 +150,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
             case IpcCommands.SetAutoSort:
+            case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
@@ -247,6 +248,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAppGroup => SetAppGroup(request, now),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
+        IpcCommands.SetStartup => SetStartup(request, now, phone),
         IpcCommands.CheckPrograms => IpcResponse.Success(null) with { LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now) },
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
@@ -573,6 +575,17 @@ public sealed class PipeServer : BackgroundService
         var changed = _runtime.Config.BrowserGamesOff != off;
         _runtime.UpdateConfig(c => c with { BrowserGamesOff = off });
         if (changed) NoteSetting("Browser games", off ? "Blocked" : "Allowed", $"The browsers' own games were {(off ? "blocked" : "allowed")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetStartup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether blocked apps can start with the PC.");
+        var changed = _runtime.Config.StopStartupApps != on;
+        _runtime.UpdateConfig(c => c with { StopStartupApps = on });
+        _log.LogInformation("Stopping blocked apps from starting with the PC is {State}", on ? "on" : "off");
+        if (changed) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Stop blocked apps starting with the PC",
+            $"Turned {(on ? "on" : "off")} {(phone is null ? "at this PC" : $"from {phone.Name}")}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

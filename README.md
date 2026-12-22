@@ -47,6 +47,10 @@ Parent overrides, all with an end time:
   **Ask for more time**, and opens the **Parent** panel. Every parent action is checked against the PIN
   inside the service, with a 5 minute lockout after 5 wrong PINs.
 - Windows itself (anything under `C:\Windows`), Microsoft Defender and FocusGuard are never closed.
+- Apps that aren't always allowed are stopped from starting with the PC, using the same switches as Task Manager's Startup
+  page (`StartupApproved`, and the Store's own for Store apps). How each one was is noted and put back when the app is
+  allowed, the setting is turned off, or FocusGuard is removed. Scheduled tasks aren't covered: those apps still open and
+  are closed. Entries shared by every account are turned back on while only a parent is using the PC.
 
 ## Website rules
 

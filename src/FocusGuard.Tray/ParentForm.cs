@@ -77,6 +77,8 @@ internal sealed class ParentForm : ChromeForm
 
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _stopStartup = new() { Anchor = AnchorStyles.Right };
+    private readonly Label _startupHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
     private readonly RadioCard _allowUnlisted = new("Allowed, except apps I block", "Anything not on a list can be used.");
     private readonly Label _updateStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -815,6 +817,25 @@ internal sealed class ParentForm : ChromeForm
         sortGrid.Controls.Add(_autoSort, 1, 0);
         sortCard.Controls.Add(sortGrid);
 
+        var startupCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var startupGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        startupGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        startupGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var startupText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        startupText.Controls.Add(Theme.Label("Stop blocked apps starting with the PC", Theme.CardTitle));
+        _startupHint.MaximumSize = new Size(500, 0);
+        startupText.Controls.Add(_startupHint);
+        _stopStartup.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.StopStartupApps;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetStartup, Enabled = on },
+                on ? "Blocked apps won't open by themselves when the PC starts." : "Apps can start with the PC again. Blocked ones are still closed.");
+        };
+        startupGrid.Controls.Add(startupText, 0, 0);
+        startupGrid.Controls.Add(_stopStartup, 1, 0);
+        startupCard.Controls.Add(startupGrid);
+
         var emailCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var emailGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         emailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -830,8 +851,12 @@ internal sealed class ParentForm : ChromeForm
         emailCard.Controls.Add(emailGrid);
 
 
-        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
-            (sortCard, SizeType.Absolute, 104), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
+            (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        // Taller than the smallest window, so it scrolls there.
+        page.AutoScroll = true;
+        page.AutoScrollMinSize = new Size(0, 678);
+        return page;
     }
 
     // ---------- About ----------
@@ -1012,6 +1037,10 @@ internal sealed class ParentForm : ChromeForm
         _searchesOn.Checked = status.SearchWordsOn;
         _searchesOn.Enabled = status.SiteHistoryOn;
         if (status.PinSet && !status.SiteHistoryTold && Visible && !IsLocked) BeginInvoke(async () => await TellAboutHistoryAsync());
+        _stopStartup.Checked = status.StopStartupApps;
+        _startupHint.Text = "Apps that are blocked or on set times won't open by themselves when the PC starts. They start again if you allow them." +
+            (!status.StopStartupApps ? "" : !status.Enabled ? "\nThis begins when you turn blocking on."
+                : status.StartupStopped.Count > 0 ? $"\nStopped: {StartupApps.Names(status.StartupStopped)}." : "\nNothing needs stopping at the moment.");
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
         _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";

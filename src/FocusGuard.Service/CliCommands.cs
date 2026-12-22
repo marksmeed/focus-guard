@@ -99,12 +99,22 @@ public static class CliCommands
         }
     }
 
-    /// <summary>remove-website-rules: takes FocusGuard's lists out of the browsers and puts back what was there before.</summary>
+    /// <summary>
+    /// remove-website-rules: takes FocusGuard's lists out of the browsers and puts back what was there before. Also lets
+    /// the apps it stopped start with the PC again: PCs that updated themselves still have an older uninstaller, which
+    /// only knows this command.
+    /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public static int RemoveWebsiteRules()
     {
-        try { BrowserPolicies.Apply(SitePolicy.None); return 0; }
-        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+        var failed = 0;
+        void Failed(Exception ex) { Console.Error.WriteLine(ex.Message); failed = 1; }
+        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed) })
+        {
+            try { putBack(); }
+            catch (Exception ex) { Failed(ex); }
+        }
+        return failed;
     }
 
     /// <summary>verify-pin &lt;pin&gt;: exit code 0 if it is the parent PIN in the saved settings, 3 if not.</summary>

@@ -258,7 +258,7 @@ public sealed class InstalledAppsScanner : BackgroundService
     internal static IEnumerable<string?> ShortcutsIn(string folder) =>
         Directory.Exists(folder) ? SafeFiles(folder, "*.lnk").Select(ResolveShortcut) : Array.Empty<string?>();
 
-    private static string? ResolveShortcut(string lnkPath)
+    internal static string? ResolveShortcut(string lnkPath)
     {
         object? link = null;
         try
