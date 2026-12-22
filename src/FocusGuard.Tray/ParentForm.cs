@@ -281,7 +281,7 @@ internal sealed class ParentForm : ChromeForm
         {
             if (_last is null) return;
             var turnOn = !_last.Enabled;
-            if (turnOn) ShowMessage(true, "One moment…");
+            if (turnOn) ShowMessage(true, "Checking what is running first. This can take a minute.");
             await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
                 turnOn ? "Blocking is on." : "Blocking is off (setup mode). Nothing will be closed.");
         };
@@ -873,7 +873,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task SetDefaultAsync(Group group)
     {
         if (_last?.DefaultGroup == group) return;
-        if (group == Group.Blocked) ShowMessage(true, "One moment…");
+        if (group == Group.Blocked) ShowMessage(true, "Checking what is running first. This can take a minute.");
         await SendAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
             group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
     }

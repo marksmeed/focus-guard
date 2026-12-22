@@ -100,6 +100,9 @@ public sealed record Rule
 
     /// <summary>Running when the PC was checked, and left open until a parent or the updated lists decide (see <see cref="RunningScan"/>).</summary>
     public bool Unchecked { get; init; }
+
+    /// <summary>For an unsigned app that is waiting to be checked: only this very file counts, so the rule ends when the file changes.</summary>
+    public string? Sha256 { get; init; }
 }
 
 public sealed record LimiterConfig

@@ -1,3 +1,4 @@
+using FocusGuard.Core;
 using System.Runtime.InteropServices;
 using System.Text;
 
@@ -335,25 +336,46 @@ internal static class NativeMethods
 
     /// <summary>
     /// Whether the file at this path is the one the process was started from. Windows can keep giving the old path after a
-    /// folder is renamed, so the path alone doesn't say. Null when Windows can't tell, or there is no file there.
+    /// folder is renamed, so the path alone doesn't say. Also yes for a program that has closed and for one that
+    /// Windows itself protects.
     /// </summary>
-    public static bool? RunsFrom(int processId, string path)
+    public static OwnFile RunsFrom(int processId, string path)
     {
         const uint queryInformation = 0x400, execute = 0x100020, shareAll = 7, openExisting = 3; // execute = SYNCHRONIZE | FILE_EXECUTE
-        const int imageFileMapping = 44, notTheSame = unchecked((int)0xC0000001), accessDenied = 5;
+        const int imageFileMapping = 44, notTheSame = unchecked((int)0xC0000001), noSuchProcess = 87;
         var process = OpenProcess(queryInformation, false, processId);
-        if (process == IntPtr.Zero) return null; // It exited, or is protected by Windows.
+        if (process == IntPtr.Zero)
+            return Marshal.GetLastWin32Error() == noSuchProcess || IsProtected(processId) ? OwnFile.Yes : OwnFile.NotConfirmed;
         try
         {
             using var file = CreateFile(path, execute, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
-            // Windows' own services can open every program that people can run.
-            if (file.IsInvalid) return Marshal.GetLastWin32Error() == accessDenied ? false : null;
+            if (file.IsInvalid) return OwnFile.NotConfirmed;
             var handle = file.DangerousGetHandle();
-            return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch { 0 => true, notTheSame => false, _ => null };
+            return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch
+            {
+                0 => OwnFile.Yes, notTheSame => OwnFile.No, _ => OwnFile.NotConfirmed,
+            };
         }
         finally
         {
             CloseHandle(process);
+        }
+    }
+
+    /// <summary>True for a program that Windows protects from every other, which it only does for ones Microsoft approved.</summary>
+    private static bool IsProtected(int processId)
+    {
+        const int protectionLevelInfo = 7;
+        const uint none = 0xFFFFFFFE;
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            return GetProcessInformation(handle, protectionLevelInfo, out var level, sizeof(uint)) && level != none;
+        }
+        finally
+        {
+            CloseHandle(handle);
         }
     }
 

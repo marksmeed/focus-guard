@@ -4,7 +4,7 @@ using Microsoft.Win32;
 
 namespace FocusGuard.Service;
 
-/// <summary>Finds the programs running now for the people FocusGuard limits, and the ones set to start with Windows.</summary>
+/// <summary>Finds the programs running now for the people FocusGuard limits, and the ones set to start for everyone.</summary>
 internal static class RunningPrograms
 {
     private static readonly string[] RunKeys =
@@ -13,17 +13,18 @@ internal static class RunningPrograms
     };
 
     /// <summary>The ones FocusGuard doesn't know and may leave open (see <see cref="RunningScan"/>).</summary>
-    public static List<FoundProgram> Unknown(Func<int, bool> isLimited, CategoryList categories)
+    public static List<FoundProgram> Unknown(Func<int, bool> isLimited, CategoryList categories, Func<string, string?> storeCategory)
     {
         var found = new Dictionary<string, FoundProgram>(StringComparer.OrdinalIgnoreCase);
         void Look(string path, Func<bool> isHelper)
         {
             if (found.ContainsKey(path)) return;
             var name = Name(path);
-            if (!RunningScan.MayLeaveOpen(path, name, ProgramFiles.Folders, categories)) return;
+            if (!RunningScan.MayLeaveOpen(path, name, ProgramFiles.FactsFor(path), ProgramFiles.Folders, categories, storeCategory(path))) return;
             if (Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsSecuritySoftware(path) ||
                 ProgramFiles.IsOwnSetup(path) || isHelper()) return;
-            found[path] = new FoundProgram(path, name, ProgramFiles.Publisher(path));
+            var publisher = ProgramFiles.Publisher(path);
+            found[path] = new FoundProgram(path, name, publisher, Signers.Organisation(publisher) is null ? ProgramFiles.Sha256(path) : null);
         }
 
         var sessions = new Dictionary<int, bool>();
@@ -32,7 +33,7 @@ internal static class RunningPrograms
             {
                 if (process.SessionId == 0 || process.Id == Environment.ProcessId) continue;
                 if (!sessions.TryGetValue(process.SessionId, out var limited)) sessions[process.SessionId] = limited = isLimited(process.SessionId);
-                if (!limited || NativeMethods.GetProcessPath(process.Id) is not { } path || NativeMethods.RunsFrom(process.Id, path) == false) continue;
+                if (!limited || NativeMethods.GetProcessPath(process.Id) is not { } path || NativeMethods.RunsFrom(process.Id, path) != OwnFile.Yes) continue;
                 var id = process.Id;
                 Look(path, () => ProgramFiles.IsHelper(id, path));
             }
@@ -40,7 +41,7 @@ internal static class RunningPrograms
         return found.Values.ToList();
     }
 
-    /// <summary>From the registry's Run keys (the PC's and those of everyone signed in) and the shared Startup folder.</summary>
+    /// <summary>The ones that start for everyone. A person's own list counts for nothing here: they can add to it themselves.</summary>
     private static List<string> StartingWithWindows()
     {
         var commands = new List<string?>();
@@ -56,11 +57,7 @@ internal static class RunningPrograms
                 // Not readable: carry on with the rest.
             }
         }
-        foreach (var key in RunKeys)
-        {
-            Read(Registry.LocalMachine, key);
-            foreach (var user in Registry.Users.GetSubKeyNames().Where(u => u.StartsWith("S-1-", StringComparison.Ordinal))) Read(Registry.Users, user + "\\" + key);
-        }
+        foreach (var key in RunKeys) Read(Registry.LocalMachine, key);
         var paths = commands.Select(c => RunningScan.ProgramIn(c is null ? null : Environment.ExpandEnvironmentVariables(c)));
         return paths.Concat(InstalledAppsScanner.ShortcutsIn(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)))
             .OfType<string>().Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();

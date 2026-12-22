@@ -43,4 +43,15 @@ public class RunningFilesTests
         files.KeepOnly(new HashSet<int> { 2 });
         Assert.True(files.Judge(1, Path, Start).Unknown);
     }
+
+    [Fact]
+    public void OneThatCantBeConfirmedIsLookedAtAgainBeforeItIsJudged()
+    {
+        var files = new RunningFiles();
+        for (var i = 0; i < RunningFiles.MaxWaits; i++) Assert.True(files.Wait(1));
+        Assert.False(files.Wait(1));
+        Assert.False(files.Wait(1));
+        files.Note(1, new AppInfo(Path), false, _ => Start);
+        Assert.True(files.Wait(1));
+    }
 }

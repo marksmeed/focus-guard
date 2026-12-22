@@ -174,7 +174,7 @@ public static class RuleEditor
         {
             rules[index] = rules[index] with
             {
-                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false, Unchecked = false,
+                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false, Unchecked = false, Sha256 = null,
                 // A program that was only left open for now was tied to its maker; a block covers every copy in the folder.
                 SignedBy = rules[index].Unchecked && group != Group.Always ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.

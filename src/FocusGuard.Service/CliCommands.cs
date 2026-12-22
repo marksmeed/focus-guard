@@ -134,7 +134,7 @@ public static class CliCommands
         KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         var essential = Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsOneDrive);
         var publisher = ProgramFiles.Publisher(path);
-        var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
+        var rule = new RuleEngine(config, new LimiterState()).MatchApp(ProgramFiles.AppFor(path, config));
         Console.WriteLine($"essential={essential}");
         Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
@@ -158,7 +158,7 @@ public static class CliCommands
         if (args.Length == 0 || !int.TryParse(args[0], out var id)) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-process <process id>"); return 2; }
         var path = NativeMethods.GetProcessPath(id);
         Console.WriteLine($"path={path ?? "(none)"}");
-        Console.WriteLine($"ownfile={(path is null ? null : NativeMethods.RunsFrom(id, path))?.ToString() ?? "unknown"}");
+        Console.WriteLine($"ownfile={(path is null ? "(none)" : NativeMethods.RunsFrom(id, path).ToString())}");
         return 0;
     }
 

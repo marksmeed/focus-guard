@@ -1,7 +1,8 @@
 namespace FocusGuard.Core;
 
 /// <summary>Facts about a running process that rules can match on.</summary>
-public sealed record AppInfo(string FullPath, string? Publisher = null)
+/// <param name="Sha256">The file's fingerprint, only worked out when a rule needs it (see <see cref="Rule.Sha256"/>).</param>
+public sealed record AppInfo(string FullPath, string? Publisher = null, string? Sha256 = null)
 {
     public string ExeName => Path.GetFileName(FullPath.Replace('/', '\\').Split('\\').Last());
 }
@@ -116,7 +117,8 @@ public sealed class RuleEngine
         {
             if (rule.Kind != RuleKind.App) continue;
             if (rule.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase)) &&
-                AppFolders.Matches(rule, app.FullPath) && AppFolders.SignedOk(rule, app)) return rule;
+                AppFolders.Matches(rule, app.FullPath) && AppFolders.SignedOk(rule, app) &&
+                (rule.Sha256 is null || string.Equals(rule.Sha256, app.Sha256, StringComparison.OrdinalIgnoreCase))) return rule;
             if (rule.PathContains.Any(p => p.Length > 0 && app.FullPath.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;
             if (app.Publisher is { Length: > 0 } pub &&
                 rule.Publishers.Any(p => p.Length > 0 && pub.Contains(p, StringComparison.OrdinalIgnoreCase))) return rule;

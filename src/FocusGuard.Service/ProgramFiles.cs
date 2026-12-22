@@ -73,7 +73,7 @@ internal static class ProgramFiles
             return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
                 ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
         }
-        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host) == false) return null;
+        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host) != OwnFile.Yes) return null;
         var fine = PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host);
         return fine ? host : null;
     }
@@ -104,6 +104,35 @@ internal static class ProgramFiles
 
     /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
     public static string? Publisher(string path) => FactsFor(path).Publisher;
+
+    /// <summary>What the rules need to know about a program. Its signer and fingerprint take a while to read, so only when a rule asks for them.</summary>
+    public static AppInfo AppFor(string path, LimiterConfig config)
+    {
+        var exe = new AppInfo(path).ExeName;
+        bool Named(Rule r) => r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase);
+        var signer = config.Rules.Any(r => r.Publishers.Count > 0 || (r.SignedBy.Count > 0 && Named(r)));
+        var print = config.Rules.Any(r => r.Sha256 is not null && Named(r) && AppFolders.Matches(r, path));
+        return new AppInfo(path, signer ? Publisher(path) : null, print ? Sha256(path) : null);
+    }
+
+    private static readonly ConcurrentDictionary<string, string> Prints = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The file's fingerprint, or null when it can't be read.</summary>
+    public static string? Sha256(string path)
+    {
+        if (KeyFor(path) is not { } key) return null;
+        if (Prints.TryGetValue(key, out var known)) return known;
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (Prints.Count > 1000) Prints.Clear();
+            return Prints[key] = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
 
     /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
     public static bool IsOneDrive(string path)

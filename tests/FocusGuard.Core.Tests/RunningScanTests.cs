@@ -57,7 +57,64 @@ public class RunningScanTests
     [InlineData(@"D:\SteamLibrary\steamapps\common\Space Game\game.exe", false)]
     [InlineData(@"C:\Users\sam\AppData\Local\Discord\app-1.0\Discord.exe", false)]
     public void KnownAppsBrowsersAndWindowsToolsAreNotUnknown(string path, bool expected) =>
-        Assert.Equal(expected, RunningScan.MayLeaveOpen(path, null, Folders, AppCategories.BuiltIn));
+        Assert.Equal(expected, May(path));
+
+    private static bool May(string path, string? name = null, string details = "", bool browserEngine = false, string? store = null) =>
+        RunningScan.MayLeaveOpen(path, name, new ProgramFacts(null, details, browserEngine), Folders, AppCategories.BuiltIn, store);
+
+    [Theory]
+    [InlineData(@"D:\SteamLibrary\steamapps\common\Space Tool\update.exe")]
+    [InlineData(@"D:\SteamLibrary\steamapps\common\Space Tool\crash-helper.exe")]
+    [InlineData(@"C:\Program Files\dotnet\dotnet.exe")]
+    [InlineData(@"C:\Tools\python3.12.exe")]
+    [InlineData(@"C:\Program Files\Git\usr\bin\bash.exe")]
+    [InlineData(@"C:\Program Files\BlueStacks_nxt\HD-Player.exe")]
+    [InlineData(@"C:\Program Files\Oracle\VirtualBox\VBoxSVC.exe")]
+    [InlineData(@"C:\RetroArch-Win64\retroarch.exe")]
+    [InlineData(@"C:\Program Files\Moonlight Game Streaming\Moonlight.exe")]
+    [InlineData(@"C:\Program Files (x86)\AnyDesk\AnyDesk.exe")]
+    [InlineData(@"C:\Program Files\Proton\VPN\v3.1\ProtonVPN.Client.exe")]
+    [InlineData(@"C:\Users\sam\AppData\Local\NVIDIA Corporation\GeForceNOW\CEF\GeForceNOW.exe")]
+    [InlineData(@"C:\Program Files\Parsec\parsecd.exe")]
+    public void OnesThatRunOrShowOtherThingsWaitForAParent(string path) => Assert.False(May(path));
+
+    [Fact]
+    public void ItLooksAtMoreThanTheFileName()
+    {
+        Assert.True(May(Tool, "Acme Tray", "Acme Tray | Acme | acme.exe | acme"));
+        Assert.True(May(@"C:\Users\gamer\AppData\Local\Acme\acme.exe"));
+        Assert.False(May(Tool, "Firefox", "Firefox | Firefox | firefox.exe | firefox"));
+        Assert.False(May(Tool, "Python", "Python | Python | python.exe | Python Application"));
+        Assert.False(May(Tool, null, "OpenJDK Platform binary | OpenJDK Platform 21 | java.exe | java"));
+        Assert.False(May(Tool, null, ".NET Host | .NET | dotnet.dll | .NET Host"));
+        Assert.False(May(Tool, browserEngine: true));
+    }
+
+    [Fact]
+    public void AStoreAppIsOnlyLeftOpenOnceTheStoreHasSaidItIsNoGame()
+    {
+        const string app = @"C:\Program Files\WindowsApps\Acme.Fun_1.0.0.0_x64__abcdefghjkmnp\Fun.exe";
+        Assert.False(May(app));
+        Assert.False(May(app, store: "Games"));
+        Assert.True(May(app, store: ""));
+    }
+
+    [Fact]
+    public void AnUnsignedProgramIsKnownByItsFile()
+    {
+        var config = Checked(new FoundProgram(Tool, "Acme Tray", null, "AA"));
+        Rule? With(LimiterConfig c, string? print) => new RuleEngine(c, new LimiterState()).MatchApp(new AppInfo(Tool, null, print));
+        Assert.True(With(config, "aa")!.Unchecked);
+        Assert.Null(With(config, "BB"));
+        Assert.Null(With(config, null));
+        Assert.Empty(RunningScan.LeaveOpen(Blocking(), new[] { new FoundProgram(Tool) }).Names); // Couldn't be read.
+
+        var again = RunningScan.LeaveOpen(config, new[] { new FoundProgram(Tool, "Acme Tray", null, "BB") }).Config;
+        Assert.Equal(config.Rules.Count, again.Rules.Count);
+        Assert.NotNull(With(again, "BB"));
+        Assert.Null(With(again, "AA"));
+        Assert.NotNull(With(RuleEditor.SetAppGroup(config, Tool, Group.Always), "BB")); // A parent's own choice holds.
+    }
 
     [Fact]
     public void AParentsChoiceTakesTheMarkOff()

@@ -175,19 +175,25 @@ foreach ($what in 'file', 'folder') {
     $running = Start-Process "$work\a\one.exe" -ArgumentList '-n 60 127.0.0.1' -WorkingDirectory $env:WINDIR -WindowStyle Hidden -PassThru
     Start-Sleep -Seconds 1
     $result = & $service check-process $running.Id
-    Check "own file ($what): at its path" ($result -contains 'ownfile=True') ($result -join ' ')
+    Check "own file ($what): at its path" ($result -contains 'ownfile=Yes') ($result -join ' ')
     if ($what -eq 'file') { Rename-Item "$work\a\one.exe" 'two.exe' } else { Rename-Item "$work\a" 'b'; New-Item -ItemType Directory "$work\a" | Out-Null }
     Copy-Item (Get-Command dotnet).Source "$work\a\one.exe"
     $result = & $service check-process $running.Id
-    $right = if ($what -eq 'file') { ($result -contains 'ownfile=True') -and ($result -contains "path=$work\a\two.exe") } else { $result -contains 'ownfile=False' }
+    $right = if ($what -eq 'file') { ($result -contains 'ownfile=Yes') -and ($result -contains "path=$work\a\two.exe") } else { $result -contains 'ownfile=No' }
     Check "own file ($what): after another took its place" $right ($result -join ' ')
+    if ($what -eq 'folder') {
+        $held = [IO.File]::Open("$work\a\one.exe", 'Open', 'Read', 'None')
+        $result = & $service check-process $running.Id
+        $held.Dispose()
+        Check 'own file: not confirmed while the file is in use' ($result -contains 'ownfile=NotConfirmed') ($result -join ' ')
+    }
     Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
     Start-Sleep -Seconds 1
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
-$others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=True') { "$($_.Name): $($r -join ' ')" } }
+$others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
 $others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
-Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=False')) ($others -join '; ')
+Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No')) ($others -join '; ')
 
 # The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
 $scan = Join-Path $env:ProgramFiles 'FgScan'
@@ -202,6 +208,13 @@ $row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
 Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
 Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
 $reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
+$before = & $service check-app "$scan\unknown.exe"
+Rename-Item "$scan\unknown.exe" 'first.exe'
+Copy-Item (Join-Path $env:WINDIR 'System32\hostname.exe') "$scan\unknown.exe"
+$after = & $service check-app "$scan\unknown.exe"
+Check 'only the file that was checked stays open' (($before -contains 'group=Always') -and ($after -contains 'rule=(none)')) "$($before -join ' ') then $($after -join ' ')"
+Remove-Item "$scan\unknown.exe"
+Rename-Item "$scan\first.exe" 'unknown.exe'
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'the report lists it' ($reply.report -match 'unknown\.exe') "$($reply.error)"
 $reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = "$scan\unknown.exe"; group = 'Blocked'; pin = '4821' }

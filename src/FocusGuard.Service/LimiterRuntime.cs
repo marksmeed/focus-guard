@@ -238,6 +238,12 @@ public sealed class LimiterRuntime
         AutoSortKnownApps();
     }
 
+    /// <summary>The Store's category for a Store app: "" when the Store doesn't know it, null when it hasn't been looked up.</summary>
+    private string? StoreAnswerFor(string path)
+    {
+        lock (_gate) return AppCategories.StorePackage(path) is { } package && _storeCategories.TryGetValue(package, out var c) ? c : null;
+    }
+
     private string? StoreCategoryFor(string path) =>
         AppCategories.StorePackage(path) is { } package && _storeCategories.TryGetValue(package, out var c) && c.Length > 0 ? c : null;
 
@@ -607,10 +613,7 @@ public sealed class LimiterRuntime
     /// <summary>The app at a path, with its signer when a rule for its file name needs one (e.g. Chrome).</summary>
     private static AppInfo AppForPath(string path, LimiterConfig config)
     {
-        var exe = new AppInfo(path).ExeName;
-        if (OperatingSystem.IsWindows() && config.Rules.Any(r => r.SignedBy.Count > 0 &&
-                r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))))
-            return new AppInfo(path, ProgramFiles.Publisher(path));
+        if (OperatingSystem.IsWindows()) return ProgramFiles.AppFor(path, config);
         return new AppInfo(path);
     }
 
@@ -798,7 +801,7 @@ public sealed class LimiterRuntime
             return null;
         }
         // Reads many files, so not while holding the lock.
-        var found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories);
+        var found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor);
         var names = new List<string>();
         UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
         AddFound(found, now);
@@ -817,7 +820,7 @@ public sealed class LimiterRuntime
             foreach (var program in found)
                 if (_seen.Find(program.Path) is null)
                 {
-                    var rule = engine.MatchApp(new AppInfo(program.Path, program.Publisher));
+                    var rule = engine.MatchApp(new AppInfo(program.Path, program.Publisher, program.Sha256));
                     _seen.Observe(-1, program.Path, rule, rule?.Group ?? _config.DefaultGroup, now, program.DisplayName);
                 }
             SaveSeenNow();
