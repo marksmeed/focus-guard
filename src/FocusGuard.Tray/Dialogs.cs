@@ -22,6 +22,9 @@ internal abstract class StyledDialog : ChromeForm
         Padding = new Padding(Side - 8, 12, Side - 8, 12),
     };
 
+    /// <summary>Makes the window as tall as what's in it. Call it after showing or hiding something.</summary>
+    protected readonly Action Fit;
+
     protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle, int width = DialogWidth)
     {
         Text = windowTitle;
@@ -56,11 +59,12 @@ internal abstract class StyledDialog : ChromeForm
         Controls.Add(titleBar);
         DragFrom(outer, head, heading);
         ClientSize = new Size(width, 240);
-        Load += (_, _) =>
+        Fit = () =>
         {
             outer.PerformLayout();
             ClientSize = new Size(width, titleBar.Height + outer.PreferredSize.Height + Buttons.Height + 2);
         };
+        Load += (_, _) => Fit();
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
     }
@@ -229,6 +233,7 @@ internal sealed class ForgotPinDialog : StyledDialog
         _status.MaximumSize = new Size(DialogWidth - 48, 0);
         _status.Margin = new Padding(0, 0, 0, 10);
         Body.Controls.Add(_status);
+        _again.LinkClicked += async (_, _) => await SendCodeAsync();
         Body.Controls.Add(Theme.Label("Code from the email", Theme.BodyBold));
         _code.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
         _code.Margin = new Padding(0, 4, 0, 10);
@@ -237,9 +242,7 @@ internal sealed class ForgotPinDialog : StyledDialog
         Body.Controls.Add(_first);
         Body.Controls.Add(Theme.Label("Type it again", Theme.BodyBold));
         Body.Controls.Add(_second);
-        var again = new LinkLabel { Text = "Send a new code", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, BackColor = Color.White };
-        again.LinkClicked += async (_, _) => await SendCodeAsync();
-        Body.Controls.Add(again);
+        Body.Controls.Add(_again);
         Body.Controls.Add(_error);
 
         _save = AddButton("Save new PIN", FlatButton.Kind.Primary);
@@ -247,23 +250,80 @@ internal sealed class ForgotPinDialog : StyledDialog
         AcceptButton = _save;
         CancelButton = cancel;
         _save.Click += async (_, _) => await SaveAsync();
-        Shown += async (_, _) => { _code.Focus(); await SendCodeAsync(); };
+        ShowEntry(false);
+        Shown += async (_, _) => await StartAsync();
+    }
+
+    private readonly LinkLabel _again = new() { Text = "Send a new code", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, BackColor = Color.White };
+
+    /// <summary>The code and the new PIN are only asked for when a code can be used.</summary>
+    private void ShowEntry(bool on)
+    {
+        foreach (Control c in Body.Controls) if (c != _status && c != _again && c != _error) c.Visible = on;
+        _save.Visible = on;
+        Fit();
+        if (on) _code.Focus();
+    }
+
+    private async Task StartAsync()
+    {
+        var status = (await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status })).Status;
+        if (IsDisposed) return;
+        if (status?.PinResetWaits == true) ShowWaiting(status);
+        else { ShowEntry(true); await SendCodeAsync(); }
+    }
+
+    /// <summary>On a PC that has had a phone connected. Nothing is emailed until the parent asks.</summary>
+    internal void ShowWaiting(StatusInfo status)
+    {
+        _status.ForeColor = Theme.TextSecondary;
+        var phone = "The quickest way is on a connected phone: open FocusGuard, go to Settings and press Change PC PIN.";
+        if (status.PinResetAt is not { } ready)
+        {
+            _status.Text = status.ParentEmailMasked is { } email
+                ? $"{phone}\n\nOr a code can be emailed to {email}. You have to wait 24 hours for it, in case your child can read that email on your phone."
+                : phone;
+            _again.Text = "Start the 24 hour wait";
+            _again.Visible = status.ParentEmailMasked is not null;
+            ShowEntry(false);
+        }
+        else if (!status.PinResetReady)
+        {
+            _status.Text = $"You can get a code by email from {ready.ToLocalTime():dddd HH:mm}. Open this again then.\n\n{phone}";
+            _again.Visible = false;
+            ShowEntry(false);
+        }
+        else
+        {
+            _status.Text = $"The wait is over. A code can be emailed to {status.ParentEmailMasked ?? "the parent email"} now.";
+            _again.Text = "Email me a code";
+            _again.Visible = true;
+            ShowEntry(false);
+        }
     }
 
     private async Task SendCodeAsync()
     {
-        _status.Text = "Sending a code to the parent email…";
+        _status.Text = "Asking FocusGuard's website…";
         _status.ForeColor = Theme.TextSecondary;
         var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.RequestPinReset });
-        if (reply.Ok)
+        if (IsDisposed) return;
+        if (reply is { Ok: true, Status: { PinResetWaits: true, PinResetReady: false } })
+        {
+            ShowWaiting(reply.Status);
+        }
+        else if (reply.Ok)
         {
             _status.Text = $"We've emailed a 6-digit code to {reply.Status?.ParentEmailMasked ?? "the parent email"}. It works for 15 minutes.";
             _status.ForeColor = Theme.Ok;
+            _again.Text = "Send a new code";
+            ShowEntry(true);
         }
         else
         {
             _status.Text = reply.Error ?? "The code couldn't be sent.";
             _status.ForeColor = Theme.Stop;
+            Fit();
         }
     }
 

@@ -120,6 +120,16 @@ A phone can also ask for the report of closed programs (`makeReport`), which the
 Requests made in one go carry exactly the same time (`at`). The app shows them as one card with a tick for each, and answers them with
 one message (`rules`, and `notRules` for the ones left out). Older PCs never send two with the same time, so they aren't affected.
 
+### Forgot PIN on a PC with a phone
+
+A child who can open a parent's phone can often read its email too. So once a phone has been connected, Forgot PIN has to wait. The first press only
+notes the time, tells the phones and emails the parent. 24 hours later, and for 48 hours after that, pressing it again emails an ordinary code, which
+works for 15 minutes. No code exists during the wait. The wait starts and ends by the website's clock, not Windows' own. The phones are told again halfway and when
+it is over, and any of them can cancel it (`cancelPinReset`), as can the Parent panel.
+The phone app can change the PC PIN straight away, with the phone PIN. The wait stays if a phone disconnects itself, and ends when
+the last phone is removed at the PC with the PIN. When the last phone disconnects itself, the parent is told by email, because no phone is left to alert.
+This makes changing the PIN without the parent noticing harder. It isn't a guarantee.
+
 ## The phone app's own lock
 
 Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app

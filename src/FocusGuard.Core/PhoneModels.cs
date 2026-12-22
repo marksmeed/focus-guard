@@ -120,6 +120,8 @@ public static class PhoneSnapshots
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         maxMinutes = Override.MaxMinutes,
+        pinResetAt = s.PinResetAt,
+        pinResetReady = s.PinResetReady,
         defaultGroup = s.DefaultGroup,
         version = s.AppVersion,
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts }).ToList(),

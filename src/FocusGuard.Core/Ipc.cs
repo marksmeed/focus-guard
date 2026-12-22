@@ -49,6 +49,8 @@ public static class IpcCommands
     public const string SetParentEmail = "setParentEmail";
     /// <summary>Forgot PIN: email a one-time code to the parent email. No PIN.</summary>
     public const string RequestPinReset = "requestPinReset";
+    /// <summary>Forgot PIN: cancels the wait, and any emailed code. Needs the PIN, or a connected phone.</summary>
+    public const string CancelPinReset = "cancelPinReset";
     /// <summary>Add or change an app group (AppGroup; empty Id adds one). Needs the PIN.</summary>
     public const string SaveGroup = "saveGroup";
     /// <summary>Remove an app group (GroupId); its apps become Blocked. Needs the PIN.</summary>
@@ -257,6 +259,12 @@ public sealed record StatusInfo
     public string? UpdatingTo { get; init; }
     /// <summary>The parent email, masked (e.g. "m*****@example.com"), or null if none is set.</summary>
     public string? ParentEmailMasked { get; init; }
+    /// <summary>A code to change the PIN can only be emailed 24 hours after Forgot PIN is first pressed on this PC.</summary>
+    public bool PinResetWaits { get; init; }
+    /// <summary>When a code can be emailed, if Forgot PIN has been pressed.</summary>
+    public DateTimeOffset? PinResetAt { get; init; }
+    /// <summary>That time has come, by the service's clock (Windows' own may be wrong).</summary>
+    public bool PinResetReady { get; init; }
     /// <summary>Parents' phones that can control this PC.</summary>
     public List<PhoneSummary> Phones { get; init; } = new();
 }

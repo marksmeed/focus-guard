@@ -95,6 +95,17 @@ internal static class Program
             pin.Show();
             SaveWindow("pin-several", pin);
         }
+        foreach (var (name, at) in new[] { ("forgot-pin-phone", (DateTimeOffset?)null), ("forgot-pin-waiting", DateTimeOffset.Now.AddHours(20)), ("forgot-pin-ready", DateTimeOffset.Now.AddHours(-1)) })
+        {
+            using var forgot = new ForgotPinDialog();
+            forgot.Show();
+            forgot.ShowWaiting(status with { ParentEmailMasked = "m*****@example.com", PinResetWaits = true, PinResetAt = at, PinResetReady = at < DateTimeOffset.Now });
+            SaveWindow(name, forgot);
+        }
+        form.ShowStatus(status with { ParentEmailMasked = "m*****@example.com", PinResetWaits = true, PinResetAt = DateTimeOffset.Now.AddHours(20) });
+        showPage.Invoke(form, new object[] { "settings" });
+        SaveWindow("settings-code-waiting", form);
+        form.ShowStatus(status);
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with
         {

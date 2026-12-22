@@ -163,6 +163,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
             case IpcCommands.SetPcHours:
+            case IpcCommands.CancelPinReset:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return Run(request, now);
@@ -252,6 +253,7 @@ public sealed class PipeServer : BackgroundService
     {
         if (request.PhoneId is null || Phones?.Remove(request.PhoneId) != true) return IpcResponse.Fail("That phone isn't connected any more.");
         _log.LogInformation("Phone {Id} removed at the PC", request.PhoneId);
+        if (Phones.Phones.Count == 0) _runtime.UpdateConfig(c => c with { HadPhone = false });
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -284,6 +286,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
         IpcCommands.RemovePhone => RemovePhone(request, now),
+        IpcCommands.CancelPinReset => CancelPinReset(now, phone),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
         IpcCommands.SetPcHours => SetPcHours(request, now, phone),
@@ -390,7 +393,8 @@ public sealed class PipeServer : BackgroundService
         try
         {
             var hash = PinHasher.Create(request.NewPin ?? "");
-            _runtime.UpdateConfig(c => c with { ParentPin = hash });
+            _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null });
+            lock (_reset) _reset.Forget();
             _log.LogInformation("Parent PIN changed");
             NoteSetting("Parent PIN", "Changed", "The parent PIN was changed", now, phone);
             return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -413,6 +417,12 @@ public sealed class PipeServer : BackgroundService
         var email = _runtime.Config.ParentEmail;
         if (string.IsNullOrEmpty(email))
             return IpcResponse.Fail("No parent email is set, so a code can't be sent. Add one in Settings next time you're in the Parent panel.");
+        if (WaitingPinReset.Needed(_runtime.Config))
+        {
+            // Windows' clock can be changed, so the wait starts and ends by the website's. Both need it anyway, for the email.
+            if (!await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusGuard's website couldn't be reached. Check the PC is online and try again.");
+            if (WaitingPinReset.Current(_runtime.Config, TrustedClock.Now)?.IsOver(TrustedClock.Now) != true) return await StartPinResetWaitAsync(email, ct);
+        }
         var now = TrustedClock.Now;
         string? code;
         lock (_reset) code = _reset.Issue(now, out var wait);
@@ -432,10 +442,71 @@ public sealed class PipeServer : BackgroundService
         _log.LogInformation("PIN reset code sent");
         // Worth knowing straight away: if a parent didn't ask for it, someone at the PC is trying to change the PIN.
         _runtime.Alert("pin-reset-code", "Forgot PIN", $"A code to change the PIN was emailed to {ParentEmail.Mask(email)}. If that wasn't you, someone at the PC pressed Forgot PIN.", TimeSpan.Zero);
-        return IpcResponse.Success(new StatusInfo { ParentEmailMasked = ParentEmail.Mask(email) });
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    /// <summary>The first press on a PC that has had a phone. Later ones change nothing until the wait is over.</summary>
+    private async Task<IpcResponse> StartPinResetWaitAsync(string email, CancellationToken ct)
+    {
+        var now = TrustedClock.Now;
+        if (WaitingPinReset.Current(_runtime.Config, now) is not null) return IpcResponse.Success(_runtime.BuildStatus(now));
+        if (!await EmailNoticeAsync(email, "wait", ct)) return IpcResponse.Fail("The email couldn't be sent. Check the PC is online and try again.");
+        lock (_reset) _reset.Forget(); // One from before a phone was connected.
+        _runtime.UpdateConfig(c => WaitingPinReset.Start(c, now));
+        _log.LogInformation("Forgot PIN: the wait has started");
+        _runtime.Alert("pin-reset-code", "Forgot PIN", $"Someone at the PC pressed Forgot PIN. They can get a code by email {FromTime(_runtime.Config.PinReset!.ReadyAt)}. If that wasn't you, open FocusGuard and cancel it.", TimeSpan.Zero);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>Emails the parent one of the website's fixed messages.</summary>
+    private async Task<bool> EmailNoticeAsync(string email, string about, CancellationToken ct)
+    {
+        try
+        {
+            using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["email"] = email, ["about"] = about });
+            using var reply = await ResetHttp.PostAsync(PinResetUrl, body, ct);
+            if (reply.IsSuccessStatusCode) return true;
+            _log.LogWarning("Could not email the parent: HTTP {Status}", (int)reply.StatusCode);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException) { _log.LogWarning(ex, "Could not email the parent"); }
+        return false;
+    }
+
+    /// <summary>With no phone left to alert, the parent hears by email.</summary>
+    public async Task LastPhoneLeftAsync(CancellationToken ct)
+    {
+        if (_runtime.Config.ParentEmail is { Length: > 0 } email) await EmailNoticeAsync(email, "phone", ct);
+    }
+
+#if DEBUG
+    public static readonly Uri PinResetUrl = new(Environment.GetEnvironmentVariable("FOCUSGUARD_CODE") ?? "https://focusguard.uk/api/send-code.php");
+#else
     public static readonly Uri PinResetUrl = new("https://focusguard.uk/api/send-code.php");
+#endif
+
+    private static string FromTime(DateTimeOffset at) => $"from {at.ToLocalTime().ToString("dddd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
+
+    private IpcResponse CancelPinReset(DateTimeOffset now, PhoneSummary? phone)
+    {
+        lock (_reset) _reset.Forget();
+        if (WaitingPinReset.Current(_runtime.Config, now) is not null)
+        {
+            _runtime.UpdateConfig(c => c with { PinReset = null });
+            NoteSetting("Forgot PIN", "Cancelled", "Forgot PIN was cancelled", now, phone);
+        }
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>Tells the phones again halfway through the wait and when it is over, in case the first alert was missed.</summary>
+    public void RemindAboutPinReset(DateTimeOffset now)
+    {
+        if (_runtime.Config.PinReset is not { } waiting) return;
+        if (now > waiting.Until) { _runtime.UpdateConfig(c => c.PinReset == waiting ? c with { PinReset = null } : c); return; }
+        var due = waiting.Due(now);
+        if (due <= waiting.Told) return;
+        _runtime.UpdateConfig(c => c.PinReset is { } r ? c with { PinReset = r with { Told = due } } : c);
+        _runtime.Alert("pin-reset-code", "Forgot PIN", $"Someone at the PC pressed Forgot PIN. They can get a code by email {(due == 2 ? "now" : FromTime(waiting.ReadyAt))}. If that wasn't you, open FocusGuard and cancel it.", TimeSpan.Zero);
+    }
 
     private IpcResponse ResetPin(IpcRequest request, DateTimeOffset now)
     {
@@ -456,7 +527,7 @@ public sealed class PipeServer : BackgroundService
         try
         {
             var hash = PinHasher.Create(request.NewPin ?? "");
-            _runtime.UpdateConfig(c => c with { ParentPin = hash });
+            _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null });
             _runtime.PinAttempts.RecordResult(true, now);
             _log.LogInformation("Parent PIN reset with an emailed code");
             NoteSetting("Parent PIN", "Changed with an emailed code", "The parent PIN was changed", now, null);

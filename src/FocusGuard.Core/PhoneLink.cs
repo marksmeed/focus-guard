@@ -37,6 +37,9 @@ public sealed record PhoneOffer(string Link, DateTimeOffset Expires);
 /// </summary>
 public sealed class PhoneLink
 {
+    /// <summary>What Activity says when a phone was disconnected in the phone app, not at the PC.</summary>
+    public const string LeftByItself = "Disconnected on the phone";
+
     public static readonly TimeSpan OfferLifetime = TimeSpan.FromMinutes(15);
     public const int MaxPhones = 10;
     private const int MaxOffers = 4;
@@ -383,6 +386,7 @@ public sealed class PhoneLink
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
             case IpcCommands.SetSiteDefault:
+            case IpcCommands.CancelPinReset:
                 return Run(phone, c, new IpcRequest
                 {
                     Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin,
@@ -614,7 +618,7 @@ public sealed class PhoneLink
             foreach (var p in missing) _views.Remove(p.Id);
             Save(_data with { Phones = _data.Phones.Except(missing).ToList() });
         }
-        foreach (var p in missing) _host.PhoneChanged(p.Name, "Disconnected on the phone");
+        foreach (var p in missing) _host.PhoneChanged(p.Name, LeftByItself);
     }
 
     private void Save(PhoneLinkData data)

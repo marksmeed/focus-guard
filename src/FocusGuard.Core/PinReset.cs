@@ -39,6 +39,9 @@ public sealed class PinReset
         _lastIssued = DateTimeOffset.MinValue;
     }
 
+    /// <summary>The code stops working. Another still can't be asked for straight away.</summary>
+    public void Forget() => _hash = null;
+
     /// <summary>Checks a code. A right code can be used once; too many wrong ones cancel it.</summary>
     public string? Verify(string? code, DateTimeOffset now)
     {

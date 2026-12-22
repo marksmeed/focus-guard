@@ -163,6 +163,7 @@ const busy = work => async e => {
 const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minutes: lengthOf(mins), rule }, done);
 /** The minutes to ask for. Worked out when it starts, so that "All day" ends at midnight. Older PCs only take 12 hours. */
 const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
+const dayAndTime = d => `${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })} ${time(d)}`;
 const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
 
@@ -420,6 +421,9 @@ function home() {
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
+    s.pinResetAt && h('section', { class: 'card warn' }, h('h2', {}, 'Someone pressed Forgot PIN'),
+      h('p', {}, `They can get a code by email to change the PC PIN ${s.pinResetReady ? 'now' : `from ${dayAndTime(s.pinResetAt)}`}. If that wasn’t you, cancel it.`),
+      h('button', { class: 'secondary', 'data-key': 'cancel-code', onclick: busy(() => tell({ do: 'cancelPinReset' }, 'Forgot PIN is cancelled.')) }, 'Cancel it')),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
@@ -962,7 +966,7 @@ function forgotten(cover, open) {
   const back = [...cover.childNodes];
   cover.replaceChildren(h('h1', { tabindex: '-1' }, 'Forgotten the phone PIN'),
     h('p', {}, 'Disconnect this phone, then connect it again with a new code from the PC. You’ll choose a new phone PIN then.'),
-    h('p', {}, 'You need the PC PIN for that. If you’ve forgotten that too, use Forgot PIN on the PC.'),
+    h('p', {}, 'You need the PC PIN for that. If you’ve forgotten that too, use Forgot PIN on the PC, which takes a day.'),
     h('button', { class: 'primary stop', onclick: busy(async () => {
       for (const p of [...pcs]) {
         try { await leave(p); } catch { await forget(p); } // Without a connection the PC still lists this phone, but its keys are gone from here.

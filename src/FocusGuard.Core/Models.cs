@@ -189,6 +189,15 @@ public sealed record LimiterConfig
 
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
+
+    /// <summary>
+    /// A parent's phone has been connected, so Forgot PIN has to wait (<see cref="WaitingPinReset"/>).
+    /// Stays true if the phone is disconnected, until the last one is removed at the PC with the PIN.
+    /// </summary>
+    public bool HadPhone { get; init; }
+
+    /// <summary>Forgot PIN was pressed, and this is the wait before a code can be emailed. Null when there is none.</summary>
+    public WaitingPinReset? PinReset { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

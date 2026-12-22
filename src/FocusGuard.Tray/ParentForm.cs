@@ -970,8 +970,15 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlatButton _emailButton = new("Add email…");
     private bool _emailNudged;
 
+    private bool _codeWaiting;
+
     private async Task ChangeEmailAsync()
     {
+        if (_codeWaiting)
+        {
+            await SendAsync(new IpcRequest { Command = IpcCommands.CancelPinReset }, "Forgot PIN is cancelled.");
+            return;
+        }
         using var dialog = new EmailDialog();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         await SendAsync(new IpcRequest { Command = IpcCommands.SetParentEmail, Email = dialog.Email },
@@ -980,7 +987,14 @@ internal sealed class ParentForm : ChromeForm
 
     private void ShowEmail(StatusInfo s)
     {
-        if (s.ParentEmailMasked is { } masked)
+        _codeWaiting = s.PinResetAt is not null;
+        if (s.PinResetAt is { } ready)
+        {
+            _emailStatus.Text = $"Someone pressed Forgot PIN. They can get a code by email {(s.PinResetReady ? "now" : $"from {ready.ToLocalTime():dddd HH:mm}")}.";
+            _emailStatus.ForeColor = Theme.Stop;
+            _emailButton.Text = "Cancel it";
+        }
+        else if (s.ParentEmailMasked is { } masked)
         {
             _emailStatus.Text = $"PIN reset codes go to {masked}. It's kept only on this PC.";
             _emailStatus.ForeColor = Theme.TextSecondary;
