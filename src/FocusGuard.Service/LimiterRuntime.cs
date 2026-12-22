@@ -772,8 +772,14 @@ public sealed class LimiterRuntime
         var rule = engine.MatchApp(AppForPath(app.Path, _config));
         if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
+        // While learning, apps on no list are left open, but the Apps page still shows them as new and unsorted.
+        if (rule is null && _config.UnlistedGroup != _config.DefaultGroup) engine = WithoutLearning(_config, _state);
         return (rule, engine.GroupForPath(rule, app.Path));
     }
+
+    /// <summary>The rules as they will be once learning ends: what blocking would close.</summary>
+    private RuleEngine WithoutLearning(LimiterConfig config, LimiterState state) =>
+        new(config with { Learning = null, CheckFirst = false }, state, RulesZone(config));
 
     private SeenApp WithGroup(SeenApp app)
     {
@@ -1324,6 +1330,7 @@ public sealed class LimiterRuntime
             apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).ToList();
         }
         var (sent, people) = (SentPrograms, People());
+        var afterLearning = WithoutLearning(config, new LimiterState());
         var items = new List<FoundItem>();
         foreach (var app in apps)
         {
@@ -1342,7 +1349,7 @@ public sealed class LimiterRuntime
             {
                 Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
-                WouldClose = !known.AlwaysOpen && app.RuleId is null && config.DefaultGroup != Group.Always,
+                WouldClose = !known.AlwaysOpen && app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
