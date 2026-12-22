@@ -1,6 +1,5 @@
 using System.Diagnostics;
 using FocusGuard.Core;
-using Microsoft.Win32;
 
 namespace FocusGuard.Service;
 
@@ -16,9 +15,6 @@ namespace FocusGuard.Service;
 /// </remarks>
 public sealed class BrowserPolicyService : BackgroundService
 {
-    private const string PoliciesRoot = @"SOFTWARE\Policies";
-    private const string BlockKey = "URLBlocklist";
-    private const string AllowKey = "URLAllowlist";
     private static readonly TimeSpan Interval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan GiveUpAfter = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan TrayCheckInterval = TimeSpan.FromSeconds(10);
@@ -54,7 +50,7 @@ public sealed class BrowserPolicyService : BackgroundService
 
     private void Check(DateTimeOffset now)
     {
-        // During an update or removal, leave things as they are; stopping (below) takes the policies out.
+        // During an update or removal, leave things as they are. The uninstallers take the policies out themselves.
         if (_runtime.InMaintenance(now)) return;
 
         var sessions = SessionLauncher.ActiveSessions(m => _log.LogDebug("{Message}", m))
@@ -79,10 +75,10 @@ public sealed class BrowserPolicyService : BackgroundService
     {
         try
         {
-            Apply(policy);
+            BrowserPolicies.Apply(policy, _log);
             _failingSince = null;
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or System.ComponentModel.Win32Exception)
         {
             if (_failingSince is null) _log.LogWarning(ex, "Could not write the website rules");
             _failingSince ??= now;
@@ -112,11 +108,13 @@ public sealed class BrowserPolicyService : BackgroundService
                     SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));
                     break;
                 case TrayAction.CloseBrowsers:
-                    CloseBrowsers(new List<int> { session }, "FocusGuard's icon by the clock was stopped, so the browser was closed");
+                    CloseBrowsers(new List<int> { session }, TrayStopped);
                     break;
             }
         }
     }
+
+    private const string TrayStopped = "FocusGuard's icon by the clock was stopped, so the browser was closed";
 
     private static IEnumerable<Process> BrowserProcesses(List<int> sessions)
     {
@@ -148,55 +146,6 @@ public sealed class BrowserPolicyService : BackgroundService
         }
     }
 
-    private void Apply(SitePolicy policy)
-    {
-        var changed = false;
-        foreach (var browser in Browsers.PolicyKeys)
-        {
-            changed |= SetList($@"{PoliciesRoot}\{browser}", BlockKey, policy.Blocklist);
-            changed |= SetList($@"{PoliciesRoot}\{browser}", AllowKey, policy.Allowlist);
-        }
-        if (!changed) return;
-        _log.LogInformation("Website rules updated: {Blocked} blocked, {Allowed} allowed", policy.Blocklist.Count, policy.Allowlist.Count);
-        if (!NativeMethods.AnnouncePolicyChange()) _log.LogWarning("Windows did not announce the policy change; browsers may take 15 minutes to notice");
-    }
-
-    /// <summary>Makes a list policy (values named 1, 2, 3...) match exactly. Returns true if it had to change anything.</summary>
-    private static bool SetList(string browserKey, string name, IReadOnlyList<string> wanted)
-    {
-        var path = $@"{browserKey}\{name}";
-        try
-        {
-            return WriteList(path, wanted);
-        }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
-        {
-            // The permissions aren't the usual ones: put them right and try again.
-            RegistryAccess.Restore($@"{PoliciesRoot}\{browserKey[(PoliciesRoot.Length + 1)..].Split('\\')[0]}", browserKey, path);
-            return WriteList(path, wanted);
-        }
-    }
-
-    private static bool WriteList(string path, IReadOnlyList<string> wanted)
-    {
-        using (var existing = Registry.LocalMachine.OpenSubKey(path))
-        {
-            if (existing is null && wanted.Count == 0) return false;
-            if (existing is not null && wanted.Count > 0 && existing.ValueCount == wanted.Count &&
-                wanted.Select((w, i) => (w, i)).All(x => existing.GetValue((x.i + 1).ToString()) as string == x.w)) return false;
-        }
-        if (wanted.Count == 0)
-        {
-            Registry.LocalMachine.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
-            return true;
-        }
-        using var key = Registry.LocalMachine.CreateSubKey(path);
-        for (var i = 0; i < wanted.Count; i++) key.SetValue((i + 1).ToString(), wanted[i], RegistryValueKind.String);
-        var names = Enumerable.Range(1, wanted.Count).Select(i => i.ToString()).ToHashSet();
-        foreach (var extra in key.GetValueNames().Where(n => !names.Contains(n)).ToList()) key.DeleteValue(extra, throwOnMissingValue: false);
-        return true;
-    }
-
     private void KeepTrayRunning(IEnumerable<int> childSessions)
     {
         if (!File.Exists(_trayPath)) return;
@@ -205,16 +154,9 @@ public sealed class BrowserPolicyService : BackgroundService
             using (p)
                 running.Add(p.SessionId);
         foreach (var session in childSessions.Where(s => !running.Contains(s)))
+        {
+            if (_trays.TryGetValue(session, out var watch)) watch.WasMissing(TrustedClock.Now);
             SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));
-    }
-
-    public override async Task StopAsync(CancellationToken cancellationToken)
-    {
-        await base.StopAsync(cancellationToken);
-        // Stopping in maintenance means FocusGuard is being removed or updated (then the new version puts them back).
-        // Any other stop leaves the rules in place, so stopping the service is no way round them.
-        if (!_runtime.InMaintenance(TrustedClock.Now)) return;
-        try { Apply(SitePolicy.None); }
-        catch (Exception ex) { _log.LogWarning(ex, "Could not take the website rules out of the browsers"); }
+        }
     }
 }

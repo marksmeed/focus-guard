@@ -274,7 +274,43 @@ public class WebsiteTests
     [InlineData("chrome-extension://abcdef/popup.html", "extension-pages.local")]
     [InlineData("chrome://settings", null)]
     [InlineData("how do I spell necessary", null)]
-    public void Reads_the_page_from_an_address(string address, string? page) => Assert.Equal(page, SiteNames.PageFromAddress(address));
+    [InlineData("itch.io/my%20game", "itch.io/my game")]
+    [InlineData("https://itch.io/my game", "itch.io/my game")]
+    [InlineData("a.test/x%3Fy", "a.test/x?y")]
+    [InlineData("a.test/%2561", "a.test/%61")]
+    [InlineData("192.168.1.5:8000/game", "192.168.1.5/game")]
+    [InlineData("localhost:3000/game", "local-pages.local")]
+    [InlineData("http://[::1]:3000/", "local-pages.local")]
+    [InlineData("data:text/html,<p>game", "local-pages.local")]
+    [InlineData("blob:https://a.test/1b2c", "a.test/1b2c")]
+    [InlineData("localhosts", null)]
+    public void Reads_the_page_from_an_address(string address, string? page)
+    {
+        Assert.Equal(page, SiteNames.PageFromAddress(address));
+        Assert.Equal(page is not null, SiteNames.IsPage(page)); // The service takes it exactly as sent.
+    }
+
+    [Fact]
+    public void A_verdict_comes_back_under_the_name_that_was_sent()
+    {
+        var config = Config() with { Enabled = true, WebsitesOn = true, SiteDefaultGroup = Group.Blocked };
+        var pages = new[] { "itch.io/my game", "a.test/x?y", "a.test/%61" };
+        var scan = new SiteWatch().Check(new RuleEngine(config, new(), Utc), pages, At(12), _ => null, (_, _) => false);
+        Assert.Equal(pages, scan.Verdicts.Select(v => v.Page));
+    }
+
+    [Fact]
+    public void A_tray_that_keeps_disappearing_closes_the_browsers()
+    {
+        var watch = new TrayWatch();
+        var actions = Enumerable.Range(0, 40).Select(s =>
+        {
+            if (s % 10 == 5) watch.WasMissing(At(12).AddSeconds(s));
+            return watch.Check(true, At(12).AddSeconds(s), At(12).AddSeconds(s));
+        }).ToList();
+        Assert.Equal(25, actions.IndexOf(TrayAction.CloseBrowsers));
+        Assert.Single(actions, a => a != TrayAction.None);
+    }
 
     [Fact]
     public void Part_of_a_site_can_have_its_own_rule()

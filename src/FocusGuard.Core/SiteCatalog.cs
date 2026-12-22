@@ -73,7 +73,7 @@ public static class SiteCatalog
     {
         "translate.goog", "croxyproxy.com", "croxyproxy.rocks", "croxy.network", "proxysite.com", "proxyium.com", "blockaway.net",
         "hidester.com", "kproxy.com", "4everproxy.com", "hide.me", "proxfree.com", "filterbypass.me", "unblockit.pro", "genmirror.com",
-        "browserling.com", "rammerhead.org",
+        "browserling.com", "rammerhead.org", "web.archive.org",
     };
 
     public static KnownSite? Find(string host) => All.FirstOrDefault(s => s.Domains.Contains(host));

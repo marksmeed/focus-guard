@@ -701,12 +701,12 @@ internal sealed class ParentForm : ChromeForm
     private Control BuildAboutPage()
     {
         var head = new Card { Padding = new Padding(20, 16, 20, 16), Margin = new Padding(0, 0, 0, 12) };
-        var badge = new GlyphBadge(56) { Location = new Point(20, 18) };
+        var badge = new GlyphBadge(52) { Location = new Point(20, 14) };
         badge.Set(Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight);
         var name = Theme.Label("FocusGuard", Theme.PageTitle);
-        name.Location = new Point(92, 14);
-        _aboutVersion.Location = new Point(94, 52);
-        var site = new LinkLabel { Text = "focusguard.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = new Point(94, 74) };
+        name.Location = new Point(92, 12);
+        _aboutVersion.Location = new Point(94, 50);
+        var site = new LinkLabel { Text = "focusguard.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = new Point(210, 50) };
         site.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://focusguard.uk") { UseShellExecute = true }); }
@@ -765,12 +765,12 @@ internal sealed class ParentForm : ChromeForm
         }
         privacy.Controls.Add(privacyText);
 
-        var credits = Theme.Label("Free software for families. Built with .NET and Windows Forms. Open source under the GPL-3.0 licence. App icons come from each program's own files.", Theme.Hint, Theme.TextSecondary);
+        var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files.", Theme.Hint, Theme.TextSecondary);
         credits.MaximumSize = new Size(640, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
-        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 188), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 120),
+            (privacy, SizeType.Absolute, 162), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
     private static void OpenLink(string url)

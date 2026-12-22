@@ -395,10 +395,14 @@ public sealed class PipeServer : BackgroundService
     private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
 
     /// <summary>Only FocusGuard's own tray counts, not another program saying so.</summary>
+    /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
+    private static bool IsTray(NamedPipeServerStream pipe) =>
+        NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
+        string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
+
     private IpcResponse TrayAlive(NamedPipeServerStream pipe)
     {
-        var fromTray = NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
-            string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
+        var fromTray = IsTray(pipe);
         if (fromTray && NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session) _runtime.TrayHeard(session, TrustedClock.Now);
         return new IpcResponse { Ok = fromTray };
     }
@@ -406,6 +410,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>Only sites in a limited user's own session count: nobody else's browsing is looked at or kept.</summary>
     private IpcResponse SitesOpen(NamedPipeServerStream pipe, IpcRequest request)
     {
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusGuard's own icon by the clock can say which websites are open.");
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);

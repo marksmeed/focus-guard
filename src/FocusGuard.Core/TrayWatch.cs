@@ -16,6 +16,17 @@ public sealed class TrayWatch
     private DateTimeOffset _checkedAt = DateTimeOffset.MinValue;
     private DateTimeOffset _waitingSince;
     private bool _restarted;
+    private readonly Queue<DateTimeOffset> _missing = new();
+
+    /// <summary>The tray wasn't running and has just been started. It can crash once, but not keep doing so.</summary>
+    public void WasMissing(DateTimeOffset now)
+    {
+        _missing.Enqueue(now);
+        while (_missing.Count > 0 && now - _missing.Peek() > MissingWithin) _missing.Dequeue();
+    }
+
+    private const int MissingLimit = 3;
+    private static readonly TimeSpan MissingWithin = TimeSpan.FromMinutes(5);
 
     /// <param name="needed">Website rules are on and a browser is running in this session.</param>
     /// <param name="heardAt">When the tray in this session last reported, if ever.</param>
@@ -28,6 +39,11 @@ public sealed class TrayWatch
             _waitingSince = now;
             if (!needed) _restarted = false;
             return TrayAction.None;
+        }
+        if (_missing.Count >= MissingLimit)
+        {
+            _missing.Clear();
+            return TrayAction.CloseBrowsers;
         }
         if (heardAt is { } heard && heard > _waitingSince && heard <= now)
         {

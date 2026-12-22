@@ -270,7 +270,7 @@ public sealed class LimiterRuntime
         var verdicts = new List<SiteVerdict>();
         lock (_gate)
         {
-            var hosts = showing.Select(SiteNames.PageFromAddress).OfType<string>().Distinct().Take(50).ToList();
+            var hosts = showing.Where(SiteNames.IsPage).Distinct().Take(50).ToList();
             foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now);
             if (_seenSitesDirty && now - _seenSitesSavedAt >= TimeSpan.FromSeconds(30)) SaveSeenSitesNow(now);
 
@@ -287,7 +287,7 @@ public sealed class LimiterRuntime
             _siteGroupsInUse = scan.GroupsInUse;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
-            foreach (var host in background.Select(SiteNames.PageFromAddress).OfType<string>().Distinct().Take(100).Except(hosts))
+            foreach (var host in background.Where(SiteNames.IsPage).Distinct().Take(100).Except(hosts))
             {
                 // The same countdown applies whether or not the tab is showing.
                 var decision = engine.EvaluateSite(host, now);

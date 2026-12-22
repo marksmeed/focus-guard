@@ -211,8 +211,14 @@ internal sealed class WebsitesPage : UserControl
     {
         if (_status is not { } status) return;
         var on = !status.WebsitesOn;
-        if (on && status.SiteDefaultGroup == Group.Blocked && MessageBox.Show(this,
-                "Every website that isn't on the list will be blocked. Check that the sites needed for homework are set to Always allowed.\n\nTurn website rules on?",
+        var notes = new List<string>();
+        if (status.SiteDefaultGroup == Group.Blocked)
+            notes.Add("Every website that isn't on the list will be blocked. Check that the sites needed for homework are set to Always allowed.");
+        var others = status.SeenApps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && Browsers.IsUncontrolled(a.ExeName)).Select(a => a.DisplayName).Distinct().ToList();
+        if (others.Count > 0)
+            notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
+        if (on && notes.Count > 0 && MessageBox.Show(this,
+                string.Join("\n\n", notes) + "\n\nTurn website rules on?",
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         await _send(new IpcRequest { Command = IpcCommands.SetWebsites, Enabled = on }, on ? "Website rules are on." : "Website rules are off.");
     }

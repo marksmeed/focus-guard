@@ -44,7 +44,8 @@ internal sealed class BrowserWatcher : IDisposable
     }
 
     private readonly System.Threading.Timer _alive;
-    private long _lookedAt = Environment.TickCount64;
+    /// <summary>When a look at the browsers last worked, or 0 before the first.</summary>
+    private long _lookedAt;
 
     /// <summary>
     /// The service closes the browsers if the tray goes quiet. This has its own timer because one look can take a
@@ -52,7 +53,7 @@ internal sealed class BrowserWatcher : IDisposable
     /// </summary>
     private void SayAlive()
     {
-        if (Environment.TickCount64 - Interlocked.Read(ref _lookedAt) > 60_000) return;
+        if (Interlocked.Read(ref _lookedAt) is var at && (at == 0 || Environment.TickCount64 - at > 60_000)) return;
         _ = PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.TrayAlive });
     }
 
@@ -66,12 +67,12 @@ internal sealed class BrowserWatcher : IDisposable
             {
                 browsers ??= new BrowserWindows();
                 if (!Check(browsers)) wait = NotWatchedInterval;
+                Interlocked.Exchange(ref _lookedAt, Environment.TickCount64);
             }
             catch (Exception ex)
             {
                 Trace.WriteLine($"Browser check failed: {ex}"); // Try again next time; the policies still apply.
             }
-            Interlocked.Exchange(ref _lookedAt, Environment.TickCount64);
             _stop.Token.WaitHandle.WaitOne(wait);
         }
     }

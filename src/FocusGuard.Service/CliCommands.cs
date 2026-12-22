@@ -99,6 +99,14 @@ public static class CliCommands
         }
     }
 
+    /// <summary>remove-website-rules: takes FocusGuard's lists out of the browsers and puts back what was there before.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int RemoveWebsiteRules()
+    {
+        try { BrowserPolicies.Apply(SitePolicy.None); return 0; }
+        catch (Exception ex) { Console.Error.WriteLine(ex.Message); return 1; }
+    }
+
     /// <summary>verify-pin &lt;pin&gt;: exit code 0 if it is the parent PIN in the saved settings, 3 if not.</summary>
     public static int VerifyPin(string[] args)
     {

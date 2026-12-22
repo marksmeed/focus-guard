@@ -12,6 +12,9 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>The browser's own pages, and files on this PC such as saved homework.</summary>
     private static readonly string[] BrowserPages = { "chrome://*", "edge://*", "brave://*", "about:*", "devtools://*", "file://*" };
 
+    /// <summary>The games built into Edge and Chrome.</summary>
+    private static readonly string[] BrowserGames = { "edge://surf", "chrome://dino", "brave://dino" };
+
     public bool IsNone => Blocklist.Count == 0;
 
     /// <summary>
@@ -36,6 +39,8 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         if (!engine.EvaluateUnlistedSites(now).Allowed) block.Add("*");
         if (block.Count == 0) return None;
         foreach (var page in BrowserPages) allow.Add(page);
+        foreach (var game in BrowserGames) block.Add(game);
+        if (engine.EvaluateSite(SiteNames.LocalPages, now).Allowed) { allow.Add("localhost"); allow.Add("data:*"); }
         return new SitePolicy(block.ToList(), allow.ToList());
     }
 }

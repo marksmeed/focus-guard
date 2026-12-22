@@ -39,12 +39,9 @@ if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
     }
 }
 
-# Take the website rules out of Chrome, Edge and Brave (the service does this too when it stops for removal).
-foreach ($browser in 'Google\Chrome', 'Microsoft\Edge', 'BraveSoftware\Brave', 'Chromium', 'Google\Chrome for Testing') {
-    foreach ($list in 'URLBlocklist', 'URLAllowlist') {
-        Remove-Item -Recurse -Force "HKLM:\SOFTWARE\Policies\$browser\$list" -ErrorAction SilentlyContinue
-    }
-}
+# Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
+$service = Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe'
+if (Test-Path $service) { & $service remove-website-rules }
 
 Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'FocusGuard' -ErrorAction SilentlyContinue

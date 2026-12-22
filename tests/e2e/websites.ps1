@@ -100,6 +100,12 @@ ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
 Start-Process python "`"$server`"" -WindowStyle Hidden
 
 Write-Host "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"
+# This PC already has a list of its own, which has to be there again at the end.
+$ownList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
+New-Item $ownList -Force | Out-Null
+Set-ItemProperty $ownList -Name 1 -Value 'already-blocked.test'
+function HasOwnList { $key = Get-Item $ownList; $key.ValueCount -eq 1 -and $key.GetValue('1') -eq 'already-blocked.test' }
+
 & (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
 Start-Sleep 5
 
@@ -119,13 +125,15 @@ StartBrowser $chrome 9222 @("http://other.test:$port/")
 Check 'Off: an unlisted site opens' 30 { HasTab 'Welcome - Real other.test' }
 Check 'Off: the opened site is on the parent''s list' 20 { (Send @{ command = 'status' }).status.sites | Where-Object { $_.site -eq 'other.test' -and -not $_.ruleId } }
 Check 'Off: no policies are set' 1 { -not (Test-Path $blockKey) }
+Check 'Off: the PC''s own list is left alone' 1 { HasOwnList }
 
 Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Check 'On: policies are written' 5 { Test-Path $blockKey }
 Check 'On: an open unlisted page counts as blocked and is closed' 60 { HasTab 'other.test' }
 Open "http://www.school.test:$port/"
 Check 'On: an always allowed site opens' 15 { HasTab 'Welcome - Real www.school.test' }
-Open "http://video.test:$port/"
+# With a space in its address, the way some games have.
+Open "http://video.test:$port/my%20game%3F"
 Check 'On: a site opens inside its times' 15 { HasTab 'Welcome - Real video.test' }
 Shot 'open'
 
@@ -150,6 +158,8 @@ Start-Sleep 4
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Background: a hidden tab whose time is up is blocked too' 60 { HasTab 'video.test' }
 Check 'Background: the allowed tabs are untouched' 1 { (HasTab 'Welcome - Real school.test') -and (HasTab 'Welcome - Real www.school.test') }
+
+Check 'Only the tray can say which websites are open' 1 { try { Send @{ command = 'sitesOpen'; sites = @() } | Out-Null; $false } catch { $true } }
 
 Send @{ command = 'askForTime'; ruleId = 'site:other.test'; minutes = 15 } | Out-Null
 Check 'Asking: one unlisted site can be asked for' 5 { (Send @{ command = 'status' }).status.pendingRequests | Where-Object itemName -eq 'other.test' }
@@ -210,10 +220,13 @@ Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.te
 Start-Sleep 6
 VideoTimes $false
 Check 'Edge: the page is blocked when its time ends' 75 { HasTab 'video.test' }
+Open "http://www.school.test:$port/"
+Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
-Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) -and -not (Test-Path 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist') }
+Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
+Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
 
 if ($failed) { ServiceLog; throw "$failed check(s) failed" }
 Write-Host 'All website checks passed.' -ForegroundColor Green

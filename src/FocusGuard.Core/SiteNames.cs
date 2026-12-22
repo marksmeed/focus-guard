@@ -17,10 +17,13 @@ public static class SiteNames
     {
         "github.io", "blogspot.com", "wordpress.com", "weebly.com", "wixsite.com", "netlify.app", "vercel.app", "web.app",
         "firebaseapp.com", "pages.dev", "workers.dev", "glitch.me", "replit.app", "repl.co", "neocities.org", "itch.io",
-        "herokuapp.com", "onrender.com", "surge.sh", "gitlab.io", "google.com", "translate.goog",
+        "herokuapp.com", "onrender.com", "surge.sh", "gitlab.io", "google.com", "translate.goog", "cloudfront.net", "amazonaws.com",
+        "azurewebsites.net", "fly.dev", "notion.site",
     };
 
     private static readonly Regex Valid = new(@"^(?=.{4,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex Ipv4 = new(@"^\d{1,3}(\.\d{1,3}){3}$", RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The site name in an address, e.g. "youtube.com" from "https://www.youtube.com/watch?v=1", or null when the text
@@ -39,27 +42,42 @@ public static class SiteNames
             try { host = new IdnMapping().GetAscii(host); }
             catch (ArgumentException) { return null; }
         }
+        if (Ipv4.IsMatch(host)) return host;
         return Valid.IsMatch(host) && !(IsEnding(host.Split('.')) && !RealSites.Contains(host)) ? host : null;
     }
 
     /// <summary>
     /// The page in a browser's address, as far as the rules need it: the site and the path, e.g. "bbc.co.uk/iplayer/live".
-    /// Web pages saved on this PC and pages inside browser extensions count as sites of their own. Null when it's none of these.
+    /// Web pages saved on this PC, pages inside browser extensions and pages with no website behind them count as sites of
+    /// their own. Null when it's none of these.
     /// </summary>
     public static string? PageFromAddress(string? text)
     {
         text = text?.Trim() ?? "";
         if (text.Length > 4096) return null;
         if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
+        if (text.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) text = text["blob:".Length..];
         if (ExtensionPage.IsMatch(text)) return ExtensionPages;
+        if (LocalPage.IsMatch(text)) return LocalPages;
         if (LocalFile.IsMatch(text))
         {
             var file = text.Split('?', '#')[0];
             return file.EndsWith('/') || file.EndsWith('\\') || NotWebPages.Contains(Path.GetExtension(file)) ? null : SavedPages;
         }
-        if (FromAddress(text) is not { } host) return null;
+        if (FromAddress(SitePart.Match(text).Value) is not { } host) return null; // The path may have spaces in it.
         var path = PathOf(text);
         return path.Length > 200 ? host + path[..200] : host + path;
+    }
+
+    /// <summary>
+    /// True for text that <see cref="PageFromAddress"/> could have given. The path is already decoded, so it must not be
+    /// worked out a second time.
+    /// </summary>
+    public static bool IsPage(string? page)
+    {
+        if (page is null || page.Length > 500) return false;
+        var host = HostOf(page);
+        return FromAddress(host) == host;
     }
 
     /// <summary>A rule's entry in its plain form: a site such as "bbc.co.uk", or part of one such as "bbc.co.uk/iplayer".</summary>
@@ -80,6 +98,10 @@ public static class SiteNames
     }
 
     private const string SavedPages = "saved-pages.local", ExtensionPages = "extension-pages.local";
+    /// <summary>Pages from this PC itself, such as a web server running on it, or written inside their own address.</summary>
+    public const string LocalPages = "local-pages.local";
+    private static readonly Regex LocalPage = new(@"^(data:|(https?://)?(localhost|\[[0-9a-f:.]+\])([:/?#]|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex SitePart = new(@"^([a-z][a-z0-9+.-]*://)?[^/\\?#]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex LocalFile = new(@"^(file:|/?[a-z]:[/\\]|\\\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// <summary>Files a browser only shows. Anything else could be a web page.</summary>
@@ -90,13 +112,14 @@ public static class SiteNames
     };
 
     /// <summary>True for pages that don't come from the web, which the browser's own lists can't block one kind of.</summary>
-    public static bool IsOnThisPc(string page) => page is SavedPages or ExtensionPages;
+    public static bool IsOnThisPc(string page) => page is SavedPages or ExtensionPages or LocalPages;
 
     /// <summary>What to call a site on no list.</summary>
     public static string Display(string site) => site switch
     {
         SavedPages => "Web pages saved on this PC",
         ExtensionPages => "Pages inside browser extensions",
+        LocalPages => "Pages with no website (on this PC)",
         _ => site,
     };
 
