@@ -167,7 +167,7 @@ internal sealed class ParentForm : ChromeForm
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = new Size(900, OpenHeight); // Fitted to the screen in OnLoad.
-        MinimumSize = new Size(760, 520);
+        MinimumSize = new Size(760, 560);
         Resizable = true;
         BackColor = Theme.WindowBg;
         // A 1-pixel edge that is the form itself, so Windows asks it about resizing (the menu and page cover the rest).
@@ -258,7 +258,7 @@ internal sealed class ParentForm : ChromeForm
         // All the pages fit without scrolling, down to the smallest window.
         list.Resize += (_, _) =>
         {
-            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 30 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
             foreach (var item in _nav) (item.Height, item.Margin) = (height, new Padding(0, 0, 0, 2));
         };
 
