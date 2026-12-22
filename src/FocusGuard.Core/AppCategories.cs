@@ -9,6 +9,8 @@ namespace FocusGuard.Core;
 /// </summary>
 public sealed record CategoryList
 {
+    /// <summary>Not in the first lists. When there is one, it must be "app-categories".</summary>
+    [JsonPropertyName("kind")] public string? Kind { get; init; }
     [JsonPropertyName("version")] public int Version { get; init; }
     [JsonPropertyName("gamePaths")] public List<string> GamePaths { get; init; } = new();
     [JsonPropertyName("apps")] public List<CategoryEntry> Apps { get; init; } = new();
@@ -47,8 +49,11 @@ public static class AppCategories
         return Parse(stream);
     }
 
-    public static CategoryList Parse(Stream json) =>
-        JsonSerializer.Deserialize<CategoryList>(json) ?? throw new InvalidDataException("Empty app list.");
+    public static CategoryList Parse(Stream json)
+    {
+        var list = JsonSerializer.Deserialize<CategoryList>(json) ?? throw new InvalidDataException("Empty app list.");
+        return list.Kind is null or "app-categories" ? list : throw new InvalidDataException($"Not an app list: '{list.Kind}'.");
+    }
 
     public static CategoryList Parse(byte[] json) => Parse(new MemoryStream(json));
 

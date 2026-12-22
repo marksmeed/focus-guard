@@ -124,6 +124,9 @@ public sealed record LimiterConfig
     /// <summary>True once the starter websites have been added, so ones the parent removes don't come back.</summary>
     public bool SitesStarted { get; init; }
 
+    /// <summary>True once the starter apps for school (see <see cref="DefaultConfig.AddStarterApps"/>) have been added, so ones the parent changes or removes don't come back.</summary>
+    public bool AppsStarted { get; init; }
+
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
     /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>
     public List<string> EnforcedUsers { get; init; } = new();

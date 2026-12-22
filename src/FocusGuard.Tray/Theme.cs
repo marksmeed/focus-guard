@@ -166,6 +166,19 @@ internal sealed class FlatButton : Button
     public string? Glyph { get; }
     public Kind Style { get; private set; }
 
+    private string? _idleText;
+
+    /// <summary>Shows at once that a click was noticed: greys the button and says what is happening. Null puts it back.</summary>
+    public void SetBusy(string? what)
+    {
+        if (what is not null) _idleText ??= Text;
+        Text = what ?? _idleText ?? Text;
+        if (what is null) _idleText = null;
+        else Width = Math.Max(Width, TextRenderer.MeasureText(what, Font).Width + 32);
+        Enabled = what is null;
+        Update(); // Draw it now, before the work starts.
+    }
+
     public void SetKind(Kind kind)
     {
         Style = kind;

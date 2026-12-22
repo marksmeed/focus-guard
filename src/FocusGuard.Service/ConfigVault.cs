@@ -93,6 +93,32 @@ public static class ConfigVault
         }
     }
 
+    private const string KnownProgramsName = "KnownProgramsVersion";
+
+    /// <summary>The newest list of known programs this PC has used, so an older one can't be put back. 0 when none is noted.</summary>
+    public static int LoadKnownProgramsVersion()
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath);
+            return key?.GetValue(KnownProgramsName) is int version ? version : 0;
+        }
+        catch { return 0; }
+    }
+
+    public static void SaveKnownProgramsVersion(int version, ILogger log)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath, writable: true);
+            key?.SetValue(KnownProgramsName, version, RegistryValueKind.DWord);
+        }
+        catch (Exception ex)
+        {
+            log.LogDebug(ex, "Could not save the version of the list of known programs");
+        }
+    }
+
     /// <summary>The fingerprint of a saved website list, or null when none is kept.</summary>
     public static string? LoadListHash(string source)
     {

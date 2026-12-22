@@ -32,6 +32,7 @@ public class SecuritySoftwareTests
     [InlineData(@"C:\Program Files\AVAST Software\Browser\Application\x.exe", "O=Avast Software s.r.o.", "Avast Secure Browser")]
     [InlineData(@"C:\Program Files\Bitdefender\x\obk.exe", "O=Bitdefender SRL", "Bitdefender Safepay")]
     [InlineData(@"C:\Program Files\Fortinet\FortiClient\FortiClient.exe", "O=Fortinet, Inc.", "FortiClient")]
+    [InlineData(@"C:\Program Files\Piriform\CCleaner 7\CCleaner.exe", "O=Gen Digital Inc.", "CCleaner 7")]
     [InlineData(@"C:\Program Files\Avast Software\Avast\AvastBrowser.exe", "O=Avast Software s.r.o.", "")]
     [InlineData(@"C:\Program Files\Norton\Neo\x.exe", "O=Gen Digital Inc.", "Norton Neo | Norton Neo")]
     [InlineData(@"C:\Program Files\Norton\x\x.exe", "O=Gen Digital Inc.", "Avast Browser | Avast | x.exe")]
@@ -49,6 +50,12 @@ public class SecuritySoftwareTests
     [InlineData("Browser protection service | WebAdvisor")]
     public void PartsOfOtherWordsDontMakeABrowser(string details) =>
         Assert.True(Is(@"C:\Program Files\ESET\ESET Security\x.exe", "O=\"ESET, spol. s r.o.\"", details));
+
+    [Fact]
+    public void EsetsProxyWindowIsLeftOpen() => Assert.True(SecuritySoftware.IsSecuritySoftware(
+        @"C:\Program Files\ESET\ESET Security\eguiProxy.exe", Folders,
+        _ => new ProgramFacts("CN=\"ESET, spol. s r.o.\", O=\"ESET, spol. s r.o.\", L=Bratislava, C=SK", "ESET Proxy GUI | ESET Security | eguiProxy.exe | eguiProxy.exe"),
+        () => Array.Empty<string>()));
 
     [Fact]
     public void AMakersGamesInTheSameTopFolderAreNotItsAntivirus()

@@ -163,6 +163,8 @@ public static class RuleEditor
         var index = rules.FindIndex(r => r.Kind == RuleKind.App && r.PathContains.Count == 0 && r.Publishers.Count == 0 &&
             r.ExeNames.Count == 1 && string.Equals(r.ExeNames[0], exe, StringComparison.OrdinalIgnoreCase) &&
             (r.Folders.Count == 0 || AppFolders.Matches(r, exePath)));
+        if (index < 0)
+            index = rules.FindIndex(r => DefaultConfig.IsStarterApp(r) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
         if (index >= 0)
         {
             rules[index] = rules[index] with
