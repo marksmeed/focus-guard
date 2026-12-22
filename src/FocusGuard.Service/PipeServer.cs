@@ -146,6 +146,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeleteGroup:
             case IpcCommands.SiteVisits:
             case IpcCommands.SetSiteHistory:
+            case IpcCommands.SetBrowserGamesOff:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
@@ -256,6 +257,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
         IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
         IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
+        IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
@@ -533,6 +535,15 @@ public sealed class PipeServer : BackgroundService
         var changed = _runtime.Config.SiteHistoryOn != on;
         _runtime.UpdateConfig(c => c with { SiteHistoryOn = on, SiteHistoryTold = true });
         if (changed) NoteSetting("Websites visited", on ? "Turned on" : "Turned off", $"The list of websites visited was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetBrowserGamesOff(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } off) return IpcResponse.Fail("Say whether to block the browsers' own games.");
+        var changed = _runtime.Config.BrowserGamesOff != off;
+        _runtime.UpdateConfig(c => c with { BrowserGamesOff = off });
+        if (changed) NoteSetting("Browser games", off ? "Blocked" : "Allowed", $"The browsers' own games were {(off ? "blocked" : "allowed")}", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

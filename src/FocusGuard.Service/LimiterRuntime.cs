@@ -1034,6 +1034,7 @@ public sealed class LimiterRuntime
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
                 SiteHistoryOn = _config.SiteHistoryOn,
+                BrowserGamesOff = _config.BrowserGamesOff,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,

@@ -62,6 +62,9 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
 - Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
+- A switch on the Websites page blocks the browsers' own games, including the dinosaur Chrome shows with no internet
+  (`AllowDinosaurEasterEgg`, and `AllowSurfGame` in Edge). Off to start with, and separate from the website rules. The
+  browsers read it when they start.
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
 - Websites visited, with when and roughly how long they were showing, are kept in `site-visits.jsonl` for 30 days, for the

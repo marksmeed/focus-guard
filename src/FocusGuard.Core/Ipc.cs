@@ -63,6 +63,8 @@ public static class IpcCommands
     public const string SiteVisits = "siteVisits";
     /// <summary>Turn the list of websites visited on or off (Enabled). Needs the PIN.</summary>
     public const string SetSiteHistory = "setSiteHistory";
+    /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
+    public const string SetBrowserGamesOff = "setBrowserGamesOff";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
@@ -174,6 +176,8 @@ public sealed record StatusInfo
     /// <summary>Website rules are applied in Chrome and Edge.</summary>
     public bool WebsitesOn { get; init; }
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
+    /// <summary>The browsers' own games are blocked.</summary>
+    public bool BrowserGamesOff { get; init; }
     /// <summary>Every website rule, plus opened sites on no list.</summary>
     public List<SiteSummary> Sites { get; init; } = new();
     /// <summary>The ready-made website groups (porn, social media, games and so on).</summary>

@@ -166,6 +166,7 @@ $ownList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
 New-Item $ownList -Force | Out-Null
 Set-ItemProperty $ownList -Name 1 -Value 'already-blocked.test'
 Set-ItemProperty (Split-Path $ownList) -Name ProxySettings -Value '{"ProxyMode":"direct"}'
+Set-ItemProperty (Split-Path $ownList) -Name AllowSurfGame -Value 1 -Type DWord
 function EdgeProxy { (Get-Item (Split-Path $ownList)).GetValue('ProxySettings') }
 function HasOwnList { $key = Get-Item $ownList; $key.ValueCount -eq 1 -and $key.GetValue('1') -eq 'already-blocked.test' }
 
@@ -229,6 +230,34 @@ TraySaid | ForEach-Object { Write-Host "        $_" }
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Send @{ command = 'setWebsites'; enabled = $false } | Out-Null
 Start-Sleep 5
+
+# The browsers' own games, with website rules off. A browser reads this setting when it starts.
+function EdgeGame { (Get-Item (Split-Path $ownList)).GetValue('AllowSurfGame') }
+function GameTitle([string] $exe, [int] $debugPort, [string] $address) {
+    StartBrowser $exe $debugPort @('about:blank')
+    for ($i = 0; $i -lt 30 -and -not (Tabs); $i++) { Start-Sleep 1 }
+    Start-Sleep 2
+    $id = (Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?$address").id
+    Start-Sleep 6
+    $title = (Tabs | Where-Object id -eq $id).title
+    Shot "game-$debugPort"
+    Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep 2
+    Write-Host "      ${address}: '$title'"
+    $title
+}
+$dinosaur = GameTitle $chrome 9223 'chrome://dino'
+$surf = GameTitle $edge 9334 'edge://surf'
+Check 'Browser games: they work until a parent blocks them' 1 { $dinosaur -match 'Dino game' -and $surf }
+Send @{ command = 'setBrowserGamesOff'; enabled = $true } | Out-Null
+Check 'Browser games: the setting reaches Chrome and Edge' 10 { (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).GetValue('AllowDinosaurEasterEgg') -eq 0 -and (EdgeGame) -eq 0 }
+$blocked = GameTitle $chrome 9223 'chrome://dino'
+Check 'Browser games: Chrome''s dinosaur is blocked' 1 { $blocked -and $blocked -notmatch 'Dino game' }
+$blocked = GameTitle $edge 9334 'edge://surf'
+Check 'Browser games: Edge''s surfing game is blocked' 1 { $blocked -and $blocked -ne $surf }
+Send @{ command = 'setBrowserGamesOff'; enabled = $false } | Out-Null
+Check 'Browser games: allowing them puts back what the PC had' 10 { $null -eq (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue)?.GetValue('AllowDinosaurEasterEgg') -and (EdgeGame) -eq 1 }
+Send @{ command = 'setBrowserGamesOff'; enabled = $true } | Out-Null # Left on, so that removal has something to put back.
 
 StartBrowser $chrome 9222 @("http://other.test:$port/")
 Check 'Off: an unlisted site opens' 30 { HasTab 'Welcome - Real other.test' }
@@ -398,6 +427,8 @@ Check 'Visited: a site in a private window is listed' 40 { Visits | Where-Object
 Visits | ForEach-Object { Write-Host "      $($_.at) $($_.name), $($_.seconds) s" }
 Check 'Visited: an allowed site is listed' 1 { Visits | Where-Object { $_.site -eq 'school.test' -and $_.seconds -ge 5 } }
 Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 'bet365.com') }
+& $browser "--user-data-dir=$userData" --incognito "http://other.test:$port/"
+Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'other.test' }
 Start-Sleep 65
 Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
 
@@ -446,6 +477,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
 Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
+Check 'Removal: the PC''s own setting for Edge''s game is back' 5 { (EdgeGame) -eq 1 }
 Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"direct"}' }
 
 if ($failed) { ServiceLog; throw "$failed check(s) failed" }

@@ -160,6 +160,9 @@ public sealed record LimiterConfig
     /// <summary>Keep a list of the websites visited (names only, on this PC, for 30 days). On by default.</summary>
     public bool SiteHistoryOn { get; init; } = true;
 
+    /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
+    public bool BrowserGamesOff { get; init; }
+
     /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
     public bool SiteHistoryTold { get; init; }
 

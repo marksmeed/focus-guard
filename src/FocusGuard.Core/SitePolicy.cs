@@ -15,6 +15,12 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>The proxy setting that sends likely matches to the checker, as the browsers read it, or null for none.</summary>
     public string? ProxySettings { get; init; }
 
+    /// <summary>
+    /// Turn off the browsers' own games, including the one on the page shown when there is no internet. The blocklist only
+    /// covers their addresses. The browsers read this when they start, so it can't follow set times.
+    /// </summary>
+    public bool GamesOff { get; init; }
+
     /// <summary>How many opened sites from the ready-made groups go in the browsers' own lists.</summary>
     private const int MostListed = 100;
 
@@ -27,6 +33,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>The games built into Edge and Chrome.</summary>
     private static readonly string[] BrowserGames = { "edge://surf", "chrome://dino", "brave://dino" };
 
+    /// <summary>No website is restricted. The browsers' own games can still be off.</summary>
     public bool IsNone => Blocklist.Count == 0 && !ChecksLists;
 
     /// <summary>
@@ -36,7 +43,11 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <param name="opened">Sites opened lately, newest first. Those in a ready-made group go in the browser's lists too:
     /// that opens one whose time it is, and gives a blocked one the browser's proper page.</param>
     public static SitePolicy Build(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone = null,
-        SiteLists? lists = null, IEnumerable<string>? opened = null)
+        SiteLists? lists = null, IEnumerable<string>? opened = null) =>
+        BuildLists(config, state, now, zone, lists, opened) with { GamesOff = config.Enabled && config.BrowserGamesOff };
+
+    private static SitePolicy BuildLists(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone,
+        SiteLists? lists, IEnumerable<string>? opened)
     {
         if (!config.Enabled || !config.WebsitesOn) return None;
         var engine = new RuleEngine(config, state, zone, lists);

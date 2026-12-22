@@ -17,6 +17,7 @@ internal sealed class WebsitesPage : UserControl
     private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly Segmented _unlisted = new() { Width = 190 };
+    private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly List<ParentForm.FilterPill> _filters = new();
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true };
@@ -65,6 +66,18 @@ internal sealed class WebsitesPage : UserControl
             if (group == _status?.SiteDefaultGroup) return;
             if (!await _send(new IpcRequest { Command = IpcCommands.SetSiteDefault, Group = group },
                     group == Group.Always ? "Websites on no list are now allowed." : "Websites on no list are now blocked.")) ShowStatus(_status);
+        };
+
+        var gamesRow = Columns(Theme.WindowBg);
+        gamesRow.Controls.Add(new Label { Text = "Block the browsers' own games, such as Chrome's dinosaur", AutoSize = true, ForeColor = Theme.TextSecondary, Anchor = AnchorStyles.Left }, 0, 0);
+        gamesRow.Controls.Add(_gamesOff, 1, 0);
+        _gamesOff.AccessibleName = "Block the browsers' own games";
+        _gamesOff.Toggled += async (_, _) =>
+        {
+            if (_status is not { } status) return;
+            var off = !status.BrowserGamesOff;
+            if (!await _send(new IpcRequest { Command = IpcCommands.SetBrowserGamesOff, Enabled = off },
+                    $"The browsers' own games are {(off ? "blocked" : "allowed")} from the next time each browser is opened.")) ShowStatus(_status);
         };
 
         var pillRow = new Panel { BackColor = Theme.WindowBg };
@@ -127,11 +140,11 @@ internal sealed class WebsitesPage : UserControl
         listArea.Controls.Add(gap);
         listArea.Controls.Add(_selectionBar);
 
-        var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
+        var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (addRow, SizeType.Absolute, 42),
+                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (addRow, SizeType.Absolute, 42), (gamesRow, SizeType.Absolute, 38),
                      (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100),
                  })
         {
@@ -163,6 +176,7 @@ internal sealed class WebsitesPage : UserControl
         if (status is null) return;
         _status = status;
         _on.Checked = status.WebsitesOn;
+        _gamesOff.Checked = status.BrowserGamesOff;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
             ? "Look through the list first, then turn this on. Works in Chrome, Edge and Brave."
