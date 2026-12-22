@@ -29,3 +29,11 @@ jobs:
         with:
           name: FocusGuard
           path: out/FocusGuard
+
+      - name: Windows checks (install, permissions, signatures, uninstall)
+        shell: pwsh
+        run: ./tests/windows/smoke.ps1
+
+      - name: Windows update check (live release, then this build)
+        shell: pwsh
+        run: ./tests/windows/update.ps1

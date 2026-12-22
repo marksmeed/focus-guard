@@ -29,6 +29,9 @@ internal sealed class ParentForm : ChromeForm
     private readonly GlyphBadge _statusBadge = new(48);
     private readonly Label _statusTitle = Theme.Label("", Theme.CardTitle);
     private readonly Label _statusSub = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly Label _todayClosed = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly Label _todayAsked = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly Label _todayGames = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
     private readonly Segmented _duration = new() { Width = 520 };
@@ -139,11 +142,13 @@ internal sealed class ParentForm : ChromeForm
             list.Controls.Add(item);
         }
 
-        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 56, FlowDirection = FlowDirection.TopDown, BackColor = Theme.Accent, Padding = new Padding(8, 0, 0, 0) };
-        var lockLink = new LinkLabel { Text = "Lock", AutoSize = true, Font = Theme.Body, LinkColor = Color.White, ActiveLinkColor = Theme.AccentLight, BackColor = Theme.Accent };
+        var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 76, FlowDirection = FlowDirection.TopDown, BackColor = Theme.Accent, Padding = Padding.Empty, WrapContents = false };
+        // Closes the panel, so the PIN is needed to open it again.
+        var closePanel = new NavItem("close", Theme.Glyph.Lock, "Close parent panel");
+        closePanel.Click += (_, _) => Close();
         _navVersion.ForeColor = Theme.AccentLight;
-        lockLink.LinkClicked += (_, _) => Close();
-        footer.Controls.AddRange(new Control[] { _navVersion, lockLink });
+        _navVersion.Margin = new Padding(12, 4, 0, 0);
+        footer.Controls.AddRange(new Control[] { closePanel, _navVersion });
 
         nav.Controls.Add(list);
         nav.Controls.Add(brand);
@@ -228,6 +233,24 @@ internal sealed class ParentForm : ChromeForm
         };
         _endNow.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
 
+        // Today so far: a strip of small counts, with a link to the Activity page.
+        var today = new Card { Padding = new Padding(16, 6, 16, 6), Margin = new Padding(0, 0, 0, 12) };
+        var todayGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, BackColor = Theme.CardBg };
+        for (var i = 0; i < 4; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var todayTitle = Theme.Label("Today", Theme.CardTitle);
+        todayTitle.Anchor = AnchorStyles.Left;
+        todayGrid.Controls.Add(todayTitle, 0, 0);
+        foreach (var (label, col) in new[] { (_todayClosed, 1), (_todayAsked, 2), (_todayGames, 3) })
+        {
+            label.Anchor = AnchorStyles.Left;
+            todayGrid.Controls.Add(label, col, 0);
+        }
+        var viewActivity = new LinkLabel { Text = "View activity", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
+        viewActivity.LinkClicked += (_, _) => ShowPage("activity");
+        todayGrid.Controls.Add(viewActivity, 4, 0);
+        today.Controls.Add(todayGrid);
+
         // Give extra time: three tiles and the duration picker.
         // Nothing starts when a tile is clicked: the parent picks what and how long, then presses Start.
         var extra = new Card { Margin = new Padding(0, 0, 0, 12), Padding = new Padding(16, 12, 16, 12) };
@@ -281,7 +304,7 @@ internal sealed class ParentForm : ChromeForm
         _nowRequests.Controls.Add(_nowRequestRows);
         _nowRequests.Controls.Add(reqHeader);
 
-        return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 84),
+        return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 84), (today, SizeType.Absolute, 52),
             (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
     }
 
@@ -463,7 +486,7 @@ internal sealed class ParentForm : ChromeForm
         searchHolder.Controls.Add(_searchBox);
         pillRow.Controls.Add(pills);
         pillRow.Controls.Add(searchHolder);
-        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New") })
+        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New"), (5, "Games") })
         {
             var pill = new FilterPill(text) { Selected = i == 0 };
             pill.Click += (_, _) => SetFilter(i);
@@ -563,8 +586,10 @@ internal sealed class ParentForm : ChromeForm
                 2 => a.Group == Group.Scheduled,
                 3 => a.Group == Group.Blocked && a.RuleId is not null,
                 4 => a.RuleId is null,
+                5 => a.GroupId == "games",
                 _ => true,
             }).ToList();
+        _apps.NewFirst = _filter == 0;
         _apps.SetApps(apps);
         _selectAll.Invalidate();
         UpdateSelectionBar();
@@ -703,6 +728,25 @@ internal sealed class ParentForm : ChromeForm
         upGrid.Controls.Add(check, 1, 0);
         updates.Controls.Add(upGrid);
 
+        var support = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var supGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
+        supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var supText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        supText.Controls.Add(Theme.Label("Help and support", Theme.CardTitle));
+        var supHint = Theme.Label("Read the help pages, or email us. The email says which version you have, and nothing about your child or their apps.", Theme.Body, Theme.TextSecondary);
+        supHint.MaximumSize = new Size(420, 0);
+        supText.Controls.Add(supHint);
+        var help = new FlatButton("Help pages") { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
+        help.Click += (_, _) => OpenLink("https://focusguard.uk/help.html");
+        var email = new FlatButton("Email support", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
+        email.Click += (_, _) => OpenLink(SupportEmailLink());
+        supGrid.Controls.Add(supText, 0, 0);
+        supGrid.Controls.Add(help, 1, 0);
+        supGrid.Controls.Add(email, 2, 0);
+        support.Controls.Add(supGrid);
+
         var privacy = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var privacyText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, BackColor = Theme.CardBg, WrapContents = false };
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
@@ -723,8 +767,21 @@ internal sealed class ParentForm : ChromeForm
         credits.MaximumSize = new Size(640, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
-        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92),
+        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 92),
             (privacy, SizeType.Absolute, 188), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+    }
+
+    private static void OpenLink(string url)
+    {
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch { /* no browser or mail app */ }
+    }
+
+    private string SupportEmailLink()
+    {
+        var version = _last?.AppVersion is { Length: > 0 } v ? v : "unknown";
+        var body = $"Tell us what happened:\n\n\n---\nFocusGuard {version}\n{System.Runtime.InteropServices.RuntimeInformation.OSDescription}";
+        return "mailto:hello@focusguard.uk?subject=" + Uri.EscapeDataString("FocusGuard help") + "&body=" + Uri.EscapeDataString(body);
     }
 
     private async Task SetDefaultAsync(Group group)
@@ -792,6 +849,16 @@ internal sealed class ParentForm : ChromeForm
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
+        _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
+        _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";
+        var games = status.Groups.FirstOrDefault(g => g.Id == "games") ?? status.Groups.FirstOrDefault();
+        _todayGames.Text = games is null ? "" : $"{games.Name}: {Format.Minutes((status.UsedToday.TryGetValue(games.Id, out var s) ? s : 0) / 60)} used";
+        if (status.AlertsToday > 0)
+        {
+            _todayGames.Text += status.AlertsToday == 1 ? "  ·  1 thing to check" : $"  ·  {status.AlertsToday} things to check";
+            _todayGames.ForeColor = Theme.Stop;
+        }
+        else _todayGames.ForeColor = Theme.TextSecondary;
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;

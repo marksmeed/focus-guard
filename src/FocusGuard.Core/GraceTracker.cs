@@ -26,6 +26,9 @@ public sealed class GraceTracker
     /// Called for each running app the rules don't allow. Returns the time it will be closed, or null to close it now.
     /// <paramref name="latestRequestAt"/> is when the child last asked for more time for this app, if ever.
     /// </summary>
+    /// <summary>Until then, no new countdowns are given (e.g. after FocusGuard was stopped without closing properly).</summary>
+    public DateTimeOffset NoGraceUntil { get; set; } = DateTimeOffset.MinValue;
+
     public DateTimeOffset? Check(string key, DateTimeOffset now, DateTimeOffset? latestRequestAt)
     {
         if (_active.TryGetValue(key, out var grace))
@@ -42,6 +45,7 @@ public sealed class GraceTracker
             return null;
         }
         if (_used.TryGetValue(key, out var used) && now - used < Cooldown) return null;
+        if (now < NoGraceUntil) return null;
         _active[key] = new Grace { Start = now, Deadline = now + GraceTime, SeenThisScan = true };
         return now + GraceTime;
     }

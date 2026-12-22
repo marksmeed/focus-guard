@@ -27,6 +27,9 @@ public sealed class Watchdog : BackgroundService
     {
         using var timer = new PeriodicTimer(CheckInterval);
         var hardened = false;
+        _health = OperatingSystem.IsWindows() ? new ServiceHealth(_role, _runtime, _log) : null;
+        if (OperatingSystem.IsWindows() && _health!.OnStart())
+            _runtime.NoGraceUntil = TrustedClock.Now.AddMinutes(10); // Ended on purpose? Then no fresh countdowns for a while.
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -37,7 +40,8 @@ public sealed class Watchdog : BackgroundService
                     hardened = false;
                     continue;
                 }
-                CheckPartner();
+                if (CheckPartner()) hardened = false; // A re-created service needs locking again.
+                if (OperatingSystem.IsWindows()) _health?.Check(TrustedClock.Now);
 
                 // Re-lock permissions at start-up and whenever maintenance mode ends.
                 if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices)
@@ -53,7 +57,16 @@ public sealed class Watchdog : BackgroundService
         }
     }
 
-    private void CheckPartner()
+    private ServiceHealth? _health;
+
+    public override Task StopAsync(CancellationToken cancellationToken)
+    {
+        if (OperatingSystem.IsWindows()) _health?.OnCleanStop();
+        return base.StopAsync(cancellationToken);
+    }
+
+    /// <summary>Starts the other service if it stopped. Returns true if it had to be re-created.</summary>
+    private bool CheckPartner()
     {
         var partner = _role.PartnerServiceName;
         var exists = ServiceController.GetServices().Any(s => s.ServiceName == partner);
@@ -62,6 +75,7 @@ public sealed class Watchdog : BackgroundService
             _log.LogWarning("{Partner} is missing; re-creating it", partner);
             Recreate(partner);
         }
+        var recreated = !exists;
 
         using var sc = new ServiceController(partner);
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)
@@ -69,6 +83,7 @@ public sealed class Watchdog : BackgroundService
             _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);
             if (sc.Status == ServiceControllerStatus.Paused) sc.Continue(); else sc.Start();
         }
+        return recreated;
     }
 
     private void Recreate(string name)

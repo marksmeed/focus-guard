@@ -80,11 +80,14 @@ internal sealed class AppList : UserControl
     public IReadOnlyList<SeenApp> CheckedApps => _apps.Where(a => _checked.Contains(a.Path)).ToList();
 
     /// <summary>Shows these apps, A to Z. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
+    /// <summary>Put apps that aren't sorted yet at the top (the All view), then the rest A to Z.</summary>
+    public bool NewFirst { get; set; }
+
     public void SetApps(List<SeenApp> apps)
     {
         var before = _checked.Count;
         // A fixed A to Z order, so rows don't move about as apps are opened and the list refreshes.
-        _apps = apps.OrderBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        _apps = apps.OrderBy(a => NewFirst && a.RuleId is null ? 0 : 1).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
         _checked.IntersectWith(apps.Select(a => a.Path));
         UpdateScroll();
         Invalidate();
@@ -276,8 +279,13 @@ internal sealed class AppList : UserControl
 
             var textX = row.X + 92;
             var textW = PillBounds(row).X - textX - 8;
-            TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, textW, 22), Theme.Text,
+            var isGame = app.GroupId == "games";
+            var tagW = isGame ? 48 : 0;
+            var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, app.DisplayName, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width + 4);
+            TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, Math.Max(20, nameW), 22), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            if (isGame)
+                Theme.DrawPill(g, new Rectangle(textX + nameW + 6, row.Y + 9, 42, 18), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
             var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
             if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
             TextRenderer.DrawText(g, sub, Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
