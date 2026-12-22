@@ -551,7 +551,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
             title = $"Learning: {Learning.LeftText(learning.Until, now)}";
-            sub = "Only what you’ve blocked is closed";
+            sub = "Only blocked apps are closed";
         }
         else
         {

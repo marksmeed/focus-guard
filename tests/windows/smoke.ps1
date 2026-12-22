@@ -329,6 +329,10 @@ Check 'learning: a choice from the page is applied' ($reply.ok -and $learned.Has
 foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
 $kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 1
+# PowerShell runs scripts, so the check doesn't leave it open by itself. This script needs it.
+$shell = (Get-Process -Id $PID).Path
+$reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = $shell; group = 'Always'; pin = '4821' }
+Check 'learning: PowerShell can be allowed' $reply.ok "$($reply.error)"
 $reply = Send-FocusGuard @{ command = 'endLearning' }
 Check 'learning: ending it needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'endLearning'; pin = '4821' }
@@ -610,6 +614,10 @@ foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\p
 $kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden
 '4821' | & "$out\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
 Check 'skipping learning: Setup writes the settings' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+# This script's own PowerShell is allowed from the start, or it would be closed.
+$config = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
+$config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-shell'; name = 'PowerShell'; kind = 'App'; group = 'Always'; exeNames = @(Split-Path $shell -Leaf) }
+$config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
 Push-Location $out
 .\install.ps1 -Pin 4821
 Pop-Location
