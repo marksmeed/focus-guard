@@ -23,72 +23,14 @@ public sealed record RunningProgram(int ParentId, DateTime Started, string? Path
 /// blocked they are left alone, unless a parent has put one on a list.
 /// The child may be an administrator, who can put any file in any folder, so a folder or a file name alone is never
 /// enough: the maker must have signed the program, or Windows itself must have installed the package.
+/// The makers and packages are in known-programs.json (see <see cref="KnownPrograms"/>); what is never left open is here.
 /// </summary>
 public static class PcHelpers
 {
-    /// <param name="Folder">Below either Program Files folder, ending in a backslash.</param>
-    /// <param name="Companies">The whole name of the company that signed it is one of these.</param>
-    /// <param name="Details">
-    /// The file's details must contain one of these. Null only for makers of nothing but parts for PCs.
-    /// </param>
-    private sealed record Maker(string Folder, string[] Companies, string[]? Details);
-
-    private static readonly string[] Microsoft = { "Microsoft Corporation" }, Google = { "Google LLC" }, Hp = { "HP Inc" }, HpDetails = { "HP Hotkey", "HP System Event" };
-
-    private static readonly Maker[] Makers =
-    {
-        // Parts of Windows and the browsers that live in Program Files.
-        new(@"Microsoft\EdgeUpdate\", Microsoft, new[] { "Edge Update" }),
-        new(@"Google\Update\", Google, new[] { "Google Update" }),
-        new(@"Google\GoogleUpdater\", Google, new[] { "GoogleUpdater", "Google Updater" }),
-        new(@"Common Files\microsoft shared\ink\", Microsoft, new[] { "TabTip", "InputPersonalization" }),
-
-        // Graphics, sound and touchpads.
-        new(@"NVIDIA Corporation\", new[] { "NVIDIA Corporation" }, null),
-        new(@"Realtek\", new[] { "Realtek Semiconductor Corp", "Realtek Semiconductor Corporation" }, null),
-        new(@"Synaptics\", new[] { "Synaptics Incorporated", "Synaptics Inc" }, null),
-        new(@"Elantech\", new[] { "ELAN Microelectronics Corp", "ELAN Microelectronics Corporation" }, null),
-        new(@"Dolby\", new[] { "Dolby Laboratories, Inc." }, null),
-        new(@"Waves\", new[] { "Waves Inc", "Waves Audio Ltd" }, null),
-
-        // These companies also make browsers, game launchers or phone-screen programs, so only the parts that run the
-        // hardware are named here.
-        new(@"AMD\", new[] { "Advanced Micro Devices, Inc." }, new[] { "Settings: Host", "External Events", "User Experience Program" }),
-        new(@"Intel\", new[] { "Intel Corporation" }, new[] { "Intel(R) Graphics", "Rapid Storage", "Thunderbolt", "Management and Security" }),
-        new(@"Dell\", new[] { "Dell Inc", "Dell Technologies Inc" }, new[] { "SupportAssist", "Dell Peripheral Manager", "Dell Command" }),
-        new(@"HP\", Hp, HpDetails),
-        new(@"Hewlett-Packard\", Hp, HpDetails),
-        new(@"Lenovo\", new[] { "Lenovo" }, new[] { "Lenovo Hotkey", "Lenovo Utility" }),
-        new(@"ASUS\", new[] { "ASUSTeK COMPUTER INC." }, new[] { "ASUS Optimization", "Armoury Crate" }),
-        new(@"Acer\", new[] { "Acer Incorporated" }, new[] { "Quick Access", "Care Center" }),
-        new(@"Logitech\", new[] { "Logitech Inc", "Logitech" }, new[] { "SetPoint", "Logitech Options" }),
-        new(@"LGHUB\", new[] { "Logitech Inc", "Logitech" }, new[] { "LGHUB" }),
-        new(@"Corsair\", new[] { "Corsair Memory, Inc." }, new[] { "iCUE" }),
-        new(@"Razer\", new[] { "Razer USA Ltd" }, new[] { "Razer Synapse", "Razer Central" }),
-        new(@"SteelSeries\", new[] { "SteelSeries ApS" }, new[] { "SteelSeries Engine", "SteelSeries GG" }),
-    };
-
     /// <summary>Never a helper, whoever made it: browsers, game streaming, phone screens, and a script runner (Node.js).</summary>
     private static readonly string[] OrdinaryApps =
     {
         "browser", "GeForce NOW", "GeForceNOW", "NVIDIA Web Helper", "Node.js", "Cortex", "OMEN", "GlideX", "Unison", "Mobile Connect",
-    };
-
-    /// <summary>
-    /// Store packages that are part of Windows or a driver. A name ending in "." stands for every package that starts with it.
-    /// </summary>
-    private static readonly (string Name, string PublisherId)[] Packages =
-    {
-        ("MicrosoftWindows.", "cw5n1h2txyewy"), // Widgets, the input and search parts, Cross Device
-        ("Microsoft.Windows.", "cw5n1h2txyewy"),
-        ("Microsoft.WindowsAppRuntime.", "8wekyb3d8bbwe"),
-        ("Microsoft.WinAppRuntime.", "8wekyb3d8bbwe"),
-        ("MicrosoftCorporationII.WinAppRuntime.", "8wekyb3d8bbwe"),
-        ("Microsoft.WidgetsPlatformRuntime", "8wekyb3d8bbwe"),
-        ("Microsoft.SecHealthUI", "8wekyb3d8bbwe"), // Windows Security
-        ("NVIDIACorp.NVIDIAControlPanel", "56jybvy8sckqj"),
-        ("RealtekSemiconductorCorp.RealtekAudioControl", "dt26b99r8h8gj"),
-        ("DolbyLaboratories.DolbyAccess", "rz1tebttyb220"),
     };
 
     /// <summary>
@@ -102,7 +44,7 @@ public static class PcHelpers
                    fullPath.Replace('/', '\\').StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
         if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
-        var makers = Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        var makers = KnownPrograms.Current.Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (makers.Count == 0) return false;
         var (publisher, details, isBrowser) = lookup.Facts(fullPath);
         if (publisher is null || isBrowser) return false;
@@ -111,7 +53,7 @@ public static class PcHelpers
         return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
     }
 
-    /// <summary>The full name of the Store package a program is in, when it is one of <see cref="Packages"/>.</summary>
+    /// <summary>The full name of the Store package a program is in, when it is one <see cref="KnownPrograms"/> lists.</summary>
     public static string? PackageOf(string fullPath, SystemFolders folders)
     {
         const string store = @"WindowsApps\";
@@ -121,7 +63,7 @@ public static class PcHelpers
         if (end < 0) return null;
         var name = below[store.Length..end];
         var parts = name.Split('_');
-        return parts.Length == 5 && Packages.Any(p =>
+        return parts.Length == 5 && KnownPrograms.Current.Packages.Any(p =>
             string.Equals(parts[4], p.PublisherId, StringComparison.OrdinalIgnoreCase) &&
             (p.Name.EndsWith('.') ? parts[0].StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)
                                   : string.Equals(parts[0], p.Name, StringComparison.OrdinalIgnoreCase))) ? name : null;

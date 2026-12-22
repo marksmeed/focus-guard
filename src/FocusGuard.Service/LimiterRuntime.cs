@@ -200,6 +200,7 @@ public sealed class LimiterRuntime
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
+        if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
         catch (Exception ex) { log.LogWarning(ex, "Could not read the Store categories; starting again"); _storeCategories = new(); }
     }

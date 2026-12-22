@@ -18,6 +18,28 @@ function Send-FocusGuard([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
+# The list of authorities against Microsoft's list today, and against the programs on this machine. For information.
+$ours = Get-Content 'src/FocusGuard.Core/code-signing-roots.txt' | Where-Object { $_ -notlike '#*' } | ForEach-Object { ($_ -split ' ')[0] }
+try {
+    $theirs = & ./tools/code-signing-roots.ps1 | Where-Object { $_ -notlike '#*' }
+    Write-Host "NOTE  authorities: ours $(@($ours).Count), Microsoft's $(@($theirs).Count)"
+    $theirs | Where-Object { $ours -notcontains ($_ -split ' ')[0] } | ForEach-Object { Write-Host "ROOT+ $_" }
+    $prints = $theirs | ForEach-Object { ($_ -split ' ')[0] }
+    $ours | Where-Object { $prints -notcontains $_ } | ForEach-Object { Write-Host "ROOT- $_" }
+} catch { Write-Host "NOTE  Microsoft's list could not be read: $_" }
+$tops = @{}
+Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Get-Random -Count 300 | ForEach-Object {
+    $signature = Get-AuthenticodeSignature $_.FullName
+    if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode') { return }
+    $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+    $chain.ChainPolicy.RevocationMode = 'NoCheck'; $chain.ChainPolicy.VerificationFlags = 'AllFlags'
+    $chain.Build($signature.SignerCertificate) | Out-Null
+    $top = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
+    $print = ([Security.Cryptography.SHA256]::Create().ComputeHash($top.RawData) | ForEach-Object { $_.ToString('X2') }) -join ''
+    if ($ours -notcontains $print) { $tops["$print $($top.GetNameInfo('SimpleName', $false))"] = $_.FullName }
+}
+foreach ($top in $tops.Keys) { Write-Host "TOP   not on our list: $top ($($tops[$top]))" }
+
 $out = Resolve-Path 'out/FocusGuard'
 Push-Location $out
 .\install.ps1 -Pin 4821
@@ -62,15 +84,17 @@ if ($chrome) {
 $signTest = Join-Path $env:ProgramFiles 'Realtek\fgtest'
 New-Item -ItemType Directory -Force $signTest | Out-Null
 $own = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Realtek Semiconductor Corp, O=Realtek Semiconductor Corp' -CertStoreLocation Cert:\LocalMachine\My
-Export-Certificate $own -FilePath 'C:\fgtest-own.cer' | Out-Null
-Import-Certificate 'C:\fgtest-own.cer' -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+$own = Get-Item "Cert:\LocalMachine\My\$($own.Thumbprint)"
+$root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+$root.Open('ReadWrite'); $root.Add($own)
 $signed = Join-Path $signTest 'signed.exe'
 Copy-Item (Get-Command dotnet).Source $signed
 Set-AuthenticodeSignature $signed -Certificate $own | Out-Null
 $status = (Get-AuthenticodeSignature $signed).Status
 $result = & $service check-app $signed
 Check 'a signature from an authority not on the list is not used' (($status -eq 'Valid') -and ($result -contains 'publisher=(none)') -and ($result -contains 'helper=False')) "$status $($result -join ' ')"
-Remove-Item "Cert:\LocalMachine\Root\$($own.Thumbprint)", "Cert:\LocalMachine\My\$($own.Thumbprint)" -ErrorAction SilentlyContinue
+$root.Remove($own); $root.Close()
+Remove-Item "Cert:\LocalMachine\My\$($own.Thumbprint)" -ErrorAction SilentlyContinue
 
 # Every change to a file gives it a new stamp, even when its size and dates stay the same.
 function Get-Stamp($file) { (& $service check-app $file) | Where-Object { $_ -like 'stamp=*' } }
@@ -82,28 +106,6 @@ $item = Get-Item $signed; $item.LastWriteTimeUtc = $dates.LastWriteTimeUtc; $ite
 $changed = Get-Stamp $signed
 Check 'a changed file has a new stamp' (($stamp -ne 'stamp=(none)') -and ($stamp -eq $again) -and ($stamp -ne $changed)) "$stamp, $again, $changed"
 Remove-Item (Join-Path $env:ProgramFiles 'Realtek') -Recurse -Force
-
-# The list of authorities against Microsoft's list today, and against the programs on this machine. For information.
-$ours = Get-Content 'src/FocusGuard.Core/code-signing-roots.txt' | Where-Object { $_ -notlike '#*' } | ForEach-Object { ($_ -split ' ')[0] }
-try {
-    $theirs = & ./tools/code-signing-roots.ps1 | Where-Object { $_ -notlike '#*' }
-    Write-Host "NOTE  authorities: ours $(@($ours).Count), Microsoft's $(@($theirs).Count)"
-    $theirs | Where-Object { $ours -notcontains ($_ -split ' ')[0] } | ForEach-Object { Write-Host "ROOT+ $_" }
-    $prints = $theirs | ForEach-Object { ($_ -split ' ')[0] }
-    $ours | Where-Object { $prints -notcontains $_ } | ForEach-Object { Write-Host "ROOT- $_" }
-} catch { Write-Host "NOTE  Microsoft's list could not be read: $_" }
-$tops = @{}
-Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Get-Random -Count 300 | ForEach-Object {
-    $signature = Get-AuthenticodeSignature $_.FullName
-    if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode') { return }
-    $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
-    $chain.ChainPolicy.RevocationMode = 'NoCheck'; $chain.ChainPolicy.VerificationFlags = 'AllFlags'
-    $chain.Build($signature.SignerCertificate) | Out-Null
-    $top = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
-    $print = ([Security.Cryptography.SHA256]::Create().ComputeHash($top.RawData) | ForEach-Object { $_.ToString('X2') }) -join ''
-    if ($ours -notcontains $print) { $tops["$print $($top.GetNameInfo('SimpleName', $false))"] = $_.FullName }
-}
-foreach ($top in $tops.Keys) { Write-Host "TOP   not on our list: $top ($($tops[$top]))" }
 
 $result = & $service check-app (Join-Path $env:WINDIR 'explorer.exe')
 Write-Host "NOTE  $($result -like 'antivirus running=*')"
