@@ -394,7 +394,6 @@ public sealed class PipeServer : BackgroundService
 
     private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
 
-    /// <summary>Only FocusGuard's own tray counts, not another program saying so.</summary>
     /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
     private static bool IsTray(NamedPipeServerStream pipe) =>
         NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&

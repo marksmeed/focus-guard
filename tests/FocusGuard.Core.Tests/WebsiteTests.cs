@@ -297,6 +297,15 @@ public class WebsiteTests
         var pages = new[] { "itch.io/my game", "a.test/x?y", "a.test/%61" };
         var scan = new SiteWatch().Check(new RuleEngine(config, new(), Utc), pages, At(12), _ => null, (_, _) => false);
         Assert.Equal(pages, scan.Verdicts.Select(v => v.Page));
+
+        // A page like that gets its countdown when its time ends.
+        config = SiteRules.Set(config, "a.test", Group.Always);
+        var watch = new SiteWatch();
+        SiteVerdict Look(LimiterConfig c, int second) =>
+            watch.Check(new RuleEngine(c, new(), Utc), new[] { "a.test/my game?" }, At(12).AddSeconds(second), _ => null, (_, _) => false).Verdicts.Single();
+        Assert.True(Look(config, 0).Allowed);
+        Assert.False(Look(SiteRules.Set(config, "a.test", Group.Blocked), 2).CloseNow);
+        Assert.True(Look(SiteRules.Set(config, "a.test", Group.Blocked), 60).CloseNow);
     }
 
     [Fact]
@@ -310,6 +319,12 @@ public class WebsiteTests
         }).ToList();
         Assert.Equal(25, actions.IndexOf(TrayAction.CloseBrowsers));
         Assert.Single(actions, a => a != TrayAction.None);
+
+        // Going missing earlier in the day, with no browser open, doesn't count against the next browser.
+        watch = new TrayWatch();
+        for (var i = 0; i < 3; i++) watch.WasMissing(At(12));
+        watch.Check(false, null, At(12));
+        Assert.All(Enumerable.Range(0, 10), s => Assert.Equal(TrayAction.None, watch.Check(true, At(14).AddSeconds(s), At(14).AddSeconds(s))));
     }
 
     [Fact]

@@ -24,7 +24,8 @@ public static class BrowserPolicies
         foreach (var browser in Browsers.PolicyKeys)
             foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.Blocklist), ("URLAllowlist", policy.Allowlist) })
             {
-                try { changed |= SetList(browser, name, wanted); }
+                // What the PC already blocked stays blocked, unless a parent has said otherwise about the same site.
+                try { changed |= SetList(browser, name, wanted, own => name == "URLBlocklist" ? own.Except(policy.Allowlist) : own.Take(0)); }
                 catch (Exception ex) { failed ??= ex; } // The other browsers still get theirs.
             }
         if (changed)
@@ -36,23 +37,23 @@ public static class BrowserPolicies
     }
 
     /// <summary>Makes a list policy (values named 1, 2, 3...) match exactly. Returns true if it had to change anything.</summary>
-    private static bool SetList(string browser, string name, IReadOnlyList<string> wanted)
+    private static bool SetList(string browser, string name, IReadOnlyList<string> wanted, Func<string[], IEnumerable<string>> keep)
     {
         var browserKey = $@"{PoliciesRoot}\{browser}";
         var path = $@"{browserKey}\{name}";
         try
         {
-            return Replace($"{browser}|{name}", path, wanted);
+            return Replace($"{browser}|{name}", path, wanted, keep);
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
         {
             // The permissions aren't the usual ones: put them right and try again.
             RegistryAccess.Restore($@"{PoliciesRoot}\{browser.Split('\\')[0]}", browserKey, path);
-            return Replace($"{browser}|{name}", path, wanted);
+            return Replace($"{browser}|{name}", path, wanted, keep);
         }
     }
 
-    private static bool Replace(string note, string path, IReadOnlyList<string> wanted)
+    private static bool Replace(string note, string path, IReadOnlyList<string> wanted, Func<string[], IEnumerable<string>> keep)
     {
         var before = Note(note);
         if (wanted.Count == 0)
@@ -68,10 +69,11 @@ public static class BrowserPolicies
             // Noted before writing, so being stopped halfway can't lose the PC's own list.
             var existing = ReadList(path);
             using var notes = Registry.LocalMachine.CreateSubKey(NotesKey);
-            notes.SetValue(note, Written.Contains(note) || existing.SequenceEqual(wanted) ? Array.Empty<string>() : existing.ToArray(), RegistryValueKind.MultiString);
+            before = Written.Contains(note) || existing.SequenceEqual(wanted) ? Array.Empty<string>() : existing.ToArray();
+            notes.SetValue(note, before, RegistryValueKind.MultiString);
         }
         Written.Add(note);
-        return WriteList(path, wanted);
+        return WriteList(path, wanted.Union(keep(before)).ToList());
     }
 
     private static string[]? Note(string note)

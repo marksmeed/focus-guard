@@ -22,7 +22,6 @@ public sealed class TrayWatch
     public void WasMissing(DateTimeOffset now)
     {
         _missing.Enqueue(now);
-        while (_missing.Count > 0 && now - _missing.Peek() > MissingWithin) _missing.Dequeue();
     }
 
     private const int MissingLimit = 3;
@@ -40,6 +39,7 @@ public sealed class TrayWatch
             if (!needed) _restarted = false;
             return TrayAction.None;
         }
+        while (_missing.Count > 0 && now - _missing.Peek() > MissingWithin) _missing.Dequeue();
         if (_missing.Count >= MissingLimit)
         {
             _missing.Clear();

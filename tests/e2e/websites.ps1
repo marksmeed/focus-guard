@@ -129,6 +129,7 @@ Check 'Off: the PC''s own list is left alone' 1 { HasOwnList }
 
 Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Check 'On: policies are written' 5 { Test-Path $blockKey }
+Check 'On: what the PC already blocked stays blocked' 5 { $key = Get-Item $ownList; $key.ValueCount -gt 5 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'already-blocked.test' }) }
 Check 'On: an open unlisted page counts as blocked and is closed' 60 { HasTab 'other.test' }
 Open "http://www.school.test:$port/"
 Check 'On: an always allowed site opens' 15 { HasTab 'Welcome - Real www.school.test' }
@@ -136,6 +137,7 @@ Check 'On: an always allowed site opens' 15 { HasTab 'Welcome - Real www.school.
 Open "http://video.test:$port/my%20game%3F"
 Check 'On: a site opens inside its times' 15 { HasTab 'Welcome - Real video.test' }
 Shot 'open'
+Start-Sleep 5 # The countdown is for a page FocusGuard has seen open while it was allowed.
 
 VideoTimes $false
 Check 'Times end: the child gets a countdown' 10 { (Send @{ command = 'status' }).status.closingSoon | Where-Object { $_.itemName -eq 'video.test' -and $_.grace } }
