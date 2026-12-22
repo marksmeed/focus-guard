@@ -20,6 +20,7 @@ namespace FocusGuard.Service;
 public sealed class ProgramFolderGuard : BackgroundService
 {
     private static readonly TimeSpan Every = TimeSpan.FromMinutes(1);
+    private static readonly TimeSpan LockEvery = TimeSpan.FromSeconds(5);
 
     /// <summary>Setup copies itself in as the uninstaller and may replace it, so it isn't part of the record.</summary>
     private const string SetupCopy = "FocusGuard-Setup.exe";
@@ -62,6 +63,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         try { await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken); } catch (OperationCanceledException) { return; }
 
         Manifest? manifest = null;
+        var lastFull = DateTime.MinValue;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -69,16 +71,22 @@ public sealed class ProgramFolderGuard : BackgroundService
                 if (!_runtime.InMaintenance(TrustedClock.Now))
                 {
                     if (!Directory.Exists(Folder)) RestoreFolder(manifest);
+                    // The permissions are checked every few seconds (it is cheap), so a folder taken over is locked again
+                    // before much can use the gap; the files themselves each minute.
                     if (!IsLocked()) Lock(_log);
-                    manifest ??= LoadOrMake(); // tried again each minute until it works
-                    if (manifest is not null) CheckAndRepair(manifest);
+                    if (DateTime.UtcNow - lastFull >= Every)
+                    {
+                        lastFull = DateTime.UtcNow;
+                        manifest ??= LoadOrMake(); // tried again each minute until it works
+                        if (manifest is not null) CheckAndRepair(manifest);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "Could not check FocusGuard's program files");
             }
-            try { await Task.Delay(Every, stoppingToken); } catch (OperationCanceledException) { break; }
+            try { await Task.Delay(LockEvery, stoppingToken); } catch (OperationCanceledException) { break; }
         }
     }
 
