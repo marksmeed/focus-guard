@@ -42,7 +42,11 @@ public static class HomeworkRules
     {
         config = AppGroups.Ensure(config);
         if (RuleEditor.OwnRule(config.Rules, exePath) is null)
-            config = RuleEditor.SetAppGroup(config, exePath, current?.Group ?? config.DefaultGroup, displayName, current?.GroupId);
+        {
+            // What it does now, which for another browser is blocked even where apps on no list are allowed.
+            var group = current?.Group ?? new RuleEngine(config, new LimiterState()).GroupFor(null, RuleEngine.UnlistedAppId(exePath));
+            config = RuleEditor.SetAppGroup(config, exePath, group, displayName, current?.GroupId);
+        }
         return SetRule(config, RuleEditor.OwnRule(config.Rules, exePath)?.Id, allow);
     }
 

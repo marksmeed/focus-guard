@@ -211,6 +211,25 @@ public class HomeworkTimesTests
         Assert.Equal(At(18), Engine(saved).ActiveMode(At(17))!.Until);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ABrowserThatIsBlockedStaysBlockedOutsideHomework(bool allow)
+    {
+        const string firefox = @"C:\Program Files\Mozilla Firefox\firefox.exe";
+        var config = HomeworkRules.SetApp(Config() with { DefaultGroup = Group.Always, WebsitesOn = true, OtherBrowsersBlocked = true }, firefox, null, allow);
+        Assert.False(Engine(config).EvaluateApp(new AppInfo(firefox), At(20)).Allowed);
+        Assert.Equal(allow, Engine(HomeworkTimes.Save(config, HomeworkTimes.Starter with { On = true })).EvaluateApp(new AppInfo(firefox), At(17)).Allowed);
+    }
+
+    [Fact]
+    public void AnEndingFarAheadIsIgnored()
+    {
+        var config = HomeworkTimes.Save(Config(), HomeworkTimes.Starter with { On = true });
+        Assert.Null(new RuleEngine(config, new LimiterState { HomeworkEndedUntil = At(18) }, TimeZoneInfo.Utc).ActiveMode(At(17)));
+        Assert.NotNull(new RuleEngine(config, new LimiterState { HomeworkEndedUntil = At(18).AddYears(1) }, TimeZoneInfo.Utc).ActiveMode(At(17)));
+    }
+
     [Fact]
     public void ThePageListsWhatWorksOnce()
     {

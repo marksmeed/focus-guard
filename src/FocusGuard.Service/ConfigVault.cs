@@ -215,12 +215,15 @@ public static class ConfigVault
     private const string StateHashName = "StateHash";
 
     /// <summary>
-    /// A fingerprint of what in state.json gives extra time: free time, unlocks and maintenance. Time used and the
+    /// A fingerprint of what in state.json gives extra time: free time, unlocks, maintenance and homework ended early. Time used and the
     /// PIN lockout are left out, so a power cut between saving the two doesn't cancel the child's free time.
     /// </summary>
     public static string StateHash(LimiterState state) =>
         Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
-            Store.ToJson(new { state.Overrides, state.MaintenanceUntil }))));
+            // Homework ended early is only added when it's there, so fingerprints saved by earlier versions still match.
+            state.HomeworkEndedUntil is { } ended
+                ? Store.ToJson(new { state.Overrides, state.MaintenanceUntil, HomeworkEndedUntil = ended })
+                : Store.ToJson(new { state.Overrides, state.MaintenanceUntil }))));
 
     public static string? LoadStateHash()
     {

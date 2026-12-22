@@ -251,7 +251,7 @@ public sealed class RuleEngine
     private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted = null)
     {
         var decision = Judge(rule, at, from, unlistedAppId, unlisted, out var limitUsed);
-        return decision.Allowed ? decision : decision with { NextAllowedAt = NextAllowed(rule, at, unlistedAppId, unlisted, limitUsed) };
+        return decision.Allowed ? decision : decision.WithNext(() => NextAllowed(rule, at, unlistedAppId, unlisted, limitUsed));
     }
 
     /// <summary>
@@ -423,7 +423,7 @@ public sealed class RuleEngine
     /// <summary>When the homework time running now ends. Null outside those times, or when a parent has ended this one early.</summary>
     public DateTimeOffset? HomeworkUntil(DateTimeOffset now)
     {
-        if (HomeworkTimes is not { } times || _state.HomeworkEndedUntil > now || !IsInSchedule(times, now)) return null;
+        if (HomeworkTimes is not { } times || (_state.HomeworkEndedUntil is { } ended && ended > now && ended < now.AddDays(8)) || !IsInSchedule(times, now)) return null;
         // One time can lead straight into another, as at midnight, so carry on from each end to the next.
         var at = now;
         while (at < now.AddDays(7) && WindowEnds(times, at).Cast<DateTimeOffset?>().Max() is { } end && end > at) at = end;
