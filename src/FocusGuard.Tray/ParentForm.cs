@@ -738,7 +738,7 @@ internal sealed class ParentForm : ChromeForm
         var supText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         supText.Controls.Add(Theme.Label("Help and support", Theme.CardTitle));
         var supHint = Theme.Label("Read the help pages, or email us. The email says which version you have, and nothing about your child or their apps.", Theme.Body, Theme.TextSecondary);
-        supHint.MaximumSize = new Size(420, 0);
+        supHint.MaximumSize = new Size(340, 0);
         supText.Controls.Add(supHint);
         var help = new FlatButton("Help pages") { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
         help.Click += (_, _) => OpenLink("https://focusguard.uk/help.html");
@@ -769,7 +769,7 @@ internal sealed class ParentForm : ChromeForm
         credits.MaximumSize = new Size(640, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
-        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 92),
+        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 116), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
             (privacy, SizeType.Absolute, 188), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
@@ -877,13 +877,13 @@ internal sealed class ParentForm : ChromeForm
     // ---------- Schedule ----------
 
     private readonly FlowLayoutPanel _groupPills = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
-    private readonly TextBox _groupName = new() { Font = Theme.CardTitle, BorderStyle = BorderStyle.FixedSingle, Width = 260 };
+    private readonly TextBox _groupName = new() { Font = Theme.CardTitle, BorderStyle = BorderStyle.FixedSingle, Width = 220 };
     private readonly Label _groupApps = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, MaximumSize = new Size(640, 0) };
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly FlatButton _saveGroup = new("Save", FlatButton.Kind.Primary);
     private readonly Segmented _limit = new() { Width = 420 };
-    private readonly Label _usedToday = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(12, 8, 0, 0) };
+    private readonly Label _usedToday = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 16, 0) };
     private static readonly (string Label, int? Minutes)[] Limits =
         { ("No limit", null), ("30m", 30), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
     private string? _groupId;
@@ -931,7 +931,6 @@ internal sealed class ParentForm : ChromeForm
         _limit.SelectionChanged += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         new ToolTip().SetToolTip(_limit, "The most time the apps in this group can be used each day, inside their allowed times. Free time and extra time from a parent don't count.");
         limitRow.Controls.Add(_limit);
-        limitRow.Controls.Add(_usedToday);
 
         var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         info.Controls.Add(_groupSummary);
@@ -941,7 +940,7 @@ internal sealed class ParentForm : ChromeForm
         var delete = new FlatButton("Delete group", FlatButton.Kind.Danger);
         _saveGroup.Click += async (_, _) => await SaveGroupAsync();
         delete.Click += async (_, _) => await DeleteGroupAsync();
-        buttons.Controls.AddRange(new Control[] { _saveGroup, delete });
+        buttons.Controls.AddRange(new Control[] { _saveGroup, delete, _usedToday });
 
         var gridHolder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.CardBg, Padding = new Padding(0, 10, 0, 0) };
         gridHolder.Controls.Add(_grid);

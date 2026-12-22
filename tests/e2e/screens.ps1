@@ -186,7 +186,10 @@ $days = 1..5
 Send @{ command = 'setAppGroup'; exePath = $apps['Word'][0]; group = 'Always' } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $apps['Minecraft'][0]; group = 'Scheduled'; groupId = 'games' } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $apps['Roblox'][0]; group = 'Blocked' } | Out-Null
-$later = (Get-Date).AddHours(3).Hour
+# Only made-up apps are left as new.
+foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
+    if (-not $app.ruleId -and $app.path -notlike 'C:\Apps\*') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
+}
 [array] $times = @(@{ days = $days; start = '17:00:00'; end = '19:00:00' }, @{ days = @(0, 6); start = '10:00:00'; end = '12:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $times; dailyLimitMinutes = 60 } } | Out-Null
 Send @{ command = 'setSiteGroup'; site = 'mathswebsite.example'; group = 'Always' } | Out-Null

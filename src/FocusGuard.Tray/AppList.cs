@@ -85,13 +85,12 @@ internal sealed class AppList : UserControl
 
     public void SetApps(List<SeenApp> apps)
     {
-        var before = _checked.Count;
         // A fixed A to Z order, so rows don't move about as apps are opened and the list refreshes.
         _apps = apps.OrderBy(a => NewFirst && a.RuleId is null ? 0 : 1).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
         _checked.IntersectWith(apps.Select(a => a.Path));
         UpdateScroll();
         Invalidate();
-        if (_checked.Count != before) CheckedChanged?.Invoke(this, EventArgs.Empty);
+        CheckedChanged?.Invoke(this, EventArgs.Empty); // "Select all" shows how many rows there are, so it always needs to know.
     }
 
     /// <summary>Ticked, unticked or partly ticked, counting only the apps the list is showing.</summary>

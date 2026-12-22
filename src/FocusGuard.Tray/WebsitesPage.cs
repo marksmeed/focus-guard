@@ -130,7 +130,7 @@ internal sealed class WebsitesPage : UserControl
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 92), (addRow, SizeType.Absolute, 42),
+                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (addRow, SizeType.Absolute, 42),
                      (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100),
                  })
         {
