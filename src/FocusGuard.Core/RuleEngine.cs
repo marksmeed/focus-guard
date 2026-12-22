@@ -416,7 +416,7 @@ public sealed class RuleEngine
     public static string NormalizeHost(string host)
     {
         host = host.Trim().ToLowerInvariant();
-        if (host.Contains("://")) host = host[(host.IndexOf("://", StringComparison.Ordinal) + 3)..];
+        host = host[SiteNames.SchemeLength(host)..];
         var cut = host.IndexOfAny(new[] { '/', '\\', '?', '#' });
         if (cut >= 0) host = host[..cut];
         host = host[(host.LastIndexOf('@') + 1)..]; // "name@example.com" goes to example.com

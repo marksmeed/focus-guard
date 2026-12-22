@@ -112,6 +112,19 @@ public class SchoolSiteTests
         Assert.True(At(SiteRules.Set(Config(), "mathsgenie.co.uk", Group.Always), "mathsgenie.co.uk").Allowed);
     }
 
+    [Theory]
+    [InlineData("accounts.google.com/v3/signin?continue=https://sites.google.com/view/a", "accounts.google.com/v3/signin")]
+    [InlineData("https://accounts.google.com/v3/signin?continue=https://sites.google.com/view/a", "accounts.google.com/v3/signin")]
+    [InlineData("poki.com/https://bbc.co.uk/news", "poki.com/https://bbc.co.uk/news")]
+    [InlineData("poki.com?https://bbc.co.uk/news", "poki.com")]
+    public void Another_address_inside_an_address_is_not_the_site(string address, string page)
+    {
+        Assert.Equal(page, SiteNames.PageFromAddress(address));
+        Assert.Equal(SiteNames.HostOf(page), RuleEngine.NormalizeHost(address));
+        Assert.Equal(SiteNames.HostOf(page), SiteNames.FromAddress(address));
+        Assert.Equal(page.StartsWith("accounts"), At(Config(), page).Allowed);
+    }
+
     [Fact]
     public void Everything_fits_in_the_browsers_own_lists()
     {

@@ -34,8 +34,8 @@ public static class SiteNames
         text = text?.Trim() ?? "";
         if (text.Length is 0 or > 4096 || text.Any(char.IsWhiteSpace)) return null;
         if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
-        var scheme = text.IndexOf("://", StringComparison.Ordinal);
-        if (scheme >= 0 && text[..scheme].ToLowerInvariant() is not ("http" or "https")) return null;
+        var scheme = SchemeLength(text);
+        if (scheme > 0 && text[..(scheme - 3)].ToLowerInvariant() is not ("http" or "https")) return null;
         var host = RuleEngine.NormalizeHost(text);
         if (!host.All(char.IsAscii))
         {
@@ -99,6 +99,13 @@ public static class SiteNames
         return host == "sites.google.com" && PathOf(address!).Length > 0 ? null : host;
     }
 
+    /// <summary>
+    /// The length of the "https://" an address starts with, or 0. Browsers leave it out of the address bar, and another
+    /// address can follow later on ("example.com/open?page=https://..."), which must not be taken for the start.
+    /// </summary>
+    internal static int SchemeLength(string address) => Scheme.Match(address).Length;
+    private static readonly Regex Scheme = new(@"^[a-z][a-z0-9+.-]*://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
     /// <summary>The site in "bbc.co.uk/iplayer".</summary>
     public static string HostOf(string page) => page.Split('/')[0];
 
@@ -106,8 +113,7 @@ public static class SiteNames
     private static string PathOf(string address)
     {
         address = address.Trim();
-        var scheme = address.IndexOf("://", StringComparison.Ordinal);
-        if (scheme >= 0) address = address[(scheme + 3)..];
+        address = address[SchemeLength(address)..];
         address = address.Split('?', '#')[0].Replace('\\', '/');
         var slash = address.IndexOf('/');
         return slash < 0 ? "" : Uri.UnescapeDataString(address[slash..]).TrimEnd('/');

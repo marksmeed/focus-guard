@@ -21,7 +21,7 @@ public static class SearchWords
         if (SiteNames.PageFromAddress(address) is not { } page) return null;
         var host = SiteNames.HostOf(page);
         if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];
-        var rest = address[(address.IndexOf("://", StringComparison.Ordinal) is var scheme and >= 0 ? scheme + 3 : 0)..];
+        var rest = address[SiteNames.SchemeLength(address)..];
         rest = rest.Split('#')[0];
         var question = rest.IndexOf('?');
         var slash = rest.IndexOf('/');

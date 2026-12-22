@@ -146,7 +146,7 @@ function ServiceLog {
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
 
 # Three made-up sites, all served from this machine.
-"`n127.0.0.1 school.test www.school.test video.test other.test private.test hidden.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
+"`n127.0.0.1 school.test www.school.test video.test other.test private.test hidden.test sites.google.com" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
 $server = Join-Path $env:TEMP 'site.py'
 @"
 from http.server import *
@@ -159,6 +159,26 @@ class H(BaseHTTPRequestHandler):
 ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
 "@ | Set-Content $server
 Start-Process python "`"$server`"" -WindowStyle Hidden
+# Google Sites is played by this machine too, over https, with a certificate the browsers here trust.
+$openssl = Join-Path $env:ProgramFiles 'Git\usr\bin\openssl.exe'
+$cert = Join-Path $env:TEMP 'sites.crt'; $certKey = Join-Path $env:TEMP 'sites.key'
+& $openssl req -x509 -newkey rsa:2048 -nodes -days 2 -subj '/CN=sites.google.com' -addext 'subjectAltName=DNS:sites.google.com' -keyout $certKey -out $cert 2>$null
+Import-Certificate -FilePath $cert -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+$secureServer = Join-Path $env:TEMP 'secure-site.py'
+@"
+import ssl
+from http.server import *
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = ('<title>Site ' + self.path.split('/')[-1] + '</title><h1>' + self.path + '</h1>').encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+s = ThreadingHTTPServer(('127.0.0.1', 443), H)
+c = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER); c.load_cert_chain(r'$cert', r'$certKey')
+s.socket = c.wrap_socket(s.socket, server_side=True)
+s.serve_forever()
+"@ | Set-Content $secureServer
+Start-Process python "`"$secureServer`"" -WindowStyle Hidden
 
 Write-Host "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"
 # This PC already has a list of its own, which has to be there again at the end.
@@ -421,19 +441,22 @@ Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | W
 # With sites on no list blocked, a school site opens by itself. This one is on the public list of games as well.
 Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
 Start-Sleep 8
-Open 'https://www.mathsgenie.co.uk/'
-Check 'School: a homework site opens with nothing set up' 40 { OpenPage 'mathsgenie.co.uk' }
+# These are the real sites, so one of them being slow or down is no failure. One that is blocked is.
+$homework = 'mathsgenie.co.uk', 'corbettmaths.com', 'educake.co.uk'
+$homework | ForEach-Object { Open "https://www.$_/"; Start-Sleep 3 }
+Check 'School: homework sites open with nothing set up' 40 { [bool]($homework | Where-Object { OpenPage $_ }) }
+Check 'School: none of them is blocked' 1 { -not ($homework | Where-Object { BlockedPage $_ }) }
 Open 'https://www.phonicsplay.co.uk/'
 Check 'School: one that is also on the list of games opens' 40 { OpenPage 'phonicsplay.co.uk' }
 OpenTabs
 
 # One Google Site is allowed by itself. The browser goes by the start of an address, so it lets one through whose name starts
-# the same, and the tray has to close that. Neither site needs to exist: Google's "not found" page has the same address.
+# the same, and the tray has to close that.
 Send @{ command = 'setSiteGroup'; site = 'https://sites.google.com/view/focusguard-test/home'; group = 'Always' } | Out-Null
 Start-Sleep 8
-function GoogleSite([string] $name) { [bool](Tabs | Where-Object { $_.url -match "^https://sites\.google\.com/view/$name(/|\?|$)" }) }
+function GoogleSite([string] $name) { HasTab "Site $name" }
 Open 'https://sites.google.com/view/focusguard-test'
-Check 'Google Sites: the one a parent allowed opens' 40 { (GoogleSite 'focusguard-test') -and -not (BlockedPage 'sites.google.com') }
+Check 'Google Sites: the one a parent allowed opens' 40 { GoogleSite 'focusguard-test' }
 Open 'https://sites.google.com/view/focusguard-test-games'
 $seen = $false
 Check 'Google Sites: one whose name starts the same is closed' 60 {
