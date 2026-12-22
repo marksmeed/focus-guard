@@ -24,6 +24,7 @@ setup="FocusGuard-Setup-$version.exe"
 rm -rf out/setup
 dotnet publish src/FocusGuard.Setup -c Release -o out/setup -p:PayloadZip="$PWD/$out/$zip" >/dev/null
 cp out/setup/FocusGuard-Setup.exe "$out/$setup"  # .NET Framework 4.8 exe with the app zip inside
+tools/sign-setup.sh "$key" "$out/$setup"
 sha=$(sha256sum "$out/$zip" | cut -d' ' -f1)
 size=$(stat -c %s "$out/$zip")
 python3 - "$version" "$zip" "$sha" "$size" "$notes" > "$out/latest.json" <<'PY'

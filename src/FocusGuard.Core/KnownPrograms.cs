@@ -20,6 +20,8 @@ public sealed record KnownPackage
     /// <summary>A name ending in "." stands for every package that starts with it.</summary>
     [JsonPropertyName("name")] public string Name { get; init; } = "";
     [JsonPropertyName("publisherId")] public string PublisherId { get; init; } = "";
+    /// <summary>An app people open themselves, so it is on the apps list, where a parent can move it.</summary>
+    [JsonPropertyName("show")] public bool Show { get; init; }
 }
 
 /// <summary>

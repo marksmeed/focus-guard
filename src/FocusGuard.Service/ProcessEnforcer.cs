@@ -111,7 +111,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null) continue;
-                if (Essentials.IsEssential(path, _folders, ProgramFiles.IsSignedByMicrosoft))
+                if (Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive))
                 {
                     NoteIfPlacedInWindows(path);
                     continue;
@@ -119,6 +119,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 // Before any rule or mode: closing antivirus would leave the PC unprotected.
                 if (ProgramFiles.IsSecuritySoftware(path)) continue;
+                if (ProgramFiles.IsOwnSetup(path)) continue; // It asks for the parent PIN itself.
 
                 var app = new AppInfo(path, needPublisher ? ProgramFiles.Publisher(path) : null);
                 var rule = engine.MatchApp(app);
@@ -196,15 +197,36 @@ public sealed class ProcessEnforcer : BackgroundService
         closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at);
     }
 
+    private readonly Dictionary<int, int> _refusals = new();
+
+    /// <summary>
+    /// Puts a program that can't be closed in the history, at most once an hour. Only after five tries, because Windows also
+    /// refuses for a moment while a program is closing.
+    /// </summary>
+    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
+    {
+        if (_refusals.Count > 1000) _refusals.Clear();
+        if ((_refusals[processId] = _refusals.GetValueOrDefault(processId) + 1) < 5) return;
+        var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
+        if (_lastLogged.TryGetValue("refused:" + name, out var last) && now - last < TimeSpan.FromHours(1)) return;
+        _lastLogged["refused:" + name] = now;
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
+    }
+
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now)
     {
         try
         {
             process.Kill();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (InvalidOperationException)
         {
-            return; // Already exited, or Windows refused; try again next scan.
+            return; // Already exited.
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            NoteRefused(process.Id, app, decision, now);
+            return; // Windows refused; try again next scan.
         }
 
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);

@@ -63,11 +63,17 @@ public static class PcHelpers
         if (end < 0) return null;
         var name = below[store.Length..end];
         var parts = name.Split('_');
-        return parts.Length == 5 && KnownPrograms.Current.Packages.Any(p =>
-            string.Equals(parts[4], p.PublisherId, StringComparison.OrdinalIgnoreCase) &&
-            (p.Name.EndsWith('.') ? parts[0].StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)
-                                  : string.Equals(parts[0], p.Name, StringComparison.OrdinalIgnoreCase))) ? name : null;
+        return parts.Length == 5 && Listed(parts[0], parts[4]) is not null ? name : null;
     }
+
+    private static KnownPackage? Listed(string name, string publisherId) => KnownPrograms.Current.Packages.FirstOrDefault(p =>
+        string.Equals(publisherId, p.PublisherId, StringComparison.OrdinalIgnoreCase) &&
+        (p.Name.EndsWith('.') ? name.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)
+                              : string.Equals(name, p.Name, StringComparison.OrdinalIgnoreCase)));
+
+    /// <summary>True for a helper that people open themselves, such as Snipping Tool. Those stay on the apps list.</summary>
+    public static bool IsShown(string fullPath, SystemFolders folders) =>
+        PackageOf(fullPath, folders)?.Split('_') is { } parts && Listed(parts[0], parts[4])?.Show == true;
 
     // ---------- WebView2 ----------
 

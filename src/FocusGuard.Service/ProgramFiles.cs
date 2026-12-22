@@ -105,8 +105,31 @@ internal static class ProgramFiles
     /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
     public static string? Publisher(string path) => FactsFor(path).Publisher;
 
-    /// <summary>True for a program validly signed by Microsoft.</summary>
-    public static bool IsSignedByMicrosoft(string path) => Signers.IsBy(Publisher(path), "Microsoft Corporation");
+    /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
+    public static bool IsOneDrive(string path)
+    {
+        var (publisher, details, isBrowser) = FactsFor(path);
+        return !isBrowser && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for FocusGuard's own Setup, wherever it was downloaded to (see <see cref="SetupSignature"/>).</summary>
+    public static bool IsOwnSetup(string path)
+    {
+        if (!SetupSignature.MayBeSetup(path) || KeyFor(path) is not { } key) return false;
+        if (Setups.TryGetValue(key, out var known)) return known;
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (Setups.Count > 500) Setups.Clear();
+            return Setups[key] = SetupSignature.IsSetup(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false; // Tried again at the next scan.
+        }
+    }
 
     public static ProgramFacts FactsFor(string path)
     {

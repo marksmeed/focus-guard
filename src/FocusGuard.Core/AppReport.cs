@@ -18,7 +18,10 @@ public static class AppReport
     private static readonly Regex AppData = new(@"^[a-z]:\\Users\\[^\\]+(?=\\AppData\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>One closed program, with how often and when it was last closed.</summary>
-    public sealed record ClosedApp(SeenApp App, int Times, DateTimeOffset Last);
+    public sealed record ClosedApp(SeenApp App, int Times, DateTimeOffset Last, bool Refused = false);
+
+    /// <summary>What the history says about a program that Windows or the program itself didn't let FocusGuard close.</summary>
+    public const string CouldNotClose = "FocusGuard tried to close it, but it is protected, so it stayed open";
 
     /// <summary>The closed programs that belong in a report, most often closed first.</summary>
     public static List<ClosedApp> Closed(IEnumerable<SeenApp> apps, IEnumerable<ActivityEntry> activity)
@@ -26,10 +29,10 @@ public static class AppReport
         // The history has names only: the rule's name, or the file name for an app on no list.
         var closed = activity.Where(e => e.Kind == ActivityType.Blocked)
             .GroupBy(e => e.ItemName, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => (Times: g.Count(), Last: g.Max(e => e.At)), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => (Times: g.Count(), Last: g.Max(e => e.At), Refused: g.All(e => e.Detail == CouldNotClose)), StringComparer.OrdinalIgnoreCase);
         return apps
             .Where(a => a.Starts > 0 && (a.RuleId is null || a.Group == Group.Always))
-            .Select(a => closed.TryGetValue(Path.GetFileNameWithoutExtension(a.ExeName), out var c) ? new ClosedApp(a, c.Times, c.Last) : null)
+            .Select(a => closed.TryGetValue(Path.GetFileNameWithoutExtension(a.ExeName), out var c) ? new ClosedApp(a, c.Times, c.Last, c.Refused) : null)
             .OfType<ClosedApp>()
             .OrderByDescending(c => c.Times).ThenBy(c => c.App.Path, StringComparer.OrdinalIgnoreCase)
             .Take(MaxApps).ToList();
@@ -52,7 +55,7 @@ public static class AppReport
             return text.ToString();
         }
         text.AppendLine($"Programs closed in the last 30 days: {closed.Count}");
-        foreach (var (app, times, last) in closed)
+        foreach (var (app, times, last, refused) in closed)
         {
             var state = isLeftAlone(app.Path) ? "left open by this version" : app.RuleId is not null ? "always allowed by a parent" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
             text.AppendLine();
@@ -60,7 +63,7 @@ public static class AppReport
                 ? app.ExeName : $"{app.ExeName} ({OneLine(app.DisplayName)})");
             text.AppendLine($"  {WhereItIs(app.Path, folders)}");
             text.AppendLine($"  Signed by: {Signer(publisherOf(app.Path))}");
-            text.AppendLine($"  Closed {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
+            text.AppendLine($"  {(refused ? "Tried to close (it stayed open)" : "Closed")} {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
         }
         return HidePeople(text.ToString(), people);
     }

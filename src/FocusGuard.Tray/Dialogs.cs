@@ -266,9 +266,9 @@ internal sealed class ForgotPinDialog : StyledDialog
         if (_first.Text != _second.Text) { _error.Text = "The two PINs don't match."; return; }
         try { PinHasher.ValidatePin(_first.Text); }
         catch (ArgumentException ex) { _error.Text = ex.Message; return; }
-        _save.Enabled = false;
+        _save.SetBusy("Saving…");
         var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.ResetPin, Code = _code.Text.Trim(), NewPin = _first.Text });
-        _save.Enabled = true;
+        _save.SetBusy(null);
         if (!reply.Ok) { _error.Text = reply.Error ?? "That didn't work."; return; }
         DialogResult = DialogResult.OK;
     }
@@ -344,14 +344,12 @@ internal sealed class ReportDialog : StyledDialog
         AcceptButton = send;
         send.Click += async (_, _) =>
         {
-            send.Enabled = false;
-            _error.ForeColor = Theme.TextSecondary;
-            _error.Text = "Sending…";
+            send.SetBusy("Sending…");
+            _error.Text = " ";
             var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SendReport, Pin = _pin, Note = _note.Text, Email = _email.Text });
             if (IsDisposed) return;
             if (reply.Ok) { DialogResult = DialogResult.OK; return; }
-            send.Enabled = true;
-            _error.ForeColor = Theme.Stop;
+            send.SetBusy(null);
             _error.Text = reply.Error ?? "The report couldn't be sent.";
         };
         Shown += (_, _) => _note.Focus();

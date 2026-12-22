@@ -132,7 +132,7 @@ public static class CliCommands
         var config = File.Exists(store.ConfigPath) ? store.LoadConfig() : DefaultConfig.Create();
         config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
         KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
-        var essential = Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsSignedByMicrosoft);
+        var essential = Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsOneDrive);
         var publisher = ProgramFiles.Publisher(path);
         var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
         Console.WriteLine($"essential={essential}");
@@ -140,6 +140,7 @@ public static class CliCommands
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
+        Console.WriteLine($"setup={ProgramFiles.IsOwnSetup(path)}");
         Console.WriteLine($"stamp={NativeMethods.FileStamp(path) ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
