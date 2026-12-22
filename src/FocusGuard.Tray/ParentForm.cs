@@ -801,10 +801,10 @@ internal sealed class ParentForm : ChromeForm
 
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
-            (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 124), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 660);
+        page.AutoScrollMinSize = new Size(0, 678);
         return page;
     }
 
