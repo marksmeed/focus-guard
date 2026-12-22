@@ -30,7 +30,6 @@ const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const QUIET_SECONDS = 900;        // a PC that is on asks at least every 5 minutes, so after this long something is wrong
 const QUIET_AGAIN_SECONDS = 3600; // between two of those alerts to one phone
 const QUIET_KEEP_SECONDS = 86400; // a phone that is off still gets one when it is next on
-const QUIET_MANY = 5;             // when this many PCs are quiet and fewer are not, the fault is here
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
 const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144];
@@ -367,13 +366,6 @@ function watch(PDO $db, array $config): void {
     // Once for each time it goes quiet: it must have been heard from since the last one.
     $quiet = run($db, 'SELECT a.phone, a.endpoint, a.body, a.sent FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc
         WHERE a.off = 0 AND c.seen < ? AND c.seen > ? AND c.seen > a.sent AND a.sent < ? LIMIT 500', [$now - QUIET_SECONDS, $now - 86400, $now - QUIET_AGAIN_SECONDS])->fetchAll();
-    // If most PCs went quiet together, they probably can't get through to this website. The alerts wait until they can.
-    $pcs = fn(string $seen) => (int)run($db, "SELECT COUNT(DISTINCT a.pc) FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc WHERE a.off = 0 AND $seen", [$now - QUIET_SECONDS])->fetchColumn();
-    $silent = $pcs('c.seen < ? AND c.seen > ' . ($now - 86400) . ' AND c.seen > a.sent');
-    if ($silent >= QUIET_MANY && $silent > $pcs('c.seen >= ?')) {
-        error_log("FocusGuard relay: $silent PCs went quiet together, so no parent is alerted yet");
-        return;
-    }
     foreach ($quiet as $a) {
         if (run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ? AND sent = ? AND off = 0', [$now, $a['phone'], $a['sent']])->rowCount() !== 1) continue;
         try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/')), QUIET_KEEP_SECONDS); }
