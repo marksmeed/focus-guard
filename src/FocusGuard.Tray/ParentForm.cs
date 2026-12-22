@@ -342,7 +342,12 @@ internal sealed class ParentForm : ChromeForm
             await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
                 turnOn ? "Blocking is on." : "Blocking is off. Nothing will be closed.");
         };
-        _endLearning.Click += async (_, _) => await EndLearningAsync();
+        _endLearning.Click += async (_, _) =>
+        {
+            // One step at a time: the suggestions first, and that page then offers to start blocking.
+            if (_last?.Learning is { Finished: true, NeedYou: > 0 }) ShowPage("found");
+            else await EndLearningAsync();
+        };
         _endNow.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
 
         // Today so far: a strip of small counts, with a link to the Activity page.
@@ -570,7 +575,7 @@ internal sealed class ParentForm : ChromeForm
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
         _endLearning.Visible = !overrideRunning && s.Learning is not null;
-        _endLearning.SetText(s.Learning is { Finished: true } ? "Start blocking" : "End learning");
+        _endLearning.SetText(s.Learning is { Finished: true, NeedYou: > 0 } ? "See suggestions" : s.Learning is { Finished: true } ? "Start blocking" : "End learning");
         _endLearning.SetKind(s.Learning is { Finished: true } ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary);
 
         var asks = Asks.From(s.PendingRequests);

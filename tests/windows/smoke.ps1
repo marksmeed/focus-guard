@@ -614,9 +614,11 @@ foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\p
 $kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden
 '4821' | & "$out\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
 Check 'skipping learning: Setup writes the settings' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
-# This script's own PowerShell is allowed from the start, or it would be closed.
+# This script's own PowerShell and GitHub's programs are allowed from the start: closing one would end the whole job.
+$needed = @(Get-Process | Where-Object { $_.Name -notin 'kept', 'late' } | ForEach-Object { "$($_.Name).exe" }) +
+    'Runner.Worker.exe', 'Runner.Listener.exe', 'node.exe', 'git.exe', 'bash.exe', 'cmd.exe', 'conhost.exe', (Split-Path $shell -Leaf) | Sort-Object -Unique
 $config = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
-$config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-shell'; name = 'PowerShell'; kind = 'App'; group = 'Always'; exeNames = @(Split-Path $shell -Leaf) }
+$config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name = 'Test machine'; kind = 'App'; group = 'Always'; exeNames = @($needed) }
 $config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
 Push-Location $out
 .\install.ps1 -Pin 4821

@@ -474,7 +474,8 @@ Start-Sleep 8
 $homework = 'mathsgenie.co.uk', 'corbettmaths.com', 'educake.co.uk'
 $homework | ForEach-Object { Open "https://www.$_/"; Start-Sleep 3 }
 Check 'School: homework sites open with nothing set up' 40 { [bool]($homework | Where-Object { OpenPage $_ }) }
-Check 'School: none of them is blocked' 1 { -not ($homework | Where-Object { BlockedPage $_ }) }
+# A page that is still loading has its address as the title, like a blocked one. A blocked one keeps it.
+Check 'School: none of them is blocked' 20 { -not ($homework | Where-Object { BlockedPage $_ }) }
 Open 'https://www.phonicsplay.co.uk/'
 Check 'School: one that is also on the list of games opens' 40 { OpenPage 'phonicsplay.co.uk' }
 OpenTabs

@@ -506,7 +506,7 @@ internal sealed class FoundList : Control
             if (width - nameWidth > 60) TextRenderer.DrawText(g, company, Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
             var (what, note) = Sending
                 ? ($"{(item.Send!.Version.Length > 0 ? $"Version {item.Send.Version}. " : "")}Kind of folder: {item.Send.Folder}", $"File fingerprint: {item.Send.Sha256}")
-                : (item.What, item.WouldClose && !item.Decided ? "Blocking programs on no list would close this one" : "");
+                : (item.What, item.WouldClose && !item.Decided ? "Blocking would close this one" : "");
             TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, row.Height - 48), Theme.Text, row.Height > RowHeight ? lines : line);
             TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Sending ? Theme.TextSecondary : Theme.Warn, line);
 
