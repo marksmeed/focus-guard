@@ -56,6 +56,7 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\159.0.4402.72\identity_helper.exe", "CN=x, O=Microsoft Corporation", "PWA Identity Proxy Host")]
     [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "CN=x, O=Google LLC", "Google Chrome")]
     [InlineData(@"c:\program files\lghub\lghub_agent.exe", "O=Logitech Inc", "LGHUB Agent")]
+    [InlineData(@"C:\Program Files (x86)\Lenovo\VantageService\3.13.43.0\LenovoVantage-(LenovoServiceBridgeAddin).exe", "O=Lenovo", " | Lenovo.Vantage.AddinHost | Lenovo.Vantage.AddinHost.exe | Lenovo.Vantage.AddinHost.exe")]
     public void SignedHelpersInTheirMakersFolderAreLeftOpen(string path, string publisher, string details)
     {
         Assert.True(IsHelper(path, publisher, details));
