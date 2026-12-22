@@ -100,11 +100,12 @@ internal static class Program
         using (var bar = new TimeLeftWindow())
         {
             game.Show();
-            game.Activate();
-            Wait(500);
+            // Windows can take a moment to make it the window in use, which the bar goes by.
+            for (var tries = 0; tries < 20 && GetForegroundWindow() != game.Handle; tries++) { game.Activate(); Wait(250); }
             var before = GetForegroundWindow();
+            Console.WriteLine($"time-left: the pretend game is in use: {before == game.Handle}");
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
-            Wait(500);
+            Wait(1000);
             if (!bar.Visible) Fault("time-left: it isn't showing over a full-screen window");
             if (GetForegroundWindow() != before) Fault("time-left: it took the keyboard from the game");
             SaveWindow("time-left", bar);
