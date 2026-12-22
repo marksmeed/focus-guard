@@ -93,6 +93,8 @@ public static class IpcCommands
     public const string MakeReport = "makeReport";
     /// <summary>Send the last report made (with an optional Note and Email) to FocusGuard. Needs the PIN.</summary>
     public const string SendReport = "sendReport";
+    /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
+    public const string SetPcHours = "setPcHours";
 }
 
 public sealed record IpcRequest
@@ -133,6 +135,12 @@ public sealed record IpcRequest
     public List<int>? Unreadable { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
+    /// <summary>For SetPcHours.</summary>
+    public PcHours? PcHours { get; init; }
+    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>.</summary>
+    public bool Confirmed { get; init; }
+    /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
+    public bool CoverUp { get; init; }
     /// <summary>For RemovePhone.</summary>
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
@@ -156,6 +164,8 @@ public sealed record IpcResponse
     public PhoneOffer? PhoneOffer { get; init; }
     /// <summary>How many unknown programs were just left open, when the running programs were checked (see <see cref="RunningScan"/>).</summary>
     public int? LeftOpen { get; init; }
+    /// <summary>A question to ask the parent first. Nothing was changed. Send it again with Confirmed for yes.</summary>
+    public string? Confirm { get; init; }
     /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
 
@@ -195,6 +205,15 @@ public sealed record StatusInfo
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
+    public PcHours? PcHours { get; init; }
+    /// <summary>The PC's hours allow it to be used now. Also true when no hours are set.</summary>
+    public bool PcAllowed { get; init; } = true;
+    /// <summary>When the PC's hours next start, while it can't be used.</summary>
+    public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>Set for the person asking, when their screen is about to lock.</summary>
+    public PcTimeLeft? PcTime { get; init; }
 
     /// <summary>Website rules are applied in Chrome and Edge.</summary>
     public bool WebsitesOn { get; init; }

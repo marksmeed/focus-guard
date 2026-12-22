@@ -160,6 +160,9 @@ public sealed record LimiterConfig
     /// <summary>App groups with their allowed times (Games, Videos, Social, ...).</summary>
     public List<AppGroup> Groups { get; init; } = new();
 
+    /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
+    public PcHours? PcHours { get; init; }
+
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
@@ -206,7 +209,7 @@ public sealed record Override
 
     public OverrideKind Kind { get; init; }
 
-    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, or "site:example.com" for one unlisted site.</summary>
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, or "site:example.com" for one unlisted site.</summary>
     public string? RuleId { get; init; }
 
     public DateTimeOffset Until { get; init; }
@@ -227,6 +230,9 @@ public sealed record LimiterState
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
+
+    /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
+    public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }

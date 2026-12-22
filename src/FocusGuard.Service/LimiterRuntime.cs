@@ -385,6 +385,37 @@ public sealed class LimiterRuntime
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
 
+    private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
+
+    /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
+    public void SetPcTime(Dictionary<int, PcTimeLeft> sessions) => _pcTime = sessions;
+
+    private readonly ConcurrentDictionary<int, long> _coverSeen = new();
+
+    /// <summary>The tray says the cover is on this session's screen.</summary>
+    public void CoverUp(int session) => _coverSeen[session] = Environment.TickCount64;
+
+    public long? CoverSeen(int session) => _coverSeen.TryGetValue(session, out var at) ? at : null;
+
+    private volatile HashSet<int> _cannotLock = new();
+
+    /// <summary>
+    /// Sessions that should be locked but Windows won't. Only always-allowed apps stay open in them, so there is nothing
+    /// to gain (see <see cref="ProcessEnforcer"/>).
+    /// </summary>
+    public void SetCannotLock(HashSet<int> sessions) => _cannotLock = sessions;
+
+    public bool CannotLock(int session) => _cannotLock.Contains(session);
+
+    /// <summary>The rules as they are in homework mode, without anything a parent has unlocked.</summary>
+    public RuleEngine CreateStrictEngine(DateTimeOffset now)
+    {
+        lock (_gate)
+            return new RuleEngine(_config, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+    }
+
+    public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
+
     private readonly ConcurrentDictionary<int, DateTimeOffset> _trayHeard = new();
 
     /// <summary>The tray in this session has just reported.</summary>
@@ -1099,6 +1130,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (ruleId == PcHours.RuleId) return PcHours.Name;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
@@ -1167,6 +1199,9 @@ public sealed class LimiterRuntime
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
+                PcHours = _config.PcHours,
+                PcAllowed = engine.PcAllowed(now),
+                PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
                 Sites = _seenSites.Summarise(_config, now, _siteLists),

@@ -53,6 +53,7 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<BrowserPolicyService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SiteListService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<StartupAppsService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ProgramFolderGuard>();

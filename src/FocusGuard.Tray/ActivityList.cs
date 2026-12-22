@@ -136,6 +136,7 @@ internal sealed class ActivityList : UserControl
         ActivityType.Visited => (Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight, ""),
         ActivityType.Searched => (Theme.Glyph.Search, Theme.Neutral, Theme.NeutralBg, ""),
         ActivityType.LimitReached => (Theme.Glyph.Clock, Theme.Warn, Theme.WarnBg, "Daily limit reached"),
+        ActivityType.Locked => (Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg, "Locked"),
         _ => (Theme.Glyph.Blocked, Theme.Neutral, Theme.NeutralBg, "Declined"),
     };
 

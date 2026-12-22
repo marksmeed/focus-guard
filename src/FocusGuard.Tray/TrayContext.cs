@@ -92,7 +92,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private async Task RefreshAsync()
     {
-        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status });
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status, CoverUp = _pcCover is { IsDisposed: false, Visible: true } });
         if (!response.Ok || response.Status is null)
         {
             _statusItem.Text = response.Error ?? "FocusGuard is not responding";
@@ -114,6 +114,7 @@ internal sealed class TrayContext : ApplicationContext
             if (fresh.LastOrDefault(b => b.RuleId is null) is { } setup)
                 _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // setup-mode notice
         }
+        ShowPcTime(_status.PcTime);
         ShowNotices(fresh.Where(b => b.RuleId is not null).Select(NoticeItem.From).ToList(), _status.ClosingSoon);
         if (_status.UpdatingTo is { } version && _updatingShown != version)
         {
@@ -143,6 +144,13 @@ internal sealed class TrayContext : ApplicationContext
         foreach (var minutes in new[] { 15, 30, 60 })
             other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
         _askItem.DropDownItems.Add(other);
+        if (_status is { Enabled: true, PcHours.On: true })
+        {
+            var pc = new ToolStripMenuItem(PcHours.Name);
+            foreach (var minutes in new[] { 30, 60, 120 })
+                pc.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, PcHours.Name, minutes));
+            _askItem.DropDownItems.Add(pc);
+        }
     }
 
     private readonly HashSet<string> _warned = new();
@@ -184,6 +192,39 @@ internal sealed class TrayContext : ApplicationContext
             }
         }
         if (_blockedDialog is { IsDisposed: false } open) open.Update(closing);
+    }
+
+    private PcCover? _pcCover;
+    private PcLocksSoonDialog? _pcSoon;
+    private int _pcStage;
+
+    /// <summary>Warns 10 minutes and again 1 minute before the PC locks, or covers the screen after signing in outside its hours.</summary>
+    private void ShowPcTime(PcTimeLeft? time)
+    {
+        if (time is not { SignedInOutside: true })
+        {
+            _pcCover?.Finish();
+            _pcCover = null;
+        }
+        if (time is null or { SignedInOutside: true })
+        {
+            _pcSoon?.Close();
+            _pcSoon = null;
+            _pcStage = 0;
+        }
+        if (time is null) return;
+        if (time.SignedInOutside)
+        {
+            if (_pcCover is { IsDisposed: false }) _pcCover.SetLeft(time.SecondsLeft);
+            else (_pcCover = new PcCover(time)).Show();
+            return;
+        }
+        if (_pcSoon is { IsDisposed: false }) _pcSoon.SetLeft(time.SecondsLeft);
+        var stage = time.SecondsLeft <= 75 ? 1 : 10;
+        if (stage == _pcStage) return;
+        _pcStage = stage;
+        if (_pcSoon is { IsDisposed: false }) return; // Still showing from last time, with the time left kept up to date.
+        (_pcSoon = new PcLocksSoonDialog(time)).Show();
     }
 
     private async Task AskAsync(string ruleId, string name, int minutes)

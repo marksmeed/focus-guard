@@ -30,6 +30,8 @@ public enum ActivityType
     Visited,
     /// <summary>Words that were searched for. Only for showing, the same.</summary>
     Searched,
+    /// <summary>An account was locked because it was outside the PC's hours.</summary>
+    Locked,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

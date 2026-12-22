@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the report dialog, the pop-up for several apps at once and the Requests page.
+/// the Activity page, the PC time settings, the report dialog, the pop-up for several apps at once and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -63,6 +63,10 @@ internal static class Program
         form.ShowStatus(status with { SeenApps = new() { new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = @"C:\Program Files\Acme\acme.exe", Starts = 1, RuleId = "acme", RuleName = "Acme Tray", Group = Group.Always, Unchecked = true } } });
         showPage.Invoke(form, new object[] { "apps" });
         Save("apps");
+        form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
+        showPage.Invoke(form, new object[] { "schedule" });
+        typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { PcHours.RuleId });
+        Save("schedule-pc");
         using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();

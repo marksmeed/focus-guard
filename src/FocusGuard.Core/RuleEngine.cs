@@ -405,6 +405,32 @@ public sealed class RuleEngine
         return null;
     }
 
+    /// <summary>
+    /// Whether a limited account can use the PC at this moment. Free time and a parent's extra PC time count;
+    /// unlocking one app doesn't.
+    /// </summary>
+    public bool PcAllowed(DateTimeOffset at) =>
+        !_config.Enabled || _config.PcHours is not { On: true } hours || IsInSchedule(hours.Schedule, at) ||
+        ActiveMode(at)?.Kind == OverrideKind.FreeTime ||
+        _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == PcHours.RuleId);
+
+    /// <summary>When the PC stops being allowed, if that is within <paramref name="horizon"/>. Null when it isn't allowed now.</summary>
+    public DateTimeOffset? PcAllowedUntil(DateTimeOffset now, TimeSpan horizon)
+    {
+        if (_config.PcHours is not { On: true } hours || !PcAllowed(now)) return null;
+        // One time can lead straight into another, so carry on from each end to the next.
+        for (var at = now; ;)
+        {
+            var next = WindowEnds(hours.Schedule, at).Concat(_state.Overrides.Select(o => o.Until)).Where(t => t > at).Order().Cast<DateTimeOffset?>().FirstOrDefault();
+            if (next is not { } end || end > now + horizon) return null;
+            if (!PcAllowed(end)) return end;
+            at = end;
+        }
+    }
+
+    /// <summary>When the PC's hours next start.</summary>
+    public DateTimeOffset? PcOpensAt(DateTimeOffset now) => NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
+
     /// <summary>End times of the schedule windows that contain <paramref name="now"/>.</summary>
     private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
     {
