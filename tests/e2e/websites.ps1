@@ -48,6 +48,28 @@ function TabNames {
     }) -join ' | '
 }
 
+# What FocusGuard can see of the page showing: the address bar, whether it has the keyboard, and the page's own address.
+function AddressBar {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $automation = [System.Windows.Automation.AutomationElement]
+    $process = Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    if (-not $process) { Write-Host '      no browser window'; return }
+    $window = $automation::FromHandle($process.MainWindowHandle)
+    foreach ($type in 'Edit', 'Document') {
+        $found = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)))
+        $value = $null
+        if ($found -and $found.TryGetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern, [ref] $value)) { $value = $value.Current.Value } else { $value = '(none)' }
+        if ($found) { Write-Host "      ${type}: '$value', keyboard: $($found.Current.HasKeyboardFocus)" }
+    }
+    $buttons = $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+    Write-Host "      buttons: $(($buttons | ForEach-Object { "$($_.Current.ClassName) [$($_.Current.Name)]" }) -join ' | ')"
+}
+
+Add-Type -Name Keys -Namespace Win32 -MemberDefinition @'
+[DllImport("user32.dll")] static extern void keybd_event(byte key, byte scan, uint flags, UIntPtr extra);
+public static void Press(byte hold, byte key) { keybd_event(hold, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 0, UIntPtr.Zero); keybd_event(key, 0, 2, UIntPtr.Zero); keybd_event(hold, 0, 2, UIntPtr.Zero); }
+'@
+
 function Tabs { try { (Invoke-RestMethod "http://127.0.0.1:$debug/json" -TimeoutSec 3) | Where-Object type -eq 'page' } catch { @() } }
 function HasTab([string] $title) { [bool](Tabs | Where-Object title -eq $title) }
 function Open([string] $url) { & $browser "--user-data-dir=$userData" $url }
@@ -161,6 +183,52 @@ $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
 $edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
 Write-Host "Chrome $((Get-Item $chrome).VersionInfo.ProductVersion), Edge $((Get-Item $edge).VersionInfo.ProductVersion)"
 $blockKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist'
+
+# A page inside a browser extension. Google's own Chrome no longer loads one from a folder, so this uses its build for
+# testing, which goes by the same rules.
+Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
+$builds = Invoke-RestMethod 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json'
+$zip = Join-Path $env:TEMP 'chrome-test.zip'
+Invoke-WebRequest ($builds.channels.Stable.downloads.chrome | Where-Object platform -eq 'win64').url -OutFile $zip
+Expand-Archive $zip (Join-Path $env:TEMP 'chrome-test')
+$extension = 'acfbjnkalimfiagghhfaaocinccagikk'
+$game = "chrome-extension://$extension/game.html"
+function ChromeOpen { [bool](Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
+function OpenTabs { Write-Host "      open: $((Tabs | ForEach-Object { "$($_.url) [$($_.title)]" }) -join ' | ')" }
+StartBrowser (Join-Path $env:TEMP 'chrome-test\chrome-win64\chrome.exe') 9444 @("--load-extension=$PSScriptRoot\extension")
+Check 'Extension: Chrome opens' 30 { ChromeOpen }
+Start-Sleep 5
+# Chrome can be quicker than the extension the first time, so open another new tab the way a child would.
+$first = @(Tabs)
+[Win32.Keys]::Press(0x11, 0x54)
+Check 'Extension: its own new tab page shows' 15 { HasTab 'Tidy new tab' }
+$first | Where-Object title -ne 'Tidy new tab' | ForEach-Object { Invoke-RestMethod "http://127.0.0.1:$debug/json/close/$($_.id)" | Out-Null }
+AddressBar
+Start-Sleep 15
+OpenTabs
+AddressBar
+Check 'Extension: its new tab page is left alone' 1 { HasTab 'Tidy new tab' }
+$others = @(Tabs)
+$page = (Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?$game").id
+$others | ForEach-Object { Invoke-RestMethod "http://127.0.0.1:$debug/json/close/$($_.id)" | Out-Null }
+OpenTabs
+AddressBar
+Check 'Extension: a page opened on purpose is closed' 40 { -not (Tabs | Where-Object id -eq $page) }
+Start-Sleep 10
+OpenTabs
+Check 'Extension: Chrome itself stays open' 1 { (ChromeOpen) -and @(Tabs).Count -gt 0 }
+$row = (Send @{ command = 'status' }).status.sites | Where-Object site -eq "$extension.extension-pages.local"
+Check 'Extension: it has a row of its own in the parent''s list' 1 { $row }
+Write-Host "      in the list as: $($row.name)"
+Send @{ command = 'setSiteGroup'; site = "$extension.extension-pages.local"; group = 'Always' } | Out-Null
+Start-Sleep 3
+$page = (Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?$game").id
+Start-Sleep 15
+Check 'Extension: its page stays open once a parent allows it' 1 { Tabs | Where-Object id -eq $page }
+TraySaid | ForEach-Object { Write-Host "        $_" }
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+Send @{ command = 'setWebsites'; enabled = $false } | Out-Null
+Start-Sleep 5
 
 StartBrowser $chrome 9222 @("http://other.test:$port/")
 Check 'Off: an unlisted site opens' 30 { HasTab 'Welcome - Real other.test' }
@@ -327,6 +395,7 @@ Check 'Tampering: a browser that can''t be read is closed' 150 { -not (Get-Proce
 
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
+
 VideoTimes $true
 Start-Sleep 4
 StartBrowser $edge 9333 @("http://other.test:$port/")

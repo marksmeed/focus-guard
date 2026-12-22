@@ -129,8 +129,29 @@ internal sealed class BrowserWatcher : IDisposable
     private void CountUnread(WindowState state, bool unread) =>
         state.Unread = unread && _sinceLook is { } time ? state.Unread + time : TimeSpan.Zero;
 
-    private static IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null) =>
-        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable }).GetAwaiter().GetResult();
+    private IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null) =>
+        PipeClient.SendAsync(new IpcRequest
+        {
+            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Extensions = ExtensionNames(showing.Concat(background)),
+        }).GetAwaiter().GetResult();
+
+    private readonly Dictionary<string, DateTime> _extensionsLookedFor = new();
+
+    /// <summary>What the extensions with a page open are called, so a parent can tell which one it is.</summary>
+    private Dictionary<string, string>? ExtensionNames(IEnumerable<string> pages)
+    {
+        Dictionary<string, string>? names = null;
+        foreach (var id in pages.Select(SiteNames.ExtensionId).OfType<string>().Distinct())
+        {
+            if (BrowserExtensions.NameOf(id) is null && (!_extensionsLookedFor.TryGetValue(id, out var at) || (DateTime.UtcNow - at).Duration() > TimeSpan.FromMinutes(1)))
+            {
+                _extensionsLookedFor[id] = DateTime.UtcNow;
+                BrowserExtensions.Remember(id, BrowserExtensions.Find(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), id));
+            }
+            if (BrowserExtensions.NameOf(id) is { } name) (names ??= new())[id] = name;
+        }
+        return names;
+    }
 
     private List<string> _playing = new();
     private DateTime _playingCheckedAt;
@@ -206,7 +227,11 @@ internal sealed class BrowserWatcher : IDisposable
             switch (++state.Tries)
             {
                 case <= 5: browsers.Reload(window.Handle); state.Reloaded = true; break;
-                case <= 7: if (!browsers.CloseTab(window.Handle)) BrowserWindows.CloseWindow(window.Handle); break;
+                case <= 7:
+                    var closed = browsers.CloseTab(window.Handle);
+                    Say($"closed the tab: {closed}");
+                    if (!closed) BrowserWindows.CloseWindow(window.Handle);
+                    break;
                 case <= 9: BrowserWindows.CloseWindow(window.Handle); break;
                 default: Kill(window.ProcessId); break;
             }
@@ -285,9 +310,10 @@ internal sealed class BrowserWatcher : IDisposable
             if (verdict is { Allowed: true }) _tabsTried[key] = (now + TabRetryAfter, tries);
             else if (verdict is { CloseNow: false }) _tabsTried[key] = (now + TabRetrySoon, tries - 1); // In its countdown, so not a try.
             if (verdict is not { CloseNow: true }) continue;
-            browsers.Reload(window.Handle);
+            if (SiteNames.IsOnThisPc(page)) browsers.CloseTab(window.Handle); // Reloading does nothing to these.
+            else browsers.Reload(window.Handle);
             Thread.Sleep(600);
-            Say($"reloaded {page}: \"{BrowserWindows.Title(window.Handle)}\"");
+            Say($"reloaded or closed {page}: \"{BrowserWindows.Title(window.Handle)}\"");
         }
         // Go back, unless a tab has been opened in the meantime: that one is what the child wants to see.
         if (moved && browsers.Tabs(window.Handle).Count <= tabs.Count) browsers.Select(current);

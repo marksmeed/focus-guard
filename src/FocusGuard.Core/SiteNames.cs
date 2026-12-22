@@ -18,7 +18,7 @@ public static class SiteNames
         "github.io", "blogspot.com", "wordpress.com", "weebly.com", "wixsite.com", "netlify.app", "vercel.app", "web.app",
         "firebaseapp.com", "pages.dev", "workers.dev", "glitch.me", "replit.app", "repl.co", "neocities.org", "itch.io",
         "herokuapp.com", "onrender.com", "surge.sh", "gitlab.io", "google.com", "translate.goog", "cloudfront.net", "amazonaws.com",
-        "azurewebsites.net", "fly.dev", "notion.site",
+        "azurewebsites.net", "fly.dev", "notion.site", ExtensionPages,
     };
 
     private static readonly Regex Valid = new(@"^(?=.{4,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])$", RegexOptions.CultureInvariant);
@@ -57,7 +57,8 @@ public static class SiteNames
         if (text.Length > 4096) return null;
         if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
         if (text.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) text = text["blob:".Length..];
-        if (ExtensionPage.IsMatch(text)) return ExtensionPages;
+        if (ExtensionPage.Match(text) is { Success: true } extension)
+            return extension.Groups[2].Value.ToLowerInvariant() is var id && IsExtensionId(id) ? $"{id}.{ExtensionPages}" : ExtensionPages;
         if (LocalPage.IsMatch(text)) return LocalPages;
         if (LocalFile.IsMatch(text))
         {
@@ -102,7 +103,7 @@ public static class SiteNames
     public const string LocalPages = "local-pages.local";
     private static readonly Regex LocalPage = new(@"^(data:|(https?://)?(localhost|\[[0-9a-f:.]+\])([:/?#]|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SitePart = new(@"^([a-z][a-z0-9+.-]*://)?[^/\\?#]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://([^/?#]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex LocalFile = new(@"^(file:|/?[a-z]:[/\\]|\\\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// <summary>Files a browser only shows. Anything else could be a web page.</summary>
     private static readonly HashSet<string> NotWebPages = new(StringComparer.OrdinalIgnoreCase)
@@ -112,7 +113,17 @@ public static class SiteNames
     };
 
     /// <summary>True for pages that don't come from the web, which the browser's own lists can't block one kind of.</summary>
-    public static bool IsOnThisPc(string page) => page is SavedPages or ExtensionPages or LocalPages;
+    public static bool IsOnThisPc(string page) => page is SavedPages or LocalPages || IsInExtension(page);
+
+    /// <summary>True for a page inside a browser extension. Each extension is a site of its own, under one name for them all.</summary>
+    public static bool IsInExtension(string page) => IsUnder(HostOf(page), ExtensionPages);
+
+    /// <summary>The extension's id in such a page or site, or null.</summary>
+    public static string? ExtensionId(string page) =>
+        IsInExtension(page) && page.Split('.')[0] is var id && IsExtensionId(id) ? id : null;
+
+    /// <summary>Browsers give every extension an id of 32 letters from a to p.</summary>
+    public static bool IsExtensionId(string id) => id.Length == 32 && id.All(c => c is >= 'a' and <= 'p');
 
     /// <summary>What to call a site on no list.</summary>
     public static string Display(string site) => site switch
@@ -120,6 +131,7 @@ public static class SiteNames
         SavedPages => "Web pages saved on this PC",
         ExtensionPages => "Pages inside browser extensions",
         LocalPages => "Pages with no website (on this PC)",
+        _ when ExtensionId(site) is { } id => BrowserExtensions.NameOf(id) is { } name ? $"{name} (browser extension)" : $"Browser extension {id[..6]}…",
         _ => site,
     };
 

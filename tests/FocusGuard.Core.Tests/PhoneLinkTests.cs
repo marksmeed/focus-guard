@@ -124,6 +124,36 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task Websites_can_be_changed()
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "setSiteGroup", site = "group:games", group = "Scheduled", groupId = "games", id = "a" });
+        phone.Send(new { @do = "removeSite", rule = "web-example-com", id = "b" });
+        phone.Send(new { @do = "setWebsites", on = true, id = "c" });
+        phone.Send(new { @do = "setSiteDefault", group = "Always", id = "d" });
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { IpcCommands.SetSiteGroup, IpcCommands.RemoveSite, IpcCommands.SetWebsites, IpcCommands.SetSiteDefault }, _host.Ran.Select(r => r.Command));
+        Assert.Equal(("group:games", Group.Scheduled, "games"), (_host.Ran[0].Site, _host.Ran[0].Group, _host.Ran[0].GroupId));
+        Assert.Equal("web-example-com", _host.Ran[1].RuleId);
+        Assert.True(_host.Ran[2].Enabled);
+        Assert.Equal(Group.Always, _host.Ran[3].Group);
+    }
+
+    [Fact]
+    public void The_list_of_websites_fits_in_the_relay_and_keeps_every_rule()
+    {
+        var at = DateTimeOffset.Now;
+        var opened = Enumerable.Range(0, 500).Select(i => new SiteSummary { Site = $"{i}.{new string('x', 240)}.com", Name = $"{i}.{new string('x', 240)}.com", Domains = new() { $"{i}.{new string('x', 240)}.com" }, LastSeen = at.AddMinutes(i) });
+        var ruled = Enumerable.Range(0, 100).Select(i => new SiteSummary { Site = $"site{i}.com", Name = $"Site {i}", Domains = new() { $"site{i}.com" }, RuleId = $"web-{i}" });
+        var json = JsonSerializer.Serialize(PhoneSnapshots.Sites(new StatusInfo { Sites = opened.Concat(ruled).ToList() }), PhoneSnapshots.Json);
+        Assert.InRange(json.Length, 100_000, 262_144 * 3 / 4 - 1000);
+        var sites = JsonDocument.Parse(json).RootElement.GetProperty("sites").EnumerateArray().ToList();
+        Assert.Equal(100, sites.Count(s => s.TryGetProperty("rule", out _)));
+        Assert.Contains(sites, s => s.GetProperty("site").GetString()!.StartsWith("499.")); // the newest
+        Assert.DoesNotContain(sites, s => s.GetProperty("site").GetString()!.StartsWith("0."));
+    }
+
+    [Fact]
     public async Task A_repeated_message_runs_once()
     {
         var phone = await ConnectAsync();

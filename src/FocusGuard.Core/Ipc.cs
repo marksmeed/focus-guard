@@ -103,6 +103,8 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For SitesOpen: what the browser extensions among those call themselves, by id.</summary>
+    public Dictionary<string, string>? Extensions { get; init; }
     /// <summary>For SitesOpen: browsers (process ids) with a window whose address couldn't be read for half a minute.</summary>
     public List<int>? Unreadable { get; init; }
     /// <summary>For SaveGroup.</summary>

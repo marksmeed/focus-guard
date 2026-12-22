@@ -182,6 +182,10 @@ $after = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } |
 Check 'same services after maintenance' ($ids -eq $after) "before $ids, after $after"
 $alertsAfter = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 Check 'no alerts after maintenance' ($alertsAfter -eq $alerts) "before $alerts, after $alertsAfter"
+if ($alertsAfter -ne $alerts) {
+    (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity |
+        Select-Object -Last 8 | ForEach-Object { Write-Host "ALERT $($_.at) $($_.kind) $($_.itemName): $($_.detail)" }
+}
 
 # The protected settings copy is put back if it is removed.
 Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction SilentlyContinue

@@ -68,7 +68,7 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
   browsers get a proxy script (`ProxySettings`) that sends likely matches to a checker inside the service. It passes
-  allowed sites straight through, still encrypted, and refuses the rest. Nothing about the sites opened leaves the PC.
+  allowed sites straight through, still encrypted, and refuses the rest. The names of sites opened only go to a parent's connected phone, encrypted.
   A proxy the PC already uses is skipped while the script is on. The browsers wait for FocusGuard rather than go without
   the check, so if it is broken, run Setup again or uninstall it to get them working.
 
