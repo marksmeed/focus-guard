@@ -475,6 +475,19 @@ public class PhoneLinkTests
     }
 
     [Theory]
+    [InlineData(null, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    public void The_phone_is_told_when_single_things_have_a_choice_for_homework(bool? choice, bool told)
+    {
+        var host = new FakeHost();
+        JsonElement Now(LimiterConfig config) => JsonSerializer.SerializeToElement(PhoneSnapshots.Now(host.Status(DateTimeOffset.Now), config, "SAM-PC", Array.Empty<PhoneSummary>(), "x", Array.Empty<PhoneResult>()));
+        var app = Now(host.Config with { Rules = new() { new Rule { Id = "a", Name = "A", AllowInHomework = choice } } });
+        var site = Now(host.Config with { Rules = new(), SiteLists = new() { new SiteListChoice("games", Group.Blocked, null) { AllowInHomework = choice } } });
+        Assert.All(new[] { app, site }, now => Assert.Equal(told, now.GetProperty("homeworkChoices").ValueKind == JsonValueKind.True));
+    }
+
+    [Theory]
     [InlineData(false, 1)]
     [InlineData(true, 2)]
     public void Websites_are_only_offered_for_unlocking_while_website_rules_are_on(bool on, int rules)
