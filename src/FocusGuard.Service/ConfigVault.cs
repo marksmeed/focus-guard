@@ -53,10 +53,36 @@ public static class ConfigVault
     /// <summary>At least one copy is there.</summary>
     public static bool Exists() => Holds(KeyPath) || Holds(SparePath);
 
-    /// <summary>Both copies are there.</summary>
-    public static bool Complete() => Holds(KeyPath) && Holds(SparePath);
+    /// <summary>Both copies are there and are these settings.</summary>
+    public static bool Holds(LimiterConfig config)
+    {
+        var json = JsonSerializer.Serialize(config, Store.JsonOptions);
+        return new[] { KeyPath, SparePath }.All(path =>
+        {
+            try
+            {
+                using var key = Open(path);
+                return key?.GetValue(ValueName) as string == json && key?.GetValue(RemovalName) is null;
+            }
+            catch { return false; }
+        });
+    }
 
-    public static LimiterConfig? Load(ILogger? log = null) => LoadFrom(KeyPath, log) ?? LoadFrom(SparePath, log);
+    /// <summary>A copy is there that can't be read, so nobody can say whether it has a parent PIN.</summary>
+    public static bool Unreadable() => new[] { KeyPath, SparePath }.Any(path =>
+    {
+        try { using var key = Registry.LocalMachine.OpenSubKey(path); return false; }
+        catch (Exception)
+        {
+            try { using var key = RegistryAccess.OpenForBackup(path); return key is null; }
+            catch (Exception) { return true; }
+        }
+    });
+
+    public static (LimiterConfig? First, LimiterConfig? Spare) LoadBoth(ILogger? log = null) => (LoadFrom(KeyPath, log), LoadFrom(SparePath, log));
+
+    /// <summary>The spare, or the first copy when there is no spare.</summary>
+    public static LimiterConfig? Load(ILogger? log = null) => LoadFrom(SparePath, log) ?? LoadFrom(KeyPath, log);
 
     private static LimiterConfig? LoadFrom(string path, ILogger? log)
     {
@@ -100,11 +126,17 @@ public static class ConfigVault
     /// <summary>Makes the key if it's missing, and sets who can open it.</summary>
     private static RegistryKey OpenToChange(string path)
     {
-        try { Registry.LocalMachine.CreateSubKey(path, writable: true).Dispose(); }
+        try { return OpenAndProtect(path); }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
         {
             RegistryAccess.Restore(path); // Someone took it over and shut SYSTEM out.
+            return OpenAndProtect(path);
         }
+    }
+
+    private static RegistryKey OpenAndProtect(string path)
+    {
+        Registry.LocalMachine.CreateSubKey(path, writable: true).Dispose();
         var key = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.FullControl)
             ?? throw new IOException("The key was removed again.");
         Protect(key);

@@ -18,13 +18,6 @@ function Send-FocusGuard([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
-# Only the service can read FocusGuard's data folder and settings copies, so the tests read a file as a backup program does.
-function Read-Locked([string] $path) {
-    $copy = Join-Path $env:TEMP 'fgread'
-    Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
-    robocopy (Split-Path $path) $copy (Split-Path $path -Leaf) /B /COPY:DT /R:1 /W:1 | Out-Null
-    Get-Content (Join-Path $copy (Split-Path $path -Leaf)) -ErrorAction SilentlyContinue
-}
 
 # Runs a script as SYSTEM, through a one-off task, and returns what it wrote.
 function Invoke-AsSystem([string] $script) {
@@ -39,6 +32,9 @@ function Invoke-AsSystem([string] $script) {
     Unregister-ScheduledTask -TaskName 'FocusGuardAsSystem' -Confirm:$false
     Remove-Item $file, $said -ErrorAction SilentlyContinue
 }
+
+# Only the service can read FocusGuard's data folder.
+function Read-Locked([string] $path) { Invoke-AsSystem "Get-Content '$path' -ErrorAction SilentlyContinue" }
 
 # The list of authorities against Microsoft's list today, and against the programs on this machine. For information.
 $ours = Get-Content 'src/FocusGuard.Core/code-signing-roots.txt' | Where-Object { $_ -notlike '#*' } | ForEach-Object { ($_ -split ' ')[0] }
@@ -331,6 +327,13 @@ Invoke-AsSystem "Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -
 Start-Sleep -Seconds 20
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'the PIN still works after the settings were deleted' ([bool]$reply.ok) "$($reply.error)"
+# A first copy that someone made up doesn't beat the real settings.
+Invoke-AsSystem "`$made = (Get-ItemProperty '$($copies[0])').Config | ConvertFrom-Json; `$made.parentPin.hash = 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA='; Set-ItemProperty '$($copies[0])' -Name Config -Value (`$made | ConvertTo-Json -Depth 20); Get-Process FocusGuard.Service | Where-Object SessionId -eq 0 | Stop-Process -Force" | ForEach-Object { Write-Host "NOTE  $_" }
+Start-Sleep -Seconds 20
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'a made-up first copy is not used' ([bool]$reply.ok) "$($reply.error)"
+$owner = Invoke-AsSystem "(Get-Acl '$data\config.json').Owner"
+Check 'the settings file belongs to SYSTEM' ("$owner" -match 'SYSTEM') "$owner"
 $reply = Send-FocusGuard @{ command = 'setPin'; newPin = '9999' }
 $restored = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 3; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*restored them from the protected copy*' }
 Check 'the settings came back from the spare copy' ([bool]$restored)

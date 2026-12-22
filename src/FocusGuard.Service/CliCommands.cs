@@ -17,6 +17,7 @@ public static class CliCommands
             return 2;
         }
         var store = new Store(Store.DefaultDirectory);
+        if (CannotRead(store)) return 3;
         var config = store.LoadConfig();
         // The protected copy wins: deleting the settings files doesn't make the PIN go away.
         var kept = OperatingSystem.IsWindows() ? ConfigVault.Load() : null;
@@ -39,6 +40,15 @@ public static class CliCommands
             Console.Error.WriteLine(ex.Message);
             return 2;
         }
+    }
+
+    /// <summary>Settings that are there but can't be read may have a parent PIN, so they are never taken for "none yet".</summary>
+    private static bool CannotRead(Store store)
+    {
+        if (!(File.Exists(store.ConfigPath) && store.TryLoad<LimiterConfig>(store.ConfigPath).Value is null) &&
+            !(OperatingSystem.IsWindows() && ConfigVault.Unreadable())) return false;
+        Console.Error.WriteLine("FocusGuard already has settings here, and they can't be read.");
+        return true;
     }
 
     /// <summary>Writes the default config if there is none yet.</summary>
@@ -70,6 +80,7 @@ public static class CliCommands
             return 2;
         }
         var store = new Store(Store.DefaultDirectory);
+        if (CannotRead(store)) return 3;
         if (store.TryLoad<LimiterConfig>(store.ConfigPath).Value?.ParentPin is not null ||
             (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is not null))
         {

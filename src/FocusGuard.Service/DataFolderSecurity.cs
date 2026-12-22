@@ -19,6 +19,8 @@ public static class DataFolderSecurity
 {
     public static void Apply(Store store, ILogger log)
     {
+        try { RegistryAccess.OwnWhatIsMade(); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not make SYSTEM the owner of new files"); }
         try
         {
             Directory.CreateDirectory(store.Directory);
@@ -30,6 +32,9 @@ public static class DataFolderSecurity
                     InheritanceFlags.ObjectInherit, PropagationFlags.InheritOnly));
             // Everything inside takes the folder's list, dropping any entries of its own.
             Icacls(log, Path.Combine(store.Directory, "*"), "/reset", "/T", "/C");
+            RegistryAccess.EnablePrivilege("SeRestorePrivilege");
+            RegistryAccess.EnablePrivilege("SeTakeOwnershipPrivilege");
+            Icacls(log, store.Directory, "/setowner", "*S-1-5-18", "/T", "/C");
             SetOnly(store.TrayDirectory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl, Everything, PropagationFlags.None),
                 (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.Modify, Everything, PropagationFlags.None),
                 (WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute, Everything, PropagationFlags.None));

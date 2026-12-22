@@ -10,13 +10,22 @@ $pin = '4821'
 $port = 8123
 $failed = 0
 
-# Only the service can read FocusGuard's data folder and settings copies, so the tests read a file as a backup program does.
-function Read-Locked([string] $path) {
-    $copy = Join-Path $env:TEMP 'fgread'
-    Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
-    robocopy (Split-Path $path) $copy (Split-Path $path -Leaf) /B /COPY:DT /R:1 /W:1 | Out-Null
-    Get-Content (Join-Path $copy (Split-Path $path -Leaf)) -ErrorAction SilentlyContinue
+# Runs a script as SYSTEM, through a one-off task, and returns what it wrote.
+function Invoke-AsSystem([string] $script) {
+    $file = Join-Path $env:SystemDrive 'fgassystem.ps1'; $said = Join-Path $env:SystemDrive 'fgassystem.txt'
+    Remove-Item $said -ErrorAction SilentlyContinue
+    "& { $script } *>&1 | Out-File '$said.part' -Encoding utf8; Move-Item '$said.part' '$said' -Force" | Set-Content $file
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$file`""
+    Register-ScheduledTask -TaskName 'FocusGuardAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FocusGuardAsSystem'
+    for ($i = 0; $i -lt 60 -and -not (Test-Path $said); $i++) { Start-Sleep -Seconds 1 }
+    Get-Content $said -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'FocusGuardAsSystem' -Confirm:$false
+    Remove-Item $file, $said -ErrorAction SilentlyContinue
 }
+
+# Only the service can read FocusGuard's data folder.
+function Read-Locked([string] $path) { Invoke-AsSystem "Get-Content '$path' -ErrorAction SilentlyContinue" }
 
 function Send([hashtable] $request) {
     if (-not $request.pin) { $request.pin = $pin }

@@ -64,6 +64,32 @@ internal static class RegistryAccess
         return null;
     }
 
+    /// <summary>
+    /// Files and keys this program makes from now on belong to SYSTEM. Otherwise Windows gives them to the
+    /// Administrators group, and an owner can always change who may open something. Only for the service itself.
+    /// </summary>
+    internal static void OwnWhatIsMade()
+    {
+        var sid = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
+        var bytes = new byte[sid.BinaryLength];
+        sid.GetBinaryForm(bytes, 0);
+        const uint adjustDefault = 0x80;
+        const int tokenOwner = 4;
+        if (!OpenProcessToken(GetCurrentProcess(), adjustDefault | TokenQuery, out var token)) throw new Win32Exception();
+        var pinned = GCHandle.Alloc(bytes, GCHandleType.Pinned);
+        try
+        {
+            var owner = pinned.AddrOfPinnedObject();
+            if (!SetTokenInformation(token, tokenOwner, ref owner, IntPtr.Size)) throw new Win32Exception();
+        }
+        finally
+        {
+            pinned.Free();
+            CloseHandle(token);
+        }
+    }
+
+    [DllImport("advapi32.dll", SetLastError = true)] private static extern bool SetTokenInformation(IntPtr token, int what, ref IntPtr value, int size);
     [DllImport("advapi32.dll", CharSet = CharSet.Unicode)]
     private static extern int RegCreateKeyEx(IntPtr parent, string path, int reserved, string? type, uint options, uint access, IntPtr security,
         out Microsoft.Win32.SafeHandles.SafeRegistryHandle key, out uint made);
