@@ -1,0 +1,118 @@
+# Phone link: pairing, encryption and the relay
+
+A parent's phone controls FocusGuard through `https://focusguard.uk`. Rules, the PIN and the list of apps stay on the
+PC. The website passes sealed messages along and can't read them.
+
+```
+phone web app  <--- https --->  /api/relay.php  <--- https --->  FocusGuard service (PC)
+      \____________ AES-256-GCM, keys known only to the two ends ____________/
+```
+
+## Pairing
+
+1. A parent opens **Phones** in the Parent panel (PIN needed) and presses **Connect a phone**, or presses
+   **Add another parent's phone** on a phone that is already connected, which asks for the phone PIN first.
+2. The PC makes a fresh P-256 ECDH key and a random 16-byte secret, both held in memory for 15 minutes. It shows a QR code:
+
+   `https://focusguard.uk/app/#1.<pcId>.<secret>.<pcPublicKey>`
+
+   Each part is base64url. Everything after `#` stays in the browser: it is never sent to the website.
+3. The PC registers the offer with the relay under `pairId = HKDF(secret, "focusguard/pair-id/v1")`, so the relay can
+   check that the offer exists without learning the secret.
+4. The phone makes its own ECDH key, seals `{pub, name, tokenHash}` with `HKDF(secret, "focusguard/pair/v1")` and sends it.
+   An offer works once.
+5. Both ends work out two keys from the ECDH result, with the secret as the HKDF salt:
+   - `up` (phone to PC): info `focusguard/up/v1|pcId|phoneId`
+   - `down` (PC to phone): info `focusguard/down/v1|pcId|phoneId`
+
+The public key in the QR code and the seal made with the secret stop the relay from putting itself in the middle.
+Both ECDH private keys are thrown away once the keys are made.
+
+On iPhone, a Home Screen app can't see what was saved in Safari. The page therefore asks the parent to add it to the Home
+Screen first, and the code is scanned inside that app.
+
+## Sealed messages
+
+`base64url(nonce[12] || AES-256-GCM ciphertext || tag[16])`, with a random nonce. The associated data ties a message to its place:
+
+| Message | Associated data |
+| --- | --- |
+| Pairing | `pair\|pcId\|phoneId` |
+| Phone to PC | `up\|pcId\|phoneId` |
+| PC to phone | `down\|pcId\|phoneId\|<slot>` |
+
+- **Phone to PC** messages hold `n`, a number that always rises (the phone's clock in milliseconds, corrected to the relay's, or the last `n` + 1).
+  The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
+  It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
+  nothing. The relay's clock is used because the child can change the PC's.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`). A newer one replaces the older one.
+  Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
+
+## What the relay stores
+
+| Stored | For how long |
+| --- | --- |
+| Random id and token hash for each PC and phone, and when each last connected | Until removed, or a year unused |
+| The latest sealed snapshots | Until replaced |
+| Sealed messages waiting for the PC | 10 minutes |
+| Hashed connection address, for rate limits | About an hour |
+
+It holds no names, email addresses, PINs, rules or app lists.
+
+## Alerts
+
+The phone sends its push subscription to the PC in a sealed message. The PC encrypts each alert for that phone (RFC 8291) and
+gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
+The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. The relay doesn't store the subscription, and neither it nor the push service can read the alert.
+
+## How often the PC connects
+
+The PC keeps one connection open to a small Cloudflare Worker (`cloudflare/worker.js`), and so does the phone app while it is on
+screen. When something is waiting, `relay.php` has the Worker send the word `check` down it, and the PC or phone then collects its sealed
+messages from the relay. A command normally arrives in about a second, and nobody has to keep asking.
+
+- The relay hands out the address, signed with a secret it shares with the Worker, and good for an hour. The PC and phone ids are hashed in it.
+  Cloudflare sees that hash, the connection's internet address and when it was used. It never gets a message, sealed or not.
+- Both ends ping, so a connection that was cut is noticed within about two minutes. The PC also drops it after the computer has been asleep.
+- The PC still asks by itself every 5 minutes, or every 15 seconds while a phone has the app open or a code is showing. The app asks every 30 seconds.
+
+- If a nudge fails, the relay tells PCs to go back to the ordinary times below until one works again (or 10 minutes pass), and
+  doesn't try another for a minute. Cloudflare's free plan has a daily limit that anyone could use up, so this has to work without it.
+
+Without that connection (it isn't set up, is blocked, or Cloudflare is down) everything still works, more slowly. The relay tells the PC to
+ask every 2 seconds while a code is showing, every 3 while a phone has the app open, otherwise every 30 (`IDLE_SECONDS`). The app asks
+every 10 seconds, or 1.5 while it waits for an answer.
+
+The app stops when it is locked or out of sight. A request from the child is sent straight away.
+A PC with no phone connected and no code showing never contacts the relay or Cloudflare.
+
+## What a phone can do
+
+The same things as the Parent panel, through the same code in the service, without the PIN: start or end free time, homework
+mode and unlocks, answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, set a
+new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
+from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
+If the relay loses all its data, the PC registers again and puts its phones back.
+
+Connecting or removing a phone, changing the PIN and turning blocking on or off are all noted in Activity, and the other connected
+phones get an alert.
+
+## The phone app's own lock
+
+Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app
+locks when it is opened and after a minute out of sight. Face ID, Touch ID or a fingerprint (WebAuthn) can be turned on as a
+quicker way in. Changing either PIN from the phone, or turning Face ID on, needs the phone PIN.
+
+- The PIN is kept only on the phone, as a PBKDF2-SHA256 hash beside the connection keys. It is never sent to the PC or the website.
+- After five wrong PINs there is a wait of 1, 2, then 5 minutes for each further try. Closing the app or changing the phone's clock
+  doesn't shorten it.
+- A forgotten phone PIN means disconnecting the phone and scanning a new code, which needs the PC PIN.
+- Phones let their own passcode stand in for Face ID, and a web page can't tell which was used. The app says so when Face ID is turned on.
+- It is a lock on the app's screens. It doesn't encrypt the keys, so it isn't meant to stop someone who can read the phone's storage.
+
+## Limits
+
+- The keys on the PC are in `C:\ProgramData\FocusGuard\phone`, which only SYSTEM can open. A child whose account is an administrator
+  could still get to them by taking ownership, so this makes it harder but can't rule it out.
+- The relay can delay or drop messages, and could hide the delay by lying about the time. It can't read, change or repeat them.
+- The website serves the phone app's code, so whoever controls the hosting could change what the app does.

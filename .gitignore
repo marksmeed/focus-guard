@@ -4,3 +4,5 @@ out/
 *.user
 .vs/
 TestResults/
+.wrangler/
+.dev.vars

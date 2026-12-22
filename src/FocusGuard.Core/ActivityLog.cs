@@ -18,6 +18,10 @@ public enum ActivityType
     LimitReached,
     /// <summary>FocusGuard put a new app into a group by itself.</summary>
     Sorted,
+    /// <summary>A parent's phone was connected or removed.</summary>
+    Phone,
+    /// <summary>The PIN was changed, or blocking was turned on or off.</summary>
+    Setting,
     /// <summary>The settings were changed or removed from outside FocusGuard, and FocusGuard put them back.</summary>
     Protected,
     /// <summary>Something that may be an attempt to get round FocusGuard (clock changed, FocusGuard stopped, Safe Mode...).</summary>

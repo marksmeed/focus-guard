@@ -30,7 +30,7 @@ Parent overrides, all with an end time:
 | --- | --- | --- |
 | 1 | PC blocker: closes blocked apps, schedules, PIN overrides, tray icon, two watchdog services | Built, needs testing on a real PC |
 | 2 | Website control through Chrome, Edge and Brave policies | Built, tested on Windows by the `Website rules on Windows` workflow |
-| 3 | Relay on cPanel hosting, phone web app, push alerts | Not started |
+| 3 | Relay on cPanel hosting, phone web app, push alerts | Built, needs testing on real phones |
 | 4 | MSI installer and hardening (tray restart, tamper alerts, clock checks) | Not started |
 
 ## How it works
@@ -117,6 +117,19 @@ signature. Rules are checked in order and the first match wins. Window ends at o
 midnight.
 
 To find a program's file name, open Task Manager, right-click it and choose **Open file location**.
+
+## Phone app
+
+In the Parent panel, open **Phones**, press **Connect a phone** and scan the code. The phone app (`phone/`) is a web page at
+`https://focusguard.uk/app/` that can be added to the Home Screen on iPhone (iOS 16.4 or later for alerts) and Android. The PC and
+the phone talk through `server/api/relay.php`, which can't read their messages. [docs/phone-link.md](docs/phone-link.md) explains how
+it works. Connecting a phone includes choosing a PIN for the app on that phone, which Face ID or a fingerprint can stand in for.
+
+Commands arrive in about a second through `cloudflare/worker.js`, which is optional ([cloudflare/README.md](cloudflare/README.md)).
+
+To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
+`server/relay-setup.php` once with PHP 8.1 or later. `server/relay-test.php` checks the relay against an empty test database, and
+`tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.
 
 ## Build
 

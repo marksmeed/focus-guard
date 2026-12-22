@@ -1,0 +1,980 @@
+// The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
+
+import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
+import { canUseFace, checkFace, checkPhonePin, clearLock, faceOn, hasLock, loadLock, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
+
+const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
+const SETTLE = 6000; // how long the PC gets to answer after the app is opened
+const RESULT_WAIT = 45_000;
+const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
+const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
+const LOCK_AFTER = 60_000; // out of sight for this long
+const UNLISTED = '*unlisted*';
+
+const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+
+let pcs = [];
+let pc = null;            // the PC on screen
+let screen = 'home';
+let minutes = 30;
+let filter = 'all';
+let search = '';
+let reachable = true;     // false when focusguard.uk can't be reached
+let installPrompt = null;
+let stopCamera = null;
+let locked = false;
+let openLock = () => {};
+let faceReady = false;    // this phone has Face ID, Touch ID or a fingerprint reader set up
+const waiting = new Map(); // command id -> { target, done, until }
+const checkedAt = new Map(); // PC id -> when it was last asked for news
+
+// ---------- Small helpers ----------
+
+/** Makes an element. Text always goes in as text, never as HTML. */
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (k in el && typeof v !== 'string') el[k] = v;
+    else el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...children.flat(Infinity).filter(c => c !== null && c !== undefined && c !== false));
+  return el;
+}
+
+const ICONS = {
+  shield: 'M12 2.5 4 5.5v6c0 5 3.4 9 8 10 4.6-1 8-5 8-10v-6zM8.8 12l2.3 2.3 4.2-4.4',
+  home: 'M4 11 12 4l8 7v8.5a.5.5 0 0 1-.5.5H15v-5.5H9V20H4.5a.5.5 0 0 1-.5-.5z',
+  bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0',
+  apps: 'M4.5 4.5h5v5h-5zM14.5 4.5h5v5h-5zM4.5 14.5h5v5h-5zM14.5 14.5h5v5h-5z',
+  settings: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 9a2 2 0 1 0 0-4 2 2 0 0 0 0 4zM9 19a2 2 0 1 0 0-4 2 2 0 0 0 0 4z',
+  pc: 'M3.5 5h17v11h-17zM9 20h6M12 16v4',
+  unlock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2',
+  book: 'M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13',
+  chevron: 'm9 5 7 7-7 7', check: 'm5 12.5 4.5 4.5L19 7.5', clock: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7v5l3.5 2',
+  phone: 'M7.5 3h9v18h-9zM11 18h2', close: 'M6 6l12 12M18 6 6 18', chat: 'M4 5h16v11h-9l-4 3.5V16H4zM8.5 10.5h7',
+  blocked: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM6 6l12 12', share: 'M12 14.5V3.5M8.5 6.5 12 3l3.5 3.5M8 10H5.5v10.5h13V10H16',
+  add: 'M4 4h16v16H4zM12 8.5v7M8.5 12h7', camera: 'M3.5 7.5H8L9.5 5h5L16 7.5h4.5v11h-17zM12 16a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z',
+  back: 'm15 5-7 7 7 7', lock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
+  face: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9 15.5c1.8 1.3 4.2 1.3 6 0',
+};
+function icon(name, cls = '') {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24');
+  svg.setAttribute('class', `icon ${cls}`);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[name]);
+  svg.append(path);
+  return svg;
+}
+
+const time = d => new Date(d).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+const day = d => {
+  const date = new Date(d).toDateString();
+  if (date === new Date().toDateString()) return 'Today';
+  if (date === new Date(Date.now() - 86_400_000).toDateString()) return 'Yesterday';
+  return new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
+};
+const long = m => m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
+const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
+
+const now = () => pc?.data.now;
+const child = (p = pc) => p?.data.now?.child ?? null;
+const pcName = (p = pc) => {
+  const name = p?.data.now?.pc;
+  if (!child(p)) return name ?? 'PC';
+  const whose = `${child(p)}${/s$/i.test(child(p)) ? '’' : '’s'} PC`;
+  return pcs.some(other => other !== p && child(other) === child(p)) ? `${whose} (${name})` : whose; // One child can have two.
+};
+const asks = p => p.data.now?.requests.length ?? 0;
+const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
+const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
+
+let toastTimer;
+function toast(message, bad = false, keep = bad ? 7000 : 3500) {
+  const el = document.getElementById('toast');
+  el.textContent = message;
+  el.className = bad ? 'show bad' : 'show';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { el.className = ''; }, keep);
+}
+
+// ---------- Commands ----------
+
+/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why). */
+async function tell(command, done, target = pc) {
+  for (let tries = 0; tries < 4 && !online(target); tries++) { // It may only be that it hasn't been asked lately.
+    if (tries) await new Promise(resolve => setTimeout(resolve, 1000));
+    if (!pcs.includes(target)) return null;
+    await check(target);
+  }
+  if (!pcs.includes(target)) return null;
+  const wasOnline = online(target);
+  let id;
+  try {
+    id = await send(target, command);
+  } catch (e) {
+    toast(e.code === 'gone' ? 'This phone was removed from the PC.' : e.code === 'too many' ? 'Too many at once. Wait a moment and try again.'
+      : e.code === 'timeout' ? 'focusguard.uk was slow to answer, so that may not have been sent. Check before you try again.' : 'Couldn’t send that. Check your connection and try again.', true);
+    return null;
+  }
+  if (!wasOnline) {
+    toast(`${pcName(target)} is offline. This happens if it comes back in the next 10 minutes.`);
+    return null;
+  }
+  toast('Sending…');
+  const slow = setTimeout(() => toast('Still sending. It can take half a minute.', false, RESULT_WAIT), 4000);
+  const result = await new Promise(resolve => {
+    waiting.set(id, { target, done: resolve, until: Date.now() + RESULT_WAIT });
+    wake();
+  });
+  clearTimeout(slow);
+  if (!result) toast(`No answer from ${pcName(target)} yet. Check it’s on and online.`, true);
+  else if (!result.ok) toast(result.error ?? 'That didn’t work. Try again.', true);
+  else if (done) toast(done);
+  return result?.ok ? result : null;
+}
+
+/** Stops a button being pressed twice while its work runs. */
+const busy = work => async e => {
+  const button = e.currentTarget;
+  if (button.disabled) return;
+  button.disabled = true;
+  button.setAttribute('aria-busy', 'true');
+  try { await work(e); }
+  finally { button.disabled = false; button.removeAttribute('aria-busy'); }
+};
+
+const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minutes: mins, rule }, done);
+const until = mins => time(Date.now() + mins * 60_000);
+
+// ---------- Keeping up to date ----------
+
+let wake = () => {};
+const told = new Set(); // PCs that have something new to fetch.
+let shownAt = Date.now();
+const settling = () => Date.now() - shownAt < SETTLE && !online();
+
+/** The connections that say when to check, one for each PC. Without them the app just checks more often. */
+const lines = new Map();
+const lineFails = new Map(); // How often it failed in a row, and when to try again.
+function closeLines() {
+  for (const line of lines.values()) line.close();
+  lines.clear();
+}
+function useLine(target) {
+  const address = target.line;
+  if (!address || lines.has(target) || document.hidden || locked || !pcs.includes(target) || Date.now() < (lineFails.get(target)?.until ?? 0)) return;
+  delete target.line; // Each address is only good for a while.
+  const mine = { open: false };
+  lines.set(target, mine);
+  const look = () => { told.add(target); wake(); };
+  const failed = seconds => {
+    if (lines.get(target) === mine) lines.delete(target);
+    const count = seconds > 60 ? 0 : (lineFails.get(target)?.count ?? 0) + 1;
+    lineFails.set(target, { count, until: Date.now() + Math.min(600_000, count ? 7500 * 2 ** count : 2000) });
+  };
+  try { mine.close = openLine(address, () => { mine.open = true; look(); }, seconds => { failed(seconds); look(); }); }
+  catch (e) { console.warn(e); failed(0); }
+}
+
+async function follow() {
+  for (;;) {
+    const news = new Set(told);
+    told.clear();
+    if (document.hidden || locked) closeLines();
+    for (const [target, line] of lines) if (!pcs.includes(target) || target.lineWorks === false) { line.close(); lines.delete(target); }
+    if (!document.hidden && !locked) {
+      const expecting = new Set([...waiting.values()].map(w => w.target));
+      await Promise.all(pcs.filter(p => p === pc || news.has(p) || expecting.has(p) || Date.now() - (checkedAt.get(p.id) ?? 0) >= OTHERS_EVERY).map(check));
+      pcs.forEach(useLine);
+    }
+    for (const [id, w] of waiting) if (Date.now() > w.until) { waiting.delete(id); w.done(null); }
+    await new Promise(resolve => {
+      wake = resolve;
+      if (told.size) resolve();
+      setTimeout(resolve, lines.get(pc)?.open ? (waiting.size ? 5000 : 30_000) : waiting.size || settling() ? 1500 : 10_000);
+    });
+  }
+}
+
+/** Fetches what's new from one PC, hands out the results that commands are waiting for, and updates the screen. */
+async function check(target) {
+  const look = () => `${online()}${settling()}${reachable}${othersAsking().map(p => p.id + asks(p))}`;
+  const before = look();
+  let changed = [];
+  checkedAt.set(target.id, Date.now());
+  try {
+    changed = await poll(target, lines.has(target));
+    if (target === pc) reachable = true;
+  } catch (e) {
+    if (e.code === 'gone') { await dropped(target); return; }
+    if (target === pc) reachable = false;
+  }
+  for (const r of target.data.now?.results ?? []) {
+    waiting.get(r.id)?.done(r);
+    waiting.delete(r.id);
+  }
+  if ((target === pc && changed.length) || before !== look()) refresh();
+  if (changed.includes('now')) { badge(); keepAlerts(target); }
+}
+let hiddenAt = 0;
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); closeLines(); return; }
+  shownAt = Date.now();
+  if (hiddenAt && Math.abs(Date.now() - hiddenAt) > LOCK_AFTER) lockApp();
+  wake();
+});
+
+function badge() {
+  const count = pcs.reduce((n, p) => n + asks(p), 0);
+  (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {});
+}
+
+async function dropped(target) {
+  if (!pcs.includes(target)) return;
+  const name = pcName(target);
+  pcs = pcs.filter(p => p !== target);
+  await forget(target);
+  const words = `This phone is no longer connected to ${name}.`;
+  for (const [id, w] of waiting) if (w.target === target) { waiting.delete(id); w.done({ ok: false, error: words }); }
+  badge();
+  if (target === pc) {
+    pc = null;
+    if (pcs.length) pick(pcs[0]); else { await clearLock(); openLock(); }
+    closeSheet();
+    show(pc ? 'home' : 'welcome');
+  } else refresh();
+  toast(words, true);
+}
+
+// ---------- Alerts ----------
+
+const canAlert = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
+const alertsOn = () => canAlert() && Notification.permission === 'granted' && localStorage.alerts !== 'off';
+
+async function subscription(renew) {
+  const worker = await navigator.serviceWorker.ready;
+  const key = decode(await alertKey());
+  let sub = await worker.pushManager.getSubscription();
+  if (sub && (renew || encode(sub.options.applicationServerKey ?? new ArrayBuffer(0)) !== encode(key))) { await sub.unsubscribe(); sub = null; }
+  sub ??= await worker.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
+  return { endpoint: sub.endpoint, p256dh: encode(sub.getKey('p256dh')), auth: encode(sub.getKey('auth')) };
+}
+
+async function turnOnAlerts() {
+  // Asked first: iPhone only shows the question straight after a tap.
+  if (await Notification.requestPermission() !== 'granted') {
+    toast(iPhone ? 'Alerts are off for FocusGuard. Turn them on in Settings, Notifications, FocusGuard.' : 'Alerts are blocked. Allow notifications for this site in your browser’s settings.', true);
+    return false;
+  }
+  localStorage.alerts = 'on';
+  try {
+    const push = await subscription();
+    localStorage.endpoint = push.endpoint;
+    for (const p of pcs) await tell({ do: 'setPush', push }, 'Alerts are on.', p);
+    return true;
+  } catch (e) {
+    console.warn(e);
+    toast('Couldn’t turn on alerts. Try again in a moment.', true);
+    return false;
+  }
+}
+
+async function turnOffAlerts() {
+  localStorage.alerts = 'off';
+  for (const p of pcs) await tell({ do: 'setPush' }, 'Alerts are off on this phone.', p);
+}
+
+/** Browsers sometimes change where alerts go, or drop them. Puts that right quietly when the app is open. */
+const checked = new Set();
+let keeping = Promise.resolve();
+const keepAlerts = target => keeping = keeping.then(() => putAlertsRight(target)); // One at a time: they share one address.
+async function putAlertsRight(target) {
+  const me = target.data.now?.phones.find(p => p.you);
+  if (!me || !alertsOn() || checked.has(target.id)) return;
+  checked.add(target.id);
+  try {
+    const push = await subscription(!me.alerts && !!localStorage.endpoint);
+    if (me.alerts && push.endpoint === localStorage.endpoint) return;
+    for (const p of pcs) { checked.add(p.id); await send(p, { do: 'setPush', push }); }
+    localStorage.endpoint = push.endpoint;
+  } catch (e) { console.warn(e); }
+}
+
+// ---------- Frame ----------
+
+const root = document.getElementById('app');
+const TABS = [['home', 'Home', 'home'], ['requests', 'Requests', 'bell'], ['apps', 'Apps', 'apps'], ['settings', 'Settings', 'settings']];
+const SCREENS = { home, requests, apps, settings, activity };
+
+function show(name, focus = true) {
+  stopCamera?.();
+  if (SCREENS[name] && !hasLock()) { firstPin(name); return; }
+  screen = name;
+  if (SCREENS[name]) {
+    draw();
+    scrollTo(0, 0);
+    if (focus) root.querySelector('h1')?.focus();
+  } else if (name === 'welcome') welcome();
+}
+
+/** Draws again after new information, unless that would interrupt someone typing. */
+function refresh() {
+  if (!pc || !SCREENS[screen]) return; // No PC: this phone has just been disconnected.
+  const focused = document.activeElement?.dataset.key;
+  if (screen === 'apps' && document.getElementById('list')) { drawApps(); drawTabs(); root.querySelector('header').replaceWith(header()); }
+  else draw();
+  if (focused) root.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
+function header() {
+  const initial = (child() ?? pcName()).slice(0, 1).toUpperCase();
+  const asking = othersAsking().length > 0;
+  return h('header', { class: 'top' },
+    h('span', { class: 'brand' }, icon('shield'), 'FocusGuard'),
+    pcs.length > 1
+      ? h('button', { class: asking ? 'avatar asking' : 'avatar', 'aria-label': `Showing ${pcName()}. ${asking ? 'Requests are waiting on another PC. ' : ''}Choose a PC`, 'data-key': 'pcs', onclick: choosePc }, initial)
+      : h('span', { class: 'avatar', 'aria-hidden': 'true' }, initial));
+}
+
+function draw() {
+  root.replaceChildren(
+    header(),
+    h('main', {}, !reachable && note('warn', 'You’re offline, or focusguard.uk can’t be reached. This may be out of date.'), SCREENS[screen]()),
+    h('nav', { id: 'tabs', 'aria-label': 'Main' }));
+  drawTabs();
+}
+
+function drawTabs() {
+  const count = now()?.requests.length ?? 0;
+  document.getElementById('tabs').replaceChildren(...TABS.map(([key, label, glyph]) => {
+    const on = key === screen || (key === 'home' && screen === 'activity');
+    return h('button', { class: on ? 'on' : '', 'aria-current': on ? 'page' : null, 'data-key': `tab-${key}`, onclick: () => { history.replaceState(null, '', `#${key}`); show(key); } },
+      icon(glyph), label, key === 'requests' && count > 0 && h('span', { class: 'count', 'aria-label': `, ${count} waiting` }, String(count)));
+  }));
+}
+
+/** Requests from the PCs that aren't on screen. */
+const elsewhere = () => othersAsking().map(p => h('button', { class: 'ask', 'data-key': `ask-${p.id}`, onclick: () => { pick(p); show('requests'); wake(); } }, icon('chat'),
+  h('span', {}, `${asks(p) === 1 ? '1 request' : `${asks(p)} requests`} from ${pcName(p)}`), icon('chevron', 'end')));
+
+const title = text => h('h1', { tabindex: '-1' }, text);
+const note = (kind, text) => h('p', { class: `note ${kind}` }, text);
+
+// ---------- Home ----------
+
+function statusOf(s) {
+  if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Setup mode: every app works.'];
+  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${time(s.until)}`, null];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${time(s.until)}`, 'Only always-allowed apps work.'];
+  if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${time(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
+  if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${time(u.until)}`).join(', ')];
+  return ['green', 'shield', 'Blocking is on', 'Normal rules.'];
+}
+
+function home() {
+  const s = now();
+  if (!s) return [title('Home'), h('div', { class: 'card skeleton', 'aria-label': 'Loading' })];
+  const [colour, glyph, head, sub] = statusOf(s);
+  const running = s.enabled && (s.mode !== 'Normal' || s.unlocks.length > 0);
+  const action = (key, glyph, label, on, act) => h('button', { class: on ? 'action on' : 'action', 'aria-pressed': on === null ? null : String(on), 'data-key': key, onclick: act },
+    icon(glyph), h('span', {}, label), icon(on ? 'check' : 'chevron', 'end'));
+  const limited = s.groups.filter(g => g.limit);
+
+  return [
+    title('Home'),
+    h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
+    s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
+      h('span', {}, s.requests.length === 1 ? `${child() ?? 'Your child'} asked for ${short(s.requests[0].minutes)} of ${itemName(s.requests[0])}` : `${s.requests.length} requests for more time`), icon('chevron', 'end')),
+    elsewhere(),
+    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
+      running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
+    h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
+      action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(() => start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`))),
+      action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
+      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
+    h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
+      DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
+    limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
+      usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
+    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => show('activity') }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
+  ];
+}
+
+const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
+const todayItems = () => (pc.data.activity?.items ?? []).filter(i => day(i.at) === 'Today');
+const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
+
+const WHAT = {
+  Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${i.name}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
+  Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
+  Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
+};
+/** Whether what was asked for is still waiting for an answer. */
+const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
+
+function timeline(items, empty, review) {
+  if (!items.length) return h('p', { class: 'quiet' }, empty);
+  return h('ol', { class: 'timeline' }, items.map(i => {
+    const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
+    return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
+      review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end'))));
+  }));
+}
+
+function activity() {
+  const items = pc.data.activity?.items;
+  const days = Map.groupBy ? Map.groupBy(items ?? [], i => day(i.at)) : (items ?? []).reduce((m, i) => m.set(day(i.at), [...(m.get(day(i.at)) ?? []), i]), new Map());
+  return [
+    h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
+    title('Activity'),
+    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
+      : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
+  ];
+}
+
+/** The PC only lists websites while its website rules are on. */
+const sitesToo = () => !!pc.data.apps?.rules.some(r => r.kind === 'Site');
+
+function chooseUnlock() {
+  const rules = pc.data.apps?.rules;
+  let query = '';
+  const list = h('ul', { class: 'pick' });
+  const fill = () => {
+    const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
+    list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
+      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
+    if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
+  };
+  fill();
+  sheet(`Unlock for ${long(minutes)}`, rules
+    ? [rules.length > 8 && h('label', { class: 'field' }, sitesToo() ? 'Find an app or website' : 'Find an app', h('input', { type: 'search', oninput: e => { query = e.target.value.trim().toLowerCase(); fill(); } })), list]
+    : h('p', {}, 'Waiting for the list of apps from the PC. Try again in a moment.'));
+}
+
+// ---------- Requests ----------
+
+function requests() {
+  const s = now();
+  const list = s?.requests ?? [];
+  const who = child() ?? 'Your child';
+  return [
+    title(list.length === 1 ? 'Request' : 'Requests'),
+    elsewhere(),
+    list.length === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
+      canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
+    list.map(r => {
+      const other = r.minutes === 15 ? 30 : 15;
+      const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
+      const group = groupId && s.groups.find(g => g.id === groupId);
+      const allow = m => busy(() => start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`));
+      return h('section', { class: 'card request' },
+        h('div', { class: 'glyph' }, icon('clock')),
+        h('h2', {}, `${who} asked for ${short(r.minutes)} of ${itemName(r)}`), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
+        group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
+        h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
+        h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),
+        h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'));
+    }),
+  ];
+}
+
+// ---------- Apps ----------
+
+const FILTERS = [['all', 'All', () => true], ['new', 'New', a => a.isNew], ['Always', 'Allowed', a => a.group === 'Always'], ['Scheduled', 'Set times', a => a.group === 'Scheduled'], ['Blocked', 'Blocked', a => a.group === 'Blocked' && !a.isNew]];
+const groupName = id => now()?.groups.find(g => g.id === id)?.name;
+function pill(a) {
+  if (a.isNew) return h('span', { class: 'pill new' }, a.group === 'Always' ? 'Allowed (no list)' : 'New, not sorted');
+  if (a.group === 'Always') return h('span', { class: 'pill always' }, 'Always allowed');
+  if (a.group === 'Scheduled') return h('span', { class: 'pill times' }, groupName(a.groupId) ? `${groupName(a.groupId)} times` : 'At set times');
+  return h('span', { class: 'pill blocked' }, 'Blocked');
+}
+
+function apps() {
+  setTimeout(drawApps);
+  return [
+    title('Apps'),
+    h('label', { class: 'field' }, 'Find an app', h('input', { type: 'search', value: search, enterkeyhint: 'search', autocomplete: 'off', oninput: e => { search = e.target.value; drawApps(); } })),
+    h('div', { id: 'filters', class: 'filters', role: 'group', 'aria-label': 'Show' }),
+    h('ul', { id: 'list', class: 'apps' }),
+  ];
+}
+
+function drawApps() {
+  const list = document.getElementById('list');
+  if (!list) return;
+  const all = pc.data.apps?.apps;
+  if (!all) { list.replaceChildren(h('li', { class: 'quiet' }, online() ? 'Waiting for the list from the PC…' : `${pcName()} is offline. The list shows once it’s back.`)); return; }
+  document.getElementById('filters').replaceChildren(...FILTERS.map(([key, label, test]) =>
+    h('button', { class: key === filter ? 'chip on' : 'chip', 'aria-pressed': String(key === filter), onclick: () => { filter = key; drawApps(); } }, `${label} ${all.filter(test).length}`)));
+  const test = FILTERS.find(f => f[0] === filter)[2];
+  const query = search.trim().toLowerCase();
+  const found = all.filter(a => test(a) && `${a.name} ${a.exe}`.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
+  const focused = document.activeElement?.dataset.key;
+  list.replaceChildren(...found.map(a => h('li', {}, h('button', { 'data-key': `app-${a.id}`, onclick: () => chooseGroup(a) },
+    h('span', { class: 'name' }, a.name, h('small', {}, a.exe)), pill(a), icon('chevron', 'end')))));
+  if (!found.length) list.append(h('li', { class: 'quiet' }, query ? 'No apps match that.' : 'No apps here.'));
+  if (focused) list.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
+function chooseGroup(a) {
+  const option = (label, hint, on, group, groupId) => h('li', {}, h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: busy(async () => {
+    closeSheet();
+    await tell({ do: 'setAppGroup', app: a.id, group, groupId }, `${a.name}: ${label.toLowerCase()}.`);
+  }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
+  sheet(a.name, h('ul', { class: 'pick' },
+    option('Always allowed', 'Works at any time, even in homework mode.', !a.isNew && a.group === 'Always', 'Always'),
+    (now()?.groups ?? []).map(g => option(`${g.name} times`, `Works when ${g.name} is allowed on the schedule.`, a.group === 'Scheduled' && a.groupId === g.id, 'Scheduled', g.id)),
+    option('Blocked', 'Only works when you allow it.', !a.isNew && a.group === 'Blocked', 'Blocked')));
+}
+
+// ---------- Settings ----------
+
+function settings() {
+  const s = now();
+  if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
+  const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('div', { id: `l-${key}` }, h('b', {}, label), h('p', { class: 'quiet' }, hint)),
+    h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `l-${key}`, 'data-key': key, onclick: act }));
+  const mine = s.phones.find(p => p.you);
+  const radio = (value, label, hint) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'unlisted', value, checked: s.defaultGroup === value, 'data-key': `d-${value}`,
+    onchange: async () => { if (!await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
+
+  return [
+    title('Settings'),
+    h('section', { class: 'card' },
+      toggle('blocking', 'Blocking', s.enabled ? 'On. Your rules apply.' : 'Off. Every app works.', s.enabled, busy(async () => {
+        if (s.enabled && !await confirm('Turn blocking off?', `Every app will work on ${pcName()} until you turn it back on.`, 'Turn blocking off')) return;
+        await tell({ do: 'setEnabled', on: !s.enabled }, s.enabled ? 'Blocking is off.' : 'Blocking is on.');
+      })),
+      canAlert()
+        ? toggle('alerts', 'Alerts on this phone', `When ${child() ?? 'your child'} asks for more time.`, alertsOn() && mine?.alerts, busy(async () => { await (alertsOn() && mine?.alerts ? turnOffAlerts() : turnOnAlerts()); refresh(); }))
+        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.')))),
+    h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
+    h('section', { class: 'card' }, h('h2', {}, 'Phones'),
+      h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
+        !p.you && h('button', { class: 'link danger', 'data-key': `rm-${p.id}`, 'aria-label': `Remove ${p.name}`, onclick: busy(async () => {
+          if (await confirm(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
+        }) }, 'Remove')))),
+      h('button', { class: 'secondary', 'data-key': 'invite', onclick: askInvite }, 'Add another parent’s phone')),
+    h('section', { class: 'card' }, h('h2', {}, 'PINs'),
+      h('p', { class: 'quiet' }, `The PC PIN opens the Parent panel on ${pcName()}. The phone PIN opens this app.`),
+      h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
+      h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
+      (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
+    h('section', { class: 'card' }, h('h2', {}, 'This phone'),
+      h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),
+      h('button', { class: 'link danger', 'data-key': 'leave', onclick: busy(async () => {
+        if (!await confirm(`Disconnect from ${pcName()}?`, 'To connect again you’ll need the code from the PC.', 'Disconnect')) return;
+        const target = pc;
+        try { await leave(target); } catch { toast('Couldn’t reach focusguard.uk. Try again when you’re online.', true); return; }
+        pcs = pcs.filter(p => p !== target);
+        pc = pcs[0] ?? null;
+        if (!pc) await clearLock();
+        badge();
+        show(pc ? 'home' : 'welcome');
+      }) }, `Disconnect from ${pcName()}`)),
+    h('p', { class: 'quiet small-print' }, `FocusGuard ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
+  ];
+}
+
+async function invite(target) {
+  const result = await tell({ do: 'invite' }, null, target);
+  if (!result?.link) return;
+  document.getElementById('toast').className = '';
+  const { default: qrcode } = await import('./vendor/qrcode.mjs');
+  const qr = qrcode(0, 'M');
+  qr.addData(result.link);
+  qr.make();
+  const size = qr.getModuleCount();
+  const canvas = h('canvas', { class: 'qr', role: 'img', 'aria-label': 'Code for the other phone to scan' });
+  canvas.width = canvas.height = (size + 8) * 8;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#fff';
+  g.fillRect(0, 0, canvas.width, canvas.width);
+  g.fillStyle = '#000';
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (qr.isDark(y, x)) g.fillRect((x + 4) * 8, (y + 4) * 8, 8, 8);
+  sheet('Add another parent’s phone', [canvas, h('p', {}, 'Point the other phone’s camera at this code. It works once, for 15 minutes.'), h('p', { class: 'quiet' }, `Only show it to someone you want to control ${pcName(target)}.`)]);
+}
+
+// Not a password box where the dots can be drawn another way, because phones offer to save those, and a child who knows
+// the phone's passcode could then have the PIN filled in.
+const HIDES_TEXT = CSS.supports('-webkit-text-security', 'disc');
+const pinField = (name, label) => h('label', { class: 'field' }, label, h('input', { type: HIDES_TEXT ? 'text' : 'password', class: 'pin', name, inputmode: 'numeric', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '12', required: true }));
+/** What's wrong with a new PIN typed twice, or null. */
+const pinProblem = (a, b) => !/^\d{4,12}$/.test(a) ? 'Use 4 to 12 digits.' : a !== b ? 'Those don’t match. Type the same PIN twice.' : null;
+
+/** A sheet that needs the phone PIN before it does anything, so finding the app open isn't enough. */
+function pinSheet(name, words, newLabel, button, act) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const go = h('button', { class: 'primary' }, button);
+  sheet(name, h('form', { onsubmit: async e => {
+    e.preventDefault();
+    if (go.disabled) return;
+    const { now, a, b } = Object.fromEntries(new FormData(e.target));
+    error.textContent = (newLabel && pinProblem(a, b)) ?? '';
+    if (error.textContent) return;
+    go.disabled = true;
+    const problem = await checkPhonePin(now);
+    go.disabled = false;
+    if (problem) { error.textContent = problem; return; }
+    await act(a);
+  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go));
+}
+
+/** Another phone keeps control of the PC, so finding this app open isn't enough to add one. */
+function askInvite() {
+  const target = pc;
+  pinSheet('Add another parent’s phone', 'The other phone will be able to control this PC too.', null, 'Show the code', async () => {
+    closeSheet();
+    await invite(target);
+  });
+}
+
+function changePcPin() {
+  const target = pc;
+  pinSheet('Change PC PIN', `This is the PIN for ${pcName(target)}. You don’t need the old one.`, 'New PC PIN (4 to 12 digits)', 'Save PC PIN', async pin => {
+    closeSheet();
+    if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && target.data.now.phones.length > 1) checkPhones(target);
+  });
+}
+
+function changePhonePin() {
+  pinSheet('Change phone PIN', 'This PIN only opens FocusGuard on this phone.', 'New phone PIN (4 to 12 digits)', 'Save phone PIN', async pin => {
+    await setPhonePin(pin);
+    closeSheet();
+    toast('The phone PIN is changed.');
+  });
+}
+
+/** Someone who knew the old PIN could have connected a phone, and changing the PIN doesn't disconnect it. */
+function checkPhones(target) {
+  sheet('The PC PIN is changed', [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
+    h('ul', { class: 'rows' }, target.data.now.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+}
+
+// ---------- App lock ----------
+
+const FACE = iPhone ? 'Face ID or Touch ID' : 'fingerprint or face';
+const FACE_NOTE = 'This also accepts the phone’s own passcode. If your child knows that, leave this off.';
+
+/** Covers the app until the phone PIN or Face ID opens it. What was on screen is still there underneath. */
+function lockApp() {
+  if (locked || !hasLock() || !pcs.length) return;
+  closeSheet();
+  locked = true;
+  root.inert = true;
+  root.hidden = true;
+  document.getElementById('toast').className = '';
+  const error = h('p', { class: 'error', role: 'alert' });
+  const field = pinField('pin', 'Phone PIN');
+  const button = h('button', { class: 'primary' }, 'Unlock');
+  const open = openLock = () => {
+    if (!locked) return;
+    locked = false;
+    shownAt = Date.now();
+    stopAskingFace();
+    cover.remove();
+    root.hidden = false;
+    root.inert = false;
+    refresh();
+    root.querySelector('h1')?.focus();
+    wake();
+  };
+  const face = async () => { if (await checkFace()) open(); };
+  const cover = h('main', { id: 'lock' }, h('div', { class: 'glyph' }, icon('lock')), h('h1', { tabindex: '-1' }, 'FocusGuard is locked'),
+    h('p', { class: 'quiet which' }, 'Enter the PIN you chose for this phone, not the PC PIN.'),
+    faceOn() && h('button', { class: 'secondary', onclick: face }, icon('face'), `Use ${FACE}`),
+    h('form', { onsubmit: async e => {
+      e.preventDefault();
+      if (button.disabled) return;
+      button.disabled = true;
+      error.textContent = '';
+      const problem = await checkPhonePin(new FormData(e.target).get('pin'));
+      button.disabled = false;
+      if (!problem) { open(); return; }
+      error.textContent = problem;
+      field.querySelector('input').value = '';
+      field.querySelector('input').focus();
+    } }, field, error, button),
+    h('button', { class: 'link', onclick: () => forgotten(cover, open) }, 'Forgotten the PIN?'));
+  document.body.append(cover);
+  cover.querySelector('h1').focus();
+  if (faceOn()) face(); // Some phones only show this after a tap, so the button is there too.
+}
+
+function forgotten(cover, open) {
+  const back = [...cover.childNodes];
+  cover.replaceChildren(h('h1', { tabindex: '-1' }, 'Forgotten the phone PIN'),
+    h('p', {}, 'Disconnect this phone, then connect it again with a new code from the PC. You’ll choose a new phone PIN then.'),
+    h('p', {}, 'You need the PC PIN for that. If you’ve forgotten that too, use Forgot PIN on the PC.'),
+    h('button', { class: 'primary stop', onclick: busy(async () => {
+      for (const p of [...pcs]) {
+        try { await leave(p); } catch { await forget(p); } // Without a connection the PC still lists this phone, but its keys are gone from here.
+      }
+      pcs = [];
+      pc = null;
+      await clearLock();
+      badge();
+      open();
+      show('welcome');
+    }) }, 'Disconnect this phone'),
+    h('button', { class: 'secondary', onclick: () => cover.replaceChildren(...back) }, 'Cancel'));
+  cover.querySelector('h1').focus();
+}
+
+/** For a phone that is connected but has no PIN yet. */
+function firstPin(next) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  page(title('Choose a phone PIN'), h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const { a, b } = Object.fromEntries(new FormData(e.target));
+    error.textContent = pinProblem(a, b) ?? '';
+    if (error.textContent) return;
+    await setPhonePin(a);
+    offerFace(() => show(next));
+  } }, newPhonePin(), error, h('button', { class: 'primary' }, 'Save PIN')));
+}
+const newPhonePin = () => [h('p', { class: 'quiet' }, 'You’ll need this PIN to open FocusGuard on this phone. Choose a different one from the PC PIN.'), pinField('a', 'Phone PIN (4 to 12 digits)'), pinField('b', 'Type it again')];
+
+const turnOnFaceFrom = then => busy(async () => {
+  try { await turnOnFace(); }
+  catch (e) { console.warn(e); toast(`Couldn’t turn that on. You can still use the PIN.`, true); return; }
+  then();
+});
+
+function offerFace(then) {
+  if (!faceReady || faceOn()) { then(); return; }
+  page(h('div', { class: 'glyph big' }, icon('face')), title(`Unlock with ${FACE}?`), h('p', {}, 'It’s quicker than typing the phone PIN each time.'), h('p', { class: 'note warn' }, FACE_NOTE),
+    h('button', { class: 'primary', onclick: turnOnFaceFrom(then) }, `Use ${FACE}`), h('button', { class: 'secondary', onclick: then }, 'Just use the PIN'));
+}
+
+function askFacePin() {
+  pinSheet(`Unlock with ${FACE}`, null, null, 'Next', async () => sheet(`Unlock with ${FACE}`, [h('p', { class: 'note warn' }, FACE_NOTE),
+    h('button', { class: 'primary', onclick: turnOnFaceFrom(() => { closeSheet(); refresh(); toast('Turned on.'); }) }, 'Turn on')]));
+}
+
+// ---------- Sheets ----------
+
+let sheetEl = null;
+function sheet(name, content, onclose) {
+  closeSheet();
+  if (locked) { onclose?.(); return; }
+  const from = document.activeElement?.dataset?.key;
+  const el = h('dialog', { class: 'sheet', 'aria-labelledby': 'sheet-title' },
+    h('div', { class: 'split' }, h('h2', { id: 'sheet-title' }, name), h('button', { class: 'close', 'aria-label': 'Close', onclick: () => el.close() }, icon('close'))), h('div', { class: 'sheet-body' }, content));
+  el.addEventListener('click', e => { if (e.target === el) el.close(); });
+  el.addEventListener('close', () => {
+    el.remove();
+    if (sheetEl === el) sheetEl = null;
+    if (from) document.querySelector(`[data-key="${CSS.escape(from)}"]`)?.focus({ preventScroll: true });
+    onclose?.();
+  });
+  document.body.append(el);
+  sheetEl = el;
+  el.showModal();
+}
+function closeSheet() { sheetEl?.close(); }
+
+function confirm(name, words, yes) {
+  return new Promise(resolve => {
+    let answer = false;
+    sheet(name, [h('p', {}, words), h('button', { class: 'primary stop', onclick: () => { answer = true; closeSheet(); } }, yes), h('button', { class: 'secondary', onclick: closeSheet }, 'Cancel')], () => resolve(answer));
+  });
+}
+
+function choosePc() {
+  sheet('Choose a PC', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { class: p === pc ? 'on' : '', onclick: () => { closeSheet(); pick(p); show('home'); wake(); } }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')),
+    asks(p) > 0 && h('span', { class: 'pill asks' }, asks(p) === 1 ? '1 request' : `${asks(p)} requests`), p === pc && icon('check', 'end'))))));
+}
+function pick(p) {
+  pc = p;
+  localStorage.pc = p.id;
+}
+
+// ---------- Connecting a PC ----------
+
+const page = (...content) => {
+  stopCamera?.();
+  screen = 'setup';
+  root.replaceChildren(h('header', { class: 'top' }, h('span', { class: 'brand' }, icon('shield'), 'FocusGuard')), h('main', { class: 'setup' }, content));
+  scrollTo(0, 0);
+  root.querySelector('h1')?.focus();
+};
+const steps = (...items) => h('ol', { class: 'steps' }, items.map(i => h('li', {}, h('div', {}, i))));
+
+function welcome() {
+  if (iPhone && !installed) { addToHome(null); return; }
+  page(title('Connect to your child’s PC'),
+    steps('On the PC, right-click the FocusGuard shield by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
+    h('button', { class: 'primary', onclick: () => scan() }, icon('camera'), 'Scan the code'),
+    installPrompt && h('button', { class: 'secondary', onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; welcome(); } }, 'Add to Home screen'));
+}
+
+/** iPhone keeps a Home Screen app's data apart from Safari's, so the app has to be added before it is connected. */
+function addToHome(code) {
+  page(title('Add FocusGuard to your Home Screen'),
+    h('p', {}, 'On iPhone, alerts only work from the Home Screen. Do this first, then connect.'),
+    steps(['Tap Share ', icon('share', 'inline'), ' in Safari. On newer iPhones it’s in the ••• menu.'], ['Choose Add to Home Screen ', icon('add', 'inline'), ', then Add.'], 'Open FocusGuard from your Home Screen and tap Scan the code.'),
+    code && h('p', { class: 'quiet' }, 'Keep the code showing on the PC. You’ll scan it once more from the app.'),
+    h('button', { class: 'link', onclick: () => code ? nameIt(code) : scan() }, 'Carry on in Safari without alerts'));
+}
+
+async function scan() {
+  const say = h('p', { class: 'quiet', role: 'status' }, 'Point the camera at the code on the PC.');
+  const video = h('video', { class: 'camera', playsinline: true, 'aria-label': 'Camera' });
+  video.muted = true;
+  const photo = h('input', { type: 'file', accept: 'image/*', hidden: true, onchange: async e => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (file) use(await readImage(await createImageBitmap(file)), true);
+  } });
+  page(h('button', { class: 'link back', onclick: () => show(pc ? 'settings' : 'welcome') }, icon('back'), 'Back'), title('Scan the code'), video, say,
+    h('button', { class: 'secondary', onclick: () => photo.click() }, 'Use a photo of the code'), photo);
+
+  let seen = null;
+  const use = (value, always) => {
+    const code = value && readCode(value);
+    if (code) { nameIt(code); return true; }
+    if (always || value !== seen) say.textContent = value ? 'That isn’t a FocusGuard code. Scan the one on the PC’s Phones page.' : 'No code found in that photo. Try a closer one.';
+    seen = value;
+    return false;
+  };
+
+  await loadReader();
+  let stream;
+  let stopped = false;
+  stopCamera = () => { stopped = true; stopCamera = null; stream?.getTracks().forEach(t => t.stop()); };
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment', width: { ideal: 1280 } } });
+    if (stopped) { stream.getTracks().forEach(t => t.stop()); return; }
+    video.srcObject = stream;
+    await video.play();
+  } catch {
+    if (!stopped) { video.remove(); say.textContent = 'The camera isn’t available. Allow it in your phone’s settings, or take a photo of the code and use that.'; }
+    return;
+  }
+  while (!stopped) {
+    if (video.videoWidth) {
+      const value = await readImage(video);
+      if (stopped || (value && use(value))) return;
+    }
+    await new Promise(r => setTimeout(r, 150));
+  }
+}
+
+let reader;
+const loadReader = () => reader ??= new Promise((done, fail) => document.head.append(h('script', { src: 'vendor/jsQR.js', onload: done, onerror: () => { reader = null; fail(new Error('No reader')); } })));
+
+async function readImage(source) {
+  const width = source.videoWidth ?? source.width;
+  const height = source.videoHeight ?? source.height;
+  const scale = Math.min(1, 900 / Math.max(width, height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(width * scale);
+  canvas.height = Math.round(height * scale);
+  const g = canvas.getContext('2d', { willReadFrequently: true });
+  g.drawImage(source, 0, 0, canvas.width, canvas.height);
+  return window.jsQR(g.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height, { inversionAttempts: 'dontInvert' })?.data ?? null;
+}
+
+function nameIt(code) {
+  if (pcs.some(p => p.id === code.pc)) {
+    pick(pcs.find(p => p.id === code.pc));
+    show('home');
+    toast('This phone is already connected to that PC.');
+    return;
+  }
+  const needsPin = !hasLock();
+  const error = h('p', { class: 'error', role: 'alert' });
+  const button = h('button', { class: 'primary' }, 'Connect');
+  page(title(needsPin ? 'Name this phone and choose a PIN' : 'Name this phone'), h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const name = new FormData(e.target).get('name').trim();
+    if (!name) { error.textContent = 'Type a name, such as Mum’s iPhone.'; return; }
+    const { a, b } = Object.fromEntries(new FormData(e.target));
+    error.textContent = (needsPin && pinProblem(a, b)) || '';
+    if (error.textContent) return;
+    button.disabled = true;
+    button.textContent = 'Connecting…';
+    try {
+      if (needsPin) await setPhonePin(a);
+      await connect(code, name);
+    } catch (problem) {
+      if (!pcs.length) await clearLock();
+      button.disabled = false;
+      button.textContent = 'Connect';
+      error.textContent = { expired: 'That code has been used or has run out. Press New code on the PC and scan again.', offline: 'Couldn’t reach focusguard.uk. Check your connection and try again.', timeout: 'focusguard.uk was slow to answer. Try again.',
+        'too many phones': 'That PC already has 10 phones. Remove one first.', silent: 'The PC didn’t answer. Check it’s on and online, press New code and scan again.', gone: 'The PC didn’t accept that code. Press New code and scan again.' }[problem.code] ?? 'That didn’t work. Press New code on the PC and scan again.';
+      if (problem.code !== 'offline' && problem.code !== 'timeout') root.querySelector('main').append(h('button', { class: 'secondary', onclick: () => scan() }, 'Scan again'));
+    }
+  } }, h('label', { class: 'field' }, 'So you can tell your phones apart', h('input', { name: 'name', value: iPhone ? 'My iPhone' : 'My phone', maxlength: '40', autocomplete: 'off' })), needsPin && newPhonePin(), error, button));
+}
+
+async function connect(code, name) {
+  const joined = await pair(code, name);
+  const giveUp = Date.now() + 40_000;
+  while (!joined.data.now) {
+    if (Date.now() > giveUp) { await leave(joined).catch(() => forget(joined)); throw Object.assign(new Error('silent'), { code: 'silent' }); }
+    await new Promise(r => setTimeout(r, 1200));
+    try { await poll(joined); }
+    catch (e) { if (e.code !== 'offline' && e.code !== 'timeout') { await forget(joined); throw e; } }
+  }
+  pcs.push(joined);
+  pick(joined);
+  navigator.storage?.persist?.().catch(() => {});
+  wake();
+  offerFace(() => {
+    if (canAlert() && !alertsOn() && localStorage.alerts !== 'off') askAlerts();
+    else { show('home'); toast(`Connected to ${pcName()}.`); }
+  });
+}
+
+function askAlerts() {
+  page(h('div', { class: 'glyph big' }, icon('check')), title(`Connected to ${pcName()}`),
+    h('p', {}, `Get an alert on this phone when ${child() ?? 'your child'} asks for more time?`),
+    h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) show('home'); }) }, icon('bell'), 'Turn on alerts'),
+    h('button', { class: 'secondary', onclick: () => show('home') }, 'Not now'));
+}
+
+// ---------- Start ----------
+
+function go(hash) {
+  const [name, id] = hash.replace(/^#/, '').split('/');
+  const target = pcs.find(p => p.id === id);
+  if (target) pick(target);
+  if (pc) show(SCREENS[name] ? name : 'home', false);
+  wake();
+}
+
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (screen === 'welcome' || (screen === 'setup' && !pcs.length && root.querySelector('.steps'))) welcome(); });
+addEventListener('hashchange', () => { const code = readCode(location.hash); if (code) arrive(code); else go(location.hash); });
+navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string') { closeSheet(); go(e.data.go); } });
+
+/** Opened by the phone's own camera app. The code is taken out of the address so it isn't left in the history. */
+function arrive(code) {
+  history.replaceState(null, '', location.pathname);
+  if (iPhone && !installed) addToHome(code); else nameIt(code);
+}
+
+async function begin() {
+  navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e));
+  faceReady = await canUseFace();
+  try { pcs = await loadPcs(); await loadLock(); }
+  catch {
+    page(title('FocusGuard can’t save anything here'), h('p', {}, 'Private browsing stops it remembering your PC. Open this page in a normal tab.'));
+    return;
+  }
+  if (!pcs.length && hasLock()) await clearLock();
+  lockApp();
+  const code = readCode(location.hash);
+  if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
+  if (code) arrive(code);
+  else if (pc) go(location.hash);
+  else welcome();
+  follow();
+}
+begin();

@@ -83,6 +83,8 @@ internal sealed class ActivityList : UserControl
         ActivityType.Protected => (Theme.Glyph.Shield, Theme.Stop, Theme.StopBg, "Settings protected"),
         ActivityType.Alert => (Theme.Glyph.Shield, Theme.Stop, Theme.StopBg, "Check this"),
         ActivityType.Sorted => (Theme.Glyph.Calendar, Theme.Accent, Theme.AccentLight, "Sorted"),
+        ActivityType.Phone => (Theme.Glyph.Phone, Theme.Accent, Theme.AccentLight, "Phone"),
+        ActivityType.Setting => (Theme.Glyph.Settings, Theme.Neutral, Theme.NeutralBg, "Setting"),
         ActivityType.LimitReached => (Theme.Glyph.Clock, Theme.Warn, Theme.WarnBg, "Daily limit reached"),
         _ => (Theme.Glyph.Blocked, Theme.Neutral, Theme.NeutralBg, "Declined"),
     };

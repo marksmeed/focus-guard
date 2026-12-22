@@ -56,6 +56,43 @@ public sealed class LimiterRuntime
     public int? UpdatePercent { get; set; }
     public string? UpdatingTo { get; set; }
 
+    /// <summary>The connected phones, set by the phone link.</summary>
+    public Func<List<PhoneSummary>>? PhonesSource { get; set; }
+
+    private readonly List<ActivityEntry> _notedEarly = new();
+    private Action<ActivityEntry>? _tellPhones;
+
+    /// <summary>
+    /// Sends <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entries to parents' phones as
+    /// alerts, starting with any made before the phone link was ready.
+    /// </summary>
+    public void TellPhonesWith(Action<ActivityEntry> tell)
+    {
+        List<ActivityEntry> early;
+        lock (_notedEarly)
+        {
+            _tellPhones = tell;
+            early = _notedEarly.ToList();
+            _notedEarly.Clear();
+        }
+        early.ForEach(tell);
+    }
+
+    /// <summary>Adds an entry to Activity and tells the phones.</summary>
+    private void NoteForPhones(ActivityEntry entry)
+    {
+        _activity.Add(entry);
+        lock (_notedEarly)
+        {
+            if (_tellPhones is null)
+            {
+                if (_notedEarly.Count < 20) _notedEarly.Add(entry);
+                return;
+            }
+        }
+        _tellPhones(entry);
+    }
+
     /// <summary>
     /// True in the enforcer service, which owns the settings files: it is the only writer, and changes made to them
     /// from outside are undone. The guard service only reads them.
@@ -156,7 +193,7 @@ public sealed class LimiterRuntime
         if (_owner && changedWhileStopped)
             Alert("settings-changed", "FocusGuard settings", "The settings file was changed while FocusGuard wasn't running, so the change was undone.");
         else if (_owner && restored)
-            _activity.Add(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
+            NoteForPhones(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
                 "The settings file was missing or damaged, so FocusGuard restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
@@ -636,8 +673,11 @@ public sealed class LimiterRuntime
             bool first;
             lock (_gate) first = _accountsSeen.Add(sid);
             if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
-                RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, name ?? "Another account",
-                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too"));
+            {
+                var entry = new ActivityEntry(TrustedClock.Now, ActivityType.Protected, name ?? "Another account",
+                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too");
+                NoteForPhones(entry);
+            }
             return true;
         }
         if (config.EnforcedUsers.Count == 0) return true;
@@ -761,7 +801,8 @@ public sealed class LimiterRuntime
             if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
             _lastAlert[key] = now;
         }
-        _activity.Add(new ActivityEntry(now, ActivityType.Alert, item, detail));
+        var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);
+        NoteForPhones(entry);
     }
 
     private void NoteProtected(string detail)
@@ -770,7 +811,8 @@ public sealed class LimiterRuntime
         var now = TrustedClock.Now;
         if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
         _lastProtectNote = now;
-        _activity.Add(new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail));
+        var entry = new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail);
+        NoteForPhones(entry);
     }
 
     private DateTimeOffset _usageSavedAt = DateTimeOffset.MinValue;
@@ -932,7 +974,7 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group)).ToList(),
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId)).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
@@ -953,6 +995,7 @@ public sealed class LimiterRuntime
                 SiteListsProblem = _config.WebsitesOn ? SiteListsProblem : null,
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
+                Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
                 UpdatePercent = UpdatePercent,
                 UpdatingTo = UpdatingTo,

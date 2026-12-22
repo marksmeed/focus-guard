@@ -1,0 +1,508 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using FocusGuard.Core;
+using Xunit;
+
+namespace FocusGuard.Core.Tests;
+
+public class PhoneCryptoTests
+{
+    [Fact]
+    public void Push_encryption_matches_the_RFC_8291_example()
+    {
+        var pub = PhoneCrypto.Decode("BP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A8");
+        using var sender = ECDiffieHellman.Create(new ECParameters
+        {
+            Curve = ECCurve.NamedCurves.nistP256,
+            D = PhoneCrypto.Decode("yfWPiYE-n46HLnH0KqZOF1fJJU3MYrct3AELtAQ-oRw"),
+            Q = new ECPoint { X = pub[1..33], Y = pub[33..] },
+        });
+        var result = PhoneCrypto.EncryptPush(Encoding.UTF8.GetBytes("When I grow up, I want to be a watermelon"),
+            PhoneCrypto.Decode("BCVxsr7N_eNgVRqvHtD0zTZsEc6-VV-JvLexhqUzORcxaOzi6-AYWXvTBHm4bjyPjs7Vd8pZGH6SRpkNtoIAiw4"),
+            PhoneCrypto.Decode("BTBZMqHH6r4Tts7J_aSIgg"), sender, PhoneCrypto.Decode("DGv6ra1nlYgDCS1FRnbzlw"));
+        Assert.Equal("DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27mlmlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPTpK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN",
+            PhoneCrypto.Encode(result));
+    }
+
+    [Fact]
+    public void Sealed_messages_open_only_with_the_same_key_and_place()
+    {
+        var key = RandomNumberGenerator.GetBytes(32);
+        var message = PhoneCrypto.Seal(key, "up|a|b", Encoding.UTF8.GetBytes("hello"));
+        Assert.Equal("hello", Encoding.UTF8.GetString(PhoneCrypto.Open(key, "up|a|b", message)));
+        Assert.ThrowsAny<CryptographicException>(() => PhoneCrypto.Open(key, "up|a|c", message));
+        Assert.ThrowsAny<CryptographicException>(() => PhoneCrypto.Open(RandomNumberGenerator.GetBytes(32), "up|a|b", message));
+        Assert.ThrowsAny<CryptographicException>(() => PhoneCrypto.Open(key, "up|a|b", "AAAA"));
+        Assert.ThrowsAny<CryptographicException>(() => PhoneCrypto.Open(key, "up|a|b", "not base64!"));
+    }
+}
+
+public class PhoneLinkTests
+{
+    private readonly FakeRelay _relay = new();
+    private readonly FakeHost _host = new();
+    private readonly PhoneLink _link;
+
+    public PhoneLinkTests() => _link = _host.Link = new PhoneLink(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
+
+    private async Task<FakePhone> ConnectAsync(string name = "Mum's iPhone")
+    {
+        var phone = new FakePhone((await _link.CreateOfferAsync(default)).Link, _relay);
+        phone.Pair(name);
+        await _link.StepAsync(default);
+        return phone;
+    }
+
+    [Fact]
+    public async Task Nothing_to_do_until_a_code_is_made()
+    {
+        Assert.False(_link.Active);
+        await _link.CreateOfferAsync(default);
+        Assert.True(_link.Active);
+    }
+
+    [Fact]
+    public async Task A_phone_connects_and_gets_a_snapshot()
+    {
+        var phone = await ConnectAsync();
+        Assert.Equal("Mum's iPhone", Assert.Single(_link.Phones).Name);
+        var now = phone.Read("now");
+        Assert.Equal("Sam", now.GetProperty("child").GetString());
+        Assert.True(now.GetProperty("phones")[0].GetProperty("you").GetBoolean());
+        Assert.DoesNotContain("Users", phone.Read("apps").ToString()); // no file paths
+        Assert.NotNull(_host.HeardTime);
+    }
+
+    [Fact]
+    public async Task A_phone_without_the_secret_is_refused_and_removed()
+    {
+        var link = (await _link.CreateOfferAsync(default)).Link;
+        var parts = link.Split('.');
+        var secretAt = parts.Length - 2;
+        parts[secretAt] = PhoneCrypto.RandomId();
+        var phone = new FakePhone(string.Join('.', parts), _relay);
+        phone.Pair("Intruder");
+        await _link.StepAsync(default);
+        Assert.Empty(_link.Phones);
+        Assert.DoesNotContain(phone.Id, _relay.Phones);
+    }
+
+    [Fact]
+    public async Task A_code_works_once()
+    {
+        var link = (await _link.CreateOfferAsync(default)).Link;
+        new FakePhone(link, _relay).Pair("First");
+        new FakePhone(link, _relay).Pair("Second");
+        await _link.StepAsync(default);
+        Assert.Equal("First", Assert.Single(_link.Phones).Name);
+    }
+
+    [Fact]
+    public async Task Commands_run_without_a_PIN_and_report_back()
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "startOverride", kind = "FreeTime", minutes = 30, id = "a" });
+        await _link.StepAsync(default);
+        var ran = Assert.Single(_host.Ran);
+        Assert.Equal((IpcCommands.StartOverride, OverrideKind.FreeTime, 30), (ran.Command, ran.Kind, ran.Minutes));
+        var result = phone.Read("now").GetProperty("results")[0];
+        Assert.Equal("a", result.GetProperty("id").GetString());
+        Assert.True(result.GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public async Task An_app_is_found_by_its_id()
+    {
+        var phone = await ConnectAsync();
+        var app = phone.Read("apps").GetProperty("apps")[0].GetProperty("id").GetString();
+        phone.Send(new { @do = "setAppGroup", app, group = "Always", id = "a" });
+        await _link.StepAsync(default);
+        Assert.Equal(FakeHost.AppPath, Assert.Single(_host.Ran).ExePath);
+    }
+
+    [Fact]
+    public async Task A_repeated_message_runs_once()
+    {
+        var phone = await ConnectAsync();
+        var body = phone.Send(new { @do = "clearOverrides", id = "a" });
+        await _link.StepAsync(default);
+        _relay.Deliver(phone.Id, "command", body);
+        await _link.StepAsync(default);
+        Assert.Single(_host.Ran);
+    }
+
+    [Fact]
+    public async Task A_repeated_message_is_still_refused_after_a_restart()
+    {
+        var phone = await ConnectAsync();
+        var body = phone.Send(new { @do = "clearOverrides", id = "a" });
+        await _link.StepAsync(default);
+        var restarted = new PhoneLink(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"));
+        _relay.Deliver(phone.Id, "command", body);
+        await restarted.StepAsync(default);
+        Assert.Single(_host.Ran);
+    }
+
+    [Fact]
+    public async Task An_old_message_is_refused()
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "startOverride", kind = "FreeTime", minutes = 30, id = "a" });
+        _relay.TimeOffset = TimeSpan.FromMinutes(11);
+        await _link.StepAsync(default);
+        Assert.Empty(_host.Ran);
+        Assert.False(phone.Read("now").GetProperty("results")[0].GetProperty("ok").GetBoolean());
+    }
+
+    [Theory]
+    [InlineData("maintenance")]
+    [InlineData("setParentEmail")]
+    [InlineData("nonsense")]
+    public async Task Other_commands_are_refused(string command)
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = command, id = "a" });
+        await _link.StepAsync(default);
+        Assert.Empty(_host.Ran);
+        Assert.False(phone.Read("now").GetProperty("results")[0].GetProperty("ok").GetBoolean());
+    }
+
+    [Fact]
+    public async Task One_phone_cannot_send_as_another()
+    {
+        var mum = await ConnectAsync("Mum");
+        var dad = await ConnectAsync("Dad");
+        _relay.Deliver(dad.Id, "command", mum.Sealed(new { @do = "clearOverrides", id = "a" }));
+        await _link.StepAsync(default);
+        Assert.Empty(_host.Ran);
+    }
+
+    [Fact]
+    public async Task A_removed_phone_can_do_nothing()
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "clearOverrides", id = "a" });
+        Assert.True(_link.Remove(phone.Id));
+        await _link.StepAsync(default);
+        Assert.Empty(_host.Ran);
+        Assert.DoesNotContain(phone.Id, _relay.Phones);
+        Assert.False(_link.Active);
+    }
+
+    [Fact]
+    public async Task A_phone_that_leaves_is_forgotten()
+    {
+        var phone = await ConnectAsync();
+        _relay.Phones.Remove(phone.Id);
+        await _link.StepAsync(default);
+        Assert.Empty(_link.Phones);
+    }
+
+    [Fact]
+    public async Task A_second_parent_joins_with_a_code_from_the_first_phone()
+    {
+        var mum = await ConnectAsync("Mum");
+        mum.Send(new { @do = "invite", id = "a" });
+        await _link.StepAsync(default);
+        var dad = new FakePhone(mum.Read("now").GetProperty("results")[0].GetProperty("link").GetString()!, _relay);
+        dad.Pair("Dad");
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { "Mum", "Dad" }, _link.Phones.Select(p => p.Name));
+    }
+
+    [Fact]
+    public async Task Asking_for_time_alerts_each_phone_once()
+    {
+        var phone = await ConnectAsync();
+        using var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        phone.Send(new
+        {
+            @do = "setPush", id = "a",
+            push = new { endpoint = "https://push.test/1", p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth = PhoneCrypto.RandomId() },
+        });
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+        _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Equal("https://push.test/1", Assert.Single(_relay.Alerts));
+        Assert.True(_link.Phones[0].Alerts);
+    }
+
+    [Fact]
+    public async Task A_phone_that_stops_taking_alerts_is_not_tried_again()
+    {
+        var phone = await ConnectAsync();
+        using var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        phone.Send(new { @do = "setPush", id = "a", push = new { endpoint = "https://push.test/gone", p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth = PhoneCrypto.RandomId() } });
+        _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.False(Assert.Single(_link.Phones).Alerts);
+    }
+
+    [Fact]
+    public async Task Unchanged_snapshots_are_not_sent_again()
+    {
+        await ConnectAsync();
+        await _link.StepAsync(default);
+        var sent = _relay.Puts;
+        await _link.StepAsync(default);
+        Assert.Equal(sent, _relay.Puts);
+    }
+
+    [Fact]
+    public async Task A_relay_that_lost_its_data_is_registered_with_again()
+    {
+        await ConnectAsync();
+        _relay.Forget();
+        await _link.StepAsync(default);
+        Assert.Single(_link.Phones);
+        Assert.Single(_relay.Phones); // put back, so the phone carries on working
+    }
+
+    private async Task<FakePhone> ConnectWithAlertsAsync(string name, string endpoint = "https://push.test/1")
+    {
+        var phone = await ConnectAsync(name);
+        using var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        phone.Send(new { @do = "setPush", id = "a", push = new { endpoint, p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth = PhoneCrypto.RandomId() } });
+        await _link.StepAsync(default);
+        return phone;
+    }
+
+    [Fact]
+    public async Task Connecting_another_phone_is_noted_and_the_first_phone_is_told()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        await ConnectAsync("Stranger");
+        Assert.Equal(new[] { "Mum: Connected", "Stranger: Connected" }, _host.Noted);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
+    public async Task Asking_again_and_again_sends_few_alerts()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        for (var i = 0; i < 5; i++)
+        {
+            _host.Requests.Clear();
+            _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+            await _link.StepAsync(default);
+        }
+        Assert.Single(_relay.Alerts);
+        _host.Requests.Clear();
+        for (var i = 0; i < 30; i++) _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, $"app{i}", $"App {i}", 30));
+        await _link.StepAsync(default);
+        Assert.Equal(6, _relay.Alerts.Count);
+    }
+
+    [Fact]
+    public async Task Alert_details_that_cannot_work_are_refused()
+    {
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "setPush", id = "a", push = new { endpoint = "https://push.test/1" } });
+        _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        await _link.StepAsync(default);
+        Assert.False(phone.Read("now").GetProperty("results")[0].GetProperty("ok").GetBoolean());
+        Assert.False(_link.Phones[0].Alerts);
+    }
+
+    [Fact]
+    public async Task Trouble_with_one_phone_does_not_stop_the_others()
+    {
+        var bad = await ConnectAsync("Bad");
+        var good = await ConnectAsync("Good");
+        _relay.RefusePuts = bad.Id;
+        _host.Requests.Add(new TimeRequest(DateTimeOffset.Now, "minecraft", "Minecraft", 30));
+        await _link.StepAsync(default);
+        Assert.Equal(1, good.Read("now").GetProperty("requests").GetArrayLength());
+    }
+
+    // ---------- Stand-ins ----------
+
+    [Theory]
+    [InlineData("*unlisted*", "Other apps and sites")]
+    [InlineData("*unlisted*:robloxplayer.exe", "Roblox")]
+    [InlineData("*unlisted*:mystery.exe", "mystery")]
+    [InlineData("site:example.com", "example.com")]
+    public void An_unlock_of_an_app_on_no_list_shows_the_apps_name(string ruleId, string name)
+    {
+        var host = new FakeHost();
+        var status = host.Status(DateTimeOffset.Now) with
+        {
+            ActiveOverrides = new() { new Override { Kind = OverrideKind.UnlockItem, RuleId = ruleId, Until = DateTimeOffset.Now.AddHours(1) } },
+        };
+        var now = JsonSerializer.SerializeToElement(PhoneSnapshots.Now(status, host.Config, "SAM-PC", Array.Empty<PhoneSummary>(), "x", Array.Empty<PhoneResult>()));
+        Assert.Equal(name, now.GetProperty("unlocks")[0].GetProperty("name").GetString());
+    }
+
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void Websites_are_only_offered_for_unlocking_while_website_rules_are_on(bool on, int rules)
+    {
+        var status = new StatusInfo
+        {
+            WebsitesOn = on,
+            Rules = new() { new RuleSummary("steam", "Steam", RuleKind.App, Group.Blocked), new RuleSummary("site:example.com", "example.com", RuleKind.Site, Group.Blocked) },
+        };
+        Assert.Equal(rules, JsonSerializer.SerializeToElement(PhoneSnapshots.Apps(status)).GetProperty("rules").GetArrayLength());
+    }
+
+    [Fact]
+    public void An_app_on_set_times_says_which_group_it_is_in()
+    {
+        var status = new StatusInfo { Rules = new() { new("minecraft", "Minecraft", RuleKind.App, Group.Scheduled, "games"), new("steam", "Steam", RuleKind.App, Group.Blocked, "games") } };
+        var rules = JsonSerializer.SerializeToElement(PhoneSnapshots.Apps(status), PhoneSnapshots.Json).GetProperty("rules");
+        Assert.Equal("games", rules[0].GetProperty("groupId").GetString());
+        Assert.False(rules[1].TryGetProperty("groupId", out _));
+    }
+
+    [Fact]
+    public async Task Each_new_code_is_counted_so_the_service_checks_straight_away()
+    {
+        await _link.CreateOfferAsync(default);
+        await _link.CreateOfferAsync(default);
+        Assert.Equal(2, _link.OffersMade);
+    }
+
+    private sealed class FakeHost : IPhoneHost
+    {
+        public const string AppPath = @"C:\Users\Sam\AppData\Roblox\RobloxPlayer.exe";
+        private PhoneLinkData _saved = new();
+        public readonly List<IpcRequest> Ran = new();
+        public readonly List<TimeRequest> Requests = new();
+        public string PcName => "SAM-PC";
+        public LimiterConfig Config { get; } = new() { EnforcedUsers = new() { "Sam" } };
+        public StatusInfo Status(DateTimeOffset now) => new()
+        {
+            PendingRequests = Requests.ToList(),
+            SeenApps = new() { new SeenApp { Path = AppPath, ExeName = "RobloxPlayer.exe", DisplayName = "Roblox" } },
+        };
+        public List<ActivityEntry> Activity(DateTimeOffset now) => new();
+        public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
+        public readonly List<string> Noted = new();
+        public DateTimeOffset? HeardTime;
+        public void RelayTime(DateTimeOffset time) => HeardTime = time;
+        public void PhoneChanged(string phoneName, string what) { CheckNotLocked(); Noted.Add($"{phoneName}: {what}"); }
+        public DateTimeOffset Now { get { CheckNotLocked(); return DateTimeOffset.Now; } }
+
+        /// <summary>
+        /// The service locks its own state here, and asks for <see cref="PhoneLink.Phones"/> while holding that lock.
+        /// So the link must never call these while it holds its lock, or the two could wait for each other for ever.
+        /// </summary>
+        public PhoneLink? Link;
+        private void CheckNotLocked()
+        {
+            if (Link is not { } link) return;
+            var asking = new Thread(() => _ = link.Phones) { IsBackground = true };
+            asking.Start();
+            Assert.True(asking.Join(TimeSpan.FromSeconds(5)), "Called while the phone link holds its lock.");
+        }
+
+        public PhoneLinkData LoadLink() => _saved;
+        public void SaveLink(PhoneLinkData data) => _saved = JsonSerializer.Deserialize<PhoneLinkData>(JsonSerializer.Serialize(data, Store.JsonOptions), Store.JsonOptions)!;
+        public void Log(string message, Exception? error = null) { }
+    }
+
+    /// <summary>The phone's half, as phone/link.js does it.</summary>
+    private sealed class FakePhone
+    {
+        private readonly string _pc;
+        private readonly byte[] _secret;
+        private readonly byte[] _pcPublic;
+        private readonly FakeRelay _relay;
+        private byte[] _up = Array.Empty<byte>(), _down = Array.Empty<byte>();
+        private long _n;
+        public string Id { get; } = PhoneCrypto.RandomId();
+
+        public FakePhone(string link, FakeRelay relay)
+        {
+            var parts = link[(link.IndexOf('#') + 1)..].Split('.');
+            Assert.Equal("1", parts[0]);
+            (_pc, _secret, _pcPublic, _relay) = (parts[1], PhoneCrypto.Decode(parts[2]), PhoneCrypto.Decode(parts[3]), relay);
+        }
+
+        public void Pair(string name)
+        {
+            using var key = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+            (_up, _down) = PhoneCrypto.LinkKeys(key, _pcPublic, _secret, _pc, Id);
+            var body = JsonSerializer.SerializeToUtf8Bytes(new { pub = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(key)), name, tokenHash = new string('a', 64) });
+            _relay.Phones.Add(Id);
+            _relay.Deliver(Id, "pair", PhoneCrypto.Seal(PhoneCrypto.PairKey(_secret), $"pair|{_pc}|{Id}", body));
+        }
+
+        public string Sealed(object command)
+        {
+            var json = JsonSerializer.SerializeToNode(command)!.AsObject();
+            json["n"] = _n = Math.Max(_n + 1, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+            return PhoneCrypto.Seal(_up, $"up|{_pc}|{Id}", Encoding.UTF8.GetBytes(json.ToJsonString()));
+        }
+
+        public string Send(object command)
+        {
+            var body = Sealed(command);
+            _relay.Deliver(Id, "command", body);
+            return body;
+        }
+
+        public JsonElement Read(string slot) =>
+            JsonSerializer.Deserialize<JsonElement>(PhoneCrypto.Open(_down, $"down|{_pc}|{Id}|{slot}", _relay.Slots[(Id, slot)])).GetProperty("d");
+    }
+
+    private sealed class FakeRelay : HttpMessageHandler
+    {
+        private readonly List<RelayMessage> _messages = new();
+        private bool _known;
+        private long _next;
+        public readonly HashSet<string> Phones = new();
+        public readonly Dictionary<(string, string), string> Slots = new();
+        public readonly List<string> Alerts = new();
+        public int Puts;
+        public string? RefusePuts;
+        public TimeSpan TimeOffset;
+
+        public void Deliver(string phone, string kind, string body) => _messages.Add(new RelayMessage(++_next, phone, kind, body));
+        public void Forget() { _known = false; Phones.Clear(); _messages.Clear(); }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var r = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            string S(string name) => r.GetProperty(name).GetString()!;
+            var op = S("op");
+            if (op == "pc.register")
+            {
+                if (!_known) foreach (var p in r.GetProperty("phones").EnumerateArray()) Phones.Add(p.GetProperty("id").GetString()!);
+                _known = true;
+            }
+            object answer = !_known ? new { ok = false, error = "unknown" } : op switch
+            {
+                "pc.poll" => Poll(r.GetProperty("ack").EnumerateArray().Select(a => a.GetInt64()).ToHashSet()),
+                "pc.put" when S("phone") == RefusePuts => new { ok = false, error = "bad body" },
+                "pc.put" => Put(S("phone"), S("slot"), S("body")),
+                "pc.remove" => Remove(S("phone")),
+                "pc.push" when S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
+                "pc.push" => Push(S("endpoint")),
+                _ => new { ok = true },
+            };
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(answer) };
+        }
+
+        private object Poll(HashSet<long> ack)
+        {
+            _messages.RemoveAll(m => ack.Contains(m.Id));
+            return new
+            {
+                ok = true, time = (DateTimeOffset.UtcNow + TimeOffset).ToUnixTimeMilliseconds(), next = 2,
+                messages = _messages.ToList(), watching = Phones, phones = Phones,
+            };
+        }
+
+        private object Put(string phone, string slot, string body) { Puts++; Slots[(phone, slot)] = body; return new { ok = true }; }
+        private object Remove(string phone) { Phones.Remove(phone); _messages.RemoveAll(m => m.Phone == phone); return new { ok = true }; }
+        private object Push(string endpoint) { Alerts.Add(endpoint); return new { ok = true }; }
+    }
+}

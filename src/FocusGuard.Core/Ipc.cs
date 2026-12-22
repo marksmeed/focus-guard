@@ -59,6 +59,10 @@ public static class IpcCommands
     public const string ResetPin = "resetPin";
     /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
     public const string SetAutoSort = "setAutoSort";
+    /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
+    public const string PairPhone = "pairPhone";
+    /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
+    public const string RemovePhone = "removePhone";
     /// <summary>The tray says which websites are open (Sites), and gets back which to close. No PIN: it can't loosen anything.</summary>
     public const string SitesOpen = "sitesOpen";
     /// <summary>The tray says it is still running and looking at the browsers. No PIN.</summary>
@@ -99,6 +103,8 @@ public sealed record IpcRequest
     public List<int>? Unreadable { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
+    /// <summary>For RemovePhone.</summary>
+    public string? PhoneId { get; init; }
 }
 
 public sealed record IpcResponse
@@ -109,6 +115,8 @@ public sealed record IpcResponse
     public List<ActivityEntry>? Activity { get; init; }
     /// <summary>For SaveGroup: the id of the group saved.</summary>
     public string? GroupId { get; init; }
+    /// <summary>For PairPhone: the code to show as a QR code.</summary>
+    public PhoneOffer? PhoneOffer { get; init; }
 
     /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
     public List<SiteVerdict>? Verdicts { get; init; }
@@ -128,7 +136,7 @@ public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset 
 
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
-public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group);
+public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null);
 
 public sealed record StatusInfo
 {
@@ -178,4 +186,6 @@ public sealed record StatusInfo
     public string? UpdatingTo { get; init; }
     /// <summary>The parent email, masked (e.g. "m*****@example.com"), or null if none is set.</summary>
     public string? ParentEmailMasked { get; init; }
+    /// <summary>Parents' phones that can control this PC.</summary>
+    public List<PhoneSummary> Phones { get; init; } = new();
 }

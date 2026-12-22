@@ -60,6 +60,7 @@ internal static class Theme
         public const string Check = "\uE73E";
         public const string Unlock = "\uE785";
         public const string History = "\uE81C";
+        public const string Phone = "\uE8EA";
         public const string Calendar = "\uE787";
     }
 

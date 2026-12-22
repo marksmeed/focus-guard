@@ -1,0 +1,57 @@
+name: Phone link
+
+on:
+  pull_request:
+    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', '.github/workflows/phone.yml']
+  workflow_dispatch:
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    services:
+      db:
+        image: mariadb:10.11
+        env: { MARIADB_DATABASE: fg, MARIADB_USER: fg, MARIADB_PASSWORD: test, MARIADB_RANDOM_ROOT_PASSWORD: 'yes' }
+        ports: ['3306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check relay.php against a real database
+        run: | # No opcache: it can keep using the old config for 2 seconds after the change below.
+          echo test | php server/relay-setup.php "$RUNNER_TEMP/relay" "mysql:host=127.0.0.1;dbname=fg" fg
+          FG_RELAY_CONFIG="$RUNNER_TEMP/relay/config.php" PHP_CLI_SERVER_WORKERS=6 php -d opcache.enable=0 -S localhost:8080 -t server > /dev/null 2>&1 &
+          sleep 2
+          php server/relay-test.php http://localhost:8080/api/relay.php "$RUNNER_TEMP/relay/config.php"
+          echo 'Again, with a Worker that never answers'
+          sed -i "s#^return array (#return array ('nudge_url' => 'http://127.0.0.1:9', 'nudge_secret' => 'x',#" "$RUNNER_TEMP/relay/config.php"
+          php server/relay-test.php http://localhost:8080/api/relay.php "$RUNNER_TEMP/relay/config.php" broken
+
+  line:
+    runs-on: ubuntu-latest
+    env: { WRANGLER_SEND_METRICS: 'false' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check the Worker
+        working-directory: cloudflare
+        run: |
+          echo NUDGE_SECRET=test > .dev.vars
+          npx --yes wrangler@4 dev --port 8787 > worker.log 2>&1 &
+          for i in $(seq 60); do curl -s -o /dev/null localhost:8787 && break; sleep 1; done
+          node test.mjs http://localhost:8787 test || { cat worker.log; exit 1; }
+
+  pictures:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Draw the Phones page
+        run: dotnet run --project tools/TrayShots -- pictures
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phones-page
+          path: pictures
