@@ -38,6 +38,7 @@ public static class DataFolderSecurity
             SetOnly(store.TrayDirectory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl, Everything, PropagationFlags.None),
                 (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.Modify, Everything, PropagationFlags.None),
                 (WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute, Everything, PropagationFlags.None));
+            PhoneKeyFolder.Lock(store.PhoneDirectory, log); // The reset above let administrators list it.
         }
         catch (Exception ex)
         {
@@ -55,6 +56,8 @@ public static class DataFolderSecurity
         {
             SetOnly(store.Directory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl, Everything, PropagationFlags.None),
                 (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.FullControl, Everything, PropagationFlags.None));
+            // The phone keys have a list of their own that lets only SYSTEM in; they take the folder's instead.
+            if (Directory.Exists(store.PhoneDirectory)) Icacls(log, store.PhoneDirectory, "/reset", "/T", "/C");
             Icacls(log, store.Directory, "/setowner", "*S-1-5-32-544", "/T", "/C");
         }
         catch (Exception ex)

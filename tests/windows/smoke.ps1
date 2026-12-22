@@ -90,7 +90,8 @@ foreach ($copy in $copies) {
 }
 Check 'an administrator cannot delete them' ((Get-Copies) -eq 2)
 function Test-DataLocked([string] $when) {
-    $files = @(Get-ChildItem $data -Recurse -File | Where-Object { $_.FullName -notlike "$data\tray\*" })
+    # A folder that can't even be listed is locked as well, so that isn't an error here.
+    $files = @(Get-ChildItem $data -Recurse -File -ErrorAction SilentlyContinue | Where-Object { $_.FullName -notlike "$data\tray\*" })
     $readable = $files | Where-Object { try { [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete').Dispose(); $true } catch [UnauthorizedAccessException] { $false } catch { $_.Exception.InnerException -isnot [UnauthorizedAccessException] } }
     Check "an administrator cannot read any file in the data folder ($when)" (($files.Name -contains 'config.json') -and -not $readable) "$($files.Count) files, readable: $($readable.Name -join ', ')"
 }
@@ -492,7 +493,7 @@ Check 'no FocusGuard errors in the event log' (-not $errors)
 
 # Without the service to unlock it, Setup's own steps still get the data folder back.
 $left = Join-Path $env:ProgramData 'fgleft'
-Invoke-AsSystem "New-Item -ItemType Directory -Force '$left\phone' | Out-Null; Set-Content '$left\phone\one.json' 'x'; icacls '$left' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(CI)RX' '*S-1-5-32-544:(OI)(IO)(RA,REA,RC)' /Q; icacls '$left' /setowner '*S-1-5-18' /T /C /Q" | ForEach-Object { Write-Host "NOTE  $_" }
+Invoke-AsSystem "New-Item -ItemType Directory -Force '$left\phone' | Out-Null; Set-Content '$left\phone\one.json' 'x'; icacls '$left' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(CI)RX' '*S-1-5-32-544:(OI)(IO)(RA,REA,RC)' /Q; icacls '$left\phone' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' /Q; icacls '$left' /setowner '*S-1-5-18' /T /C /Q" | ForEach-Object { Write-Host "NOTE  $_" }
 $locked = try { [IO.File]::ReadAllText("$left\phone\one.json"); $false } catch { $true }
 icacls $left /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
 icacls $left /reset /T /C /Q | Out-Null

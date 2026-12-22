@@ -4,8 +4,8 @@ using System.Security.Principal;
 namespace FocusGuard.Service;
 
 /// <summary>
-/// Keeps the phone keys where only SYSTEM (this service) can read or change them. Administrators can read the rest of
-/// FocusGuard's data folder. The uninstaller takes ownership first, so it can still delete this.
+/// Keeps the phone keys where only SYSTEM (this service) can read or change them. Administrators can list the
+/// rest of FocusGuard's data folder. A PIN-approved pause opens it (DataFolderSecurity.Unlock), so an uninstaller can delete it.
 /// </summary>
 public static class PhoneKeyFolder
 {
