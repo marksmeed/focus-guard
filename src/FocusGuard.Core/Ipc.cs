@@ -255,6 +255,8 @@ public sealed record StatusInfo
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();
+    /// <summary>Today's limit in minutes for each limited app group (by id): the school-day or the weekend one.</summary>
+    public Dictionary<string, int> LimitToday { get; init; } = new();
     /// <summary>Today so far: apps closed, requests for more time, and "check this" alerts.</summary>
     public int ClosedToday { get; init; }
     public int AskedToday { get; init; }

@@ -83,7 +83,8 @@ public static class AppGroups
         if (config.Groups.Any(g => g.Id != group.Id && string.Equals(g.Name, name, StringComparison.CurrentCultureIgnoreCase)))
             throw new ArgumentException("There is already a group with that name.");
         if (group.Schedule.Any(w => w.Days.Count == 0)) throw new ArgumentException("Each time needs at least one day.");
-        if (group.DailyLimitMinutes is < 0 or > 24 * 60) throw new ArgumentException("Choose a daily limit between 0 and 24 hours.");
+        if (group.DailyLimitMinutes is < 0 or > 24 * 60 || group.WeekendLimitMinutes is < 0 or > 24 * 60)
+            throw new ArgumentException("Choose a daily limit between 0 and 24 hours.");
 
         var groups = config.Groups.ToList();
         var index = string.IsNullOrEmpty(group.Id) ? -1 : groups.FindIndex(g => g.Id == group.Id);

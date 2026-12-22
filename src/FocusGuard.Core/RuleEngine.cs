@@ -275,9 +275,9 @@ public sealed class RuleEngine
             var appGroup = GroupOf(rule);
             if (IsInSchedule(schedule, now))
             {
-                if (appGroup is { DailyLimitMinutes: > 0 } limited &&
-                    UsedSeconds(limited.Id, now) + ExtraSeconds(from, now) >= limited.DailyLimitMinutes.Value * 60)
-                    return Decision.Block($"{limited.Name} limit reached for today", rule, NextStartAfterToday(schedule, now));
+                if (appGroup is not null && LimitToday(appGroup, now) is { } minutes &&
+                    UsedSeconds(appGroup.Id, now) + ExtraSeconds(from, now) >= minutes * 60)
+                    return Decision.Block($"{appGroup.Name} limit reached for today", rule, NextStartAfterToday(schedule, now));
                 return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
             }
             return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule, NextWindowStart(schedule, now));
@@ -306,6 +306,9 @@ public sealed class RuleEngine
     public Group GroupFor(Rule? rule, string? unlistedAppId) => rule?.Group ??
         (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
             ? Group.Blocked : _config.DefaultGroup);
+
+    /// <summary>The group's limit in minutes for the local day it is now (school day or weekend), or null for none.</summary>
+    public int? LimitToday(AppGroup group, DateTimeOffset now) => group.LimitOn(TimeZoneInfo.ConvertTime(now, _zone).DayOfWeek);
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>
@@ -409,9 +412,9 @@ public sealed class RuleEngine
         var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
         if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
-        if (GroupUsingTime(rule, now) is { DailyLimitMinutes: > 0 } limited)
+        if (GroupUsingTime(rule, now) is { } limited && LimitToday(limited, now) is { } todays)
         {
-            var left = limited.DailyLimitMinutes.Value * 60 - UsedSeconds(limited.Id, now);
+            var left = todays * 60 - UsedSeconds(limited.Id, now);
             var end = now.AddSeconds(Math.Max(left, 0));
             if (end <= limit) candidates.Add(end);
         }

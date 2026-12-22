@@ -44,8 +44,17 @@ public sealed record AppGroup
     public string Name { get; init; } = "";
     /// <summary>When the group's apps are allowed.</summary>
     public List<ScheduleWindow> Schedule { get; init; } = new();
-    /// <summary>Optional cap on minutes a day (for later). Null means no limit.</summary>
+    /// <summary>Cap on minutes a day on school days (Monday to Friday), and at weekends too unless <see cref="WeekendLimitMinutes"/> is set. Null means no limit.</summary>
     public int? DailyLimitMinutes { get; init; }
+    /// <summary>Cap on minutes a day on Saturday and Sunday. Null means the same as <see cref="DailyLimitMinutes"/>; 0 means no limit at weekends.</summary>
+    public int? WeekendLimitMinutes { get; init; }
+
+    /// <summary>The limit in minutes on that day of the week, or null for none.</summary>
+    public int? LimitOn(DayOfWeek day)
+    {
+        var minutes = day is DayOfWeek.Saturday or DayOfWeek.Sunday && WeekendLimitMinutes is { } weekend ? weekend : DailyLimitMinutes;
+        return minutes > 0 ? minutes : null;
+    }
     /// <summary>Allowed at any time, in homework mode too. The times and the daily limit are kept, but don't count while this is on.</summary>
     public bool AlwaysAllowed { get; init; }
 

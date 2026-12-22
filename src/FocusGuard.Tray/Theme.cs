@@ -281,6 +281,8 @@ internal sealed class Segmented : Control
     }
 
     public event EventHandler? SelectionChanged;
+    /// <summary>Raised on every click, before the selection changes. Return true to keep the selection as it is.</summary>
+    public Func<int, bool>? ItemClicking;
 
     public void SetItems(IEnumerable<(string Label, object Value)> items, int selected)
     {
@@ -298,6 +300,8 @@ internal sealed class Segmented : Control
     }
 
     public object? SelectedValue => _items.Count == 0 ? null : _items[_selected].Value;
+    public int SelectedIndex => _selected;
+    public int Count => _items.Count;
     public string SelectedLabel => _items.Count == 0 ? "" : _items[_selected].Label;
 
     protected override void OnMouseClick(MouseEventArgs e)
@@ -305,6 +309,7 @@ internal sealed class Segmented : Control
         base.OnMouseClick(e);
         if (_items.Count == 0) return;
         var i = Math.Clamp(e.X * _items.Count / Math.Max(1, Width), 0, _items.Count - 1);
+        if (ItemClicking?.Invoke(i) == true) return;
         if (i == _selected) return;
         _selected = i;
         Invalidate();
