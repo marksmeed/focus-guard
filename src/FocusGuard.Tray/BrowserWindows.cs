@@ -21,6 +21,8 @@ internal sealed class BrowserWindows
     private readonly IUIAutomationCondition _any;
     private readonly IUIAutomationCacheRequest _cache;
     private readonly Dictionary<IntPtr, IUIAutomationElement> _addressBars = new();
+    /// <summary>The extension page each window's address bar last showed, or null when it showed anything else.</summary>
+    private readonly Dictionary<IntPtr, string?> _inExtension = new();
 
     public BrowserWindows()
     {
@@ -55,6 +57,7 @@ internal sealed class BrowserWindows
             }, IntPtr.Zero);
         }
         foreach (var gone in _addressBars.Keys.Except(windows.Select(w => w.Handle)).ToList()) _addressBars.Remove(gone);
+        foreach (var gone in _inExtension.Keys.Except(windows.Select(w => w.Handle)).ToList()) _inExtension.Remove(gone);
         return windows;
     }
 
@@ -79,7 +82,18 @@ internal sealed class BrowserWindows
                 if (bar is null) return PageAddress(window);
                 _addressBars[window] = bar;
             }
-            return bar.CurrentHasKeyboardFocus != 0 ? PageAddress(window) : Value(bar);
+            var text = Value(bar);
+            if (bar.CurrentHasKeyboardFocus == 0)
+            {
+                _inExtension[window] = SiteNames.PageFromAddress(text) is { } shown && SiteNames.IsInExtension(shown) ? shown : null;
+                return text;
+            }
+            var page = PageAddress(window);
+            if (SiteNames.PageFromAddress(page) is not { } typing || !SiteNames.IsInExtension(typing)) return page;
+            // Many people have a new tab page that comes from an extension. The browser shows no address for it, as for
+            // its own, and starts with the address bar ready to type in. That's not a page someone went to.
+            if (string.IsNullOrEmpty(text)) _inExtension[window] = null;
+            return _inExtension.TryGetValue(window, out var before) && before == typing ? page : "";
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException)
         {
@@ -133,12 +147,36 @@ internal sealed class BrowserWindows
         PostMessage(window, WmKeyUp, VkF5, unchecked((IntPtr)(int)0xC03F0001));
     }
 
-    /// <summary>Closes the tab showing. Returns false when its close button can't be found.</summary>
+    /// <summary>
+    /// Closes the tab showing. Closing a window's only tab closes the window, and often the whole browser with it, so an
+    /// empty tab is opened first. Returns false when it couldn't be closed that way.
+    /// </summary>
     public bool CloseTab(IntPtr window) => Try(() =>
     {
-        if (Tabs(window).FirstOrDefault(t => t.Selected) is not { } tab) return false;
+        var tabs = Tabs(window);
+        if (tabs.FirstOrDefault(t => t.Selected) is not { } tab) return false;
+        if (tabs.Count == 1 && !OpenTab(window)) return false;
         return Search(tab.Element, e => e.CachedControlType == ButtonType, 1).FirstOrDefault() is { } button && Press(button);
     });
+
+    /// <summary>Opens an empty tab and waits for it.</summary>
+    private bool OpenTab(IntPtr window)
+    {
+        var before = Tabs(window).Count;
+        bool Opened()
+        {
+            for (var i = 0; i < 10; i++)
+            {
+                if (Tabs(window).Count > before) return true;
+                Thread.Sleep(200);
+            }
+            return false;
+        }
+        if (Find(window, e => e.CachedControlType == ButtonType && e.CachedClassName.StartsWith("NewTab", StringComparison.Ordinal)) is { } button && Press(button) && Opened()) return true;
+        Trace.WriteLine("FocusGuard websites: no New tab button that works, so asking the window itself");
+        PostMessage(window, WmCommand, NewTabCommand, IntPtr.Zero);
+        return Opened();
+    }
 
     public static void CloseWindow(IntPtr window) => PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
 
@@ -197,6 +235,9 @@ internal sealed class BrowserWindows
     }
 
     private const uint WmClose = 0x0010, WmKeyDown = 0x0100, WmKeyUp = 0x0101;
+    /// <summary>The number Chrome, Edge and Brave give their own "New tab" command.</summary>
+    private const uint WmCommand = 0x0111;
+    private static readonly IntPtr NewTabCommand = (IntPtr)34014;
     private static readonly IntPtr VkF5 = (IntPtr)0x74;
 
     private delegate bool EnumProc(IntPtr window, IntPtr parameter);

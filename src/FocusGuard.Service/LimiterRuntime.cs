@@ -317,6 +317,8 @@ public sealed class LimiterRuntime
         {
             var hosts = showing.Where(SiteNames.IsPage).Distinct().Take(50).ToList();
             foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now, _siteLists);
+            // A page in a minimised window can be closed too, so a parent has to be able to find it.
+            foreach (var host in background.Where(SiteNames.IsPage).Distinct().Take(100)) _seenSitesDirty |= _seenSites.Observe(host, now, _siteLists, open: false);
             if (_seenSitesDirty && now - _seenSitesSavedAt >= TimeSpan.FromSeconds(30)) SaveSeenSitesNow(now);
 
             if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now))
@@ -343,7 +345,7 @@ public sealed class LimiterRuntime
         foreach (var block in scan.Blocked)
         {
             RecordBlock(block);
-            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, block.Reason));
+            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, $"{block.Reason}. It's on the Parent panel's Websites page"));
             _log.LogInformation("Blocked website {Name}: {Reason}", block.ItemName, block.Reason);
         }
         return verdicts;

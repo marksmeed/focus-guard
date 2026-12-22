@@ -9,7 +9,10 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class ParentForm : ChromeForm
 {
-    private static readonly (string Label, int Minutes)[] Durations = { ("15m", 15), ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
+    private static readonly (string Label, int Minutes)[] Durations = { ("15m", 15), ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180), ("All day", AllDay) };
+
+    /// <summary>The "All day" choice: until midnight tonight.</summary>
+    private const int AllDay = -1;
 
     private string _pin;
     private StatusInfo? _last;
@@ -364,9 +367,14 @@ internal sealed class ParentForm : ChromeForm
             (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
     }
 
-    private int Minutes => _duration.SelectedValue is int m ? m : 30;
+    private int Minutes => _duration.SelectedValue switch
+    {
+        AllDay => Math.Max(1, (int)Math.Ceiling((DateTime.Today.AddDays(1) - DateTime.Now).TotalMinutes)),
+        int m => m,
+        _ => 30,
+    };
 
-    private string DurationText => Minutes switch
+    private string DurationText => _duration.SelectedValue is AllDay ? "the rest of today" : Minutes switch
     {
         < 60 => $"{Minutes} minutes",
         60 => "1 hour",
@@ -396,7 +404,7 @@ internal sealed class ParentForm : ChromeForm
             OverrideKind.HomeworkMode => "Homework mode",
             _ => $"Unlock {_choice.Name}",
         };
-        _start.Text = $"Start {DurationText} of {what}";
+        _start.Text = _duration.SelectedValue is AllDay ? $"Start {what} for the rest of today" : $"Start {DurationText} of {what}";
         _start.Width = TextRenderer.MeasureText(_start.Text, Theme.Body).Width + 40;
         _start.Parent?.PerformLayout();
         if (_start.Parent is { } row) _start.Location = new Point(row.ClientSize.Width - _start.Width - 2, 10);
@@ -655,6 +663,9 @@ internal sealed class ParentForm : ChromeForm
                 _ => true,
             }).ToList();
         _apps.NewFirst = _filter == 0;
+        // Someone who has just read a website's name in a pop-up may well look for it here.
+        _apps.EmptyText = term.Length > 1 && _last?.Sites.FirstOrDefault(s => s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) is { } site
+            ? $"{site.Name} is on the Websites page." : null;
         _apps.SetApps(apps);
         _selectAll.Invalidate();
         UpdateSelectionBar();
@@ -832,9 +843,9 @@ internal sealed class ParentForm : ChromeForm
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
-                     "Your rules, PIN, parent email and the lists of apps and websites stay on this PC. For websites only the site's name is kept, for 30 days, never the page.",
+                     "Your rules, PIN and parent email stay on this PC. For websites only the site's name is kept, for 30 days, never the page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
-                     "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is never sent.",
+                     "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
                      "If you press Send a report on the Activity page, the list of closed programs it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
                  })

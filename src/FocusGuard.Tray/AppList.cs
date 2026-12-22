@@ -82,6 +82,8 @@ internal sealed class AppList : UserControl
     /// <summary>Shows these apps, A to Z. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
     /// <summary>Put apps that aren't sorted yet at the top (the All view), then the rest A to Z.</summary>
     public bool NewFirst { get; set; }
+    /// <summary>Said when a search or filter leaves no rows.</summary>
+    public string? EmptyText { get; set; }
 
     public void SetApps(List<SeenApp> apps)
     {
@@ -254,7 +256,7 @@ internal sealed class AppList : UserControl
         g.Clear(BackColor);
         if (_apps.Count == 0)
         {
-            TextRenderer.DrawText(g, Websites ? "No websites match." : "No apps match.", Theme.Body, new Rectangle(0, 0, ContentWidth, 80), Theme.TextSecondary,
+            TextRenderer.DrawText(g, EmptyText ?? (Websites ? "No websites match." : "No apps match."), Theme.Body, new Rectangle(0, 0, ContentWidth, 80), Theme.TextSecondary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }

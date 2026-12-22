@@ -225,7 +225,7 @@ DOWNLOAD = f'''
 '''
 
 PARENT = '''
-<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode and sort new apps into groups.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
+<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode, sort new apps into groups and choose which websites are allowed.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
 <section><div class="wrap">
   <h2>How do I put it on my phone?</h2>
   <p class="prose">You won’t need an app store, as it is a web app that you add to your home screen.</p>
@@ -236,7 +236,7 @@ PARENT = '''
 </div></section>
 <section class="tint"><div class="wrap prose">
   <h2>How do I connect it to the PC?</h2>
-  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Scan the code</strong> and point your phone at it.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
+  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>Point your phone’s camera at the code and tap the link, which opens the parent app. On iPhone, the page then shows you how to add it to your Home Screen, and you carry on from there.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
   <img src="/assets/img/pair-qr.webp" width="520" height="362" alt="A laptop showing an example pairing code." loading="lazy"></div>
   <p>A second parent can join by scanning a QR code from the first parent’s phone.</p>
   <h2>Are the messages private?</h2>
@@ -291,7 +291,7 @@ PRIVACY = f'''
 <section><div class="wrap">
   <h2>What happens to my family’s data?</h2>
   <div class="cards two">
-    <div class="card row">{I_PC}<p><strong>What stays on your PC</strong><span>Your rules, the list of apps, 30 days of activity, the names of websites opened in the last 30 days (not the pages), and your email address if you add one. Your PIN is stored as a hash, so the PIN itself isn’t saved. The activity history only leaves the PC if you connect your phone, which gets it encrypted, or choose to send me a report.</span></p></div>
+    <div class="card row">{I_PC}<p><strong>What stays on your PC</strong><span>Your rules, the list of apps, 30 days of activity, the names of websites opened in the last 30 days (not the pages), and your email address if you add one. Your PIN is stored as a hash, so the PIN itself isn’t saved. If you connect your phone, it gets the lists of apps and websites and the activity history, encrypted. Otherwise these only leave the PC if you choose to send me a report.</span></p></div>
     <div class="card row">{I_CLOUD}<p><strong>What passes through the server</strong><span>If you use the parent app, its requests, approvals and updates pass through the server encrypted. What your phone sends is deleted once the PC has it, or after about 10 minutes. The latest update from the PC is kept, still encrypted, until a newer one replaces it.</span></p></div>
     <div class="card row">{I_ID}<p><strong>What the server keeps</strong><span>For the parent app, a pairing ID for each device and the time it last checked in. There are no accounts and it doesn’t ask for names.</span></p></div>
     <div class="card row">{I_EYE}<p><strong>What I will never do</strong><span>I won’t sell or share your data, show adverts, or use tracking cookies or analytics that identify you.</span></p></div>

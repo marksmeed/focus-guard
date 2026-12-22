@@ -1,7 +1,11 @@
 namespace FocusGuard.Core;
 
 /// <summary>A website opened on this PC. Only the site's name is kept, never the page.</summary>
-public sealed record SeenSite(string Site, DateTimeOffset LastSeen, int Visits);
+public sealed record SeenSite(string Site, DateTimeOffset LastSeen, int Visits)
+{
+    /// <summary>For a browser extension: what it calls itself.</summary>
+    public string? Extension { get; init; }
+}
 
 /// <summary>A website in the parent's list: one with a rule, or one that was opened and is on no list.</summary>
 public sealed record SiteSummary
@@ -34,17 +38,23 @@ public sealed class SeenSitesTracker
 
     public SeenSitesTracker(IEnumerable<SeenSite>? existing = null)
     {
-        foreach (var s in existing ?? Enumerable.Empty<SeenSite>()) _sites[s.Site] = s;
+        foreach (var s in existing ?? Enumerable.Empty<SeenSite>())
+        {
+            _sites[s.Site] = s;
+            if (SiteNames.ExtensionId(s.Site) is { } id) BrowserExtensions.Remember(id, s.Extension);
+        }
     }
 
     /// <summary>Notes an open site. Returns true when the list changed in a way worth saving.</summary>
     /// <param name="lists">The ready-made groups: when only part of a site is in one, that part is noted by its own name.</param>
-    public bool Observe(string host, DateTimeOffset now, SiteLists? lists = null)
+    /// <param name="open">False for a site only known to be in a tab that isn't showing, which is noted once and isn't a visit.</param>
+    public bool Observe(string host, DateTimeOffset now, SiteLists? lists = null, bool open = true)
     {
         host = SiteNames.HostOf(host);
         var site = lists?.SiteFor(host) ?? SiteNames.MainSite(host);
         if (_sites.TryGetValue(site, out var seen))
         {
+            if (!open) return false;
             if (now - seen.LastSeen < TimeSpan.FromMinutes(1) && now >= seen.LastSeen) return false;
             _sites[site] = seen with { LastSeen = now, Visits = now - seen.LastSeen >= NewVisitAfter ? seen.Visits + 1 : seen.Visits };
             return true;
@@ -56,7 +66,8 @@ public sealed class SeenSitesTracker
     }
 
     public List<SeenSite> Snapshot(DateTimeOffset now) =>
-        _sites.Values.Where(s => now - s.LastSeen <= KeepFor).OrderByDescending(s => s.LastSeen).ToList();
+        _sites.Values.Where(s => now - s.LastSeen <= KeepFor).OrderByDescending(s => s.LastSeen)
+            .Select(s => SiteNames.ExtensionId(s.Site) is { } id ? s with { Extension = BrowserExtensions.NameOf(id) } : s).ToList();
 
     /// <summary>The parent's list: every website rule, then opened sites that no rule covers.</summary>
     public List<SiteSummary> Summarise(LimiterConfig config, DateTimeOffset now, SiteLists? lists = null)

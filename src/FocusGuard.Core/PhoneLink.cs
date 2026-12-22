@@ -344,9 +344,13 @@ public sealed class PhoneLink
             case IpcCommands.SetEnabled:
             case IpcCommands.SetDefaultGroup:
             case IpcCommands.SetPin:
+            case IpcCommands.SetWebsites:
+            case IpcCommands.SetSiteGroup:
+            case IpcCommands.RemoveSite:
+            case IpcCommands.SetSiteDefault:
                 return Run(phone, c, new IpcRequest
                 {
-                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, NewPin = c.NewPin,
+                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin,
                 });
 
             default:
@@ -383,6 +387,7 @@ public sealed class PhoneLink
         if (!watching) return;
         await SendAsync("apps", PhoneSnapshots.Apps(status));
         await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now)));
+        await SendAsync("sites", PhoneSnapshots.Sites(status));
 
         async Task SendAsync(string slot, object data)
         {
