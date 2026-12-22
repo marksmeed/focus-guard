@@ -3,17 +3,36 @@ using Xunit;
 
 namespace FocusGuard.Core.Tests;
 
+public class SignersTests
+{
+    [Theory]
+    [InlineData("CN=Intel Corporation, O=Intel Corporation, C=US", "Intel Corporation", true)]
+    [InlineData("CN=x, O=\"Dolby Laboratories, Inc.\", C=US", "Dolby Laboratories, Inc.", true)]
+    [InlineData("CN=x, O=Realtek Semiconductor Corp., C=TW", "Realtek Semiconductor Corp", true)]
+    [InlineData("CN=x, O=Intelligent Games Ltd, C=GB", "Intel Corporation", false)]
+    [InlineData("CN=x, O=Acerola Studio, C=GB", "Acer Incorporated", false)]
+    [InlineData("CN=\"O=Dell Inc, x\", O=Kid Games, C=GB", "Dell Inc", false)]
+    [InlineData("CN=\"x, O=Dell Inc\", C=GB", "Dell Inc", false)]
+    [InlineData("O=Dell Inc, O=Kid Games", "Dell Inc", false)]
+    [InlineData("not a certificate", "Dell Inc", false)]
+    [InlineData(null, "Dell Inc", false)]
+    public void OnlyTheWholeCompanyNameCounts(string? subject, string company, bool expected) =>
+        Assert.Equal(expected, Signers.IsBy(subject, company));
+}
+
 public class PcHelpersTests
 {
     private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\FocusGuard\");
+    private const string Widgets = "MicrosoftWindows.Client.WebExperience_524.1_x64__cw5n1h2txyewy";
 
-    private static bool IsHelper(string path, string? publisher = null, string details = "") =>
-        PcHelpers.IsHelper(path, Folders, _ => new ProgramFacts(publisher, details));
+    private static bool IsHelper(string path, string? publisher = null, string details = "", string? package = Widgets) =>
+        PcHelpers.IsHelper(path, Folders, new ProgramLookup(_ => new ProgramFacts(publisher, details),
+            name => name == package ? @"C:\Program Files\WindowsApps\" + name : null));
 
     [Theory]
     [InlineData(@"C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe", "CN=NVIDIA Corporation, O=NVIDIA Corporation, C=US", "NVIDIA Container")]
     [InlineData(@"C:\Program Files\Realtek\Audio\HDA\RtkNGUI64.exe", "CN=x, O=Realtek Semiconductor Corp., C=TW", "Realtek HD Audio Manager")]
-    [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\131.0.1\msedgewebview2.exe", "CN=Microsoft Corporation, O=Microsoft Corporation", "Microsoft Edge WebView2")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe", "CN=x, O=Microsoft Corporation", "Microsoft Edge Update")]
     [InlineData(@"c:\program files\lghub\lghub_agent.exe", "O=Logitech Inc", "LGHUB Agent")]
     public void SignedHelpersInTheirMakersFolderAreLeftOpen(string path, string publisher, string details)
     {
@@ -26,30 +45,62 @@ public class PcHelpersTests
     [InlineData(@"C:\Users\kid\Downloads\NVIDIA Corporation\nvcontainer.exe", "O=NVIDIA Corporation", "NVIDIA Container")]
     [InlineData(@"D:\Program Files\NVIDIA Corporation\nvcontainer.exe", "O=NVIDIA Corporation", "NVIDIA Container")]
     [InlineData(@"C:\Program Files\NVIDIA Corporation\nvcontainer.exe", "O=NVIDIA Corporation", "NVIDIA GeForce NOW")] // renamed
-    [InlineData(@"C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe", "O=Advanced Micro Devices Inc.", "")]
-    [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\game.exe", "O=Microsoft Corporation", "Minecraft")]
-    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "O=Microsoft Corporation", "Microsoft Edge")]
-    [InlineData(@"C:\Program Files\NVIDIA Corporation Games\game.exe", "O=NVIDIA Corporation", "")]
-    public void OtherProgramsAreStillOrdinaryApps(string path, string publisher, string details) =>
+    [InlineData(@"C:\Program Files\NVIDIA Corporation\x.exe", "O=NVIDIA Corporation", "NVIDIA Web Helper Service")]
+    [InlineData(@"C:\Program Files\AMD\CNext\CNext\RadeonSoftware.exe", "O=\"Advanced Micro Devices, Inc.\"", "AMD Software")]
+    [InlineData(@"C:\Program Files\Lenovo\SLBrowser.exe", "O=Lenovo", "Lenovo Browser")]
+    [InlineData(@"C:\Program Files\Lenovo\Lenovo Hotkey.exe", "O=Lenovo", "Some other program")] // the name on the outside
+    [InlineData(@"C:\Program Files\Intel\x.exe", "O=Intelligent Games Ltd", "Thunderbolt")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeUpdate\game.exe", "O=Microsoft Corporation", "Minecraft")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe", "O=Microsoft Corporation", "Microsoft Edge WebView2")]
+    [InlineData(@"C:\Program Files\Common Files\microsoft shared\ink\game.exe", null, "TabTip")]
+    public void OtherProgramsAreStillOrdinaryApps(string path, string? publisher, string details) =>
         Assert.False(IsHelper(path, publisher, details));
 
     [Theory]
-    [InlineData(@"C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_524.1_x64__cw5n1h2txyewy\Dashboard\Widgets.exe", true)]
-    [InlineData(@"C:\Program Files\WindowsApps\Microsoft.SecHealthUI_1000.2_x64__8wekyb3d8bbwe\SecHealthUI.exe", true)]
-    [InlineData(@"C:\Program Files\Common Files\microsoft shared\ink\TabTip.exe", true)]
-    [InlineData(@"C:\Program Files\WindowsApps\MicrosoftWindows.Client.WebExperience_524.1_x64__abcdefghjkmnp\Widgets.exe", false)]
-    [InlineData(@"C:\Users\kid\WindowsApps\MicrosoftWindows.Client.WebExperience_524.1_x64__cw5n1h2txyewy\Widgets.exe", false)]
-    [InlineData(@"C:\Program Files\WindowsApps\Microsoft.MicrosoftSolitaireCollection_4.1_x64__8wekyb3d8bbwe\Solitaire.exe", false)]
-    [InlineData(@"C:\Program Files\WindowsApps\Microsoft.GamingApp_2.1_x64__8wekyb3d8bbwe\XboxPcApp.exe", false)]
+    [InlineData(@"C:\Program Files\WindowsApps\" + Widgets + @"\Dashboard\Widgets.exe", true)]
+    [InlineData(@"C:\Program Files\WindowsApps\MicrosoftWindows.Fun_1.0_x64__cw5n1h2txyewy\game.exe", false)] // made up: Windows doesn't have it
+    [InlineData(@"C:\Users\kid\WindowsApps\" + Widgets + @"\Widgets.exe", false)]
     [InlineData(@"C:\Program Files\WindowsApps\game.exe", false)]
     [InlineData("", false)]
-    public void OnlyWindowsOwnStorePackagesAreLeftOpen(string path, bool expected) => Assert.Equal(expected, IsHelper(path));
+    public void StorePackagesMustReallyBeInstalled(string path, bool expected) => Assert.Equal(expected, IsHelper(path));
 
     [Fact]
-    public void TheFileIsOnlyReadWhenItsFolderFits()
+    public void OrdinaryStoreAppsAreNotHelpersEvenWhenInstalled()
     {
-        Assert.False(PcHelpers.IsHelper(@"C:\Games\game.exe", Folders, _ => throw new InvalidOperationException()));
+        const string solitaire = "Microsoft.MicrosoftSolitaireCollection_4.1_x64__8wekyb3d8bbwe";
+        Assert.False(IsHelper($@"C:\Program Files\WindowsApps\{solitaire}\Solitaire.exe", package: solitaire));
     }
+
+    [Fact]
+    public void AWebViewBelongsToTheProgramThatStartedIt()
+    {
+        var t = new DateTime(2026, 12, 22);
+        const string view = @"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe";
+        var running = new Dictionary<int, RunningProgram>
+        {
+            [1] = new(0, t, @"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            [2] = new(1, t.AddMinutes(1), view),
+            [3] = new(2, t.AddMinutes(2), view), // its own helper process
+            [4] = new(9, t, view),               // the program that started it has gone
+            [5] = new(6, t, view),
+            [6] = new(0, t.AddMinutes(5), @"C:\Allowed\app.exe"), // a later program that got the old number
+            [7] = new(7, t, view),
+        };
+        RunningProgram? Look(int id) => running.GetValueOrDefault(id);
+        Assert.Same(running[1], PcHelpers.WebViewHost(3, Look));
+        Assert.Null(PcHelpers.WebViewHost(4, Look));
+        Assert.Null(PcHelpers.WebViewHost(5, Look));
+        Assert.Null(PcHelpers.WebViewHost(7, Look));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe", true)]
+    [InlineData(@"C:\Windows\explorer.exe", false)]
+    [InlineData(@"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe", false)]
+    [InlineData(@"C:\Windows\Temp\SearchHost.exe", false)]
+    [InlineData(@"C:\Users\kid\SearchHost.exe", false)]
+    public void OnlyAFewOfWindowsProgramsMayShowWebContent(string path, bool expected) =>
+        Assert.Equal(expected, PcHelpers.IsWindowsWebViewHost(path, Folders));
 }
 
 public class AppReportTests
@@ -63,7 +114,8 @@ public class AppReportTests
 
     private static string Report(SeenApp[] apps, params ActivityEntry[] activity) =>
         AppReport.Build("0.7.1", "Windows 10.0.26100.0", new LimiterConfig { Enabled = true }, AppReport.Closed(apps, activity), Now,
-            p => p.Contains("Sound") ? "CN=\"Sound, Inc.\", O=\"Sound, Inc.\", C=US" : null, _ => false);
+            p => p.Contains("Sound") ? "CN=\"Sound, Inc.\", O=\"Sound, Inc.\", C=US" : null, _ => false,
+            new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard"), new[] { "Sam Smith", "sam" });
 
     [Fact]
     public void ListsClosedProgramsWithTheirPathSignerAndCount()
@@ -89,14 +141,19 @@ public class AppReportTests
         var text = Report(new[]
             {
                 App(@"C:\Users\Sam Smith\AppData\Local\Helper\helper.exe", "Helper"),
+                App(@"C:\Users\Sam Smith\OneDrive - Smith Family\odd.exe", "Odd"),
+                App(@"D:\Sam Smith\two.exe", "Sam's helper"),
                 App(@"C:\Games\blockgame.exe", "Block Game", "blockgame"),
                 App(@"C:\Games\timed.exe", "Timed Game", "timed", Group.Scheduled),
                 App(@"C:\x\neverclosed.exe", "Never closed"),
             },
-            Closed("helper", 5), Closed("blockgame", 5), Closed("timed", 5), Closed("YouTube", 5),
+            Closed("helper", 5), Closed("odd", 5), Closed("two", 5), Closed("blockgame", 5), Closed("timed", 5), Closed("YouTube", 5),
             new ActivityEntry(Now, ActivityType.Asked, "neverclosed", "Asked for 30 minutes"));
         Assert.Contains(@"C:\Users\(user)\AppData\Local\Helper\helper.exe", text);
         Assert.DoesNotContain("Sam", text);
+        Assert.DoesNotContain("Family", text);
+        Assert.Contains(@"(another folder)\odd.exe", text);
+        Assert.Contains("two.exe ((user)'s helper)", text);
         Assert.DoesNotContain("Game", text);
         Assert.DoesNotContain("YouTube", text);
         Assert.DoesNotContain("neverclosed", text);

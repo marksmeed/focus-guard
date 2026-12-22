@@ -946,7 +946,8 @@ public sealed class LimiterRuntime
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
         return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
-            p => ProgramFiles.FactsFor(p).Publisher, ProgramFiles.IsHelper);
+            p => ProgramFiles.FactsFor(p).Publisher, ProgramFiles.IsHelper, ProgramFiles.Folders,
+            OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers);
     }
 
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);

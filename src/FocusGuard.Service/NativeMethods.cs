@@ -97,7 +97,121 @@ internal static class NativeMethods
 
     /// <summary>True for a program validly signed by Microsoft.</summary>
     public static bool IsSignedByMicrosoft(string path) =>
-        TrustedPublisher(path) is { } subject && subject.Contains("O=Microsoft Corporation", StringComparison.OrdinalIgnoreCase);
+        FocusGuard.Core.Signers.IsBy(TrustedPublisher(path), "Microsoft Corporation");
+
+    // ---------- Store packages ----------
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetStagedPackageOrigin(string packageFullName, out int origin);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetStagedPackagePathByFullName(string packageFullName, ref uint length, StringBuilder? path);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFullName(IntPtr process, ref uint length, StringBuilder? name);
+
+    /// <summary>
+    /// The folder a Store package is installed in, by its full name. Null when Windows doesn't have that package, or it
+    /// neither came with Windows nor from the Store (for example one a person signed themselves).
+    /// </summary>
+    public static string? TrustedPackageFolder(string packageFullName)
+    {
+        const int inbox = 2, store = 3;
+        try
+        {
+            if (GetStagedPackageOrigin(packageFullName, out var origin) != 0 || origin is not (inbox or store)) return null;
+            uint length = 0;
+            GetStagedPackagePathByFullName(packageFullName, ref length, null);
+            if (length == 0) return null;
+            var path = new StringBuilder((int)length);
+            return GetStagedPackagePathByFullName(packageFullName, ref length, path) == 0 ? path.ToString() : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The full name of the package a process runs as part of, or null when it isn't part of one.</summary>
+    public static string? PackageOfProcess(int processId)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            uint length = 0;
+            GetPackageFullName(handle, ref length, null);
+            if (length == 0) return null;
+            var name = new StringBuilder((int)length);
+            return GetPackageFullName(handle, ref length, name) == 0 ? name.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    // ---------- What started a process ----------
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry
+    {
+        public uint Size;
+        public uint Usage;
+        public uint ProcessId;
+        public IntPtr DefaultHeapId;
+        public uint ModuleId;
+        public uint Threads;
+        public uint ParentProcessId;
+        public int BasePriority;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string ExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")]
+    private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")]
+    private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
+
+    /// <summary>Every running process and the one that started it.</summary>
+    public static Dictionary<int, int> ParentIds()
+    {
+        var parents = new Dictionary<int, int>();
+        var snapshot = CreateToolhelp32Snapshot(0x2, 0);
+        if (snapshot == new IntPtr(-1)) return parents;
+        try
+        {
+            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+            for (var more = Process32First(snapshot, ref entry); more; more = Process32Next(snapshot, ref entry))
+                parents[(int)entry.ProcessId] = (int)entry.ParentProcessId;
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+        return parents;
+    }
+
+    public static DateTime? GetProcessStart(int processId)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            return GetProcessTimes(handle, out var created, out _, out _, out _) ? DateTime.FromFileTimeUtc(created) : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
 
     /// <summary>Full path of a process's program, or null if it cannot be read (it exited, or it is protected).</summary>
     public static string? GetProcessPath(int processId)

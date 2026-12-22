@@ -15,8 +15,7 @@ public static class AppReport
     public const int MaxApps = 200;
     public const int MaxNote = 1000;
 
-    private static readonly Regex UserFolder = new(@"(\\Users\\)[^\\]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex Organisation = new("(?:^|, )O=(?:\"(?<name>[^\"]+)\"|(?<name>[^,]+))", RegexOptions.CultureInvariant);
+    private static readonly Regex AppData = new(@"^[a-z]:\\Users\\[^\\]+(?=\\AppData\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>One closed program, with how often and when it was last closed.</summary>
     public sealed record ClosedApp(SeenApp App, int Times, DateTimeOffset Last);
@@ -38,8 +37,9 @@ public static class AppReport
 
     /// <param name="publisherOf">The signer's certificate subject for a program, or null when it isn't validly signed.</param>
     /// <param name="isLeftAlone">True for a program this version no longer closes.</param>
+    /// <param name="people">The names of the Windows accounts on this PC and their folders, which are taken out.</param>
     public static string Build(string version, string windows, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
-        Func<string, string?> publisherOf, Func<string, bool> isLeftAlone)
+        Func<string, string?> publisherOf, Func<string, bool> isLeftAlone, SystemFolders folders, IEnumerable<string> people)
     {
         var text = new StringBuilder();
         text.AppendLine($"FocusGuard {version}, {windows}");
@@ -58,19 +58,37 @@ public static class AppReport
             text.AppendLine();
             text.AppendLine(string.Equals(app.DisplayName, Path.GetFileNameWithoutExtension(app.ExeName), StringComparison.OrdinalIgnoreCase)
                 ? app.ExeName : $"{app.ExeName} ({OneLine(app.DisplayName)})");
-            text.AppendLine($"  {HidePeople(app.Path)}");
+            text.AppendLine($"  {WhereItIs(app.Path, folders)}");
             text.AppendLine($"  Signed by: {Signer(publisherOf(app.Path))}");
             text.AppendLine($"  Closed {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
         }
-        return text.ToString();
+        return HidePeople(text.ToString(), people);
     }
 
-    /// <summary>The path with the Windows account's folder name taken out.</summary>
-    public static string HidePeople(string path) => UserFolder.Replace(path.Replace('/', '\\'), "$1(user)");
+    /// <summary>
+    /// The path when it is in a folder that programs are installed in. Any other folder was named by a person, so only
+    /// the file name is given.
+    /// </summary>
+    public static string WhereItIs(string path, SystemFolders folders)
+    {
+        path = path.Replace('/', '\\');
+        if (AppData.IsMatch(path)) return AppData.Replace(path, @"C:\Users\(user)");
+        return new[] { folders.Windows, folders.ProgramFiles, folders.ProgramFilesX86, folders.ProgramData }
+            .Any(f => !string.IsNullOrWhiteSpace(f) && path.StartsWith(f.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+            ? path : @"(another folder)\" + path.Split('\\').Last();
+    }
+
+    /// <summary>Takes these names out wherever they are whole words.</summary>
+    private static string HidePeople(string text, IEnumerable<string> people)
+    {
+        foreach (var name in people.Where(p => p.Trim().Length > 1).Select(p => p.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(p => p.Length))
+            text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(name)}(?!\w)", "(user)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+        return text;
+    }
 
     /// <summary>The company in a certificate subject, e.g. "NVIDIA Corporation".</summary>
-    public static string Signer(string? subject) =>
-        subject is null ? "nobody, or not valid" : Organisation.Match(subject) is { Success: true } m ? m.Groups["name"].Value.Trim() : "someone with no company name";
+    private static string Signer(string? subject) =>
+        subject is null ? "nobody, or not valid" : Signers.Organisation(subject) ?? "someone with no company name";
 
     private static string OneLine(string s) => Regex.Replace(s, @"\s+", " ").Trim();
 

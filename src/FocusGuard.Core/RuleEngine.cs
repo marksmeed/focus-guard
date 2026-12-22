@@ -74,7 +74,8 @@ public static class AppFolders
     /// <summary>True if the rule needs no signature, or the program is validly signed by one it names.</summary>
     public static bool SignedOk(Rule rule, AppInfo app) =>
         rule.SignedBy.Count == 0 ||
-        (app.Publisher is { Length: > 0 } pub && rule.SignedBy.Any(s => s.Length > 0 && pub.Contains(s, StringComparison.OrdinalIgnoreCase)));
+        (app.Publisher is { Length: > 0 } pub && rule.SignedBy.Any(s => s.StartsWith("O=", StringComparison.OrdinalIgnoreCase)
+            ? Signers.IsBy(pub, s[2..]) : s.Length > 0 && pub.Contains(s, StringComparison.OrdinalIgnoreCase)));
 }
 
 /// <summary>

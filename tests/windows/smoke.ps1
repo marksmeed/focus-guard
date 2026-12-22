@@ -62,25 +62,44 @@ Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join '
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')
 
-# Programs outside the Windows folder that Windows needs, as they really are on this machine.
+# WebView2 is a web browser, so it is only left open for programs that may show web content, never from PowerShell.
 $webview = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($webview) {
     $result = & $service check-app $webview.FullName
-    Check 'WebView2 is left open' ($result -contains 'helper=True') ($result -join ' ')
-    $fake = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\fgtest.exe"
-    Copy-Item "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" $fake
-    $result = & $service check-app $fake
-    Check 'Edge copied into its folder is not' ($result -contains 'helper=False') ($result -join ' ')
-    Remove-Item $fake
+    Check 'WebView2 is not left open by itself' ($result -contains 'helper=False') ($result -join ' ')
+    $started = Start-Process $webview.FullName -ArgumentList 'https://example.com' -PassThru
+    Start-Sleep -Seconds 3
+    if ($started.HasExited) { Write-Host 'NOTE  WebView2 started by hand closes by itself' }
+    else {
+        $started.Refresh()
+        Write-Host "NOTE  WebView2 started by hand stays open, window '$($started.MainWindowTitle)' $($started.MainWindowHandle)"
+        $result = & $service check-webview $started.Id
+        Check 'WebView2 from PowerShell is not left open' (($result -contains 'leftopen=False') -and ($result -match 'host=.*(pwsh|powershell)\.exe')) ($result -join ' ')
+        Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue
+    }
 } else { Write-Host 'SKIP  WebView2 is not installed on this machine' }
+# A real WebView2 host that PowerShell starts itself: the chain has to be read correctly for any child process.
+$child = Start-Process cmd.exe -ArgumentList '/c ping -n 20 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+$result = & $service check-webview $child.Id
+Check 'the program that started another is found' ($result -match 'host=.*(pwsh|powershell)\.exe') ($result -join ' ')
+Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+
 $updater = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
 if (Test-Path $updater) {
     $result = & $service check-app $updater
     Check 'Edge updater is left open' ($result -contains 'helper=True') ($result -join ' ')
 }
-# Who owns the programs in WindowsApps: FocusGuard warns about ones a person put there.
-Get-ChildItem "$env:ProgramFiles\WindowsApps\*\*.exe" -ErrorAction SilentlyContinue | Select-Object -First 15 |
-    ForEach-Object { Write-Host "OWNER $((Get-Acl $_.FullName).Owner)  $($_.FullName)" }
+# Windows' own Store packages and the touch keyboard, as they really are here (shown only: what is installed varies).
+$found = 0
+Get-ChildItem "$env:ProgramFiles\WindowsApps\*\*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'SecHealthUI|MicrosoftWindows\.|AppRuntime|WidgetsPlatform' } | Select-Object -First 8 | ForEach-Object {
+    $script:found++
+    $result = & $service check-app $_.FullName
+    Write-Host "PACKAGE $($result[1]) owner=$((Get-Acl $_.FullName).Owner)  $($_.FullName)"
+}
+Write-Host "NOTE  $found programs in Windows' own Store packages"
+Get-ChildItem "$env:ProgramFiles\Common Files\microsoft shared\ink\*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+    $result = & $service check-app $_.FullName; Write-Host "INK $($_.Name) $($result[1]) $($result[2])" }
 
 $reply = Send-FocusGuard @{ command = 'makeReport' }
 Check 'report needs the PIN' (-not $reply.ok)

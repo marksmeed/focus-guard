@@ -142,4 +142,18 @@ public static class CliCommands
         return 0;
     }
 
+    /// <summary>
+    /// check-webview &lt;process id&gt;: says which program a running WebView2 belongs to and whether that alone would keep
+    /// it open. For testing on a real PC.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int CheckWebView(string[] args)
+    {
+        if (args.Length == 0 || !int.TryParse(args[0], out var id)) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-webview <process id>"); return 2; }
+        string? asked = null;
+        var host = ProgramFiles.AllowedWebViewHost(id, path => { asked = path; return false; });
+        Console.WriteLine($"host={host ?? asked ?? "(none)"}");
+        Console.WriteLine($"leftopen={host is not null}");
+        return 0;
+    }
 }

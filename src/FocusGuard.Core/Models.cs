@@ -73,7 +73,7 @@ public sealed record Rule
 
     /// <summary>
     /// For apps: when set, a match on <see cref="ExeNames"/> also needs a valid code signature whose subject
-    /// contains one of these, e.g. "O=Google LLC". Used for apps that are always allowed, so a look-alike isn't.
+    /// names one of these. "O=Google LLC" means exactly that company; other text can be anywhere in it. Used for apps that are always allowed, so a look-alike isn't.
     /// </summary>
     public List<string> SignedBy { get; init; } = new();
 

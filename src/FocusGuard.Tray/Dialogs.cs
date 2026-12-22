@@ -322,7 +322,7 @@ internal sealed class ReportDialog : StyledDialog
     {
         _pin = pin;
         StartPosition = FormStartPosition.CenterParent;
-        var hint = Theme.Label("If FocusGuard closed something this PC needs, send this list so it can be fixed. Websites, your child's name and apps you've blocked or given times aren't in it. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
+        var hint = Theme.Label("If FocusGuard closed something this PC needs, send this list so it can be fixed. It can include games you haven't sorted yet. It leaves out websites, Windows account names, and apps you've blocked or given times. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
         hint.MaximumSize = new Size(Inner, 0);
         hint.Margin = new Padding(0, 0, 0, 8);
         Body.Controls.Add(hint);

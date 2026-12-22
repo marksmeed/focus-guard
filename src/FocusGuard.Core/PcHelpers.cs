@@ -6,69 +6,75 @@ namespace FocusGuard.Core;
 /// <param name="Details">The description, product name and original file name from the file's details, in one text.</param>
 public sealed record ProgramFacts(string? Publisher, string Details);
 
+/// <summary>What <see cref="PcHelpers"/> needs to ask Windows about programs.</summary>
+/// <param name="Facts">Reads a file's signer and details. Slow, so only asked for programs already in a maker's folder.</param>
+/// <param name="PackageFolder">
+/// The folder Windows has a Store package (by full name) installed in, or null when it isn't installed or neither came
+/// with Windows nor from the Store.
+/// </param>
+public sealed record ProgramLookup(Func<string, ProgramFacts> Facts, Func<string, string?> PackageFolder);
+
+/// <summary>One running program, for finding what started a WebView2.</summary>
+public sealed record RunningProgram(int ParentId, DateTime Started, string? Path);
+
 /// <summary>
-/// Background programs outside the Windows folder that Windows, or the PC's own hardware, needs: graphics, sound and
-/// touchpad helpers, Windows' own Store packages and the browser updaters. When apps on no list are blocked they are left
-/// alone, unless a parent has put one on a list.
-/// A program counts only in its maker's own folder in Program Files (which needs administrator rights to change) and
-/// signed by that maker, so putting a game in the folder, or a renamed copy anywhere, doesn't make it one.
+/// Background programs outside the Windows folder that Windows, or the PC's own hardware, needs. When apps on no list are
+/// blocked they are left alone, unless a parent has put one on a list.
+/// The child may be an administrator, who can put any file in any folder, so a folder or a file name alone is never
+/// enough: the maker must have signed the program, or Windows itself must have installed the package.
 /// </summary>
 public static class PcHelpers
 {
     /// <param name="Folder">Below either Program Files folder, ending in a backslash.</param>
-    /// <param name="Signer">Must be in the signer's certificate subject.</param>
-    /// <param name="Details">When set, the file's details must contain one of these.</param>
-    private sealed record Maker(string Folder, string Signer, params string[] Details);
+    /// <param name="Companies">The whole name of the company that signed it is one of these.</param>
+    /// <param name="Details">
+    /// The file's details must contain one of these. Null only for makers of nothing but parts for PCs.
+    /// </param>
+    private sealed record Maker(string Folder, string[] Companies, string[]? Details);
+
+    private static readonly string[] Microsoft = { "Microsoft Corporation" }, Google = { "Google LLC" }, Hp = { "HP Inc" }, HpDetails = { "HP Hotkey", "HP System Event" };
 
     private static readonly Maker[] Makers =
     {
-        // Parts of Windows that live in Program Files.
-        new(@"Microsoft\EdgeWebView\Application\", "O=Microsoft Corporation", "WebView2"),
-        new(@"Microsoft\EdgeUpdate\", "O=Microsoft Corporation", "Edge Update"),
-        new(@"Google\Update\", "O=Google LLC", "Google Update"),
-        new(@"Google\GoogleUpdater\", "O=Google LLC", "GoogleUpdater", "Google Updater"),
+        // Parts of Windows and the browsers that live in Program Files.
+        new(@"Microsoft\EdgeUpdate\", Microsoft, new[] { "Edge Update" }),
+        new(@"Google\Update\", Google, new[] { "Google Update" }),
+        new(@"Google\GoogleUpdater\", Google, new[] { "GoogleUpdater", "Google Updater" }),
+        new(@"Common Files\microsoft shared\ink\", Microsoft, new[] { "TabTip", "InputPersonalization" }),
 
-        // Graphics.
-        new(@"NVIDIA Corporation\", "O=NVIDIA Corporation"),
-        new(@"AMD\", "O=Advanced Micro Devices"),
-        new(@"Intel\", "O=Intel"),
+        // Graphics, sound and touchpads.
+        new(@"NVIDIA Corporation\", new[] { "NVIDIA Corporation" }, null),
+        new(@"Realtek\", new[] { "Realtek Semiconductor Corp", "Realtek Semiconductor Corporation" }, null),
+        new(@"Synaptics\", new[] { "Synaptics Incorporated", "Synaptics Inc" }, null),
+        new(@"Elantech\", new[] { "ELAN Microelectronics Corp", "ELAN Microelectronics Corporation" }, null),
+        new(@"Dolby\", new[] { "Dolby Laboratories, Inc." }, null),
+        new(@"Waves\", new[] { "Waves Inc", "Waves Audio Ltd" }, null),
 
-        // Sound, touchpads and other parts.
-        new(@"Realtek\", "O=Realtek Semiconductor"),
-        new(@"Synaptics\", "O=Synaptics"),
-        new(@"Elantech\", "O=ELAN"),
-        new(@"Dolby\", "O=Dolby Laboratories"),
-        new(@"Waves\", "O=Waves"),
-
-        // PC makers: hotkeys, battery, fans and driver updates.
-        new(@"Dell\", "O=Dell"),
-        new(@"HP\", "O=HP Inc"),
-        new(@"Hewlett-Packard\", "O=HP Inc"),
-        new(@"Lenovo\", "O=Lenovo"),
-        new(@"ASUS\", "O=ASUSTeK"),
-        new(@"Acer\", "O=Acer"),
-
-        // Mice, keyboards and headsets.
-        new(@"Logitech\", "O=Logitech"),
-        new(@"LGHUB\", "O=Logitech"),
-        new(@"Corsair\", "O=Corsair"),
-        new(@"Razer\", "O=Razer"),
-        new(@"SteelSeries\", "O=SteelSeries"),
+        // These companies also make browsers, game launchers or phone-screen programs, so only the parts that run the
+        // hardware are named here.
+        new(@"AMD\", new[] { "Advanced Micro Devices, Inc." }, new[] { "Settings: Host", "External Events", "User Experience Program" }),
+        new(@"Intel\", new[] { "Intel Corporation" }, new[] { "Intel(R) Graphics", "Rapid Storage", "Thunderbolt", "Management and Security" }),
+        new(@"Dell\", new[] { "Dell Inc", "Dell Technologies Inc" }, new[] { "SupportAssist", "Dell Peripheral Manager", "Dell Command" }),
+        new(@"HP\", Hp, HpDetails),
+        new(@"Hewlett-Packard\", Hp, HpDetails),
+        new(@"Lenovo\", new[] { "Lenovo" }, new[] { "Lenovo Hotkey", "Lenovo Utility" }),
+        new(@"ASUS\", new[] { "ASUSTeK COMPUTER INC." }, new[] { "ASUS Optimization", "Armoury Crate" }),
+        new(@"Acer\", new[] { "Acer Incorporated" }, new[] { "Quick Access", "Care Center" }),
+        new(@"Logitech\", new[] { "Logitech Inc", "Logitech" }, new[] { "SetPoint", "Logitech Options" }),
+        new(@"LGHUB\", new[] { "Logitech Inc", "Logitech" }, new[] { "LGHUB" }),
+        new(@"Corsair\", new[] { "Corsair Memory, Inc." }, new[] { "iCUE" }),
+        new(@"Razer\", new[] { "Razer USA Ltd" }, new[] { "Razer Synapse", "Razer Central" }),
+        new(@"SteelSeries\", new[] { "SteelSeries ApS" }, new[] { "SteelSeries Engine", "SteelSeries GG" }),
     };
 
-    /// <summary>
-    /// Programs from those makers that open games or web pages themselves, so they stay ordinary apps: GeForce NOW
-    /// streams games, AMD's main window has a web browser in it, and Cortex and Omen start games.
-    /// </summary>
+    /// <summary>Never a helper, whoever made it: browsers, game streaming, phone screens, and a script runner (Node.js).</summary>
     private static readonly string[] OrdinaryApps =
     {
-        "GeForce NOW", "GeForceNOW", "RadeonSoftware", "Radeon Software", "AMD Software", "Razer Cortex", "RazerCortex", "OMEN",
+        "browser", "GeForce NOW", "GeForceNOW", "NVIDIA Web Helper", "Node.js", "Cortex", "OMEN", "GlideX", "Unison", "Mobile Connect",
     };
 
     /// <summary>
-    /// Store packages that are part of Windows or a driver, as "Name_PublisherId". They have no signature of their own to
-    /// check (Windows checks the whole package), but only Windows can write to the WindowsApps folder.
-    /// A name ending in "." stands for every package that starts with it.
+    /// Store packages that are part of Windows or a driver. A name ending in "." stands for every package that starts with it.
     /// </summary>
     private static readonly (string Name, string PublisherId)[] Packages =
     {
@@ -84,41 +90,80 @@ public static class PcHelpers
         ("DolbyLaboratories.DolbyAccess", "rz1tebttyb220"),
     };
 
-    /// <summary>The touch keyboard and handwriting programs, which Windows keeps outside its own folder.</summary>
-    private const string InkFolder = @"Common Files\microsoft shared\ink\";
-
     /// <summary>
-    /// True for a program Windows or the hardware needs. <paramref name="facts"/> reads the file, which is slow, so it is
-    /// only asked for programs already in one of the folders.
+    /// True for a program Windows or the hardware needs. A program in a Store package must also be running as part of that
+    /// package, which only a running program can show, so the enforcer checks that as well.
     /// </summary>
-    public static bool IsHelper(string fullPath, SystemFolders folders, Func<string, ProgramFacts> facts)
+    public static bool IsHelper(string fullPath, SystemFolders folders, ProgramLookup lookup)
     {
-        if (IsInWindowsKeptFolder(fullPath, folders)) return true;
+        if (PackageOf(fullPath, folders) is { } package)
+            return lookup.PackageFolder(package) is { } folder &&
+                   fullPath.Replace('/', '\\').StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
         if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
         var makers = Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (makers.Count == 0) return false;
-
-        var (publisher, details) = facts(fullPath);
+        var (publisher, details) = lookup.Facts(fullPath);
         if (publisher is null) return false;
-        if (OrdinaryApps.Any(a => Has(details, a) || Has(below[(below.LastIndexOf('\\') + 1)..], a))) return false;
-        return makers.Any(m => Has(publisher, m.Signer) && (m.Details.Length == 0 || m.Details.Any(d => Has(details, d))));
+        var file = below[(below.LastIndexOf('\\') + 1)..];
+        if (OrdinaryApps.Any(a => Has(details, a) || Has(file, a))) return false;
+        return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
     }
 
-    /// <summary>True for helpers known by a folder that only Windows itself writes to, with no signature to check.</summary>
-    public static bool IsInWindowsKeptFolder(string fullPath, SystemFolders folders)
+    /// <summary>The full name of the Store package a program is in, when it is one of <see cref="Packages"/>.</summary>
+    public static string? PackageOf(string fullPath, SystemFolders folders)
     {
-        if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
-        if (below.StartsWith(InkFolder, StringComparison.OrdinalIgnoreCase)) return true;
         const string store = @"WindowsApps\";
-        if (!below.StartsWith(store, StringComparison.OrdinalIgnoreCase)) return false;
+        if (BelowProgramFiles(fullPath, folders) is not { } below || !below.StartsWith(store, StringComparison.OrdinalIgnoreCase)) return null;
         // Name_Version_Architecture_Resource_PublisherId\program.exe
         var end = below.IndexOf('\\', store.Length);
-        if (end < 0) return false;
-        var parts = below[store.Length..end].Split('_');
+        if (end < 0) return null;
+        var name = below[store.Length..end];
+        var parts = name.Split('_');
         return parts.Length == 5 && Packages.Any(p =>
             string.Equals(parts[4], p.PublisherId, StringComparison.OrdinalIgnoreCase) &&
             (p.Name.EndsWith('.') ? parts[0].StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)
-                                  : string.Equals(parts[0], p.Name, StringComparison.OrdinalIgnoreCase)));
+                                  : string.Equals(parts[0], p.Name, StringComparison.OrdinalIgnoreCase))) ? name : null;
+    }
+
+    // ---------- WebView2 ----------
+
+    /// <summary>
+    /// Windows' own programs that show web content with WebView2. Not Explorer, PowerShell and the like: a child can use
+    /// those to start it, or to run a script that shows any website in it.
+    /// </summary>
+    private static readonly HashSet<string> WindowsWebViewHosts = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "SearchHost.exe", "SearchApp.exe", "StartMenuExperienceHost.exe", "SystemSettings.exe",
+    };
+
+    public static bool IsWebView(string fullPath) =>
+        fullPath.Replace('/', '\\').EndsWith(@"\msedgewebview2.exe", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// WebView2 is a whole web browser that other programs show inside themselves, and the website rules don't reach it.
+    /// So it is judged by the program it belongs to. This finds that program, or null when it has gone.
+    /// </summary>
+    public static RunningProgram? WebViewHost(int processId, Func<int, RunningProgram?> look)
+    {
+        var current = look(processId);
+        for (var depth = 0; current is not null && depth < 10; depth++)
+        {
+            // Windows reuses process numbers: a "parent" that started later is some other program.
+            if (look(current.ParentId) is not { Path: { } path } parent || parent.Started > current.Started) return null;
+            if (!IsWebView(path)) return parent;
+            current = parent;
+        }
+        return null;
+    }
+
+    /// <summary>True for one of Windows' own programs, in the Windows folder, that may show web content.</summary>
+    public static bool IsWindowsWebViewHost(string hostPath, SystemFolders folders)
+    {
+        var path = hostPath.Replace('/', '\\');
+        return WindowsWebViewHosts.Contains(path[(path.LastIndexOf('\\') + 1)..]) &&
+               (path.StartsWith(Path.Combine(folders.Windows, "SystemApps").Replace('/', '\\') + "\\", StringComparison.OrdinalIgnoreCase) ||
+                path.StartsWith(Path.Combine(folders.Windows, "ImmersiveControlPanel").Replace('/', '\\') + "\\", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string? BelowProgramFiles(string fullPath, SystemFolders folders)
