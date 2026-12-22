@@ -139,6 +139,7 @@ public static class CliCommands
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
+        if (PcHelpers.PackageOf(path, ProgramFiles.Folders) is { } package) Console.WriteLine($"package={NativeMethods.DescribePackage(package)}");
         return 0;
     }
 

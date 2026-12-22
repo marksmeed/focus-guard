@@ -101,7 +101,7 @@ internal static class NativeMethods
 
     // ---------- Store packages ----------
 
-    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    [DllImport("kernelbase.dll", CharSet = CharSet.Unicode)] // kernel32 doesn't have this one
     private static extern int GetStagedPackageOrigin(string packageFullName, out int origin);
 
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
@@ -129,6 +129,22 @@ internal static class NativeMethods
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
         {
             return null;
+        }
+    }
+
+    /// <summary>What Windows says about a package, for check-app.</summary>
+    public static string DescribePackage(string packageFullName)
+    {
+        try
+        {
+            var result = GetStagedPackageOrigin(packageFullName, out var origin);
+            uint length = 0;
+            var pathResult = GetStagedPackagePathByFullName(packageFullName, ref length, null);
+            return $"origin={origin} (result {result}), path length={length} (result {pathResult}), folder={TrustedPackageFolder(packageFullName) ?? "(none)"}";
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return ex.Message;
         }
     }
 

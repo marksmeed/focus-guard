@@ -94,13 +94,16 @@ if (Test-Path $updater) {
     $result = & $service check-app $updater
     Check 'Edge updater is left open' ($result -contains 'helper=True') ($result -join ' ')
 }
-# Windows' own Store packages and the touch keyboard, as they really are here (shown only: what is installed varies).
+# Windows' own Store packages and the touch keyboard, as they really are here.
 $found = 0
 Get-ChildItem "$env:ProgramFiles\WindowsApps\*\*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'SecHealthUI|MicrosoftWindows\.|AppRuntime|WidgetsPlatform' } | Select-Object -First 8 | ForEach-Object {
     $script:found++
     $result = & $service check-app $_.FullName
-    Write-Host "PACKAGE $($result[1]) owner=$((Get-Acl $_.FullName).Owner)  $($_.FullName)"
+    Check "left open: $($_.FullName.Split('\')[3])\$($_.Name)" ($result -contains 'helper=True') ($result -join ' ')
 }
+$made = "$env:ProgramFiles\WindowsApps\MicrosoftWindows.FgTest_1.0.0.0_x64__cw5n1h2txyewy\game.exe"
+$result = & $service check-app $made
+Check 'a made-up Windows package is not left open' ($result -contains 'helper=False') ($result -join ' ')
 Write-Host "NOTE  $found programs in Windows' own Store packages"
 Get-ChildItem "$env:ProgramFiles\Common Files\microsoft shared\ink\*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
     $result = & $service check-app $_.FullName; Write-Host "INK $($_.Name) $($result[1]) $($result[2])" }
