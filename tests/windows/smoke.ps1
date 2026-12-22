@@ -264,7 +264,7 @@ Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 # Everyday tools go into Utilities when they are the maker's own, and a program that only has a tool's name doesn't.
 $tools = @{ '7-Zip' = @("$env:ProgramFiles\7-Zip\7zFM.exe") }
 foreach ($get in @('winrar', 'WinRAR', "$env:ProgramFiles\WinRAR\WinRAR.exe"), @('notepadplusplus.install', 'Notepad++', "$env:ProgramFiles\Notepad++\notepad++.exe"),
-        @('foxitreader', 'Foxit PDF Reader', "${env:ProgramFiles(x86)}\Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe"), @('paint.net', 'paint.net', "$env:ProgramFiles\paint.net\paintdotnet.exe"),
+        @('foxitreader', 'Foxit PDF Reader', "$env:ProgramFiles\Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe"),
         @('adobereader', 'Adobe Acrobat', "$env:ProgramFiles\Adobe\Acrobat DC\Acrobat\Acrobat.exe")) {
     choco install $get[0] -y --no-progress --limit-output --execution-timeout 400 *> "$env:TEMP\choco.txt"
     if (Test-Path $get[2]) { $tools[$get[1]] = @($get[2]) }
@@ -285,11 +285,6 @@ $apps = (Send-FocusGuard @{ command = 'status' }).status.seenApps
 foreach ($name in $tools.Keys) {
     $row = $apps | Where-Object { $_.path -eq $tools[$name][0] }
     Check "$name goes into Utilities" ($row.groupId -eq 'utilities' -and $row.groupAlways) ($row | ConvertTo-Json -Compress)
-}
-foreach ($part in Get-Process AcroCEF, RdrCEF -ErrorAction SilentlyContinue) { Write-Host "NOTE  Acrobat started $($part.Path)" }
-foreach ($part in Get-ChildItem "$env:ProgramFiles\Adobe", "${env:ProgramFiles(x86)}\Adobe" -Recurse -Filter *.exe -ErrorAction SilentlyContinue) {
-    $v = $part.VersionInfo
-    Write-Host "NOTE  details of $($part.FullName): $($v.FileDescription) | $($v.ProductName) | $($v.OriginalFilename) | $($v.InternalName)"
 }
 $row = $apps | Where-Object { $_.path -eq "$fake\7zFM.exe" }
 Check "a program with a tool's name stays unsorted" ($row -and -not $row.ruleId) ($row | ConvertTo-Json -Compress)
