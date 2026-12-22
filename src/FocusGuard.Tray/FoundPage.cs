@@ -215,7 +215,7 @@ internal sealed class FoundPage : UserControl
         {
             var n = _items.Count(i => ViewOf(i) == view);
             pill.Text = n > 0 ? $"{NameOf(view)} ({n})" : NameOf(view);
-            pill.Visible = n > 0 || view == _view;
+            pill.Visible = n > 0 || (view == _view && !(_loading && _items.Count == 0));
         }
         var names = _items.Count(i => i.Send is not null);
         _names.Text = $"Names to send ({names})";
@@ -253,7 +253,7 @@ internal sealed class FoundPage : UserControl
         }
         var save = ToSave();
         var changed = save.Any(c => _picked.ContainsKey(c.Path));
-        _accept.Enabled = save.Count > 0;
+        _accept.Visible = save.Count > 0;
         _accept.SetText(save.Count == 0 ? "Save" : changed || _view is View.YouChoose or View.Sorted ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : _view switch
         {
             View.LeaveOpen => save.Count == 1 ? "Leave it open" : $"Leave all {save.Count} open",
@@ -262,6 +262,7 @@ internal sealed class FoundPage : UserControl
         });
         _hint.Text = _view switch
         {
+            _ when _items.Count == 0 => "",
             View.YouChoose => "These depend on your family, or we don’t know them. Choose for each one, then save.",
             View.Sorted => "These are already on a list, or this PC needs them.",
             _ => "Change any you don’t agree with first. Nothing happens until you press the button.",
@@ -317,10 +318,14 @@ internal sealed class FoundList : Control
 {
     private const int RowHeight = 68;
     private const int ChoiceWidth = 200;
+    /// <summary>Added when what a program does needs a second line.</summary>
+    private const int SecondLine = 19;
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5, Visible = false };
     private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
     private List<(FoundItem Item, (Group Group, string? GroupId)? Choice)> _rows = new();
+    /// <summary>Where each row starts, and after the last one where they end.</summary>
+    private int[] _tops = { 0 };
     private int _hover = -1;
 
     public FoundList()
@@ -352,12 +357,26 @@ internal sealed class FoundList : Control
 
     private void UpdateScroll()
     {
-        var total = _rows.Count * RowHeight;
         var visible = Math.Max(1, Height);
+        var total = Measure(Width);
         _scroll.Visible = total > visible;
+        if (_scroll.Visible) total = Measure(ContentWidth); // The scroll bar takes room, so more lines may wrap.
         _scroll.Maximum = Math.Max(0, total - 1);
         _scroll.LargeChange = visible;
         _scroll.Value = _scroll.Visible ? Math.Min(_scroll.Value, Math.Max(0, total - visible)) : 0;
+    }
+
+    /// <summary>Works out where the rows go at this width, and how tall they are together.</summary>
+    private int Measure(int width)
+    {
+        var room = ChoiceBounds(new Rectangle(0, 0, width, RowHeight)).X - TextLeft - 12;
+        _tops = new int[_rows.Count + 1];
+        for (var i = 0; i < _rows.Count; i++)
+        {
+            var wraps = !Sending && TextRenderer.MeasureText(_rows[i].Item.What, Theme.Body, Size.Empty, TextFormatFlags.NoPrefix).Width > room;
+            _tops[i + 1] = _tops[i] + RowHeight + (wraps ? SecondLine : 0);
+        }
+        return _tops[^1];
     }
 
     protected override void OnResize(EventArgs e)
@@ -369,18 +388,24 @@ internal sealed class FoundList : Control
     protected override void OnMouseWheel(MouseEventArgs e)
     {
         base.OnMouseWheel(e);
-        if (_scroll.Visible) _scroll.Value = Math.Clamp(_scroll.Value - Math.Sign(e.Delta) * RowHeight * 2, 0, Math.Max(0, _rows.Count * RowHeight - Height));
+        if (_scroll.Visible) _scroll.Value = Math.Clamp(_scroll.Value - Math.Sign(e.Delta) * RowHeight * 2, 0, Math.Max(0, _tops[^1] - Height));
     }
 
     private int RowAt(int y)
     {
-        var i = (y + _scroll.Value) / RowHeight;
-        return i >= 0 && i < _rows.Count ? i : -1;
+        var at = y + _scroll.Value;
+        for (var i = 0; i < _rows.Count; i++) if (at >= _tops[i] && at < _tops[i + 1]) return i;
+        return -1;
     }
 
-    private Rectangle RowBounds(int i) => new(0, i * RowHeight - _scroll.Value, ContentWidth, RowHeight);
+    private Rectangle RowBounds(int i) => new(0, _tops[i] - _scroll.Value, ContentWidth, _tops[i + 1] - _tops[i]);
     private static Rectangle ChoiceBounds(Rectangle row) => new(row.Right - ChoiceWidth - 12, row.Y + 8, ChoiceWidth, 30);
     private static Rectangle NotRightBounds(Rectangle row) => new(row.Right - ChoiceWidth - 12, row.Y + 42, ChoiceWidth, 18);
+
+    private const int TextLeft = 62;
+
+    /// <summary>What to press to choose: the box with the menu, or "Take off" in the list to send.</summary>
+    private Rectangle PressBounds(int i) => Sending ? NotRightBounds(RowBounds(i)) : ChoiceBounds(RowBounds(i));
 
     private bool CanChoose(FoundItem item) => Sending ? !item.Sent : !item.AlwaysOpen;
 
@@ -388,11 +413,11 @@ internal sealed class FoundList : Control
     {
         base.OnMouseMove(e);
         var i = RowAt(e.Y);
-        Cursor = i >= 0 && ((ChoiceBounds(RowBounds(i)).Contains(e.Location) && CanChoose(_rows[i].Item)) || (!Sending && NotRightBounds(RowBounds(i)).Contains(e.Location)))
+        Cursor = i >= 0 && ((PressBounds(i).Contains(e.Location) && CanChoose(_rows[i].Item)) || (!Sending && NotRightBounds(RowBounds(i)).Contains(e.Location)))
             ? Cursors.Hand : Cursors.Default;
         if (i == _hover) return;
         _hover = i;
-        // The line may be too long for a narrow window, so the tip has all of it.
+        // Two lines may be too few in a narrow window, so the tip has all of it.
         _tip.SetToolTip(this, i < 0 ? "" : Sending ? "" : $"{_rows[i].Item.What}{Environment.NewLine}{_rows[i].Item.Path}");
         Invalidate();
     }
@@ -413,7 +438,7 @@ internal sealed class FoundList : Control
         if (i < 0) return;
         var (item, choice) = _rows[i];
         if (!Sending && e.Button == MouseButtons.Left && NotRightBounds(RowBounds(i)).Contains(e.Location)) { NotRight?.Invoke(this, item); return; }
-        var button = ChoiceBounds(RowBounds(i));
+        var button = PressBounds(i);
         if (!CanChoose(item) || (e.Button == MouseButtons.Left && !button.Contains(e.Location))) return;
         if (Sending) { SendChanged?.Invoke(this, item); return; }
 
@@ -455,8 +480,9 @@ internal sealed class FoundList : Control
             return;
         }
         const TextFormatFlags line = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+        const TextFormatFlags lines = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
         using var border = new Pen(Theme.Border);
-        for (var i = Math.Max(0, _scroll.Value / RowHeight); i < _rows.Count && RowBounds(i).Y < Height; i++)
+        for (var i = Math.Max(0, RowAt(0)); i < _rows.Count && RowBounds(i).Y < Height; i++)
         {
             var (item, choice) = _rows[i];
             var row = RowBounds(i);
@@ -467,7 +493,7 @@ internal sealed class FoundList : Control
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.DrawImage(AppIcons.For(item.Path, item.Name, 32), row.X + 16, row.Y + 16, 32, 32);
 
-            var x = row.X + 62;
+            var x = row.X + TextLeft;
             var width = ChoiceBounds(row).X - x - 12;
             var name = Sending ? item.Send!.Name : item.Name;
             var company = Sending ? item.Send!.Company : item.Company ?? "No company has signed it";
@@ -477,12 +503,12 @@ internal sealed class FoundList : Control
             var (what, note) = Sending
                 ? ($"{(item.Send!.Version.Length > 0 ? $"Version {item.Send.Version}. " : "")}Kind of folder: {item.Send.Folder}", $"File fingerprint: {item.Send.Sha256}")
                 : (item.What, item.WouldClose && !item.Decided ? "Blocking programs on no list would close this one" : "");
-            TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, 20), Theme.Text, line);
-            TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Y + 45, width, 17), Sending ? Theme.TextSecondary : Theme.Warn, line);
+            TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, row.Height - 48), Theme.Text, row.Height > RowHeight ? lines : line);
+            TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Sending ? Theme.TextSecondary : Theme.Warn, line);
 
             var (fore, back, text) = Pill(item, choice);
             var button = ChoiceBounds(row);
-            if (CanChoose(item))
+            if (CanChoose(item) && !Sending)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using var path = Theme.Rounded(new Rectangle(button.X, button.Y, button.Width - 1, button.Height - 1), 6);

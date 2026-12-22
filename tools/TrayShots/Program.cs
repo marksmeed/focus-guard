@@ -61,7 +61,7 @@ internal static class Program
         });
         SaveWindow("found-open", form, check: false);
         Check("found-open", found);
-        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names") })
+        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names"), ("SetTimes", "found-times") })
         {
             var show = typeof(FoundPage).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == "Show" && m.DeclaringType == typeof(FoundPage) && m.GetParameters().Length == 1);
             show.Invoke(found, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, view) });
@@ -69,7 +69,11 @@ internal static class Program
             Check(name, found);
         }
         form.Size = form.MinimumSize;
-        SaveWindow("found-narrow", form, check: false);
+        foreach (var (key, name) in new[] { ("found", "found-narrow"), ("now", "now-learning-narrow") })
+        {
+            showPage.Invoke(form, new object[] { key });
+            SaveWindow(name, form, check: false);
+        }
         form.Size = size;
         using (var notRight = new ReportDialog("FocusGuard 0.7.8, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusGuard said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
         {

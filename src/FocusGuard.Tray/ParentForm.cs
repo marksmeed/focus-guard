@@ -48,7 +48,7 @@ internal sealed class ParentForm : ChromeForm
     }
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
-    private readonly FlatButton _endLearning = new("End learning now", FlatButton.Kind.Secondary) { Visible = false };
+    private readonly FlatButton _endLearning = new("End learning", FlatButton.Kind.Secondary) { Visible = false };
     private readonly Segmented _duration = new() { Width = 520 };
     private readonly Card _nowRequests = new();
     private readonly FlowLayoutPanel _nowRequestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
@@ -526,14 +526,14 @@ internal sealed class ParentForm : ChromeForm
         else if (s.Learning is { Finished: true } done)
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
-            title = "Finished learning. Programs on no list are still open";
-            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "program needs" : "programs need")} you on the What we found page" : "Press Start blocking when you’re ready";
+            title = "Learning has finished";
+            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "program needs" : "programs need")} you. See What we found" : "Programs on no list are still open";
         }
         else if (s.Learning is { } learning)
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
-            title = $"Learning about this PC: {Learning.LeftText(learning.Until, now)}";
-            sub = "It won’t close anything you haven’t blocked or timed";
+            title = $"Learning: {Learning.LeftText(learning.Until, now)}";
+            sub = "Only what you’ve blocked is closed";
         }
         else
         {
@@ -549,7 +549,7 @@ internal sealed class ParentForm : ChromeForm
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
         _endLearning.Visible = !overrideRunning && s.Learning is not null;
-        _endLearning.SetText(s.Learning is { Finished: true } ? "Start blocking" : "End learning now");
+        _endLearning.SetText(s.Learning is { Finished: true } ? "Start blocking" : "End learning");
         _endLearning.SetKind(s.Learning is { Finished: true } ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary);
 
         var asks = Asks.From(s.PendingRequests);
@@ -1054,10 +1054,10 @@ internal sealed class ParentForm : ChromeForm
         credits.Margin = new Padding(4, 4, 0, 0);
 
         var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 334), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 396), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 750);
+        page.AutoScrollMinSize = new Size(0, 812);
         return page;
     }
 
@@ -1731,16 +1731,16 @@ internal sealed class ParentForm : ChromeForm
             using var icon = Theme.Icon(13f);
             TextRenderer.DrawText(g, Glyph, icon, new Rectangle(14, 0, 28, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
             // Room for the badge only when there is one; a label too long for one line wraps onto two rather than being cut.
-            var font = _selected ? new Font(Theme.Nav, FontStyle.Bold) : Theme.Nav;
-            var textWidth = Width - (_badge > 0 ? 90 : 52);
+            var textWidth = Width - (_badge > 0 ? 74 : 52);
+            using var bold = new Font(Theme.Nav, FontStyle.Bold);
+            var font = _selected && TextRenderer.MeasureText(g, Text, bold, Size.Empty, TextFormatFlags.NoPadding).Width <= textWidth ? bold : Theme.Nav;
             var flags = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
             var size = TextRenderer.MeasureText(g, Text, font, new Size(textWidth, Height), flags);
             var top = Math.Max(0, (Height - size.Height) / 2);
             TextRenderer.DrawText(g, Text, font, new Rectangle(48, top, textWidth, Height - top), fore, flags);
-            if (_selected) font.Dispose();
             if (_badge > 0)
             {
-                var r = new Rectangle(Width - 36, (Height - 22) / 2, 24, 22);
+                var r = new Rectangle(Width - 27, (Height - 22) / 2, 24, 22);
                 using var b = new SolidBrush(Color.White);
                 g.FillEllipse(b, r);
                 TextRenderer.DrawText(g, _badge.ToString(), Theme.BodyBold, r, Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
