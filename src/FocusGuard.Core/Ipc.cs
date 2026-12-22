@@ -257,6 +257,8 @@ public sealed record StatusInfo
     public List<ClosedGroup> ClosedNow { get; init; } = new();
     /// <summary>The next time today that a group's times open or close.</summary>
     public NextChange? Next { get; init; }
+    /// <summary>Website rules are on and a group such as gambling is blocked, which stays blocked when everything is allowed.</summary>
+    public bool SeriousBlocked { get; init; }
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
 
@@ -267,6 +269,8 @@ public sealed record StatusInfo
     public bool BrowserGamesOff { get; init; }
     /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
     public bool OtherBrowsersBlocked { get; init; } = true;
+    /// <summary>Settings from before the switch: other browsers follow the website rules switch, so turning rules on blocks them.</summary>
+    public bool OtherBrowsersFollowWebsites { get; init; }
     /// <summary>Every website rule, plus opened sites on no list.</summary>
     public List<SiteSummary> Sites { get; init; } = new();
     /// <summary>The ready-made website groups (porn, social media, games and so on).</summary>

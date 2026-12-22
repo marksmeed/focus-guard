@@ -13,18 +13,22 @@ public sealed record NextChange(string Name, bool Opens, DateTimeOffset At)
 /// <summary>What the Now page and the phone say about the normal rules right now, worked out from the groups' times.</summary>
 public static class ModeLine
 {
-    /// <summary>Groups on set times (not always allowed) that are closed now.</summary>
-    public static List<ClosedGroup> Closed(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone)
+    /// <summary>
+    /// Groups on set times (not always allowed) that are closed now. One whose daily limit is used up
+    /// (<paramref name="usedUp"/>) is closed for the rest of today, whatever its times say.
+    /// </summary>
+    public static List<ClosedGroup> Closed(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone, Func<AppGroup, bool>? usedUp = null)
     {
         var engine = new RuleEngine(new LimiterConfig(), new LimiterState(), zone);
-        return groups.Where(g => !g.AlwaysAllowed && !engine.IsInSchedule(g.Schedule, now))
-            .Select(g => new ClosedGroup(g.Name, Changes(g, now, zone).Where(c => c.Opens).Select(c => (DateTimeOffset?)c.At).FirstOrDefault()))
+        return groups.Where(g => !g.AlwaysAllowed && (usedUp?.Invoke(g) == true || !engine.IsInSchedule(g.Schedule, now)))
+            .Select(g => new ClosedGroup(g.Name, usedUp?.Invoke(g) == true ? null
+                : Changes(g, now, zone).Where(c => c.Opens).Select(c => (DateTimeOffset?)c.At).FirstOrDefault()))
             .ToList();
     }
 
-    /// <summary>The first time later today that any group's times open or close.</summary>
-    public static NextChange? Next(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone) =>
-        groups.Where(g => !g.AlwaysAllowed).SelectMany(g => Changes(g, now, zone)).OrderBy(c => c.At).FirstOrDefault();
+    /// <summary>The first time later today that any group's times open or close, leaving out groups whose limit is used up.</summary>
+    public static NextChange? Next(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone, Func<AppGroup, bool>? usedUp = null) =>
+        groups.Where(g => !g.AlwaysAllowed && usedUp?.Invoke(g) != true).SelectMany(g => Changes(g, now, zone)).OrderBy(c => c.At).FirstOrDefault();
 
     /// <summary>When a group's times open and close later today, in order. Back-to-back windows count as one.</summary>
     private static IEnumerable<NextChange> Changes(AppGroup group, DateTimeOffset now, TimeZoneInfo zone)

@@ -37,6 +37,17 @@ public class ModeLineTests
     }
 
     [Fact]
+    public void AGroupWhoseLimitIsUsedUpIsClosedForTheRestOfTodayAndLeftOutOfNext()
+    {
+        var groups = new[] { Group("Games", 9, 20), Group("Videos", 16, 20) };
+        bool usedUp(AppGroup g) => g.Name == "Games";
+        var closed = ModeLine.Closed(groups, At(10), TimeZoneInfo.Utc, usedUp);
+        Assert.Equal(new[] { "Games", "Videos" }, closed.Select(c => c.Name));
+        Assert.Null(closed[0].OpensAt);
+        Assert.Equal("Videos", ModeLine.Next(groups, At(10), TimeZoneInfo.Utc, usedUp)?.Name);
+    }
+
+    [Fact]
     public void NextIsTheFirstChangeLaterToday()
     {
         var groups = new[] { Group("Games", 16, 20), Group("Videos", 12, 18) };

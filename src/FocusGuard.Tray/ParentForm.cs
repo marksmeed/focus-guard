@@ -415,7 +415,7 @@ internal sealed class ParentForm : ChromeForm
         extraHeader.Controls.AddRange(new Control[] { extraTitle, extraHint });
         var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 112, ColumnCount = 3, BackColor = Theme.CardBg };
         for (var i = 0; i < 3; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
-        var everything = new Tile(Theme.Glyph.Party, "Allow everything", "Every app and site works");
+        var everything = new Tile(Theme.Glyph.Party, "Allow everything", "Every app and website");
         var homework = new Tile(Theme.Glyph.Book, "Homework mode", "Always-allowed apps, plus any groups you allow for homework");
         var unlock = new Tile(Theme.Glyph.Key, "Unlock one thing", "Pick an app or website");
         _tiles.AddRange(new[] { homework, everything, unlock });
@@ -547,6 +547,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void ShowNowStatus(StatusInfo s)
     {
+        if (_tiles.Count > 1) { _tiles[1].Hint = s.SeriousBlocked ? "Every app and most websites" : "Every app and website"; _tiles[1].Invalidate(); }
         var now = DateTimeOffset.Now;
         var unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem).ToList();
         string title, sub;
@@ -555,13 +556,13 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = "Everything allowed";
-            sub = $"Every app and site works. Ends at {Format.When(s.ModeUntil!.Value)}.";
+            sub = $"{(s.SeriousBlocked ? "Every app works, and every website except blocked groups such as gambling." : "Every app and website works.")} {Format.EndsAt(s.ModeUntil!.Value)}";
         }
         else if (s.Mode == "HomeworkMode")
         {
             _statusBadge.Set(Theme.Glyph.Book, Theme.Ok, Theme.OkBg);
             title = "Homework mode";
-            sub = $"{HomeworkLine(s.Groups)}.{(s.Learning is null ? "" : " A game we don’t know can stay open until you start blocking.")} Ends at {Format.When(s.ModeUntil!.Value)}.";
+            sub = $"{HomeworkLine(s.Groups)}.{(s.Learning is null ? "" : " A game FocusGuard doesn’t know can stay open until you start blocking.")} {Format.EndsAt(s.ModeUntil!.Value)}";
         }
         else if (unlocks.Count > 0)
         {
@@ -576,7 +577,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Shield, Theme.TextSecondary, Theme.WindowBg);
             title = "Blocking is off";
-            sub = "Every app works. Turn the switch on to use your rules again.";
+            sub = "Every app and website works. Turn the switch on to use your rules again.";
         }
         else if (s.Learning is { Finished: true } done)
         {
@@ -588,7 +589,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
             title = "Learning mode";
-            sub = $"FocusGuard is learning this PC until {learning.Until.ToLocalTime():dddd}. Apps it doesn’t know stay open; only what you’ve blocked or timed is closed.";
+            sub = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}. Until then, apps it doesn’t know stay open. Apps you have blocked or given set times still follow your rules.";
         }
         else
         {
@@ -598,7 +599,7 @@ internal sealed class ParentForm : ChromeForm
                 : NormalLine(s.ClosedNow);
             if (s.PcAllowed && s.Next is { } next)
             {
-                _nextChip.Text = "Next: " + next.Text(Format.When(next.At));
+                _nextChip.Text = "Next: " + next.Text(next.At.ToLocalTime().TimeOfDay == TimeSpan.Zero ? "midnight" : next.At.ToLocalTime().ToString("HH:mm"));
                 _nextChip.Visible = true;
             }
         }
@@ -1555,12 +1556,11 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>What normal rules mean right now: "Games are closed until 16:00. Always-allowed apps work."</summary>
     internal static string NormalLine(IReadOnlyList<ClosedGroup> closed)
     {
-        if (closed.Count == 0) return "Every group's times are open. Blocked apps stay closed.";
+        if (closed.Count == 0) return "All groups are open at the moment. Blocked apps stay closed.";
         var names = ModeLine.List(closed.Select(c => c.Name).ToList());
-        var verb = closed.Count == 1 ? "is" : "are";
         var opens = closed.Where(c => c.OpensAt is not null).Select(c => c.OpensAt!.Value).DefaultIfEmpty().Min();
-        var when = closed.All(c => c.OpensAt == opens) && opens != default ? $" until {Format.When(opens)}" : closed.All(c => c.OpensAt is null) ? " for the rest of today" : " for now";
-        return $"{names} {verb} closed{when}. Always-allowed apps work.";
+        var when = closed.All(c => c.OpensAt == opens) && opens != default ? $" {Format.Until(opens)}" : closed.All(c => c.OpensAt is null) ? " for the rest of today" : " for now";
+        return $"The {names} {(closed.Count == 1 ? "group is" : "groups are")} closed{when}. Always-allowed apps still work.";
     }
 
     /// <summary>"Daily limit: 1h on school days, 3h at weekends." or "No daily limit."</summary>
