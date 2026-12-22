@@ -65,6 +65,10 @@ public sealed record PhoneCommand
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
+    /// <summary>Several items in one answer, instead of Rule.</summary>
+    public List<string>? Rules { get; init; }
+    /// <summary>For "startOverride": the ones asked for together that the parent didn't allow.</summary>
+    public List<string>? NotRules { get; init; }
     public int Minutes { get; init; }
     public bool? On { get; init; }
     /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>
@@ -106,8 +110,8 @@ public static class PhoneSnapshots
         mode = s.Mode,
         until = s.ModeUntil,
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
-            .Select(o => new { rule = o.RuleId, name = RuleName(s, o.RuleId), until = o.Until }).ToList(),
-        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = r.ItemName, minutes = r.Minutes, at = r.At }).ToList(),
+            .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
+        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : g.DailyLimitMinutes, always = g.AlwaysAllowed ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         maxMinutes = Override.MaxMinutes,
         defaultGroup = s.DefaultGroup,
@@ -160,7 +164,7 @@ public static class PhoneSnapshots
 
     public static object Activity(IEnumerable<ActivityEntry> entries) => new
     {
-        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = e.ItemName, detail = e.Detail }).ToList(),
+        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail }).ToList(),
     };
 
     private static string RuleName(StatusInfo s, string? ruleId)

@@ -53,7 +53,7 @@ internal static class Theme
         public const string Party = "\uE899";
         public const string Lock = "\uE72E";
         public const string Hourglass = "\uE916";
-        public const string Blocked = "\uE733";
+        public const string Blocked = "\uE711"; // Cancel (an X): in both Segoe MDL2 Assets (Windows 10) and Segoe Fluent Icons
         public const string Info = "\uE946";
         public const string Search = "\uE721";
         public const string ChevronDown = "\uE70D";
@@ -290,6 +290,13 @@ internal sealed class Segmented : Control
         Invalidate();
     }
 
+    /// <summary>Selects an item without raising SelectionChanged.</summary>
+    public void Select(int index)
+    {
+        _selected = Math.Clamp(index, 0, Math.Max(0, _items.Count - 1));
+        Invalidate();
+    }
+
     public object? SelectedValue => _items.Count == 0 ? null : _items[_selected].Value;
     public string SelectedLabel => _items.Count == 0 ? "" : _items[_selected].Label;
 
@@ -352,7 +359,6 @@ internal sealed class GlyphBadge : Control
     public string Glyph { get; set; } = Theme.Glyph.Shield;
     public Color Tint { get; set; } = Theme.Accent;
     public Color Circle { get; set; } = Theme.AccentLight;
-    public Image? Badge { get; set; }
 
     public void Set(string glyph, Color tint, Color circle)
     {
@@ -369,7 +375,6 @@ internal sealed class GlyphBadge : Control
         using (var b = new SolidBrush(Circle)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
         using var font = Theme.Icon(Width * 0.36f);
         TextRenderer.DrawText(g, Glyph, font, ClientRectangle, Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        if (Badge is not null) g.DrawImage(Badge, Width - 20, Height - 20, 20, 20);
     }
 }
 

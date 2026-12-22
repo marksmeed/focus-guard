@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page and the report dialog.
+/// the Activity page, the report dialog, the pop-up for several apps at once and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -43,6 +43,17 @@ internal static class Program
         Save("phones-list");
         showPage.Invoke(form, new object[] { "activity" });
         Save("activity");
+        // Activity with repeats joined and a filter chosen.
+        var list = typeof(ParentForm).GetField("_activity", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        var now = DateTimeOffset.Now;
+        var entries = new List<ActivityEntry>();
+        for (var i = 0; i < 12; i++) entries.Add(new ActivityEntry(now.AddMinutes(-i), ActivityType.Blocked, "wa_3rd_party_host_64", "Not on the allowed list"));
+        entries.Add(new ActivityEntry(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."));
+        entries.Add(new ActivityEntry(now.AddMinutes(-30), ActivityType.Setting, "Parent panel", "Opened with the PIN at this PC"));
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries });
+        Save("activity-joined");
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
+        Save("activity-to-check");
         var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
@@ -70,7 +81,46 @@ internal static class Program
             picture.Save(Path.Combine(folder, "report.png"), ImageFormat.Png);
             Check("report", report);
         }
+        var soon = DateTimeOffset.Now.AddSeconds(28);
+        using (var popUp = new BlockedDialog())
+        {
+            popUp.Add(new[] { "Steam", "Steam Client WebHelper", "Steam Client Service", "Counter-Strike 2" }
+                .Select((n, i) => new NoticeItem($"app{i}", n, i == 3 ? NoticeKind.Closed : NoticeKind.Countdown, "Not on the allowed list") { ClosesAt = i == 3 ? null : soon }));
+            popUp.Show();
+            SaveWindow("several-closing", popUp);
+        }
+        using (var popUp = new BlockedDialog())
+        {
+            popUp.Add(Enumerable.Range(1, 9).Select(i => new NoticeItem($"app{i}", $"Game {i}", NoticeKind.Closed, "Blocked")));
+            popUp.Show();
+            SaveWindow("many-closed", popUp, check: false); // Its list scrolls.
+        }
+        using (var pin = new PinPromptDialog(about: "This allows 12 things for 15 minutes: " + string.Join(", ", Enumerable.Range(1, 12).Select(i => $"A program with quite a long name no. {i}")) + "."))
+        {
+            pin.Show();
+            SaveWindow("pin-several", pin);
+        }
+        var asked = DateTimeOffset.Now;
+        form.ShowStatus(status with
+        {
+            PendingRequests = new() { new(asked, "a", "Steam", 30), new(asked, "b", "Steam Client WebHelper", 30), new(asked, "c", "Counter-Strike 2", 30), new(asked.AddMinutes(-3), "d", "Minecraft", 15) },
+        });
+        showPage.Invoke(form, new object[] { "requests" });
+        SaveWindow("requests-several", form, check: false);
+        showPage.Invoke(form, new object[] { "now" });
+        SaveWindow("now-several", form, check: false);
         return faults == 0 ? 0 : 1;
+
+        void SaveWindow(string name, Form window, bool check = true)
+        {
+            Application.DoEvents();
+            using var picture = new Bitmap(window.Width, window.Height);
+            window.DrawToBitmap(picture, new Rectangle(Point.Empty, window.Size));
+            var file = Path.Combine(folder, name + ".png");
+            picture.Save(file, ImageFormat.Png);
+            Console.WriteLine($"SHOT {name} {Convert.ToBase64String(File.ReadAllBytes(file))}");
+            if (check) Check(name, window);
+        }
 
         void Save(string name)
         {
