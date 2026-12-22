@@ -117,7 +117,21 @@ internal static class ProgramFiles
             // No details to read.
         }
         if (Facts.Count > 5000) Facts.Clear();
-        return Facts[key] = new ProgramFacts(NativeMethods.TrustedPublisher(path), details);
+        return Facts[key] = new ProgramFacts(NativeMethods.TrustedPublisher(path), details, HasBrowserEngine(path));
+    }
+
+    private static bool HasBrowserEngine(string path)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(path);
+            return folder is not null && Directory.EnumerateDirectories(folder).Prepend(folder)
+                .Any(f => File.Exists(Path.Combine(f, "chrome.dll")) || File.Exists(Path.Combine(f, "xul.dll")));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Changes when the file is replaced: its path, size and dates. Null when there is no such file.</summary>

@@ -29,11 +29,27 @@ public class SecuritySoftwareTests
     [InlineData(@"C:\Program Files\AVAST Software\Browser\Application\x.exe", "O=Avast Software s.r.o.", "Avast Secure Browser")]
     [InlineData(@"C:\Program Files\Bitdefender\x\obk.exe", "O=Bitdefender SRL", "Bitdefender Safepay")]
     [InlineData(@"C:\Program Files\Avast Software\Avast\AvastBrowser.exe", "O=Avast Software s.r.o.", "")]
+    [InlineData(@"C:\Program Files\Norton\Neo\x.exe", "O=Gen Digital Inc.", "Norton Neo | Norton Neo")]
+    [InlineData(@"C:\Program Files\Norton\x\x.exe", "O=Gen Digital Inc.", "Avast Browser | Avast | x.exe")]
+    [InlineData(@"C:\Program Files\Norton\x\chrome.exe", "O=Gen Digital Inc.", "")]
+    [InlineData(@"C:\Program Files\Norton\x\y.exe", "O=Gen Digital Inc.", " |  | launcher.exe | ")]
     [InlineData(@"C:\Users\kid\Downloads\AvastUI.exe", "O=Avast Software s.r.o.", "")]
     [InlineData(@"C:\Program Files\AvastUI.exe", "O=Avast Software s.r.o.", "")]
     [InlineData(@"C:\Program Files (x86)\Steam\steam.exe", "O=Valve Corp.", "Steam")]
     public void TheirBrowsersAndEverythingElseFollowTheRules(string path, string publisher, string details) =>
         Assert.False(Is(path, publisher, details));
+
+    [Theory]
+    [InlineData("ESET Operating Memory Scanner | ESET Security")]
+    [InlineData("Operations centre | Neon theme helper")]
+    [InlineData("Browser protection service | WebAdvisor")]
+    public void PartsOfOtherWordsDontMakeABrowser(string details) =>
+        Assert.True(Is(@"C:\Program Files\ESET\ESET Security\x.exe", "O=\"ESET, spol. s r.o.\"", details));
+
+    [Fact]
+    public void AProgramWithABrowserEngineBesideItIsABrowser() =>
+        Assert.False(SecuritySoftware.IsSecuritySoftware(@"C:\Program Files\Norton\x\y.exe", Folders,
+            _ => new ProgramFacts("O=Gen Digital Inc.", "Norton", HasBrowserEngine: true), Array.Empty<string>));
 
     [Fact]
     public void AnyMakerCountsWhenWindowsRunsItsAntivirusProtected()
@@ -42,7 +58,8 @@ public class SecuritySoftwareTests
         Assert.True(Is(ui, "O=New Maker Ltd"));
         Assert.False(Is(ui, "O=New Maker Ltd", engineRuns: false));
         Assert.False(Is(ui, "O=Valve Corp.")); // a game put in the antivirus folder
-        Assert.False(Is(@"C:\Program Files\New Maker\Game\game.exe", "O=New Maker Ltd")); // the same maker's other programs
+        Assert.True(Is(@"C:\Program Files\New Maker\Window\ui.exe", "O=New Maker Ltd")); // beside the engine's folder
+        Assert.False(Is(@"C:\Program Files\Other\game.exe", "O=New Maker Ltd"));
         Assert.False(Is(@"C:\ProgramData\Microsoft\Windows Defender\Platform\4\game.exe", "O=Microsoft Corporation"));
     }
 }

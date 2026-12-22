@@ -4,7 +4,8 @@ namespace FocusGuard.Core;
 /// renaming or moving the file doesn't change them.</summary>
 /// <param name="Publisher">The signer's certificate subject, only when the signature is valid. Null otherwise.</param>
 /// <param name="Details">The description, product name and original file name from the file's details, in one text.</param>
-public sealed record ProgramFacts(string? Publisher, string Details);
+/// <param name="HasBrowserEngine">Chrome's or Firefox's engine is in the program's folder or one folder below.</param>
+public sealed record ProgramFacts(string? Publisher, string Details, bool HasBrowserEngine = false);
 
 /// <summary>What <see cref="PcHelpers"/> needs to ask Windows about programs.</summary>
 /// <param name="Facts">Reads a file's signer and details. Slow, so only asked for programs already in a maker's folder.</param>
@@ -103,8 +104,8 @@ public static class PcHelpers
         if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
         var makers = Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (makers.Count == 0) return false;
-        var (publisher, details) = lookup.Facts(fullPath);
-        if (publisher is null) return false;
+        var (publisher, details, isBrowser) = lookup.Facts(fullPath);
+        if (publisher is null || isBrowser) return false;
         var file = below[(below.LastIndexOf('\\') + 1)..];
         if (OrdinaryApps.Any(a => Has(details, a) || Has(file, a))) return false;
         return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));

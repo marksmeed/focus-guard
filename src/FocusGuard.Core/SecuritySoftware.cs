@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+
 namespace FocusGuard.Core;
 
 /// <summary>
@@ -20,21 +22,19 @@ public static class SecuritySoftware
     };
 
     /// <summary>Extras from the same companies that are web browsers or VPNs. The rules decide about those, as for any other.</summary>
-    private static readonly string[] OrdinaryApps =
-    {
-        "Secure Browser", "Private Browser", "Safe Browser", "SafeZone", "Safepay", "AvastBrowser", "AVGBrowser", "NortonBrowser",
-        "AviraBrowser", "CCleanerBrowser", "Opera", "Chromium", "VPN",
-    };
+    private static readonly Regex OrdinaryApps = new(
+        @"Browser\s*(\.exe)?\s*(\||$)|(Secure|Private|Safe) Browser|SafeZone|Safepay|VPN|\b(Neo|Opera|Chromium)\b|(^|\|)\s*(chrome|browser|launcher)\.exe\s*(\||$)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <param name="protectedPrograms">Paths of the programs Windows is running as protected antivirus now.</param>
     public static bool IsSecuritySoftware(string fullPath, SystemFolders folders, Func<string, ProgramFacts> facts, Func<IReadOnlyCollection<string>> protectedPrograms)
     {
         var path = (fullPath ?? "").Replace('/', '\\');
-        if (!IsInstalled(path, folders)) return false;
-        var (publisher, details) = facts(path);
-        if (publisher is null || Signers.Organisation(publisher) is not { Length: > 0 } company) return false;
+        if (TopFolder(path, folders) is null) return false;
+        var (publisher, details, isBrowser) = facts(path);
+        if (publisher is null || isBrowser || Signers.Organisation(publisher) is not { Length: > 0 } company) return false;
         var file = path[(path.LastIndexOf('\\') + 1)..];
-        if (OrdinaryApps.Any(a => details.Contains(a, StringComparison.OrdinalIgnoreCase) || file.Contains(a, StringComparison.OrdinalIgnoreCase))) return false;
+        if (OrdinaryApps.IsMatch($"{file} | {details}")) return false;
         if (Companies.Any(c => Signers.IsBy(publisher, c))) return true;
 
         // Microsoft makes far more than antivirus, and Defender has its own rule.
@@ -42,15 +42,23 @@ public static class SecuritySoftware
         return protectedPrograms().Any(p =>
         {
             var other = p.Replace('/', '\\');
-            return IsInstalled(other, folders) &&
-                   path.StartsWith(other[..(other.LastIndexOf('\\') + 1)], StringComparison.OrdinalIgnoreCase) &&
+            return TopFolder(other, folders) is { } top && !top.EndsWith(@"\Common Files\", StringComparison.OrdinalIgnoreCase) &&
+                   path.StartsWith(top, StringComparison.OrdinalIgnoreCase) &&
                    Signers.IsBy(facts(other).Publisher, company);
         });
     }
 
-    /// <summary>In a folder of its own below Program Files or ProgramData.</summary>
-    private static bool IsInstalled(string path, SystemFolders folders) =>
-        new[] { folders.ProgramFiles, folders.ProgramFilesX86, folders.ProgramData }.Any(root =>
-            !string.IsNullOrWhiteSpace(root) && path.StartsWith(root.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) &&
-            path.IndexOf('\\', root.TrimEnd('\\').Length + 1) > 0);
+    /// <summary>The first folder below Program Files or ProgramData, ending in a backslash. Null when it isn't in one.</summary>
+    private static string? TopFolder(string path, SystemFolders folders)
+    {
+        foreach (var root in new[] { folders.ProgramFiles, folders.ProgramFilesX86, folders.ProgramData })
+        {
+            if (string.IsNullOrWhiteSpace(root)) continue;
+            var start = root.TrimEnd('\\') + "\\";
+            if (!path.StartsWith(start, StringComparison.OrdinalIgnoreCase)) continue;
+            var end = path.IndexOf('\\', start.Length);
+            return end < 0 ? null : path[..(end + 1)];
+        }
+        return null;
+    }
 }
