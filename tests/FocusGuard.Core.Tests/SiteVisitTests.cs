@@ -52,6 +52,33 @@ public class SiteVisitTests : IDisposable
     }
 
     [Fact]
+    public void Many_searches_do_not_push_the_visits_off_the_list()
+    {
+        var log = new SiteVisitLog(File, Start);
+        Look(log, "bbc.co.uk", 0, 90);
+        var searches = Enumerable.Range(0, 5000).Select(i => ("google.com", "Google", (string?)$"words {i}")).ToList();
+        log.Note(searches, Start.AddSeconds(100));
+        log.Flush();
+        foreach (var kept in new[] { log, new SiteVisitLog(File, Start.AddHours(1)) })
+        {
+            Assert.Contains(kept.Recent(Start, 2000), v => v.Site == "bbc.co.uk");
+            Assert.InRange(kept.Recent(Start, 100_000).Count, 1000, 2001);
+        }
+    }
+
+    [Fact]
+    public void Deleting_says_when_the_file_could_not_be_changed()
+    {
+        var log = new SiteVisitLog(File, Start);
+        Look(log, "bbc.co.uk", 0, 90);
+        Directory.CreateDirectory(File + ".tmp"); // In the way of the new file.
+        Assert.False(log.Delete(onlySearches: false));
+        Directory.Delete(File + ".tmp");
+        Assert.True(log.Delete(onlySearches: false));
+        Assert.Equal("", System.IO.File.ReadAllText(File));
+    }
+
+    [Fact]
     public void The_list_can_be_deleted_and_old_visits_go_without_new_ones()
     {
         var log = new SiteVisitLog(File, Start);

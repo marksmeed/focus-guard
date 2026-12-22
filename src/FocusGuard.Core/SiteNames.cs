@@ -85,14 +85,19 @@ public static class SiteNames
     public static string Key(string entry) => RuleEngine.NormalizeHost(entry) + PathOf(entry);
 
     /// <summary>One Google Site: "sites.google.com/view/name", or ".../school.org/name" for a school's own.</summary>
-    private static readonly Regex GoogleSite = new(@"^(https?://)?sites\.google\.com/([^/\\?#\s]+/[^/\\?#\s]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <remarks>An address copied while signed in to several accounts starts with "u/0/", which says nothing about the site.</remarks>
+    private static readonly Regex GoogleSite = new(@"^(https?://)?sites\.google\.com/(u/\d+/)?(?!u/\d+(?:[/?#]|$))([^/\\?#\s]+/[^/\\?#\s]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The entry for an address a parent adds. Usually the whole site, but every Google Site belongs to someone else, so only
-    /// that one is added.
+    /// that one is added. Null for the start of a Google Site's address without its name, which would cover many of them.
     /// </summary>
-    public static string? ToAdd(string? address) =>
-        GoogleSite.Match(address?.Trim() ?? "") is { Success: true } site ? Key("sites.google.com/" + site.Groups[2].Value) : FromAddress(address);
+    public static string? ToAdd(string? address)
+    {
+        if (GoogleSite.Match(address?.Trim() ?? "") is { Success: true } site) return Key("sites.google.com/" + site.Groups[3].Value);
+        var host = FromAddress(address);
+        return host == "sites.google.com" && PathOf(address!).Length > 0 ? null : host;
+    }
 
     /// <summary>The site in "bbc.co.uk/iplayer".</summary>
     public static string HostOf(string page) => page.Split('/')[0];

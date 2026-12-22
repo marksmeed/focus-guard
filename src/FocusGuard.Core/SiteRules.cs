@@ -18,9 +18,11 @@ public static class SiteRules
         config = AppGroups.Ensure(config);
         var rules = config.Rules.ToList();
         var listed = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();
+        // On a PC in use, a parent's choice for a whole site also covers a part of it that is new here.
+        var chosen = have == 0 ? new HashSet<string>() : listed.Select(SiteNames.HostOf).ToHashSet();
         foreach (var site in SiteCatalog.All.Where(s => s.Since > have))
         {
-            if (site.Domains.Any(listed.Contains)) continue;
+            if (site.Domains.Any(d => listed.Contains(d) || chosen.Contains(SiteNames.HostOf(d)))) continue;
             var timed = site.GroupId is { } id && config.Groups.Any(g => g.Id == id);
             rules.Add(NewRule(rules, site.Name, site.Domains) with
             {

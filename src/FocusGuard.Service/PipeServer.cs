@@ -549,8 +549,9 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse DeleteSiteVisits(IpcRequest request, DateTimeOffset now)
     {
-        _runtime.DeleteSiteVisits(request.OnlySearches);
         var what = request.OnlySearches ? "Search words" : "Websites visited";
+        if (!_runtime.DeleteSiteVisits(request.OnlySearches))
+            return IpcResponse.Fail($"{what} kept so far couldn't be deleted. Turn the switch on and off again to retry.");
         NoteSetting(what, "Deleted", $"{what} kept so far were deleted", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

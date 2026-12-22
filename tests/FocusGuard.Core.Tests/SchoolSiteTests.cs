@@ -74,24 +74,42 @@ public class SchoolSiteTests
         Assert.Equal("videos", new RuleEngine(after, new()).MatchSite("bing.com/videos/search")!.GroupId);
         Assert.Same(after, SiteRules.Ensure(after));
         // A parent's own choice about Bing stays.
-        Assert.False(At(SiteRules.Ensure(SiteRules.Set(before, "bing.com", Group.Blocked)), "bing.com").Allowed);
+        var blocked = SiteRules.Ensure(SiteRules.Set(before, "bing.com", Group.Blocked));
+        Assert.False(At(blocked, "bing.com").Allowed);
+        Assert.Equal(Group.Blocked, new RuleEngine(blocked, new()).MatchSite("bing.com/videos/search")!.Group);
     }
 
     [Theory]
     [InlineData("https://sites.google.com/view/Year8-Science/home?a=1", "sites.google.com/view/Year8-Science")]
     [InlineData("sites.google.com/school.org/class8/links", "sites.google.com/school.org/class8")]
+    [InlineData("https://sites.google.com/u/0/view/year8/home", "sites.google.com/view/year8")]
+    [InlineData("https://sites.google.com/u/1/", null)]
+    [InlineData("https://sites.google.com/u/0/view", null)]
+    [InlineData("https://sites.google.com/view/", null)]
+    [InlineData("https://sites.google.com/view?a=1", null)]
     [InlineData("https://sites.google.com/", "sites.google.com")]
     [InlineData("https://www.bbc.co.uk/iplayer", "bbc.co.uk")]
-    public void Adding_a_google_site_adds_only_that_one(string address, string entry) => Assert.Equal(entry, SiteNames.ToAdd(address));
+    public void Adding_a_google_site_adds_only_that_one(string address, string? entry) => Assert.Equal(entry, SiteNames.ToAdd(address));
 
     [Fact]
     public void One_google_site_can_be_allowed_while_the_rest_stay_blocked()
     {
         var config = SiteRules.Set(Config(), "https://sites.google.com/view/Year8-Science/home", Group.Always);
         Assert.True(At(config, "sites.google.com/view/Year8-Science/home").Allowed);
+        Assert.True(At(config, "sites.google.com/view/Year8-Science").Allowed);
         Assert.False(At(config, "sites.google.com/view/unblocked-games").Allowed);
+        Assert.False(At(config, "sites.google.com/view/Year8-Science-my-games").Allowed);
         Assert.Contains("sites.google.com/view/Year8-Science", SitePolicy.Build(config, new(), Noon, TimeZoneInfo.Utc).Allowlist);
         Assert.False(At(SiteRules.Set(config, "sites.google.com/view/Year8-Science", Group.Blocked), "sites.google.com/view/Year8-Science").Allowed);
+    }
+
+    [Fact]
+    public void A_school_site_that_turns_into_something_serious_is_blocked()
+    {
+        var lists = new SiteLists(new Dictionary<string, ulong[]> { ["porn"] = new[] { SiteLists.KeyOf("mathsgenie.co.uk") } });
+        Assert.False(new RuleEngine(Config(), new(), TimeZoneInfo.Utc, lists).EvaluateSite("mathsgenie.co.uk", Noon).Allowed);
+        Assert.DoesNotContain("mathsgenie.co.uk", SitePolicy.Build(Config(), new(), Noon, TimeZoneInfo.Utc, lists).Allowlist);
+        Assert.True(At(SiteRules.Set(Config(), "mathsgenie.co.uk", Group.Always), "mathsgenie.co.uk").Allowed);
     }
 
     [Fact]

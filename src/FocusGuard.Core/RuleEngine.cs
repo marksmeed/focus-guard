@@ -144,7 +144,7 @@ public sealed class RuleEngine
                 var domain = SiteNames.HostOf(entry);
                 if (domain.Length == 0) continue;
                 var matches = host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
-                if (!matches || !path.StartsWith(entry[domain.Length..], StringComparison.OrdinalIgnoreCase)) continue;
+                if (!matches || !IsPathUnder(path, entry[domain.Length..])) continue;
                 var length = domain.Length * 1000 + entry.Length;
                 if (length > bestLength)
                 {
@@ -155,6 +155,10 @@ public sealed class RuleEngine
         }
         return best;
     }
+
+    /// <summary>"/iplayer" covers "/iplayer/live" but not "/iplayer-other", which can be someone else's page.</summary>
+    private static bool IsPathUnder(string path, string part) =>
+        path.StartsWith(part, StringComparison.OrdinalIgnoreCase) && (path.Length == part.Length || path[part.Length] == '/');
 
     public Decision EvaluateApp(AppInfo app, DateTimeOffset now)
     {
@@ -203,7 +207,9 @@ public sealed class RuleEngine
     {
         if (MatchSite(host) is not null) return null;
         host = NormalizeHost(host);
-        return SchoolSites.Current.EntryFor(host) is not null ? SiteListGroups.School : _lists?.Find(host);
+        var listed = _lists?.Find(host);
+        // A school site's name can lapse and be bought for something else entirely.
+        return listed is not { Serious: true } && SchoolSites.Current.EntryFor(host) is not null ? SiteListGroups.School : listed;
     }
 
     /// <summary>A parent has a rule for exactly this address, not only for the site it is part of.</summary>

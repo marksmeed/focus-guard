@@ -361,7 +361,7 @@ public sealed class LimiterRuntime
         _siteVisits?.Note(pages.Select(p => Row(p, null)).Concat(words.Select(s => Row(s.Page, SearchWords.Clean(s.Words)))), now);
     }
 
-    public void DeleteSiteVisits(bool onlySearches) => _siteVisits?.Delete(onlySearches);
+    public bool DeleteSiteVisits(bool onlySearches) => _siteVisits?.Delete(onlySearches) ?? true;
 
     /// <summary>Keeps the list to 30 days, also when it's off or no website is opened.</summary>
     public void DropOldSiteVisits(DateTimeOffset now) => _siteVisits?.DropOld(now);
@@ -816,10 +816,6 @@ public sealed class LimiterRuntime
     public void ClockMoved(TimeSpan j) => Alert("clock", "Windows clock",
         $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusGuard carries on with the real time.");
 
-    /// <summary>
-    /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
-    /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
-    /// </summary>
     private readonly object _toldGate = new();
 
     /// <summary>
@@ -847,6 +843,10 @@ public sealed class LimiterRuntime
         return true;
     }
 
+    /// <summary>
+    /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
+    /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
+    /// </summary>
     public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);

@@ -20,7 +20,7 @@ public sealed record SiteVisit(DateTimeOffset At, string Site, string Name, int 
 public sealed class SiteVisitLog
 {
     public static readonly TimeSpan KeepFor = TimeSpan.FromDays(30);
-    private const int MaxVisits = 10_000, ShortestSeconds = 3;
+    private const int MaxVisits = 10_000, MaxSearches = 2_000, ShortestSeconds = 3;
     /// <summary>Coming back to a site within this long carries on the same visit.</summary>
     private static readonly TimeSpan SameVisit = TimeSpan.FromMinutes(5);
     /// <summary>The tray looks every couple of seconds. After a longer gap (asleep, locked) that time isn't counted.</summary>
@@ -46,7 +46,8 @@ public sealed class SiteVisitLog
     {
         _path = path;
         var (visits, lines) = Load(path);
-        _done = visits.Where(v => now - v.At <= KeepFor).OrderBy(v => v.At).TakeLast(MaxVisits).ToList();
+        _done = visits.Where(v => now - v.At <= KeepFor).OrderBy(v => v.At).ToList();
+        Trim();
         if (lines > _done.Count) Rewrite(); // Too old, or saved more than once.
     }
 
@@ -91,13 +92,14 @@ public sealed class SiteVisitLog
     }
 
     /// <summary>Deletes the whole list, or only the words searched for.</summary>
-    public void Delete(bool onlySearches)
+    /// <returns>False when the file couldn't be changed, so what was kept is still in it.</returns>
+    public bool Delete(bool onlySearches)
     {
         lock (_gate)
         {
             _done.RemoveAll(v => !onlySearches || v.Search is not null);
             foreach (var key in _open.Keys.Where(k => !onlySearches || k.Search is not null).ToList()) _open.Remove(key);
-            Rewrite();
+            return Rewrite();
         }
     }
 
@@ -105,8 +107,12 @@ public sealed class SiteVisitLog
     public List<SiteVisit> Recent(DateTimeOffset since, int max)
     {
         lock (_gate)
-            return _done.Concat(_open.Values.Where(o => o.Counts).Select(o => o.Now))
-                .Where(v => v.At >= since).OrderByDescending(v => v.At).Take(max).ToList();
+        {
+            var all = _done.Concat(_open.Values.Where(o => o.Counts).Select(o => o.Now)).Where(v => v.At >= since).OrderByDescending(v => v.At).ToList();
+            // A long run of searches must not push the visits out of sight.
+            var searches = all.Where(v => v.Search is not null).Take(max / 4).ToHashSet();
+            return all.Where(v => v.Search is null || searches.Contains(v)).Take(max).ToList();
+        }
     }
 
     private void Finish((string, string?) key, Open visit)
@@ -115,14 +121,23 @@ public sealed class SiteVisitLog
         if (!visit.Counts) return;
         var done = visit.Now;
         _done.Add(done);
-        if (_done.Count <= MaxVisits && done.At - _done[0].At <= KeepFor)
-        {
-            Append(done);
-            return;
-        }
-        _done.RemoveAll(v => done.At - v.At > KeepFor);
-        if (_done.Count > MaxVisits) _done.RemoveRange(0, _done.Count - MaxVisits);
-        Rewrite();
+        if (_done.RemoveAll(v => done.At - v.At > KeepFor) > 0 | Trim()) Rewrite();
+        else Append(done);
+    }
+
+    /// <summary>
+    /// Keeps the newest. Searches have a limit of their own, so making many of them can't push the visits off the list.
+    /// A few more than needed go each time, so a full list isn't written out again for every new row.
+    /// </summary>
+    private bool Trim()
+    {
+        var searches = _done.Count(v => v.Search is not null);
+        var visits = _done.Count - searches;
+        var dropSearches = searches > MaxSearches ? searches - MaxSearches * 9 / 10 : 0;
+        var dropVisits = visits > MaxVisits ? visits - MaxVisits * 9 / 10 : 0;
+        if (dropSearches + dropVisits == 0) return false;
+        _done.RemoveAll(v => v.Search is not null ? dropSearches-- > 0 : dropVisits-- > 0);
+        return true;
     }
 
     private static (List<SiteVisit> Visits, int Lines) Load(string path)
@@ -152,7 +167,7 @@ public sealed class SiteVisitLog
 
     private void Append(SiteVisit visit) => Write(() => File.AppendAllText(_path, JsonSerializer.Serialize(visit, Json) + "\n"));
 
-    private void Rewrite() => Write(() =>
+    private bool Rewrite() => Write(() =>
     {
         // Visits still going on have lines of their own, which this would drop.
         var temp = _path + ".tmp";
@@ -160,15 +175,17 @@ public sealed class SiteVisitLog
         File.Move(temp, _path, overwrite: true);
     });
 
-    private void Write(Action write)
+    private bool Write(Action write)
     {
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
             write();
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            return false;
         }
     }
 }
