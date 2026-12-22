@@ -14,7 +14,7 @@ phone web app  <--- https --->  /api/relay.php  <--- https --->  FocusGuard serv
    **Add another parent's phone** on a phone that is already connected, which asks for the phone PIN first.
 2. The PC makes a fresh P-256 ECDH key and a random 16-byte secret, both held in memory for 15 minutes. It shows a QR code:
 
-   `https://focusguard.uk/app/#1.<pcId>.<secret>.<pcPublicKey>`
+   `https://focusguard.uk/app/#1.<pcId>.<secret>.<pcPublicKey>.<pcName>`
 
    Each part is base64url. Everything after `#` stays in the browser: it is never sent to the website.
 3. The PC registers the offer with the relay under `pairId = HKDF(secret, "focusguard/pair-id/v1")`, so the relay can
@@ -32,6 +32,10 @@ On iPhone, a Home Screen app can't see what was saved in Safari. The page theref
 Screen first. The icon it makes opens with the scanned code (`phone/manifest.js`), so one scan is enough. The code stays
 after the `#`, works once and runs out as usual, and the app ignores it once it has been used. If iPhone doesn't carry it
 over, the app asks for a scan.
+
+The code ends with the PC's name, which the page suggests for the icon. The parent can change it and pick a colour. iPhone
+fixes both when the icon is added, so the page loads again with them before it says how to add it. PCs before 0.7.8 send no
+name.
 
 ## Sealed messages
 

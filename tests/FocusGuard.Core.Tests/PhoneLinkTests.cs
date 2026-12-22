@@ -81,13 +81,20 @@ public class PhoneLinkTests
     {
         var link = (await _link.CreateOfferAsync(default)).Link;
         var parts = link.Split('.');
-        var secretAt = parts.Length - 2;
+        var secretAt = parts.Length - 3;
         parts[secretAt] = PhoneCrypto.RandomId();
         var phone = new FakePhone(string.Join('.', parts), _relay);
         phone.Pair("Intruder");
         await _link.StepAsync(default);
         Assert.Empty(_link.Phones);
         Assert.DoesNotContain(phone.Id, _relay.Phones);
+    }
+
+    [Fact]
+    public async Task A_code_ends_with_the_PCs_name()
+    {
+        var link = (await _link.CreateOfferAsync(default)).Link;
+        Assert.Equal(_host.PcName, System.Text.Encoding.UTF8.GetString(PhoneCrypto.Decode(link.Split('.')[^1])));
     }
 
     [Fact]
