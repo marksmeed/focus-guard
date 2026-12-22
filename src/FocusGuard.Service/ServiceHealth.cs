@@ -30,6 +30,12 @@ public sealed class ServiceHealth
     private string Me => _role.IsEnforcer ? "enforcer" : "guard";
     private string Partner => _role.IsEnforcer ? "guard" : "enforcer";
 
+    public static bool InSafeMode()
+    {
+        using var option = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SafeBoot\Option");
+        return option is not null;
+    }
+
     /// <summary>
     /// At start: notes Safe Mode, and whether the last run ended without a clean stop (ended in Task Manager,
     /// a crash or lost power). Returns true for an unclean end.
@@ -39,11 +45,8 @@ public sealed class ServiceHealth
         var unclean = false;
         try
         {
-            if (_role.IsEnforcer && Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SafeBoot\Option") is { } option)
-            {
-                option.Dispose();
+            if (_role.IsEnforcer && InSafeMode())
                 _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode.", TimeSpan.FromHours(1));
-            }
             var marker = MarkerPath(Me);
             if (File.Exists(marker))
             {

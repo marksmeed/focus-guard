@@ -263,7 +263,7 @@ internal sealed class WebsitesPage : UserControl
 
     private void ShowAddMenu()
     {
-        if (SiteNames.FromAddress(_add.Text) is not { } site)
+        if (SiteNames.ToAdd(_add.Text) is not { } site)
         {
             MessageBox.Show(this, "That doesn't look like a website. Try something like example.com.", "FocusGuard");
             _add.Focus();

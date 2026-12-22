@@ -146,7 +146,7 @@ function ServiceLog {
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
 
 # Three made-up sites, all served from this machine.
-"`n127.0.0.1 school.test www.school.test video.test other.test private.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
+"`n127.0.0.1 school.test www.school.test video.test other.test private.test hidden.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
 $server = Join-Path $env:TEMP 'site.py'
 @"
 from http.server import *
@@ -253,8 +253,8 @@ Send @{ command = 'setBrowserGamesOff'; enabled = $true } | Out-Null
 Check 'Browser games: the setting reaches Chrome and Edge' 10 { (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue).GetValue('AllowDinosaurEasterEgg') -eq 0 -and (EdgeGame) -eq 0 }
 $blocked = GameTitle $chrome 9223 'chrome://dino'
 Check 'Browser games: Chrome''s dinosaur is blocked' 1 { $blocked -and $blocked -notmatch 'Dino game' }
-$blocked = GameTitle $edge 9334 'edge://surf'
-Check 'Browser games: Edge''s surfing game is blocked' 1 { $blocked -and $blocked -ne $surf }
+$blocked = GameTitle $edge 9334 'edge://surf' # A refused page has the address as its title, with a slash at the end.
+Check 'Browser games: Edge''s surfing game is blocked' 1 { $blocked -eq 'edge://surf/' -and $surf -ne $blocked }
 Send @{ command = 'setBrowserGamesOff'; enabled = $false } | Out-Null
 Check 'Browser games: allowing them puts back what the PC had' 10 { $null -eq (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue)?.GetValue('AllowDinosaurEasterEgg') -and (EdgeGame) -eq 1 }
 Send @{ command = 'setBrowserGamesOff'; enabled = $true } | Out-Null # Left on, so that removal has something to put back.
@@ -433,8 +433,6 @@ Start-Sleep 8
 & $browser "--user-data-dir=$userData" --incognito "http://private.test:$port/secret-page"
 function Visits { (Send @{ command = 'siteVisits' }).siteVisits }
 # Searches are only kept once a parent turns that on.
-Send @{ command = 'setSiteGroup'; site = 'bing.com'; group = 'Always' } | Out-Null
-Start-Sleep 8
 Open 'https://www.bing.com/search?q=first+words&form=QBLH'
 Start-Sleep 12
 Check 'Searches: not kept to start with' 1 { -not (Visits | Where-Object search) }
@@ -447,8 +445,8 @@ Check 'Visited: a site in a private window is listed' 40 { Visits | Where-Object
 Visits | ForEach-Object { Write-Host "      $($_.at) $($_.name), $($_.seconds) s" }
 Check 'Visited: an allowed site is listed' 1 { Visits | Where-Object { $_.site -eq 'school.test' -and $_.seconds -ge 5 } }
 Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 'bet365.com') }
-& $browser "--user-data-dir=$userData" --incognito "http://other.test:$port/"
-Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'other.test' }
+& $browser "--user-data-dir=$userData" --incognito "http://hidden.test:$port/"
+Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'hidden.test' }
 Start-Sleep 65
 Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
 

@@ -124,6 +124,9 @@ public sealed record LimiterConfig
     /// <summary>True once the starter websites have been added, so ones the parent removes don't come back.</summary>
     public bool SitesStarted { get; init; }
 
+    /// <summary>The edition of the starter list (<see cref="SiteCatalog.Edition"/>) this PC has been given.</summary>
+    public int SitesEdition { get; init; } = 1;
+
     /// <summary>True once the starter apps for school (see <see cref="DefaultConfig.AddStarterApps"/>) have been added, so ones the parent changes or removes don't come back.</summary>
     public bool AppsStarted { get; init; }
 

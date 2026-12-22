@@ -106,6 +106,8 @@ public sealed class SiteListService : BackgroundService
             : Missing && waited
                 ? "The ready-made groups haven't been downloaded, so sites in them aren't blocked yet. FocusGuard keeps trying. Check the internet connection."
                 : null;
+        // In Safe Mode Windows has no network for it to use. That has an entry of its own.
+        if (_checker is null && ServiceHealth.InSafeMode()) return;
         if (_checker is null) _runtime.Alert("site-checker", "Website groups", "The ready-made website groups can't be checked, because part of FocusGuard couldn't start.", TimeSpan.FromDays(1));
         else if (_runtime.SiteListsChecked is { } at ? now - at > TooOld : now - _neededSince > TooOld)
             _runtime.Alert("site-lists-old", "Website groups", "The ready-made website groups haven't been updated for a week.", TimeSpan.FromDays(1));

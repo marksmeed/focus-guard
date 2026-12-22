@@ -63,6 +63,38 @@ public class SchoolSiteTests
     }
 
     [Fact]
+    public void Bing_is_added_once_to_pcs_that_already_have_a_list()
+    {
+        var before = Config();
+        before = before with { SitesEdition = 1, Rules = before.Rules.Where(r => !r.Domains.Any(d => d.StartsWith("bing.com"))).ToList() };
+        Assert.False(At(before, "bing.com").Allowed);
+        var after = SiteRules.Ensure(before);
+        Assert.Equal(before.Rules.Count + 2, after.Rules.Count);
+        Assert.True(At(after, "bing.com/search").Allowed);
+        Assert.Equal("videos", new RuleEngine(after, new()).MatchSite("bing.com/videos/search")!.GroupId);
+        Assert.Same(after, SiteRules.Ensure(after));
+        // A parent's own choice about Bing stays.
+        Assert.False(At(SiteRules.Ensure(SiteRules.Set(before, "bing.com", Group.Blocked)), "bing.com").Allowed);
+    }
+
+    [Theory]
+    [InlineData("https://sites.google.com/view/Year8-Science/home?a=1", "sites.google.com/view/Year8-Science")]
+    [InlineData("sites.google.com/school.org/class8/links", "sites.google.com/school.org/class8")]
+    [InlineData("https://sites.google.com/", "sites.google.com")]
+    [InlineData("https://www.bbc.co.uk/iplayer", "bbc.co.uk")]
+    public void Adding_a_google_site_adds_only_that_one(string address, string entry) => Assert.Equal(entry, SiteNames.ToAdd(address));
+
+    [Fact]
+    public void One_google_site_can_be_allowed_while_the_rest_stay_blocked()
+    {
+        var config = SiteRules.Set(Config(), "https://sites.google.com/view/Year8-Science/home", Group.Always);
+        Assert.True(At(config, "sites.google.com/view/Year8-Science/home").Allowed);
+        Assert.False(At(config, "sites.google.com/view/unblocked-games").Allowed);
+        Assert.Contains("sites.google.com/view/Year8-Science", SitePolicy.Build(config, new(), Noon, TimeZoneInfo.Utc).Allowlist);
+        Assert.False(At(SiteRules.Set(config, "sites.google.com/view/Year8-Science", Group.Blocked), "sites.google.com/view/Year8-Science").Allowed);
+    }
+
+    [Fact]
     public void Everything_fits_in_the_browsers_own_lists()
     {
         var config = Config();

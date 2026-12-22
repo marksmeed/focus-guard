@@ -2,7 +2,11 @@ namespace FocusGuard.Core;
 
 /// <summary>A well-known website, or part of one: every domain it needs, and where it starts out.</summary>
 /// <param name="GroupId">An app group ("games", "videos", "social"), or null for always allowed (or blocked).</param>
-public sealed record KnownSite(string Id, string Name, string? GroupId, string[] Domains, bool Blocked = false);
+public sealed record KnownSite(string Id, string Name, string? GroupId, string[] Domains, bool Blocked = false)
+{
+    /// <summary>Which edition of this list it came in, so PCs that already have FocusGuard get the ones added since.</summary>
+    public int Since { get; init; } = 1;
+}
 
 /// <summary>
 /// The websites FocusGuard knows about. They start the parent's list, so turning website rules on doesn't stop
@@ -13,9 +17,13 @@ public static class SiteCatalog
     private static KnownSite Always(string id, string name, params string[] domains) => new(id, name, null, domains);
     private static KnownSite In(string group, string id, string name, params string[] domains) => new(id, name, group, domains);
 
+    /// <summary>Raise this when adding a site here, and give the new site the same number as its <see cref="KnownSite.Since"/>.</summary>
+    public const int Edition = 2;
+
     public static IReadOnlyList<KnownSite> All { get; } = new[]
     {
         Always("google", "Google (Search, Docs, Classroom)", "google.com", "google.co.uk", "googleusercontent.com", "gstatic.com"),
+        Always("bing", "Bing", "bing.com") with { Since = 2 },
         Always("microsoft", "Microsoft 365", "microsoft.com", "microsoftonline.com", "office.com", "office365.com", "live.com", "sharepoint.com", "cloud.microsoft"),
         Always("wikipedia", "Wikipedia", "wikipedia.org", "wikimedia.org"),
         Always("bbc", "BBC (Bitesize, News)", "bbc.co.uk", "bbc.com"),
@@ -37,6 +45,7 @@ public static class SiteCatalog
 
         In("videos", "youtube", "YouTube", "youtube.com", "youtu.be", "youtubekids.com", "youtube-nocookie.com"),
         In("videos", "bbc-iplayer", "BBC iPlayer and Sounds", "bbc.co.uk/iplayer", "bbc.co.uk/sounds", "bbc.com/iplayer", "bbc.com/sounds", "bbc.com/audio"),
+        In("videos", "bing-videos", "Bing videos", "bing.com/videos") with { Since = 2 },
         In("videos", "netflix", "Netflix", "netflix.com"),
         In("videos", "disney-plus", "Disney+", "disneyplus.com"),
         In("videos", "prime-video", "Prime Video", "primevideo.com"),

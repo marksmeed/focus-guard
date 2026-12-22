@@ -38,7 +38,7 @@ internal static class Theme
     public static Font Nav { get; } = new(UiFamily, 11f);
     public static Font Icon(float size) => new(IconFamily, size);
 
-    /// <summary>Segoe MDL2 / Fluent icon glyphs (same code points in both fonts).</summary>
+    /// <summary>Segoe MDL2 (Windows 10) and Fluent (Windows 11) icon glyphs. Those that aren't in both are chosen by the font.</summary>
     public static class Glyph
     {
         public const string Home = "\uE80F";
@@ -53,7 +53,8 @@ internal static class Theme
         public const string Party = "\uE899";
         public const string Lock = "\uE72E";
         public const string Hourglass = "\uE916";
-        public const string Blocked = "\uE733";
+        /// <summary>A crossed circle, or a cross on Windows 10, whose font has no such circle.</summary>
+        public static readonly string Blocked = IconFamily == "Segoe Fluent Icons" ? "\uE733" : "\uE711";
         public const string Info = "\uE946";
         public const string Search = "\uE721";
         public const string ChevronDown = "\uE70D";

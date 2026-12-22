@@ -84,6 +84,16 @@ public static class SiteNames
     /// <summary>A rule's entry in its plain form: a site such as "bbc.co.uk", or part of one such as "bbc.co.uk/iplayer".</summary>
     public static string Key(string entry) => RuleEngine.NormalizeHost(entry) + PathOf(entry);
 
+    /// <summary>One Google Site: "sites.google.com/view/name", or ".../school.org/name" for a school's own.</summary>
+    private static readonly Regex GoogleSite = new(@"^(https?://)?sites\.google\.com/([^/\\?#\s]+/[^/\\?#\s]+)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The entry for an address a parent adds. Usually the whole site, but every Google Site belongs to someone else, so only
+    /// that one is added.
+    /// </summary>
+    public static string? ToAdd(string? address) =>
+        GoogleSite.Match(address?.Trim() ?? "") is { Success: true } site ? Key("sites.google.com/" + site.Groups[2].Value) : FromAddress(address);
+
     /// <summary>The site in "bbc.co.uk/iplayer".</summary>
     public static string HostOf(string page) => page.Split('/')[0];
 
