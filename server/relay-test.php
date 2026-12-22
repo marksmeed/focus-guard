@@ -94,7 +94,7 @@ check('put with a bad slot', 'bad slot', $why(call('pc.put', $pc + ['phone' => $
 check('put too much', 'bad body', $why(call('pc.put', $pc + ['phone' => $mum['phone'], 'slot' => 'now', 'body' => str_repeat('A', 65537)])));
 check('put characters that are not base64', 'bad body', $why(call('pc.put', $pc + ['phone' => $mum['phone'], 'slot' => 'now', 'body' => "AA\n"])));
 $got = call('phone.poll', $mum);
-$db->exec('UPDATE fg_phones SET seen = 0');
+$db->exec('UPDATE fg_phones SET seen = seen - 60');
 check('and hardly needs to while nothing is happening', $works ? 300 : 30, (function () use ($db, $pc) { $db->exec('DELETE FROM fg_offers'); return call('pc.poll', $pc + ['line' => true])['next'] ?? null; })());
 check('without a line it asks more', 30, call('pc.poll', $pc)['next'] ?? null);
 foreach (['pc.poll' => $pc, 'phone.poll' => $mum] as $op => $who) {
