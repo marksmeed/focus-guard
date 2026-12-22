@@ -224,7 +224,8 @@ Check 'Web app window: closed when its time ends' 75 { -not (HasTab 'Welcome - R
 
 # The ready-made groups, with real websites because the lists are real.
 function Sites { (Send @{ command = 'status' }).status.siteLists }
-function OpenPage([string] $site) { [bool](Tabs | Where-Object { $_.url -match "^https?://([a-z0-9-]+\.)*$([regex]::Escape($site))/" -and $_.title -and $_.title -notmatch "^(www\.)?$([regex]::Escape($site))" }) }
+# A page that hasn't loaded has its address as its title. A real title can start with the site's name too.
+function OpenPage([string] $site) { [bool](Tabs | Where-Object { $_.url -match "^https?://([a-z0-9-]+\.)*$([regex]::Escape($site))/" -and $_.title -and $_.title -notmatch "^(www\.)?$([regex]::Escape($site))(/|$)" }) }
 function BlockedPage([string] $site) { [bool](Tabs | Where-Object { $_.title -match "^(www\.)?$([regex]::Escape($site))$" }) }
 Check 'Groups: the lists are downloaded' 120 { -not (Sites | Where-Object count -eq 0) }
 Sites | ForEach-Object { Write-Host "      $($_.name): $($_.group) $($_.groupName), $($_.count) websites" }
