@@ -96,6 +96,9 @@ public sealed class PhoneLink
         }
     }
 
+    /// <summary>Rises with each new code, so the service can look for the new phone straight away.</summary>
+    public int OffersMade { get; private set; }
+
     /// <summary>Makes a code for connecting one phone. It works once, for 15 minutes.</summary>
     public async Task<PhoneOffer> CreateOfferAsync(CancellationToken ct)
     {
@@ -117,6 +120,7 @@ public sealed class PhoneLink
             DropOldOffers();
             while (_offers.Count >= MaxOffers) DropOffer(_offers[0]);
             _offers.Add(offer);
+            OffersMade++;
         }
         return new PhoneOffer($"{_appUrl}#1.{pc}.{PhoneCrypto.Encode(secret)}.{PhoneCrypto.Encode(PhoneCrypto.PublicBytes(key))}", offer.Expires);
     }

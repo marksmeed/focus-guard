@@ -339,6 +339,27 @@ public class PhoneLinkTests
         Assert.Equal(name, now.GetProperty("unlocks")[0].GetProperty("name").GetString());
     }
 
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 2)]
+    public void Websites_are_only_offered_for_unlocking_while_website_rules_are_on(bool on, int rules)
+    {
+        var status = new StatusInfo
+        {
+            WebsitesOn = on,
+            Rules = new() { new RuleSummary("steam", "Steam", RuleKind.App, Group.Blocked), new RuleSummary("site:example.com", "example.com", RuleKind.Site, Group.Blocked) },
+        };
+        Assert.Equal(rules, JsonSerializer.SerializeToElement(PhoneSnapshots.Apps(status)).GetProperty("rules").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task Each_new_code_is_counted_so_the_service_checks_straight_away()
+    {
+        await _link.CreateOfferAsync(default);
+        await _link.CreateOfferAsync(default);
+        Assert.Equal(2, _link.OffersMade);
+    }
+
     private sealed class FakeHost : IPhoneHost
     {
         public const string AppPath = @"C:\Users\Sam\AppData\Roblox\RobloxPlayer.exe";

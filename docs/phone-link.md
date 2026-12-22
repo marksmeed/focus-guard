@@ -11,7 +11,7 @@ phone web app  <--- https --->  /api/relay.php  <--- https --->  FocusGuard serv
 ## Pairing
 
 1. A parent opens **Phones** in the Parent panel (PIN needed) and presses **Connect a phone**, or presses
-   **Add another parent's phone** on a phone that is already connected.
+   **Add another parent's phone** on a phone that is already connected, which asks for the phone PIN first.
 2. The PC makes a fresh P-256 ECDH key and a random 16-byte secret, both held in memory for 15 minutes. It shows a QR code:
 
    `https://focusguard.uk/app/#1.<pcId>.<secret>.<pcPublicKey>`

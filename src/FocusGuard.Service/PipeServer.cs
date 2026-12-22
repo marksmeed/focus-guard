@@ -487,14 +487,21 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now)
     {
         if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn website rules on or off.");
-        return ChangeSites(c => c with { WebsitesOn = on }, $"Website rules turned {(on ? "on" : "off")}", now);
+        var changed = _runtime.Config.WebsitesOn != on;
+        var response = ChangeSites(c => c with { WebsitesOn = on }, $"Website rules turned {(on ? "on" : "off")}", now);
+        if (changed && response.Ok) NoteSetting("Website rules", on ? "Turned on" : "Turned off", $"Website rules were turned {(on ? "on" : "off")}", now, null);
+        return response;
     }
 
     private IpcResponse SetSiteDefault(IpcRequest request, DateTimeOffset now)
     {
         if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
             return IpcResponse.Fail("Choose allow or block for websites on no list.");
-        return ChangeSites(c => c with { SiteDefaultGroup = group }, $"Websites on no list are now {(group == Group.Always ? "allowed" : "blocked")}", now);
+        var what = group == Group.Always ? "allowed" : "blocked";
+        var changed = _runtime.Config.SiteDefaultGroup != group;
+        var response = ChangeSites(c => c with { SiteDefaultGroup = group }, $"Websites on no list are now {what}", now);
+        if (changed && response.Ok) NoteSetting("Websites on no list", $"Now {what}", $"Websites on no list are now {what}", now, null);
+        return response;
     }
 
     private IpcResponse ChangeSites(Func<LimiterConfig, LimiterConfig> change, string what, DateTimeOffset now)

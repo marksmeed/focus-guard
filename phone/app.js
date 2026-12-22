@@ -285,7 +285,7 @@ function show(name, focus = true) {
 
 /** Draws again after new information, unless that would interrupt someone typing. */
 function refresh() {
-  if (!SCREENS[screen]) return;
+  if (!pc || !SCREENS[screen]) return; // No PC: this phone has just been disconnected.
   const focused = document.activeElement?.dataset.key;
   if (screen === 'apps' && document.getElementById('list')) { drawApps(); drawTabs(); root.querySelector('header').replaceWith(header()); }
   else draw();
@@ -357,7 +357,7 @@ function home() {
     h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(() => start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`))),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
-      action('unlock', 'apps', 'Unlock an app', null, chooseUnlock)),
+      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock)),
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
@@ -393,6 +393,9 @@ function activity() {
   ];
 }
 
+/** The PC only lists websites while its website rules are on. */
+const sitesToo = () => !!pc.data.apps?.rules.some(r => r.kind === 'Site');
+
 function chooseUnlock() {
   const rules = pc.data.apps?.rules;
   let query = '';
@@ -401,11 +404,11 @@ function chooseUnlock() {
     const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
     list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
       h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
-    if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'No apps match that.'));
+    if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
   sheet(`Unlock for ${long(minutes)}`, rules
-    ? [rules.length > 8 && h('label', { class: 'field' }, 'Find an app', h('input', { type: 'search', oninput: e => { query = e.target.value.trim().toLowerCase(); fill(); } })), list]
+    ? [rules.length > 8 && h('label', { class: 'field' }, sitesToo() ? 'Find an app or website' : 'Find an app', h('input', { type: 'search', oninput: e => { query = e.target.value.trim().toLowerCase(); fill(); } })), list]
     : h('p', {}, 'Waiting for the list of apps from the PC. Try again in a moment.'));
 }
 
@@ -509,7 +512,7 @@ function settings() {
         !p.you && h('button', { class: 'link danger', 'data-key': `rm-${p.id}`, 'aria-label': `Remove ${p.name}`, onclick: busy(async () => {
           if (await confirm(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
         }) }, 'Remove')))),
-      h('button', { class: 'secondary', 'data-key': 'invite', onclick: busy(invite) }, 'Add another parent’s phone')),
+      h('button', { class: 'secondary', 'data-key': 'invite', onclick: askInvite }, 'Add another parent’s phone')),
     h('section', { class: 'card' }, h('h2', {}, 'PINs'),
       h('p', { class: 'quiet' }, `The PC PIN opens the Parent panel on ${pcName()}. The phone PIN opens this app.`),
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
@@ -531,9 +534,8 @@ function settings() {
   ];
 }
 
-async function invite() {
-  const target = pc;
-  const result = await tell({ do: 'invite' });
+async function invite(target) {
+  const result = await tell({ do: 'invite' }, null, target);
   if (!result?.link) return;
   document.getElementById('toast').className = '';
   const { default: qrcode } = await import('./vendor/qrcode.mjs');
@@ -551,7 +553,10 @@ async function invite() {
   sheet('Add another parent’s phone', [canvas, h('p', {}, 'Point the other phone’s camera at this code. It works once, for 15 minutes.'), h('p', { class: 'quiet' }, `Only show it to someone you want to control ${pcName(target)}.`)]);
 }
 
-const pinField = (name, label, fresh = true) => h('label', { class: 'field' }, label, h('input', { type: 'password', name, inputmode: 'numeric', autocomplete: fresh ? 'new-password' : 'current-password', maxlength: '12', required: true }));
+// Not a password box where the dots can be drawn another way, because phones offer to save those, and a child who knows
+// the phone's passcode could then have the PIN filled in.
+const HIDES_TEXT = CSS.supports('-webkit-text-security', 'disc');
+const pinField = (name, label) => h('label', { class: 'field' }, label, h('input', { type: HIDES_TEXT ? 'text' : 'password', class: 'pin', name, inputmode: 'numeric', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '12', required: true }));
 /** What's wrong with a new PIN typed twice, or null. */
 const pinProblem = (a, b) => !/^\d{4,12}$/.test(a) ? 'Use 4 to 12 digits.' : a !== b ? 'Those don’t match. Type the same PIN twice.' : null;
 
@@ -570,7 +575,16 @@ function pinSheet(name, words, newLabel, button, act) {
     go.disabled = false;
     if (problem) { error.textContent = problem; return; }
     await act(a);
-  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN', false), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go));
+  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go));
+}
+
+/** Another phone keeps control of the PC, so finding this app open isn't enough to add one. */
+function askInvite() {
+  const target = pc;
+  pinSheet('Add another parent’s phone', 'The other phone will be able to control this PC too.', null, 'Show the code', async () => {
+    closeSheet();
+    await invite(target);
+  });
 }
 
 function changePcPin() {
@@ -609,7 +623,7 @@ function lockApp() {
   root.hidden = true;
   document.getElementById('toast').className = '';
   const error = h('p', { class: 'error', role: 'alert' });
-  const field = pinField('pin', 'Phone PIN', false);
+  const field = pinField('pin', 'Phone PIN');
   const button = h('button', { class: 'primary' }, 'Unlock');
   const open = openLock = () => {
     if (!locked) return;

@@ -48,6 +48,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         var backOff = TimeSpan.FromSeconds(5);
         var wasActive = false;
         DateTimeOffset? lastAsk = null;
+        var lastOffer = 0;
         while (!stoppingToken.IsCancellationRequested)
         {
             try { await Task.Delay(Tick, stoppingToken); }
@@ -57,9 +58,11 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             // Go straight away when a code is first shown or the child has just asked for time.
             var asks = _runtime.State.PendingRequests;
             var ask = asks.Count == 0 ? (DateTimeOffset?)null : asks.Max(r => r.At);
-            if (wasActive && DateTime.UtcNow < due && (ask is null || ask == lastAsk)) continue;
+            var offer = _link.OffersMade;
+            if (wasActive && DateTime.UtcNow < due && offer == lastOffer && (ask is null || ask == lastAsk)) continue;
             wasActive = true;
             lastAsk = ask;
+            lastOffer = offer;
             try
             {
                 due = DateTime.UtcNow + await _link.StepAsync(stoppingToken);

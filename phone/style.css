@@ -120,6 +120,7 @@ main > .card { margin-top: 1rem; }
 .switch[aria-checked=true]::after { transform: translateX(1.25rem); }
 fieldset.card legend { float: left; width: 100%; margin-bottom: .25rem; font-size: 1.125rem; font-weight: 650; }
 .radio { display: flex; clear: both; align-items: center; gap: .75rem; min-height: 3.25rem; padding: .375rem 0; }
+.field .pin { -webkit-text-security: disc; }
 .radio input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--accent); }
 .radio b { font-weight: 550; }
 
