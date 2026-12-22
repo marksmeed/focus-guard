@@ -34,6 +34,18 @@ public class StarterAppsTests
         Assert.Null(GroupOf(DefaultConfig.AddKnownFolders(removed), Zoom, ZoomSigner));
     }
 
+    [Theory]
+    [InlineData("ms-teams.exe")]
+    [InlineData("ms-teamsupdate.exe")]
+    public void AnAppsHelpersFollowTheParentsChoice(string chosen)
+    {
+        const string folder = @"C:\Program Files\WindowsApps\MSTeams_26334.1703.5459.7547_x64__8wekyb3d8bbwe\";
+        var blocked = RuleEditor.SetAppGroup(DefaultConfig.Create(), folder + chosen, Group.Blocked);
+        foreach (var exe in new[] { "ms-teams.exe", "ms-teamsupdate.exe", "msteams_autostarter.exe" })
+            Assert.Equal(Group.Blocked, GroupOf(blocked, folder + exe, Microsoft));
+        Assert.Equal(DefaultConfig.Create().Rules.Count, blocked.Rules.Count);
+    }
+
     [Fact]
     public void SortingLeavesTheSchoolAppsAlone()
     {

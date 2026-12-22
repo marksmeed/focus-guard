@@ -75,6 +75,9 @@ public static class DefaultConfig
         },
     };
 
+    /// <summary>True for a starter app's own rule, which covers the app with its helpers and updater, so they move together.</summary>
+    public static bool IsStarterApp(Rule rule) => StarterApps.Any(s => s.Id == rule.Id && s.ExeNames.SequenceEqual(rule.ExeNames));
+
     /// <summary>Adds the starter apps once. They go last, and not at all where a rule already names the app, so what a parent chose stays.</summary>
     public static LimiterConfig AddStarterApps(LimiterConfig config)
     {
