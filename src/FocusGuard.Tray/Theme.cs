@@ -197,21 +197,45 @@ internal sealed class FlatButton : Button
         FlatAppearance.MouseDownBackColor = Style == Kind.Primary ? Theme.AccentDark : Theme.AccentLight;
     }
 
+    private bool _hover, _down;
+    protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
+    protected override void OnMouseLeave(EventArgs e) { _hover = _down = false; Invalidate(); base.OnMouseLeave(e); }
+    protected override void OnMouseDown(MouseEventArgs e) { if (e.Button == MouseButtons.Left) { _down = true; Invalidate(); } base.OnMouseDown(e); }
+    protected override void OnMouseUp(MouseEventArgs e) { _down = false; Invalidate(); base.OnMouseUp(e); }
+
+    // Drawn here rather than by Windows, whose flat buttons put the text a pixel or two off centre,
+    // more so at display scaling above 100%.
     protected override void OnPaint(PaintEventArgs e)
     {
-        base.OnPaint(e);
-        if (Glyph is null) return;
-        // Repaint with the icon glyph to the left of the text.
-        e.Graphics.Clear(Enabled ? BackColor : Theme.WindowBg);
-        if (Style != Kind.Primary)
-            using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        var g = e.Graphics;
+        var back = !Enabled ? Theme.WindowBg
+            : _down ? FlatAppearance.MouseDownBackColor
+            : _hover ? FlatAppearance.MouseOverBackColor
+            : BackColor;
+        g.Clear(back);
+        if (Style != Kind.Primary || !Enabled)
+            using (var pen = new Pen(Theme.Border)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         var fore = Enabled ? ForeColor : Theme.TextSecondary;
-        var textSize = TextRenderer.MeasureText(e.Graphics, Text, Font);
-        var total = 20 + textSize.Width;
-        var x = (Width - total) / 2;
-        using var icon = Theme.Icon(11f);
-        TextRenderer.DrawText(e.Graphics, Glyph, icon, new Rectangle(x, 0, 20, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
-        TextRenderer.DrawText(e.Graphics, Text, Font, new Rectangle(x + 22, 0, textSize.Width + 4, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+        const TextFormatFlags centre = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
+        if (Glyph is null)
+        {
+            TextRenderer.DrawText(g, Text, Font, ClientRectangle, fore, centre);
+        }
+        else
+        {
+            var scale = DeviceDpi / 96f;
+            var gap = (int)Math.Round(22 * scale);
+            var textSize = TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.NoPadding);
+            var x = (Width - gap - textSize.Width) / 2;
+            using var icon = Theme.Icon(11f);
+            TextRenderer.DrawText(g, Glyph, icon, new Rectangle(x, 0, gap, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
+            TextRenderer.DrawText(g, Text, Font, new Rectangle(x + gap, 0, textSize.Width + 2, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
+        }
+        if (Focused && ShowFocusCues)
+        {
+            var r = ClientRectangle; r.Inflate(-3, -3);
+            ControlPaint.DrawFocusRectangle(g, r, fore, back);
+        }
     }
 }
 
