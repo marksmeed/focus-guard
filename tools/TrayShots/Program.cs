@@ -23,7 +23,7 @@ internal static class Program
         var showPage = typeof(ParentForm).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
         var phones = (PhonesPage)typeof(ParentForm).GetField("_phones", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         var faults = 0;
-        var status = new StatusInfo { Enabled = true, PinSet = true, AppVersion = "0.7.0" };
+        var status = new StatusInfo { Enabled = true, PinSet = true, AppVersion = "0.7.0", SiteHistoryOn = true, SiteHistoryTold = true }; // Told, or a question would wait for an answer.
         form.ShowStatus(status);
         // The Now page's Today strip with big counts, at the normal size and at the narrowest window.
         var games = new AppGroup { Id = "games", Name = "Games" };
@@ -50,7 +50,7 @@ internal static class Program
         for (var i = 0; i < 12; i++) entries.Add(new ActivityEntry(now.AddMinutes(-i), ActivityType.Blocked, "wa_3rd_party_host_64", "Not on the allowed list"));
         entries.Add(new ActivityEntry(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."));
         entries.Add(new ActivityEntry(now.AddMinutes(-30), ActivityType.Setting, "Parent panel", "Opened with the PIN at this PC"));
-        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries });
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries, "Nothing here yet", ActivityList.NoActivity });
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
