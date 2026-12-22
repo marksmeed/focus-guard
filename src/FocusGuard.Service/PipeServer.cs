@@ -11,8 +11,6 @@ namespace FocusGuard.Service;
 /// </summary>
 public sealed class PipeServer : BackgroundService
 {
-    private const int MaxMinutes = 24 * 60; // "All day" from just after midnight
-
     private readonly LimiterRuntime _runtime;
     private readonly UpdateService _updates;
     private readonly ILogger<PipeServer> _log;
@@ -243,10 +241,10 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAppGroup => SetAppGroup(request, now),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
-        IpcCommands.SetWebsites => SetWebsites(request, now),
+        IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
         IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
-        IpcCommands.SetSiteDefault => SetSiteDefault(request, now),
+        IpcCommands.SetSiteDefault => SetSiteDefault(request, now, phone),
         IpcCommands.VerifyPin => ParentPanelOpened(now),
         IpcCommands.EndMaintenance => EndMaintenance(now),
         IpcCommands.DeclineRequest => DeclineRequest(request, now),
@@ -316,7 +314,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Kind is not { } kind) return IpcResponse.Fail("Choose what to allow.");
-        if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 24 hours.");
+        if (request.Minutes is < 1 or > Override.MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 24 hours.");
         if (kind == OverrideKind.UnlockItem && string.IsNullOrWhiteSpace(request.RuleId)) return IpcResponse.Fail("Choose an app or website.");
 
         var ruleId = kind == OverrideKind.UnlockItem ? request.RuleId : null;
@@ -550,23 +548,23 @@ public sealed class PipeServer : BackgroundService
         return new IpcResponse { Ok = true, Verdicts = verdicts };
     }
 
-    private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now)
+    private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn website rules on or off.");
         var changed = _runtime.Config.WebsitesOn != on;
         var response = ChangeSites(c => c with { WebsitesOn = on }, $"Website rules turned {(on ? "on" : "off")}", now);
-        if (changed && response.Ok) NoteSetting("Website rules", on ? "Turned on" : "Turned off", $"Website rules were turned {(on ? "on" : "off")}", now, null);
+        if (changed && response.Ok) NoteSetting("Website rules", on ? "Turned on" : "Turned off", $"Website rules were turned {(on ? "on" : "off")}", now, phone);
         return response;
     }
 
-    private IpcResponse SetSiteDefault(IpcRequest request, DateTimeOffset now)
+    private IpcResponse SetSiteDefault(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
             return IpcResponse.Fail("Choose allow or block for websites on no list.");
         var what = group == Group.Always ? "allowed" : "blocked";
         var changed = _runtime.Config.SiteDefaultGroup != group;
         var response = ChangeSites(c => c with { SiteDefaultGroup = group }, $"Websites on no list are now {what}", now);
-        if (changed && response.Ok) NoteSetting("Websites on no list", $"Now {what}", $"Websites on no list are now {what}", now, null);
+        if (changed && response.Ok) NoteSetting("Websites on no list", $"Now {what}", $"Websites on no list are now {what}", now, phone);
         return response;
     }
 
@@ -580,7 +578,7 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
-        _log.LogInformation("{What}, at the PC", what);
+        _log.LogInformation("{What}", what);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

@@ -225,7 +225,7 @@ DOWNLOAD = f'''
 '''
 
 PARENT = '''
-<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode and sort new apps into groups.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
+<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode, sort new apps into groups and choose which websites are allowed.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
 <section><div class="wrap">
   <h2>How do I put it on my phone?</h2>
   <p class="prose">You won’t need an app store, as it is a web app that you add to your home screen.</p>

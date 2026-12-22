@@ -7,7 +7,8 @@ const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds whi
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
 const RESULT_WAIT = 45_000;
 const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
-const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
+const ALL_DAY = -1; // until midnight tonight
+const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h'], [ALL_DAY, 'All day']];
 const LOCK_AFTER = 60_000; // out of sight for this long
 const UNLISTED = '*unlisted*';
 
@@ -19,6 +20,8 @@ let screen = 'home';
 let minutes = 30;
 let filter = 'all';
 let search = '';
+let siteFilter = 'all';
+let siteSearch = '';
 let reachable = true;     // false when focusguard.uk can't be reached
 let installPrompt = null;
 let stopCamera = null;
@@ -52,6 +55,7 @@ const ICONS = {
   pc: 'M3.5 5h17v11h-17zM9 20h6M12 16v4',
   unlock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 6.8-1.2',
   book: 'M12 6.5C10 5 7 4.5 3.5 5v13c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5zM12 6.5v13',
+  globe: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM3.5 12h17M12 3.5c5 5 5 12 0 17M12 3.5c-5 5-5 12 0 17',
   chevron: 'm9 5 7 7-7 7', check: 'm5 12.5 4.5 4.5L19 7.5', clock: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM12 7v5l3.5 2',
   phone: 'M7.5 3h9v18h-9zM11 18h2', close: 'M6 6l12 12M18 6 6 18', chat: 'M4 5h16v11h-9l-4 3.5V16H4zM8.5 10.5h7',
   blocked: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM6 6l12 12', share: 'M12 14.5V3.5M8.5 6.5 12 3l3.5 3.5M8 10H5.5v10.5h13V10H16',
@@ -77,7 +81,7 @@ const day = d => {
   if (date === new Date(Date.now() - 86_400_000).toDateString()) return 'Yesterday';
   return new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 };
-const long = m => m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
+const long = m => m === ALL_DAY ? 'the rest of today' : m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
 const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 
 const now = () => pc?.data.now;
@@ -147,8 +151,11 @@ const busy = work => async e => {
   finally { button.disabled = false; button.removeAttribute('aria-busy'); }
 };
 
-const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minutes: mins, rule }, done);
-const until = mins => time(Date.now() + mins * 60_000);
+const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minutes: lengthOf(mins), rule }, done);
+/** The minutes to ask for. Worked out when it starts, so that "All day" ends at midnight. Older PCs only take 12 hours. */
+const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
+const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
+const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
 
 // ---------- Keeping up to date ----------
 
@@ -307,8 +314,9 @@ async function putAlertsRight(target) {
 // ---------- Frame ----------
 
 const root = document.getElementById('app');
-const TABS = [['home', 'Home', 'home'], ['requests', 'Requests', 'bell'], ['apps', 'Apps', 'apps'], ['settings', 'Settings', 'settings']];
-const SCREENS = { home, requests, apps, settings, activity };
+const TABS = [['home', 'Home', 'home'], ['requests', 'Requests', 'bell'], ['apps', 'Apps', 'apps'], ['websites', 'Websites', 'globe'], ['settings', 'Settings', 'settings']];
+const LISTS = { apps: drawApps, websites: drawSites };
+const SCREENS = { home, requests, apps, websites, settings, activity };
 
 function show(name, focus = true) {
   stopCamera?.();
@@ -325,7 +333,7 @@ function show(name, focus = true) {
 function refresh() {
   if (!pc || !SCREENS[screen]) return; // No PC: this phone has just been disconnected.
   const focused = document.activeElement?.dataset.key;
-  if (screen === 'apps' && document.getElementById('list')) { drawApps(); drawTabs(); root.querySelector('header').replaceWith(header()); }
+  if (LISTS[screen] && document.getElementById('list')) { LISTS[screen](); drawTabs(); root.querySelector('header').replaceWith(header()); }
   else draw();
   if (focused) root.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
 }
@@ -368,10 +376,10 @@ const note = (kind, text) => h('p', { class: `note ${kind}` }, text);
 
 function statusOf(s) {
   if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Setup mode: every app works.'];
-  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${time(s.until)}`, null];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${time(s.until)}`, 'Only always-allowed apps work.'];
-  if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${time(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
-  if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${time(u.until)}`).join(', ')];
+  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, 'Only always-allowed apps work.'];
+  if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
+  if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
   return ['green', 'shield', 'Blocking is on', 'Normal rules.'];
 }
 
@@ -477,6 +485,7 @@ function requests() {
         group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
         h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
         h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),
+        h('button', { class: 'secondary', 'data-key': `day-${r.rule}`, onclick: allow(ALL_DAY) }, 'Allow until midnight'),
         h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'));
     }),
   ];
@@ -493,51 +502,141 @@ function pill(a) {
   return h('span', { class: 'pill blocked' }, 'Blocked');
 }
 
+/** A search box, filters and a list, which are filled in by drawList. */
+const listParts = (label, value, oninput, extra) => [
+  h('label', { class: 'field' }, label, h('input', { type: 'search', value, 'data-key': 'find', enterkeyhint: 'search', autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', oninput: e => oninput(e.target.value), ...extra })),
+  h('div', { id: 'filters', class: 'filters', role: 'group', 'aria-label': 'Show' }),
+  h('ul', { id: 'list', class: 'apps' }),
+];
+
+/** Draws the list again without touching the search box, so nobody is interrupted while typing. */
+function drawList({ all, waiting, filters, filter, setFilter, found, row, extra, empty }) {
+  const list = document.getElementById('list');
+  if (!list) return;
+  const focused = document.activeElement?.dataset.key;
+  if (!all) { list.replaceChildren(h('li', { class: 'quiet' }, waiting ?? (online() ? 'Waiting for the list from the PC…' : `${pcName()} is offline. The list shows once it’s back.`))); return; }
+  document.getElementById('filters').replaceChildren(...filters.map(([key, label, test]) =>
+    h('button', { class: key === filter ? 'chip on' : 'chip', 'aria-pressed': String(key === filter), 'data-key': `f-${key}`, onclick: () => setFilter(key) }, `${label} ${all.filter(test).length}`)));
+  const test = filters.find(f => f[0] === filter)[2];
+  const shown = all.filter(x => test(x) && found(x)).sort((a, b) => !!b.isList - !!a.isList || a.name.localeCompare(b.name));
+  list.replaceChildren(...(extra ? [extra] : []), ...shown.map(x => h('li', {}, row(x))));
+  if (!list.children.length) list.append(h('li', { class: 'quiet' }, empty));
+  if (focused) root.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
 function apps() {
   setTimeout(drawApps);
-  return [
-    title('Apps'),
-    h('label', { class: 'field' }, 'Find an app', h('input', { type: 'search', value: search, enterkeyhint: 'search', autocomplete: 'off', oninput: e => { search = e.target.value; drawApps(); } })),
-    h('div', { id: 'filters', class: 'filters', role: 'group', 'aria-label': 'Show' }),
-    h('ul', { id: 'list', class: 'apps' }),
-  ];
+  return [title('Apps'), listParts('Find an app', search, text => { search = text; drawApps(); })];
 }
 
 function drawApps() {
-  const list = document.getElementById('list');
-  if (!list) return;
-  const all = pc.data.apps?.apps;
-  if (!all) { list.replaceChildren(h('li', { class: 'quiet' }, online() ? 'Waiting for the list from the PC…' : `${pcName()} is offline. The list shows once it’s back.`)); return; }
-  document.getElementById('filters').replaceChildren(...FILTERS.map(([key, label, test]) =>
-    h('button', { class: key === filter ? 'chip on' : 'chip', 'aria-pressed': String(key === filter), onclick: () => { filter = key; drawApps(); } }, `${label} ${all.filter(test).length}`)));
-  const test = FILTERS.find(f => f[0] === filter)[2];
   const query = search.trim().toLowerCase();
-  const found = all.filter(a => test(a) && `${a.name} ${a.exe}`.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
-  const focused = document.activeElement?.dataset.key;
-  list.replaceChildren(...found.map(a => h('li', {}, h('button', { 'data-key': `app-${a.id}`, onclick: () => chooseGroup(a) },
-    h('span', { class: 'name' }, a.name, h('small', {}, a.exe)), pill(a), icon('chevron', 'end')))));
-  if (!found.length) list.append(h('li', { class: 'quiet' }, query ? 'No apps match that.' : 'No apps here.'));
-  if (focused) list.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+  drawList({
+    all: pc.data.apps?.apps, filters: FILTERS, filter, setFilter: key => { filter = key; drawApps(); },
+    found: a => `${a.name} ${a.exe}`.toLowerCase().includes(query),
+    row: a => h('button', { 'data-key': `app-${a.id}`, onclick: () => chooseGroup(a, { do: 'setAppGroup', app: a.id }) },
+      h('span', { class: 'name' }, a.name, h('small', {}, a.exe)), pill(a), icon('chevron', 'end')),
+    empty: query ? 'No apps match that.' : 'No apps here.',
+  });
 }
 
-function chooseGroup(a) {
+/** Asks which group an app or website goes in, then sends the command with the answer. */
+function chooseGroup(item, command, more) {
+  const sorted = !item.isNew && !item.list; // It has a choice of its own to show.
   const option = (label, hint, on, group, groupId) => h('li', {}, h('button', { class: on ? 'on' : '', 'aria-pressed': String(on), onclick: busy(async () => {
     closeSheet();
-    await tell({ do: 'setAppGroup', app: a.id, group, groupId }, `${a.name}: ${label.toLowerCase()}.`);
+    await tell({ ...command, group, groupId }, `${item.name}: ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
-  sheet(a.name, h('ul', { class: 'pick' },
-    option('Always allowed', 'Works at any time, even in homework mode.', !a.isNew && a.group === 'Always', 'Always'),
-    (now()?.groups ?? []).map(g => option(`${g.name} times`, `Works when ${g.name} is allowed on the schedule.`, a.group === 'Scheduled' && a.groupId === g.id, 'Scheduled', g.id)),
-    option('Blocked', 'Only works when you allow it.', !a.isNew && a.group === 'Blocked', 'Blocked')));
+  sheet(item.name, [h('ul', { class: 'pick' },
+    option('Always allowed', 'Works at any time, even in homework mode.', sorted && item.group === 'Always', 'Always'),
+    (now()?.groups ?? []).map(g => option(`${g.name} times`, `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
+    option('Blocked', 'Only works when you allow it.', sorted && item.group === 'Blocked', 'Blocked')), more]);
+}
+
+// ---------- Websites ----------
+
+const SITE_FILTERS = [...FILTERS, ['lists', 'Groups', s => s.isList]];
+
+function websites() {
+  setTimeout(drawSites);
+  return [title('Websites'), h('div', { id: 'site-rules' }),
+    listParts('Find or add a website', siteSearch, text => { siteSearch = text; drawSites(); }, {
+      inputmode: 'url', autocorrect: 'off', placeholder: 'example.com', enterkeyhint: 'done', onkeydown: e => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault(); // Or the same key press closes the sheet that this opens.
+        document.querySelector('[data-key=add-site]')?.click();
+      },
+    })];
+}
+
+/** The website in what was typed or pasted: "youtube.com" from "https://www.youtube.com/watch?v=1". Null for ordinary words. */
+function siteIn(text) {
+  const host = text.trim().toLowerCase().replace(/^https?:\/\//, '').split(/[/?#]/)[0].replace(/:\d+$/, '').replace(/^www\./, '').replace(/\.$/, '');
+  return /^[^\s.]+(\.[^\s.]+)*\.[^\s.\d][^\s.]+$/.test(host) ? host : null;
+}
+
+function drawSites() {
+  const data = pc.data.sites;
+  const card = document.getElementById('site-rules');
+  if (!card) return;
+  if (data) card.replaceChildren(siteRules(data));
+  const typed = siteIn(siteSearch);
+  const query = typed ?? siteSearch.trim().toLowerCase();
+  const all = data && [
+    ...data.lists.map(l => ({ ...l, isList: true, small: l.count ? `Group of ${l.count.toLocaleString('en-GB')} websites` : 'Ready-made group' })),
+    ...data.sites.map(s => ({ ...s, isNew: !s.rule && !s.list, small: s.list ? `In the group ${s.list}` : s.domains })),
+  ];
+  const listed = all?.some(s => s.site === typed || s.domains?.split(', ').includes(typed));
+  drawList({
+    // PCs from before websites were in this app don't send how long extra time can be either.
+    all, waiting: now() && !now().maxMinutes ? `Update FocusGuard on ${pcName()} to see its websites here.` : null,
+    filters: SITE_FILTERS, filter: siteFilter, setFilter: key => { siteFilter = key; drawSites(); },
+    found: s => `${s.name} ${s.site} ${s.domains ?? ''}`.toLowerCase().includes(query),
+    row: s => h('button', { 'data-key': `site-${s.site}`, onclick: () => chooseSite(s) },
+      h('span', { class: 'name' }, s.name, s.small && h('small', {}, s.small)), pill(s), icon('chevron', 'end')),
+    extra: typed && !listed && h('li', {}, h('button', { 'data-key': 'add-site', onclick: () => chooseSite({ site: typed, name: typed, isNew: true }) },
+      icon('add'), h('span', { class: 'name' }, `Add ${typed}`), icon('chevron', 'end'))),
+    empty: query ? 'No websites match that. To add one, type its whole address, such as example.com.' : 'No websites here.',
+  });
+}
+
+const chooseSite = s => chooseGroup(s, { do: 'setSiteGroup', site: s.site }, s.rule && h('button', { class: 'link danger', onclick: busy(async () => {
+  closeSheet();
+  await tell({ do: 'removeSite', rule: s.rule }, `${s.name} is off the list.`);
+}) }, 'Take off the list'));
+
+function siteRules(data) {
+  const blocked = data.defaultGroup === 'Blocked';
+  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? 'On, in Chrome, Edge and Brave.';
+  return h('section', { class: 'card' },
+    toggle('site-switch', 'Website rules', hint, data.on, busy(async () => {
+      const words = data.on ? `Every website will work on ${pcName()} until you turn them back on.` : [
+        blocked && 'Every website that isn’t on the list will be blocked, so check that the ones needed for homework are allowed.',
+        data.otherBrowsers.length > 0 && `You have allowed ${data.otherBrowsers.join(' and ')}, where website rules don’t work.`].filter(Boolean).join(' ');
+      if (words && !await confirm(`Turn website rules ${data.on ? 'off' : 'on'}?`, words, `Turn website rules ${data.on ? 'off' : 'on'}`, data.on)) return;
+      await tell({ do: 'setWebsites', on: !data.on }, `Website rules are ${data.on ? 'off' : 'on'}.`);
+    })),
+    h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
+      h('span', { class: 'grow' }, h('b', {}, 'Websites on no list')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
+}
+
+function chooseSiteDefault(data) {
+  const option = (group, label, hint) => h('li', {}, h('button', { class: data.defaultGroup === group ? 'on' : '', 'aria-pressed': String(data.defaultGroup === group), onclick: busy(async () => {
+    closeSheet();
+    await tell({ do: 'setSiteDefault', group }, `Websites on no list are now ${label.toLowerCase()}.`);
+  }) }, h('span', {}, label, h('small', {}, hint)), data.defaultGroup === group && icon('check', 'end')));
+  sheet('Websites on no list', h('ul', { class: 'pick' },
+    option('Blocked', 'Stricter. Only websites on the list work.'), option('Always', 'Allowed', 'Only websites and groups you block or set times for are limited.')));
 }
 
 // ---------- Settings ----------
 
+const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('div', { id: `l-${key}` }, h('b', {}, label), h('p', { class: 'quiet' }, hint)),
+  h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `l-${key}`, 'data-key': key, onclick: act }));
+
 function settings() {
   const s = now();
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
-  const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('div', { id: `l-${key}` }, h('b', {}, label), h('p', { class: 'quiet' }, hint)),
-    h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `l-${key}`, 'data-key': key, onclick: act }));
   const mine = s.phones.find(p => p.you);
   const radio = (value, label, hint) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'unlisted', value, checked: s.defaultGroup === value, 'data-key': `d-${value}`,
     onchange: async () => { if (!await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
@@ -778,10 +877,10 @@ function sheet(name, content, onclose) {
 }
 function closeSheet() { sheetEl?.close(); }
 
-function confirm(name, words, yes) {
+function confirm(name, words, yes, stops = true) {
   return new Promise(resolve => {
     let answer = false;
-    sheet(name, [h('p', {}, words), h('button', { class: 'primary stop', onclick: () => { answer = true; closeSheet(); } }, yes), h('button', { class: 'secondary', onclick: closeSheet }, 'Cancel')], () => resolve(answer));
+    sheet(name, [h('p', {}, words), h('button', { class: stops ? 'primary stop' : 'primary', onclick: () => { answer = true; closeSheet(); } }, yes), h('button', { class: 'secondary', onclick: closeSheet }, 'Cancel')], () => resolve(answer));
   });
 }
 

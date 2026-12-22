@@ -47,7 +47,7 @@ over, the app asks for a scan.
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
   nothing. The relay's clock is used because the child can change the PC's.
-- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`). A newer one replaces the older one.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`). A newer one replaces the older one.
   Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
 
 ## What the relay stores
@@ -59,7 +59,7 @@ over, the app asks for a scan.
 | Sealed messages waiting for the PC | 10 minutes |
 | Hashed connection address, for rate limits | About an hour |
 
-It holds no names, email addresses, PINs, rules or app lists.
+It holds no names, email addresses, PINs, rules, app lists or website names.
 
 ## Alerts
 
@@ -91,12 +91,13 @@ A PC with no phone connected and no code showing never contacts the relay or Clo
 ## What a phone can do
 
 The same things as the Parent panel, through the same code in the service, without the PIN: start or end free time, homework
-mode and unlocks, answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, set a
-new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
+mode and unlocks, answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
+website rules on or off, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
+websites, set a new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
 If the relay loses all its data, the PC registers again and puts its phones back.
 
-Connecting or removing a phone, changing the PIN and turning blocking on or off are all noted in Activity, and the other connected
+Connecting or removing a phone, changing the PIN, turning blocking or website rules on or off and changing what happens to unlisted websites are all noted in Activity, and the other connected
 phones get an alert.
 
 ## The phone app's own lock
