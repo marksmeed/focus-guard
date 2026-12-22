@@ -44,8 +44,16 @@ Start-Sleep -Seconds 4
 $new = 'C:\fgnew'
 Copy-Item (Resolve-Path 'out/FocusGuard') $new -Recurse -Force
 $installDir = Join-Path $env:ProgramFiles 'FocusGuard'
-$p = Start-Process (Join-Path $new 'FocusGuard.Service.exe') -ArgumentList 'apply-update', $new, $installDir, '--open-parent' -PassThru -Wait
-Check 'apply-update finished' ($p.ExitCode -eq 0) "exit $($p.ExitCode)"
+# The real updater runs as SYSTEM (started by the service), so run it as SYSTEM here too, through a one-off task.
+$exe = Join-Path $new 'FocusGuard.Service.exe'
+$action = New-ScheduledTaskAction -Execute $exe -Argument "apply-update `"$new`" `"$installDir`" --open-parent"
+Register-ScheduledTask -TaskName 'FocusGuardUpdateTest' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'FocusGuardUpdateTest'
+$deadline = (Get-Date).AddMinutes(4)
+do { Start-Sleep -Seconds 3; $task = Get-ScheduledTask -TaskName 'FocusGuardUpdateTest' } while ($task.State -eq 'Running' -and (Get-Date) -lt $deadline)
+$info = Get-ScheduledTaskInfo -TaskName 'FocusGuardUpdateTest'
+Check 'apply-update finished' ($info.LastTaskResult -eq 0) "result $($info.LastTaskResult)"
+Unregister-ScheduledTask -TaskName 'FocusGuardUpdateTest' -Confirm:$false
 Start-Sleep -Seconds 20
 
 foreach ($name in 'FocusGuard', 'FocusGuardGuard') {
