@@ -155,27 +155,41 @@ HOW = f'''
 <div class="page-head"><div class="wrap"><h1>How FocusGuard works</h1><p>You sort the apps into groups, and FocusGuard closes the ones that aren’t allowed at that time.</p></div></div>
 <section><div class="wrap">
   <h2>What can I do with each app?</h2>
-  <div class="cards">
+  <table class="groups-table">
+    <thead><tr><th scope="col">Group</th><th scope="col">When it can be used</th><th scope="col">For example</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill ok">Always allowed</span></td><td>At any time</td><td>Word, Chrome for homework</td></tr>
+      <tr><td><span class="pill warn">Set times</span></td><td>At the times you choose, with a daily limit if you like</td><td>Games after 6pm on a school day</td></tr>
+      <tr><td><span class="pill stop">Blocked</span></td><td>Only when you say yes</td><td>An app you’d rather they didn’t use</td></tr>
+    </tbody>
+  </table>
+  <div class="cards old-cards">
     <div class="card"><span class="pill ok">Always allowed</span><h3 style="margin-top:12px">Can be used at any time</h3><p class="muted">This is for the things your child needs for homework, such as Word or Chrome.</p></div>
     <div class="card"><span class="pill warn">Set times</span><h3 style="margin-top:12px">Can be used at the times you choose</h3><p class="muted">This suits games and videos, for example after 6pm on a school day. You can add a daily limit as well, such as an hour of games a day.</p></div>
     <div class="card"><span class="pill stop">Blocked</span><h3 style="margin-top:12px">Closed unless you say yes</h3><p class="muted">Your child can still ask, and you can allow the app for as long as you think is right.</p></div>
   </div>
   <p class="muted" style="margin-top:16px">Any app you haven’t sorted is blocked. If you find that too strict, there is a setting to allow everything except the apps you block.</p>
 </div></section>
-<section class="tint"><div class="wrap cards two">
+<section class="tint"><div class="wrap cards two with-pics">
   <div>
+    <img class="side-pic" src="/assets/img/how1.jpg" width="250" height="186" alt="FocusGuard listing the apps on the PC in setup mode." loading="lazy">
     <h2>Will it block things straight away?</h2>
     <p>No, not unless you ask it to. FocusGuard starts in setup mode, where it lists the apps on the PC but doesn’t close any of them. I would suggest leaving it like that for a day or two, so you can see what your child actually uses. Then open the Parent panel, sort the apps and turn blocking on.</p>
   </div>
   <div>
+    <img class="side-pic" src="/assets/img/how-countdown.webp" width="420" height="260" alt="The message your child sees: an app closes in 5 minutes, with OK and Ask for more time." loading="lazy">
     <h2>What will my child see?</h2>
     <p>When an app isn’t allowed, a message appears with a 30 second countdown, so there is a chance to save any work before it closes. Your child can ask for 15 minutes, 30 minutes or an hour more. If you are there you can type your PIN and allow it. Otherwise the request waits for you in the Parent panel.</p>
   </div>
 </div></section>
-<section><div class="wrap">
+<section><div class="wrap phone-row">
+  <img class="side-pic" src="/assets/img/how3.jpg" width="242" height="186" alt="The parent app: a request for 30 minutes, with Decline and Approve." loading="lazy">
+  <div>
+  <p class="soon-label">Optional</p>
   <h2>Can I approve requests from my phone?</h2>
   <p class="prose">Not yet, but I am working on it. The parent app will work on iPhone and Android, and you will connect it to the PC by scanning a QR code. It will be optional, as everything can be done at the PC with your PIN. <a href="/parent-app.html">Read more about the parent app</a>.</p>
   <p style="margin-top:28px"><a class="btn btn-primary" href="/download.html#start">{WIN}Download free</a></p>
+  </div>
 </div></section>
 '''
 
@@ -192,16 +206,17 @@ DOWNLOAD = f'''
     <img src="/assets/img/dl-laptop.jpg" width="340" height="140" alt="" class="dl-pic">
   </div>
   <ul class="reqs"><li>{I_PC}Windows 10 or 11</li><li>{I_KEY}Administrator access</li><li>{I_PHONE}No phone needed</li></ul>
+  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div>
 </div></section>
 <section><div class="wrap">
   <h2>How do I set up FocusGuard?</h2>
-  <ol class="steps4">
+  <ol class="steps4 timeline">
     <li><div><h3>Open the installer</h3><p>Find FocusGuard Setup in your Downloads folder and open it.</p></div><img src="/assets/img/inst1.jpg" width="110" height="105" alt=""></li>
     <li><div><h3>Choose your child’s account</h3><p>This is the one they use to sign in to Windows. Yours isn’t limited.</p></div><img src="/assets/img/inst2.jpg" width="113" height="90" alt=""></li>
     <li><div><h3>Set a parent PIN</h3><p>Use 4 to 12 digits. Add your email too, in case you forget it.</p></div><img src="/assets/img/inst3.jpg" width="125" height="100" alt=""></li>
     <li><div><h3>Press Install</h3><p>FocusGuard starts in setup mode, so nothing is blocked yet.</p></div><img src="/assets/img/inst4.jpg" width="113" height="100" alt=""></li>
   </ol>
-  <div class="info-box" id="smartscreen">{I_INFO}<div><strong>Why does Windows show a warning?</strong><p>Windows SmartScreen warns you about apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk and are happy to carry on, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></div></div>
+</div>
   <h2 style="margin-top:40px">What should I do next?</h2>
   <ul class="after">
     <li>{I_CAL}<p><strong>Sort the apps after a day or two, then turn blocking on.</strong><span>Right-click the FocusGuard shield by the clock and choose Parent. FocusGuard keeps itself up to date after that.</span></p></li>
@@ -211,7 +226,7 @@ DOWNLOAD = f'''
 '''
 
 PARENT = '''
-<div class="page-head"><div class="wrap"><h1>The FocusGuard parent app</h1><p>The parent app isn’t out yet. When it is, you will be able to answer requests for more time from your phone.</p></div></div>
+<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Coming soon</p><h1>The FocusGuard parent app</h1><p>The parent app isn’t out yet. When it is, you will be able to answer requests for more time from your phone.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
 <section><div class="wrap">
   <h2>How will I put it on my phone?</h2>
   <p class="prose">You won’t need an app store, as it is a web app that you add to your home screen.</p>
@@ -222,7 +237,8 @@ PARENT = '''
 </div></section>
 <section class="tint"><div class="wrap prose">
   <h2>How will I connect it to the PC?</h2>
-  <ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Choose <strong>Pair a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Add a PC</strong> and scan the code.</li></ol>
+  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Choose <strong>Pair a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Add a PC</strong> and scan the code.</li></ol>
+  <img src="/assets/img/pair-qr.webp" width="520" height="362" alt="A laptop showing an example pairing code." loading="lazy"></div>
   <p>A second parent will be able to join by scanning a QR code from the first parent’s phone.</p>
   <h2>Will the messages be private?</h2>
   <p>Yes. Messages between your phone and your PC will be encrypted, and only your own devices will have the keys. They will pass through the FocusGuard server, but it won’t be able to read them.</p>
@@ -230,16 +246,16 @@ PARENT = '''
 '''
 
 IDEAS = '''
-<div class="page-head"><div class="wrap"><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div></div>
+<div class="page-head with-art"><div class="wrap"><div><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div><img class="head-art small-art" src="/assets/img/ideas-bulb.webp" width="360" height="364" alt=""></div></div>
 <section><div class="wrap cards two">
   <div>
     <h2>Share an idea</h2>
     <form id="idea-form" action="/api/idea.php" method="post">
-      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200"></div>
-      <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000"></textarea></div>
-      <div class="field"><label for="email">Email (optional, in case you would like a reply)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email"></div>
+      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, different limits at weekends"></div>
+      <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000" placeholder="How would this help your family?"></textarea></div>
+      <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">Only if you’d like a reply.</p></div>
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
-      <button class="btn btn-primary" type="submit">Send idea</button>
+      <button class="btn btn-primary btn-wide" type="submit">Send idea</button>
       <p class="form-msg" role="status"></p>
     </form>
   </div>
@@ -251,12 +267,19 @@ IDEAS = '''
 '''
 
 DONATE = f'''
-<div class="page-head"><div class="wrap"><h1>Support FocusGuard</h1><p>FocusGuard is free, and will stay free whether or not you donate.</p></div></div>
+<div class="page-head warm-head"><div class="wrap"><img class="family-art" src="/assets/img/donate-family.webp" width="720" height="654" alt="A drawing of a parent and child at a laptop."><h1>Support FocusGuard</h1><p>FocusGuard is free, and will stay free whether or not you donate.</p></div></div>
 <section><div class="wrap prose">
   <p>I made FocusGuard for my own family and I’m happy to share it with yours. There are no adverts and I don’t sell anyone’s data, so I pay the running costs myself. If FocusGuard has been a help and you would like to put something towards them, thank you. It is very much appreciated.</p>
+  <div class="donate-box">
+    <h2>Choose an amount</h2>
+    <div class="amounts" role="group" aria-label="Donation amount">
+      <button type="button" data-amount="5">£5</button><button type="button" data-amount="10" aria-pressed="true">£10</button><button type="button" data-amount="20">£20</button><button type="button" data-amount="">Other</button>
+    </div>
+    <a class="btn btn-primary btn-wide" id="donate-go" href="{STRIPE_LINK}" rel="noopener">Donate £10 with Stripe</a>
+    <p class="muted small-note">{LOCK_S}You choose the final amount on Stripe’s page.</p>
+  </div>
   <h2>What do donations pay for?</h2>
-  <ul><li>Hosting for this website, for updates, and for the parent app when it is ready.</li><li>Time to work on the ideas that parents send in.</li></ul>
-  <p style="margin:32px 0"><a class="btn btn-primary btn-big" href="{STRIPE_LINK}" rel="noopener">Donate with Stripe</a></p>
+  <ul class="pays-for"><li>{I_CLOUD}Hosting for this website, for updates, and for the parent app.</li><li>{I_HEART}Time to work on the ideas that parents send in.</li></ul>
   <p class="muted">Stripe takes the payment on its own secure page, so this website never sees your card details.</p>
 </div></section>
 '''
@@ -289,7 +312,7 @@ PRIVACY = f'''
 </div></section>
 '''
 
-HELP = '''
+HELP = f'''
 <div class="page-head"><div class="wrap"><h1>FocusGuard help</h1><p>These are the questions that tend to come up. If yours isn’t here, please do email me.</p></div></div>
 <section><div class="wrap prose faq">
   <details open><summary>What do I do if I forget my PIN?</summary><p>Choose <strong>Forgot PIN?</strong> on the PIN screen. If you have added your email address, you will be sent a 6-digit code that lets you set a new PIN. The code works for 15 minutes. Running Setup again won’t reset the PIN, as otherwise your child could do the same.</p></details>
@@ -301,8 +324,7 @@ HELP = '''
   <details><summary>Can my child get round FocusGuard with a VPN?</summary><p>No, a VPN makes no difference to which apps are allowed, because FocusGuard checks the apps on the PC itself. You can also block the VPN app if you would rather it wasn’t used.</p></details>
   <details><summary>Does FocusGuard work without the internet?</summary><p>Yes. The rules are kept on the PC, so blocking carries on as normal. You only need the internet for updates, for sorting new Store apps and for PIN reset emails.</p></details>
   <details><summary>Why does Windows say “Windows protected your PC”?</summary><p>Windows shows this for apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></details>
-  <h2>Still stuck?</h2>
-  <p>Email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a> and I will do my best to help.</p>
+  <div class="stuck">{I_MAIL}<div><h2>Still stuck?</h2><p>Email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a> and I will do my best to help.</p></div><a class="btn btn-primary" href="mailto:hello@focusguard.uk?subject=FocusGuard%20help">Email support</a></div>
 </div></section>
 '''
 

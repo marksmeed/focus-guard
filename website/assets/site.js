@@ -78,3 +78,16 @@
     });
   }).catch(function () {});
 })();
+
+// Donate: the amount buttons set the wording of the Stripe button. The amount itself is chosen on Stripe's page.
+(function () {
+  var go = document.getElementById('donate-go');
+  if (!go) return;
+  document.querySelectorAll('.amounts button').forEach(function (b) {
+    b.addEventListener('click', function () {
+      document.querySelectorAll('.amounts button').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
+      var a = b.getAttribute('data-amount');
+      go.textContent = a ? 'Donate £' + a + ' with Stripe' : 'Donate with Stripe';
+    });
+  });
+})();
