@@ -181,6 +181,7 @@ internal sealed class Installer
         UnlockProgramDir();
         Directory.CreateDirectory(InstallDir);
         ExtractPayload(InstallDir);
+        CopySetupIn();
 
         if (keepExistingSettings && (File.Exists(ConfigPath) || SettingsCopyExists()))
         {
@@ -232,6 +233,7 @@ internal sealed class Installer
         Step("Copying the new version…");
         UnlockProgramDir();
         ExtractPayload(InstallDir);
+        CopySetupIn();
 
         Step("Starting FocusGuard again…");
         StartService(EnforcerName);
@@ -408,18 +410,31 @@ internal sealed class Installer
         catch { /* It starts at the next sign-in anyway. */ }
     }
 
-    /// <summary>Shows FocusGuard in Settings > Apps, with this Setup (copied into Program Files) as its uninstaller.</summary>
-    private void RegisterInAppsList()
+    /// <summary>
+    /// Copies this Setup into the program folder as the uninstaller, before the services start, so FocusGuard's record
+    /// of its files is made after it (FocusGuard leaves this one file out of the record, as Setup may replace it).
+    /// </summary>
+    private void CopySetupIn()
     {
         try
         {
             var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
             var self = Program.ExecutablePath;
             if (self is not null && !string.Equals(self, setupCopy, StringComparison.OrdinalIgnoreCase))
-            {
-                UnlockProgramDir(); // FocusGuard locks it again within a minute.
                 File.Copy(self, setupCopy, overwrite: true);
-            }
+        }
+        catch (Exception ex)
+        {
+            Step($"Note: couldn't copy the uninstaller ({ex.Message}).");
+        }
+    }
+
+    /// <summary>Shows FocusGuard in Settings > Apps, with this Setup (copied into Program Files) as its uninstaller.</summary>
+    private void RegisterInAppsList()
+    {
+        try
+        {
+            var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
             using var key = Registry.LocalMachine.CreateSubKey(UninstallKey);
             key.SetValue("DisplayName", "FocusGuard");
             key.SetValue("DisplayVersion", Version);

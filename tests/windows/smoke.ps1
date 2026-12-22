@@ -172,6 +172,8 @@ $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | S
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 $reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
 Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
+Start-Sleep -Seconds 3
+Check 'maintenance unlocks the program folder' ((Get-Acl (Join-Path $env:ProgramFiles 'FocusGuard')).Owner -notmatch 'SYSTEM') (Get-Acl (Join-Path $env:ProgramFiles 'FocusGuard')).Owner
 Start-Sleep -Seconds 90
 $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = '4821' }
 Check 'maintenance ended' ([bool]$reply.ok) "$($reply.error)"
@@ -188,6 +190,8 @@ Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\Foc
 
 # The program folder is locked: only SYSTEM can change it, and a file that is deleted anyway is put back.
 $programDir = Join-Path $env:ProgramFiles 'FocusGuard'
+# Maintenance (above) unlocks it for Setup; it is locked again within a minute or so of maintenance ending.
+for ($i = 0; $i -lt 18 -and -not ((Get-Acl $programDir).Owner -match 'SYSTEM'); $i++) { Start-Sleep -Seconds 5 }
 $programAcl = Get-Acl $programDir
 $adminWrite = $programAcl.Access | Where-Object {
     $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' -and
