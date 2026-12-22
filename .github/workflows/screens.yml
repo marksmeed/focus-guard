@@ -7,6 +7,11 @@ on:
     paths: ['src/FocusGuard.Tray/**', 'src/FocusGuard.Setup/**', 'tests/e2e/screens.ps1', '.github/workflows/screens.yml']
   workflow_dispatch:
 
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: screens-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   screens:
     runs-on: windows-latest

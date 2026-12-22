@@ -2,6 +2,9 @@ name: Policy timing
 on:
   pull_request:
     paths: ['tests/e2e/policy-timing.ps1']
+concurrency:
+  group: policy-timing-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   timing:
     runs-on: windows-latest

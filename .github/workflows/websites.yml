@@ -6,6 +6,11 @@ on:
     paths: ['src/**', 'installer/**', 'tests/e2e/websites.ps1', '.github/workflows/websites.yml']
   workflow_dispatch:
 
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: websites-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   websites:
     runs-on: windows-latest
