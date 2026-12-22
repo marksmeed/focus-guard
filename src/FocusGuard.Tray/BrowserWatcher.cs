@@ -186,7 +186,7 @@ internal sealed class BrowserWatcher : IDisposable
         if (address is null && (now - state.ReadCheckedAt >= ReadCheckInterval || now < state.ReadCheckedAt))
         {
             state.ReadCheckedAt = now;
-            state.CanRead = browsers.CanRead(window);
+            state.CanRead = browsers.ShowsNoAddress(window.Handle) || browsers.CanRead(window);
         }
         CountUnread(state, address is null && !state.CanRead);
         state.Page = page;
