@@ -449,6 +449,7 @@ public sealed class LimiterRuntime
     }
 
     private bool _configSavePending, _stateSavePending;
+    private long _lastSaveFailure;
 
     /// <summary>
     /// A save that keeps failing (the file held open by another program) mustn't stop FocusGuard: it carries on with
@@ -463,6 +464,7 @@ public sealed class LimiterRuntime
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _lastSaveFailure = Environment.TickCount64;
             _log.LogWarning(ex, "Could not save the {What} file; will try again", what);
             Alert("save-failed", "FocusGuard settings", "FocusGuard couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
             return false;
@@ -472,6 +474,8 @@ public sealed class LimiterRuntime
     /// <summary>Retries saves that failed earlier.</summary>
     private void RetryPendingSaves()
     {
+        // At most every 30 seconds: each try can take about a second while the main lock is held.
+        if (Environment.TickCount64 - _lastSaveFailure < 30_000) return;
         if (_configSavePending) SaveConfigNow();
         if (_stateSavePending) SaveStateNow();
     }
