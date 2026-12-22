@@ -64,6 +64,14 @@ internal static class Program
         });
         SaveWindow("found-open", form, check: false);
         Check("found-open", found);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
+        SaveWindow("found-finished", form, check: false);
+        Check("found-finished", found);
+        form.Size = form.MinimumSize;
+        SaveWindow("found-finished-narrow", form, check: false);
+        Check("found-finished-narrow", found);
+        form.Size = size;
+        form.ShowStatus(learning);
         foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names"), ("Suggestions", "found-again") })
         {
             var show = typeof(FoundPage).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == "Show" && m.DeclaringType == typeof(FoundPage) && m.GetParameters().Length == 1);
@@ -78,14 +86,9 @@ internal static class Program
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true, NeedYou = 0 } });
         SaveWindow("found-start", form, check: false);
         Check("found-start", found);
-        found.SetFound(items);
-        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
-        SaveWindow("found-finished", form, check: false);
-        Check("found-finished", found);
-        form.Size = form.MinimumSize;
-        SaveWindow("found-finished-narrow", form, check: false);
-        Check("found-finished-narrow", found);
         form.ShowStatus(learning);
+        found.SetFound(items);
+        form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("found", "found-narrow"), ("now", "now-learning-narrow") })
         {
             showPage.Invoke(form, new object[] { key });
