@@ -1440,7 +1440,11 @@ internal sealed class ParentForm : ChromeForm
             ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
         }, 0);
         _activityFilter.Margin = new Padding(0, 10, 0, 10);
-        _activityFilter.SelectionChanged += (_, _) => _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+        _activityFilter.SelectionChanged += async (_, _) =>
+        {
+            _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+            await MarkAlertsSeenAsync();
+        };
         head.Controls.Add(_activityFilter);
         head.SizeChanged += (_, _) => _activityFilter.Width = Math.Clamp(head.ClientSize.Width - 2, 420, 660); // Narrow windows too.
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
@@ -1541,6 +1545,20 @@ internal sealed class ParentForm : ChromeForm
         _askingAboutHistory = false;
     }
 
+    private List<ActivityEntry> _activityEntries = new();
+    private DateTimeOffset _alertsSeenSent = DateTimeOffset.MinValue;
+
+    /// <summary>Once the parent has the things to check in front of them, the Now page stops counting those (they stay here).</summary>
+    private async Task MarkAlertsSeenAsync()
+    {
+        if (_activityFilter.SelectedValue is not ActivityFilter.ToCheck || _showVisits || !Visible || IsLocked) return;
+        var newest = _activityEntries.Where(e => ActivityList.Matches(ActivityFilter.ToCheck, e)).Select(e => e.At).DefaultIfEmpty().Max();
+        if (newest == default || newest <= _alertsSeenSent) return;
+        _alertsSeenSent = newest;
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.AlertsSeen, Pin = _pin, SeenUpTo = newest });
+        if (response.Ok && response.Status is { } status) ShowStatus(status);
+    }
+
     private async Task LoadActivityAsync()
     {
         _activityLoaded = DateTime.Now;
@@ -1554,6 +1572,8 @@ internal sealed class ParentForm : ChromeForm
         var entries = response.Activity;
         _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
         _activity.SetEntries(entries);
+        _activityEntries = entries;
+        await MarkAlertsSeenAsync();
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0

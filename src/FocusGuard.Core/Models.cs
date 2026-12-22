@@ -239,6 +239,9 @@ public sealed record LimiterState
     /// <summary>While set and in the future, enforcement and the watchdogs pause so FocusGuard can be updated or removed.</summary>
     public DateTimeOffset? MaintenanceUntil { get; init; }
 
+    /// <summary>Things to check up to this time have been seen by a parent in the Parent panel (they stay in Activity).</summary>
+    public DateTimeOffset? AlertsSeenUpTo { get; init; }
+
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
 

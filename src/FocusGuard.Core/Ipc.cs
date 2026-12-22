@@ -55,6 +55,8 @@ public static class IpcCommands
     public const string DeleteGroup = "deleteGroup";
     /// <summary>The activity history (blocked apps, requests, approvals), newest first. Needs the PIN.</summary>
     public const string Activity = "activity";
+    /// <summary>A parent has seen the things to check up to SeenUpTo, so the Now page stops counting them. Needs the PIN.</summary>
+    public const string AlertsSeen = "alertsSeen";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
     public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
@@ -145,6 +147,8 @@ public sealed record IpcRequest
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
     public string? Note { get; init; }
+    /// <summary>For <see cref="IpcCommands.AlertsSeen"/>: the time of the newest thing to check the parent saw.</summary>
+    public DateTimeOffset? SeenUpTo { get; init; }
 
     /// <summary>The items it is about: RuleIds, or else RuleId. Empty when neither is given.</summary>
     public List<string> Targets() =>

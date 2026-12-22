@@ -146,6 +146,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeclineRequest:
             case IpcCommands.SetParentEmail:
             case IpcCommands.Activity:
+            case IpcCommands.AlertsSeen:
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SiteVisits:
@@ -278,6 +279,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.AlertsSeen => AlertsSeen(request, now),
         IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
         IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
         IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
@@ -630,6 +632,13 @@ public sealed class PipeServer : BackgroundService
         var changed = _runtime.Config.BrowserGamesOff != off;
         _runtime.UpdateConfig(c => c with { BrowserGamesOff = off });
         if (changed) NoteSetting("Browser games", off ? "Blocked" : "Allowed", $"The browsers' own games were {(off ? "blocked" : "allowed")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse AlertsSeen(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the things to check were seen.");
+        _runtime.MarkAlertsSeen(upTo, now);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
