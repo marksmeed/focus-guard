@@ -81,8 +81,10 @@ public sealed class ServiceHealth
             if (gap > TimeSpan.FromSeconds(60))
                 _runtime.Alert("paused-" + Me, "FocusGuard", $"FocusGuard was paused for {LimitedText(gap)}.");
         }
+        var wasPaused = _lastAwake != 0 && awake > _lastAwake && TimeSpan.FromTicks((long)(awake - _lastAwake)) > TimeSpan.FromSeconds(60);
         Beat(awake);
-        CheckPartnerHeartbeat(awake);
+        // Just woken from a pause: the other service may have been paused too, so give it a moment before judging it.
+        if (!wasPaused) CheckPartnerHeartbeat(awake);
 
         if (now - _lastRegistryCheck > TimeSpan.FromSeconds(30))
         {
@@ -96,7 +98,9 @@ public sealed class ServiceHealth
             var first = _lastTaskCheck == DateTimeOffset.MinValue;
             _lastTaskCheck = now;
             if (HealthTask.Ensure(_log) is { } wrong && !first)
-                _runtime.Alert("health-task", "FocusGuard", $"FocusGuard's health check was {wrong}. It was put back.", TimeSpan.FromHours(1));
+                _runtime.Alert("health-task", "FocusGuard", wrong.Fixed
+                    ? $"FocusGuard's health check was {wrong.What}. It was put back."
+                    : $"FocusGuard's health check was {wrong.What}, and couldn't be put back.", TimeSpan.FromHours(1));
         }
     }
 

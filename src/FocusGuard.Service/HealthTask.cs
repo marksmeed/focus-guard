@@ -44,7 +44,14 @@ public static class HealthTask
             }
             found++;
             var service = role == "enforcer" ? ServiceRoles.EnforcerServiceName : ServiceRoles.GuardServiceName;
-            var processes = ServiceProcesses(service);
+            // A service that has only just started hasn't had time to write its heartbeat.
+            var processes = ServiceProcesses(service).Where(p =>
+            {
+                try { if (DateTime.Now - p.StartTime >= TimeSpan.FromMinutes(2)) return true; } catch (Exception) { }
+                p.Dispose();
+                return false;
+            }).ToList();
+            if (processes.Count == 0) { TryDelete(woken); continue; }
             if (File.Exists(woken))
             {
                 // Woken a minute ago and still not answering: end it, and Windows starts it again.
@@ -53,8 +60,9 @@ public static class HealthTask
             }
             else
             {
-                foreach (var p in processes) using (p) Wake(p.Id);
-                try { File.WriteAllText(woken, awake.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception) { }
+                var wokeOne = false;
+                foreach (var p in processes) using (p) wokeOne |= Wake(p.Id);
+                if (wokeOne) try { File.WriteAllText(woken, awake.ToString(System.Globalization.CultureInfo.InvariantCulture)); } catch (Exception) { }
             }
         }
         return found;
@@ -90,22 +98,35 @@ public static class HealthTask
         return list;
     }
 
+    /// <summary>Asks the service manager with "query status" only: FocusGuard's locked services allow no more than that.</summary>
     private static int ProcessIdOf(System.ServiceProcess.ServiceController sc)
     {
-        var buffer = new byte[36]; // SERVICE_STATUS_PROCESS
-        using var handle = sc.ServiceHandle;
-        if (!QueryServiceStatusEx(handle.DangerousGetHandle(), 0 /* SC_STATUS_PROCESS_INFO */, buffer, buffer.Length, out _)) return 0;
-        return BitConverter.ToInt32(buffer, 28); // dwProcessId
+        var manager = OpenSCManager(null, null, 0x0001 /* SC_MANAGER_CONNECT */);
+        if (manager == IntPtr.Zero) return 0;
+        try
+        {
+            var service = OpenService(manager, sc.ServiceName, 0x0004 /* SERVICE_QUERY_STATUS */);
+            if (service == IntPtr.Zero) return 0;
+            try
+            {
+                var buffer = new byte[36]; // SERVICE_STATUS_PROCESS
+                if (!QueryServiceStatusEx(service, 0 /* SC_STATUS_PROCESS_INFO */, buffer, buffer.Length, out _)) return 0;
+                return BitConverter.ToInt32(buffer, 28); // dwProcessId
+            }
+            finally { CloseServiceHandle(service); }
+        }
+        finally { CloseServiceHandle(manager); }
     }
 
-    private static void Wake(int pid)
+    private static bool Wake(int pid)
     {
         var handle = OpenProcess(0x0800 /* PROCESS_SUSPEND_RESUME */, false, pid);
-        if (handle == IntPtr.Zero) return;
+        if (handle == IntPtr.Zero) return false;
         try
         {
             // Each resume undoes one suspend, and a process can be suspended more than once.
             for (var i = 0; i < 32; i++) NtResumeProcess(handle);
+            return true;
         }
         finally
         {
@@ -119,24 +140,65 @@ public static class HealthTask
     }
 
     /// <summary>
-    /// Creates the task if it is missing and turns it back on if it was turned off. Returns what was wrong, or null.
+    /// The task, as Windows' Task Scheduler XML: every minute and at start-up, as SYSTEM, on battery too, stopped after a
+    /// minute, and a copy still running is replaced.
     /// </summary>
-    public static string? Ensure(ILogger log)
+    internal static string TaskXml(string exe) => $"""
+        <?xml version="1.0" encoding="UTF-16"?>
+        <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+          <RegistrationInfo><Description>Keeps FocusGuard's two services answering.</Description></RegistrationInfo>
+          <Triggers>
+            <BootTrigger><Enabled>true</Enabled></BootTrigger>
+            <TimeTrigger>
+              <Repetition><Interval>PT1M</Interval><StopAtDurationEnd>false</StopAtDurationEnd></Repetition>
+              <StartBoundary>2026-01-01T00:00:00</StartBoundary>
+              <Enabled>true</Enabled>
+            </TimeTrigger>
+          </Triggers>
+          <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+          <Settings>
+            <MultipleInstancesPolicy>StopExisting</MultipleInstancesPolicy>
+            <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+            <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+            <StartWhenAvailable>true</StartWhenAvailable>
+            <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+            <Enabled>true</Enabled>
+            <Hidden>false</Hidden>
+          </Settings>
+          <Actions Context="Author"><Exec><Command>{System.Security.SecurityElement.Escape(exe)}</Command><Arguments>health-check</Arguments></Exec></Actions>
+        </Task>
+        """;
+
+    /// <summary>
+    /// Makes sure the task is there as FocusGuard made it: present, turned on, with the same command and timing.
+    /// Returns what was wrong and whether it was put back, or null when it was fine.
+    /// </summary>
+    public static (string What, bool Fixed)? Ensure(ILogger log)
     {
-        var (code, output) = Schtasks("/Query", "/TN", TaskName, "/FO", "CSV", "/NH");
-        if (code != 0)
+        var (code, xml) = Schtasks("/Query", "/TN", TaskName, "/XML");
+        string? wrong = null;
+        if (code != 0) wrong = "removed";
+        else if (xml.Contains("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase)) wrong = "turned off";
+        else if (!xml.Contains($"<Command>{System.Security.SecurityElement.Escape(Exe)}</Command>", StringComparison.OrdinalIgnoreCase) ||
+                 !xml.Contains("<Arguments>health-check</Arguments>", StringComparison.Ordinal) ||
+                 !xml.Contains("<Interval>PT1M</Interval>", StringComparison.Ordinal) ||
+                 !xml.Contains("<UserId>S-1-5-18</UserId>", StringComparison.OrdinalIgnoreCase) ||
+                 !xml.Contains("<DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>", StringComparison.Ordinal))
+            wrong = "changed";
+        if (wrong is null) return null;
+
+        var file = Path.Combine(Path.GetTempPath(), $"focusguard-task-{Guid.NewGuid():N}.xml");
+        try
         {
-            var (made, error) = Schtasks("/Create", "/TN", TaskName, "/TR", $"\"{Exe}\" health-check", "/SC", "MINUTE", "/MO", "1",
-                "/RU", "SYSTEM", "/RL", "HIGHEST", "/F");
+            File.WriteAllText(file, TaskXml(Exe), System.Text.Encoding.Unicode);
+            var (made, error) = Schtasks("/Create", "/TN", TaskName, "/XML", file, "/F");
             if (made != 0) log.LogWarning("Could not create the health check task: {Error}", error.Trim());
-            return "removed";
+            return (wrong, made == 0);
         }
-        if (output.Contains("Disabled", StringComparison.OrdinalIgnoreCase))
+        finally
         {
-            Schtasks("/Change", "/TN", TaskName, "/ENABLE");
-            return "turned off";
+            try { File.Delete(file); } catch (Exception) { }
         }
-        return null;
     }
 
     public static void Remove() => Schtasks("/Delete", "/TN", TaskName, "/F");
@@ -161,6 +223,9 @@ public static class HealthTask
 
     [DllImport("kernel32.dll", SetLastError = true)] private static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
     [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)] private static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+    [DllImport("advapi32.dll")] private static extern bool CloseServiceHandle(IntPtr handle);
     [DllImport("advapi32.dll", SetLastError = true)] private static extern bool QueryServiceStatusEx(IntPtr service, int level, byte[] buffer, int size, out int needed);
     [DllImport("ntdll.dll")] private static extern int NtResumeProcess(IntPtr handle);
 }
