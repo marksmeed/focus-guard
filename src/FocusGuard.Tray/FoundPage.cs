@@ -262,7 +262,7 @@ internal sealed class FoundPage : UserControl
         _hint.Text = _view switch
         {
             _ when _items.Count == 0 => "",
-            View.YouChoose when _status?.Learning is not null => "You can leave these for now. They stay open until you start blocking.",
+            View.YouChoose when _status?.Learning is not null => "You can leave these for now. When you start blocking, any that are running stay open until you sort them.",
             View.YouChoose => "Choose for any you know, and leave the rest. The ones that blocking would close say so.",
             View.Sorted => "These are already on a list, or this PC needs them.",
             _ when ready == 0 => finished ? "FocusGuard has finished learning. You can start blocking when you’re ready."
