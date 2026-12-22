@@ -72,6 +72,7 @@ public sealed class LimiterRuntime
         var (state, stateSource) = store.TryLoad<LimiterState>(store.StatePath);
         var restored = false;
         var changedWhileStopped = false;
+        var fromFiles = config is not null;
         if (config is null && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { } vaulted)
         {
             // Both settings files are gone, but the protected copy is there: carry on with the parent's own settings.
@@ -98,7 +99,7 @@ public sealed class LimiterRuntime
             _log.LogWarning("The settings file was missing or unreadable; using the backup copy");
             restored = true;
         }
-        if (!restored && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { ParentPin: not null } kept &&
+        if (fromFiles && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { ParentPin: not null } kept &&
             Store.ToJson(kept) != Store.ToJson(config))
         {
             // The settings file was changed while FocusGuard wasn't running. The protected copy is the parent's.
@@ -115,6 +116,14 @@ public sealed class LimiterRuntime
             catch (Exception ex) { log.LogWarning(ex, "Could not read this PC's accounts"); }
         }
         _state = state ?? new LimiterState();
+        var stateChangedWhileStopped = false;
+        if (_owner && OperatingSystem.IsWindows() && state is not null && ConfigVault.LoadStateHash() is { } hash &&
+            hash != ConfigVault.StateHash(state))
+        {
+            // state.json was changed while FocusGuard wasn't running: don't trust its free time, unlocks or maintenance.
+            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null };
+            stateChangedWhileStopped = true;
+        }
         PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
         PinAttempts.Changed = attempts =>
         {
@@ -136,7 +145,12 @@ public sealed class LimiterRuntime
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
-        if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
+        if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
+        if (_owner && stateChangedWhileStopped)
+        {
+            SaveStateNow();
+            Alert("state-changed", "FocusGuard", "FocusGuard's saved state was changed while it wasn't running, so any extra time and unlocks were cancelled.");
+        }
         if (_owner && changedWhileStopped)
             Alert("settings-changed", "FocusGuard settings", "The settings file was changed while FocusGuard wasn't running, so the change was undone.");
         else if (_owner && restored)
@@ -291,21 +305,47 @@ public sealed class LimiterRuntime
     /// </summary>
     private TimeZoneInfo RulesZone(LimiterConfig config)
     {
-        if (config.TimeZoneId is not { } id || id == TimeZoneInfo.Local.Id) return TimeZoneInfo.Local;
-        Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusGuard keeps to the times it was set up with.", TimeSpan.FromHours(12));
-        try { return TimeZoneInfo.FindSystemTimeZoneById(id); }
+        if (config.TimeZoneId is not { } id) return TimeZoneInfo.Local;
+        if (id != TimeZoneInfo.Local.Id)
+            Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusGuard keeps to the times it was set up with.", TimeSpan.FromHours(12));
+        // Always the zone's own rules, so turning off Windows' automatic daylight saving doesn't move the times.
+        if (_zone?.Id == id) return _zone;
+        try { return _zone = TimeZoneInfo.FindSystemTimeZoneById(id); }
         catch (Exception) { return TimeZoneInfo.Local; }
+    }
+
+    private TimeZoneInfo? _zone;
+
+    /// <summary>Puts back the protected settings copy if someone removed it (checked every 30 seconds).</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void EnsureVault()
+    {
+        lock (_gate)
+        {
+            if (!_owner || SettingsLost || _config.ParentPin is null || ConfigVault.Exists()) return;
+            ConfigVault.Save(_config, _log);
+            ConfigVault.SaveStateHash(_state, _log);
+        }
+        Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed. It was put back.");
     }
 
     /// <summary>Saves the settings file and, on Windows, the protected copy (only once a PIN is set).</summary>
     private void SaveConfigNow()
     {
-        _store.SaveConfig(_config);
+        // The protected copy first: if power is lost in between, the parent's change is kept rather than undone.
         if (OperatingSystem.IsWindows() && _config.ParentPin is not null)
         {
             ConfigVault.Save(_config, _log);
             SettingsLost = false;
         }
+        _store.SaveConfig(_config);
+    }
+
+    /// <summary>Saves state.json, with its fingerprint in the protected key first so changes made while stopped show.</summary>
+    private void SaveStateNow()
+    {
+        if (_owner && OperatingSystem.IsWindows()) ConfigVault.SaveStateHash(_state, _log);
+        _store.SaveState(_state);
     }
 
     /// <summary>The app at a path, with its signer when a rule for its file name needs one (e.g. Chrome).</summary>
@@ -432,7 +472,7 @@ public sealed class LimiterRuntime
                         _state = kept;
                         if (outside)
                         {
-                            _store.SaveState(_state);
+                            SaveStateNow();
                             NoteProtected("FocusGuard's state file was changed outside FocusGuard, so the change was undone");
                         }
                     }
@@ -463,7 +503,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             _state = change(_state);
-            _store.SaveState(_state);
+            SaveStateNow();
             _stateStamp = Stamp(_store.StatePath);
         }
     }
@@ -552,7 +592,7 @@ public sealed class LimiterRuntime
     {
         try
         {
-            _store.SaveState(_state);
+            SaveStateNow();
             _stateStamp = Stamp(_store.StatePath);
             _usageSavedAt = now;
         }
@@ -698,7 +738,7 @@ public sealed class LimiterRuntime
             Overrides = _state.Overrides.Where(o => o.Until > now).ToList(),
             PendingRequests = _state.PendingRequests.Where(r => r.At >= now.AddHours(-12)).ToList(),
         };
-        _store.SaveState(_state);
+        SaveStateNow();
         _stateStamp = Stamp(_store.StatePath);
     }
 
