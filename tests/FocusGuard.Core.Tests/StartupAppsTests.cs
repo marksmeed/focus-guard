@@ -42,8 +42,8 @@ public class StartupAppsTests
         Assert.True(Stop(config, "b.exe"));
         Assert.False(Stop(config, "new.exe"));
         Assert.True(Stop(config with { DefaultGroup = Group.Blocked }, "new.exe"));
-        Assert.False(Stop(config, "firefox.exe"));
-        Assert.True(Stop(config with { WebsitesOn = true }, "firefox.exe"));
+        Assert.True(Stop(config, "firefox.exe"));
+        Assert.False(Stop(config with { OtherBrowsersBlocked = false }, "firefox.exe"));
     }
 
     [Theory]

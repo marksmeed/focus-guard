@@ -283,6 +283,7 @@ public sealed class RuleEngine
             return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule, NextWindowStart(schedule, now));
         }
 
+        if (rule is null && IsBlockedBrowser(unlistedAppId)) return Decision.Block("Website rules don't work in this browser", null);
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
     }
 
@@ -300,12 +301,14 @@ public sealed class RuleEngine
     public bool IsAlways(Rule? rule) => rule is { Group: Group.Always } || (rule is { Group: Group.Scheduled } && GroupOf(rule) is { AlwaysAllowed: true });
 
     /// <summary>
-    /// The group an app is in: its rule's, or the one for apps on no list. While website rules are on, browsers they
-    /// can't be applied to are blocked unless a parent has listed them, even when other apps on no list are allowed.
+    /// The group an app is in: its rule's, or the one for apps on no list. Unless a parent turns that off, browsers the
+    /// website rules can't reach are blocked until a parent lists them, even when other apps on no list are allowed.
     /// </summary>
-    public Group GroupFor(Rule? rule, string? unlistedAppId) => rule?.Group ??
-        (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
-            ? Group.Blocked : _config.DefaultGroup);
+    public Group GroupFor(Rule? rule, string? unlistedAppId) =>
+        rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.DefaultGroup);
+
+    private bool IsBlockedBrowser(string? unlistedAppId) =>
+        _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>

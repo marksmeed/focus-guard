@@ -91,8 +91,14 @@ async function open(key, place, message) {
 
 /** Reads the text of a QR code (or a page address holding one). Returns null if it isn't a FocusGuard code. */
 export function readCode(value) {
-  const m = /(?:^|#)1\.([\w-]{22})\.([\w-]{22})\.([\w-]{87})$/.exec(value.trim());
-  return m && { pc: m[1], secret: m[2], pcPublic: m[3] };
+  const m = /(?:^|#)1\.([\w-]{22})\.([\w-]{22})\.([\w-]{87})(?:\.([\w-]{1,120}))?$/.exec(value.trim());
+  return m && { pc: m[1], secret: m[2], pcPublic: m[3], name: nameIn(m[4]) };
+}
+
+/** The PC's name, which PCs since 0.7.8 put at the end of their code. It is only a suggestion for the Home Screen icon. */
+function nameIn(part) {
+  try { return part ? untext.decode(decode(part)).trim() : ''; }
+  catch { return ''; }
 }
 
 /** Asks the PC behind a code to accept this phone. The PC's first snapshot, which arrives with polling, shows that it did. */

@@ -146,6 +146,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeclineRequest:
             case IpcCommands.SetParentEmail:
             case IpcCommands.Activity:
+            case IpcCommands.AlertsSeen:
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SiteVisits:
@@ -153,6 +154,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSearchWords:
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
+            case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
@@ -278,11 +280,13 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.AlertsSeen => AlertsSeen(request, now),
         IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
         IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
         IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
+        IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
@@ -630,6 +634,22 @@ public sealed class PipeServer : BackgroundService
         var changed = _runtime.Config.BrowserGamesOff != off;
         _runtime.UpdateConfig(c => c with { BrowserGamesOff = off });
         if (changed) NoteSetting("Browser games", off ? "Blocked" : "Allowed", $"The browsers' own games were {(off ? "blocked" : "allowed")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse AlertsSeen(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the things to check were seen.");
+        _runtime.MarkAlertsSeen(upTo, now);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetOtherBrowsers(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } blocked) return IpcResponse.Fail("Say whether to block other browsers.");
+        var changed = _runtime.Config.OtherBrowsersBlocked != blocked;
+        _runtime.UpdateConfig(c => c with { OtherBrowsersBlocked = blocked });
+        if (changed) NoteSetting("Other browsers", blocked ? "Blocked" : "No longer blocked", $"Blocking browsers that website rules can't reach was turned {(blocked ? "on" : "off")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

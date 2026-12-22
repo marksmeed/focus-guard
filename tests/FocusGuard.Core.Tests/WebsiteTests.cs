@@ -157,10 +157,16 @@ public class WebsiteTests
         var open = Config() with { DefaultGroup = Group.Always };
         Assert.False(new RuleEngine(open, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
         Assert.True(new RuleEngine(open, With(OverrideKind.FreeTime, At(13)), Utc).EvaluateApp(firefox, At(12)).Allowed);
-        Assert.True(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        Assert.False(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        Assert.True(new RuleEngine(open with { OtherBrowsersBlocked = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        Assert.False(new RuleEngine(Config() with { OtherBrowsersBlocked = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed); // Like any app on no list.
+        Assert.True(new RuleEngine(open, new(), Utc).EvaluateApp(new AppInfo(@"C:\x\chrome.exe"), At(12)).Allowed);
         var listed = RuleEditor.SetAppGroup(open, firefox.FullPath, Group.Always);
         var engine = new RuleEngine(listed, new(), Utc);
         Assert.True(engine.EvaluateApp(firefox, At(12)).Allowed);
+        var seen = new[] { ("Firefox", "firefox.exe", Group.Always, "a"), ("Opera", "opera.exe", Group.Blocked, "b"), ("Vivaldi", "vivaldi.exe", Group.Always, null), ("Chrome", "chrome.exe", Group.Always, "c") }
+            .Select(a => new SeenApp { DisplayName = a.Item1, ExeName = a.Item2, Group = a.Item3, RuleId = a.Item4 });
+        Assert.Equal(new[] { "Firefox" }, Browsers.AllowedOthers(seen));
     }
 
     private static SiteScan Scan(SiteWatch watch, LimiterConfig config, DateTimeOffset now, params string[] hosts) =>

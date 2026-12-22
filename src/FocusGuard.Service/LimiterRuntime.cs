@@ -1133,13 +1133,21 @@ public sealed class LimiterRuntime
             var start = new DateTimeOffset(now.Date, now.Offset);
             var entries = _activity.Recent(start, 5000);
             _today = (entries.Count(e => e.Kind == ActivityType.Blocked), entries.Where(e => e.Kind == ActivityType.Asked).DistinctBy(e => e.At).Count(),
-                entries.Count(e => e.Kind is ActivityType.Alert or ActivityType.Protected));
+                entries.Count(e => e.Kind is ActivityType.Alert or ActivityType.Protected && !(e.At <= _state.AlertsSeenUpTo)));
         }
         catch (Exception)
         {
             // Keep the last counts.
         }
         return _today;
+    }
+
+    /// <summary>A parent has seen the things to check up to this time; only newer ones are counted on the Now page.</summary>
+    public void MarkAlertsSeen(DateTimeOffset upTo, DateTimeOffset now)
+    {
+        if (upTo > now) upTo = now; // Never hide what hasn't happened yet.
+        UpdateState(s => s.AlertsSeenUpTo >= upTo ? s : s with { AlertsSeenUpTo = upTo });
+        _todayAt = DateTimeOffset.MinValue; // Count again at once.
     }
 
     /// <summary>The report of closed programs a parent can send to FocusGuard (see <see cref="AppReport"/>).</summary>
@@ -1232,6 +1240,7 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
+                OtherBrowsersBlocked = _config.OtherBrowsersBlocked,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
