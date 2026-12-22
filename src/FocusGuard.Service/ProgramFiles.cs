@@ -140,7 +140,7 @@ internal static class ProgramFiles
     public static bool IsOneDrive(string path)
     {
         var (publisher, details, isBrowser) = FactsFor(path);
-        return !isBrowser && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
+        return isBrowser is false && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
     }
 
     private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
@@ -176,7 +176,7 @@ internal static class ProgramFiles
         return new ProgramFacts(NativeMethods.TrustedPublisher(path), details);
     });
 
-    private static bool HasBrowserEngine(string path)
+    private static bool? HasBrowserEngine(string path)
     {
         try
         {
@@ -186,7 +186,7 @@ internal static class ProgramFiles
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return true; // Can't tell, so it doesn't count as a program without one.
+            return null; // Can't tell.
         }
     }
 

@@ -32,6 +32,20 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _todayClosed = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _todayAsked = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _todayGames = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly LinkLabel _todayLink = new();
+    private TableLayoutPanel? _todayGrid;
+
+    /// <summary>Leaves out the games time, then the requests count, when the Today strip is too narrow for one line.</summary>
+    private void FitToday()
+    {
+        if (_todayGrid is null) return;
+        _todayGames.Visible = _todayGames.Text.Length > 0;
+        _todayAsked.Visible = true;
+        int Needed() => _todayGrid.Controls.Cast<Control>().Where(c => c.Visible)
+            .Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + _todayGrid.Padding.Horizontal + 8;
+        if (Needed() > _todayGrid.ClientSize.Width) _todayGames.Visible = false;
+        if (Needed() > _todayGrid.ClientSize.Width) _todayAsked.Visible = false;
+    }
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
     private readonly Segmented _duration = new() { Width = 520 };
@@ -294,9 +308,12 @@ internal sealed class ParentForm : ChromeForm
 
         // Today so far: a strip of small counts, with a link to the Activity page.
         var today = new Card { Padding = new Padding(16, 6, 16, 6), Margin = new Padding(0, 0, 0, 12) };
-        var todayGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, BackColor = Theme.CardBg };
-        for (var i = 0; i < 3; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // The longest text gets whatever is left.
+        // One line, never wrapped: the link on the right says how many things there are to check, and when the window
+        // is too narrow for everything, the games time and then the requests count are left out (Activity has them).
+        var todayGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, BackColor = Theme.CardBg };
+        _todayGrid = todayGrid;
+        for (var i = 0; i < 4; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var todayTitle = Theme.Label("Today", Theme.CardTitle);
         todayTitle.Anchor = AnchorStyles.Left;
@@ -304,13 +321,23 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (label, col) in new[] { (_todayClosed, 1), (_todayAsked, 2), (_todayGames, 3) })
         {
             label.Anchor = AnchorStyles.Left;
+            label.AutoSize = true;
+            label.MaximumSize = Size.Empty;
             label.Margin = new Padding(24, 0, 0, 0);
             todayGrid.Controls.Add(label, col, 0);
         }
-        var viewActivity = new LinkLabel { Text = "View activity", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
+        var viewActivity = _todayLink;
+        viewActivity.Text = "View activity";
         viewActivity.LinkClicked += (_, _) => ShowPage("activity");
-        todayGrid.Controls.Add(viewActivity, 4, 0);
+        viewActivity.AutoSize = true;
+        viewActivity.Font = Theme.Body;
+        viewActivity.LinkColor = Theme.Accent;
+        viewActivity.ActiveLinkColor = Theme.AccentDark;
+        viewActivity.BackColor = Theme.CardBg;
+        viewActivity.Anchor = AnchorStyles.Right;
+        todayGrid.Controls.Add(viewActivity, 5, 0);
         today.Controls.Add(todayGrid);
+        todayGrid.SizeChanged += (_, _) => FitToday();
 
         // Give extra time: three tiles and the duration picker.
         // Nothing starts when a tile is clicked: the parent picks what and how long, then presses Start.
@@ -991,10 +1018,15 @@ internal sealed class ParentForm : ChromeForm
         _todayGames.Text = games is null ? "" : $"{games.Name}: {Format.Minutes((status.UsedToday.TryGetValue(games.Id, out var s) ? s : 0) / 60)} used";
         if (status.AlertsToday > 0)
         {
-            _todayGames.Text += status.AlertsToday == 1 ? "  ·  1 thing to check" : $"  ·  {status.AlertsToday} things to check";
-            _todayGames.ForeColor = Theme.Stop;
+            _todayLink.Text = status.AlertsToday == 1 ? "1 thing to check" : $"{status.AlertsToday} things to check";
+            _todayLink.LinkColor = Theme.Stop;
         }
-        else _todayGames.ForeColor = Theme.TextSecondary;
+        else
+        {
+            _todayLink.Text = "View activity";
+            _todayLink.LinkColor = Theme.Accent;
+        }
+        FitToday();
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;
