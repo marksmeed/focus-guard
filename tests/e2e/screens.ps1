@@ -145,7 +145,7 @@ Press $wizard 'Next'
 Shot 'setup-5-unknown-programs' $wizard
 Press $wizard 'Next' # Neither answer is chosen yet, so this must not carry on.
 if ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Install')))) { throw 'Setup went on without an answer about unknown programs' }
-Press $wizard ('No, don' + [char]0x2019 + 't send them')
+Press $wizard 'No, send nothing'
 Press $wizard 'Next'
 Shot 'setup-6-ready' $wizard
 Press $wizard 'Install'
