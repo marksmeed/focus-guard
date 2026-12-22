@@ -1,0 +1,154 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+
+namespace FocusGuard.Core;
+
+/// <summary>Working out website names from what a parent types or a browser shows.</summary>
+public static class SiteNames
+{
+    /// <summary>Second-level parts used with two-letter country endings, e.g. "co" in bbc.co.uk.</summary>
+    private static readonly HashSet<string> CountrySecondLevel = new() { "co", "org", "ac", "gov", "sch", "ltd", "plc", "me", "net", "com", "edu", "nhs", "police" };
+
+    /// <summary>Endings that are also websites in their own right.</summary>
+    private static readonly HashSet<string> RealSites = new() { "gov.uk", "nhs.uk", "police.uk" };
+
+    /// <summary>Hosts where every subdomain is a different person's site, so one approval must not cover them all.</summary>
+    private static readonly HashSet<string> SharedHosts = new()
+    {
+        "github.io", "blogspot.com", "wordpress.com", "weebly.com", "wixsite.com", "netlify.app", "vercel.app", "web.app",
+        "firebaseapp.com", "pages.dev", "workers.dev", "glitch.me", "replit.app", "repl.co", "neocities.org", "itch.io",
+        "herokuapp.com", "onrender.com", "surge.sh", "gitlab.io", "google.com", "translate.goog", "cloudfront.net", "amazonaws.com",
+        "azurewebsites.net", "fly.dev", "notion.site",
+    };
+
+    private static readonly Regex Valid = new(@"^(?=.{4,253}$)([a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])$", RegexOptions.CultureInvariant);
+
+    private static readonly Regex Ipv4 = new(@"^\d{1,3}(\.\d{1,3}){3}$", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The site name in an address, e.g. "youtube.com" from "https://www.youtube.com/watch?v=1", or null when the text
+    /// isn't a website address (a search, a browser page, a file, or a whole ending such as "co.uk").
+    /// </summary>
+    public static string? FromAddress(string? text)
+    {
+        text = text?.Trim() ?? "";
+        if (text.Length is 0 or > 4096 || text.Any(char.IsWhiteSpace)) return null;
+        if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
+        var scheme = text.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0 && text[..scheme].ToLowerInvariant() is not ("http" or "https")) return null;
+        var host = RuleEngine.NormalizeHost(text);
+        if (!host.All(char.IsAscii))
+        {
+            try { host = new IdnMapping().GetAscii(host); }
+            catch (ArgumentException) { return null; }
+        }
+        if (Ipv4.IsMatch(host)) return host;
+        return Valid.IsMatch(host) && !(IsEnding(host.Split('.')) && !RealSites.Contains(host)) ? host : null;
+    }
+
+    /// <summary>
+    /// The page in a browser's address, as far as the rules need it: the site and the path, e.g. "bbc.co.uk/iplayer/live".
+    /// Web pages saved on this PC, pages inside browser extensions and pages with no website behind them count as sites of
+    /// their own. Null when it's none of these.
+    /// </summary>
+    public static string? PageFromAddress(string? text)
+    {
+        text = text?.Trim() ?? "";
+        if (text.Length > 4096) return null;
+        if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
+        if (text.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) text = text["blob:".Length..];
+        if (ExtensionPage.IsMatch(text)) return ExtensionPages;
+        if (LocalPage.IsMatch(text)) return LocalPages;
+        if (LocalFile.IsMatch(text))
+        {
+            var file = text.Split('?', '#')[0];
+            return file.EndsWith('/') || file.EndsWith('\\') || NotWebPages.Contains(Path.GetExtension(file)) ? null : SavedPages;
+        }
+        if (FromAddress(SitePart.Match(text).Value) is not { } host) return null; // The path may have spaces in it.
+        var path = PathOf(text);
+        return path.Length > 200 ? host + path[..200] : host + path;
+    }
+
+    /// <summary>
+    /// True for text that <see cref="PageFromAddress"/> could have given. The path is already decoded, so it must not be
+    /// worked out a second time.
+    /// </summary>
+    public static bool IsPage(string? page)
+    {
+        if (page is null || page.Length > 500) return false;
+        var host = HostOf(page);
+        return FromAddress(host) == host;
+    }
+
+    /// <summary>A rule's entry in its plain form: a site such as "bbc.co.uk", or part of one such as "bbc.co.uk/iplayer".</summary>
+    public static string Key(string entry) => RuleEngine.NormalizeHost(entry) + PathOf(entry);
+
+    /// <summary>The site in "bbc.co.uk/iplayer".</summary>
+    public static string HostOf(string page) => page.Split('/')[0];
+
+    /// <summary>The path in an address without its last slash, or "" for a site's front page.</summary>
+    private static string PathOf(string address)
+    {
+        address = address.Trim();
+        var scheme = address.IndexOf("://", StringComparison.Ordinal);
+        if (scheme >= 0) address = address[(scheme + 3)..];
+        address = address.Split('?', '#')[0].Replace('\\', '/');
+        var slash = address.IndexOf('/');
+        return slash < 0 ? "" : Uri.UnescapeDataString(address[slash..]).TrimEnd('/');
+    }
+
+    private const string SavedPages = "saved-pages.local", ExtensionPages = "extension-pages.local";
+    /// <summary>Pages from this PC itself, such as a web server running on it, or written inside their own address.</summary>
+    public const string LocalPages = "local-pages.local";
+    private static readonly Regex LocalPage = new(@"^(data:|(https?://)?(localhost|\[[0-9a-f:.]+\])([:/?#]|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex SitePart = new(@"^([a-z][a-z0-9+.-]*://)?[^/\\?#]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex LocalFile = new(@"^(file:|/?[a-z]:[/\\]|\\\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    /// <summary>Files a browser only shows. Anything else could be a web page.</summary>
+    private static readonly HashSet<string> NotWebPages = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".pdf", ".txt", ".csv", ".log", ".md", ".json", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".avif", ".ico",
+        ".mp3", ".m4a", ".wav", ".ogg", ".flac", ".mp4", ".webm", ".mov",
+    };
+
+    /// <summary>True for pages that don't come from the web, which the browser's own lists can't block one kind of.</summary>
+    public static bool IsOnThisPc(string page) => page is SavedPages or ExtensionPages or LocalPages;
+
+    /// <summary>What to call a site on no list.</summary>
+    public static string Display(string site) => site switch
+    {
+        SavedPages => "Web pages saved on this PC",
+        ExtensionPages => "Pages inside browser extensions",
+        LocalPages => "Pages with no website (on this PC)",
+        _ => site,
+    };
+
+    private static bool IsEnding(string[] labels) =>
+        labels.Length == 2 && labels[1].Length == 2 && CountrySecondLevel.Contains(labels[0]);
+
+    /// <summary>The whole site a host belongs to: "m.example.co.uk" gives "example.co.uk".</summary>
+    public static string MainSite(string host)
+    {
+        var labels = host.Split('.');
+        if (labels.Length <= 2 || labels.All(l => l.All(char.IsAsciiDigit))) return host;
+        var keep = IsEnding(labels[^2..]) ? (labels[^2] == "sch" ? 4 : 3) : 2; // school.county.sch.uk
+        if (SharedHosts.Contains(string.Join('.', labels[^2..]))) keep = 3;
+        return string.Join('.', labels[^Math.Min(keep, labels.Length)..]);
+    }
+
+    /// <summary>True when <paramref name="host"/> is the domain itself or a subdomain of it.</summary>
+    public static bool IsUnder(string host, string domain) =>
+        host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
+
+    // ---------- Ids for sites on no list ----------
+
+    private const string Prefix = "site:";
+
+    /// <summary>The id used to ask for, or unlock, one site that is on no list, e.g. "site:example.com".</summary>
+    public static string IdFor(string site) => Prefix + site;
+
+    /// <summary>The site in such an id, or null for any other id.</summary>
+    public static string? FromId(string? id) =>
+        id is not null && id.StartsWith(Prefix, StringComparison.Ordinal) && FromAddress(id[Prefix.Length..]) is { } site
+        && id == Prefix + site ? site : null;
+}

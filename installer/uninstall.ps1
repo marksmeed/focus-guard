@@ -39,6 +39,10 @@ if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
     }
 }
 
+# Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
+$service = Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe'
+if (Test-Path $service) { & $service remove-website-rules }
+
 Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'FocusGuard' -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 2

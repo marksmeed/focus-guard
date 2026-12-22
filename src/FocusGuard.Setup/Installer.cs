@@ -257,6 +257,9 @@ internal sealed class Installer
             Run("sc.exe", $"delete {name}");
         }
         using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
+        // Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
+        var service = Path.Combine(InstallDir, "FocusGuard.Service.exe");
+        if (File.Exists(service)) Run(service, "remove-website-rules");
         Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
         Thread.Sleep(2000);
 

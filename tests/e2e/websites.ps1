@@ -1,0 +1,234 @@
+<#
+.SYNOPSIS
+  Installs FocusGuard and checks the website rules in the real Chrome and Edge. Only for a throwaway test machine:
+  it changes the hosts file, browser policies and services.
+#>
+param([Parameter(Mandatory)] [string] $Build)
+
+$ErrorActionPreference = 'Stop'
+$pin = '4821'
+$port = 8123
+$failed = 0
+
+function Send([hashtable] $request) {
+    if (-not $request.pin) { $request.pin = $pin }
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
+        $reply = $reader.ReadLine() | ConvertFrom-Json
+        if (-not $reply.ok) { throw "$($request.command) refused: $($reply.error)" }
+        return $reply
+    }
+    finally { $pipe.Dispose() }
+}
+
+function Check([string] $what, [int] $seconds, [scriptblock] $test) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $ok = try { [bool](& $test) } catch { $false }
+        if ($ok) { Write-Host ("PASS  {0} ({1:n1}s)" -f $what, $watch.Elapsed.TotalSeconds) -ForegroundColor Green; return }
+        Start-Sleep -Milliseconds 500
+    } while ($watch.Elapsed.TotalSeconds -lt $seconds)
+    Write-Host "FAIL  $what (waited ${seconds}s)" -ForegroundColor Red
+    Write-Host "      tabs: $((Tabs | ForEach-Object { $_.title }) -join ' | ')"
+    Write-Host "      windows: $((Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ' | ')"
+    Write-Host "      tab names: $(TabNames)"
+    $script:failed++
+}
+# What the browser tells screen readers its tabs are called, which is what FocusGuard sees.
+function TabNames {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+    (Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object {
+        [System.Windows.Automation.AutomationElement]::FromHandle($_.MainWindowHandle).FindAll('Descendants', $tab) | ForEach-Object { $_.Current.Name }
+    }) -join ' | '
+}
+
+function Tabs { try { (Invoke-RestMethod "http://127.0.0.1:$debug/json" -TimeoutSec 3) | Where-Object type -eq 'page' } catch { @() } }
+function HasTab([string] $title) { [bool](Tabs | Where-Object title -eq $title) }
+function Open([string] $url) { & $browser "--user-data-dir=$userData" $url }
+function StartBrowser([string] $exe, [int] $debugPort, [string[]] $urls) {
+    $script:browser = $exe
+    $script:debug = $debugPort
+    $script:userData = Join-Path $env:TEMP "fg-$debugPort"
+    Start-Process $exe (@("--user-data-dir=$userData", "--remote-debugging-port=$debugPort", '--no-first-run', '--no-default-browser-check') + $urls)
+}
+function Shot([string] $name) {
+    # Printed in the log as text, because the log is what can be read from outside.
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    try { $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size) } catch { Write-Host "No screenshot: $_"; return }
+    $ms = New-Object System.IO.MemoryStream
+    $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    Write-Host "SHOT $name $([Convert]::ToBase64String($ms.ToArray()))"
+}
+function VideoTimes([bool] $allowed) {
+    $days = 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday' | ForEach-Object { [int][DayOfWeek]$_ }
+    [array] $schedule = @()
+    if ($allowed) { $schedule = @(@{ days = $days; start = '00:00:00'; end = '00:00:00' }) }
+    Send @{ command = 'saveGroup'; appGroup = @{ id = 'videos'; name = 'Videos'; schedule = $schedule } } | Out-Null
+}
+
+# What the service said, for when something goes wrong.
+function ServiceLog {
+    Write-Host '--- FocusGuard log'
+    Get-Service FocusGuard* | ForEach-Object { Write-Host "$($_.Name): $($_.Status)" }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-25) } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -match 'FocusGuard|\.NET Runtime|Application Error' } | Sort-Object TimeCreated |
+        Select-Object -Last 60 | ForEach-Object { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.LevelDisplayName) $($_.Message)" }
+}
+trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
+
+# Three made-up sites, all served from this machine.
+"`n127.0.0.1 school.test www.school.test video.test other.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
+$server = Join-Path $env:TEMP 'site.py'
+@"
+from http.server import *
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        host = self.headers['Host'].split(':')[0]
+        body = ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
+"@ | Set-Content $server
+Start-Process python "`"$server`"" -WindowStyle Hidden
+
+Write-Host "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"
+# This PC already has a list of its own, which has to be there again at the end.
+$ownList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
+New-Item $ownList -Force | Out-Null
+Set-ItemProperty $ownList -Name 1 -Value 'already-blocked.test'
+function HasOwnList { $key = Get-Item $ownList; $key.ValueCount -eq 1 -and $key.GetValue('1') -eq 'already-blocked.test' }
+
+& (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
+Start-Sleep 5
+
+# This machine's own programs must keep running: only websites are being tested.
+Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null
+Send @{ command = 'setSiteGroup'; site = 'http://school.test/x'; group = 'Always' } | Out-Null
+Send @{ command = 'setSiteGroup'; site = 'video.test'; group = 'Scheduled'; groupId = 'videos' } | Out-Null
+VideoTimes $true
+Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
+
+$chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+$edge = "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe"
+Write-Host "Chrome $((Get-Item $chrome).VersionInfo.ProductVersion), Edge $((Get-Item $edge).VersionInfo.ProductVersion)"
+$blockKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLBlocklist'
+
+StartBrowser $chrome 9222 @("http://other.test:$port/")
+Check 'Off: an unlisted site opens' 30 { HasTab 'Welcome - Real other.test' }
+Check 'Off: the opened site is on the parent''s list' 20 { (Send @{ command = 'status' }).status.sites | Where-Object { $_.site -eq 'other.test' -and -not $_.ruleId } }
+Check 'Off: no policies are set' 1 { -not (Test-Path $blockKey) }
+Check 'Off: the PC''s own list is left alone' 1 { HasOwnList }
+
+Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
+Check 'On: policies are written' 5 { Test-Path $blockKey }
+Check 'On: what the PC already blocked stays blocked' 5 { $key = Get-Item $ownList; $key.ValueCount -gt 5 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'already-blocked.test' }) }
+Check 'On: an open unlisted page counts as blocked and is closed' 60 { HasTab 'other.test' }
+Open "http://www.school.test:$port/"
+Check 'On: an always allowed site opens' 15 { HasTab 'Welcome - Real www.school.test' }
+# With a space in its address, the way some games have.
+Open "http://video.test:$port/my%20game%3F"
+Check 'On: a site opens inside its times' 15 { HasTab 'Welcome - Real video.test' }
+Shot 'open'
+Start-Sleep 5 # The countdown is for a page FocusGuard has seen open while it was allowed.
+
+VideoTimes $false
+Check 'Times end: the child gets a countdown' 10 { (Send @{ command = 'status' }).status.closingSoon | Where-Object { $_.itemName -eq 'video.test' -and $_.grace } }
+Check 'Times end: the page stays open during the countdown' 1 { HasTab 'Welcome - Real video.test' }
+Shot 'countdown'
+Check 'Times end: the page is then blocked' 60 { HasTab 'video.test' }
+Check 'Times end: it is in the activity list' 10 { (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'video.test' -and $_.kind -eq 'Blocked' } }
+Start-Sleep 3
+Write-Host "      tab names: $(TabNames)"
+Shot 'blocked'
+
+$rule = (Send @{ command = 'status' }).status.sites | Where-Object site -eq 'video.test'
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = $rule.ruleId; minutes = 10 } | Out-Null
+Check 'Unlocked by a parent: the page loads by itself' 40 { HasTab 'Welcome - Real video.test' }
+Start-Sleep 5
+
+Open "http://school.test:$port/"
+Check 'Background: another tab is showing' 15 { HasTab 'Welcome - Real school.test' }
+Start-Sleep 4
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'Background: a hidden tab whose time is up is blocked too' 60 { HasTab 'video.test' }
+Check 'Background: the allowed tabs are untouched' 1 { (HasTab 'Welcome - Real school.test') -and (HasTab 'Welcome - Real www.school.test') }
+
+Check 'Only the tray can say which websites are open' 1 { try { Send @{ command = 'sitesOpen'; sites = @() } | Out-Null; $false } catch { $true } }
+
+Send @{ command = 'askForTime'; ruleId = 'site:other.test'; minutes = 15 } | Out-Null
+Check 'Asking: one unlisted site can be asked for' 5 { (Send @{ command = 'status' }).status.pendingRequests | Where-Object itemName -eq 'other.test' }
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = 'site:other.test'; minutes = 10 } | Out-Null
+# The browser needs a moment to hear about the change, so keep trying the way a child would.
+Check 'Asking: once approved it opens' 30 { Open "http://other.test:$port/"; Start-Sleep 1; HasTab 'Welcome - Real other.test' }
+Send @{ command = 'clearOverrides' } | Out-Null
+
+Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+Check 'Tampering: deleted policies come back' 5 { (Get-Item $blockKey).ValueCount -gt 5 }
+Get-Process FocusGuard.Tray | Stop-Process -Force
+Check 'Tampering: a closed tray comes back' 25 { Get-Process FocusGuard.Tray }
+Check 'Tampering: the page approved earlier is closed by the new tray' 60 { -not (HasTab 'Welcome - Real other.test') }
+
+# The key's permissions changed so that the service can't write to it.
+& {
+    $path = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+    $acl = Get-Acl $path
+    $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule('SYSTEM', 'SetValue,CreateSubKey,Delete', 'ContainerInherit', 'None', 'Deny')))
+    Set-Acl $path $acl
+    Remove-Item -Recurse -Force "$path\URLBlocklist"
+}
+Check 'Tampering: policies come back after their permissions change' 8 { (Get-Item $blockKey).ValueCount -gt 5 }
+
+$page = Join-Path $env:TEMP 'saved game.html'
+Set-Content $page '<title>Saved game</title>'
+Open $page
+Check 'Saved web page: it opens' 10 { HasTab 'Saved game' }
+Check 'Saved web page: it is closed as an unlisted site' 40 { -not (HasTab 'Saved game') }
+
+# A tray that is there but frozen. This debug-port browser stays open meanwhile.
+Add-Type -Name Nt -Namespace Win32 -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h);'
+Open "http://www.school.test:$port/"
+$frozen = Get-Process FocusGuard.Tray
+$frozen | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }
+Check 'Tampering: a frozen tray is replaced' 40 { $now = Get-Process FocusGuard.Tray; $now -and -not ($now | Where-Object Id -in $frozen.Id) }
+Start-Sleep 50
+Check 'Tampering: the new tray answers, so the browser stays open' 1 { HasTab 'Welcome - Real www.school.test' }
+
+VideoTimes $true
+Start-Sleep 6
+& $browser "--user-data-dir=$userData" "--app=http://video.test:$port/"
+Check 'Web app window: opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
+Start-Sleep 5
+VideoTimes $false
+Check 'Web app window: closed when its time ends' 75 { -not (HasTab 'Welcome - Real video.test') }
+
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 2
+VideoTimes $true
+Start-Sleep 4
+StartBrowser $edge 9333 @("http://other.test:$port/")
+Check 'Edge: an unlisted site is blocked' 40 { HasTab 'other.test' }
+Write-Host "      tab names: $(TabNames)"
+# Opened as a child would, so its tab is the one showing. (A tab never looked at is dealt with when it is.)
+Open "http://video.test:$port/"
+Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
+Start-Sleep 6
+VideoTimes $false
+Check 'Edge: the page is blocked when its time ends' 75 { HasTab 'video.test' }
+Open "http://www.school.test:$port/"
+Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
+& (Join-Path $Build 'uninstall.ps1') -Pin $pin
+Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
+Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
+
+if ($failed) { ServiceLog; throw "$failed check(s) failed" }
+Write-Host 'All website checks passed.' -ForegroundColor Green

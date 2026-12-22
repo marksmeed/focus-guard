@@ -28,7 +28,7 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
     }
 
     public static AppNotice Closed(BlockEvent e) => new(
-        $"{e.ItemName} was closed",
+        e.Site ? $"{e.ItemName} isn't allowed right now" : $"{e.ItemName} was closed",
         e.NextAllowedAt is { } next ? $"{e.Reason}. {e.ItemName} is allowed again {Format.When(next)}." : $"{e.Reason}.",
         e.RuleId, e.ItemName);
 
@@ -44,7 +44,7 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
 /// </summary>
 internal sealed class BlockedDialog : ChromeForm
 {
-    private const int DialogWidth = 420;
+    private const int DialogWidth = 444;
     private static readonly (string Label, object Value)[] AskChoices = { ("15 min", 15), ("30 min", 30), ("1 hour", 60) };
 
     private readonly TitleBar _strip;

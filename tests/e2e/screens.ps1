@@ -1,0 +1,241 @@
+<#
+.SYNOPSIS
+  Installs FocusGuard with its Setup wizard, fills it with a made-up child ("Sam") and made-up apps, and takes a picture
+  of every screen, for checking the look and for the user guide. Only for a throwaway test machine.
+.PARAMETER Setup
+  FocusGuard-Setup.exe with the app inside.
+.PARAMETER Out
+  Folder for the pictures. They are also printed in the log as text (lines starting SHOT).
+#>
+param([Parameter(Mandatory)] [string] $Setup, [Parameter(Mandatory)] [string] $Out)
+
+$ErrorActionPreference = 'Stop'
+$pin = '4821'
+New-Item -ItemType Directory -Force $Out | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing, UIAutomationClient, UIAutomationTypes
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class Win {
+  [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+  [DllImport("user32.dll")] static extern void mouse_event(uint f, uint x, uint y, uint d, IntPtr e);
+  delegate bool Each(IntPtr h, IntPtr p);
+  [DllImport("user32.dll")] static extern bool EnumWindows(Each e, IntPtr p);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, System.Text.StringBuilder t, int max);
+  [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out R r);
+  [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
+  public struct R { public int L, T, Rt, B; }
+  public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
+  // The front-most visible window with exactly this title.
+  public static IntPtr Find(string title) {
+    var found = IntPtr.Zero;
+    EnumWindows((h, p) => {
+      var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200);
+      if (!IsWindowVisible(h) || t.ToString() != title || Rect(h)[2] < 100) return true;
+      found = h; return false; }, IntPtr.Zero);
+    return found; }
+  public static void MoveAway() { SetCursorPos(2, 2); }
+  public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.Rt - r.L, r.B - r.T }; }
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  public static void CloseStarting(string start) {
+    EnumWindows((h, p) => {
+      var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200);
+      if (IsWindowVisible(h) && t.ToString().StartsWith(start)) { Console.WriteLine("Closing: " + t); Close(h); }
+      return true; }, IntPtr.Zero); }
+  public static void Hide(IntPtr h) { ShowWindow(h, 6); }
+}
+'@
+$panel = "FocusGuard $([char]0x2013) Parent"
+$ui = [System.Windows.Automation.AutomationElement]
+
+function Send([hashtable] $request) {
+    if (-not $request.pin) { $request.pin = $pin }
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
+        $reply = $reader.ReadLine() | ConvertFrom-Json
+        if (-not $reply.ok) { throw "$($request.command) refused: $($reply.error)" }
+        return $reply
+    }
+    finally { $pipe.Dispose() }
+}
+
+# FocusGuard's own window that is showing, by its title. Pop-ups share the title "FocusGuard", so the newest wins.
+function Window([string] $title, [int] $seconds = 20) {
+    $until = (Get-Date).AddSeconds($seconds)
+    do {
+        $h = [Win]::Find($title)
+        if ($h -ne [IntPtr]::Zero) { return $h }
+        Start-Sleep -Milliseconds 300
+    } while ((Get-Date) -lt $until)
+    throw "No window called '$title'"
+}
+
+function Picture([string] $name, [int[]] $r) {
+    [Win]::MoveAway(); Start-Sleep -Milliseconds 700
+    $bmp = New-Object System.Drawing.Bitmap $r[2], $r[3]
+    $g = [System.Drawing.Graphics]::FromImage($bmp)
+    $g.CopyFromScreen($r[0], $r[1], 0, 0, $bmp.Size)
+    $file = Join-Path $Out "$name.png"
+    $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+    Write-Host "SHOT $name $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
+}
+function Shot([string] $name, [string] $title) { Picture $name ([Win]::Rect((Window $title))) }
+function WholeScreen([string] $name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Picture $name @($b.X, $b.Y, $b.Width, $b.Height) }
+
+function Press([string] $title, [string] $name) {
+    $root = $ui::FromHandle((Window $title))
+    $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
+    # A filter with a count, such as "New (5)".
+    if (-not $found) { $found = $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "$name (*" } | Select-Object -First 1 }
+    if (-not $found) {
+        $all = $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
+        WholeScreen "missing-$name"
+        throw "'$name' isn't in '$title'. It has: $($all -join ' | ')"
+    }
+    $b = $found.Current.BoundingRectangle
+    [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+    Start-Sleep -Milliseconds 900
+}
+# Closes whatever pop-ups are showing.
+function ClosePopUps {
+    foreach ($n in 1..5) {
+        $h = [Win]::Find('FocusGuard')
+        if ($h -eq [IntPtr]::Zero) { return }
+        [Win]::Close($h)
+        Start-Sleep 1
+    }
+}
+function Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400 }
+trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; WholeScreen 'stopped'; exit 1 }
+
+try { Set-DisplayResolution -Width 1600 -Height 1000 -Force } catch { Write-Host "Screen size unchanged: $_" }
+# Out of the way: whatever console windows are open.
+Get-Process | Where-Object MainWindowTitle | ForEach-Object { [Win]::Hide($_.MainWindowHandle) }
+
+# Out of the lists: the developer programs this machine comes with.
+New-Item -ItemType Directory -Force C:\StartMenuAside | Out-Null
+foreach ($menu in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") {
+    Get-ChildItem $menu -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object Name -notmatch 'Chrome|Edge' |
+        ForEach-Object { Move-Item $_.FullName (Join-Path C:\StartMenuAside "$([guid]::NewGuid()).lnk") -ErrorAction SilentlyContinue }
+}
+[Win]::CloseStarting('System') # A message Windows shows on this machine.
+
+# ---- Setup
+New-Item -ItemType Directory -Force C:\Users\Sam, C:\Users\Parent | Out-Null
+$wizard = 'FocusGuard Setup'
+Start-Process $Setup
+Window $wizard 60 | Out-Null
+Start-Sleep 2
+Shot 'setup-1-welcome' $wizard
+Press $wizard 'Next'
+Press $wizard 'Sam'
+Shot 'setup-2-account' $wizard
+Press $wizard 'Next'
+Keys $pin; Keys '{TAB}'; Keys $pin
+Shot 'setup-3-pin' $wizard
+Press $wizard 'Next'
+Shot 'setup-4-ready' $wizard
+Press $wizard 'Install'
+Shot 'setup-5-installing' $wizard
+$until = (Get-Date).AddSeconds(90)
+while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Finish'))))) {
+    if ((Get-Date) -gt $until) { throw 'Setup did not finish' }
+    Start-Sleep 1
+}
+Shot 'setup-6-done' $wizard
+Press $wizard 'Finish'
+Start-Sleep 8 # The Parent panel opens by itself after Setup, and asks for the PIN.
+ClosePopUps
+
+# ---- Made-up apps, each with a plain coloured icon of its own
+function FakeApp([string] $path, [string] $name, [string] $colour) {
+    New-Item -ItemType Directory -Force (Split-Path $path) | Out-Null
+    $bmp = New-Object System.Drawing.Bitmap 48, 48
+    $g = [System.Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAlias'
+    $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($colour))), 2, 2, 44, 44)
+    $format = New-Object System.Drawing.StringFormat; $format.Alignment = 'Center'; $format.LineAlignment = 'Center'
+    $g.DrawString($name.Substring(0, 1), ([System.Drawing.Font]::new('Segoe UI', [single]20, [System.Drawing.FontStyle]::Bold)), [System.Drawing.Brushes]::White, [System.Drawing.RectangleF]::new(0, 0, 48, 48), $format)
+    $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $png = $ms.ToArray()
+    $ico = Join-Path $env:TEMP 'app.ico'
+    [IO.File]::WriteAllBytes($ico, [byte[]](0, 0, 1, 0, 1, 0, 48, 48, 0, 0, 1, 0, 32, 0) + [BitConverter]::GetBytes([int]$png.Length) + [BitConverter]::GetBytes(22) + $png)
+    $code = Join-Path $env:TEMP 'app.cs'
+    @"
+using System.Reflection; using System.Windows.Forms;
+[assembly: AssemblyTitle("$name")] [assembly: AssemblyProduct("$name")]
+static class P { static void Main() { Application.Run(new Form { Text = "$name", Width = 700, Height = 460, StartPosition = FormStartPosition.CenterScreen }); } }
+"@ | Set-Content $code
+    & "$env:SystemRoot\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:winexe "/win32icon:$ico" /r:System.Windows.Forms.dll "/out:$path" $code
+    if ($LASTEXITCODE) { throw "Could not make $name" }
+}
+$apps = [ordered]@{
+    'Minecraft' = @('C:\Games\Minecraft\Minecraft.exe', '#5B8C3A'); 'Roblox' = @('C:\Games\Roblox\RobloxPlayerBeta.exe', '#44546A')
+    'Word' = @('C:\Apps\Word\WINWORD.EXE', '#2B579A'); 'Spotify' = @('C:\Apps\Spotify\Spotify.exe', '#1E8E4E'); 'Paint' = @('C:\Apps\Paint\Paint.exe', '#C2571A')
+}
+Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null   # This machine's own programs must keep running.
+Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
+foreach ($name in $apps.Keys) { FakeApp $apps[$name][0] $name $apps[$name][1]; Start-Process $apps[$name][0] }
+Start-Sleep 6
+Get-Process Minecraft, RobloxPlayerBeta, WINWORD, Spotify, Paint -ErrorAction SilentlyContinue | Where-Object Path -match '^C:\\(Games|Apps)\\' | Stop-Process -Force
+
+$days = 1..5
+Send @{ command = 'setAppGroup'; exePath = $apps['Word'][0]; group = 'Always' } | Out-Null
+Send @{ command = 'setAppGroup'; exePath = $apps['Minecraft'][0]; group = 'Scheduled'; groupId = 'games' } | Out-Null
+Send @{ command = 'setAppGroup'; exePath = $apps['Roblox'][0]; group = 'Blocked' } | Out-Null
+# Only made-up apps are left as new.
+foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
+    if (-not $app.ruleId -and $app.path -notmatch '^C:\\(Games|Apps)\\') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
+}
+[array] $times = @(@{ days = $days; start = '17:00:00'; end = '19:00:00' }, @{ days = @(0, 6); start = '10:00:00'; end = '12:00:00' })
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $times; dailyLimitMinutes = 60 } } | Out-Null
+Send @{ command = 'setSiteGroup'; site = 'mathswebsite.example'; group = 'Always' } | Out-Null
+Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
+Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
+
+# ---- The child's side: a blocked app, then asking for time
+# This machine starts Firefox by itself, so allow it, or its pop-up covers the others.
+Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | ForEach-Object { Write-Host "Firefox: $($_.CommandLine)" }
+Send @{ command = 'setAppGroup'; exePath = "$env:ProgramFiles\Mozilla Firefox\firefox.exe"; group = 'Always' } | Out-Null
+Start-Sleep 3
+ClosePopUps
+Start-Process $apps['Roblox'][0]
+Start-Sleep 7
+WholeScreen 'child-desktop'
+Shot 'closing-soon' 'FocusGuard'
+Press 'FocusGuard' 'Ask a parent'
+Start-Sleep 1
+Shot 'asked' 'FocusGuard'
+Press 'FocusGuard' 'OK'
+Get-Process RobloxPlayerBeta -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 3
+Start-Process $apps['Roblox'][0]
+Start-Sleep 5
+WholeScreen 'blocked-desktop'
+
+# ---- The Parent panel
+Get-Process FocusGuard.Tray | Stop-Process -Force
+Start-Process 'C:\Program Files\FocusGuard\FocusGuard.Tray.exe'
+Start-Sleep 6
+ClosePopUps
+Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
+Start-Sleep 7
+Shot 'pin' 'FocusGuard'
+$r = [Win]::Rect((Window 'FocusGuard'))
+[Win]::Click($r[0] + 120, $r[1] + 150)
+Keys $pin; Keys '{ENTER}'
+Window $panel | Out-Null
+Start-Sleep 4
+Shot 'now' $panel
+foreach ($page in 'Apps', 'Websites', 'Schedule', 'Requests', 'Activity', 'Settings', 'About') {
+    Press $panel $page
+    Start-Sleep 2
+    Shot $page.ToLower() $panel
+    if ($page -in 'Apps', 'Websites') {
+        foreach ($filter in 'Allowed', 'New') { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
+    }
+}
+Write-Host 'All pictures taken.'

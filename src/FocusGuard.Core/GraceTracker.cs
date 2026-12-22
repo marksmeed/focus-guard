@@ -75,6 +75,9 @@ public sealed class GraceTracker
         _used[key] = now;
     }
 
+    /// <summary>True while the app's grace period is running.</summary>
+    public bool IsActive(string key) => _active.ContainsKey(key);
+
     /// <summary>Forgets an app's grace period, e.g. once a parent has allowed it.</summary>
     public void Clear(string key)
     {
