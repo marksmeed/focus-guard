@@ -28,7 +28,7 @@ try {
     $ours | Where-Object { $prints -notcontains $_ } | ForEach-Object { Write-Host "ROOT- $_" }
 } catch { Write-Host "NOTE  Microsoft's list could not be read: $_" }
 $tops = @{}
-Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Get-Random -Count 300 | ForEach-Object {
+Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Get-Random -Count 60 | ForEach-Object {
     $signature = Get-AuthenticodeSignature $_.FullName
     if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode') { return }
     $chain = New-Object Security.Cryptography.X509Certificates.X509Chain

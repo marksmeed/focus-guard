@@ -15,4 +15,7 @@ public class SigningRootsTests
 
     [Fact]
     public void AnUnlistedCertificateIsNotKnown() => Assert.False(SigningRoots.IsKnown(new byte[] { 1, 2, 3 }));
+
+    [Fact]
+    public void TheListIsThere() => Assert.InRange(SigningRoots.Count, 50, 1000);
 }
