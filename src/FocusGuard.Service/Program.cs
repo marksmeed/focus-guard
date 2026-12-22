@@ -30,6 +30,7 @@ var role = ServiceRoles.Parse(args);
 
 var builder = Host.CreateApplicationBuilder(args);
 builder.Services.AddWindowsService(options => options.ServiceName = role.ServiceName);
+SafeEventLog.Use(builder.Logging);
 builder.Services.AddSingleton(role);
 builder.Services.AddSingleton(new Store(Store.DefaultDirectory));
 builder.Services.AddSingleton<LimiterRuntime>();
