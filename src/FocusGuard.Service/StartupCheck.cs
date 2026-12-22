@@ -50,17 +50,19 @@ public static class StartupCheck
     {
         var there = Services.Where(ServiceSetup.Exists).ToList();
         return new Recovery.Found(
-            Running: there.Contains(ServiceRoles.EnforcerServiceName) && IsRunning(ServiceRoles.EnforcerServiceName),
+            Running: there.Contains(ServiceRoles.EnforcerServiceName) && Is(ServiceControllerStatus.Running),
+            Starting: there.Contains(ServiceRoles.EnforcerServiceName) && Is(ServiceControllerStatus.StartPending),
             AnyService: there.Count > 0,
             Broken: there.Count < Services.Length || there.Any(IsTurnedOff) || !File.Exists(ServiceExe),
-            Paused: IsPaused(store),
+            Paused: IsPaused(store) || IsUpdating(store),
             Settings: SettingsFound(store));
     }
 
-    private static bool IsRunning(string name)
+    /// <summary>The state of the service that does the blocking.</summary>
+    private static bool Is(ServiceControllerStatus status)
     {
-        using var sc = new ServiceController(name);
-        try { return sc.Status == ServiceControllerStatus.Running; }
+        using var sc = new ServiceController(ServiceRoles.EnforcerServiceName);
+        try { return sc.Status == status; }
         catch (InvalidOperationException) { return false; } // removed a moment ago
     }
 
@@ -78,10 +80,28 @@ public static class StartupCheck
         return Recovery.IsPaused(state, DateTimeOffset.UtcNow) && ConfigVault.LoadStateHash() == ConfigVault.StateHash(state!);
     }
 
+    /// <summary>
+    /// An update is being put in, by the new version's program running from the updates folder. The pause for it can be
+    /// over already, if the PC slept in between. One that has been going for an hour isn't getting anywhere.
+    /// </summary>
+    private static bool IsUpdating(Store store)
+    {
+        var updates = Path.Combine(store.Directory, "updates") + Path.DirectorySeparatorChar;
+        var found = false;
+        foreach (var p in System.Diagnostics.Process.GetProcessesByName("FocusGuard.Service"))
+            using (p)
+            {
+                if (NativeMethods.GetProcessPath(p.Id)?.StartsWith(updates, StringComparison.OrdinalIgnoreCase) != true) continue;
+                try { found |= (DateTime.Now - p.StartTime).Duration() < TimeSpan.FromHours(1); }
+                catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { } // it has just ended
+            }
+        return found;
+    }
+
     private static Recovery.Settings SettingsFound(Store store)
     {
         if (ConfigVault.Unreadable()) return Recovery.Settings.Unreadable;
-        if (ConfigVault.IsRemovalAllowed()) return Recovery.Settings.RemovalAllowed;
+        if (ConfigVault.IsRemovalAllowed() || RecoveryCopy.IsRemovalAllowed()) return Recovery.Settings.RemovalAllowed;
         var kept = ConfigVault.Exists() || store.TryLoad<LimiterConfig>(store.ConfigPath).Value?.ParentPin is not null;
         return kept ? Recovery.Settings.Kept : Recovery.Settings.None;
     }
@@ -142,7 +162,8 @@ public static class StartupCheck
             return false;
         }
         var wrong = record.Files.Where(f => !ProgramFolderGuard.HasHash(Path.Combine(ProgramFolder, f.Path), f.Sha256)).ToList();
-        if (wrong.Count == 0) return false;
+        var extra = Extras(record);
+        if (wrong.Count == 0 && extra.Count == 0) return false;
         // Never part of one version and part of another.
         if (wrong.FirstOrDefault(f => !ProgramFolderGuard.HasHash(Path.Combine(RecoveryCopy.Folder, f.Path), f.Sha256)) is { } bad)
         {
@@ -151,14 +172,47 @@ public static class StartupCheck
         }
         Directory.CreateDirectory(ProgramFolder);
         ProgramFolderGuard.Lock(log, ProgramFolder);
+        SetAside(extra, log);
         foreach (var file in wrong)
         {
             var target = Path.Combine(ProgramFolder, file.Path);
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
             File.Copy(Path.Combine(RecoveryCopy.Folder, file.Path), target, overwrite: true);
         }
-        log.LogWarning("Put back {Count} of {All} program files", wrong.Count, record.Files.Count);
+        log.LogWarning("Put back {Count} of {All} program files, and set aside {Extra} others", wrong.Count, record.Files.Count, extra.Count);
         return true;
+    }
+
+    /// <summary>
+    /// Files in the program folder that aren't FocusGuard's, which could keep it from starting. Setup's own copy isn't in
+    /// the record, and stays.
+    /// </summary>
+    private static List<string> Extras(ProgramFolderGuard.Manifest record)
+    {
+        if (!Directory.Exists(ProgramFolder)) return new();
+        var ours = record.Files.Select(f => f.Path).Append(ProgramFolderGuard.SetupCopy).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return Directory.EnumerateFiles(ProgramFolder, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(ProgramFolder, f)).Where(f => !ours.Contains(f)).ToList();
+    }
+
+    /// <summary>Moves them out rather than deleting them, in case someone wants them.</summary>
+    private static void SetAside(List<string> files, ILogger log)
+    {
+        if (files.Count == 0) return;
+        var to = Path.Combine(Store.DefaultDirectory, "set-aside", DateTime.Now.ToString("yyyyMMdd-HHmmss"));
+        foreach (var file in files)
+        {
+            try
+            {
+                var target = Path.Combine(to, file);
+                Directory.CreateDirectory(Path.GetDirectoryName(target)!);
+                File.Move(Path.Combine(ProgramFolder, file), target);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                log.LogWarning(ex, "Could not move {File} out of the program folder", file);
+            }
+        }
     }
 
     /// <summary>Takes away a "debugger" set to keep the program from starting, and puts the tray icon back in the sign-in list.</summary>
@@ -167,6 +221,7 @@ public static class StartupCheck
         try
         {
             ServiceHealth.ClearDebuggers(log);
+            ServiceHealth.ClearDotNetSettings(log);
             using var run = Registry.LocalMachine.CreateSubKey(RunKey);
             run.SetValue("FocusGuard", $"\"{Path.Combine(ProgramFolder, "FocusGuard.Tray.exe")}\"");
         }

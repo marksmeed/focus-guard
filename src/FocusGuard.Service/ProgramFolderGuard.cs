@@ -23,7 +23,7 @@ public sealed class ProgramFolderGuard : BackgroundService
     private static readonly TimeSpan LockEvery = TimeSpan.FromSeconds(5);
 
     /// <summary>Setup copies itself in as the uninstaller and may replace it, so it isn't part of the record.</summary>
-    private const string SetupCopy = "FocusGuard-Setup.exe";
+    internal const string SetupCopy = "FocusGuard-Setup.exe";
 
     private static readonly SecurityIdentifier System = new(WellKnownSidType.LocalSystemSid, null);
     private static readonly SecurityIdentifier Admins = new(WellKnownSidType.BuiltinAdministratorsSid, null);

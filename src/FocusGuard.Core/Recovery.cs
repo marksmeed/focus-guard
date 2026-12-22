@@ -24,10 +24,11 @@ public static class Recovery
 
     /// <summary>What the startup check finds on the PC.</summary>
     /// <param name="Running">The service that does the blocking is running.</param>
+    /// <param name="Starting">Windows is starting that service.</param>
     /// <param name="AnyService">At least one of the two services is still set up.</param>
     /// <param name="Broken">It can't start by itself: a service is missing or turned off, or the program is gone.</param>
     /// <param name="Paused">A parent has paused FocusGuard with the PIN, or an update is being installed.</param>
-    public readonly record struct Found(bool Running, bool AnyService, bool Broken, bool Paused, Settings Settings);
+    public readonly record struct Found(bool Running, bool Starting, bool AnyService, bool Broken, bool Paused, Settings Settings);
 
     /// <summary>Long enough to be sure it isn't a moment in between.</summary>
     public static readonly TimeSpan BrokenWait = TimeSpan.FromSeconds(10);
@@ -37,17 +38,24 @@ public static class Recovery
     public static Step Decide(Found found, TimeSpan watched)
     {
         if (found.Running || found.Settings == Settings.Unreadable) return Step.Nothing;
-        if (found.Settings != Settings.Kept) return found.AnyService ? Step.Nothing : Step.RemoveItself;
+        // Every uninstaller deletes the services. One still there after the pause means FocusGuard wasn't removed.
+        var stayed = found.Settings == Settings.RemovalAllowed && found.AnyService && !found.Paused;
+        if (found.Settings != Settings.Kept && !stayed) return found.AnyService ? Step.Nothing : Step.RemoveItself;
         if (found.Paused) return Step.Nothing;
+        if (found.Starting) return Step.Wait;
         return watched >= (found.Broken ? BrokenWait : StoppedWait) ? Step.PutBack : Step.Wait;
     }
 
     /// <summary>
-    /// Whether the saved state says FocusGuard is paused. A pause never lasts longer than two hours, so a later end
+    /// Whether the saved state says FocusGuard is paused, going by FocusGuard's own time when the PC's clock is wrong. A pause never lasts longer than two hours, so a later end
     /// isn't one FocusGuard set.
     /// </summary>
-    public static bool IsPaused(LimiterState? state, DateTimeOffset now) =>
-        state?.MaintenanceUntil is { } until && until > now && until <= now.AddHours(2).AddMinutes(5);
+    public static bool IsPaused(LimiterState? state, DateTimeOffset pcTime)
+    {
+        if (state?.MaintenanceUntil is not { } until) return false;
+        var now = pcTime.AddSeconds(state.ClockCorrectionSeconds);
+        return until > now && until <= now.AddHours(2).AddMinutes(5);
+    }
 
     /// <summary>Left by the startup check for the service, which tells the parent once it is running again.</summary>
     public sealed record Note(DateTimeOffset At, bool Files, bool Services)

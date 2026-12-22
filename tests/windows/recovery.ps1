@@ -71,16 +71,23 @@ Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
 Invoke-AsSystem "Remove-Item '$recovery\FocusGuard.Core.dll' -Force" | Out-Null
 Check 'a file missing from the second copy is put back' (Wait-Until 100 { Test-Path "$recovery\FocusGuard.Core.dll" })
 
+# Settings that change every .NET program are removed; one that only quietens a developer's tools is left.
+$pcEnvironment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
+Set-ItemProperty $pcEnvironment 'DOTNET_TieredPGO' '1'; Set-ItemProperty $pcEnvironment 'DOTNET_NOLOGO' '1'
+Check 'a setting for every .NET program is removed' (Wait-Until 45 { -not (Get-ItemProperty $pcEnvironment).DOTNET_TieredPGO })
+Check 'a harmless one is left' ((Get-ItemProperty $pcEnvironment).DOTNET_NOLOGO -eq '1')
+
 # 1. Turned off: services disabled, a program file deleted, and Windows told to start something else instead.
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FocusGuard.Service.exe'
 Check 'a removed task is put back' (Wait-Until 330 { Test-Task $taskName })
-Invoke-AsSystem "$unlock $stopAll Remove-Item '$program\FocusGuard.Core.dll' -Force; New-Item '$ifeo' -Force | Out-Null; Set-ItemProperty '$ifeo' Debugger 'C:\nothing.exe'" | ForEach-Object { Write-Host "NOTE  $_" }
+Invoke-AsSystem "$unlock $stopAll Remove-Item '$program\FocusGuard.Core.dll' -Force; New-Item '$ifeo' -Force | Out-Null; Set-ItemProperty '$ifeo' Debugger 'C:\nothing.exe'; Set-Content '$program\extra.txt' 'x'" | ForEach-Object { Write-Host "NOTE  $_" }
 $off = @(Get-Service FocusGuard, FocusGuardGuard | Where-Object { $_.StartType -eq 'Disabled' -and $_.Status -eq 'Stopped' }).Count -eq 2 -and -not (Test-Path "$program\FocusGuard.Core.dll")
 Start-ScheduledTask -TaskName $taskName
 Check 'turned off: it comes back' ($off -and (Wait-Until 150 { Test-Running })) "was off: $off"
 Show-Log
 Check 'turned off: starts with Windows again' (@(Get-Service FocusGuard, FocusGuardGuard | Where-Object StartType -eq 'Automatic').Count -eq 2)
 Check 'turned off: the file is back' (Test-Path "$program\FocusGuard.Core.dll")
+Check 'turned off: a file that is not ours is moved out' (-not (Test-Path "$program\extra.txt"))
 Check 'turned off: the PIN still works' (Wait-Until 60 { (Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }).ok })
 Check 'turned off: the parent is told once' ((Get-Alerts '*startup check put*').Count -eq 1) (Get-Alerts '*startup check*' | ForEach-Object detail)
 Check 'turned off: the services are locked again' (Wait-Until 60 { (sc.exe sdshow FocusGuard) -join '' -match '\(A;;CCLCSWLOCRRC;;;BA\)' }) ((sc.exe sdshow FocusGuard) -join '')
@@ -112,6 +119,16 @@ Start-Service FocusGuard; Start-Service FocusGuardGuard
 $ready = Wait-Until 60 { (Send-FocusGuard @{ command = 'endMaintenance'; pin = '4821' }).ok }
 Check 'the pause ends' $ready
 Check 'the second copy is still there' (Wait-Ready)
+
+# A pause that was never ended doesn't keep FocusGuard off once it is over.
+$reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 1 }
+Start-Sleep -Seconds 5
+Stop-Service FocusGuardGuard -Force; Stop-Service FocusGuard -Force
+foreach ($name in 'FocusGuardGuard', 'FocusGuard') { sc.exe config $name start= disabled | Out-Null }
+Start-Sleep -Seconds 65
+Start-ScheduledTask -TaskName $taskName
+Check 'after the pause: it comes back' ($reply.ok -and (Wait-Until 90 { Test-Running }))
+Check 'after the pause: the second copy is still there' (Wait-Ready)
 
 # 4. Removed with the PIN by the live version's uninstaller, which may not know about the startup check.
 $feed = Invoke-RestMethod 'https://focusguard.uk/updates/latest.json'

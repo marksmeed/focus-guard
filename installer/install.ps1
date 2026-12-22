@@ -132,7 +132,8 @@ Start-Service FocusGuardGuard
 if ($keptSettings) {
     # Removing FocusGuard paused it, and that is in the settings kept: end it now rather than when it runs out.
     Start-Sleep -Seconds 2
-    $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = $Pin }
+    try { $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = $Pin } }
+    catch { $reply = @{ ok = $false; error = "$_" } }
     if (-not $reply.ok) { Write-Warning "Could not end maintenance mode ($($reply.error)); it ends by itself within 30 minutes." }
 }
 # With -Harden, the FocusGuard service locks both services' permissions itself within a few seconds.

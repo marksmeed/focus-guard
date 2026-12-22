@@ -292,7 +292,7 @@ public sealed class ServiceHealth
     private void StartRegistryWatch()
     {
         var keys = Services.Select(n => $@"SYSTEM\CurrentControlSet\Services\{n}")
-            .Concat(new[] { @"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal", @"SYSTEM\CurrentControlSet\Control\SafeBoot\Network" });
+            .Concat(new[] { @"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal", @"SYSTEM\CurrentControlSet\Control\SafeBoot\Network", EnvironmentPath });
         foreach (var path in keys)
             new Thread(() => WatchKey(path)) { IsBackground = true, Name = "registry watch" }.Start();
     }
@@ -364,8 +364,45 @@ public sealed class ServiceHealth
                 }
             }
         }
+        if (ClearDotNetSettings(_log) is { Count: > 0 } removed)
+            _runtime.Alert("dotnet-settings", "FocusGuard",
+                $"A Windows setting that can stop FocusGuard from starting was added ({string.Join(", ", removed.Take(3))}). It was removed.");
         foreach (var exe in ClearDebuggers(_log))
             _runtime.Alert("debugger-" + exe, "FocusGuard", "Someone set Windows to stop FocusGuard's program from starting. It was put back.");
+    }
+
+    private const string EnvironmentPath = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+    /// <summary>
+    /// Removes environment variables, for the whole PC or for FocusGuard's services, that change how .NET programs run
+    /// (see <see cref="FocusGuard.Core.WindowsSettings"/>). Returns their names. Windows reads them for services when it starts.
+    /// </summary>
+    internal static List<string> ClearDotNetSettings(ILogger log)
+    {
+        var removed = new List<string>();
+        void Clear(RegistryKey root, string path, Func<string, bool> which)
+        {
+            try
+            {
+                using var key = root.OpenSubKey(path, writable: true);
+                if (key is null) return;
+                foreach (var name in key.GetValueNames().Where(which))
+                {
+                    key.DeleteValue(name, throwOnMissingValue: false);
+                    removed.Add(name);
+                }
+            }
+            catch (Exception ex)
+            {
+                log.LogDebug(ex, "Could not check the environment in {Path}", path);
+            }
+        }
+        Clear(Registry.LocalMachine, EnvironmentPath, FocusGuard.Core.WindowsSettings.ChangesDotNet);
+        Clear(Registry.Users, @"S-1-5-18\Environment", FocusGuard.Core.WindowsSettings.ChangesDotNet);
+        // FocusGuard sets none of its own for its services.
+        foreach (var name in Services)
+            Clear(Registry.LocalMachine, $@"SYSTEM\CurrentControlSet\Services\{name}", n => n.Equals("Environment", StringComparison.OrdinalIgnoreCase));
+        return removed;
     }
 
     /// <summary>

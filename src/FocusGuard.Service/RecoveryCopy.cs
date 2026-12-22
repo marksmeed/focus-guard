@@ -3,6 +3,7 @@ using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using System.Text.Json;
 using FocusGuard.Core;
+using Microsoft.Win32;
 
 namespace FocusGuard.Service;
 
@@ -44,6 +45,27 @@ internal static class RecoveryCopy
         try { File.Delete(MadePath(dataFolder)); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 
+    /// <summary>
+    /// A second mark that a parent typed the PIN to let FocusGuard be removed, beside the one in the registry. Older
+    /// uninstallers don't know about this folder, so it is still here if they take the registry's away.
+    /// </summary>
+    private static readonly string RemovalMark = Path.Combine(Folder, "removal-allowed.txt");
+
+    public static bool IsRemovalAllowed() => File.Exists(RemovalMark);
+
+    public static void AllowRemoval(ILogger log)
+    {
+        if (!Directory.Exists(Folder)) return;
+        try { File.WriteAllText(RemovalMark, ""); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning(ex, "Could not note that FocusGuard may be removed"); }
+    }
+
+    public static void EndRemoval()
+    {
+        try { if (File.Exists(RemovalMark)) File.Delete(RemovalMark); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+    }
+
     /// <summary>The record of the files in the copy, or null when it isn't complete.</summary>
     public static ProgramFolderGuard.Manifest? Record()
     {
@@ -77,6 +99,7 @@ internal static class RecoveryCopy
         var recorded = File.Exists(RecordPath) && File.ReadAllText(RecordPath) == record;
         if (wrong.Count == 0 && recorded) return changed;
 
+        KeepAtNextStart(log);
         // Without its record the copy isn't used, so one that is half done never is.
         File.Delete(RecordPath);
         using (var zip = ZipFile.OpenRead(zipPath))
@@ -121,6 +144,26 @@ internal static class RecoveryCopy
         {
             try { Directory.Delete(folder); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { DeleteAtNextStart(folder); }
+        }
+    }
+
+    /// <summary>
+    /// Files left by an earlier removal can be waiting to be deleted at the next start, which would now delete the new
+    /// ones. Takes them off Windows' list.
+    /// </summary>
+    private static void KeepAtNextStart(ILogger log)
+    {
+        const string name = "PendingFileRenameOperations";
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\Session Manager", writable: true);
+            if (key?.GetValue(name) is not string[] pending || WindowsSettings.WithoutFolder(pending, Folder) is not { } kept) return;
+            if (kept.Length == 0) key.DeleteValue(name, throwOnMissingValue: false);
+            else key.SetValue(name, kept, RegistryValueKind.MultiString);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            log.LogWarning(ex, "Could not take the second copy off the list of files to delete at the next start");
         }
     }
 

@@ -27,7 +27,7 @@ public static class HealthTask
         try
         {
             var state = store.LoadState();
-            if (state.MaintenanceUntil is { } until && until > DateTimeOffset.UtcNow) return 0;
+            if (Recovery.IsPaused(state, DateTimeOffset.UtcNow)) return 0;
         }
         catch (Exception) { /* can't read the state: check anyway */ }
 
