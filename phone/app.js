@@ -672,16 +672,27 @@ const chooseSite = s => chooseGroup(s, { do: 'setSiteGroup', site: s.site }, s.r
 
 function siteRules(data) {
   const blocked = data.defaultGroup === 'Blocked';
-  const others = data.otherBrowsers.length > 0 ? `You’ve allowed ${data.otherBrowsers.join(' and ')}, where the rules don’t work.` : 'Other browsers are blocked.';
-  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in Chrome, Edge and Brave. ${others}`;
+  const listed = data.otherBrowsers.join(' and ');
+  const canBlock = data.otherBrowsersBlocked !== undefined; // PCs before 0.7.8 always block other browsers while the rules are on.
+  const othersOpen = data.otherBrowsersBlocked === false && now()?.defaultGroup !== 'Blocked';
+  const others = canBlock ? '' : listed ? ` You’ve allowed ${listed}, where the rules don’t work.` : ' Other browsers are blocked.';
+  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in Chrome, Edge and Brave.${others}`;
   return h('section', { class: 'card' },
     toggle('site-switch', 'Website rules', hint, data.on, busy(async () => {
       const words = data.on ? `Every website will work on ${pcName()} until you turn them back on.` : [
         blocked && 'Every website that isn’t on the list will be blocked, so check that the ones needed for homework are allowed.',
-        data.otherBrowsers.length > 0 && `You have allowed ${data.otherBrowsers.join(' and ')}, where website rules don’t work.`].filter(Boolean).join(' ');
+        listed ? `You have allowed ${listed}, where website rules don’t work.` : othersOpen && 'Other browsers, such as Firefox, are allowed, and website rules don’t work in them.'].filter(Boolean).join(' ');
       const [name, yes] = [`Turn website rules ${data.on ? 'off' : 'on'}?`, `Turn website rules ${data.on ? 'off' : 'on'}`];
       if (words && !await (data.on ? certain(name, words, yes) : confirm(name, words, yes, false))) return;
       await tell({ do: 'setWebsites', on: !data.on }, `Website rules are ${data.on ? 'off' : 'on'}.`);
+    })),
+    canBlock && toggle('other-browsers', 'Block other browsers', [data.otherBrowsersBlocked ? 'On.' : 'Off.',
+      !now()?.enabled ? 'Blocking is off, so they open for now.' : othersOpen ? 'Firefox, Opera and others open, and website rules don’t work in them.'
+        : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because apps on no list are.',
+      listed && !othersOpen && `You’ve allowed ${listed}.`].filter(Boolean).join(' '), data.otherBrowsersBlocked, busy(async () => {
+      const off = data.otherBrowsersBlocked;
+      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${now()?.defaultGroup === 'Blocked' ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
+      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : now()?.defaultGroup === 'Blocked' ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
       h('span', { class: 'grow' }, h('b', {}, 'Websites on no list')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
