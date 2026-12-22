@@ -195,7 +195,8 @@ Start-Sleep -Seconds 40
 Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
 
 # Both services frozen together are woken by the scheduled health check.
-Check 'health check task exists' ((schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null) -ne $null)
+schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
+Check 'health check task exists' ($LASTEXITCODE -eq 0)
 Add-Type -Name Freeze -Namespace FG -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p);'
 $frozen = Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 }
 foreach ($p in $frozen) { [void][FG.Freeze]::NtSuspendProcess([FG.Freeze]::OpenProcess(0x0800, $false, $p.Id)) }
