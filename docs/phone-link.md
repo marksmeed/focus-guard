@@ -65,7 +65,7 @@ It holds no names, email addresses, PINs, rules, app lists or website names.
 
 The phone sends its push subscription to the PC in a sealed message. The PC encrypts each alert for that phone (RFC 8291) and
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
-The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. The relay doesn't store the subscription, and neither it nor the push service can read the alert.
+The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. The relay doesn't store the subscription, and neither it nor the push service can read the alert.
 
 ## How often the PC connects
 
@@ -99,6 +99,9 @@ If the relay loses all its data, the PC registers again and puts its phones back
 
 Connecting or removing a phone, changing the PIN, turning blocking or website rules on or off and changing what happens to unlisted websites are all noted in Activity, and the other connected
 phones get an alert.
+
+Requests made in one go carry exactly the same time (`at`). The app shows them as one card with a tick for each, and answers them with
+one message (`rules`, and `notRules` for the ones left out). Older PCs never send two with the same time, so they aren't affected.
 
 ## The phone app's own lock
 

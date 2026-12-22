@@ -125,6 +125,7 @@ public sealed class PcHoursService : BackgroundService
         }
         var tries = _tries[session] = _tries.GetValueOrDefault(session) + 1;
         if (!NativeMethods.DisconnectSession(session) && tries == 1) _log.LogWarning("Windows wouldn't disconnect session {Session}", session);
+        else if (tries is 2 or 3 or 10) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it", session, tries - 1);
         // Still on the screen after a few seconds: ask Windows to lock it from inside the session as well.
         if (tries >= TriesBeforeSecondWay && tries % TriesBeforeSecondWay == 0)
         {

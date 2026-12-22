@@ -49,6 +49,17 @@ function SessionState {
 }
 
 Write-Host "This is session $session, $(SessionState)"
+# Every change of the session's state, with its time, to compare with FocusGuard's own log at the end.
+$watch = Start-Job -ArgumentList $session {
+    param($session)
+    $last = ''
+    while ($true) {
+        $line = query session 2>$null | Where-Object { $_ -match "\s$session\s+(\w+)" } | Select-Object -First 1
+        $state = if ($line -match "\s$session\s+(\w+)") { $Matches[1] } else { 'gone' }
+        if ($state -ne $last) { "$(Get-Date -Format 'HH:mm:ss.f') $state"; $last = $state }
+        Start-Sleep -Milliseconds 200
+    }
+}
 & (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
 Start-Sleep 8
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
@@ -129,7 +140,10 @@ Check 'FocusGuard sees that the screen is locked' 10 { -not (Status).pcTime }
 
 Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
 Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
+Stop-Job $watch
+Receive-Job $watch | ForEach-Object { Write-Host "STATE $_" }
+(Send @{ command = 'activity' }).activity | ForEach-Object { Write-Host "ACTIVITY $($_.at) $($_.kind) $($_.itemName) $($_.detail)" }
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2, 3; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProviderName -like '*FocusGuard*' } | ForEach-Object { Write-Host "EVENT $($_.LevelDisplayName) $($_.Message)" }
+    Where-Object { $_.ProviderName -like '*FocusGuard*' } | Sort-Object TimeCreated | ForEach-Object { Write-Host "EVENT $($_.TimeCreated.ToString('HH:mm:ss.f')) $($_.LevelDisplayName) $($_.Message -replace '\s+', ' ')" }
 if ($failures) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'All PC hours checks passed.'

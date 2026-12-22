@@ -105,15 +105,12 @@ internal sealed class TrayContext : ApplicationContext
         var fresh = _status.RecentBlocks.Where(b => b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
         if (fresh.Count > 0)
         {
-            var latest = fresh[^1];
-            _lastSeenBlock = latest.At;
-            if (latest.RuleId is null)
-                _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(latest), ToolTipIcon.Info); // setup-mode notice
-            else
-                ShowNotice(AppNotice.Closed(latest));
+            _lastSeenBlock = fresh[^1].At;
+            if (fresh.LastOrDefault(b => b.RuleId is null) is { } setup)
+                _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // setup-mode notice
         }
-        WarnClosingSoon(_status.ClosingSoon);
         ShowPcTime(_status.PcTime);
+        ShowNotices(fresh.Where(b => b.RuleId is not null).Select(NoticeItem.From).ToList(), _status.ClosingSoon);
         if (_status.UpdatingTo is { } version && _updatingShown != version)
         {
             _updatingShown = version;
@@ -153,28 +150,43 @@ internal sealed class TrayContext : ApplicationContext
 
     private readonly HashSet<string> _warned = new();
 
-    /// <summary>Warns 5 minutes and again 1 minute before a running app is closed.</summary>
-    private void WarnClosingSoon(List<ClosingSoon> items)
+    /// <summary>
+    /// Shows everything new in one pop-up: apps just closed, apps outside their time with a countdown until they close,
+    /// and warnings 5 minutes and again 1 minute before a running app's time ends.
+    /// </summary>
+    private void ShowNotices(List<NoticeItem> items, List<ClosingSoon> closing)
     {
-        var now = DateTimeOffset.Now;
-        foreach (var c in items)
-        {
-            if (c.Grace)
-            {
-                // Outside its allowed time: an on-top countdown until it closes, with a chance to ask first.
-                if (_blockedDialog is { IsDisposed: false } open && open.IsAbout(c.RuleId, c.ItemName, grace: true))
-                    open.UpdateDeadline(c.At);
-                else if (_warned.Add($"grace|{c.RuleId}|{c.ItemName}|{c.At:O}"))
-                    ShowNotice(AppNotice.Grace(c));
-                continue;
-            }
-            var left = c.At - now;
-            var stage = left <= TimeSpan.FromSeconds(75) ? 1 : 5;
-            var key = $"{c.RuleId}|{c.ItemName}|{c.At:O}|{stage}";
-            if (!_warned.Add(key)) continue;
-            ShowNotice(AppNotice.ClosingSoon(c, stage == 1 ? 1 : (int)Math.Ceiling(left.TotalMinutes)));
-        }
         if (_warned.Count > 500) _warned.Clear();
+        var now = DateTimeOffset.Now;
+        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        // The countdowns first: while one is showing, the warnings wait.
+        foreach (var c in closing.OrderByDescending(c => c.Grace))
+        {
+            var key = c.Grace ? $"grace|{c.RuleId}|{c.ItemName}" : $"{c.RuleId}|{c.ItemName}|{c.At:O}|{(c.At - now <= TimeSpan.FromSeconds(75) ? 1 : 5)}";
+            if (_warned.Contains(key)) continue;
+            keys[c.RuleId] = key;
+            items.Add(NoticeItem.From(c));
+        }
+        // A countdown that has ended may be shown again next time.
+        _warned.RemoveWhere(k => k.StartsWith("grace|", StringComparison.Ordinal) && !closing.Any(c => c.Grace && k == $"grace|{c.RuleId}|{c.ItemName}"));
+
+        if (items.Count > 0)
+        {
+            var dialog = _blockedDialog;
+            if (dialog is null || dialog.IsDisposed)
+            {
+                dialog = _blockedDialog = new BlockedDialog();
+                dialog.FormClosed += (_, _) => _blockedDialog = null;
+            }
+            var waiting = dialog.Add(items).Select(i => i.RuleId).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var (ruleId, key) in keys) if (!waiting.Contains(ruleId)) _warned.Add(key);
+            if (waiting.Count < items.Count)
+            {
+                dialog.Show();
+                dialog.Activate();
+            }
+        }
+        if (_blockedDialog is { IsDisposed: false } open) open.Update(closing);
     }
 
     private PcCover? _pcCover;
@@ -208,20 +220,6 @@ internal sealed class TrayContext : ApplicationContext
         _pcStage = stage;
         if (_pcSoon is { IsDisposed: false }) return; // Still showing from last time, with the time left kept up to date.
         (_pcSoon = new PcLocksSoonDialog(time)).Show();
-    }
-
-    private void ShowNotice(AppNotice blocked)
-    {
-        if (_blockedDialog is { IsDisposed: false })
-        {
-            _blockedDialog.Show(blocked);
-            _blockedDialog.Activate();
-            return;
-        }
-        _blockedDialog = new BlockedDialog(blocked);
-        _blockedDialog.FormClosed += (_, _) => _blockedDialog = null;
-        _blockedDialog.Show();
-        _blockedDialog.Activate();
     }
 
     private async Task AskAsync(string ruleId, string name, int minutes)

@@ -175,18 +175,20 @@ static class P { static void Main() { Application.Run(new Form { Text = "$name",
 }
 $apps = [ordered]@{
     'Minecraft' = @('C:\Games\Minecraft\Minecraft.exe', '#5B8C3A'); 'Roblox' = @('C:\Games\Roblox\RobloxPlayerBeta.exe', '#44546A')
+    'Steam' = @('C:\Games\Steam\steam.exe', '#1B2838'); 'Steam Client WebHelper' = @('C:\Games\Steam\steamwebhelper.exe', '#1B2838'); 'Racing Game' = @('C:\Games\Racing\racing.exe', '#9F1239')
     'Word' = @('C:\Apps\Word\WINWORD.EXE', '#2B579A'); 'Spotify' = @('C:\Apps\Spotify\Spotify.exe', '#1E8E4E'); 'Paint' = @('C:\Apps\Paint\Paint.exe', '#C2571A')
 }
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null   # This machine's own programs must keep running.
 Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
 foreach ($name in $apps.Keys) { FakeApp $apps[$name][0] $name $apps[$name][1]; Start-Process $apps[$name][0] }
 Start-Sleep 6
-Get-Process Minecraft, RobloxPlayerBeta, WINWORD, Spotify, Paint -ErrorAction SilentlyContinue | Where-Object Path -match '^C:\\(Games|Apps)\\' | Stop-Process -Force
+Get-Process Minecraft, RobloxPlayerBeta, steam, steamwebhelper, racing, WINWORD, Spotify, Paint -ErrorAction SilentlyContinue | Where-Object Path -match '^C:\\(Games|Apps)\\' | Stop-Process -Force
 
 $days = 1..5
 Send @{ command = 'setAppGroup'; exePath = $apps['Word'][0]; group = 'Always' } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $apps['Minecraft'][0]; group = 'Scheduled'; groupId = 'games' } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $apps['Roblox'][0]; group = 'Blocked' } | Out-Null
+foreach ($name in 'Steam', 'Steam Client WebHelper', 'Racing Game') { Send @{ command = 'setAppGroup'; exePath = $apps[$name][0]; group = 'Blocked' } | Out-Null }
 # Only made-up apps are left as new.
 foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
     if (-not $app.ruleId -and $app.path -notmatch '^C:\\(Games|Apps)\\') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
@@ -216,6 +218,19 @@ Start-Sleep 3
 Start-Process $apps['Roblox'][0]
 Start-Sleep 5
 WholeScreen 'blocked-desktop'
+ClosePopUps
+
+# ---- Several apps opening together: one pop-up, and one request
+foreach ($name in 'Steam', 'Steam Client WebHelper', 'Racing Game') { Start-Process $apps[$name][0]; Start-Sleep 1 }
+Start-Sleep 5
+Shot 'several-closing' 'FocusGuard'
+Press 'FocusGuard' 'Ask a parent'
+Start-Sleep 1
+Shot 'several-asked' 'FocusGuard'
+Press 'FocusGuard' 'OK'
+$at = (Send @{ command = 'status' }).status.pendingRequests | Where-Object itemName -in 'Steam', 'Steam Client WebHelper', 'Racing Game' | ForEach-Object at
+if (@($at).Count -ne 3 -or @($at | Select-Object -Unique).Count -ne 1) { throw "The three apps were not asked for in one go: $at" }
+Get-Process steam, steamwebhelper, racing -ErrorAction SilentlyContinue | Stop-Process -Force
 
 # ---- The Parent panel
 Get-Process FocusGuard.Tray | Stop-Process -Force
