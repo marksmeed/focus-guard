@@ -121,11 +121,17 @@ internal sealed class PinPromptDialog : StyledDialog
 
     public string Pin => _pin.Text;
 
-    public PinPromptDialog(string? error = null, string title = "Parent PIN")
+    public PinPromptDialog(string? error = null, string title = "Parent PIN", string? about = null)
         : base("FocusGuard", title, Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
+        if (about is not null)
+        {
+            var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
+            what.MaximumSize = new Size(DialogWidth - 48, 0);
+            Body.Controls.Add(what);
+        }
         Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
         Body.Controls.Add(_pin);
         if (!string.IsNullOrEmpty(error))
