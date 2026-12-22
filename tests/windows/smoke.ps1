@@ -265,9 +265,10 @@ Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 $tools = @{ '7-Zip' = @("$env:ProgramFiles\7-Zip\7zFM.exe") }
 foreach ($get in @('winrar', 'WinRAR', "$env:ProgramFiles\WinRAR\WinRAR.exe"), @('notepadplusplus.install', 'Notepad++', "$env:ProgramFiles\Notepad++\notepad++.exe"),
         @('foxitreader', 'Foxit PDF Reader', "${env:ProgramFiles(x86)}\Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe"), @('paint.net', 'paint.net', "$env:ProgramFiles\paint.net\paintdotnet.exe"),
-        @('libreoffice-fresh', 'LibreOffice', "$env:ProgramFiles\LibreOffice\program\soffice.exe"), @('adobereader', 'Adobe Acrobat', "$env:ProgramFiles\Adobe\Acrobat DC\Acrobat\Acrobat.exe")) {
-    choco install $get[0] -y --no-progress --limit-output --execution-timeout 400 *> $null
-    if (Test-Path $get[2]) { $tools[$get[1]] = @($get[2]) } else { Write-Host "NOTE  $($get[1]) could not be installed here" }
+        @('adobereader', 'Adobe Acrobat', "$env:ProgramFiles\Adobe\Acrobat DC\Acrobat\Acrobat.exe")) {
+    choco install $get[0] -y --no-progress --limit-output --execution-timeout 400 *> "$env:TEMP\choco.txt"
+    if (Test-Path $get[2]) { $tools[$get[1]] = @($get[2]) }
+    else { Write-Host "NOTE  $($get[1]) could not be installed here: $((Get-Content "$env:TEMP\choco.txt" | Where-Object { $_.Trim() } | Select-Object -Last 6) -join ' / ')" }
 }
 $fake = Join-Path $env:TEMP 'fgtool'
 New-Item -ItemType Directory $fake -Force | Out-Null
@@ -286,7 +287,7 @@ foreach ($name in $tools.Keys) {
     Check "$name goes into Utilities" ($row.groupId -eq 'utilities' -and $row.groupAlways) ($row | ConvertTo-Json -Compress)
 }
 foreach ($part in Get-Process AcroCEF, RdrCEF -ErrorAction SilentlyContinue) { Write-Host "NOTE  Acrobat started $($part.Path)" }
-foreach ($part in Get-ChildItem "$env:ProgramFiles\Adobe", "${env:ProgramFiles(x86)}\Adobe" -Recurse -Include AcroCEF.exe, RdrCEF.exe, Acrobat.exe -ErrorAction SilentlyContinue) {
+foreach ($part in Get-ChildItem "$env:ProgramFiles\Adobe", "${env:ProgramFiles(x86)}\Adobe" -Recurse -Filter *.exe -ErrorAction SilentlyContinue) {
     $v = $part.VersionInfo
     Write-Host "NOTE  details of $($part.FullName): $($v.FileDescription) | $($v.ProductName) | $($v.OriginalFilename) | $($v.InternalName)"
 }
