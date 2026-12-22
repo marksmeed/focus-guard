@@ -101,4 +101,29 @@ public static class CliCommands
         var pin = args.Length > 0 ? Secret(args[0]) : null;
         return pin is not null && config.ParentPin is { } hash && PinHasher.Verify(pin, hash) ? 0 : 3;
     }
+
+    /// <summary>
+    /// check-app &lt;program path&gt;: says how FocusGuard would treat a program (exempt, its signer, the rule it
+    /// matches), using the saved settings. For testing on a real PC; changes nothing and needs no PIN.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int CheckApp(string[] args)
+    {
+        if (args.Length == 0) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-app <program path>"); return 2; }
+        var path = Path.GetFullPath(args[0]);
+        var store = new Store(Store.DefaultDirectory);
+        var config = File.Exists(store.ConfigPath) ? store.LoadConfig() : DefaultConfig.Create();
+        config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
+        var folders = new SystemFolders(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+        var essential = Essentials.IsEssential(path, folders, NativeMethods.IsSignedByMicrosoft);
+        var publisher = NativeMethods.TrustedPublisher(path);
+        var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
+        Console.WriteLine($"essential={essential}");
+        Console.WriteLine($"publisher={publisher ?? "(none)"}");
+        Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
+        Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
+        return 0;
+    }
+
 }

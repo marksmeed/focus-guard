@@ -29,3 +29,7 @@ jobs:
         with:
           name: FocusGuard
           path: out/FocusGuard
+
+      - name: Windows checks (install, permissions, signatures, uninstall)
+        shell: pwsh
+        run: ./tests/windows/smoke.ps1

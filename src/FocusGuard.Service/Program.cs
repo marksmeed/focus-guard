@@ -18,6 +18,8 @@ if (args.Length > 0 && args[0] == "configure")
     return CliCommands.Configure(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "verify-pin")
     return CliCommands.VerifyPin(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "check-app" && OperatingSystem.IsWindows())
+    return CliCommands.CheckApp(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
