@@ -623,13 +623,17 @@ $kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThr
 '4821' | & "$out\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
 Check 'skipping learning: Setup writes the settings' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 # This script's own PowerShell and GitHub's programs are allowed from the start: closing one would end the whole job.
-$running = @(Get-Process | Where-Object { $_.Name -notin 'kept', 'late' })
-# By the file's real name too, which isn't always the process name plus .exe.
-$needed = @($running | ForEach-Object { "$($_.Name).exe" }) + @($running | Where-Object Path | ForEach-Object { Split-Path $_.Path -Leaf }) +
+# Read through CIM, which also gives the file and folder of programs running as SYSTEM, such as GitHub's own agent.
+$running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -notin 'kept.exe', 'late.exe' })
+$needed = @($running | ForEach-Object { $_.Name }) + @(Get-Process | ForEach-Object { "$($_.Name).exe" } | Where-Object { $_ -notin 'kept.exe', 'late.exe' }) +
     'Runner.Worker.exe', 'Runner.Listener.exe', 'node.exe', 'git.exe', 'bash.exe', 'cmd.exe', 'conhost.exe', (Split-Path $shell -Leaf) | Sort-Object -Unique
+# And every folder they run from, so a helper the test machine starts later from the same place stays open too.
+$folders = @($running | Where-Object ExecutablePath | ForEach-Object { Split-Path $_.ExecutablePath -Parent } | Where-Object { -not "$scan\".StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) | Sort-Object -Unique
 Write-Host "NOTE  left open for the test machine: $($needed -join ', ')"
+Write-Host "NOTE  and anything in: $($folders -join ', ')"
 $config = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
-$config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name = 'Test machine'; kind = 'App'; group = 'Always'; exeNames = @($needed) }
+$config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name = 'Test machine'; kind = 'App'; group = 'Always'; exeNames = @($needed) },
+    [pscustomobject]@{ id = 'test-machine-folders'; name = 'Test machine folders'; kind = 'App'; group = 'Always'; pathContains = @($folders | ForEach-Object { "$_\" }) }
 $config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
 Push-Location $out
 .\install.ps1 -Pin 4821
