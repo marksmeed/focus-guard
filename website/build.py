@@ -97,8 +97,8 @@ def page(file, title, desc, body):
 </main>
 <footer class="site-footer"><div class="wrap">
 <div class="top"><a class="brand" href="/">{SHIELD}FocusGuard</a>
-<nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/donate.html">Support FocusGuard</a></nav></div>
-<div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a></div>
+<nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/contact.html">Contact</a><a href="/donate.html">Support FocusGuard</a></nav></div>
+<div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="/contact.html">Contact me</a></div>
 </div></footer>
 </body>
 </html>
@@ -306,9 +306,9 @@ PRIVACY = f'''
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
-    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. Security logs are kept for up to 14 days. If you send in an idea it is kept, and your email address is only used to reply to you.</dd></div>
+    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. Security logs are kept for up to 14 days. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
     <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. Disconnecting your phone removes its ID and its messages from the server.</dd></div>
-    <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a>.</dd></div>
+    <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can send me a message on the <a href="/contact.html">contact page</a>.</dd></div>
   </dl>
 </div></section>
 '''
@@ -327,7 +327,23 @@ HELP = f'''
   <details><summary>Can my child get round FocusGuard with a VPN?</summary><p>No, a VPN makes no difference to which apps are allowed, because FocusGuard checks the apps on the PC itself. You can also block the VPN app if you would rather it wasn’t used.</p></details>
   <details><summary>Does FocusGuard work without the internet?</summary><p>Yes. The rules are kept on the PC, so blocking carries on as normal. You only need the internet for updates, for sorting new Store apps and for PIN reset emails.</p></details>
   <details><summary>Why does Windows say “Windows protected your PC”?</summary><p>Windows shows this for apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></details>
-  <div class="stuck">{I_MAIL}<div><h2>Still stuck?</h2><p>Email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a> and I will do my best to help.</p></div><a class="btn btn-primary" href="mailto:hello@focusguard.uk?subject=FocusGuard%20help">Email support</a></div>
+  <div class="stuck">{I_MAIL}<div><h2>Still stuck?</h2><p>Send me a message and I will do my best to help.</p></div><a class="btn btn-primary" href="/contact.html">Contact me</a></div>
+</div></section>
+'''
+
+CONTACT = '''
+<div class="page-head"><div class="wrap"><h1>Contact me</h1><p>If you have a question, a problem or an idea, please send me a message and I will reply by email.</p></div></div>
+<section><div class="wrap narrow">
+    <form id="contact-form" action="/api/contact.php" method="post">
+      <div class="field"><label for="name">Name (optional)</label><input id="name" name="name" maxlength="100" autocomplete="name"></div>
+      <div class="field"><label for="email">Your email</label><input id="email" name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">I will only use this to reply to you.</p></div>
+      <div class="field"><label for="topic">What is it about?</label><select id="topic" name="topic"><option value="help">Help with FocusGuard</option><option value="idea">An idea</option><option value="other">Something else</option></select></div>
+      <div class="field"><label for="message">Your message</label><textarea id="message" name="message" required maxlength="5000" rows="7"></textarea></div>
+      <input type="hidden" name="v" id="app-version">
+      <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+      <button class="btn btn-primary btn-wide" type="submit">Send message</button>
+      <p class="form-msg" role="status"></p>
+    </form>
 </div></section>
 '''
 
@@ -339,6 +355,7 @@ PAGES = [
     ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
+    ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),
     ("help.html", "FocusGuard help", "Help with a forgotten PIN, removing FocusGuard, administrator accounts, daily limits, VPNs and Windows warnings.", HELP),
 ]
 

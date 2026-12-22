@@ -330,3 +330,6 @@ h2{font-weight:800}
 .pays-for .icon svg{width:26px;height:26px;stroke:#0F766E}
 .steps4.timeline h3::before{display:none;content:none}
 .steps4.timeline h3{font-size:1.2rem}
+/* Contact page */
+.wrap.narrow{max-width:620px}
+form select{width:100%;font:inherit;padding:12px;border:1px solid #B8C4C3;border-radius:8px;background:#fff}
