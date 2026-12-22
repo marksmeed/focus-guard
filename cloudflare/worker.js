@@ -53,7 +53,7 @@ export class Line extends DurableObject {
     return new Response(null, { status: 101, webSocket: client });
   }
 
-  webSocketMessage() {} // They have nothing to say but "ping".
+  webSocketMessage(ws) { ws.close(4001, 'only ping'); } // "ping" never gets this far, and nothing else is expected.
   webSocketClose(ws) { try { ws.close(); } catch { /* Already closed. */ } }
   webSocketError() {}
 }

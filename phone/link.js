@@ -38,7 +38,7 @@ async function stored(mode, use, store = 'pcs') {
   });
 }
 export const loadPcs = () => stored('readonly', s => s.getAll());
-const savePc = ({ line, ...pc }) => stored('readwrite', s => s.put(pc));
+const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put(pc));
 const deletePc = id => stored('readwrite', s => s.delete(id));
 /** For the app's own settings (see lock.js). Kept beside the keys, so one can't be cleared without the other. */
 export const appStore = {
@@ -131,6 +131,7 @@ const login = pc => ({ pc: pc.id, phone: pc.phone, token: pc.token });
 export async function poll(pc, line = true) {
   const reply = await call('phone.poll', { ...login(pc), have: pc.have, line });
   if (reply.line) pc.line = reply.line;
+  pc.lineWorks = reply.lineWorks === true;
   pc.clock = reply.time - Date.now(); // How far this phone's clock is from the relay's.
   pc.seenAt = Date.now() - reply.pcSeen * 1000;
   const changed = [];
@@ -150,11 +151,12 @@ export async function poll(pc, line = true) {
 
 /**
  * Keeps a connection open that says when to poll (cloudflare/worker.js). Calls check() for that and once it opens, and
- * closed(opened) once if it ends by itself. Returns a function that closes it.
+ * closed(seconds) once if it ends by itself, with how long it was open. Returns a function that closes it. Throws if the
+ * browser won't accept the address.
  */
 export function openLine(address, check, closed) {
   const line = new WebSocket(address);
-  let opened = false;
+  let opened = 0;
   let ended = false;
   let heard = Date.now();
   const end = quietly => {
@@ -162,14 +164,14 @@ export function openLine(address, check, closed) {
     ended = true;
     clearInterval(ping);
     line.close();
-    if (!quietly) closed(opened);
+    if (!quietly) closed(opened ? (Date.now() - opened) / 1000 : 0);
   };
   // A connection can be cut without this end hearing of it.
   const ping = setInterval(() => {
     if (Date.now() - heard > 45_000) end();
     else if (opened) line.send('ping');
   }, 20_000);
-  line.onopen = () => { opened = true; heard = Date.now(); check(); };
+  line.onopen = () => { opened = Date.now(); heard = Date.now(); check(); };
   line.onmessage = e => { heard = Date.now(); if (e.data === 'check') check(); };
   line.onclose = line.onerror = () => end();
   return () => end(true);

@@ -1,9 +1,10 @@
 <?php
 // Checks relay.php against a real database. Needs a running copy with an empty test database, never the live one:
 //   php relay-test.php http://localhost:8080/api/relay.php /tmp/fg-relay/config.php
+// With a nudge_url in the config where nothing answers, add the word "broken".
 declare(strict_types=1);
 if (PHP_SAPI !== 'cli') { http_response_code(404); exit; }
-[, $url, $configFile] = $argv;
+[, $url, $configFile, $worker] = $argv + [3 => null];
 $config = require $configFile;
 $db = new PDO($config['dsn'], $config['user'], $config['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
 if ($db->query('SELECT COUNT(*) FROM fg_pcs')->fetchColumn() > 0) { fwrite(STDERR, "That database isn't empty.\n"); exit(2); }
@@ -60,7 +61,9 @@ $mum = $won[0][0];
 
 $poll = call('pc.poll', $pc);
 check('the pairing message arrives', ['pair', $mum['phone']], [$poll['messages'][0]['kind'] ?? null, $poll['messages'][0]['phone'] ?? null]);
-check('a PC with a line is told when to ask', [15, null], [($r = call('pc.poll', $pc + ['line' => true]))['next'] ?? null, $r['line']]);
+$works = !empty($config['nudge_url']) && $worker !== 'broken';
+$withLine = fn(array $who) => call('pc.poll', $who + ['line' => true]);
+check('a PC with a line is told when to ask, if nudges work', [$works ? 15 : 3, null], [($r = $withLine($pc))['next'] ?? null, $r['line'] ?? null]);
 check('phones are listed', [$mum['phone']], $poll['phones'] ?? null);
 check('not acknowledged, so sent again', 1, count(call('pc.poll', $pc)['messages'] ?? []));
 check('acknowledged', 0, count(call('pc.poll', $pc + ['ack' => [$poll['messages'][0]['id']]])['messages'] ?? [1]));
@@ -92,11 +95,11 @@ check('put too much', 'bad body', $why(call('pc.put', $pc + ['phone' => $mum['ph
 check('put characters that are not base64', 'bad body', $why(call('pc.put', $pc + ['phone' => $mum['phone'], 'slot' => 'now', 'body' => "AA\n"])));
 $got = call('phone.poll', $mum);
 $db->exec('UPDATE fg_phones SET seen = 0');
-check('and hardly needs to while nothing is happening', 900, (function () use ($db, $pc) { $db->exec('DELETE FROM fg_offers'); return call('pc.poll', $pc + ['line' => true])['next'] ?? null; })());
+check('and hardly needs to while nothing is happening', $works ? 300 : 30, (function () use ($db, $pc) { $db->exec('DELETE FROM fg_offers'); return call('pc.poll', $pc + ['line' => true])['next'] ?? null; })());
 check('without a line it asks more', 30, call('pc.poll', $pc)['next'] ?? null);
 foreach (['pc.poll' => $pc, 'phone.poll' => $mum] as $op => $who) {
     $line = call($op, $who + ['line' => false])['line'] ?? null;
-    check("$op offers a line only where that is set up", !empty($config['nudge_url']), is_string($line) && preg_match('~^wss?://.+/listen/[\w-]{43}/\d{10}/[\w-]{43}$~D', $line) === 1);
+    check("$op offers a line only where that is set up", $works, is_string($line) && preg_match('~^wss?://.+/listen/[\w-]{43}/\d{10}/[\w-]{43}$~D', $line) === 1);
 }
 check('read', 'CCCC', $got['slots']['now']['body'] ?? null);
 check('nothing new', [], call('phone.poll', $mum + ['have' => ['now' => $got['slots']['now']['version'] ?? 0]])['slots'] ?? null);
@@ -110,6 +113,10 @@ check('after leaving', 'gone', $why(call('phone.poll', $mum)));
 check('its messages went too', 0, (int)$db->query("SELECT COUNT(*) FROM fg_slots")->fetchColumn());
 check("a PC can't remove another PC's phone", true, (bool)call('pc.remove', $other + ['phone' => $dad['phone']])['ok'] && isset(call('phone.poll', $dad)['ok']));
 
+if ($worker === 'broken') {
+    $db->exec('UPDATE fg_limits SET uses = UNIX_TIMESTAMP() - 700 WHERE id = SHA2("focusguard:nudge-failed", 256)');
+    check('lines are tried again later', 300, $withLine($other)['next'] ?? null);
+}
 $db->exec('DELETE FROM fg_pcs');
 $db->exec('DELETE FROM fg_phones');
 check('a phone waits when the data is lost', 'waiting', $why(call('phone.poll', $dad)));

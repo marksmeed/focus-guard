@@ -74,7 +74,10 @@ messages from the relay. A command normally arrives in about a second, and nobod
 - The relay hands out the address, signed with a secret it shares with the Worker, and good for an hour. The PC and phone ids are hashed in it.
   Cloudflare sees that hash, the connection's internet address and when it was used. It never gets a message, sealed or not.
 - Both ends ping, so a connection that was cut is noticed within about two minutes. The PC also drops it after the computer has been asleep.
-- The PC still asks by itself every 15 minutes, or every 15 seconds while a phone has the app open or a code is showing. The app asks every 30 seconds.
+- The PC still asks by itself every 5 minutes, or every 15 seconds while a phone has the app open or a code is showing. The app asks every 30 seconds.
+
+- If a nudge fails, the relay tells PCs to go back to the ordinary times below until one works again (or 10 minutes pass), and
+  doesn't try another for a minute. Cloudflare's free plan has a daily limit that anyone could use up, so this has to work without it.
 
 Without that connection (it isn't set up, is blocked, or Cloudflare is down) everything still works, more slowly. The relay tells the PC to
 ask every 2 seconds while a code is showing, every 3 while a phone has the app open, otherwise every 30 (`IDLE_SECONDS`). The app asks

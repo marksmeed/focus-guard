@@ -9,4 +9,4 @@ To put it on a Cloudflare account (the free plan is enough):
 2. Make a long random secret and give it to the Worker: `npx wrangler secret put NUDGE_SECRET`.
 3. Add both to `fg-relay/config.php` on the web server: `'nudge_url' => 'https://…workers.dev', 'nudge_secret' => '…'`.
 
-To stop using it, take those two lines out again.
+To stop using it, take those two lines out again. PCs then go back to asking every 30 seconds.

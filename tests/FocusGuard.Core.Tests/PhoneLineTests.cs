@@ -22,7 +22,7 @@ public class PhoneLineTests : IDisposable
         _server.Prefixes.Add($"http://localhost:{port}/");
         _server.Start();
         _address = $"ws://localhost:{port}/listen";
-        _line = new PhoneLine(() => _checks.Release(), TimeSpan.FromMilliseconds(200), TimeSpan.Zero);
+        _line = new PhoneLine(() => _checks.Release(), TimeSpan.FromMilliseconds(200), TimeSpan.Zero, TimeSpan.FromMilliseconds(300));
     }
 
     public void Dispose()
@@ -81,8 +81,10 @@ public class PhoneLineTests : IDisposable
     {
         _line.Use(_address);
         var server = await AcceptAsync();
+        _ = AnswerAsync(server);
         await CheckedAsync();
-        await server.CloseAsync(WebSocketCloseStatus.NormalClosure, null, default).WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
+        await Task.Delay(500);
+        await server.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, default).WaitAsync(TimeSpan.FromSeconds(10)).ContinueWith(_ => { });
         await CheckedAsync();
         Assert.False(_line.IsOpen);
 
@@ -90,6 +92,19 @@ public class PhoneLineTests : IDisposable
         _ = AnswerAsync(await AcceptAsync());
         await CheckedAsync();
         Assert.True(_line.IsOpen);
+    }
+
+    [Fact]
+    public async Task A_line_that_drops_at_once_is_not_tried_again_straight_away()
+    {
+        _line.Use(_address);
+        await (await AcceptAsync()).CloseOutputAsync(WebSocketCloseStatus.NormalClosure, null, default);
+        await CheckedAsync();
+        await CheckedAsync();
+        var next = _server.GetContextAsync();
+        _line.Use(_address);
+        await Task.Delay(500);
+        Assert.False(next.IsCompleted);
     }
 
     [Fact]

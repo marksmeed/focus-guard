@@ -22,6 +22,9 @@ jobs:
           FG_RELAY_CONFIG="$RUNNER_TEMP/relay/config.php" PHP_CLI_SERVER_WORKERS=6 php -S localhost:8080 -t server > /dev/null 2>&1 &
           sleep 2
           php server/relay-test.php http://localhost:8080/api/relay.php "$RUNNER_TEMP/relay/config.php"
+          echo 'Again, with a Worker that never answers'
+          sed -i "s#^return array (#return array ('nudge_url' => 'http://127.0.0.1:9', 'nudge_secret' => 'x',#" "$RUNNER_TEMP/relay/config.php"
+          php server/relay-test.php http://localhost:8080/api/relay.php "$RUNNER_TEMP/relay/config.php" broken
 
   line:
     runs-on: ubuntu-latest

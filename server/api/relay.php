@@ -18,8 +18,10 @@ header('X-Content-Type-Options: nosniff');
 const MESSAGE_SECONDS = 600;      // how long a phone's message waits for the PC
 const OFFER_SECONDS = 1200;       // a little longer than the PC keeps its side
 const IDLE_SECONDS = 30;          // how often a PC asks while no phone has the app open; most of the server's work
-const LINE_IDLE_SECONDS = 900;    // the same for a PC with a line open, which is told when there is something to collect
+const LINE_IDLE_SECONDS = 300;    // under MESSAGE_SECONDS, so a missed nudge never loses a message; the same for a PC with a line open, which is told when there is something to collect
 const LINE_BUSY_SECONDS = 15;     // and while a phone has the app open or a code is showing
+const LINE_RETRY_SECONDS = 60;    // after a nudge fails, none is tried for this long
+const LINE_TRUST_SECONDS = 600;   // and PCs ask as often as they would without a line for this long, or until one works
 const WATCHING_SECONDS = 45;      // a phone that asked this recently has the app open
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const MAX_PHONES = 10;
@@ -79,21 +81,48 @@ function lineAddress(array $config, string $use, string $id, int $seconds): ?str
     if (empty($config['nudge_url']) || empty($config['nudge_secret'])) return null;
     $name = b64u(hash('sha256', "focusguard/line|$id", true));
     $expires = time() + $seconds;
-    $base = $use === 'listen' ? preg_replace('/^http/', 'ws', $config['nudge_url']) : $config['nudge_url'];
+    $base = rtrim($config['nudge_url'], '/');
+    if ($use === 'listen') $base = preg_replace('/^http/', 'ws', $base);
     return "$base/$use/$name/$expires/" . b64u(hash_hmac('sha256', "$use|$name|$expires", $config['nudge_secret'], true));
 }
 
+function connect(array $config): PDO {
+    return new PDO($config['dsn'], $config['user'], $config['password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+}
+
+/** Seconds since a nudge last failed with none working after it, or null. Kept in the limits table, where it goes by itself. */
+function nudgeFailed(PDO $db): ?int {
+    $at = run($db, 'SELECT uses FROM fg_limits WHERE id = ?', [hash('sha256', 'focusguard:nudge-failed')])->fetchColumn();
+    return $at === false ? null : max(0, time() - (int)$at);
+}
+
+/** Whether PCs can count on being told when to ask. */
+function lineWorks(PDO $db, array $config): bool {
+    if (empty($config['nudge_url']) || empty($config['nudge_secret'])) return false;
+    $failed = nudgeFailed($db);
+    return $failed === null || $failed >= LINE_TRUST_SECONDS;
+}
+
 /** Tells a PC or a phone to ask now. If this fails, it still asks by itself later. */
-function nudge(array $config, string $id): void {
+function nudge(?PDO &$db, array $config, string $id): void {
     if (!$address = lineAddress($config, 'nudge', $id, 300)) return;
+    $failed = nudgeFailed($db);
+    if ($failed !== null && $failed < LINE_RETRY_SECONDS) return;
+    $db = null; // So a slow answer doesn't hold a database connection.
     // The sender has its answer already where PHP can finish early; elsewhere it waits, but not for long.
     if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
     elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
     $curl = curl_init($address);
-    curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => '', CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => 3]);
+    curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => '', CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 1, CURLOPT_TIMEOUT => 2]);
     curl_exec($curl);
     $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
-    if ($status !== 200) error_log("FocusGuard relay: nudge got $status");
+    if ($status === 200 && $failed === null) return;
+    $note = hash('sha256', 'focusguard:nudge-failed');
+    if ($status === 200) { run(connect($config), 'DELETE FROM fg_limits WHERE id = ?', [$note]); return; }
+    error_log("FocusGuard relay: nudge got $status");
+    run(connect($config), 'INSERT INTO fg_limits (id, hour, uses) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE hour = VALUES(hour), uses = VALUES(uses)', [$note, intdiv(time(), 3600) + 1, time()]);
 }
 
 /** The signed note (RFC 8292) that tells the push service who is sending. */
@@ -207,9 +236,11 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
                     if ($full) $slots[$s['slot']] = ['version' => (int)$full['version'], 'body' => $full['body']];
                 }
                 $seen = (int)run($db, 'SELECT seen FROM fg_pcs WHERE id = ?', [$pc])->fetchColumn();
+                $lineWorks = lineWorks($db, $config);
                 return [
                     'time' => (int)(microtime(true) * 1000), 'pcSeen' => max(0, $now - $seen), 'slots' => (object)$slots,
-                    'line' => ($in['line'] ?? null) === false ? lineAddress($config, 'listen', $phone, 3600) : null,
+                    'lineWorks' => $lineWorks, // If not, a phone with one open shouldn't count on it.
+                    'line' => $lineWorks && ($in['line'] ?? null) === false ? lineAddress($config, 'listen', $phone, 3600) : null,
                 ];
 
             case 'phone.send':
@@ -253,12 +284,13 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
             }
             $pairing = (bool)run($db, 'SELECT 1 FROM fg_offers WHERE pc = ? AND expires > ? LIMIT 1', [$pc, $now])->fetchColumn();
             if (random_int(1, 200) === 1) tidy($db, $now);
-            $hasLine = ($in['line'] ?? null) === true;
+            $lineWorks = lineWorks($db, $config);
+            $hasLine = $lineWorks && ($in['line'] ?? null) === true;
             return [
                 'time' => (int)(microtime(true) * 1000),
                 'next' => $hasLine ? ($pairing || $watching ? LINE_BUSY_SECONDS : LINE_IDLE_SECONDS) : ($pairing ? 2 : ($watching ? 3 : IDLE_SECONDS)),
                 'messages' => $messages, 'watching' => $watching, 'phones' => $phones,
-                'line' => $hasLine ? null : lineAddress($config, 'listen', $pc, 3600),
+                'line' => $lineWorks && !$hasLine ? lineAddress($config, 'listen', $pc, 3600) : null,
             ];
 
         case 'pc.put':
@@ -307,12 +339,13 @@ try {
     $in = json_decode((string)file_get_contents('php://input', false, null, 0, 300001), true, 8);
     if (!is_array($in)) throw new Refusal('bad request');
     $config = require (getenv('FG_RELAY_CONFIG') ?: dirname(__DIR__, 2) . '/fg-relay/config.php');
-    $db = new PDO($config['dsn'], $config['user'], $config['password'], [
-        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false,
-    ]);
+    $db = connect($config);
     $tell = null;
     answer(['ok' => true] + handle($db, $config, $in, $tell));
-    if ($tell !== null) nudge($config, $tell);
+    if ($tell !== null) {
+        try { nudge($db, $config, $tell); }
+        catch (Throwable $e) { error_log('FocusGuard relay: ' . $e->getMessage()); } // The answer has already gone.
+    }
 } catch (Refusal $e) {
     answer(['ok' => false, 'error' => $e->reason], $e->status);
 } catch (Throwable $e) {

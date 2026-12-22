@@ -16,6 +16,7 @@ public sealed class PhoneLine : IDisposable
     private readonly Action _check;
     private readonly TimeSpan _pingEvery;
     private readonly TimeSpan _spread;
+    private readonly TimeSpan _steady;
     private readonly object _gate = new();
     private CancellationTokenSource? _current;
     private volatile bool _open;
@@ -25,11 +26,13 @@ public sealed class PhoneLine : IDisposable
     /// <param name="check">Called, from any thread, when the PC should ask the relay now.</param>
     /// <param name="pingEvery">How often to make sure the line still works.</param>
     /// <param name="spread">After losing the line, wait up to this long, so that thousands of PCs don't all ask at once.</param>
-    public PhoneLine(Action check, TimeSpan? pingEvery = null, TimeSpan? spread = null)
+    /// <param name="steady">A line that doesn't last this long counts as a failure, and is tried less and less often.</param>
+    public PhoneLine(Action check, TimeSpan? pingEvery = null, TimeSpan? spread = null, TimeSpan? steady = null)
     {
         _check = check;
         _pingEvery = pingEvery ?? TimeSpan.FromSeconds(50);
         _spread = spread ?? TimeSpan.FromSeconds(20);
+        _steady = steady ?? TimeSpan.FromMinutes(2);
     }
 
     public bool IsOpen => _open;
@@ -49,12 +52,15 @@ public sealed class PhoneLine : IDisposable
     /// <summary>Drops the line, e.g. when no phone is connected any more or the PC has just woken up.</summary>
     public void Close()
     {
+        CancellationTokenSource? current;
         lock (_gate)
         {
             _open = false;
-            _current?.Cancel();
+            current = _current;
             _current = null;
         }
+        // Let go of first, so that its end isn't taken for a lost line.
+        try { current?.Cancel(); } catch (ObjectDisposedException) { }
     }
 
     public void Dispose() => Close();
@@ -63,6 +69,7 @@ public sealed class PhoneLine : IDisposable
     {
         var ct = mine.Token;
         var opened = false;
+        var openedAt = 0L;
         using var socket = new ClientWebSocket();
         try
         {
@@ -75,7 +82,7 @@ public sealed class PhoneLine : IDisposable
             {
                 if (_current != mine) return;
                 _open = opened = true;
-                _failures = 0;
+                openedAt = Environment.TickCount64;
             }
             _check(); // Something may have arrived while the line was being opened.
             await ListenAsync(socket, ct);
@@ -94,7 +101,8 @@ public sealed class PhoneLine : IDisposable
                 {
                     _open = false;
                     _current = null;
-                    if (!opened)
+                    if (opened && Environment.TickCount64 - openedAt >= _steady.TotalMilliseconds) _failures = 0;
+                    else
                     {
                         var wait = Math.Min(MaxBackOff.TotalMilliseconds, 15_000 * Math.Pow(2, Math.Min(_failures++, 10)));
                         _notBefore = Environment.TickCount64 + (long)(wait * (0.5 + Random.Shared.NextDouble() / 2));

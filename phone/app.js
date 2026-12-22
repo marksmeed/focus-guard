@@ -160,23 +160,25 @@ const settling = () => Date.now() - shownAt < SETTLE && !online();
 
 /** The connections that say when to check, one for each PC. Without them the app just checks more often. */
 const lines = new Map();
-const lineAfter = new Map();
+const lineFails = new Map(); // How often it failed in a row, and when to try again.
 function closeLines() {
   for (const line of lines.values()) line.close();
   lines.clear();
 }
 function useLine(target) {
   const address = target.line;
-  if (!address || lines.has(target) || document.hidden || locked || !pcs.includes(target) || Date.now() < (lineAfter.get(target) ?? 0)) return;
+  if (!address || lines.has(target) || document.hidden || locked || !pcs.includes(target) || Date.now() < (lineFails.get(target)?.until ?? 0)) return;
   delete target.line; // Each address is only good for a while.
   const mine = { open: false };
   lines.set(target, mine);
   const look = () => { told.add(target); wake(); };
-  mine.close = openLine(address, () => { mine.open = true; look(); }, opened => {
+  const failed = seconds => {
     if (lines.get(target) === mine) lines.delete(target);
-    lineAfter.set(target, Date.now() + (opened ? 2000 : 60_000));
-    look();
-  });
+    const count = seconds > 60 ? 0 : (lineFails.get(target)?.count ?? 0) + 1;
+    lineFails.set(target, { count, until: Date.now() + Math.min(600_000, count ? 7500 * 2 ** count : 2000) });
+  };
+  try { mine.close = openLine(address, () => { mine.open = true; look(); }, seconds => { failed(seconds); look(); }); }
+  catch (e) { console.warn(e); failed(0); }
 }
 
 async function follow() {
@@ -184,7 +186,7 @@ async function follow() {
     const news = new Set(told);
     told.clear();
     if (document.hidden || locked) closeLines();
-    for (const [target, line] of lines) if (!pcs.includes(target)) { line.close(); lines.delete(target); }
+    for (const [target, line] of lines) if (!pcs.includes(target) || target.lineWorks === false) { line.close(); lines.delete(target); }
     if (!document.hidden && !locked) {
       const expecting = new Set([...waiting.values()].map(w => w.target));
       await Promise.all(pcs.filter(p => p === pc || news.has(p) || expecting.has(p) || Date.now() - (checkedAt.get(p.id) ?? 0) >= OTHERS_EVERY).map(check));
