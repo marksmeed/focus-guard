@@ -381,8 +381,18 @@ const note = (kind, text) => h('p', { class: `note ${kind}` }, text);
 
 // ---------- Home ----------
 
+/** Outside the hours set for the PC, and nobody has allowed more time. */
+const pcLocked = s => s.enabled && s.pcHours?.allowed === false;
+const opensAt = d => {
+  if (day(d) === 'Today') return endTime(d);
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  return `${time(d)} ${new Date(d).toDateString() === tomorrow.toDateString() ? 'tomorrow' : `on ${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })}`}`;
+};
+
 function statusOf(s) {
   if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Setup mode: every app works.'];
+  if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
   if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, 'Only always-allowed apps work.'];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
@@ -406,7 +416,8 @@ function home() {
       h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
-      running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
+      pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
+      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(() => start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`))),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
@@ -429,6 +440,7 @@ const askedFor = g => `${child() ?? 'Your child'} asked for ${short(g[0].minutes
 const WHAT = {
   Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${i.name}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
   Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
+  Locked: ['lock', i => `${i.name} locked`],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
 };
 /** Whether what was asked for is still waiting for an answer. */

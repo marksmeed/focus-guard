@@ -39,6 +39,7 @@ foreach ([
     "CREATE TABLE IF NOT EXISTS fg_offers (id CHAR(22) $ascii PRIMARY KEY, pc CHAR(22) $ascii NOT NULL, expires INT UNSIGNED NOT NULL, KEY (pc))",
     "CREATE TABLE IF NOT EXISTS fg_messages (id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY, pc CHAR(22) $ascii NOT NULL, phone CHAR(22) $ascii NOT NULL, kind VARCHAR(10) $ascii NOT NULL, body TEXT $ascii NOT NULL, expires INT UNSIGNED NOT NULL, KEY (pc, id), KEY (phone))",
     "CREATE TABLE IF NOT EXISTS fg_slots (phone CHAR(22) $ascii NOT NULL, slot VARCHAR(10) $ascii NOT NULL, version INT UNSIGNED NOT NULL, body MEDIUMTEXT $ascii NOT NULL, PRIMARY KEY (phone, slot))",
+    "CREATE TABLE IF NOT EXISTS fg_alarms (phone CHAR(22) $ascii PRIMARY KEY, pc CHAR(22) $ascii NOT NULL, endpoint TEXT $ascii NOT NULL, body TEXT $ascii NOT NULL, off TINYINT UNSIGNED NOT NULL, sent INT UNSIGNED NOT NULL, KEY (pc))",
     "CREATE TABLE IF NOT EXISTS fg_limits (id CHAR(64) $ascii PRIMARY KEY, hour INT UNSIGNED NOT NULL, uses INT UNSIGNED NOT NULL, KEY (hour))",
 ] as $sql) $db->exec("$sql ENGINE=InnoDB");
 echo "Tables ready\n";

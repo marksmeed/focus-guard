@@ -54,6 +54,13 @@ public sealed class PhoneRelay
     public Task PushAsync(string pc, string token, string endpoint, string body, CancellationToken ct) =>
         CallAsync(new { op = "pc.push", pc, token, endpoint, body }, ct);
 
+    /// <summary>Leaves an encrypted alert to send this phone if the PC goes quiet. A null endpoint takes it away.</summary>
+    public Task AlarmAsync(string pc, string token, string phone, string? endpoint, string? body, CancellationToken ct) =>
+        CallAsync(new { op = "pc.alarm", pc, token, phone, endpoint, body }, ct);
+
+    /// <summary>Says that the PC is about to go quiet, so nobody is alerted about it.</summary>
+    public Task ByeAsync(string pc, string token, CancellationToken ct) => CallAsync(new { op = "pc.bye", pc, token }, ct);
+
     private async Task<JsonElement> CallAsync(object request, CancellationToken ct)
     {
         using var reply = await _http.PostAsJsonAsync(_url, request, PhoneSnapshots.Json, ct);
