@@ -51,7 +51,7 @@ internal sealed class SetupForm : Form
 
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
     private readonly ChoiceCard _sendYes = new("Yes, send them", "Nothing goes for a day", "\uE73E");
-    private readonly ChoiceCard _sendNo = new("No, don’t send them", "You can change this later", "\uE711");
+    private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
 
     // Ready
     private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true, Font = Ui.Body };

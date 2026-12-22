@@ -324,6 +324,7 @@ internal sealed class FoundList : Control
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5, Visible = false };
     private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
     private List<(FoundItem Item, (Group Group, string? GroupId)? Choice)> _rows = new();
+    private HashSet<string> _sameName = new();
     /// <summary>Where each row starts, and after the last one where they end.</summary>
     private int[] _tops = { 0 };
     private int _hover = -1;
@@ -349,6 +350,7 @@ internal sealed class FoundList : Control
     public void SetItems(List<(FoundItem Item, (Group Group, string? GroupId)? Choice)> rows)
     {
         _rows = rows;
+        _sameName = rows.GroupBy(r => r.Item.Name, StringComparer.CurrentCultureIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         UpdateScroll();
         Invalidate();
     }
@@ -497,6 +499,8 @@ internal sealed class FoundList : Control
             var width = ChoiceBounds(row).X - x - 12;
             var name = Sending ? item.Send!.Name : item.Name;
             var company = Sending ? item.Send!.Company : item.Company ?? "No company has signed it";
+            // Two programs of one name, such as Firefox and its private window: the file tells them apart.
+            if (!Sending && _sameName.Contains(item.Name)) company = $"{Path.GetFileName(item.Path)}, {company}";
             var nameWidth = Math.Min(width, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
             TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(x, row.Y + 5, nameWidth, 22), Theme.Text, line);
             if (width - nameWidth > 60) TextRenderer.DrawText(g, company, Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
