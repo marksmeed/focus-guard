@@ -138,6 +138,24 @@ Check 'A warning before the second way' 5 { (Status).pcTime }
 Start-Process (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Tray.exe') -ArgumentList '--lock'
 Check 'FocusGuard sees that the screen is locked' 10 { -not (Status).pcTime }
 
+# ---- Something signs the account in again after every lock, with locking the screen turned off as well
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
+$winlogon = Get-ItemProperty 'HKLM:\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+Write-Host "NOTE  this machine signs in by itself: AutoAdminLogon '$($winlogon.AutoAdminLogon)', ForceAutoLogon '$($winlogon.ForceAutoLogon)'"
+Set-ItemProperty "HKCU:\$policies" DisableLockWorkstation 1 -Type DWord
+$again = Join-Path $env:RUNNER_TEMP 'again.cmd'
+Set-Content $again "@echo off`r`n:again`r`n%WINDIR%\System32\tscon.exe $session /dest:console`r`nping -n 2 127.0.0.1 >nul`r`ngoto again"
+schtasks /create /tn FgAgain /tr $again /sc once /st 00:00 /ru SYSTEM /f 2>$null | Out-Null
+schtasks /run /tn FgAgain | Out-Null
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'Signed in again after every lock: FocusGuard turns locking the screen back on' 160 { -not (Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation }
+Start-Sleep 5
+Check 'It then stays locked, with nobody signed in outside the hours' 10 { -not (Status).pcTime }
+$states = 1..10 | ForEach-Object { SessionState; Start-Sleep -Milliseconds 500 }
+Write-Host "NOTE  the session over 5 seconds: $states"
+schtasks /end /tn FgAgain | Out-Null
+schtasks /delete /tn FgAgain /f | Out-Null
+
 Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
 Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
 Stop-Job $watch

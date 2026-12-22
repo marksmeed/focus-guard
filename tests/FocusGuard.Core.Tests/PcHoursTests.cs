@@ -160,6 +160,19 @@ public class PcHoursTests
     }
 
     [Fact]
+    public void LocksThatDontHoldAreCounted()
+    {
+        var tries = new LockTries();
+        for (var i = 1; i <= 15; i++) Assert.Equal(i, tries.Add(2, i * 2 * Second));
+        Assert.Equal(1, tries.Add(3, 30 * Second));
+        Assert.Equal(new[] { 2 }, tries.AtLeast(15, 31 * Second));
+        Assert.Empty(tries.AtLeast(15, 62 * Second)); // the first is a minute old
+        Assert.Equal(1, tries.Add(2, 10 * Minute));
+        tries.Forget(2);
+        Assert.Equal(1, tries.Add(2, 10 * Minute));
+    }
+
+    [Fact]
     public void OnlyARealChangeToTheHoursGivesNotice()
     {
         var w = new PcHoursWatch();

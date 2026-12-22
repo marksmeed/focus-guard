@@ -49,6 +49,31 @@ public enum PcLockStep
 /// <param name="TooMany">They have signed in outside the hours so often that the screen locks at once most of the time.</param>
 public sealed record PcLockState(PcLockStep Step, TimeSpan? Left = null, bool Changed = false, bool TooMany = false);
 
+/// <summary>
+/// How often each session had to be locked in the last minute. A lock that works is needed once. A session that Windows
+/// won't disconnect, or that is back a moment later without anyone signing in, needs one again and again.
+/// </summary>
+public sealed class LockTries
+{
+    private const long Period = 60_000;
+    private readonly Dictionary<int, List<long>> _at = new();
+
+    /// <summary>Notes one more lock and gives the number in the last minute.</summary>
+    public int Add(int session, long now)
+    {
+        if (!_at.TryGetValue(session, out var times)) _at[session] = times = new();
+        times.Add(now);
+        times.RemoveAll(t => now - t >= Period);
+        return times.Count;
+    }
+
+    /// <summary>Sessions locked at least this often in the last minute.</summary>
+    public HashSet<int> AtLeast(int count, long now) => _at.Where(p => p.Value.Count(t => now - t < Period) >= count).Select(p => p.Key).ToHashSet();
+
+    public void Forget(int session) => _at.Remove(session);
+    public void Clear() => _at.Clear();
+}
+
 /// <summary>How the hours came into force, which decides whether whoever is using the PC gets a minute's notice.</summary>
 public enum PcHoursStart
 {

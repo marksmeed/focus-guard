@@ -19,7 +19,7 @@ public sealed class PcHoursService : BackgroundService
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<PcHoursService> _log;
     private readonly PcLockTracker _tracker = new();
-    private readonly Dictionary<int, int> _tries = new();
+    private readonly LockTries _tries = new();
     private readonly PcHoursWatch _watch = new();
 
     public PcHoursService(LimiterRuntime runtime, ILogger<PcHoursService> log)
@@ -82,20 +82,16 @@ public sealed class PcHoursService : BackgroundService
             foreach (var session in sessions)
             {
                 if (state.Step == PcLockStep.Lock) left += Lock(session, state, opens, now) ? 0 : 1;
-                else _tries.Remove(session);
+                else if (allowed) _tries.Forget(session);
                 if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.Left is { } time)
                     told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(time.TotalSeconds)), state.Step == PcLockStep.Cover, opens);
             }
             // Every screen is locked now. Say so at once: someone could be back before the next look, and would then find no cover.
             if (state.Step == PcLockStep.Lock && left == 0 && sessions.Count > 0)
-            {
                 _tracker.Check(who, false, false, null, tick);
-                foreach (var session in sessions) _tries.Remove(session);
-            }
         }
-        foreach (var gone in _tries.Keys.Except(people.Values.SelectMany(s => s)).ToList()) _tries.Remove(gone);
         _runtime.SetPcTime(told);
-        _runtime.SetCannotLock(_tries.Where(t => t.Value >= TriesBeforeClosing).Select(t => t.Key).ToHashSet());
+        _runtime.SetCannotLock(_tries.AtLeast(TriesBeforeClosing, tick));
         if (covered) _runtime.UpdateState(s => s with { PcCovers = _tracker.CoverAges(tick).ToDictionary(p => p.Key, p => p.Value.Select(age => now - age).ToList()) });
         _watch.InForce();
     }
@@ -130,19 +126,19 @@ public sealed class PcHoursService : BackgroundService
             if (state.TooMany)
                 _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.", TimeSpan.FromHours(1));
         }
-        var tries = _tries[session] = _tries.GetValueOrDefault(session) + 1;
+        var tries = _tries.Add(session, Environment.TickCount64);
         var disconnected = NativeMethods.DisconnectSession(session);
-        if (Sessions() is { Count: > 0 } all && all.All(s => s.Id != session || !s.InUse)) return true;
-        if (tries is 1 or 2 or 3 or 10) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it. Windows said {Said}, locked: {Locked}", session, tries, disconnected ? "yes" : "no", NativeMethods.IsSessionLocked(session));
-        // Still on the screen after a few seconds: ask Windows to lock it from inside the session as well.
+        var locked = Sessions() is { Count: > 0 } all && all.All(s => s.Id != session || !s.InUse);
+        if (!locked && tries is 1 or 2 or 3 or 10) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it. Windows said {Said}, locked: {Locked}", session, tries, disconnected ? "yes" : "no", NativeMethods.IsSessionLocked(session));
+        // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): ask Windows to lock it from inside the session as well.
         if (tries >= TriesBeforeSecondWay && tries % TriesBeforeSecondWay == 0)
         {
             AllowLocking(session);
             SessionLauncher.Start(TrayPath, session, m => _log.LogWarning("Locking from inside the session: {Message}", m), "--lock");
         }
-        if (tries == 30)
+        if (tries >= TriesBeforeClosing)
             _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
-        return false;
+        return locked;
     }
 
     /// <summary>Takes out the Windows settings that turn off switching users and locking the screen, which would stop both ways.</summary>
