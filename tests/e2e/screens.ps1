@@ -36,6 +36,8 @@ public static class Win {
     return found; }
   public static void MoveAway() { SetCursorPos(2, 2); }
   public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.Rt - r.L, r.B - r.T }; }
+  [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
   public static void Hide(IntPtr h) { ShowWindow(h, 6); }
 }
 '@
@@ -92,6 +94,15 @@ function Press([string] $title, [string] $name) {
     [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
     Start-Sleep -Milliseconds 900
 }
+# Closes whatever pop-ups are showing.
+function ClosePopUps {
+    foreach ($n in 1..5) {
+        $h = [Win]::Find('FocusGuard')
+        if ($h -eq [IntPtr]::Zero) { return }
+        [Win]::Close($h)
+        Start-Sleep 1
+    }
+}
 function Keys([string] $keys) { [System.Windows.Forms.SendKeys]::SendWait($keys); Start-Sleep -Milliseconds 400 }
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; WholeScreen 'stopped'; exit 1 }
 
@@ -123,6 +134,8 @@ while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Obj
 }
 Shot 'setup-6-done' $wizard
 Press $wizard 'Finish'
+Start-Sleep 8 # The Parent panel opens by itself after Setup, and asks for the PIN.
+ClosePopUps
 
 # ---- Made-up apps, each with a plain coloured icon of its own
 function FakeApp([string] $path, [string] $name, [string] $colour) {
@@ -168,7 +181,7 @@ Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
 # ---- The child's side: a blocked app, then asking for time
 Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force # This machine starts one by itself.
 Start-Sleep 3
-if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { Press 'FocusGuard' 'OK' }
+ClosePopUps
 Start-Process $apps['Roblox'][0]
 Start-Sleep 7
 WholeScreen 'child-desktop'
@@ -186,7 +199,8 @@ WholeScreen 'blocked-desktop'
 # ---- The Parent panel
 Get-Process FocusGuard.Tray | Stop-Process -Force
 Start-Process 'C:\Program Files\FocusGuard\FocusGuard.Tray.exe'
-Start-Sleep 4
+Start-Sleep 6
+ClosePopUps
 Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
 Start-Sleep 7
 Shot 'pin' 'FocusGuard'
