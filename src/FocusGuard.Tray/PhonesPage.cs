@@ -106,7 +106,7 @@ internal sealed class PhonesPage : UserControl
             return;
         }
         _heading.Text = "Scan this with the phone";
-        _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusGuard to the Home Screen, then scan the code again from there.";
+        _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusGuard to the Home Screen and open it from there.";
         _expires.Text = $"The code works once, until {offer.Expires.LocalDateTime:HH:mm}. Whoever scans it can control this PC.";
         _connect.Text = "New code";
     }

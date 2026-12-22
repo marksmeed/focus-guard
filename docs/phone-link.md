@@ -29,7 +29,9 @@ The public key in the QR code and the seal made with the secret stop the relay f
 Both ECDH private keys are thrown away once the keys are made.
 
 On iPhone, a Home Screen app can't see what was saved in Safari. The page therefore asks the parent to add it to the Home
-Screen first, and the code is scanned inside that app.
+Screen first. The icon it makes opens with the scanned code (`phone/manifest.js`), so one scan is enough. The code stays
+after the `#`, works once and runs out as usual, and the app ignores it once it has been used. If iPhone doesn't carry it
+over, the app asks for a scan.
 
 ## Sealed messages
 

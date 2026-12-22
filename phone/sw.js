@@ -1,7 +1,7 @@
 // Shows alerts, and lets the app open without a connection. The newest files are always tried first.
 
-const CACHE = 'focusguard-3';
-const FILES = ['./', 'app.js', 'link.js', 'lock.js', 'style.css', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
+const CACHE = 'focusguard-4';
+const FILES = ['./', 'app.js', 'link.js', 'lock.js', 'style.css', 'manifest.js', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
 
 self.addEventListener('install', e => {
   self.skipWaiting();

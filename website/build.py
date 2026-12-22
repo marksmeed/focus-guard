@@ -236,7 +236,7 @@ PARENT = '''
 </div></section>
 <section class="tint"><div class="wrap prose">
   <h2>How do I connect it to the PC?</h2>
-  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Scan the code</strong> and point your phone at it.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
+  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>Point your phone’s camera at the code and tap the link, which opens the parent app. On iPhone, the page then shows you how to add it to your Home Screen, and you carry on from there.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
   <img src="/assets/img/pair-qr.webp" width="520" height="362" alt="A laptop showing an example pairing code." loading="lazy"></div>
   <p>A second parent can join by scanning a QR code from the first parent’s phone.</p>
   <h2>Are the messages private?</h2>

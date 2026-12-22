@@ -11,8 +11,7 @@ const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
 const LOCK_AFTER = 60_000; // out of sight for this long
 const UNLISTED = '*unlisted*';
 
-const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const installed = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+const { iPhone, installed } = window.device; // from manifest.js
 
 let pcs = [];
 let pc = null;            // the PC on screen
@@ -818,9 +817,10 @@ function welcome() {
 function addToHome(code) {
   page(title('Add FocusGuard to your Home Screen'),
     h('p', {}, 'On iPhone, alerts only work from the Home Screen. Do this first, then connect.'),
-    steps(['Tap Share ', icon('share', 'inline'), ' in Safari. On newer iPhones it’s in the ••• menu.'], ['Choose Add to Home Screen ', icon('add', 'inline'), ', then Add.'], 'Open FocusGuard from your Home Screen and tap Scan the code.'),
-    code && h('p', { class: 'quiet' }, 'Keep the code showing on the PC. You’ll scan it once more from the app.'),
-    h('button', { class: 'link', onclick: () => code ? nameIt(code) : scan() }, 'Carry on in Safari without alerts'));
+    steps(['Tap Share ', icon('share', 'inline'), ' in Safari. On newer iPhones it’s in the ••• menu.'], ['Choose Add to Home Screen ', icon('add', 'inline'), ', then Add.'], code ? 'Open FocusGuard from your Home Screen and choose a PIN. It connects to the PC from there.' : 'Open FocusGuard from your Home Screen and tap Scan the code.'),
+    code && h('p', { class: 'quiet' }, 'Do this while the code still shows on the PC. If the app asks for the code, scan it again.'),
+    code && h('p', { class: 'quiet' }, 'Already have FocusGuard on your Home Screen? Open that instead, go to Settings and tap Connect another PC.'),
+    h('button', { class: 'link', onclick: () => { history.replaceState(null, '', location.pathname); if (code) nameIt(code); else scan(); } }, 'Carry on in Safari without alerts'));
 }
 
 async function scan() {
@@ -903,13 +903,14 @@ function nameIt(code) {
     try {
       if (needsPin) await setPhonePin(a);
       await connect(code, name);
+      localStorage.usedCode = code.pcPublic;
     } catch (problem) {
       if (!pcs.length) await clearLock();
       button.disabled = false;
       button.textContent = 'Connect';
       error.textContent = { expired: 'That code has been used or has run out. Press New code on the PC and scan again.', offline: 'Couldn’t reach focusguard.uk. Check your connection and try again.', timeout: 'focusguard.uk was slow to answer. Try again.',
         'too many phones': 'That PC already has 10 phones. Remove one first.', silent: 'The PC didn’t answer. Check it’s on and online, press New code and scan again.', gone: 'The PC didn’t accept that code. Press New code and scan again.' }[problem.code] ?? 'That didn’t work. Press New code on the PC and scan again.';
-      if (problem.code !== 'offline' && problem.code !== 'timeout') root.querySelector('main').append(h('button', { class: 'secondary', onclick: () => scan() }, 'Scan again'));
+      if (problem.code !== 'offline' && problem.code !== 'timeout') { localStorage.usedCode = code.pcPublic; root.querySelector('main').append(h('button', { class: 'secondary', onclick: () => scan() }, 'Scan again')); }
     }
   } }, h('label', { class: 'field' }, 'So you can tell your phones apart', h('input', { name: 'name', value: iPhone ? 'My iPhone' : 'My phone', maxlength: '40', autocomplete: 'off' })), needsPin && newPhonePin(), error, button));
 }
@@ -929,15 +930,24 @@ async function connect(code, name) {
   wake();
   offerFace(() => {
     if (canAlert() && !alertsOn() && localStorage.alerts !== 'off') askAlerts();
-    else { show('home'); toast(`Connected to ${pcName()}.`); }
+    else if (!askInstall()) { show('home'); toast(`Connected to ${pcName()}.`); }
   });
 }
 
 function askAlerts() {
   page(h('div', { class: 'glyph big' }, icon('check')), title(`Connected to ${pcName()}`),
     h('p', {}, `Get an alert on this phone when ${child() ?? 'your child'} asks for more time?`),
-    h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) show('home'); }) }, icon('bell'), 'Turn on alerts'),
-    h('button', { class: 'secondary', onclick: () => show('home') }, 'Not now'));
+    h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts() && !askInstall()) show('home'); }) }, icon('bell'), 'Turn on alerts'),
+    h('button', { class: 'secondary', onclick: () => askInstall() || show('home') }, 'Not now'));
+}
+
+/** Android can add the app after connecting, because it shares what the browser saved. */
+function askInstall() {
+  if (!installPrompt || installed) return false;
+  page(h('div', { class: 'glyph big' }, icon('phone')), title('Add FocusGuard to your Home screen?'), h('p', {}, 'Then it opens like any other app.'),
+    h('button', { class: 'primary', onclick: async () => { const ask = installPrompt; installPrompt = null; ask.prompt(); await ask.userChoice; show('home'); } }, 'Add to Home screen'),
+    h('button', { class: 'secondary', onclick: () => { installPrompt = null; show('home'); } }, 'Not now'));
+  return true;
 }
 
 // ---------- Start ----------
@@ -951,14 +961,24 @@ function go(hash) {
 }
 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (screen === 'welcome' || (screen === 'setup' && !pcs.length && root.querySelector('.steps'))) welcome(); });
-addEventListener('hashchange', () => { const code = readCode(location.hash); if (code) arrive(code); else go(location.hash); });
+addEventListener('hashchange', () => {
+  const code = readCode(location.hash);
+  if (code && iPhone && !installed) location.reload(); // for manifest.js
+  else if (code) arrive(code); else go(location.hash);
+});
 navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string') { closeSheet(); go(e.data.go); } });
 
-/** Opened by the phone's own camera app. The code is taken out of the address so it isn't left in the history. */
+/**
+ * Opened by the phone's own camera app, or from an iPhone's Home Screen with the code that was scanned before (manifest.js).
+ * The code is taken out of the address so it isn't left in the history, except where the Home Screen icon may need it.
+ */
 function arrive(code) {
+  if (iPhone && !installed) { addToHome(code); return; }
   history.replaceState(null, '', location.pathname);
-  if (iPhone && !installed) addToHome(code); else nameIt(code);
+  nameIt(code);
 }
+/** An iPhone's icon keeps the code it was added with, and opens with it every time. */
+const usedUp = code => installed && (localStorage.usedCode === code.pcPublic || pcs.some(p => p.id === code.pc));
 
 async function begin() {
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e));
@@ -972,8 +992,8 @@ async function begin() {
   lockApp();
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
-  if (code) arrive(code);
-  else if (pc) go(location.hash);
+  if (code && !usedUp(code)) arrive(code);
+  else if (pc) go(code ? '' : location.hash);
   else welcome();
   follow();
 }
