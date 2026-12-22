@@ -16,6 +16,16 @@ public class ModeLineTests
     };
 
     [Fact]
+    public void HomeworkModeStartingByItselfCounts()
+    {
+        bool Homework(DateTimeOffset t) => t >= At(16) && t < At(18);
+        var groups = new[] { Group("Games", 16, 20) };
+        Assert.Equal(At(18), Assert.Single(ModeLine.Closed(groups, At(10), TimeZoneInfo.Utc, homework: Homework)).OpensAt);
+        Assert.Equal("homework at 16:00", ModeLine.Next(groups, At(10), TimeZoneInfo.Utc, homework: Homework)!.Text("16:00"));
+        Assert.Equal(new NextChange("Games", false, At(20)), ModeLine.Next(groups, At(19), TimeZoneInfo.Utc, homework: Homework));
+    }
+
+    [Fact]
     public void AClosedGroupSaysWhenItOpensToday()
     {
         var closed = ModeLine.Closed(new[] { Group("Games", 16, 20) }, At(10), TimeZoneInfo.Utc);

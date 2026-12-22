@@ -117,6 +117,10 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
+    public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Let one app (ExePath or RuleId), website (Site) or app group (GroupId) work in homework mode, or not (Enabled). Needs the PIN.</summary>
+    public const string SetHomeworkItem = "setHomeworkItem";
 }
 
 public sealed record IpcRequest
@@ -161,6 +165,8 @@ public sealed record IpcRequest
     public AppGroup? AppGroup { get; init; }
     /// <summary>For SetPcHours.</summary>
     public PcHours? PcHours { get; init; }
+    /// <summary>For SetHomeworkTimes.</summary>
+    public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so it needn't wait.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
@@ -224,7 +230,11 @@ public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset 
 /// <param name="At">When the child asked. Items asked for in one go share exactly the same time (see <see cref="Asks"/>).</param>
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
-public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null);
+public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null)
+{
+    /// <summary>What the parent chose for this one thing on the Homework page. Null when it goes by its group.</summary>
+    public bool? AllowInHomework { get; init; }
+}
 
 public sealed record StatusInfo
 {
@@ -246,6 +256,13 @@ public sealed record StatusInfo
     public DateTimeOffset? SendUnknownFrom { get; init; }
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>When homework mode runs by itself. Null when no parent has set it.</summary>
+    public HomeworkTimes? Homework { get; init; }
+    /// <summary>When the homework time running now ends, also while free time that a parent started is on instead. Null outside those times.</summary>
+    public DateTimeOffset? HomeworkTimeUntil { get; init; }
+    /// <summary>When homework mode next starts by itself. Null when it has no set times, or blocking is off.</summary>
+    public DateTimeOffset? HomeworkStartsAt { get; init; }
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }
@@ -298,6 +315,9 @@ public sealed record StatusInfo
     /// <summary>True for something that is never closed, homework mode included, so there's nothing to ask for or unlock.</summary>
     public bool NeverCloses(Group group, string? groupId) =>
         group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed && g.InHomework));
+
+    /// <summary>The same for one rule, which a parent may have taken out of homework mode by itself.</summary>
+    public bool NeverCloses(RuleSummary rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
 
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch

@@ -113,6 +113,12 @@ public sealed record Rule
     /// <summary>For "At set times": the app group (e.g. "games") whose times apply.</summary>
     public string? GroupId { get; init; }
 
+    /// <summary>
+    /// Whether it works in homework mode, chosen on the Homework page. Null, the usual, goes by its group: always allowed,
+    /// or in an app group that is allowed for homework. True can be for something that is blocked at other times.
+    /// </summary>
+    public bool? AllowInHomework { get; init; }
+
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
 
@@ -212,6 +218,9 @@ public sealed record LimiterConfig
     /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
     public PcHours? PcHours { get; init; }
 
+    /// <summary>When homework mode starts and ends by itself. Null until a parent sets it: then it only runs when started by hand.</summary>
+    public HomeworkTimes? Homework { get; init; }
+
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
@@ -281,6 +290,9 @@ public sealed record Override
 public sealed record LimiterState
 {
     public List<Override> Overrides { get; init; } = new();
+
+    /// <summary>A parent ended homework mode during one of its set times: it stays off until then, when that time is over.</summary>
+    public DateTimeOffset? HomeworkEndedUntil { get; init; }
 
     /// <summary>"Ask for time" requests waiting for a parent.</summary>
     public List<TimeRequest> PendingRequests { get; init; } = new();

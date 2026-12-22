@@ -12,6 +12,18 @@ public class LearningTests
         new RuleEngine(config, new LimiterState()).EvaluateApp(new AppInfo(path), at ?? Now).Allowed;
 
     [Fact]
+    public void HomeworkModeClosesUnknownAppsWhileLearning()
+    {
+        var config = Learning.Fresh(DefaultConfig.Create(), Now);
+        var homework = new LimiterState { Overrides = { new Override { Kind = OverrideKind.HomeworkMode, Until = Now.AddHours(1) } } };
+        bool InHomework(LimiterConfig c) => new RuleEngine(c, homework).EvaluateApp(new AppInfo(Unknown), Now).Allowed;
+        Assert.True(Allowed(config, Unknown));
+        Assert.False(InHomework(config));
+        Assert.True(InHomework(config with { DefaultGroup = Group.Always })); // The parent's own setting still counts.
+        Assert.True(new RuleEngine(config, homework).EvaluateApp(new AppInfo(Unknown), Now.AddHours(2)).Allowed);
+    }
+
+    [Fact]
     public void AFreshInstallLearnsForSevenDaysWithBlockingOn()
     {
         var config = Learning.Fresh(DefaultConfig.Create(), Now);

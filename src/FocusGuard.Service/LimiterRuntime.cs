@@ -175,7 +175,7 @@ public sealed class LimiterRuntime
             hash != ConfigVault.StateHash(state))
         {
             // state.json was changed while FocusGuard wasn't running: don't trust its free time, unlocks or maintenance.
-            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null };
+            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null, HomeworkEndedUntil = null };
             stateChangedWhileStopped = true;
         }
         // Compared once the clock is right, below.
@@ -280,6 +280,19 @@ public sealed class LimiterRuntime
     private string? StoreAnswerFor(string path)
     {
         lock (_gate) return AppCategories.StorePackage(path) is { } package && _storeCategories.TryGetValue(package, out var c) ? c : null;
+    }
+
+    /// <summary>
+    /// Homework mode while learning: a program on no list that the guide knows and would leave open, such as the sound
+    /// or laptop maker's own, isn't closed. The guide goes by the maker's signature or Store package, not by the name alone.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public bool GuideLeavesOpen(string path, string? displayName)
+    {
+        CategoryList categories;
+        lock (_gate) categories = _categories;
+        return ProgramGuide.Explain(new ProgramToExplain(path, displayName, ProgramFiles.FactsFor(path), ProgramFiles.TrustedPackage(path), StoreAnswerFor(path), false, false,
+            AppCategories.MayBeTool(categories, path) ? ProgramFiles.Sha256(path) : null), categories, ProgramFiles.Folders).Advice == Advice.LeaveOpen;
     }
 
     private string? StoreCategoryFor(string path) =>
@@ -466,7 +479,12 @@ public sealed class LimiterRuntime
     public RuleEngine CreateStrictEngine(DateTimeOffset now)
     {
         lock (_gate)
-            return new RuleEngine(_config with { Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList() }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+            return new RuleEngine(_config with
+            {
+                Homework = null,
+                Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList(),
+                Rules = _config.Rules.Select(r => r.AllowInHomework is null ? r : r with { AllowInHomework = null }).ToList(),
+            }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
     }
 
     public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
@@ -788,6 +806,8 @@ public sealed class LimiterRuntime
 
     private SeenApp WithGroup(SeenApp app)
     {
+        var own = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
+        app = app with { InHomework = own is null ? app.Group == Group.Always : HomeworkRules.Works(_config, own) };
         app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
             return app is { GroupId: null, AutoSorted: false, GroupAlways: false } ? app : app with { GroupId = null, GroupName = null, GroupAlways = false, AutoSorted = false };
@@ -946,6 +966,20 @@ public sealed class LimiterRuntime
             _configStamp = Stamp(_store.ConfigPath);
         }
     }
+
+    /// <summary>Lets one app, website or group work in homework mode, or not.</summary>
+    public void SetHomeworkItem(IpcRequest request, bool allow) => UpdateConfig(c =>
+    {
+        if (request.GroupId is { } group) return HomeworkRules.SetGroup(c, group, allow);
+        if (request.RuleId is { } rule) return HomeworkRules.SetRule(c, rule, allow);
+        if (request.Site is { } site) return HomeworkRules.SetSite(c, site, allow, _siteLists);
+        if (string.IsNullOrWhiteSpace(request.ExePath)) throw new ArgumentException("Choose an app, a website or a group.");
+        var current = new RuleEngine(c, _state, RulesZone(c)).MatchApp(AppForPath(request.ExePath, c));
+        // While learning, an app on no list has to be known by its maker or its file.
+        var file = current is null && c.UnlistedGroup != c.DefaultGroup && OperatingSystem.IsWindows()
+            ? new AppInfo(request.ExePath, ProgramFiles.FactsFor(request.ExePath).Publisher, ProgramFiles.Sha256(request.ExePath)) : null;
+        return HomeworkRules.SetApp(c, request.ExePath, current, allow, _seen.Find(request.ExePath)?.DisplayName, file);
+    });
 
     private int _checks;
 
@@ -1441,7 +1475,7 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId)).ToList(),
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework }).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
@@ -1471,11 +1505,14 @@ public sealed class LimiterRuntime
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
+                Homework = _config.Homework,
+                HomeworkTimeUntil = engine.HomeworkUntil(now),
+                HomeworkStartsAt = engine.HomeworkStartsAt(now),
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
-                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp),
-                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp),
+                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
                 SeriousBlocked = _config.WebsitesOn && SiteListGroups.All.Any(g => g.Serious && SiteListGroups.ChoiceFor(_config, g).Group == Group.Blocked),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,

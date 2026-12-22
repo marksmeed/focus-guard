@@ -23,6 +23,9 @@ internal static class Theme
     public static readonly Color Stop = ColorTranslator.FromHtml("#BE123C");
     public static readonly Color StopBg = ColorTranslator.FromHtml("#FFE4E6");
     public static readonly Color Neutral = ColorTranslator.FromHtml("#475569");
+    /// <summary>Homework times on the week charts.</summary>
+    public static readonly Color Homework = ColorTranslator.FromHtml("#6366F1");
+    public static readonly Color HomeworkLight = ColorTranslator.FromHtml("#C7D2FE");
     public static readonly Color NeutralBg = ColorTranslator.FromHtml("#E2E8F0");
 
     private static readonly string UiFamily = Installed("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";

@@ -7,7 +7,7 @@ Every app and website is in one of three groups:
 
 | Group | When it is allowed |
 | --- | --- |
-| Always | Always, even in homework mode |
+| Always | Always, and in homework mode unless a parent takes it out on the Homework page |
 | Scheduled | Inside its time windows, e.g. weekdays 18:00 to 19:30 |
 | Blocked | Only while a parent override is active |
 
@@ -28,7 +28,7 @@ time, with nothing that says whose PC it is.
 Parent overrides, all with an end time:
 
 - **Free time:** everything is allowed.
-- **Homework mode:** only always-allowed apps work, even inside scheduled windows, plus any app group the parent has set to "Allow in homework mode" (its time still counts towards its daily limit, but doesn't close it until homework mode ends). An always-allowed group with that switch off is closed in homework mode.
+- **Homework mode:** only always-allowed apps work, even inside scheduled windows, plus any app group the parent has ticked on the Homework page (its time still counts towards its daily limit, but doesn't close it until homework mode ends). An always-allowed group without the tick is closed in homework mode. The Homework page sets this for single apps and websites too, and the times homework mode runs by itself each week.
 - **Unlock one item:** one app or site (or everything unlisted) is allowed.
 
 ## Status

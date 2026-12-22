@@ -229,7 +229,7 @@ public sealed class RuleEngine
         if (ListGroupOf(host) is not { } listed) return null;
         var choice = SiteListGroups.ChoiceFor(_config, listed);
         var site = SiteLists.NameFor(NormalizeHost(host), _lists);
-        return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId }, listed);
+        return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId, AllowInHomework = choice.AllowInHomework }, listed);
     }
 
     /// <summary>Evaluates websites on no list as a whole.</summary>
@@ -250,16 +250,66 @@ public sealed class RuleEngine
     /// </summary>
     private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted = null)
     {
+        var decision = Judge(rule, at, from, unlistedAppId, unlisted, out var limitUsed);
+        return decision.Allowed ? decision : decision.WithNext(() => NextAllowed(rule, at, unlistedAppId, unlisted, limitUsed));
+    }
+
+    /// <summary>
+    /// When something blocked now is next allowed, up to a week ahead, going by homework mode as well as its own times: games
+    /// from 16:00 with homework until 18:00 are allowed at 18:00. Null when only a parent can allow it.
+    /// </summary>
+    private DateTimeOffset? NextAllowed(Rule? rule, DateTimeOffset now, string? unlistedAppId, Group? unlisted, bool limitUsed)
+    {
+        // With today's limit used up, nothing before midnight counts.
+        var at = limitUsed ? Midnight(now) : now;
+        if (limitUsed && Judge(rule, at, at, unlistedAppId, unlisted, out _).Allowed) return at;
+        var end = now.AddDays(8);
+        for (var step = 0; step < 100; step++)
+        {
+            var next = Changes(rule, at).Where(t => t > at).Order().Cast<DateTimeOffset?>().FirstOrDefault();
+            if (next is not { } t || t > end) return null;
+            if (Judge(rule, t, t, unlistedAppId, unlisted, out var used).Allowed) return t;
+            at = used ? Midnight(t).AddTicks(-1) : t;
+        }
+        return null;
+    }
+
+    /// <summary>The next moments at which what is allowed can change: a mode ends, homework or the item's own times start or end.</summary>
+    private IEnumerable<DateTimeOffset> Changes(Rule? rule, DateTimeOffset at)
+    {
+        foreach (var o in _state.Overrides) yield return o.Until;
+        if (HomeworkTimes is { } homework)
+        {
+            if (NextWindowStart(homework, at) is { } start) yield return start;
+            if (HomeworkUntil(at) is { } over) yield return over;
+        }
+        if (ScheduleOf(rule) is { Count: > 0 } windows && NextWindowStart(windows, at) is { } opens) yield return opens;
+        if (GroupOf(rule) is { } group && (group.LimitOn(DayOfWeek.Monday) ?? group.LimitOn(DayOfWeek.Sunday)) is not null) yield return Midnight(at);
+    }
+
+    private DateTimeOffset Midnight(DateTimeOffset now)
+    {
+        var next = TimeZoneInfo.ConvertTime(now, _zone).Date.AddDays(1);
+        return new DateTimeOffset(next, _zone.GetUtcOffset(next));
+    }
+
+    /// <summary>Whether it is allowed, and why. Leaves out when it is next allowed.</summary>
+    /// <param name="limitUsed">It is blocked because today's time is used up.</param>
+    private Decision Judge(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted, out bool limitUsed)
+    {
+        limitUsed = false;
         var now = at;
+        var mode = ActiveMode(now);
+        var homework = mode?.Kind == OverrideKind.HomeworkMode;
         var group = unlisted is not null && rule is null ? unlisted.Value : GroupFor(rule, unlistedAppId);
+        // Learning leaves apps on no list open, but not in homework mode: a game FocusGuard doesn't know would stay open.
+        if (homework && rule is null && unlisted is null && _config.Learning is not null && group == Group.Always) group = _config.DefaultGroup;
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
-        var mode = ActiveMode(now);
-        var homework = mode?.Kind == OverrideKind.HomeworkMode;
-        // A group's own homework setting decides in homework mode, even for a group that is always allowed otherwise.
-        var modeGroup = rule is { Group: Group.Scheduled } ? GroupOf(rule) : null;
-        if (group == Group.Always || (IsAlways(rule) && !(homework && modeGroup is { InHomework: false })))
+        // The choice made for homework decides in homework mode, even for something that is always allowed otherwise.
+        var works = !homework || (rule is null ? group == Group.Always : HomeworkRules.Works(_config, rule));
+        if ((group == Group.Always || IsAlways(rule)) && works)
             return Decision.Allow("Always allowed", rule);
 
         // A parent unlocking this specific item wins over homework mode: it is the more specific instruction.
@@ -268,9 +318,9 @@ public sealed class RuleEngine
             return Decision.Allow("Unlocked by a parent", rule);
 
         if (homework)
-            return modeGroup is { InHomework: true }
-                ? Decision.Allow($"{modeGroup.Name} is allowed in homework mode", rule)
-                : Decision.Block("Homework mode is on", rule, mode!.Until);
+            return works
+                ? Decision.Allow(rule is { AllowInHomework: null } && GroupOf(rule) is { } allowed ? $"{allowed.Name} is allowed in homework mode" : "Allowed in homework mode", rule)
+                : Decision.Block("Homework mode is on", rule);
         if (mode?.Kind == OverrideKind.FreeTime)
             return Decision.Allow("Everything allowed", rule);
 
@@ -282,10 +332,13 @@ public sealed class RuleEngine
             {
                 if (appGroup is not null && LimitToday(appGroup, now) is { } minutes &&
                     UsedSeconds(appGroup.Id, now) + ExtraSeconds(from, now) >= minutes * 60)
-                    return Decision.Block($"{appGroup.Name} limit reached for today", rule, NextStartAfterToday(schedule, now));
+                {
+                    limitUsed = true;
+                    return Decision.Block($"{appGroup.Name} limit reached for today", rule);
+                }
                 return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
             }
-            return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule, NextWindowStart(schedule, now));
+            return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule);
         }
 
         if (rule is null && IsBlockedBrowser(unlistedAppId)) return Decision.Block("Website rules don't work in this browser", null);
@@ -341,18 +394,9 @@ public sealed class RuleEngine
     {
         if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { AlwaysAllowed: false } group) return null;
         if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id)) return null;
-        // In homework mode a group allowed for homework keeps counting towards its daily limit, but isn't closed by it.
-        if (ActiveMode(now) is { } mode) return mode.Kind == OverrideKind.HomeworkMode && group.InHomework ? group : null;
+        // In homework mode an app allowed for homework keeps counting towards its daily limit, but isn't closed by it.
+        if (ActiveMode(now) is { } mode) return mode.Kind == OverrideKind.HomeworkMode && HomeworkRules.Works(_config, rule) ? group : null;
         return IsInSchedule(group.Schedule, now) ? group : null;
-    }
-
-    /// <summary>When the group's times next open on a later day, once today's limit is used up.</summary>
-    private DateTimeOffset? NextStartAfterToday(List<ScheduleWindow> schedule, DateTimeOffset now)
-    {
-        var local = TimeZoneInfo.ConvertTime(now, _zone);
-        var midnightLocal = local.Date.AddDays(1);
-        var midnight = new DateTimeOffset(midnightLocal, _zone.GetUtcOffset(midnightLocal));
-        return IsInSchedule(schedule, midnight) ? midnight : NextWindowStart(schedule, midnight);
     }
 
     /// <summary>The app group a rule takes its times from, if any.</summary>
@@ -363,11 +407,36 @@ public sealed class RuleEngine
     public List<ScheduleWindow> ScheduleOf(Rule? rule) =>
         GroupOf(rule)?.Schedule ?? rule?.Schedule ?? new List<ScheduleWindow>();
 
-    /// <summary>The latest-started free time or homework mode override that is still running, if any.</summary>
-    public Override? ActiveMode(DateTimeOffset now) =>
-        _state.Overrides
-            .Where(o => o.Until > now && o.Kind is OverrideKind.FreeTime or OverrideKind.HomeworkMode)
-            .LastOrDefault();
+    /// <summary>What <see cref="Override.Source"/> says for homework mode that started by itself.</summary>
+    public const string FromTimes = "times";
+
+    /// <summary>
+    /// The mode that is on now, if any: the latest one a parent started, or else homework mode at its set times. Free time
+    /// started by a parent wins over those times, and homework mode started by hand never ends before they do.
+    /// </summary>
+    public Override? ActiveMode(DateTimeOffset now)
+    {
+        var started = _state.Overrides.LastOrDefault(o => o.Until > now && o.Kind is OverrideKind.FreeTime or OverrideKind.HomeworkMode);
+        if (started is { Kind: OverrideKind.FreeTime } || HomeworkUntil(now) is not { } until) return started;
+        return started is null ? new Override { Kind = OverrideKind.HomeworkMode, Until = until, Source = FromTimes }
+            : started.Until >= until ? started : started with { Until = until };
+    }
+
+    /// <summary>The weekly homework times while they apply.</summary>
+    private List<ScheduleWindow>? HomeworkTimes => _config is { Enabled: true, Homework: { On: true, Schedule: { Count: > 0 } times } } ? times : null;
+
+    /// <summary>When the homework time running now ends. Null outside those times, or when a parent has ended this one early.</summary>
+    public DateTimeOffset? HomeworkUntil(DateTimeOffset now)
+    {
+        if (HomeworkTimes is not { } times || (_state.HomeworkEndedUntil is { } ended && ended > now && ended < now.AddDays(8)) || !IsInSchedule(times, now)) return null;
+        // One time can lead straight into another, as at midnight, so carry on from each end to the next.
+        var at = now;
+        while (at < now.AddDays(7) && WindowEnds(times, at).Cast<DateTimeOffset?>().Max() is { } end && end > at) at = end;
+        return at;
+    }
+
+    /// <summary>When homework mode next starts by itself, or null when it has no set times.</summary>
+    public DateTimeOffset? HomeworkStartsAt(DateTimeOffset now) => HomeworkTimes is { } times ? NextWindowStart(times, now) : null;
 
     public bool IsInSchedule(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
     {
@@ -424,6 +493,9 @@ public sealed class RuleEngine
         var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
         if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
+        // Homework mode starting closes what isn't for homework, and ending it closes what is only for homework.
+        if (HomeworkTimes is not null)
+            candidates.AddRange(new[] { HomeworkStartsAt(now), HomeworkUntil(now) }.OfType<DateTimeOffset>().Where(t => t <= limit));
         if (GroupUsingTime(rule, now) is { } limited && LimitToday(limited, now) is { } todays)
         {
             var left = todays * 60 - UsedSeconds(limited.Id, now);

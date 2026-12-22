@@ -259,12 +259,12 @@ internal sealed class WebsitesPage : UserControl
     {
         Path = s.Site, DisplayName = s.Name, ExeName = s.ListName is { } list ? $"In the group {list}" : SiteNames.IsInExtension(s.Site) ? "Pages inside a browser extension" : string.Join(", ", s.Domains),
         RuleId = s.RuleId ?? (s.ListName is null ? null : InList), RuleName = s.Name,
-        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
+        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, InHomework = s.InHomework, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
     };
 
     private SeenApp AsRow(SiteListSummary l) => new()
     {
-        Path = l.Id, DisplayName = l.Name, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
+        Path = l.Id, DisplayName = l.Name, InHomework = l.InHomework, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
         ExeName = l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
     };
 

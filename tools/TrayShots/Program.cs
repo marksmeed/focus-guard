@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the PC time settings, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
+/// the Activity page, the Homework and PC time pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -196,6 +196,30 @@ internal static class Program
             SaveWindow("schedule-" + group, form, check: false);
             Check("schedule-" + group, pages["schedule"]);
         }
+        // Homework times on a group's chart, then the Homework page's three views, also at the narrowest window.
+        var homework = status with
+        {
+            Homework = HomeworkTimes.Starter with { On = true }, Groups = AppGroups.Ensure(new LimiterConfig()).Groups, WebsitesOn = true,
+            SeenApps = new() { new SeenApp { ExeName = "word.exe", DisplayName = "Microsoft Word", Path = @"C:\Program Files\Office\word.exe", RuleId = "word", RuleName = "Microsoft Word", Group = Group.Always, InHomework = true } },
+        };
+        form.ShowStatus(homework);
+        typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { "games" });
+        SaveWindow("schedule-homework", form, check: false);
+        Check("schedule-homework", pages["schedule"]);
+        showPage.Invoke(form, new object[] { "homework" });
+        var showView = typeof(HomeworkPage).GetMethod("Show", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        foreach (var narrow in new[] { "", "-narrow" })
+        {
+            if (narrow.Length > 0) form.Size = form.MinimumSize;
+            for (var i = 0; i < 3; i++)
+            {
+                showView.Invoke(pages["homework"], new[] { Enum.ToObject(showView.GetParameters()[0].ParameterType, i) });
+                var name = "homework-" + new[] { "times", "works", "add" }[i] + narrow;
+                SaveWindow(name, form, check: false);
+                Check(name, pages["homework"]);
+            }
+        }
+        form.Size = size;
         form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
         showPage.Invoke(form, new object[] { "pctime" });
         SaveWindow("pctime", form, check: false);

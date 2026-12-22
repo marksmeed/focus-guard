@@ -38,7 +38,7 @@ public sealed class ProcessEnforcer : BackgroundService
     /// Whether to leave a program on no list open: one the PC needs, or a WebView2 (a web browser other programs show
     /// inside themselves) that belongs to a program that may be open.
     /// </summary>
-    private static bool LeaveOpen(int processId, string path, RuleEngine engine, LimiterConfig config, DateTimeOffset now)
+    private bool LeaveOpen(int processId, string path, RuleEngine engine, LimiterConfig config, DateTimeOffset now)
     {
         if (!PcHelpers.IsWebView(path)) return ProgramFiles.IsHelper(processId, path);
         // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it. Files that are part
@@ -48,9 +48,21 @@ public sealed class ProcessEnforcer : BackgroundService
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
             var app = ProgramFiles.AppFor(host, config);
-            return engine.MatchApp(app) is not null && engine.EvaluateApp(app, now).Allowed;
+            return engine.MatchApp(app) is not null ? engine.EvaluateApp(app, now).Allowed : config.Learning is not null && KnownToBeNeeded(host);
         }) is not null;
     }
+
+    /// <summary>Remembered for a while for this very file, because it's asked at every look.</summary>
+    private bool KnownToBeNeeded(string path)
+    {
+        var stamp = ProgramFiles.KeyFor(path);
+        if (_needed.TryGetValue(path, out var known) && Equals(known.Stamp, stamp) && Environment.TickCount64 - known.At < 60_000) return known.Needed;
+        var needed = _runtime.GuideLeavesOpen(path, GetDisplayName(path));
+        _needed[path] = (stamp, Environment.TickCount64, needed);
+        return needed;
+    }
+
+    private readonly Dictionary<string, (object? Stamp, long At, bool Needed)> _needed = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
     /// True when a web part of an app was started by that app. Remembered, because the app can close first and its parts
@@ -195,6 +207,8 @@ public sealed class ProcessEnforcer : BackgroundService
                     if (!decision.Allowed && rule is not null) NoteWouldBlock(rule, decision, now);
                     continue;
                 }
+                // While learning, homework mode closes apps on no list, but not the ones FocusGuard knows the PC needs. No warning either.
+                if (rule is null && ownFile && !outsideHours && config.Learning is not null && KnownToBeNeeded(path)) continue;
                 if (decision.Allowed)
                 {
                     if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);

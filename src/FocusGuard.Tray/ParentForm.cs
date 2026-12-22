@@ -4,7 +4,7 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>
-/// The Parent panel (design spec v1): a side menu with Now, Apps, Requests and Settings pages at 900 × 600.
+/// The Parent panel (design spec v1): a side menu with Now, Apps, Requests, Settings and other pages.
 /// Every change is checked against the PIN by the service.
 /// </summary>
 internal sealed class ParentForm : ChromeForm
@@ -103,6 +103,7 @@ internal sealed class ParentForm : ChromeForm
 
     private readonly PhonesPage _phones;
     private readonly PcTimePage _pcTime;
+    private readonly HomeworkPage _homeworkPage;
     private readonly FoundPage _found;
 
     // Settings
@@ -183,8 +184,8 @@ internal sealed class ParentForm : ChromeForm
         Icon = SystemIcons.Shield;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(900, 600);
-        MinimumSize = new Size(760, 520);
+        ClientSize = new Size(900, OpenHeight); // Fitted to the screen in OnLoad.
+        MinimumSize = new Size(760, 560);
         Resizable = true;
         BackColor = Theme.WindowBg;
         // A 1-pixel edge that is the form itself, so Windows asks it about resizing (the menu and page cover the rest).
@@ -207,6 +208,8 @@ internal sealed class ParentForm : ChromeForm
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
+        _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync);
+        _pages["homework"] = _homeworkPage;
         _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         _pcTime.Saved += (_, status) => ShowStatus(status);
         _pages["pctime"] = _pcTime;
@@ -245,6 +248,20 @@ internal sealed class ParentForm : ChromeForm
         };
     }
 
+    /// <summary>How tall the panel opens, at 100% scaling: room for every menu item at its full size, and a page's times without scrolling.</summary>
+    private const int OpenHeight = 760;
+
+    /// <summary>Opens as tall as <see cref="OpenHeight"/>, or as the screen has room for: a small laptop, or one with large text.</summary>
+    protected override void OnLoad(EventArgs e)
+    {
+        base.OnLoad(e);
+        var area = Screen.FromControl(this).WorkingArea;
+        MinimumSize = new Size(Math.Min(MinimumSize.Width, area.Width), Math.Min(MinimumSize.Height, area.Height));
+        var room = area.Height - LogicalToDeviceUnits(16);
+        Size = new Size(Math.Min(Width, area.Width), Math.Max(MinimumSize.Height, Math.Min(LogicalToDeviceUnits(OpenHeight), room)));
+        Location = new Point(area.X + (area.Width - Width) / 2, area.Y + (area.Height - Height) / 2);
+    }
+
     // ---------- Shell ----------
 
     private Control BuildNav()
@@ -265,7 +282,8 @@ internal sealed class ParentForm : ChromeForm
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("found", Theme.Glyph.Search, "What we found"), ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
-                     ("schedule", Theme.Glyph.Calendar, "Schedule"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("schedule", Theme.Glyph.Calendar, "Schedule"), ("homework", Theme.Glyph.Book, "Homework"),
+                     ("pctime", Theme.Glyph.Clock, PcHours.Name),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
@@ -281,7 +299,7 @@ internal sealed class ParentForm : ChromeForm
         // All the pages fit without scrolling, down to the smallest window.
         list.Resize += (_, _) =>
         {
-            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 30 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
             foreach (var item in _nav) (item.Height, item.Margin) = (height, new Padding(0, 0, 0, 2));
         };
 
@@ -396,7 +414,7 @@ internal sealed class ParentForm : ChromeForm
             if (_last?.Learning is { Finished: true, NeedYou: > 0 }) ShowPage("found");
             else await EndLearningAsync();
         };
-        _endNow.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
+        _endNow.Click += async (_, _) => await EndNowAsync();
 
         // Today so far: a strip of small counts, with a link to the Activity page.
         var today = new Card { Padding = new Padding(16, 6, 16, 6), Margin = new Padding(0, 0, 0, 12) };
@@ -467,7 +485,7 @@ internal sealed class ParentForm : ChromeForm
         _start.Height = 36;
         startRow.Controls.Add(_start);
         startRow.Resize += (_, _) => _start.Location = new Point(startRow.ClientSize.Width - _start.Width - 2, 10);
-        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleId, _choice.Name);
+        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleId, _choice.Name, _duration.SelectedValue);
         extra.Controls.Add(startRow);
         extra.Controls.Add(durationRow);
         extra.Controls.Add(tiles);
@@ -497,19 +515,22 @@ internal sealed class ParentForm : ChromeForm
             (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
     }
 
-    private int Minutes => _duration.SelectedValue switch
+    private int Minutes => MinutesOf(_duration.SelectedValue);
+    private string DurationText => DurationOf(_duration.SelectedValue);
+
+    private static int MinutesOf(object? choice) => choice switch
     {
         AllDay => Math.Max(1, (int)Math.Ceiling((DateTime.Today.AddDays(1) - DateTime.Now).TotalMinutes)),
         int m => m,
         _ => 30,
     };
 
-    private string DurationText => _duration.SelectedValue is AllDay ? "the rest of today" : Minutes switch
+    private static string DurationOf(object? choice) => choice is AllDay ? "the rest of today" : MinutesOf(choice) switch
     {
-        < 60 => $"{Minutes} minutes",
+        < 60 and var m => $"{m} minutes",
         60 => "1 hour",
-        _ when Minutes % 60 == 0 => $"{Minutes / 60} hours",
-        _ => $"{Minutes / 60}h {Minutes % 60}m",
+        var m when m % 60 == 0 => $"{m / 60} hours",
+        var m => $"{m / 60}h {m % 60}m",
     };
 
     private readonly List<Tile> _tiles = new();
@@ -544,7 +565,7 @@ internal sealed class ParentForm : ChromeForm
     {
         var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
         MenuRenderer.Apply(menu);
-        var rules = _last?.Rules.Where(r => !_last.NeverCloses(r.Group, r.GroupId)).OrderBy(r => r.Name).ToList() ?? new();
+        var rules = _last?.Rules.Where(r => !_last.NeverCloses(r)).OrderBy(r => r.Name).ToList() ?? new();
         void Add(ToolStripItemCollection to, string id, string name) =>
             to.Add(name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, id, name));
         foreach (var rule in rules.Where(r => r.Kind == RuleKind.App)) Add(menu.Items, rule.Id, rule.Name);
@@ -561,15 +582,28 @@ internal sealed class ParentForm : ChromeForm
         menu.Show(anchor, new Point(0, anchor.Height));
     }
 
-    private async Task StartOverrideAsync(OverrideKind kind, string? ruleId, string? name)
+    private async Task StartOverrideAsync(OverrideKind kind, string? ruleId, string? name, object? time)
     {
         var done = kind switch
         {
-            OverrideKind.FreeTime => $"Everything is allowed for {DurationText}.",
-            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationText}." + (_last?.Learning is null ? "" : " Until you start blocking, a game FocusGuard doesn’t know can stay open."),
-            _ => $"{name} is allowed for {DurationText}.",
+            OverrideKind.FreeTime => $"Everything is allowed for {DurationOf(time)}.",
+            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationOf(time)}." + (_last?.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open."),
+            _ => $"{name} is allowed for {DurationOf(time)}.",
         };
-        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = Minutes }, done);
+        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = MinutesOf(time) }, done);
+    }
+
+    private Task EndNowAsync() => SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
+        _last is { Mode: "FreeTime", HomeworkTimeUntil: { } until } ? $"Ended. Homework mode is on until {Format.When(until)}." : "Ended. Normal rules apply again.");
+
+    /// <summary>Start now on the Homework page: asks for how long.</summary>
+    private void ShowHomeworkMenu(Control anchor)
+    {
+        var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
+        foreach (var (_, minutes) in Durations)
+            menu.Items.Add($"For {DurationOf(minutes)}", null, async (_, _) => await StartOverrideAsync(OverrideKind.HomeworkMode, null, null, minutes));
+        menu.Show(anchor, new Point(0, anchor.Height));
     }
 
     private void ShowNowStatus(StatusInfo s)
@@ -583,13 +617,15 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = "Everything allowed";
-            sub = $"{(s.SeriousBlocked ? "Every app works, and every website except blocked groups such as gambling." : "Every app and website works.")} {Format.EndsAt(s.ModeUntil!.Value)}";
+            sub = $"{(s.SeriousBlocked ? "Every app works, and every website except blocked groups such as gambling." : "Every app and website works.")} {Format.EndsAt(s.ModeUntil!.Value)}" +
+                (s.HomeworkTimeUntil > s.ModeUntil ? $" Then homework mode until {Format.When(s.HomeworkTimeUntil.Value)}." : "");
         }
         else if (s.Mode == "HomeworkMode")
         {
             _statusBadge.Set(Theme.Glyph.Book, Theme.Ok, Theme.OkBg);
             title = "Homework mode";
-            sub = $"{HomeworkLine(s.Groups)}.{(s.Learning is null ? "" : " A game FocusGuard doesn’t know can stay open until you start blocking.")} {Format.EndsAt(s.ModeUntil!.Value)}";
+            var single = s.Rules.Any(r => r.AllowInHomework is not null);
+            sub = $"{HomeworkLine(s.Groups, single)}.{(single ? " You’ve set some apps or websites separately on the Homework page." : "")}{(s.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open.")} {Format.EndsAt(s.ModeUntil!.Value)}";
         }
         else if (unlocks.Count > 0)
         {
@@ -616,7 +652,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
             title = "Learning mode";
-            sub = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}. Until then, apps it doesn’t know stay open. Apps you have blocked or given set times still follow your rules.";
+            sub = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.";
         }
         else
         {
@@ -637,10 +673,10 @@ internal sealed class ParentForm : ChromeForm
         // Only as wide as its words, so the rest of the strip still drags the window.
         _modeStrip.Width = Math.Min(_modeStrip.Padding.Left + TextRenderer.MeasureText(_modeStrip.Text, _modeStrip.Font).Width + 8, Math.Max(100, ClientSize.Width - 420));
         ShowModeStrip();
-        _tiles[0].Hint = s.Learning is null ? "Always-allowed apps, plus any groups you allow for homework" : "Closes limited apps";
+        _tiles[0].Hint = "Only what you’ve chosen on the Homework page works";
         _tiles[0].Invalidate();
         _statusSub.Text = sub;
-        var overrideRunning = s.ActiveOverrides.Count > 0;
+        var overrideRunning = s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
         _toggle.Visible = !overrideRunning;
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
@@ -659,7 +695,7 @@ internal sealed class ParentForm : ChromeForm
         _modeStrip.Visible = _page != "now" && _last is not null;
         _modeStrip.Invalidate();
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "websites" or "schedule" or "pctime" or "found";
+        var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime" or "found";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -674,7 +710,7 @@ internal sealed class ParentForm : ChromeForm
         }
         else if (_page is "apps" or "schedule" && s.Enabled && s.Learning is { Finished: false } learning)
         {
-            line = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}, so apps it doesn’t know stay open.";
+            line = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}, so apps it doesn’t know stay open, except in homework mode.";
             button = "See what it found";
             fix = () => { ShowPage("found"); return Task.CompletedTask; };
         }
@@ -707,7 +743,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task StartLearningAsync()
     {
         if (MessageBox.Show(this,
-                $"Learn about this PC for {Learning.Days} days?\n\nPrograms on no list stay open until you end it. Anything you’ve blocked or timed keeps its rules.",
+                $"Learn about this PC for {Learning.Days} days?\n\nPrograms on no list stay open until you end it, except in homework mode. Anything you’ve blocked or timed keeps its rules.",
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         await SendAsync(new IpcRequest { Command = IpcCommands.StartLearning }, $"FocusGuard is learning about this PC for {Learning.Days} days.");
     }
@@ -1324,6 +1360,7 @@ internal sealed class ParentForm : ChromeForm
         _sendHint.Text = "Helps us find out what they do. Only the name, maker, version, kind of folder and file fingerprint, never whose PC it is." +
             (status is { SendUnknown: true, SendUnknownFrom: { } from } && from > DateTimeOffset.Now ? $" Nothing is sent before {Format.When(from)}." : "");
         ShowGroups(status.Groups);
+        _homeworkPage.ShowStatus(status);
         _pcTime.ShowStatus(status);
         _phones.ShowStatus(status);
         var asks = Asks.From(status.PendingRequests);
@@ -1384,6 +1421,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly FlatButton _saveGroup = new("Save", FlatButton.Kind.Primary);
     private readonly Segmented _limit = new() { Width = 490 };
+    private readonly ToolTip _limitTip = new();
     private readonly Segmented _weekendLimit = new() { Width = 490 };
     private FlowLayoutPanel? _weekendRow;
     /// <summary>The weekend choice that means "the same as school days".</summary>
@@ -1395,15 +1433,11 @@ internal sealed class ParentForm : ChromeForm
         { ("Same", SameAsSchoolDays), ("No limit", 0), ("1h", 60), ("2h", 120), ("3h", 180), ("4h", 240) };
     private string? _groupId;
     private bool _groupDirty;
-    private readonly ToggleSwitch _always = new() { Margin = new Padding(0, 3, 10, 0) };
-    private readonly ToggleSwitch _homework = new() { Margin = new Padding(32, 3, 10, 0) };
-    private const string HomeworkHelp = "While homework mode is on, this group's apps and websites work whatever its times say, for example videos for learning. " +
-        "Time used then still counts towards the daily limit, but doesn't close them until homework mode ends.";
-    /// <summary>The parts that set times and limits, hidden while the group is always allowed.</summary>
-    private readonly List<Control> _timesParts = new();
+    /// <summary>The whole chart and no limit: the group is always allowed.</summary>
+    private bool AllDayNoLimit => _grid.IsFull && ChosenLimit(_limit) is null && _weekendLimit.SelectedValue is 0 or SameAsSchoolDays;
+    private bool InHomework => _last?.Groups.FirstOrDefault(g => g.Id == _groupId)?.InHomework == true;
     private string _groupsKey = "";
     private readonly Label _limitLabel = new() { Text = "School days", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) };
-    private readonly ToolTip _limitTip = new();
     private const string LimitHelp = "The most time the apps in this group can be used each day, inside their set times. Time when everything is allowed, and extra time from a parent, don't count.";
 
     private Control BuildSchedulePage()
@@ -1427,7 +1461,8 @@ internal sealed class ParentForm : ChromeForm
         var nameRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         nameRow.Controls.Add(new FieldFrame(_groupName, 220) { Margin = new Padding(0, 2, 0, 0) });
-        var presets = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
+        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, WrapContents = false, BackColor = Theme.CardBg };
+        var allDay = new FlatButton("All day");
         var afterSchool = new FlatButton("After school");
         var weekends = new FlatButton("Weekends");
         var clear = new FlatButton("Clear");
@@ -1437,20 +1472,11 @@ internal sealed class ParentForm : ChromeForm
         clear.Click += (_, _) => _grid.ClearAll();
         new ToolTip().SetToolTip(afterSchool, "Adds Monday to Friday, 16:00 to 19:30");
         new ToolTip().SetToolTip(weekends, "Adds Saturday and Sunday, 09:00 to 20:00");
-        presets.Controls.AddRange(new Control[] { afterSchool, weekends, clear });
+        allDay.Click += (_, _) => _grid.Fill(WeekGrid.AllWeek.Days, TimeOnly.MinValue, TimeOnly.MinValue);
+        new ToolTip().SetToolTip(allDay, "Fills the whole week. With no daily limit, the group is always allowed");
+        presets.Controls.AddRange(new Control[] { afterSchool, weekends, allDay, clear });
+        foreach (Control button in presets.Controls) button.Margin = new Padding(0, 3, 8, 3);
         top.Controls.Add(nameRow, 0, 0);
-        top.Controls.Add(presets, 1, 0);
-
-        var alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
-        var alwaysText = new Label { Text = "Always allowed", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
-        _always.AccessibleName = alwaysText.Text;
-        _always.Toggled += (_, _) => { _always.Checked = !_always.Checked; _groupDirty = true; UpdateGroupSummary(); };
-        var homeworkText = new Label { Text = "Allow in homework mode", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
-        _homework.AccessibleName = homeworkText.Text;
-        _homework.Toggled += (_, _) => { _homework.Checked = !_homework.Checked; _groupDirty = true; UpdateGroupSummary(); };
-        _limitTip.SetToolTip(_homework, HomeworkHelp);
-        _limitTip.SetToolTip(homeworkText, HomeworkHelp);
-        alwaysRow.Controls.AddRange(new Control[] { _always, alwaysText, _homework, homeworkText });
 
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         _limitLabel.MinimumSize = new Size(100, 0);
@@ -1459,7 +1485,7 @@ internal sealed class ParentForm : ChromeForm
         _limit.SelectionChanged += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         _limit.ItemClicking = i => i == _limit.Count - 1 && AskCustomLimit(_limit, Limits, "school days");
         limitRow.Controls.Add(_limit);
-        new ToolTip().SetToolTip(_limit, LimitHelp);
+        _limitTip.SetToolTip(_limit, LimitHelp);
 
         var weekendRow = _weekendRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 42, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 4, 0, 0) };
         var weekendLabel = new Label { Text = "Weekends", AutoSize = true, MinimumSize = new Size(100, 0), Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) };
@@ -1488,9 +1514,8 @@ internal sealed class ParentForm : ChromeForm
         card.Controls.Add(limitRow);
         card.Controls.Add(weekendRow);
         card.Controls.Add(buttons);
-        card.Controls.Add(alwaysRow);
+        card.Controls.Add(presets);
         card.Controls.Add(top);
-        _timesParts.AddRange(new Control[] { gridHolder, limitRow, weekendRow, presets });
 
         _grid.Changed += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         _groupName.TextChanged += (_, _) => { if (_groupName.Focused) _groupDirty = true; UpdateGroupSummary(); };
@@ -1542,11 +1567,10 @@ internal sealed class ParentForm : ChromeForm
     private void LoadGroup(AppGroup group)
     {
         if (!_groupName.Focused) _groupName.Text = group.Name;
-        _always.Checked = group.AlwaysAllowed;
-        _homework.Checked = group.InHomework;
-        _grid.SetWindows(group.Schedule);
-        SetLimitItems(_limit, Limits, group.DailyLimitMinutes ?? 0);
-        SetLimitItems(_weekendLimit, WeekendLimits, group.WeekendLimitMinutes ?? SameAsSchoolDays);
+        // One that is always allowed can have older times and limits saved, which don't count.
+        _grid.SetWindows(group.AlwaysAllowed ? new() { WeekGrid.AllWeek } : group.Schedule);
+        SetLimitItems(_limit, Limits, group.AlwaysAllowed ? 0 : group.DailyLimitMinutes ?? 0);
+        SetLimitItems(_weekendLimit, WeekendLimits, group.AlwaysAllowed ? SameAsSchoolDays : group.WeekendLimitMinutes ?? SameAsSchoolDays);
         UpdateGroupSummary();
     }
 
@@ -1582,36 +1606,35 @@ internal sealed class ParentForm : ChromeForm
         var windows = _grid.GetWindows();
         _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
         _saveGroup.Enabled = _groupDirty;
-        foreach (var part in _timesParts) part.Visible = !_always.Checked;
-        _groupSummary.Text = _always.Checked
-            ? (_homework.Checked ? "These apps never close and have no daily limit. Turn this off to choose times for them."
-                : "These apps have no times or daily limit, but close in homework mode. Turn Always allowed off to choose times for them.")
-            : windows.Count == 0
-            ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
-            : "Allowed: " + string.Join(" · ", windows.Select(Format.Times));
+        _grid.ShowHomework(_last?.Homework is { On: true } homework ? homework.Schedule : null, InHomework);
+        _groupSummary.Text = (AllDayNoLimit ? "Allowed all day, every day, with no daily limit."
+            : _grid.IsFull ? "Allowed all day, every day, up to the daily limit."
+            : windows.Count == 0 ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
+            : "Allowed: " + string.Join(" · ", windows.Select(Format.Times)) + ".")
+            + (InHomework ? " Works in homework mode too (change that on the Homework page)." : " Closes in homework mode (change that on the Homework page).");
         var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName)
             .Concat((_last?.Sites ?? new List<SiteSummary>()).Where(s => s.GroupId == _groupId && s.Group == Group.Scheduled).Select(s => s.Name + " website"))
             .Distinct().OrderBy(n => n).ToList();
         _groupApps.Text = apps.Count == 0
-            ? $"Nothing in this group yet. On the Apps or Websites page, open an item's menu and pick {(_always.Checked ? "this group" : "this group's times")}."
+            ? $"Nothing in this group yet. On the Apps or Websites page, open an item's menu and pick {(AllDayNoLimit ? "this group" : "this group's times")}."
             : $"{apps.Count} in this group: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
         var weekend = DateTime.Now.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
         var limit = weekend && _weekendLimit.SelectedValue is int w && w != SameAsSchoolDays ? (w > 0 ? w : null) : ChosenLimit(_limit);
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.
-        if (_groupId == AppGroups.UtilitiesId && _always.Checked) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
-        _usedToday.Text = _always.Checked ? "" : limit is { } l
+        if (_groupId == AppGroups.UtilitiesId && AllDayNoLimit) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
+        _usedToday.Text = limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
     }
 
     /// <summary>What works in homework mode: always-allowed apps, plus any groups allowed for homework.</summary>
-    internal static string HomeworkLine(IEnumerable<AppGroup> groups)
+    internal static string HomeworkLine(IEnumerable<AppGroup> groups, bool single = false)
     {
         var list = groups.ToList();
         var allowed = list.Where(g => g.InHomework && !g.AlwaysAllowed).Select(g => g.Name).ToList();
         var closed = list.Where(g => g.AlwaysAllowed && !g.InHomework).Select(g => g.Name).ToList();
-        if (allowed.Count == 0 && closed.Count == 0) return "Only always-allowed apps work";
+        if (allowed.Count == 0 && closed.Count == 0) return single ? "Always-allowed apps work" : "Only always-allowed apps work";
         var line = allowed.Count == 0 ? "Always-allowed apps work" : $"Always-allowed apps and {ModeLine.List(allowed)} work";
         return closed.Count == 0 ? line : $"{line}, but not {ModeLine.List(closed)}";
     }
@@ -1646,15 +1669,15 @@ internal sealed class ParentForm : ChromeForm
             Schedule = _grid.GetWindows(),
             DailyLimitMinutes = ChosenLimit(_limit),
             WeekendLimitMinutes = _weekendLimit.SelectedValue is int w && w != SameAsSchoolDays ? Math.Max(w, 0) : null,
-            AlwaysAllowed = _always.Checked,
-            AllowInHomework = _homework.Checked,
+            AlwaysAllowed = AllDayNoLimit,
+            AllowInHomework = group.InHomework, // Its own choice on the Homework page, not a part of "all day".
         };
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         if (response.Status is not null) ShowStatus(response.Status);
         ShowMessage(true, changed.AlwaysAllowed
-            ? $"{changed.Name} saved. Its apps are always allowed{(changed.InHomework ? "" : ", except in homework mode")}."
+            ? $"{changed.Name} saved. Its apps are allowed all day{(changed.InHomework ? "" : ", except in homework mode")}."
             : $"{changed.Name} times saved. {LimitSummary(changed)}{(changed.InHomework ? " It works in homework mode too." : "")}");
     }
 

@@ -196,9 +196,10 @@ public static class AppCategories
             if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
             // A parent's own group with that name can have times, where a tool would close.
             if (suggestion.Source == SuggestionSource.KnownTool && !group.AlwaysAllowed) continue;
-            if (suggestion.Source == SuggestionSource.KnownTool) config = WithoutOldTool(config, app.Path);
+            bool? homework = null;
+            if (suggestion.Source == SuggestionSource.KnownTool) (config, homework) = WithoutOldTool(config, app.Path);
             if (waiting is not null) config = config with { Rules = config.Rules.Where(r => r.Id != waiting.Id).ToList() };
-            config = AddRule(config, app, suggestion, group.Id, list, waiting);
+            config = AddRule(config, app, suggestion, group.Id, list, waiting, homework ?? waiting?.AllowInHomework);
             sorted.Add(new SortedApp(Name(app), group.Name, suggestion.Source, config.Rules[^1].Id));
         }
         return (sorted.Count == 0 ? start : config, sorted);
@@ -216,23 +217,21 @@ public static class AppCategories
     private static string Name(AppToSort app) =>
         string.IsNullOrWhiteSpace(app.DisplayName) ? System.IO.Path.GetFileNameWithoutExtension(app.Path.Replace('\\', '/')) : app.DisplayName.Trim();
 
-    /// <summary>Takes out the rule for this tool's file as it was before an update.</summary>
-    private static LimiterConfig WithoutOldTool(LimiterConfig config, string path)
+    /// <summary>Takes out the rule for this tool's file as it was before an update, and gives what the parent chose for it in homework mode.</summary>
+    private static (LimiterConfig Config, bool? InHomework) WithoutOldTool(LimiterConfig config, string path)
     {
         var exe = path.Replace('/', '\\').Split('\\').Last();
-        return config with
-        {
-            Rules = config.Rules.Where(r => !(r is { AutoSorted: true, Sha256: not null } && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, path))).ToList(),
-        };
+        var old = config.Rules.Where(r => r is { AutoSorted: true, Sha256: not null } && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, path)).ToList();
+        return (config with { Rules = config.Rules.Except(old).ToList() }, old.FirstOrDefault(r => r.AllowInHomework is not null)?.AllowInHomework);
     }
 
-    private static LimiterConfig AddRule(LimiterConfig config, AppToSort app, Suggestion suggestion, string groupId, CategoryList list, Rule? replaced)
+    private static LimiterConfig AddRule(LimiterConfig config, AppToSort app, Suggestion suggestion, string groupId, CategoryList list, Rule? replaced, bool? inHomework)
     {
         var path = app.Path.Replace('/', '\\');
         var exe = path.Split('\\').Last();
         var rule = new Rule
         {
-            Name = Name(app), Kind = RuleKind.App, Group = Group.Scheduled, GroupId = groupId, AutoSorted = true, Replaced = replaced,
+            Name = Name(app), Kind = RuleKind.App, Group = Group.Scheduled, GroupId = groupId, AutoSorted = true, Replaced = replaced, AllowInHomework = inHomework,
         };
         // Match the way that stays true when the app updates: the game's folder, the Store package, or the file name.
         rule = suggestion.Source switch

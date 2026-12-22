@@ -241,6 +241,9 @@ internal sealed class AppList : UserControl
         if (app.StartupStopped) return $"{app.ExeName} · won't start with the PC";
         var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
         if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
+        // What a parent chose on the Homework page, where it isn't what the coloured label says.
+        if (app is { Group: Group.Blocked, InHomework: true }) sub += " · works in homework mode";
+        if (app is { Group: Group.Always, InHomework: false, RuleId: not null }) sub += " · closed in homework mode";
         if (app.Unchecked) sub += " · left open until you sort it";
         return sub;
     }
