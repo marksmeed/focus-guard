@@ -191,7 +191,7 @@ internal sealed class TrayContext : ApplicationContext
             if (waiting.Count < items.Count)
             {
                 dialog.Show();
-                dialog.Activate();
+                QuietTop.Raise(dialog); // It may have been open already, behind something.
             }
         }
         if (_blockedDialog is { IsDisposed: false } open) open.Update(closing);
@@ -226,7 +226,11 @@ internal sealed class TrayContext : ApplicationContext
         var stage = time.SecondsLeft <= 75 ? 1 : 10;
         if (stage == _pcStage) return;
         _pcStage = stage;
-        if (_pcSoon is { IsDisposed: false }) return; // Still showing from last time, with the time left kept up to date.
+        if (_pcSoon is { IsDisposed: false } showing) // From last time, with the time left kept up to date.
+        {
+            QuietTop.Raise(showing);
+            return;
+        }
         (_pcSoon = new PcLocksSoonDialog(time)).Show();
     }
 

@@ -100,21 +100,12 @@ internal static class Program
         using (var bar = new TimeLeftWindow())
         {
             game.Show();
-            // Windows can take a moment to make it the window in use, which the bar goes by.
+            // Windows can take a moment to make it the window in use.
             for (var tries = 0; tries < 20 && GetForegroundWindow() != game.Handle; tries++) { game.Activate(); Wait(250); }
             var before = GetForegroundWindow();
             Console.WriteLine($"time-left: the pretend game is in use: {before == game.Handle}");
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
-            // It has to stay up, and never be the window in use, not even for a moment.
-            var looks = "";
-            for (var look = 0; look < 40; look++)
-            {
-                looks += !bar.Visible ? "h" : GetForegroundWindow() == before ? "." : "k";
-                Wait(50);
-            }
-            Console.WriteLine($"time-left: over 2 seconds: {looks}");
-            if (looks.Contains('h')) Fault("time-left: it isn't showing over a full-screen window all the time");
-            if (looks.Contains('k')) Fault("time-left: it took the keyboard from the game");
+            StaysQuiet("time-left", bar);
             SaveWindow("time-left", bar);
             game.TopMost = false;
             game.TopMost = true; // On top again, above the bar.
@@ -131,6 +122,33 @@ internal static class Program
             SaveWindow("time-left-pc", bar);
             bar.Set(new(), null);
             if (bar.Visible) Fault("time-left: it stays after nothing is closing");
+            using (var popUp = new BlockedDialog())
+            {
+                popUp.Add(new[] { new NoticeItem("game", "Minecraft", NoticeKind.EndingSoon) { ClosesAt = DateTimeOffset.Now.AddMinutes(5) } });
+                popUp.Show();
+                QuietTop.Raise(popUp);
+                StaysQuiet("pop-up", popUp);
+            }
+            using (var locks = new PcLocksSoonDialog(new PcTimeLeft(600, false, null)))
+            {
+                locks.Show();
+                StaysQuiet("pc-locks-soon", locks);
+            }
+
+            // It has to stay up in front of the game, and never be the window in use, not even for a moment.
+            void StaysQuiet(string name, Form window)
+            {
+                var looks = "";
+                for (var look = 0; look < 40; look++)
+                {
+                    looks += !window.Visible ? "h" : GetForegroundWindow() != before ? "k" : !Above(window.Handle, game.Handle) ? "b" : ".";
+                    Wait(50);
+                }
+                Console.WriteLine($"{name}: over 2 seconds: {looks}");
+                if (looks.Contains('h')) Fault($"{name}: it isn't showing all the time");
+                if (looks.Contains('k')) Fault($"{name}: it took the keyboard from the game");
+                if (looks.Contains('b')) Fault($"{name}: the game covers it");
+            }
         }
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with

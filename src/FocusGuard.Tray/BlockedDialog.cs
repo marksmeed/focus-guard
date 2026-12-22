@@ -75,7 +75,6 @@ internal sealed class BlockedDialog : ChromeForm
         Icon = SystemIcons.Shield;
         _strip = new TitleBar(this, "FocusGuard", Theme.Warn);
         StartPosition = FormStartPosition.CenterScreen;
-        TopMost = true;
         ShowInTaskbar = true;
         BackColor = Color.White;
         Font = Theme.Body;

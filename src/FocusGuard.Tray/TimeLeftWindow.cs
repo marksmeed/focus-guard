@@ -29,7 +29,6 @@ internal sealed class TimeLeftWindow : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        // Not the TopMost property: with that, showing the window makes it the one in use, whatever ShowWithoutActivation says.
         Font = Theme.Body;
         Opacity = 0.94;
         Controls.AddRange(new Control[] { _badge, _title, _detail });
@@ -44,7 +43,7 @@ internal sealed class TimeLeftWindow : Form
         get
         {
             var p = base.CreateParams;
-            p.ExStyle |= ExTransparent | ExLayered | ExNoActivate | ExToolWindow | ExTopMost;
+            p.ExStyle |= ExTransparent | ExLayered | ExNoActivate | ExToolWindow | QuietTop.ExTopMost;
             return p;
         }
     }
@@ -62,14 +61,13 @@ internal sealed class TimeLeftWindow : Form
     private void Look()
     {
         var now = DateTimeOffset.Now;
-        var (screen, full) = WhereToShow();
         DateTimeOffset? locks = _pcLocksAt is { } at ? now.AddMilliseconds(at - Environment.TickCount64) : null;
-        if (_bar.Update(_closing, locks, full, now) is not { } notice)
+        if (_bar.Update(_closing, locks, now) is not { } notice)
         {
             if (Visible) Hide();
             return;
         }
-        ShowNotice(notice, screen);
+        ShowNotice(notice, ScreenInUse());
         if (!notice.Announce) return;
         SystemSounds.Exclamation.Play();
         if (HasScreenToItself()) Say(notice.Title);
@@ -88,22 +86,14 @@ internal sealed class TimeLeftWindow : Form
         var place = new Point(screen.X + (screen.Width - Width) / 2, screen.Y + 24);
         if (Location != place) Location = place;
         if (!Visible) Show();
-        // Games that keep themselves on top would cover it again.
-        SetWindowPos(Handle, OnTop, 0, 0, 0, 0, NoSize | NoMove | NoActivate);
+        QuietTop.Raise(this); // Games that keep themselves on top would cover it again.
     }
 
-    /// <summary>The screen with the window being used, and whether that window fills it.</summary>
-    private (Rectangle Screen, bool Full) WhereToShow()
+    /// <summary>The screen with the window being used, or the main one.</summary>
+    private static Rectangle ScreenInUse()
     {
-        var main = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1280, 720);
         var window = GetForegroundWindow();
-        if (window == IntPtr.Zero || window == Handle || !GetWindowRect(window, out var r)) return (main, HasScreenToItself());
-        var bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
-        var screen = Screen.FromHandle(window).Bounds;
-        var name = new System.Text.StringBuilder(64);
-        GetClassName(window, name, name.Capacity);
-        var desktop = name.ToString() is "Progman" or "WorkerW";
-        return (screen, !desktop && bounds.Contains(screen) || HasScreenToItself());
+        return window != IntPtr.Zero ? Screen.FromHandle(window).Bounds : Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1280, 720);
     }
 
     private static bool HasScreenToItself() => SHQueryUserNotificationState(out var state) == 0 && state == Direct3DFullScreen;
@@ -128,16 +118,10 @@ internal sealed class TimeLeftWindow : Form
         thread.Start();
     }
 
-    private const int ExTopMost = 0x8, ExTransparent = 0x20, ExToolWindow = 0x80, ExLayered = 0x80000, ExNoActivate = 0x8000000;
-    private const uint NoSize = 0x1, NoMove = 0x2, NoActivate = 0x10;
+    private const int ExTransparent = 0x20, ExToolWindow = 0x80, ExLayered = 0x80000, ExNoActivate = 0x8000000;
     private const int Direct3DFullScreen = 3;
     /// <summary>So that a name with a &lt; in it isn't read as speech markup.</summary>
     private const int SpeakPlainText = 16;
-    private static readonly IntPtr OnTop = new(-1);
-    [StructLayout(LayoutKind.Sequential)] private struct Rect { public int Left, Top, Right, Bottom; }
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out Rect rect);
-    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder text, int max);
-    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
     [DllImport("shell32.dll")] private static extern int SHQueryUserNotificationState(out int state);
 }

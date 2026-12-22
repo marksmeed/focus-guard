@@ -8,7 +8,7 @@ public sealed record TimeLeftNotice(string Title, bool Announce, bool Urgent);
 /// <summary>
 /// Decides what the bar at the top of the screen says before something closes or the PC locks. The pop-up with the choices
 /// can end up behind a full-screen game, so this shows the time left over the game as well: for a few seconds at the
-/// first warning, and all through the last minute.
+/// first warning, and all through the last minute or a countdown.
 /// </summary>
 public sealed class TimeLeftBar
 {
@@ -19,29 +19,33 @@ public sealed class TimeLeftBar
 
     private enum Stage { First, Last, Closing }
 
-    private readonly Dictionary<string, (Stage Stage, DateTimeOffset Since)> _known = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A closing time this much later is a new one, e.g. because a parent gave more time.</summary>
+    private static readonly TimeSpan NewTime = TimeSpan.FromMinutes(1);
 
-    /// <param name="fullScreen">Something fills the screen. Otherwise the pop-up is enough for things that aren't allowed.</param>
+    private readonly Dictionary<string, (Stage Stage, DateTimeOffset Since, DateTimeOffset At)> _known = new(StringComparer.OrdinalIgnoreCase);
+
     /// <param name="pcLocksAt">When the PC locks, if that is soon.</param>
-    public TimeLeftNotice? Update(IEnumerable<ClosingSoon> closing, DateTimeOffset? pcLocksAt, bool fullScreen, DateTimeOffset now)
+    public TimeLeftNotice? Update(IEnumerable<ClosingSoon> closing, DateTimeOffset? pcLocksAt, DateTimeOffset now)
     {
-        var all = closing.Where(c => !c.Grace || fullScreen).Select(c => (Id: c.RuleId + "|" + c.ItemName, Name: (string?)c.ItemName, c.At, c.Grace)).ToList();
+        var all = closing.Select(c => (Id: c.RuleId + "|" + c.ItemName, Name: (string?)c.ItemName, c.At, c.Grace)).ToList();
         if (pcLocksAt is { } locks) all.Add((PcHours.RuleId, null, locks, false));
-        foreach (var gone in _known.Keys.Where(k => !all.Any(i => string.Equals(i.Id, k, StringComparison.OrdinalIgnoreCase))).ToList()) _known.Remove(gone);
+        // Not as soon as one is missing: a website's tab can be left and opened again, and that shouldn't announce it again.
+        foreach (var past in _known.Where(k => k.Value.At < now && !all.Any(i => string.Equals(i.Id, k.Key, StringComparison.OrdinalIgnoreCase))).Select(k => k.Key).ToList()) _known.Remove(past);
 
         var announce = false;
         var shown = new List<(string? Name, DateTimeOffset At)>();
         foreach (var item in all)
         {
-            var known = _known.TryGetValue(item.Id, out var was);
+            var known = _known.TryGetValue(item.Id, out var was) && item.At - was.At <= NewTime;
             // The time left can move by a second between two looks, which shouldn't bring the last warning twice.
             var last = LastFrom + (known && was.Stage == Stage.Last ? TimeSpan.FromSeconds(15) : TimeSpan.Zero);
             var stage = item.Grace ? Stage.Closing : item.At - now <= last ? Stage.Last : Stage.First;
             if (!known || was.Stage != stage)
             {
                 announce |= !known || stage > was.Stage;
-                _known[item.Id] = was = (stage, now);
+                was = (stage, now, item.At);
             }
+            _known[item.Id] = was with { At = item.At };
             if (stage != Stage.First || now - was.Since < FirstShows) shown.Add((item.Name, item.At));
         }
         if (shown.Count == 0) return null;
