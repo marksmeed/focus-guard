@@ -84,7 +84,7 @@ internal static class Program
         {
             showPage.Invoke(form, new object[] { "settings" });
             form.ShowStatus(status with { Groups = all, SeenApps = Enumerable.Range(1, count).Select(i => new SeenApp { ExeName = $"{i}.exe", DisplayName = $"{i}", Path = $@"C:\Acme\{i}.exe", RuleId = $"{i}", Group = Group.Always, Unchecked = true }).ToList() });
-            found.SetFound(items.Select((item, i) => item with { LeftOpen = i < count }).ToList());
+            found.SetFound(items.Select((item, i) => item with { LeftOpen = i < count, WouldClose = i >= count }).ToList());
             typeof(ParentForm).GetMethod("ShowChecked", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { new IpcResponse { Ok = true, LeftOpen = count, ChildSignedIn = signedIn } });
             SaveWindow(name, form, check: false);
             Check(name, pages[page]);
@@ -94,8 +94,8 @@ internal static class Program
         AfterCheck("checked-not-signed-in", 0, false, "settings");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
         showPage.Invoke(form, new object[] { "about" });
-        SaveWindow("about", form, check: false);
-        Check("about", pages["about"]);
+        SaveWindow("about-lists", form, check: false);
+        Check("about-lists", pages["about"]);
         form.ShowStatus(learning);
         found.SetFound(items);
         form.Size = form.MinimumSize;

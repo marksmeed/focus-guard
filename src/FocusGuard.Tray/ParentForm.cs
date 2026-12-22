@@ -288,6 +288,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var item in _nav) item.Selected = item.Key == key;
         if (key == "activity") _ = LoadActivityAsync();
         if (key == "found") _ = _found.LoadAsync();
+        if (key == "settings") _checkHint.Text = CheckHint;
     }
 
     private static Label PageTitle(string text) => new()
@@ -1113,7 +1114,9 @@ internal sealed class ParentForm : ChromeForm
         return "https://focusguard.uk/contact.html" + (version.Length > 0 ? "?v=" + Uri.EscapeDataString(version) : "");
     }
 
-    private readonly Label _checkHint = Theme.Label("Finds running programs to sort, and suggests what to do with each.", Theme.Body, Theme.TextSecondary);
+    private const string CheckHint = "Finds running programs to sort, and suggests what to do with each.";
+    /// <summary>Beside the button. After a check with nothing to sort it says so, until the page is opened again.</summary>
+    private readonly Label _checkHint = Theme.Label(CheckHint, Theme.Body, Theme.TextSecondary);
 
     private async Task CheckProgramsAsync()
     {
@@ -1127,7 +1130,12 @@ internal sealed class ParentForm : ChromeForm
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         var waiting = _allSeen.Count(a => a.Unchecked);
         var answer = RunningScan.Answer(response.LeftOpen ?? 0, waiting, response.ChildSignedIn != false);
-        if (waiting == 0) { _checkHint.Text = answer; return; }
+        if (waiting == 0)
+        {
+            _checkHint.Text = answer;
+            ShowMessage(true, null); // Nothing left over from an earlier check.
+            return;
+        }
         ShowMessage(true, answer, seconds: 20);
         _found.ShowLeftOpen();
         ShowPage("found");
