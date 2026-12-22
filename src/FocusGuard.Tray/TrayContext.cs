@@ -89,7 +89,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private async Task RefreshAsync()
     {
-        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status });
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status, CoverUp = _pcCover is { IsDisposed: false, Visible: true } });
         if (!response.Ok || response.Status is null)
         {
             _statusItem.Text = response.Error ?? "FocusGuard is not responding";

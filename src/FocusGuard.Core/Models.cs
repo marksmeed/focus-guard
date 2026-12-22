@@ -204,6 +204,9 @@ public sealed record LimiterState
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
 
+    /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
+    public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
+
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }
 

@@ -69,68 +69,132 @@ public class PcHoursTests
         Assert.Contains("pcHours", saved);
     }
 
+    private const long Second = 1000, Minute = 60 * Second;
+
     [Fact]
     public void AfterTheWarningItLocksOnTime()
     {
         var t = new PcLockTracker();
-        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, At(19, 49)).Step);
-        var warn = t.Check("sam", true, true, At(20), At(19, 50));
-        Assert.Equal((PcLockStep.Warn, At(20)), (warn.Step, warn.At));
-        var locked = t.Check("sam", true, false, null, At(20));
-        Assert.Equal(PcLockStep.Lock, locked.Step);
-        Assert.True(locked.Changed);
-        Assert.False(t.Check("sam", true, false, null, At(20, 0, 1)).Changed); // still on the screen, so it tries again
+        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, 0).Step);
+        var warn = t.Check("sam", true, true, TimeSpan.FromMinutes(10), Minute);
+        Assert.Equal((PcLockStep.Warn, TimeSpan.FromMinutes(10)), (warn.Step, warn.Left));
+        var locked = t.Check("sam", true, false, null, 11 * Minute);
+        Assert.Equal((PcLockStep.Lock, true), (locked.Step, locked.Changed));
+        Assert.False(t.Check("sam", true, false, null, 11 * Minute + Second).Changed); // still on the screen, so it tries again
     }
 
     [Fact]
     public void EndingWithoutNoticeGivesAMinuteToSave()
     {
         var t = new PcLockTracker();
-        t.Check("sam", true, true, null, At(21));
-        var warn = t.Check("sam", true, false, null, At(21, 0, 1)); // a parent ended free time
-        Assert.Equal((PcLockStep.Warn, At(21, 1, 1)), (warn.Step, warn.At));
-        Assert.Equal(PcLockStep.Warn, t.Check("sam", true, false, null, At(21, 1)).Step);
-        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, At(21, 1, 1)).Step);
+        t.Check("sam", true, true, null, 0);
+        var warn = t.Check("sam", true, false, null, Second); // a parent ended free time
+        Assert.Equal((PcLockStep.Warn, TimeSpan.FromMinutes(1)), (warn.Step, warn.Left));
+        Assert.Equal(PcLockStep.Warn, t.Check("sam", true, false, null, Minute).Step);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, Minute + Second).Step);
+    }
+
+    /// <summary>Signs in, uses up the cover, and signs out or locks. Returns when it ended.</summary>
+    private static long Cover(PcLockTracker t, long now, TimeSpan time)
+    {
+        var state = t.Check("sam", true, false, null, now);
+        Assert.Equal((PcLockStep.Cover, time), (state.Step, state.Left));
+        var end = now + (long)time.TotalMilliseconds;
+        Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, end - Second, coverSeen: end - Second).Step);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, end, coverSeen: end).Step);
+        t.SignedIn(Array.Empty<string>()); // signing out doesn't start afresh
+        return end;
     }
 
     [Fact]
-    public void SigningBackInCoversTheScreenAFewTimesThenLocksAtOnce()
+    public void SigningBackInCoversTheScreenAFewTimesThenOnlyBrieflyEveryFiveMinutes()
     {
         var t = new PcLockTracker();
-        var now = At(6);
-        for (var i = 0; i < PcLockTracker.MaxCovers; i++)
-        {
-            Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, now).Step);
-            now = now.AddMinutes(1);
-            Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, now).Step);
-            if (i == 0) t.SignedIn(Array.Empty<string>()); // signing out doesn't start afresh
-            else t.Check("sam", false, false, null, now);
-        }
+        long now = 0;
+        for (var i = 0; i < PcLockTracker.MaxCovers; i++) now = Cover(t, now, PcLockTracker.CoverTime);
         var state = t.Check("sam", true, false, null, now);
         Assert.Equal((PcLockStep.Lock, true), (state.Step, state.TooMany));
         t.Check("sam", false, false, null, now);
-        Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, now.AddMinutes(30)).Step); // so a parent can get in later
+        now = Cover(t, now + 4 * Minute, PcLockTracker.ShortCoverTime); // room for a parent's PIN
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, now + Minute).Step);
+        t.Check("sam", false, false, null, now + Minute);
+        Cover(t, now + 31 * Minute, PcLockTracker.CoverTime);
+    }
+
+    [Fact]
+    public void WithoutTheCoverOnTheScreenItLocksEarly()
+    {
+        var t = new PcLockTracker();
+        t.Check("sam", true, false, null, 100 * Second, coverSeen: 90 * Second);
+        Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, 119 * Second).Step);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, 120 * Second, coverSeen: 90 * Second).Step); // that was an earlier cover
+
+        t = new PcLockTracker();
+        t.Check("sam", true, false, null, 0);
+        Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, 30 * Second, coverSeen: 25 * Second).Step);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, 37 * Second, coverSeen: 25 * Second).Step); // its program was ended
+    }
+
+    [Fact]
+    public void EndingFocusGuardGivesNoFreshTime()
+    {
+        var usable = 0;
+        var covers = new Dictionary<string, List<TimeSpan>>();
+        for (long start = 0; start < 30 * Minute; start += 50 * Second)
+        {
+            var t = new PcLockTracker(); // a new service, with the saved covers
+            foreach (var (who, ages) in covers) t.RestoreCovers(who, ages.Select(a => a + TimeSpan.FromSeconds(1)), start);
+            t.AlreadyHere("sam", start);
+            var first = t.Check("sam", true, false, null, start);
+            Assert.Equal((PcLockStep.Lock, true), (first.Step, first.Changed));
+            t.Check("sam", false, false, null, start + Second);
+            for (var now = start + 2 * Second; now < start + 49 * Second; now += Second)
+            {
+                var state = t.Check("sam", true, false, null, now, coverSeen: now);
+                if (state.Step != PcLockStep.Lock) usable++;
+                else t.Check("sam", false, false, null, now);
+            }
+            covers = t.CoverAges(start + 49 * Second);
+        }
+        Assert.InRange(usable, 1, 5 * 60); // all of it with the screen covered
+    }
+
+    [Fact]
+    public void StartingInsideTheHoursLocksNobody()
+    {
+        var t = new PcLockTracker();
+        t.AlreadyHere("sam", 0);
+        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, 0).Step);
+    }
+
+    [Fact]
+    public void SavedCoversFromTheFutureCountAsJustNow()
+    {
+        var t = new PcLockTracker();
+        t.RestoreCovers("sam", Enumerable.Repeat(TimeSpan.FromHours(-1), 3), 0);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, Second).Step);
     }
 
     [Fact]
     public void AParentAllowingTimeStopsTheLock()
     {
         var t = new PcLockTracker();
-        t.Check("sam", true, false, null, At(6));
-        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, At(6, 0, 30)).Step);
-        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, At(6, 5)).Step);
+        t.Check("sam", true, false, null, 0);
+        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, 30 * Second).Step);
+        Assert.Equal(PcLockStep.None, t.Check("sam", true, true, null, 5 * Minute).Step);
     }
 
     [Fact]
     public void AnotherAccountHasItsOwnCount()
     {
         var t = new PcLockTracker();
-        for (var i = 0; i < 4; i++)
+        for (var i = 0; i < 3; i++)
         {
-            t.Check("sam", true, false, null, At(6, i));
-            t.Check("sam", false, false, null, At(6, i, 30));
+            t.Check("sam", true, false, null, i * Minute);
+            t.Check("sam", false, false, null, i * Minute + 30 * Second);
         }
-        Assert.True(t.Check("sam", true, false, null, At(6, 5)).TooMany);
-        Assert.Equal(PcLockStep.Cover, t.Check("alex", true, false, null, At(6, 5)).Step);
+        Assert.True(t.Check("sam", true, false, null, 3 * Minute).TooMany);
+        var alex = t.Check("alex", true, false, null, 3 * Minute);
+        Assert.Equal((PcLockStep.Cover, false), (alex.Step, alex.TooMany));
     }
 }

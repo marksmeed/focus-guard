@@ -1,5 +1,6 @@
 using System.Runtime.Versioning;
 using FocusGuard.Core;
+using Microsoft.Win32;
 
 namespace FocusGuard.Service;
 
@@ -13,6 +14,7 @@ public sealed class PcHoursService : BackgroundService
 {
     private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
     private const int TriesBeforeSecondWay = 5;
+    private const int TriesBeforeClosing = 15;
 
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<PcHoursService> _log;
@@ -41,9 +43,10 @@ public sealed class PcHoursService : BackgroundService
     {
         var now = TrustedClock.Now;
         var config = _runtime.Config;
-        // A parent has just turned the hours on: whoever is using the PC gets notice first. Not when the service has only
-        // just started, or ending it would be a way to get a minute at the PC.
-        var justTurnedOn = _idle && _checked;
+        var tick = Environment.TickCount64;
+        var justStarted = !_checked;
+        // A parent has just turned the hours on: whoever is using the PC gets notice first.
+        var justTurnedOn = _idle && !justStarted;
         _checked = true;
         if (!config.Enabled || config.PcHours is not { On: true } || _runtime.InMaintenance(now))
         {
@@ -52,6 +55,7 @@ public sealed class PcHoursService : BackgroundService
             _tracker.Clear();
             _tries.Clear();
             _runtime.SetPcTime(new());
+            _runtime.SetCannotLock(new());
             return;
         }
         _idle = false;
@@ -70,20 +74,35 @@ public sealed class PcHoursService : BackgroundService
             if (!people.TryGetValue(who, out var mine)) people[who] = mine = new();
             if (session.InUse) mine.Add(session.Id);
         }
+        if (justStarted) StartFrom(people, now, tick);
         _tracker.SignedIn(people.Keys);
+        var covered = false;
         foreach (var (who, sessions) in people)
         {
-            if (justTurnedOn && sessions.Count > 0) _tracker.Check(who, true, true, null, now);
-            var state = _tracker.Check(who, sessions.Count > 0, allowed, ends, now);
+            if (justTurnedOn && sessions.Count > 0) _tracker.Check(who, true, true, null, tick);
+            // With two sessions, both have to be covered.
+            var seen = sessions.Count > 0 ? sessions.Min(id => _runtime.CoverSeen(id) ?? long.MinValue) : long.MinValue;
+            var state = _tracker.Check(who, sessions.Count > 0, allowed, ends is { } end ? end - now : null, tick, seen == long.MinValue ? null : seen);
+            covered |= state is { Step: PcLockStep.Cover, Changed: true };
             foreach (var session in sessions)
             {
                 if (state.Step == PcLockStep.Lock) Lock(session, state, opens, now);
                 else _tries.Remove(session);
-                if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.At is { } at)
-                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling((at - now).TotalSeconds)), state.Step == PcLockStep.Cover, opens);
+                if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.Left is { } left)
+                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(left.TotalSeconds)), state.Step == PcLockStep.Cover, opens);
             }
         }
+        foreach (var gone in _tries.Keys.Except(people.Values.SelectMany(s => s)).ToList()) _tries.Remove(gone);
         _runtime.SetPcTime(told);
+        _runtime.SetCannotLock(_tries.Where(t => t.Value >= TriesBeforeClosing).Select(t => t.Key).ToHashSet());
+        if (covered) _runtime.UpdateState(s => s with { PcCovers = _tracker.CoverAges(tick).ToDictionary(p => p.Key, p => p.Value.Select(age => now - age).ToList()) });
+    }
+
+    private void StartFrom(Dictionary<string, List<int>> people, DateTimeOffset now, long tick)
+    {
+        foreach (var (who, covers) in _runtime.State.PcCovers) _tracker.RestoreCovers(who, covers.Select(c => now - c), tick);
+        foreach (var (who, sessions) in people)
+            if (sessions.Count > 0) _tracker.AlreadyHere(who, tick);
     }
 
     /// <summary>Everyone signed in, and whether each one's screen is showing and unlocked.</summary>
@@ -108,8 +127,36 @@ public sealed class PcHoursService : BackgroundService
         if (!NativeMethods.DisconnectSession(session) && tries == 1) _log.LogWarning("Windows wouldn't disconnect session {Session}", session);
         // Still on the screen after a few seconds: ask Windows to lock it from inside the session as well.
         if (tries >= TriesBeforeSecondWay && tries % TriesBeforeSecondWay == 0)
+        {
+            AllowLocking(session);
             SessionLauncher.Start(TrayPath, session, m => _log.LogWarning("Locking from inside the session: {Message}", m), "--lock");
+        }
         if (tries == 30)
-            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+    }
+
+    /// <summary>Takes out the Windows settings that turn off switching users and locking the screen, which would stop both ways.</summary>
+    private void AllowLocking(int session)
+    {
+        const string policies = @"Software\Microsoft\Windows\CurrentVersion\Policies\System";
+        var places = new List<(RegistryKey Root, string Path)> { (Registry.LocalMachine, policies) };
+        if (NativeMethods.GetSessionUserSid(session) is { } sid) places.Add((Registry.Users, sid + "\\" + policies));
+        foreach (var (root, path) in places)
+        {
+            try
+            {
+                using var key = root.OpenSubKey(path, writable: true);
+                foreach (var name in new[] { "HideFastUserSwitching", "DisableLockWorkstation" })
+                {
+                    if (key?.GetValue(name) is null or 0) continue;
+                    key.DeleteValue(name, throwOnMissingValue: false);
+                    _runtime.Alert("pc-hours-setting|" + name, PcHours.Name, "A Windows setting that stops this PC from being locked was on. It was turned off.", TimeSpan.FromHours(1));
+                }
+            }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            {
+                _log.LogWarning(ex, "Could not change the settings for locking");
+            }
+        }
     }
 }

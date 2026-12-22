@@ -84,7 +84,10 @@ A parent can set when the PC itself can be used, on the **Schedule** page under 
 - The child is warned 10 minutes and 1 minute before, and can ask for more time. If the time ends without notice (a parent ends free
   time early, say), there is a minute to save first.
 - After signing in outside the hours, the screen is covered for a minute and then locks again. A parent can type the PIN there to allow
-  more time, or allow it from a phone. After three of these in half an hour it locks at once, and parents' phones are told.
+  more time, or allow it from a phone. After three of these in half an hour parents' phones are told, and it locks at once except for
+  half a minute every five minutes, so a parent can still get in.
+- If every account on the PC is limited, the Parent panel says so and asks before PC time is turned on.
+- If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
 - Free time counts as PC time. Unlocking one app doesn't.
 
 ## Install (stage 1)

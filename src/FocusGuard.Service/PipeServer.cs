@@ -85,7 +85,7 @@ public sealed class PipeServer : BackgroundService
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
-                    : request.Command == IpcCommands.Status ? StatusFor(pipe)
+                    : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
@@ -556,15 +556,30 @@ public sealed class PipeServer : BackgroundService
     }
 
     /// <summary>The status, with whether this person's own screen is about to lock.</summary>
-    private IpcResponse StatusFor(NamedPipeServerStream pipe) => IpcResponse.Success(_runtime.BuildStatus(TrustedClock.Now) with
+    private IpcResponse StatusFor(NamedPipeServerStream pipe, IpcRequest request)
     {
-        PcTime = _runtime.PcTimeFor(NativeMethods.GetPipeClientSession(pipe.SafePipeHandle)),
-    });
+        var session = NativeMethods.GetPipeClientSession(pipe.SafePipeHandle);
+        if (request.CoverUp && session is { } id && IsTray(pipe)) _runtime.CoverUp(id);
+        return IpcResponse.Success(_runtime.BuildStatus(TrustedClock.Now) with { PcTime = _runtime.PcTimeFor(session) });
+    }
+
+    /// <summary>A question for the parent when the hours would lock every account on the PC, or null.</summary>
+    private string? LocksEveryone(PcHours hours)
+    {
+        var config = _runtime.Config;
+        if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
+        var accounts = Accounts.LocalProfiles();
+        if (accounts.Any(a => config.ExemptUserSids is { } exempt ? exempt.Contains(a.Sid)
+                : config.EnforcedUsers.Count > 0 && !config.EnforcedUsers.Contains(a.Name, StringComparer.OrdinalIgnoreCase))) return null;
+        return $"FocusGuard limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
+            "including yours. You can still get in by typing your PIN after signing in, or from a connected phone. Turn PC time on?";
+    }
 
     private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.PcHours is not { } hours) return IpcResponse.Fail("Choose when the PC can be used.");
         var wasOn = _runtime.Config.PcHours?.On == true;
+        if (!request.Confirmed && LocksEveryone(hours) is { } question) return new IpcResponse { Error = "Every account on this PC would lock.", Confirm = question };
         try { _runtime.UpdateConfig(c => PcHours.Save(c, hours)); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("The PC's hours were saved ({State})", hours.On ? "on" : "off");

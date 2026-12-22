@@ -93,9 +93,32 @@ Start-Sleep 5
 Check 'The screen stays on' 1 { (SessionState) -eq 'Active' }
 Picture 'allowed'
 
-# ---- The second way to lock, from inside the session
+# ---- Ending FocusGuard during the minute of notice doesn't give another one
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Extra time ended early: a warning again' 5 { (Status).pcTime }
+Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'enforcer' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Check 'FocusGuard ended: it locks as soon as it is back' 35 { (SessionState) -notin 'Active', 'gone' }
+
+# ---- Ending the cover, with Windows' own ways to lock turned off
+$policies = 'Software\Microsoft\Windows\CurrentVersion\Policies\System'
+New-Item "HKCU:\$policies" -Force | Out-Null
+Set-ItemProperty "HKLM:\$policies" HideFastUserSwitching 1 -Type DWord
+Set-ItemProperty "HKCU:\$policies" DisableLockWorkstation 1 -Type DWord
+Start-Sleep 5
+SignIn
+Check 'Signed in again with locking turned off' 15 { (SessionState) -eq 'Active' }
+$signedIn = Get-Date
+Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; (SessionState) -notin 'Active', 'gone' }
+Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
+
+# ---- The second way to lock, from inside the session
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
+SignIn
+Check 'Allowed again: signed in' 15 { (SessionState) -eq 'Active' }
+Remove-ItemProperty "HKLM:\$policies" HideFastUserSwitching -ErrorAction SilentlyContinue
+Remove-ItemProperty "HKCU:\$policies" DisableLockWorkstation -ErrorAction SilentlyContinue
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'A warning before the second way' 5 { (Status).pcTime }
 Start-Process (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Tray.exe') -ArgumentList '--lock'
 Check 'FocusGuard sees that the screen is locked' 10 { -not (Status).pcTime }
 

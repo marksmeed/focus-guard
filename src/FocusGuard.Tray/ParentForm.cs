@@ -1105,7 +1105,7 @@ internal sealed class ParentForm : ChromeForm
         _groupNameRow!.Visible = _deleteGroup!.Visible = !ShowingPc;
         _limitLabel.Text = ShowingPc ? "Lock the PC at other times" : "Daily limit";
         _limit.Width = ShowingPc ? 140 : 420;
-        _limitTip.SetToolTip(_limit, ShowingPc ? "At other times your child's account is locked. It isn't signed out, so nothing they had open is lost. Your own account isn't affected." : LimitHelp);
+        _limitTip.SetToolTip(_limit, ShowingPc ? "At other times your child's account is locked. It isn't signed out, so nothing they had open is lost. Accounts FocusGuard doesn't limit aren't affected." : LimitHelp);
         if (ShowingPc)
         {
             _limit.SetItems(new (string, object)[] { ("Off", 0), ("On", 1) }, _last?.PcHours?.On == true ? 1 : 0);
@@ -1170,7 +1170,13 @@ internal sealed class ParentForm : ChromeForm
     {
         _idle.Reset();
         var hours = new PcHours { On = _limit.SelectedValue is 1, Schedule = _grid.GetWindows() };
-        var response = await SendChecked(new IpcRequest { Command = IpcCommands.SetPcHours, PcHours = hours, Pin = _pin });
+        var request = new IpcRequest { Command = IpcCommands.SetPcHours, PcHours = hours, Pin = _pin };
+        var response = await SendChecked(request);
+        if (response.Confirm is { } question)
+        {
+            if (MessageBox.Show(this, question, "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            response = await SendChecked(request with { Confirmed = true });
+        }
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         if (response.Status is not null) ShowStatus(response.Status);

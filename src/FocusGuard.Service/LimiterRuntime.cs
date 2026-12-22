@@ -356,6 +356,30 @@ public sealed class LimiterRuntime
     /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
     public void SetPcTime(Dictionary<int, PcTimeLeft> sessions) => _pcTime = sessions;
 
+    private readonly ConcurrentDictionary<int, long> _coverSeen = new();
+
+    /// <summary>The tray says the cover is on this session's screen.</summary>
+    public void CoverUp(int session) => _coverSeen[session] = Environment.TickCount64;
+
+    public long? CoverSeen(int session) => _coverSeen.TryGetValue(session, out var at) ? at : null;
+
+    private volatile HashSet<int> _cannotLock = new();
+
+    /// <summary>
+    /// Sessions that should be locked but Windows won't. Only always-allowed apps stay open in them, so there is nothing
+    /// to gain (see <see cref="ProcessEnforcer"/>).
+    /// </summary>
+    public void SetCannotLock(HashSet<int> sessions) => _cannotLock = sessions;
+
+    public bool CannotLock(int session) => _cannotLock.Contains(session);
+
+    /// <summary>The rules as they are in homework mode, without anything a parent has unlocked.</summary>
+    public RuleEngine CreateStrictEngine(DateTimeOffset now)
+    {
+        lock (_gate)
+            return new RuleEngine(_config, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+    }
+
     public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
 
     private readonly ConcurrentDictionary<int, DateTimeOffset> _trayHeard = new();

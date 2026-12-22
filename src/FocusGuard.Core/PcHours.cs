@@ -44,13 +44,17 @@ public enum PcLockStep
     Lock,
 }
 
+/// <param name="Left">How long until it locks.</param>
 /// <param name="Changed">True the first time this step is given.</param>
-/// <param name="TooMany">They have signed in outside the hours so often that the screen locks at once.</param>
-public sealed record PcLockState(PcLockStep Step, DateTimeOffset? At = null, bool Changed = false, bool TooMany = false);
+/// <param name="TooMany">They have signed in outside the hours so often that the screen locks at once most of the time.</param>
+public sealed record PcLockState(PcLockStep Step, TimeSpan? Left = null, bool Changed = false, bool TooMany = false);
 
 /// <summary>
 /// Works out, once a second for each account, whether to warn, cover the screen or lock. Signing straight back in only
-/// gives a covered screen for a minute, a few times, so that a parent can type the PIN.
+/// gives a covered screen for a minute, a few times, so that a parent can type the PIN. After that there is still a short
+/// one every few minutes, or a parent whose own account is limited would have nowhere to type it.
+/// Times are readings of a timer (Environment.TickCount64), so changing the PC's clock, or FocusGuard putting it right,
+/// makes nothing longer.
 /// </summary>
 public sealed class PcLockTracker
 {
@@ -61,29 +65,48 @@ public sealed class PcLockTracker
     public static readonly TimeSpan CoverTime = TimeSpan.FromMinutes(1);
     public const int MaxCovers = 3;
     public static readonly TimeSpan CoverPeriod = TimeSpan.FromMinutes(30);
+    public static readonly TimeSpan ShortCoverTime = TimeSpan.FromSeconds(30);
+    public static readonly TimeSpan ShortCoverEvery = TimeSpan.FromMinutes(5);
+    /// <summary>How soon the tray must have said that the cover is on the screen.</summary>
+    public static readonly TimeSpan CoverDueIn = TimeSpan.FromSeconds(20);
+    /// <summary>How long the tray may then be quiet.</summary>
+    public static readonly TimeSpan CoverQuiet = TimeSpan.FromSeconds(12);
 
     private sealed class Person
     {
         public PcLockStep Step;
         public bool WasAllowed;
-        public DateTimeOffset? WarnedSince;
-        public DateTimeOffset LockAt;
-        public readonly List<DateTimeOffset> Covers = new();
+        public long? WarnedSince;
+        public long StepSince;
+        public long LockAt;
+        public bool TooMany;
+        public List<long> Covers = new();
     }
 
     private readonly Dictionary<string, Person> _people = new();
 
+    private Person Of(string person) => _people.TryGetValue(person, out var p) ? p : _people[person] = new Person();
+
+    private static long Ms(TimeSpan t) => (long)t.TotalMilliseconds;
+
     /// <param name="person">The account, by SID, so that signing out and in again doesn't start afresh.</param>
     /// <param name="inUse">The account's session is on the screen and not locked.</param>
-    /// <param name="endsAt">When the hours end, if that is within <see cref="WarnTime"/>.</param>
-    public PcLockState Check(string person, bool inUse, bool allowed, DateTimeOffset? endsAt, DateTimeOffset now)
+    /// <param name="endsIn">How soon the hours end, if that is within <see cref="WarnTime"/>.</param>
+    /// <param name="coverSeen">When the tray last said that the cover is on this person's screen.</param>
+    public PcLockState Check(string person, bool inUse, bool allowed, TimeSpan? endsIn, long now, long? coverSeen = null)
     {
-        if (!_people.TryGetValue(person, out var p)) _people[person] = p = new Person();
+        var p = Of(person);
         var before = p.Step;
-        PcLockState Now(PcLockStep step, DateTimeOffset? at = null, bool tooMany = false)
+        PcLockState Now(PcLockStep step, TimeSpan? left = null)
         {
             p.Step = step;
-            return new PcLockState(step, at, step != before, tooMany);
+            if (step != before) p.StepSince = now;
+            return new PcLockState(step, left, step != before, p.TooMany);
+        }
+        PcLockState Until(PcLockStep step, TimeSpan time)
+        {
+            p.LockAt = now + Ms(time);
+            return Now(step, time);
         }
 
         if (!inUse)
@@ -95,39 +118,61 @@ public sealed class PcLockTracker
         if (allowed)
         {
             p.WasAllowed = true;
-            if (endsAt is null)
+            p.TooMany = false;
+            if (endsIn is null)
             {
                 p.WarnedSince = null;
                 return Now(PcLockStep.None);
             }
             p.WarnedSince ??= now;
-            return Now(PcLockStep.Warn, endsAt);
+            return Now(PcLockStep.Warn, endsIn);
         }
 
         if (p.WasAllowed)
         {
             // The time ran out while they were using the PC.
             p.WasAllowed = false;
-            if (p.WarnedSince is { } since && now - since >= ShortNotice - TimeSpan.FromSeconds(5)) return Now(PcLockStep.Lock);
-            p.LockAt = now + ShortNotice;
-            return Now(PcLockStep.Warn, p.LockAt);
+            if (p.WarnedSince is { } since && now - since >= Ms(ShortNotice) - 5000) return Now(PcLockStep.Lock);
+            return Until(PcLockStep.Warn, ShortNotice);
         }
         if (p.Step is PcLockStep.None)
         {
             // They have just signed in or unlocked the screen.
-            p.Covers.RemoveAll(c => now - c >= CoverPeriod || c > now);
-            if (p.Covers.Count >= MaxCovers) return Now(PcLockStep.Lock, tooMany: true);
+            p.Covers.RemoveAll(c => now - c >= Ms(CoverPeriod));
+            p.TooMany = p.Covers.Count >= MaxCovers;
+            if (p.TooMany && now - p.Covers[^1] < Ms(ShortCoverEvery)) return Now(PcLockStep.Lock);
             p.Covers.Add(now);
-            p.LockAt = now + CoverTime;
-            return Now(PcLockStep.Cover, p.LockAt);
+            return Until(PcLockStep.Cover, p.TooMany ? ShortCoverTime : CoverTime);
         }
-        return p.Step is PcLockStep.Lock || now >= p.LockAt ? Now(PcLockStep.Lock) : Now(p.Step, p.LockAt);
+        // Without the cover (its program was ended, say), the time would be theirs to use.
+        var uncovered = p.Step is PcLockStep.Cover && now - p.StepSince >= Ms(CoverDueIn) &&
+            !(coverSeen is { } seen && seen >= p.StepSince && now - seen < Ms(CoverQuiet));
+        return p.Step is PcLockStep.Lock || now >= p.LockAt || uncovered ? Now(PcLockStep.Lock) : Now(p.Step, TimeSpan.FromMilliseconds(p.LockAt - now));
     }
+
+    /// <summary>
+    /// FocusGuard has only just started and this person is already using the PC. Outside the hours, that locks at once:
+    /// ending FocusGuard must not be a way to get a fresh minute.
+    /// </summary>
+    public void AlreadyHere(string person, long now)
+    {
+        var p = Of(person);
+        p.Step = PcLockStep.Warn;
+        p.LockAt = now;
+    }
+
+    /// <summary>How long ago each person's covers were, to save.</summary>
+    public Dictionary<string, List<TimeSpan>> CoverAges(long now) => _people.Where(p => p.Value.Covers.Count > 0)
+        .ToDictionary(p => p.Key, p => p.Value.Covers.Select(c => TimeSpan.FromMilliseconds(now - c)).ToList());
+
+    /// <summary>Puts back covers saved by an earlier run. One that seems to be in the future counts as just now.</summary>
+    public void RestoreCovers(string person, IEnumerable<TimeSpan> ages, long now) =>
+        Of(person).Covers = ages.Select(a => now - Math.Max(0, Ms(a))).Order().ToList();
 
     /// <summary>Everyone signed in at the moment. Anyone else has signed out, so what they do next starts with signing in.</summary>
     public void SignedIn(IReadOnlyCollection<string> people)
     {
-        foreach (var gone in _people.Keys.Except(people).ToList()) Check(gone, false, false, null, default);
+        foreach (var gone in _people.Keys.Except(people).ToList()) Check(gone, false, false, null, 0);
     }
 
     /// <summary>Forgets everyone, when the hours are turned off or FocusGuard is paused.</summary>

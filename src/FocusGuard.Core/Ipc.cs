@@ -113,6 +113,10 @@ public sealed record IpcRequest
     public AppGroup? AppGroup { get; init; }
     /// <summary>For SetPcHours.</summary>
     public PcHours? PcHours { get; init; }
+    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>.</summary>
+    public bool Confirmed { get; init; }
+    /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
+    public bool CoverUp { get; init; }
     /// <summary>For RemovePhone.</summary>
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
@@ -129,6 +133,8 @@ public sealed record IpcResponse
     public string? GroupId { get; init; }
     /// <summary>For PairPhone: the code to show as a QR code.</summary>
     public PhoneOffer? PhoneOffer { get; init; }
+    /// <summary>A question to ask the parent first. Nothing was changed. Send it again with Confirmed for yes.</summary>
+    public string? Confirm { get; init; }
     /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
 
