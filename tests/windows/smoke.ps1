@@ -294,7 +294,7 @@ $run = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
 $approved = 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved'
 $sharedRun = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run'
 $sharedApproved = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
-function Get-Startup($key, $name) { ((Get-ItemProperty $key -Name $name -ErrorAction SilentlyContinue).$name | ForEach-Object { $_.ToString('x2') }) -join '' }
+function Get-Startup($key, $name) { ((Get-ItemProperty $key -Name $name -ErrorAction SilentlyContinue).$name | Where-Object { $null -ne $_ } | ForEach-Object { $_.ToString('x2') }) -join '' }
 foreach ($key in $run, "$approved\Run", "$approved\StartupFolder", $sharedRun, $sharedApproved) { if (-not (Test-Path $key)) { New-Item -Force $key | Out-Null } }
 Set-ItemProperty $run 'fg game' "$startApps\game.exe --silent"          # No quotes round a path with a space.
 Set-ItemProperty $run 'fg homework' "`"$startApps\homework.exe`""
