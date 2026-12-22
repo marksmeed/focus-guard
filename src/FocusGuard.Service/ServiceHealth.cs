@@ -229,7 +229,7 @@ public sealed class ServiceHealth
                     : $"Windows was started {missed.Count} times without FocusGuard running, the latest at {When(missed[^1])}.",
                     TimeSpan.FromHours(1));
             if (cleared)
-                _runtime.Alert("log-cleared", "FocusGuard", "Someone cleared Windows' System event log.", TimeSpan.FromHours(1));
+                _runtime.Alert("log-cleared", "FocusGuard", "Someone cleared one of Windows' event logs.", TimeSpan.FromHours(1));
         }
         catch (Exception ex)
         {
