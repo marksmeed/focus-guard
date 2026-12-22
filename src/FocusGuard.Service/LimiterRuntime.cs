@@ -590,6 +590,28 @@ public sealed class LimiterRuntime
     /// <summary>Adds an event to the Activity history (kept on this PC only).</summary>
     public void RecordActivity(ActivityEntry entry) => _activity.Add(entry);
 
+    private (int Closed, int Asked, int Alerts) _today;
+    private DateTimeOffset _todayAt = DateTimeOffset.MinValue;
+
+    /// <summary>Counts for the Now page's "Today" strip, from the activity log, worked out at most every 20 seconds.</summary>
+    private (int Closed, int Asked, int Alerts) TodayCounts(DateTimeOffset now)
+    {
+        if (now - _todayAt < TimeSpan.FromSeconds(20) && now.Date == _todayAt.Date) return _today;
+        _todayAt = now;
+        try
+        {
+            var start = new DateTimeOffset(now.Date, now.Offset);
+            var entries = _activity.Recent(start, 5000);
+            _today = (entries.Count(e => e.Kind == ActivityType.Blocked), entries.Count(e => e.Kind == ActivityType.Asked),
+                entries.Count(e => e.Kind is ActivityType.Alert or ActivityType.Protected));
+        }
+        catch (Exception)
+        {
+            // Keep the last counts.
+        }
+        return _today;
+    }
+
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
@@ -623,6 +645,7 @@ public sealed class LimiterRuntime
             PruneExpired(now);
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var mode = engine.ActiveMode(now);
+            var today = TodayCounts(now);
             return new StatusInfo
             {
                 Mode = mode?.Kind.ToString() ?? "Normal",
@@ -639,6 +662,7 @@ public sealed class LimiterRuntime
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
+                ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
