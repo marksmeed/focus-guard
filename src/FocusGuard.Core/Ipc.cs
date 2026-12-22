@@ -135,6 +135,10 @@ public sealed record StatusInfo
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();
+    /// <summary>Today so far: apps closed, requests for more time, and "check this" alerts.</summary>
+    public int ClosedToday { get; init; }
+    public int AskedToday { get; init; }
+    public int AlertsToday { get; init; }
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
     /// <summary>The FocusGuard version running, e.g. "0.2.0".</summary>
     public string AppVersion { get; init; } = "";

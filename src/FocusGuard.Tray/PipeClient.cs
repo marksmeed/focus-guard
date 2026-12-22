@@ -6,6 +6,19 @@ namespace FocusGuard.Tray;
 /// <summary>Sends one request to the FocusGuard service and waits for its reply.</summary>
 internal static class PipeClient
 {
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool ProcessIdToSessionId(uint processId, out uint sessionId);
+
+    private static bool ServerIsService(NamedPipeClientStream pipe)
+    {
+        if (!GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var pid)) return true; // can't tell: don't break the tray
+        if (!ProcessIdToSessionId(pid, out var session)) return true;
+        return session == 0;
+    }
+
     public static async Task<IpcResponse> SendAsync(IpcRequest request)
     {
         try
@@ -14,6 +27,9 @@ internal static class PipeClient
             // These two go out to focusguard.uk, so give them longer.
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(request.Command is IpcCommands.RequestPinReset or IpcCommands.PairPhone ? 30 : 5));
             await pipe.ConnectAsync(cts.Token);
+            // The real FocusGuard runs as a Windows service, in session 0. Anything else answering on this name is an
+            // impostor, so don't send it anything (it could be collecting the PIN).
+            if (!ServerIsService(pipe)) return IpcResponse.Fail("FocusGuard isn't running properly. Restart the PC.");
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             await writer.WriteLineAsync(Ipc.Serialize(request));

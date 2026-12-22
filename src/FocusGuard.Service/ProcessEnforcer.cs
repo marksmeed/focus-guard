@@ -175,7 +175,8 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 // Warn first: a short on-screen countdown in which the child can ask for more time, then close.
                 var ruleId = rule?.Id ?? unlistedId!;
-                var graceKey = rule is null ? ruleId + "|" + path : ruleId;
+                // Apps on no list share one countdown allowance, so copies of a program under new names or folders get no extra time.
+                var graceKey = rule is null ? RuleEngine.UnlistedRuleId : ruleId;
                 var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
                 if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
                 if (_grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)

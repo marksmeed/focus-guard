@@ -18,6 +18,9 @@ public static class CliCommands
         }
         var store = new Store(Store.DefaultDirectory);
         var config = store.LoadConfig();
+        // The protected copy wins: deleting the settings files doesn't make the PIN go away.
+        var kept = OperatingSystem.IsWindows() ? ConfigVault.Load() : null;
+        if (kept?.ParentPin is not null) config = kept;
         if (config.ParentPin is not null && (args.Length < 2 || !PinHasher.Verify(args[1], config.ParentPin)))
         {
             Console.Error.WriteLine("A PIN is already set. Give the current PIN as the second argument.");
@@ -25,7 +28,9 @@ public static class CliCommands
         }
         try
         {
-            store.SaveConfig(config with { ParentPin = PinHasher.Create(args[0]) });
+            config = config with { ParentPin = PinHasher.Create(args[0]) };
+            store.SaveConfig(config);
+            if (OperatingSystem.IsWindows()) ConfigVault.Save(config, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
             Console.WriteLine("Parent PIN set.");
             return 0;
         }
@@ -99,6 +104,35 @@ public static class CliCommands
     {
         var config = new Store(Store.DefaultDirectory).LoadConfig();
         var pin = args.Length > 0 ? Secret(args[0]) : null;
-        return pin is not null && config.ParentPin is { } hash && PinHasher.Verify(pin, hash) ? 0 : 3;
+        if (pin is null) return 3;
+        if (config.ParentPin is { } hash && PinHasher.Verify(pin, hash)) return 0;
+        // The settings files may be gone with only the protected copy left: check the PIN there too.
+        if (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is { } kept && PinHasher.Verify(pin, kept)) return 0;
+        return 3;
     }
+
+    /// <summary>
+    /// check-app &lt;program path&gt;: says how FocusGuard would treat a program (exempt, its signer, the rule it
+    /// matches), using the saved settings. For testing on a real PC; changes nothing and needs no PIN.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int CheckApp(string[] args)
+    {
+        if (args.Length == 0) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-app <program path>"); return 2; }
+        var path = Path.GetFullPath(args[0]);
+        var store = new Store(Store.DefaultDirectory);
+        var config = File.Exists(store.ConfigPath) ? store.LoadConfig() : DefaultConfig.Create();
+        config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
+        var folders = new SystemFolders(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
+            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
+        var essential = Essentials.IsEssential(path, folders, NativeMethods.IsSignedByMicrosoft);
+        var publisher = NativeMethods.TrustedPublisher(path);
+        var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
+        Console.WriteLine($"essential={essential}");
+        Console.WriteLine($"publisher={publisher ?? "(none)"}");
+        Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
+        Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
+        return 0;
+    }
+
 }

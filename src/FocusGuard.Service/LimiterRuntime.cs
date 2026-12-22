@@ -57,10 +57,39 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
-    /// <summary>Told about each <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entry, so that parents' phones can be alerted.</summary>
-    public Action<ActivityEntry>? ProtectedNoted { get; set; }
-    /// <summary>An entry made while starting, before anything could listen.</summary>
-    public ActivityEntry? ProtectedAtStart { get; }
+    private readonly List<ActivityEntry> _notedEarly = new();
+    private Action<ActivityEntry>? _tellPhones;
+
+    /// <summary>
+    /// Sends <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entries to parents' phones as
+    /// alerts, starting with any made before the phone link was ready.
+    /// </summary>
+    public void TellPhonesWith(Action<ActivityEntry> tell)
+    {
+        List<ActivityEntry> early;
+        lock (_notedEarly)
+        {
+            _tellPhones = tell;
+            early = _notedEarly.ToList();
+            _notedEarly.Clear();
+        }
+        early.ForEach(tell);
+    }
+
+    /// <summary>Adds an entry to Activity and tells the phones.</summary>
+    private void NoteForPhones(ActivityEntry entry)
+    {
+        _activity.Add(entry);
+        lock (_notedEarly)
+        {
+            if (_tellPhones is null)
+            {
+                if (_notedEarly.Count < 20) _notedEarly.Add(entry);
+                return;
+            }
+        }
+        _tellPhones(entry);
+    }
 
     /// <summary>
     /// True in the enforcer service, which owns the settings files: it is the only writer, and changes made to them
@@ -79,6 +108,7 @@ public sealed class LimiterRuntime
         var (config, configSource) = store.TryLoad<LimiterConfig>(store.ConfigPath);
         var (state, stateSource) = store.TryLoad<LimiterState>(store.StatePath);
         var restored = false;
+        var changedWhileStopped = false;
         if (config is null && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { } vaulted)
         {
             // Both settings files are gone, but the protected copy is there: carry on with the parent's own settings.
@@ -105,6 +135,15 @@ public sealed class LimiterRuntime
             _log.LogWarning("The settings file was missing or unreadable; using the backup copy");
             restored = true;
         }
+        if (!restored && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { ParentPin: not null } kept &&
+            Store.ToJson(kept) != Store.ToJson(config))
+        {
+            // The settings file was changed while FocusGuard wasn't running. The protected copy is the parent's.
+            config = kept;
+            _log.LogWarning("The settings file differed from the protected copy; using the protected copy");
+            restored = true;
+            changedWhileStopped = true;
+        }
         if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
         _config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
         if (_owner && OperatingSystem.IsWindows() && _config.ExemptUserSids is null && _config.EnforcedUsers.Count > 0)
@@ -124,8 +163,7 @@ public sealed class LimiterRuntime
         if (_owner)
         {
             TrustedClock.CorrectionChanged += c => UpdateState(s => s with { ClockCorrectionSeconds = c.TotalSeconds });
-            TrustedClock.Jumped += j => Alert("clock", "Windows clock",
-                $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration((int)Math.Round(j.Duration().TotalMinutes))}. FocusGuard carries on with the real time.");
+            TrustedClock.Jumped += ClockSync.JumpSeen; // reported by ClockMoved once the server's time has been checked
             if (_config.TimeZoneId is null)
             {
                 _config = _config with { TimeZoneId = TimeZoneInfo.Local.Id };
@@ -136,8 +174,10 @@ public sealed class LimiterRuntime
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
-        if (_owner && restored)
-            _activity.Add(ProtectedAtStart = new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
+        if (_owner && changedWhileStopped)
+            Alert("settings-changed", "FocusGuard settings", "The settings file was changed while FocusGuard wasn't running, so the change was undone.");
+        else if (_owner && restored)
+            NoteForPhones(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
                 "The settings file was missing or damaged, so FocusGuard restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
@@ -378,8 +418,7 @@ public sealed class LimiterRuntime
             {
                 var entry = new ActivityEntry(TrustedClock.Now, ActivityType.Protected, name ?? "Another account",
                     "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too");
-                RecordActivity(entry);
-                ProtectedNoted?.Invoke(entry);
+                NoteForPhones(entry);
             }
             return true;
         }
@@ -482,6 +521,10 @@ public sealed class LimiterRuntime
     /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastAlert = new();
 
+    /// <summary>Reports a change to Windows' clock that the server's time didn't show to be a fix.</summary>
+    public void ClockMoved(TimeSpan j) => Alert("clock", "Windows clock",
+        $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusGuard carries on with the real time.");
+
     /// <summary>
     /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
     /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
@@ -496,8 +539,7 @@ public sealed class LimiterRuntime
             _lastAlert[key] = now;
         }
         var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);
-        _activity.Add(entry);
-        ProtectedNoted?.Invoke(entry);
+        NoteForPhones(entry);
     }
 
     private void NoteProtected(string detail)
@@ -507,8 +549,7 @@ public sealed class LimiterRuntime
         if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
         _lastProtectNote = now;
         var entry = new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail);
-        _activity.Add(entry);
-        ProtectedNoted?.Invoke(entry);
+        NoteForPhones(entry);
     }
 
     private DateTimeOffset _usageSavedAt = DateTimeOffset.MinValue;
@@ -606,6 +647,28 @@ public sealed class LimiterRuntime
     /// <summary>Adds an event to the Activity history (kept on this PC only).</summary>
     public void RecordActivity(ActivityEntry entry) => _activity.Add(entry);
 
+    private (int Closed, int Asked, int Alerts) _today;
+    private DateTimeOffset _todayAt = DateTimeOffset.MinValue;
+
+    /// <summary>Counts for the Now page's "Today" strip, from the activity log, worked out at most every 20 seconds.</summary>
+    private (int Closed, int Asked, int Alerts) TodayCounts(DateTimeOffset now)
+    {
+        if (now - _todayAt < TimeSpan.FromSeconds(20) && now.Date == _todayAt.Date) return _today;
+        _todayAt = now;
+        try
+        {
+            var start = new DateTimeOffset(now.Date, now.Offset);
+            var entries = _activity.Recent(start, 5000);
+            _today = (entries.Count(e => e.Kind == ActivityType.Blocked), entries.Count(e => e.Kind == ActivityType.Asked),
+                entries.Count(e => e.Kind is ActivityType.Alert or ActivityType.Protected));
+        }
+        catch (Exception)
+        {
+            // Keep the last counts.
+        }
+        return _today;
+    }
+
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
@@ -639,6 +702,7 @@ public sealed class LimiterRuntime
             PruneExpired(now);
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var mode = engine.ActiveMode(now);
+            var today = TodayCounts(now);
             return new StatusInfo
             {
                 Mode = mode?.Kind.ToString() ?? "Normal",
@@ -655,6 +719,7 @@ public sealed class LimiterRuntime
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
+                ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
                 ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,

@@ -32,6 +32,9 @@ public static class Essentials
         "wslg.exe", "bash.exe", "iexplore.exe",
     };
 
+    /// <summary>FocusGuard's own programs, the only ones exempt in its install folder.</summary>
+    public static readonly HashSet<string> OwnPrograms = new(StringComparer.OrdinalIgnoreCase) { "FocusGuard.Service.exe", "FocusGuard.Tray.exe" };
+
     /// <summary>
     /// True when the process must never be closed: programs in the Windows folder (but not its writable corners),
     /// FocusGuard's own folder, Microsoft Defender's folders, and OneDrive when it is signed by Microsoft.
@@ -45,7 +48,7 @@ public static class Essentials
         var exe = path.Split('\\').Last();
         // FocusGuard's own programs, by name and only directly in its folder: anything else put there is an ordinary app.
         if (IsUnder(path, folders.InstallDir))
-            return exe.StartsWith("FocusGuard.", StringComparison.OrdinalIgnoreCase) && exe.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) &&
+            return OwnPrograms.Contains(exe) &&
                    string.Equals(path[..path.LastIndexOf('\\')], folders.InstallDir.Replace('/', '\\').TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
         if (IsUnder(path, folders.Windows))
             return !WindowsToolsTreatedAsApps.Contains(exe) &&

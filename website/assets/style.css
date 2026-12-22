@@ -265,3 +265,68 @@ h2{font-weight:800}
 @media (max-width:640px){.details>div{grid-template-columns:36px 1fr}.details dd{grid-column:2}.details dt{border:0}}
 .hero-media img.hero-still{object-position:right center}
 .dl-pic{mix-blend-mode:multiply}.dl-grid{grid-template-columns:1.6fr 1fr}
+
+/* ---- v6: design review changes (2026-12-22) ---- */
+.btn-wide{display:flex;width:100%;justify-content:center}
+.soon-label{display:inline-block;background:#FEF3C7;color:#92400E;font-weight:700;font-size:.85rem;border-radius:999px;padding:3px 12px;margin:0 0 10px}
+.hint{font-size:.9rem;color:#64748B;margin:6px 0 0}
+/* Home: on phones the photo goes under the text, and the badge is hidden */
+@media (max-width:860px){
+  .hero{display:flex;flex-direction:column}
+  .hero .wrap{order:1}
+  .hero-media{position:relative;order:2;inset:auto;height:auto}
+  .hero-media img.hero-still{position:static;width:100%;height:auto;max-height:340px;object-fit:cover;object-position:center;-webkit-mask-image:none;mask-image:none}
+  .hero-media::after{display:none}
+  .hero .made-pill{display:none}
+  .hero .pause{display:none!important}
+}
+/* How it works: the three groups side by side in one table */
+.groups-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #E2E8F0;border-radius:14px;overflow:hidden;margin-top:8px}
+.groups-table th,.groups-table td{text-align:left;padding:14px 18px;border-bottom:1px solid #E2E8F0;vertical-align:middle}
+.groups-table thead th{background:#F1F5F9;font-size:.9rem;color:#475569}
+.groups-table tr:last-child td{border-bottom:0}
+.old-cards{display:none}
+.side-pic{display:block;width:100%;max-width:260px;height:auto;border-radius:12px;box-shadow:0 8px 24px rgba(15,23,42,.12);margin:0 0 16px}
+.phone-row{display:grid;grid-template-columns:260px 1fr;gap:32px;align-items:start}
+@media (max-width:860px){.phone-row{grid-template-columns:1fr}.groups-table th:nth-child(3),.groups-table td:nth-child(3){display:none}}
+/* Download: the SmartScreen note sits under the button; the steps are a numbered timeline */
+.dl-hero .info-box{margin-top:20px}
+.signed{display:block}
+.signed svg{display:inline;vertical-align:-3px}
+@media (max-width:860px){.dl-hero .btn-big{display:flex;width:100%;justify-content:center;white-space:nowrap;padding-left:16px;padding-right:16px;font-size:1.2rem}}
+.steps4.timeline{display:block;counter-reset:step;position:relative;padding:0;margin:24px 0 0;list-style:none}
+.steps4.timeline li{display:grid;grid-template-columns:48px 1fr 120px;gap:16px;align-items:center;position:relative;padding:0 0 28px;border:0;background:none;box-shadow:none}
+.steps4.timeline li::before{counter-increment:step;content:counter(step);display:flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;background:#0F766E;color:#fff;font-weight:700;position:relative;z-index:1}
+.steps4.timeline li:not(:last-child)::after{content:"";position:absolute;left:19px;top:40px;bottom:0;border-left:3px solid #A7E3DB}
+.steps4.timeline li img{justify-self:end;max-width:110px;height:auto}
+@media (max-width:520px){.steps4.timeline li{grid-template-columns:48px 1fr}.steps4.timeline li img{display:none}}
+/* Page heads with a picture (Parent app, Ideas) */
+.page-head.with-art .wrap{display:grid;grid-template-columns:1fr auto;gap:24px;align-items:center}
+.head-art{width:260px;height:auto}
+.head-art.small-art{width:170px}
+@media (max-width:860px){.page-head.with-art .wrap{grid-template-columns:1fr}.head-art{width:200px;justify-self:center}.head-art.small-art{display:none}}
+.pair-row{display:grid;grid-template-columns:1fr 300px;gap:28px;align-items:center}
+.pair-row img{width:100%;height:auto}
+@media (max-width:860px){.pair-row{grid-template-columns:1fr}.pair-row img{max-width:300px}}
+/* Help: Still stuck? */
+.stuck{display:flex;gap:18px;align-items:center;background:#E6F4F1;border-radius:16px;padding:22px 24px;margin-top:36px}
+.stuck .icon svg{width:40px;height:40px;stroke:#0F766E}
+.stuck h2{margin:0 0 4px}
+.stuck p{margin:0}
+.stuck>div{flex:1}
+@media (max-width:640px){.stuck{flex-direction:column;align-items:flex-start}}
+/* Donate */
+.warm-head{background:#FFF7ED;text-align:center}
+.warm-head .family-art{width:240px;height:auto;display:block;margin:0 auto 8px}
+.donate-box{border:1px solid #E2E8F0;border-radius:16px;padding:22px;margin:28px 0;max-width:520px}
+.donate-box h2{margin-top:0;font-size:1.3rem}
+.amounts{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:0 0 16px}
+.amounts button{font:inherit;font-weight:700;font-size:1.1rem;padding:12px 0;border:2px solid #CBD5E1;border-radius:10px;background:#fff;cursor:pointer;color:#0F172A}
+.amounts button[aria-pressed="true"]{border-color:#0F766E;background:#E6F4F1;color:#0F766E}
+.small-note{font-size:.9rem;margin:10px 0 0;display:flex;gap:6px;align-items:center}
+.small-note svg{width:16px;height:16px}
+.pays-for{list-style:none;padding:0}
+.pays-for li{display:flex;gap:12px;align-items:center;padding:10px 0;border-bottom:1px solid #E2E8F0}
+.pays-for .icon svg{width:26px;height:26px;stroke:#0F766E}
+.steps4.timeline h3::before{display:none;content:none}
+.steps4.timeline h3{font-size:1.2rem}

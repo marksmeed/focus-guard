@@ -12,6 +12,7 @@ public class EssentialsFolderTests
         Assert.True(Essentials.IsEssential(@"C:\Program Files\FocusGuard\FocusGuard.Tray.exe", f));
         Assert.False(Essentials.IsEssential(@"C:\Program Files\FocusGuard\game.exe", f));
         Assert.False(Essentials.IsEssential(@"C:\Program Files\FocusGuard\sub\FocusGuard.Tray.exe", f));
+        Assert.False(Essentials.IsEssential(@"C:\Program Files\FocusGuard\FocusGuard.Game.exe", f));
         Assert.True(Essentials.IsEssential(@"C:\Windows\explorer.exe", f));
         Assert.False(Essentials.IsEssential(@"C:\Windows\System32\mstsc.exe", f));
         Assert.False(Essentials.IsEssential(@"C:\Windows\System32\mshta.exe", f));

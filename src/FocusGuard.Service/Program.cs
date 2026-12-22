@@ -18,6 +18,8 @@ if (args.Length > 0 && args[0] == "configure")
     return CliCommands.Configure(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "verify-pin")
     return CliCommands.VerifyPin(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "check-app" && OperatingSystem.IsWindows())
+    return CliCommands.CheckApp(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
@@ -37,6 +39,7 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PipeServer>());
     builder.Services.AddHostedService<PhoneLinkService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
+    builder.Services.AddHostedService<ClockSync>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
 }

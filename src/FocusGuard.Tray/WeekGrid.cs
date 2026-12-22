@@ -107,6 +107,8 @@ internal sealed class WeekGrid : Control
         if (d < 0) return;
         _paint = !_cells[d, s];
         Set(d, s);
+        // Say so straight away, so a refresh of the panel during the drag doesn't reload the grid over it.
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
