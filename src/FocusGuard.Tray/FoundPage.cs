@@ -4,13 +4,13 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>
-/// The Parent panel's "What we found" page: the programs on this PC with what each one does and a suggestion, grouped by
-/// that suggestion. The parent can change any of them, then accept the group with one button. Nothing is applied before.
+/// The Parent panel's "What we found" page: the programs on this PC with what each one does and a suggestion. One button
+/// accepts every suggestion, after the parent has changed any they don't agree with. Nothing is applied before.
 /// It also shows the names that are sent when the parent said yes to that.
 /// </summary>
 internal sealed class FoundPage : UserControl
 {
-    private enum View { LeaveOpen, SetTimes, Block, YouChoose, Sorted, ToSend }
+    private enum View { Suggestions, YouChoose, Sorted, ToSend }
 
     private readonly Func<IpcRequest, Task<IpcResponse>> _send;
     private readonly Action<bool, string?> _say;
@@ -21,9 +21,10 @@ internal sealed class FoundPage : UserControl
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FoundList _list = new() { Dock = DockStyle.Fill };
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
-    private readonly FlatButton _accept = new("Leave all of these open", FlatButton.Kind.Primary);
+    private readonly FlatButton _accept = new("Accept all", FlatButton.Kind.Primary);
+    private readonly FlatButton _start = new("Start blocking", FlatButton.Kind.Primary) { Visible = false, Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _sending = new();
-    private View _view = View.LeaveOpen;
+    private View _view = View.Suggestions;
     private bool _chosenView;
     private bool _loading;
     private List<FoundItem> _items = new();
@@ -34,6 +35,9 @@ internal sealed class FoundPage : UserControl
 
     /// <summary>The parent says a suggestion isn't right.</summary>
     public event EventHandler<FoundItem>? NotRight;
+
+    /// <summary>Everything is sorted and learning is over, so the parent wants blocking on.</summary>
+    public event EventHandler? StartBlocking;
 
     /// <param name="send">Sends a request to the service with the PIN.</param>
     /// <param name="say">Shows a message at the bottom of the panel.</param>
@@ -66,7 +70,7 @@ internal sealed class FoundPage : UserControl
         summaryRow.Controls.Add(_names, 1, 0);
 
         var pills = new FlowLayoutPanel { BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0), Margin = Padding.Empty };
-        foreach (var view in new[] { View.LeaveOpen, View.SetTimes, View.Block, View.YouChoose, View.Sorted })
+        foreach (var view in new[] { View.Suggestions, View.YouChoose, View.Sorted })
         {
             var pill = new ParentForm.FilterPill(NameOf(view)) { Selected = view == _view };
             pill.Click += (_, _) => { _chosenView = true; Show(view); };
@@ -81,8 +85,9 @@ internal sealed class FoundPage : UserControl
         _list.SendChanged += async (_, item) => await SetSendAsync(item);
 
         var bar = new Card { Padding = new Padding(16, 10, 12, 10), Margin = Padding.Empty };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -96,6 +101,8 @@ internal sealed class FoundPage : UserControl
         grid.Controls.Add(_hint, 0, 0);
         grid.Controls.Add(_sending, 1, 0);
         grid.Controls.Add(_accept, 2, 0);
+        _start.Click += (_, _) => StartBlocking?.Invoke(this, EventArgs.Empty);
+        grid.Controls.Add(_start, 3, 0);
         bar.Controls.Add(grid);
 
         var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
@@ -115,9 +122,7 @@ internal sealed class FoundPage : UserControl
 
     private static string NameOf(View view) => view switch
     {
-        View.LeaveOpen => "Leave open",
-        View.SetTimes => "Set times",
-        View.Block => "Block",
+        View.Suggestions => "Suggestions",
         View.YouChoose => "You choose",
         _ => "Sorted",
     };
@@ -164,19 +169,14 @@ internal sealed class FoundPage : UserControl
     internal void SetFound(List<FoundItem> found)
     {
         _items = found;
-        // Start where there is something to do.
+        // Start with what there is to accept, or with what to do next when there is nothing.
         if (!_chosenView)
-            _view = new[] { View.LeaveOpen, View.SetTimes, View.Block, View.YouChoose }.Cast<View?>().FirstOrDefault(v => _items.Any(i => ViewOf(i) == v)) ?? View.Sorted;
+            _view = View.Suggestions;
         Show(_view);
     }
 
-    private static View ViewOf(FoundItem item) => item.Decided || item.AlwaysOpen ? View.Sorted : item.Advice switch
-    {
-        Advice.LeaveOpen => View.LeaveOpen,
-        Advice.SetTimes => View.SetTimes,
-        Advice.Block => View.Block,
-        _ => View.YouChoose,
-    };
+    private static View ViewOf(FoundItem item) => item.Decided || item.AlwaysOpen ? View.Sorted : 
+        item.Advice == Advice.YouChoose ? View.YouChoose : View.Suggestions;
 
     /// <summary>What the page suggests, or where a sorted program is now. Null when the parent has to choose.</summary>
     private (Group Group, string? GroupId)? Suggested(FoundItem item)
@@ -206,7 +206,7 @@ internal sealed class FoundPage : UserControl
         return _items.Where(i => (_view == View.ToSend ? i is { Send: not null } : ViewOf(i) == _view) &&
                 (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || i.What.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
                  (i.Company ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase)))
-            .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            .OrderBy(i => _view == View.Suggestions ? i.Advice : 0).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private void Fill()
@@ -220,13 +220,12 @@ internal sealed class FoundPage : UserControl
         var names = _items.Count(i => i.Send is not null);
         _names.Text = $"Names to send ({names})";
         _names.Visible = names > 0;
-        var unknown = _items.Count(i => !i.Known && !i.AlwaysOpen);
-        var need = _items.Count(i => ViewOf(i) != View.Sorted);
-        var sorted = _items.Count - need;
+        var ready = _items.Count(i => ViewOf(i) == View.Suggestions);
+        var open = _items.Count(i => ViewOf(i) == View.YouChoose);
         _summary.Text = _loading && _items.Count == 0 ? "Looking at the programs on this PC. The first time can take a minute."
             : _items.Count == 0 ? "" :
-            (sorted == 1 ? "1 program is sorted" : $"{sorted} programs are sorted") + (need == 0 ? "." : $" and {need} {(need == 1 ? "needs" : "need")} you.") +
-            (unknown == 0 ? "" : unknown == 1 ? " We don’t know 1 of them yet." : $" We don’t know {unknown} of them yet.");
+            (ready == 0 ? "There is nothing to accept." : ready == 1 ? "1 suggestion is ready to accept." : $"{ready} suggestions are ready to accept.") +
+            (open == 0 ? "" : $" {open} more {(open == 1 ? "is" : "are")} up to you.");
 
         _list.Sending = _view == View.ToSend;
         _list.EmptyText = _loading && _items.Count == 0 ? "Looking at each program…"
@@ -235,11 +234,13 @@ internal sealed class FoundPage : UserControl
             {
                 View.ToSend => "There are no names to send.",
                 View.Sorted => "Nothing is sorted yet.",
-                _ => "Nothing here needs you.",
+                View.Suggestions => "All done. There are no suggestions waiting for you.",
+                _ => "Nothing here is waiting for you.",
             };
         _list.SetItems(Shown().Select(i => (i, ChoiceFor(i))).ToList());
 
         _accept.Visible = _view != View.ToSend;
+        _start.Visible = false;
         _sending.Visible = _view == View.ToSend;
         if (_view == View.ToSend)
         {
@@ -252,20 +253,19 @@ internal sealed class FoundPage : UserControl
             return;
         }
         var save = ToSave();
-        var changed = save.Any(c => _picked.ContainsKey(c.Path));
         _accept.Visible = save.Count > 0;
-        _accept.SetText(save.Count == 0 ? "Save" : changed || _view is View.YouChoose or View.Sorted ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : _view switch
-        {
-            View.LeaveOpen => save.Count == 1 ? "Leave it open" : $"Leave all {save.Count} open",
-            View.SetTimes => save.Count == 1 ? "Set its times" : $"Set times for all {save.Count}",
-            _ => save.Count == 1 ? "Block it" : $"Block all {save.Count}",
-        });
+        _accept.SetText(_view != View.Suggestions ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : save.Count == 1 ? "Accept it" : $"Accept all {save.Count}");
+        var finished = _status?.Learning is { Finished: true };
+        _start.Visible = finished && _view == View.Suggestions && ready == 0;
         _hint.Text = _view switch
         {
             _ when _items.Count == 0 => "",
-            View.YouChoose => "These depend on your family, or we don’t know them. Choose for each one, then save.",
+            View.YouChoose when _status?.Learning is not null => "You can leave these for now. They stay open until you start blocking.",
+            View.YouChoose => "Choose for any you know, and leave the rest. The ones that blocking would close say so.",
             View.Sorted => "These are already on a list, or this PC needs them.",
-            _ => "Change any you don’t agree with first. Nothing happens until you press the button.",
+            _ when ready == 0 => finished ? "FocusGuard has finished learning. You can start blocking when you’re ready."
+                : _status?.Learning is not null ? "There is nothing to do until FocusGuard has finished learning. It will tell you." : "New suggestions will show up here.",
+            _ => "Not sure? Press Accept all. Change any you don’t agree with first, or later on the Apps page.",
         };
     }
 

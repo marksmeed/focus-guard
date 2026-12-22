@@ -17,8 +17,7 @@ public sealed record LearningInfo
     public DateTimeOffset Until { get; init; }
     /// <summary>The days are over, and FocusGuard is waiting for a parent to start blocking.</summary>
     public bool Finished { get; init; }
-    /// <summary>Programs that are sorted or always left open, and ones a parent still has to decide. Null until they have been counted.</summary>
-    public int? Sorted { get; init; }
+    /// <summary>Suggestions waiting for a parent to accept them. Null until they have been counted.</summary>
     public int? NeedYou { get; init; }
     /// <summary>When the parent was last told that learning has finished.</summary>
     public DateTimeOffset? ToldAt { get; init; }
@@ -61,12 +60,10 @@ public static class Learning
         }, now);
     }
 
-    /// <summary>"FocusGuard has finished learning. 41 programs are sorted and 3 need you."</summary>
-    public static string FinishedText(int sorted, int needYou)
-    {
-        var known = sorted == 1 ? "1 program is sorted" : $"{sorted} programs are sorted";
-        return "FocusGuard has finished learning. " + (needYou == 0 ? $"{known}." : $"{known} and {needYou} {(needYou == 1 ? "needs" : "need")} you.");
-    }
+    /// <summary>"FocusGuard has finished learning. 3 suggestions are ready to accept, then you can start blocking."</summary>
+    public static string FinishedText(int suggestions) => "FocusGuard has finished learning. " +
+        (suggestions == 0 ? "You can start blocking when you’re ready."
+            : $"{(suggestions == 1 ? "1 suggestion is" : $"{suggestions} suggestions are")} ready to accept, then you can start blocking.");
 
     /// <summary>The time left, e.g. "6 days left" or "ends today".</summary>
     public static string LeftText(DateTimeOffset until, DateTimeOffset now)

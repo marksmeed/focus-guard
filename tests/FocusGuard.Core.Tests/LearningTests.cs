@@ -81,10 +81,16 @@ public class LearningTests
     }
 
     [Theory]
-    [InlineData(41, 3, "FocusGuard has finished learning. 41 programs are sorted and 3 need you.")]
-    [InlineData(1, 1, "FocusGuard has finished learning. 1 program is sorted and 1 needs you.")]
-    [InlineData(12, 0, "FocusGuard has finished learning. 12 programs are sorted.")]
-    public void TheMessageCounts(int sorted, int needYou, string text) => Assert.Equal(text, Learning.FinishedText(sorted, needYou));
+    [InlineData(3, "FocusGuard has finished learning. 3 suggestions are ready to accept, then you can start blocking.")]
+    [InlineData(1, "FocusGuard has finished learning. 1 suggestion is ready to accept, then you can start blocking.")]
+    [InlineData(0, "FocusGuard has finished learning. You can start blocking when you’re ready.")]
+    public void TheMessageCounts(int suggestions, string text) => Assert.Equal(text, Learning.FinishedText(suggestions));
+
+    [Fact]
+    public void OnlySuggestionsWaitForAParent() => Assert.Equal(1, ProgramGuide.Waiting(new FoundItem[]
+    {
+        new() { Advice = Advice.LeaveOpen }, new() { Advice = Advice.LeaveOpen, Decided = true }, new() { Advice = Advice.LeaveOpen, AlwaysOpen = true }, new() { Advice = Advice.YouChoose },
+    }));
 
     [Fact]
     public void LearningSurvivesSavingAndOldSettingsHaveNone()

@@ -186,6 +186,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["now"] = BuildNowPage();
         _found = new FoundPage(SendFoundAsync, ShowMessage);
         _found.NotRight += async (_, item) => await NotRightAsync(item);
+        _found.StartBlocking += async (_, _) => await EndLearningAsync();
         _pages["found"] = _found;
         _pages["apps"] = BuildAppsPage();
         _websites = new WebsitesPage(SendAsync);
@@ -545,7 +546,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
             title = "Learning has finished";
-            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "program needs" : "programs need")} you" : "Programs on no list are still open";
+            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "suggestion" : "suggestions")} to accept first" : "Press Start blocking";
         }
         else if (s.Learning is { } learning)
         {
@@ -583,7 +584,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task EndLearningAsync()
     {
         if (_last?.Learning is not { } learning) return;
-        var need = learning.NeedYou is { } n and > 0 ? $"{n} {(n == 1 ? "program still needs" : "programs still need")} you on the What we found page. " : "";
+        var need = learning.NeedYou is { } n and > 0 ? $"{n} {(n == 1 ? "suggestion is" : "suggestions are")} still waiting on the What we found page. " : "";
         if (MessageBox.Show(this,
                 (learning.Finished ? "Start blocking now?" : "End learning now and start blocking?") + "\n\n" + need +
                 "FocusGuard first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +

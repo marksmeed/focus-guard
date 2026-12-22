@@ -37,7 +37,7 @@ internal static class Program
         form.ShowStatus(status);
         // Learning mode: the Now page while it lasts and at its end, and what was found.
         var all = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
-        var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), Sorted = 41, NeedYou = 7 } };
+        var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), NeedYou = 5 } };
         form.ShowStatus(learning);
         SaveWindow("now-learning", form, check: false);
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
@@ -64,13 +64,22 @@ internal static class Program
         });
         SaveWindow("found-open", form, check: false);
         Check("found-open", found);
-        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names"), ("SetTimes", "found-times") })
+        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names"), ("Suggestions", "found-again") })
         {
             var show = typeof(FoundPage).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == "Show" && m.DeclaringType == typeof(FoundPage) && m.GetParameters().Length == 1);
             show.Invoke(found, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, view) });
             SaveWindow(name, form, check: false);
             Check(name, found);
         }
+        // Everything accepted: the page says what to do next, while learning and once it has finished.
+        var items = (List<FoundItem>)typeof(FoundPage).GetField("_items", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(found)!;
+        found.SetFound(items.Select(i => i.Advice == Advice.YouChoose ? i : i with { Decided = true, Group = Group.Always }).ToList());
+        SaveWindow("found-done", form, check: false);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true, NeedYou = 0 } });
+        SaveWindow("found-start", form, check: false);
+        Check("found-start", found);
+        form.ShowStatus(learning);
+        found.SetFound(items);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("found", "found-narrow"), ("now", "now-learning-narrow") })
         {

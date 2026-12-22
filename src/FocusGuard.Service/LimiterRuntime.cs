@@ -1158,8 +1158,7 @@ public sealed class LimiterRuntime
 
     // ---------- What we found ----------
 
-    private volatile FoundCount? _foundCounts;
-    private sealed record FoundCount(int Sorted, int NeedYou);
+    private int? _suggestionsWaiting;
 
     private List<string>? _sentPrograms;
 
@@ -1237,7 +1236,7 @@ public sealed class LimiterRuntime
             });
             if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
         }
-        _foundCounts = new FoundCount(items.Count(i => i.Decided || i.AlwaysOpen), items.Count(i => !i.Decided && !i.AlwaysOpen));
+        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items);
         return items;
     }
 
@@ -1323,7 +1322,7 @@ public sealed class LimiterRuntime
                 Learning = _config.Learning is { } plan ? new LearningInfo
                 {
                     StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until,
-                    Sorted = _foundCounts?.Sorted, NeedYou = _foundCounts?.NeedYou, ToldAt = _state.LearningToldAt,
+                    NeedYou = _suggestionsWaiting, ToldAt = _state.LearningToldAt,
                 } : null,
                 SendUnknown = _config.SendUnknown,
                 SendUnknownFrom = _config.SendUnknownFrom,

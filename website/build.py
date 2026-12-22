@@ -218,7 +218,7 @@ DOWNLOAD = f'''
   </ol>
   <h2 style="margin-top:40px">What should I do next?</h2>
   <ul class="after">
-    <li>{I_CAL}<p><strong>Look at what it found, then start blocking.</strong><span>FocusGuard tells you when it has finished learning, after 7 days. Right-click the FocusGuard shield by the clock, choose Parent, then <strong>What we found</strong>.</span></p></li>
+    <li>{I_CAL}<p><strong>Look at what it found, then start blocking.</strong><span>FocusGuard tells you when it has finished learning, after 7 days. Right-click the FocusGuard shield by the clock, choose Parent, then <strong>What we found</strong>. Press <strong>Accept all</strong>, then <strong>Start blocking</strong>.</span></p></li>
     <li>{I_PHONE}<p><strong>There is also a parent app for your phone.</strong><span>It works on iPhone and Android and is optional, as everything can be done at the PC. <a href="/parent-app.html">Read about the parent app →</a></span></p></li>
   </ul>
 </div></section>

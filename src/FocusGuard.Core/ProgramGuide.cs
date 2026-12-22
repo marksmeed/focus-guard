@@ -195,6 +195,9 @@ public static class ProgramGuide
             $"What FocusGuard said: {item.What}",
             $"What it suggested: {Text(item.Advice)}") + "\n";
 
+    /// <summary>How many suggestions a parent hasn't accepted yet. Ones that are up to them don't count, as they can be left.</summary>
+    public static int Waiting(IEnumerable<FoundItem> items) => items.Count(i => !i.Decided && !i.AlwaysOpen && i.Advice != Advice.YouChoose);
+
     public static string Text(Advice advice) => advice switch
     {
         Advice.LeaveOpen => "Leave open",
