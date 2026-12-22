@@ -197,6 +197,7 @@ internal sealed class ParentForm : ChromeForm
         DragFrom(_content);
         foreach (var page in _pages.Values) DragFrom(page);
         ShowPage("now");
+        Activated += async (_, _) => await MarkAlertsSeenAsync();
     }
 
     // ---------- Shell ----------
@@ -1551,7 +1552,10 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>Once the parent has the things to check in front of them, the Now page stops counting those (they stay here).</summary>
     private async Task MarkAlertsSeenAsync()
     {
-        if (_activityFilter.SelectedValue is not ActivityFilter.ToCheck || _showVisits || !Visible || IsLocked) return;
+        // Only while the parent is using this window with the list in front of them: Activity reloads every few
+        // seconds, and an open window nobody is looking at shouldn't clear new alerts.
+        if (_activityFilter.SelectedValue is not ActivityFilter.ToCheck || _showVisits || !Visible || IsLocked ||
+            ActiveForm != this || WindowState == FormWindowState.Minimized || !_pages["activity"].Visible) return;
         var newest = _activityEntries.Where(e => ActivityList.Matches(ActivityFilter.ToCheck, e)).Select(e => e.At).DefaultIfEmpty().Max();
         if (newest == default || newest <= _alertsSeenSent) return;
         _alertsSeenSent = newest;
