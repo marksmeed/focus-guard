@@ -327,6 +327,8 @@ internal sealed class Installer
     {
         if (!Directory.Exists(DataDir)) return;
         Run("takeown", $"/F \"{DataDir}\" /R /A");
+        // takeown stops at a folder it can't look into; this carries on.
+        Run("icacls", $"\"{DataDir}\" /setowner *S-1-5-32-544 /T /C /Q");
         Run("icacls", $"\"{DataDir}\" /reset /T /C /Q");
     }
 

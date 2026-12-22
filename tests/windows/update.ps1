@@ -91,9 +91,14 @@ Write-Host ($log | Select-Object -Last 8 | Out-String)
 $flag = Test-Path (Join-Path $data 'tray\open-parent.flag')
 Check 'Parent panel asked to reopen' ($flag -or ($log -match 'open')) ''
 
-Push-Location $installDir
+# The live version's own uninstaller has to manage as well: PCs that updated themselves can still have an older one.
+Push-Location "$old\files"
 .\uninstall.ps1 -Pin 4821
 Pop-Location
-Check 'removed with its settings' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery') -and -not (Test-Path $data))
+Check 'an older uninstaller removes the settings' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path $data))
+$spare = Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction SilentlyContinue
+Check 'what it leaves is marked as removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery') -or $spare.RemovalAllowed -eq 1)
+$again = '5555' | & (Join-Path $new 'FocusGuard.Service.exe') configure --pin - 2>&1
+Check 'FocusGuard can be set up again with a new PIN' ($LASTEXITCODE -eq 0) "$again"
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'Update checks passed.'

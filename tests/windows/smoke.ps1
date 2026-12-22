@@ -89,9 +89,12 @@ foreach ($copy in $copies) {
     Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
 }
 Check 'an administrator cannot delete them' ((Get-Copies) -eq 2)
-$files = @(Get-ChildItem $data -Recurse -File | Where-Object { $_.FullName -notlike "$data\tray\*" })
-$readable = $files | Where-Object { try { [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete').Dispose(); $true } catch [UnauthorizedAccessException] { $false } catch { $_.Exception.InnerException -isnot [UnauthorizedAccessException] } }
-Check 'an administrator cannot read any file in the data folder' (($files.Name -contains 'config.json') -and -not $readable) "$($files.Count) files, readable: $($readable.Name -join ', ')"
+function Test-DataLocked([string] $when) {
+    $files = @(Get-ChildItem $data -Recurse -File | Where-Object { $_.FullName -notlike "$data\tray\*" })
+    $readable = $files | Where-Object { try { [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete').Dispose(); $true } catch [UnauthorizedAccessException] { $false } catch { $_.Exception.InnerException -isnot [UnauthorizedAccessException] } }
+    Check "an administrator cannot read any file in the data folder ($when)" (($files.Name -contains 'config.json') -and -not $readable) "$($files.Count) files, readable: $($readable.Name -join ', ')"
+}
+Test-DataLocked 'after installing'
 foreach ($mode in 'Minimal', 'Network') {
     Check "Safe Mode entry ($mode)" (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\FocusGuard")
 }
@@ -305,6 +308,7 @@ Check 'maintenance unlocks the program folder' ((Get-Acl (Join-Path $env:Program
 Start-Sleep -Seconds 90
 $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = '4821' }
 Check 'maintenance ended' ([bool]$reply.ok) "$($reply.error)"
+Test-DataLocked 'after a pause'
 Start-Sleep -Seconds 60
 $after = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
 Check 'same services after maintenance' ($ids -eq $after) "before $ids, after $after"
@@ -485,6 +489,15 @@ $warnings | ForEach-Object { Write-Host "WARNING $_" }
 Check 'Windows says when the PC sleeps' (-not ($warnings -like "*won't say when the PC sleeps*"))
 Check 'Windows says when the screen turns on' (-not ($warnings -like "*won't say when the screen turns on*"))
 Check 'no FocusGuard errors in the event log' (-not $errors)
+
+# Without the service to unlock it, Setup's own steps still get the data folder back.
+$left = Join-Path $env:ProgramData 'fgleft'
+Invoke-AsSystem "New-Item -ItemType Directory -Force '$left\phone' | Out-Null; Set-Content '$left\phone\one.json' 'x'; icacls '$left' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(CI)RX' '*S-1-5-32-544:(OI)(IO)(RA,REA,RC)' /Q; icacls '$left' /setowner '*S-1-5-18' /T /C /Q" | ForEach-Object { Write-Host "NOTE  $_" }
+$locked = try { [IO.File]::ReadAllText("$left\phone\one.json"); $false } catch { $true }
+icacls $left /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
+icacls $left /reset /T /C /Q | Out-Null
+Remove-Item $left -Recurse -Force -ErrorAction SilentlyContinue
+Check 'a locked data folder can be taken back by Setup' ($locked -and -not (Test-Path $left)) "locked: $locked"
 
 Push-Location $out
 .\uninstall.ps1 -Pin 4821

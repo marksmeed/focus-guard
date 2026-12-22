@@ -45,6 +45,24 @@ public static class DataFolderSecurity
         }
     }
 
+    /// <summary>
+    /// Gives the folder back to administrators, after a parent has typed the PIN to pause FocusGuard, so any version's
+    /// uninstaller can delete it. It is locked again when the pause ends or FocusGuard starts.
+    /// </summary>
+    public static void Unlock(Store store, ILogger log)
+    {
+        try
+        {
+            SetOnly(store.Directory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl, Everything, PropagationFlags.None),
+                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.FullControl, Everything, PropagationFlags.None));
+            Icacls(log, store.Directory, "/setowner", "*S-1-5-32-544", "/T", "/C");
+        }
+        catch (Exception ex)
+        {
+            log.LogWarning(ex, "Could not unlock the data folder");
+        }
+    }
+
     private const InheritanceFlags Everything = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
 
     private static void SetOnly(string folder, params (WellKnownSidType Sid, FileSystemRights Rights, InheritanceFlags Inside, PropagationFlags How)[] entries)

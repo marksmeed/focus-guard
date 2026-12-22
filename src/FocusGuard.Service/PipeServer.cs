@@ -770,7 +770,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse EndMaintenance(DateTimeOffset now)
     {
         _runtime.UpdateState(s => s with { MaintenanceUntil = null });
-        if (OperatingSystem.IsWindows()) ConfigVault.EndRemoval(_log);
+        if (OperatingSystem.IsWindows()) _runtime.LockSettings();
         _log.LogInformation("Maintenance mode ended");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -782,7 +782,7 @@ public sealed class PipeServer : BackgroundService
         ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
         // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
         if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
-        if (OperatingSystem.IsWindows()) ConfigVault.AllowRemoval(_log);
+        if (OperatingSystem.IsWindows()) _runtime.UnlockSettings();
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

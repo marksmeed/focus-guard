@@ -626,6 +626,21 @@ public sealed class LimiterRuntime
 
     private TimeZoneInfo? _zone;
 
+    /// <summary>A parent has typed the PIN to pause FocusGuard: administrators may delete its settings until the pause ends.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void UnlockSettings()
+    {
+        ConfigVault.AllowRemoval(_log);
+        DataFolderSecurity.Unlock(_store, _log);
+    }
+
+    /// <summary>The pause is over: only the service can open the settings again.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void LockSettings()
+    {
+        if (ConfigVault.EndRemoval(_log)) DataFolderSecurity.Apply(_store, _log);
+    }
+
     /// <summary>Puts back a protected settings copy if someone removed or changed it (checked every 30 seconds).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void EnsureVault()
@@ -633,7 +648,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (!_owner || SettingsLost || _config.ParentPin is null || InMaintenance(TrustedClock.Now)) return;
-            ConfigVault.EndRemoval(_log); // The pause ran out without FocusGuard being removed.
+            LockSettings(); // The pause ran out without FocusGuard being removed.
             if (ConfigVault.Holds(_config)) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);

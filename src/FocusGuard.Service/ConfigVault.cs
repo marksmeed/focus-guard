@@ -157,13 +157,15 @@ public static class ConfigVault
     }
 
     /// <summary>The pause is over and FocusGuard is still here: the copies are locked again.</summary>
-    public static void EndRemoval(ILogger log)
+    /// <returns>True when they were open.</returns>
+    public static bool EndRemoval(ILogger log)
     {
         lock (Gate)
         {
-            if (!_open) return;
+            if (!_open) return false;
             _open = false;
             Change(log, (_, key) => key.DeleteValue(RemovalName, throwOnMissingValue: false));
+            return true;
         }
     }
 
