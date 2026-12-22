@@ -16,6 +16,7 @@ public sealed class ServiceHealth
     private readonly ILogger _log;
     private DateTimeOffset _lastRegistryCheck = DateTimeOffset.MinValue;
     private ulong _lastAwake;
+    private DateTimeOffset _lastTaskCheck = DateTimeOffset.MinValue;
     private static readonly string[] Services = { ServiceRoles.EnforcerServiceName, ServiceRoles.GuardServiceName };
 
     public ServiceHealth(ServiceRoles role, LimiterRuntime runtime, ILogger log)
@@ -88,6 +89,14 @@ public sealed class ServiceHealth
             _lastRegistryCheck = now;
             RepairRegistry();
             if (_role.IsEnforcer) _runtime.EnsureVault();
+        }
+        // The scheduled task that wakes both services if they are frozen together (checking it runs a program, so not so often).
+        if (_role.IsEnforcer && now - _lastTaskCheck > TimeSpan.FromMinutes(5) && !_runtime.InMaintenance(now))
+        {
+            var first = _lastTaskCheck == DateTimeOffset.MinValue;
+            _lastTaskCheck = now;
+            if (HealthTask.Ensure(_log) is { } wrong && !first)
+                _runtime.Alert("health-task", "FocusGuard", $"FocusGuard's health check was {wrong}. It was put back.", TimeSpan.FromHours(1));
         }
     }
 

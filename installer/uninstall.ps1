@@ -45,6 +45,7 @@ if (Test-Path $service) { & $service remove-website-rules }
 
 Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'FocusGuard' -ErrorAction SilentlyContinue
+schtasks.exe /Delete /TN 'FocusGuard Health Check' /F 2>$null | Out-Null
 Start-Sleep -Seconds 2
 Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAction SilentlyContinue
 if (-not $KeepSettings) {

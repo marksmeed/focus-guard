@@ -186,6 +186,20 @@ Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction Si
 Start-Sleep -Seconds 40
 Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
 
+# Both services frozen together are woken by the scheduled health check.
+Check 'health check task exists' ((schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null) -ne $null)
+Add-Type -Name Freeze -Namespace FG -MemberDefinition '[DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr h); [DllImport("kernel32.dll")] public static extern IntPtr OpenProcess(uint a, bool i, int p);'
+$frozen = Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 }
+foreach ($p in $frozen) { [void][FG.Freeze]::NtSuspendProcess([FG.Freeze]::OpenProcess(0x0800, $false, $p.Id)) }
+$beat = Join-Path $env:ProgramData 'FocusGuard\heartbeat-enforcer.txt'
+$before = Get-Content $beat
+$awake = $false
+for ($i = 0; $i -lt 40 -and -not $awake; $i++) { Start-Sleep -Seconds 5; $awake = (Get-Content $beat) -ne $before }
+Check 'both services frozen together come back' $awake
+Start-Sleep -Seconds 10
+$reply = Send-FocusGuard @{ command = 'activity'; pin = '4821' }
+Check 'the pause is noted in Activity' (($reply.activity | Where-Object { $_.detail -like '*paused*' }).Count -gt 0) "$($reply.error)"
+
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status
 Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Select-Object -First 1 | Stop-Process -Force

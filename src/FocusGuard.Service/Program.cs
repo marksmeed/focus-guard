@@ -25,6 +25,8 @@ if (args.Length > 0 && args[0] == "check-webview" && OperatingSystem.IsWindows()
     return CliCommands.CheckWebView(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWindows())
     return CliCommands.RemoveWebsiteRules();
+if (args.Length > 0 && args[0] == "health-check" && OperatingSystem.IsWindows())
+    return HealthTask.Run();
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
