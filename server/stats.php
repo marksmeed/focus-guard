@@ -1,0 +1,263 @@
+<?php
+// How many people use FocusGuard: a private page for whoever runs the server, and the daily job that keeps its totals.
+//
+// It counts from the hosting's own access logs (the monthly .gz copies cPanel keeps in ~/logs) and the relay's database.
+// Only a total for each day is saved. No internet address, id or anything else about a family is.
+//
+// Keep this file outside public_html, with config.php beside it (made by "setup"). The page itself is one line of PHP at
+// an address of your own: <?php require '/home/<user>/fg-stats/stats.php';
+//   php stats.php setup     makes config.php; reads the page's password from standard input
+//   php stats.php count     brings the totals up to date; run it once a day, because cPanel removes last month's logs
+
+declare(strict_types=1);
+
+const GITHUB_LIST = 'https://api.github.com/meta';
+const LIST_SECONDS = 72000;       // the list of GitHub's addresses is fetched again after 20 hours
+const SIGNED_IN_SECONDS = 2592000;
+const TRIES_EACH = 10;            // wrong passwords an hour from one connection
+const TRIES_ALL = 50;             // and from everyone
+const ROBOTS = '/bot|crawl|spider|slurp|scan|preview|externalhit|curl|wget|python|http-client|okhttp|headless/i';
+
+/** The part of an address that stands for one home: an IPv6 connection has a whole /64 to itself. */
+function home(string $address): ?string {
+    $raw = @inet_pton($address);
+    if ($raw === false) return null;
+    return strlen($raw) === 16 ? substr($raw, 0, 8) : $raw;
+}
+
+/** @param string[] $ranges Such as "192.0.2.0/24". Returned so that looking one address up is quick. */
+function rangeTable(array $ranges): array {
+    $table = [];
+    foreach ($ranges as $range) {
+        [$address, $bits] = explode('/', $range) + [1 => ''];
+        $raw = @inet_pton($address);
+        if ($raw === false || !ctype_digit($bits)) continue;
+        $table[strlen($raw)][(int)$bits][masked($raw, (int)$bits)] = true;
+    }
+    return $table;
+}
+
+function masked(string $raw, int $bits): string {
+    $mask = str_repeat("\xff", intdiv($bits, 8));
+    if ($bits % 8) $mask .= chr(0xff << (8 - $bits % 8) & 0xff);
+    return $raw & str_pad($mask, strlen($raw), "\0");
+}
+
+function inRanges(string $address, array $table): bool {
+    $raw = @inet_pton($address);
+    if ($raw === false) return false;
+    foreach ($table[strlen($raw)] ?? [] as $bits => $starts) if (isset($starts[masked($raw, $bits)])) return true;
+    return false;
+}
+
+/**
+ * Where GitHub's test computers connect from. Every test run installs FocusGuard on a new one, and without this they would
+ * be most of the count. Null if the list was never fetched.
+ */
+function githubRanges(string $dir, string $url): ?array {
+    $file = "$dir/github.json";
+    if (!is_file($file) || filemtime($file) < time() - LIST_SECONDS) {
+        $curl = curl_init($url);
+        curl_setopt_array($curl, [CURLOPT_RETURNTRANSFER => true, CURLOPT_TIMEOUT => 20, CURLOPT_USERAGENT => 'stats/1.0']);
+        $ranges = json_decode((string)curl_exec($curl), true)['actions'] ?? null;
+        if (is_array($ranges) && $ranges) save($file, $ranges);
+    }
+    $ranges = is_file($file) ? json_decode((string)file_get_contents($file), true) : null;
+    return is_array($ranges) && $ranges ? rangeTable($ranges) : null;
+}
+
+function save(string $file, array $data): void {
+    $new = $file . '.' . getmypid();
+    if (file_put_contents($new, json_encode($data)) === false || !rename($new, $file)) throw new RuntimeException("Could not save $file");
+}
+
+function load(string $dir): array {
+    $file = "$dir/totals.json";
+    if (!is_file($file)) return ['upto' => 0, 'days' => []];
+    $totals = json_decode((string)file_get_contents($file), true);
+    if (!is_array($totals) || !isset($totals['upto'], $totals['days'])) throw new RuntimeException('totals.json is damaged');
+    return $totals;
+}
+
+/**
+ * Adds what the logs hold to the totals. A day is counted again until the logs have gone past it, then left alone, so
+ * removed logs never lower it.
+ */
+function count_up(array $config, string $dir): array {
+    $lock = fopen("$dir/lock", 'c');
+    flock($lock, LOCK_EX);
+    $totals = load($dir);
+    $github = githubRanges($dir, $config['github'] ?? GITHUB_LIST);
+    // Part of a Setup file isn't a download, and a paused one arrives in pieces. Versions differ a little in size.
+    $whole = is_file($config['setup']) ? 0.8 * filesize($config['setup']) : INF;
+    $from = $totals['upto'] ? date('Y-m-d', $totals['upto']) : '';
+    $upto = $totals['upto'];
+    $homes = $bytes = $seen = [];
+    foreach (glob($config['logs']) ?: [] as $file) {
+        $log = gzopen($file, 'r');
+        if (!$log) throw new RuntimeException("Could not read $file");
+        while (($line = gzgets($log, 65536)) !== false) {
+            if (!preg_match('~^(\S+) \S+ .*?\[([^\]]+)\] "([A-Z]+) (\S+)[^"]*" (\d+) (\d+|-) "(?:[^"\\\\]|\\\\.)*" "((?:[^"\\\\]|\\\\.)*)"~', $line, $m)) continue;
+            [, $address, $at, $method, $path, $status, $size, $agent] = $m;
+            $time = DateTimeImmutable::createFromFormat('d/M/Y:H:i:s O', $at);
+            if (!$time) continue;
+            $day = date('Y-m-d', $time->getTimestamp());
+            $upto = max($upto, $time->getTimestamp());
+            if ($day < $from) continue;
+            $seen[$day] = true;
+            $home = home($address);
+            if ($home === null || (int)$status >= 400) continue;
+            $path = strtok($path, '?');
+            if (preg_match('~^FocusGuard/\d~', $agent)) {
+                if ($github !== null && !inRanges($address, $github) && (str_starts_with($path, '/updates/') || $path === '/api/relay.php')) $homes[$day][$home] = true;
+            } elseif ($method === 'GET' && preg_match('~^/download/FocusGuard-Setup[\w.-]*\.exe$~D', $path) && !preg_match(ROBOTS, $agent)) {
+                $bytes[$day][$home] = ($bytes[$day][$home] ?? 0) + (int)$size;
+            }
+        }
+        gzclose($log);
+    }
+    foreach (array_keys($seen) as $day) {
+        // Around the end of a month one day is in two logs, and the first may have gone. So a count only goes up.
+        $old = $totals['days'][$day] ?? ['homes' => null, 'downloads' => 0];
+        $totals['days'][$day] = [
+            'homes' => $github === null ? $old['homes'] : max($old['homes'] ?? 0, count($homes[$day] ?? [])),
+            'downloads' => max($old['downloads'], count(array_filter($bytes[$day] ?? [], fn($b) => $b >= $whole))),
+        ];
+    }
+    ksort($totals['days']);
+    $totals['upto'] = $upto;
+    save("$dir/totals.json", $totals);
+    return $totals;
+}
+
+/** PCs with a phone connected that have been in touch in the last day, week and 30 days. */
+function connected(array $config): array {
+    $relay = require $config['relay'];
+    $db = new PDO($relay['dsn'], $relay['user'] ?? null, $relay['password'] ?? null, [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION]);
+    $q = $db->prepare('SELECT COUNT(*) FROM fg_pcs WHERE seen > ? AND EXISTS (SELECT 1 FROM fg_phones WHERE fg_phones.pc = fg_pcs.id)');
+    $counts = [];
+    foreach ([1, 7, 30] as $days) { $q->execute([time() - $days * 86400]); $counts[$days] = (int)$q->fetchColumn(); }
+    return $counts;
+}
+
+function signature(array $config, int $until): string { return hash_hmac('sha256', "stats|$until|{$config['password']}", $config['key']); }
+
+function signedIn(array $config): bool {
+    [$until, $sign] = explode('.', (string)($_COOKIE['fg_stats'] ?? '')) + [1 => ''];
+    return ctype_digit($until) && (int)$until > time() && hash_equals(signature($config, (int)$until), $sign);
+}
+
+/** Takes one try for each name, or says no if one has none left this hour. */
+function mayTry(string $dir, array $names): bool {
+    $file = fopen("$dir/tries.json", 'c+');
+    flock($file, LOCK_EX);
+    $hour = intdiv(time(), 3600);
+    $tries = json_decode((string)stream_get_contents($file), true);
+    if (!is_array($tries) || ($tries['hour'] ?? 0) !== $hour) $tries = ['hour' => $hour, 'uses' => []];
+    foreach ($names as $name => $max) if (($tries['uses'][$name] ?? 0) >= $max) return false;
+    foreach ($names as $name => $max) $tries['uses'][$name] = ($tries['uses'][$name] ?? 0) + 1;
+    ftruncate($file, 0);
+    rewind($file);
+    return fwrite($file, json_encode($tries)) !== false;
+}
+
+function page(string $body): void { ?>
+<!doctype html>
+<html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow">
+<title>FocusGuard in numbers</title><style>
+:root{--accent:#0F766E;--dark:#0B4F4A;--light:#CCEDE9;--line:#DDE4E3;--text:#1F2A2A;--muted:#4B5B5B}
+*{box-sizing:border-box}body{margin:0;background:#F3F6F6;color:var(--text);font:16px/1.5 Inter,"Segoe UI",system-ui,-apple-system,Roboto,Arial,sans-serif}
+main{max-width:760px;margin:0 auto;padding:32px 20px 48px}h1{color:var(--dark);font-size:1.7rem;margin:0 0 4px}h2{font-size:1.1rem;margin:0 0 12px}p{margin:0}
+.muted{color:var(--muted);font-size:.93rem}.tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:14px;margin:22px 0 14px}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:20px}.tiles strong{display:block;color:var(--dark);font-size:2.6rem;line-height:1.15;margin:4px 0}
+main>.card{margin-top:14px}.warn{background:#FEF3C7;border-color:#F5D58A}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th{text-align:right;font-size:.88rem;color:var(--muted);font-weight:500}th:first-child,td:first-child{text-align:left}td{text-align:right}th,td{padding:7px 0;border-bottom:1px solid var(--line)}tr:last-child td{border:0}
+label{display:block;margin:18px 0 6px}input,button{font:inherit;width:100%;padding:11px 12px;border-radius:8px;border:1px solid #84918F}button{margin-top:12px;border:0;background:var(--accent);color:#fff;font-weight:600;cursor:pointer}
+li{margin:6px 0}ul{margin:0;padding-left:20px}
+</style></head><body><main><?= $body ?></main></body></html>
+<?php }
+
+function numbers(array $config, string $dir): string {
+    $warn = [];
+    try { $totals = count_up($config, $dir); }
+    catch (Throwable $e) { error_log('FocusGuard stats: ' . $e->getMessage()); $totals = load($dir); $warn[] = 'The logs could not be read just now, so these are the last figures saved.'; }
+    try { $phones = connected($config); }
+    catch (Throwable $e) { error_log('FocusGuard stats: ' . $e->getMessage()); $phones = null; $warn[] = 'The phone server’s database could not be read just now.'; }
+    $days = $totals['days'];
+    $upto = $totals['upto'];
+    if (!$upto) $warn[] = 'The hosting hasn’t written its first log yet, so there is nothing to count.';
+    elseif ($upto < time() - 3 * 86400) $warn[] = 'The hosting’s logs stopped on ' . date('j F', $upto) . ', so the counts have too.';
+    // The newest day is only part of a day.
+    $full = array_filter($days, fn($d) => $d < date('Y-m-d', $upto), ARRAY_FILTER_USE_KEY);
+    $since = fn(int $n) => array_filter($days, fn($d) => $d > date('Y-m-d', $upto - $n * 86400), ARRAY_FILTER_USE_KEY);
+    $homes = array_filter(array_column($since(7), 'homes'), 'is_int');
+    if (array_filter($days, fn($d) => $d['homes'] === null)) $warn[] = 'Homes could not be counted on some days, because the list of GitHub’s test computers wasn’t available. Those days show a dash.';
+    $latest = $full ? end($full)['homes'] : null;
+    $show = fn(?int $n) => $n === null ? '–' : number_format($n);
+
+    $html = '<h1>FocusGuard in numbers</h1><p class="muted">' . ($upto ? 'Counted up to ' . date('H:i \o\n j F Y', $upto) . '. The hosting adds to its logs once a day.' : '') . '</p>';
+    foreach ($warn as $w) $html .= "<p class=\"card warn\">$w</p>";
+    $html .= '<div class="tiles">'
+        . '<div class="card">Homes using it<strong>' . $show($homes ? max($homes) : null) . '</strong><span class="muted">on the busiest of the last 7 days' . ($latest === null ? '' : '. ' . $show($latest) . ' on ' . date('j F', strtotime((string)array_key_last($full)))) . '</span></div>'
+        . '<div class="card">Setup downloads<strong>' . $show(array_sum(array_column($days, 'downloads'))) . '</strong><span class="muted">' . ($days ? 'since ' . date('j F Y', strtotime((string)array_key_first($days))) . '. ' . $show(array_sum(array_column($since(7), 'downloads'))) . ' in the last 7 days' : '') . '</span></div>'
+        . '<div class="card">PCs with a phone<strong>' . $show($phones[7] ?? null) . '</strong><span class="muted">' . ($phones ? "in touch in the last 7 days. {$phones[1]} in the last day, {$phones[30]} in 30 days" : '') . '</span></div></div>';
+    if ($days) {
+        $html .= '<div class="card"><h2>Day by day</h2><table><thead><tr><th>Day</th><th>Homes</th><th>Downloads</th></tr></thead><tbody>';
+        foreach (array_reverse(array_slice($days, -30, null, true), true) as $day => $d)
+            $html .= '<tr><td>' . date('D j M', strtotime($day)) . (isset($full[$day]) ? '' : ' <span class="muted">so far</span>') . '</td><td>' . $show($d['homes']) . '</td><td>' . $show($d['downloads']) . '</td></tr>';
+        $html .= '</tbody></table></div>';
+    }
+    return $html . '<div class="card"><h2>What is counted</h2><ul class="muted">'
+        . '<li><b>Homes</b>: internet connections that a PC with FocusGuard used that day. Two PCs in one home count once, and a laptop used in two places counts twice.</li>'
+        . '<li><b>Downloads</b>: whole copies of Setup, once a day for each connection. Search engines and other robots are left out where they say what they are. PCs updating themselves aren’t included.</li>'
+        . '<li><b>PCs with a phone</b>: an exact count, but only of families who use the phone app.</li>'
+        . '<li>Your own PCs and downloads are included. GitHub’s test computers aren’t counted as homes.</li></ul></div>';
+}
+
+function web(array $config, string $dir): void {
+    header('Content-Type: text/html; charset=utf-8');
+    header('Cache-Control: no-store');
+    header('X-Robots-Tag: noindex, nofollow');
+    header('X-Content-Type-Options: nosniff');
+    header('Referrer-Policy: no-referrer');
+    header("Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
+    if (signedIn($config)) { page(numbers($config, $dir)); return; }
+    $error = '';
+    if (($_SERVER['REQUEST_METHOD'] ?? '') === 'POST') {
+        $given = is_string($_POST['password'] ?? null) ? $_POST['password'] : '';
+        $who = substr(hash_hmac('sha256', bin2hex((string)home((string)($_SERVER['REMOTE_ADDR'] ?? ''))), $config['key']), 0, 32);
+        if (!mayTry($dir, [$who => TRIES_EACH, 'all' => TRIES_ALL])) { http_response_code(429); $error = 'Too many tries. Please wait an hour.'; }
+        elseif (password_verify($given, $config['password'])) {
+            $until = time() + SIGNED_IN_SECONDS;
+            setcookie('fg_stats', "$until." . signature($config, $until), ['expires' => $until, 'path' => strtok($_SERVER['REQUEST_URI'], '?'), 'secure' => empty($config['test']), 'httponly' => true, 'samesite' => 'Strict']);
+            header('Location: ' . strtok($_SERVER['REQUEST_URI'], '?'), true, 303);
+            return;
+        } else { http_response_code(403); $error = 'That password isn’t right.'; }
+    }
+    page('<h1>FocusGuard in numbers</h1><form method="post" class="card" style="max-width:380px;margin-top:20px"><label for="p" style="margin-top:0">Password</label>'
+        . '<input id="p" name="password" type="password" autocomplete="current-password" required autofocus><button>Open</button>' . ($error ? "<p role=\"alert\" style=\"margin-top:12px\">$error</p>" : '') . '</form>');
+}
+
+function setup(string $dir): void {
+    if (is_file("$dir/config.php")) { fwrite(STDERR, "There is a config.php already.\n"); exit(2); }
+    $password = rtrim((string)fgets(STDIN), "\r\n");
+    if (strlen($password) < 12) { fwrite(STDERR, "Give a password of at least 12 characters.\n"); exit(2); }
+    $home = dirname($dir);
+    umask(0077);
+    file_put_contents("$dir/config.php", "<?php\nreturn " . var_export([
+        'password' => password_hash($password, PASSWORD_DEFAULT), 'key' => bin2hex(random_bytes(32)),
+        'logs' => "$home/logs/focusguard.uk-*.gz", 'setup' => "$home/public_html/download/FocusGuard-Setup.exe", 'relay' => "$home/fg-relay/config.php",
+    ], true) . ";\n");
+    echo "Wrote $dir/config.php\n";
+}
+
+date_default_timezone_set('Europe/London');
+$dir = getenv('FG_STATS_DIR') ?: __DIR__;
+if (PHP_SAPI === 'cli') {
+    $what = $argv[1] ?? '';
+    if ($what === 'setup') { setup($dir); exit; }
+    if ($what !== 'count') { fwrite(STDERR, "Usage: php stats.php setup|count\n"); exit(2); }
+    count_up(require "$dir/config.php", $dir);
+    exit;
+}
+web(require "$dir/config.php", $dir);

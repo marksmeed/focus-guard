@@ -164,6 +164,12 @@ To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php
 the alert when a PC goes quiet. `server/relay-test.php` checks the relay against an empty test database, and
 `tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.
 
+## Counting users and downloads
+
+`server/stats.php` is a private page for whoever runs the server. It shows roughly how many homes use FocusGuard, how often Setup
+is downloaded and how many PCs have a phone connected. It counts from the hosting's own access logs and saves only a total for each
+day. The top of the file says how to put it on a server, and `php server/stats-test.php` checks it.
+
 ## Build
 
 Needs the .NET 8 SDK. `dotnet test` runs the rule engine tests on any OS; the service and tray build for
