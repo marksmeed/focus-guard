@@ -7,6 +7,9 @@
 // Settings (database and alert-signing key) are in ../../fg-relay/config.php, outside public_html. server/relay-setup.php
 // makes that file's key and the tables.
 //
+// Run from the command line every 5 minutes, it sends the alert a PC left for when it goes quiet:
+//   php relay.php watch
+//
 // With 'nudge_url' and 'nudge_secret' in that file, PCs keep a line open to cloudflare/worker.js and are told when to ask.
 
 declare(strict_types=1);
@@ -24,6 +27,8 @@ const LINE_RETRY_SECONDS = 60;    // after a nudge fails, none is tried for this
 const LINE_TRUST_SECONDS = 600;   // and PCs ask as often as they would without a line for this long, or until one works
 const WATCHING_SECONDS = 45;      // a phone that asked this recently has the app open
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
+const QUIET_SECONDS = 900;        // a PC that is on asks at least every 5 minutes, so after this long something is wrong
+const QUIET_AGAIN_SECONDS = 3600; // between two of those alerts to one phone
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
 const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144];
@@ -85,6 +90,8 @@ function lineAddress(array $config, string $use, string $id, int $seconds): ?str
     if ($use === 'listen') $base = preg_replace('/^http/', 'ws', $base);
     return "$base/$use/$name/$expires/" . b64u(hash_hmac('sha256', "$use|$name|$expires", $config['nudge_secret'], true));
 }
+
+function settings(): string { return getenv('FG_RELAY_CONFIG') ?: dirname(__DIR__, 2) . '/fg-relay/config.php'; }
 
 function connect(array $config): PDO {
     return new PDO($config['dsn'], $config['user'], $config['password'], [
@@ -269,6 +276,7 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
 
         case 'pc.poll':
             run($db, 'UPDATE fg_pcs SET seen = ? WHERE id = ?', [$now, $pc]);
+            quietAlerts($db, 'UPDATE fg_alarms SET off = 0 WHERE pc = ? AND off = 1', [$pc]);
             foreach (array_slice(is_array($in['ack'] ?? null) ? $in['ack'] : [], 0, 100) as $done) {
                 if (is_int($done)) run($db, 'DELETE FROM fg_messages WHERE id = ? AND pc = ?', [$done, $pc]);
             }
@@ -308,6 +316,20 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
             removePhone($db, $pc, id($in, 'phone'));
             return [];
 
+        case 'pc.bye': // It is going to sleep, shutting down or being removed.
+            quietAlerts($db, 'UPDATE fg_alarms SET off = 1 WHERE pc = ?', [$pc]);
+            return [];
+
+        case 'pc.alarm': // The alert to send a phone if this PC goes quiet without saying so. No endpoint takes it away.
+            $phone = id($in, 'phone');
+            limit($db, "alarm:$pc", 120);
+            if (($in['endpoint'] ?? null) === null) { run($db, 'DELETE FROM fg_alarms WHERE phone = ? AND pc = ?', [$phone, $pc]); return []; }
+            $endpoint = text($in, 'endpoint', '/^https?:\/\/[\x21-\x7e]{1,1000}$/D');
+            $body = body($in, 5400);
+            if (!run($db, 'SELECT 1 FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->fetchColumn()) throw new Refusal('gone', 410);
+            run($db, 'INSERT INTO fg_alarms (phone, pc, endpoint, body, off, sent) VALUES (?, ?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE endpoint = VALUES(endpoint), body = VALUES(body)', [$phone, $pc, $endpoint, $body]);
+            return [];
+
         case 'pc.push':
             limit($db, "push:$pc", 120);
             $endpoint = text($in, 'endpoint', '/^https?:\/\/[\x21-\x7e]{1,1000}$/D');
@@ -317,10 +339,45 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
     throw new Refusal('bad op');
 }
 
+/** For a database from before there were alarms: `relay.php watch` adds the table. */
+function quietAlerts(PDO $db, string $sql, array $args): void {
+    try { run($db, $sql, $args); }
+    catch (PDOException $e) { if ($e->getCode() !== '42S02') throw $e; }
+}
+
+/** Alerts parents whose PC has gone quiet without saying that it was going to. */
+function watch(PDO $db, array $config): void {
+    $ascii = 'CHARACTER SET ascii COLLATE ascii_bin';
+    $db->exec("CREATE TABLE IF NOT EXISTS fg_alarms (phone CHAR(22) $ascii PRIMARY KEY, pc CHAR(22) $ascii NOT NULL, endpoint TEXT $ascii NOT NULL, body TEXT $ascii NOT NULL, off TINYINT UNSIGNED NOT NULL, sent INT UNSIGNED NOT NULL, KEY (pc)) ENGINE=InnoDB");
+    $now = time();
+
+    // If this server was off, every PC looks quiet. So it has to have been running all along itself.
+    [$last, $since] = [hash('sha256', 'focusguard:watch-last'), hash('sha256', 'focusguard:watch-since')];
+    $note = fn(string $id) => (int)run($db, 'SELECT uses FROM fg_limits WHERE id = ?', [$id])->fetchColumn();
+    $start = $note($last) >= $now - 2 * QUIET_SECONDS / 3 ? $note($since) : 0;
+    foreach ([[$last, $now], [$since, $start = $start ?: $now]] as [$id, $at]) {
+        run($db, 'INSERT INTO fg_limits (id, hour, uses) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE hour = VALUES(hour), uses = VALUES(uses)', [$id, intdiv($now, 3600) + 1, $at]);
+    }
+    if ($start > $now - QUIET_SECONDS) return;
+
+    // Once for each time it goes quiet: it must have been heard from since the last one.
+    $quiet = run($db, 'SELECT a.phone, a.endpoint, a.body, a.sent FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc
+        WHERE a.off = 0 AND c.seen < ? AND c.seen > ? AND c.seen > a.sent AND a.sent < ? LIMIT 500', [$now - QUIET_SECONDS, $now - 86400, $now - QUIET_AGAIN_SECONDS])->fetchAll();
+    foreach ($quiet as $a) {
+        if (run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ? AND sent = ? AND off = 0', [$now, $a['phone'], $a['sent']])->rowCount() !== 1) continue;
+        try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/'))); }
+        catch (Refusal $e) {
+            if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_alarms WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
+            else run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ?', [$a['sent'], $a['phone']]); // Try again next time.
+        }
+    }
+}
+
 function removePhone(PDO $db, string $pc, string $phone): void {
     if (run($db, 'DELETE FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->rowCount() === 0) return;
     run($db, 'DELETE FROM fg_slots WHERE phone = ?', [$phone]);
     run($db, 'DELETE FROM fg_messages WHERE phone = ?', [$phone]);
+    quietAlerts($db, 'DELETE FROM fg_alarms WHERE phone = ?', [$phone]);
 }
 
 function tidy(PDO $db, int $now): void {
@@ -333,12 +390,18 @@ function tidy(PDO $db, int $now): void {
     run($db, 'DELETE FROM fg_pcs WHERE seen < ? AND NOT EXISTS (SELECT 1 FROM fg_phones WHERE fg_phones.pc = fg_pcs.id)', [$now - 86400]);
 }
 
+if (PHP_SAPI === 'cli') {
+    if (($argv[1] ?? '') !== 'watch') { fwrite(STDERR, "Usage: php relay.php watch\n"); exit(2); }
+    $config = require settings();
+    watch(connect($config), $config);
+    exit;
+}
 if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { answer(['ok' => false, 'error' => 'POST only'], 405); exit; }
 try {
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 300000) throw new Refusal('too large', 413);
     $in = json_decode((string)file_get_contents('php://input', false, null, 0, 300001), true, 8);
     if (!is_array($in)) throw new Refusal('bad request');
-    $config = require (getenv('FG_RELAY_CONFIG') ?: dirname(__DIR__, 2) . '/fg-relay/config.php');
+    $config = require settings();
     $db = connect($config);
     $tell = null;
     answer(['ok' => true] + handle($db, $config, $in, $tell));

@@ -57,6 +57,7 @@ over, the app asks for a scan.
 | Random id and token hash for each PC and phone, and when each last connected | Until removed, or a year unused |
 | The latest sealed snapshots | Until replaced |
 | Sealed messages waiting for the PC | 10 minutes |
+| Where to send each phone an alert if its PC goes quiet, and that alert, sealed for the phone | Until replaced, or alerts or blocking are turned off |
 | Hashed connection address, for rate limits | About an hour |
 
 It holds no names, email addresses, PINs, rules, app lists or website names.
@@ -65,7 +66,17 @@ It holds no names, email addresses, PINs, rules, app lists or website names.
 
 The phone sends its push subscription to the PC in a sealed message. The PC encrypts each alert for that phone (RFC 8291) and
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
-The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. The relay doesn't store the subscription, and neither it nor the push service can read the alert.
+The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. Neither the relay nor the push service can read the alert, and the relay doesn't store it or where it goes, except as below.
+
+### When the PC goes quiet
+
+The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.
+`php relay.php watch`, run every 5 minutes, sends it when a PC hasn't asked for anything for 15 minutes. The PC says goodbye (`pc.bye`) when Windows
+sleeps or shuts down and when FocusGuard is being removed with the PIN, and then nothing is sent. Its next contact cancels the goodbye.
+
+- A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
+- One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
+- If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
 
 ## How often the PC connects
 
