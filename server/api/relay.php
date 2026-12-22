@@ -279,7 +279,7 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
         case 'pc.poll':
             run($db, 'UPDATE fg_pcs SET seen = ? WHERE id = ?', [$now, $pc]);
             // On a laptop with its lid shut, services can carry on for a while. That doesn't take its goodbye back.
-            if (($in['asleep'] ?? null) !== true) quietAlerts($db, 'UPDATE fg_alarms SET off = 0 WHERE pc = ? AND off = 1', [$pc]);
+            if (($in['asleep'] ?? null) !== true) quietAlerts($db, 'UPDATE fg_alarms SET off = 0 WHERE pc = ? AND off > 0', [$pc]);
             foreach (array_slice(is_array($in['ack'] ?? null) ? $in['ack'] : [], 0, 100) as $done) {
                 if (is_int($done)) run($db, 'DELETE FROM fg_messages WHERE id = ? AND pc = ?', [$done, $pc]);
             }
@@ -363,15 +363,16 @@ function watch(PDO $db, array $config): void {
     }
     if ($start > $now - QUIET_SECONDS) return;
 
-    // Once for each time it goes quiet: it must have been heard from since the last one.
+    // Once for each time it goes quiet: it must have been heard from since the last one, unless that one was refused (off = 2).
     $quiet = run($db, 'SELECT a.phone, a.endpoint, a.body, a.sent FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc
-        WHERE a.off = 0 AND c.seen < ? AND c.seen > ? AND c.seen > a.sent AND a.sent < ? LIMIT 500', [$now - QUIET_SECONDS, $now - 86400, $now - QUIET_AGAIN_SECONDS])->fetchAll();
+        WHERE (a.off = 2 OR a.off = 0 AND c.seen > a.sent) AND c.seen < ? AND c.seen > ? AND a.sent < ? ORDER BY RAND() LIMIT 500', [$now - QUIET_SECONDS, $now - 86400, $now - QUIET_AGAIN_SECONDS])->fetchAll();
     foreach ($quiet as $a) {
-        if (run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ? AND sent = ? AND off = 0', [$now, $a['phone'], $a['sent']])->rowCount() !== 1) continue;
+        if (time() > $now + 240) return; // The next run takes the rest.
+        if (run($db, 'UPDATE fg_alarms SET sent = ?, off = 0 WHERE phone = ? AND sent = ? AND off <> 1', [$now, $a['phone'], $a['sent']])->rowCount() !== 1) continue;
         try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/')), QUIET_KEEP_SECONDS); }
         catch (Refusal $e) {
             if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_alarms WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
-            else run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ?', [$a['sent'], $a['phone']]); // Try again next time.
+            else run($db, 'UPDATE fg_alarms SET off = 2 WHERE phone = ? AND sent = ? AND off = 0', [$a['phone'], $now]); // Try again in an hour.
         }
     }
 }

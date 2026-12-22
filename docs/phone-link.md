@@ -77,7 +77,7 @@ A laptop can stay half awake with its lid shut. Contact it makes with the screen
 
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
 - One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
-- The push service keeps it for 24 hours for a phone that is off.
+- The push service keeps it for 24 hours for a phone that is off. If it refuses the alert, the relay tries again an hour later.
 - If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
 
 ## How often the PC connects
