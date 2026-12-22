@@ -908,6 +908,7 @@ public sealed class PipeServer : BackgroundService
         // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
         if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
         if (OperatingSystem.IsWindows()) _runtime.UnlockSettings();
+        if (OperatingSystem.IsWindows()) RecoveryCopy.ForgetMade(_runtime.DataDirectory);
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

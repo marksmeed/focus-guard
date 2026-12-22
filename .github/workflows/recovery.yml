@@ -1,0 +1,32 @@
+name: Startup check on Windows
+
+# Installs FocusGuard on a real Windows machine, removes it without the PIN and checks it comes back, then removes it
+# with the PIN and checks it doesn't.
+on:
+  pull_request:
+    paths: ['src/**', 'installer/**', 'tests/windows/recovery.ps1', '.github/workflows/recovery.yml']
+  workflow_dispatch:
+
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: recovery-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  recovery:
+    runs-on: windows-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Check that FocusGuard is put back
+        shell: pwsh
+        run: tests/windows/recovery.ps1

@@ -53,6 +53,16 @@ public static class ConfigVault
     /// <summary>At least one copy is there.</summary>
     public static bool Exists() => Holds(KeyPath) || Holds(SparePath);
 
+    /// <summary>
+    /// A parent typed the PIN so that FocusGuard could be removed, and it hasn't run since. An uninstaller that keeps the
+    /// settings leaves this behind.
+    /// </summary>
+    public static bool IsRemovalAllowed()
+    {
+        using var key = Open(SparePath);
+        return key?.GetValue(RemovalName) is not null;
+    }
+
     /// <summary>Both copies are there and are these settings.</summary>
     public static bool Holds(LimiterConfig config)
     {

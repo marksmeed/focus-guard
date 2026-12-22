@@ -98,7 +98,8 @@ if (-not (Test-Path $configPath)) {
     if ($LASTEXITCODE -ne 0) { throw 'Could not set permissions on the settings folder.' }
 }
 
-if (Test-Path $configPath) {
+$keptSettings = Test-Path $configPath
+if ($keptSettings) {
     # Settings kept from an earlier install: keep them as they are, but only with the PIN that goes with them.
     Write-Host 'Found your settings from before; keeping them.'
     $Pin | & $serviceExe verify-pin - | Out-Null
@@ -128,6 +129,13 @@ foreach ($svc in @(
 
 Start-Service FocusGuard
 Start-Service FocusGuardGuard
+if ($keptSettings) {
+    # Removing FocusGuard paused it, and that is in the settings kept: end it now rather than when it runs out.
+    Start-Sleep -Seconds 2
+    try { $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = $Pin } }
+    catch { $reply = @{ ok = $false; error = "$_" } }
+    if (-not $reply.ok) { Write-Warning "Could not end maintenance mode ($($reply.error)); it ends by itself within 30 minutes." }
+}
 # With -Harden, the FocusGuard service locks both services' permissions itself within a few seconds.
 
 Write-Host 'Starting the tray icon for every user at sign-in...'

@@ -65,6 +65,8 @@ public static class UpdateApplier
                 CopyFolder(backup, target);
                 // The older program may not know the health check's command; the older version makes its own if it has one.
                 if (OperatingSystem.IsWindows()) HealthTask.Remove();
+                // Nor would it look after the startup check, whose copy could be the version that just failed.
+                if (OperatingSystem.IsWindows()) RecoveryCopy.Remove(store.Directory);
                 StartServices();
                 Log("Previous version restored");
                 NoteFailed(updatesDir);

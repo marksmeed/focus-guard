@@ -201,6 +201,7 @@ public sealed class LimiterRuntime
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
         // At every start, so a copy from an older version gets the newer lock.
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null) ConfigVault.Save(_config, log);
+        if (_owner && OperatingSystem.IsWindows()) RecoveryCopy.EndRemoval(); // As the registry's mark is, when the settings are saved.
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
         if (_owner) NoteUpdate(hadConfig, hadState);
@@ -680,6 +681,7 @@ public sealed class LimiterRuntime
     public void UnlockSettings()
     {
         ConfigVault.AllowRemoval(_log);
+        RecoveryCopy.AllowRemoval(_log);
         DataFolderSecurity.Unlock(_store, _log);
     }
 
@@ -688,6 +690,7 @@ public sealed class LimiterRuntime
     public void LockSettings()
     {
         if (ConfigVault.EndRemoval(_log)) DataFolderSecurity.Apply(_store, _log);
+        RecoveryCopy.EndRemoval();
     }
 
     /// <summary>Puts back a protected settings copy if someone removed or changed it (checked every 30 seconds).</summary>
@@ -698,6 +701,8 @@ public sealed class LimiterRuntime
         {
             if (!_owner || SettingsLost || _config.ParentPin is null || InMaintenance(TrustedClock.Now)) return;
             LockSettings(); // The pause ran out without FocusGuard being removed.
+            // An end left in the saved state would count again if the PC's clock were turned back.
+            if (_state.MaintenanceUntil is not null) UpdateState(s => s with { MaintenanceUntil = null });
             if (ConfigVault.Holds(_config)) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);
