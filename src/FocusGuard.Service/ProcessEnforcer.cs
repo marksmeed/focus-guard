@@ -52,6 +52,20 @@ public sealed class ProcessEnforcer : BackgroundService
         }) is not null;
     }
 
+    /// <summary>
+    /// True when a web part of an app was started by that app. Remembered, because the app can close first and its parts
+    /// a moment later.
+    /// </summary>
+    private bool StartedByItsApp(int processId, Rule rule, RuleEngine engine, LimiterConfig config)
+    {
+        if (NativeMethods.GetProcessStart(processId) is not { } started) return false;
+        if (_webParts.TryGetValue(processId, out var known) && known == started) return true;
+        if (ProgramFiles.Starter(processId, PcHelpers.IsWebPart) is not var (_, starter) || engine.MatchApp(ProgramFiles.AppFor(starter, config))?.Id != rule.Id) return false;
+        _webParts[processId] = started;
+        return true;
+    }
+
+    private readonly Dictionary<int, DateTime> _webParts = new();
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly RunningFiles _files = new();
@@ -161,6 +175,8 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
+                if (rule is { WithHelpers: true } && PcHelpers.IsWebPart(path) && !StartedByItsApp(process.Id, rule, engine, config)) rule = null;
+
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
                 var decision = _runtime.CannotLock(process.SessionId)
                     ? _runtime.CreateStrictEngine(now).Evaluate(rule, now, unlistedId) with { Reason = "Outside the PC's hours" }
@@ -201,6 +217,7 @@ public sealed class ProcessEnforcer : BackgroundService
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
         _files.KeepOnly(running);
+        foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
     }

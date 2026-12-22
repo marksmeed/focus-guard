@@ -103,14 +103,27 @@ public static class PcHelpers
     /// WebView2 is a whole web browser that other programs show inside themselves, and the website rules don't reach it.
     /// So it is judged by the program it belongs to. This finds that program, or null when it has gone.
     /// </summary>
-    public static RunningProgram? WebViewHost(int processId, Func<int, RunningProgram?> look)
+    public static RunningProgram? WebViewHost(int processId, Func<int, RunningProgram?> look) => StarterOf(processId, look, IsWebView);
+
+    /// <summary>
+    /// Adobe Acrobat's own web pages come from these. They are part of Acrobat, so they go by its rule while Acrobat started
+    /// them, and count as an app on no list otherwise.
+    /// </summary>
+    public static bool IsWebPart(string fullPath)
+    {
+        var path = fullPath.Replace('/', '\\');
+        return path.EndsWith(@"\AcroCEF.exe", StringComparison.OrdinalIgnoreCase) || path.EndsWith(@"\RdrCEF.exe", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>The first program up the line that isn't a part (<paramref name="isPart"/>) itself, or null when it has gone.</summary>
+    public static RunningProgram? StarterOf(int processId, Func<int, RunningProgram?> look, Func<string, bool> isPart)
     {
         var current = look(processId);
         for (var depth = 0; current is not null && depth < 10; depth++)
         {
             // Windows reuses process numbers: a "parent" that started later is some other program.
             if (look(current.ParentId) is not { Path: { } path } parent || parent.Started > current.Started) return null;
-            if (!IsWebView(path)) return parent;
+            if (!isPart(path)) return parent;
             current = parent;
         }
         return null;

@@ -119,6 +119,25 @@ public class PcHelpersTests
         Assert.Null(PcHelpers.WebViewHost(7, Look));
     }
 
+    [Fact]
+    public void AcrobatsWebPagesBelongToTheProgramThatStartedThem()
+    {
+        var t = new DateTime(2026, 12, 22);
+        const string part = @"C:\Program Files\Adobe\Acrobat DC\Acrobat\acrocef_1\AcroCEF.exe";
+        var running = new Dictionary<int, RunningProgram>
+        {
+            [1] = new(0, t, @"C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe"),
+            [2] = new(1, t.AddMinutes(1), part),
+            [3] = new(2, t.AddMinutes(2), part),
+            [4] = new(5, t.AddMinutes(1), part),
+            [5] = new(0, t, @"C:\Windows\explorer.exe"),
+        };
+        Assert.True(PcHelpers.IsWebPart(part));
+        Assert.False(PcHelpers.IsWebPart(running[1].Path!));
+        Assert.Same(running[1], PcHelpers.StarterOf(3, running.GetValueOrDefault, PcHelpers.IsWebPart));
+        Assert.Same(running[5], PcHelpers.StarterOf(4, running.GetValueOrDefault, PcHelpers.IsWebPart));
+    }
+
     [Theory]
     [InlineData(@"C:\Windows\SystemApps\MicrosoftWindows.Client.CBS_cw5n1h2txyewy\SearchHost.exe", true)]
     [InlineData(@"C:\Windows\explorer.exe", false)]

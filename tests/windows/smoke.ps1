@@ -285,17 +285,7 @@ foreach ($name in $tools.Keys) {
     $row = $apps | Where-Object { $_.path -eq $tools[$name][0] }
     Check "$name goes into Utilities" ($row.groupId -eq 'utilities' -and $row.groupAlways) ($row | ConvertTo-Json -Compress)
 }
-# Acrobat's own pages come from a web engine. For information: can it be opened by hand on any address?
-foreach ($cef in Get-ChildItem "$env:ProgramFiles\Adobe", "${env:ProgramFiles(x86)}\Adobe" -Recurse -Include AcroCEF.exe, RdrCEF.exe -ErrorAction SilentlyContinue) {
-    foreach ($line in 'https://example.com', '--url=https://example.com', '--app=https://example.com') {
-        $web = Start-Process $cef.FullName -ArgumentList $line -PassThru
-        Start-Sleep -Seconds 6
-        $web.Refresh()
-        $says = if ($web.HasExited) { "ended with $($web.ExitCode)" } else { "running, window '$($web.MainWindowTitle)'" }
-        Write-Host "CEF   $($cef.FullName) ${line}: $says"
-        $web | Stop-Process -Force -ErrorAction SilentlyContinue
-    }
-}
+foreach ($part in Get-Process AcroCEF, RdrCEF -ErrorAction SilentlyContinue) { Write-Host "NOTE  Acrobat started $($part.Path)" }
 $row = $apps | Where-Object { $_.path -eq "$fake\7zFM.exe" }
 Check "a program with a tool's name stays unsorted" ($row -and -not $row.ruleId) ($row | ConvertTo-Json -Compress)
 $opened | Stop-Process -Force -ErrorAction SilentlyContinue
