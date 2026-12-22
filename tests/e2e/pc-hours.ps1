@@ -93,6 +93,10 @@ Check 'Programs keep running' 1 { -not $work.HasExited }
 Check 'It is in the activity list' 5 { (Send @{ command = 'activity' }).activity | Where-Object kind -eq 'Locked' }
 
 # ---- Signing back in, which Windows' own tscon does here without a password when SYSTEM runs it
+# This machine can sign in again by itself within half a second of being locked, too quick for a look now and then, so
+# what the watcher above saw counts as well.
+function LocksSeen { @(Receive-Job $watch -Keep | Where-Object { $_ -match ' Disc$' }).Count }
+function LockedSince([int] $before) { (SessionState) -notin 'Active', 'gone' -or (LocksSeen) -gt $before }
 function SignIn {
     schtasks /create /tn FgSignIn /tr "$env:WINDIR\System32\tscon.exe $session /dest:console" /sc once /st 00:00 /ru SYSTEM /f | Out-Null
     schtasks /run /tn FgSignIn | Out-Null
@@ -110,8 +114,9 @@ Picture 'allowed'
 # ---- Ending FocusGuard during the minute of notice doesn't give another one
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Extra time ended early: a warning again' 5 { (Status).pcTime }
+$locks = LocksSeen
 Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'enforcer' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Check 'FocusGuard ended: it locks as soon as it is back' 35 { (SessionState) -notin 'Active', 'gone' }
+Check 'FocusGuard ended: it locks as soon as it is back' 35 { LockedSince $locks }
 
 # ---- Ending the cover, with Windows' own ways to lock turned off
 $policies = 'Software\Microsoft\Windows\CurrentVersion\Policies\System'
@@ -123,7 +128,8 @@ SignIn
 Check 'Signed in again with locking turned off' 15 { (SessionState) -eq 'Active' }
 $signedIn = Get-Date
 $script:steps = ''
-Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; (SessionState) -notin 'Active', 'gone' }
+$locks = LocksSeen
+Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; LockedSince $locks }
 Write-Host "NOTE  time since signing in, and seconds the cover had left:$steps"
 Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
 
