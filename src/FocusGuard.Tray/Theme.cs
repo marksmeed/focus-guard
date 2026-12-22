@@ -160,6 +160,7 @@ internal sealed class FlatButton : Button
         Height = 34;
         Cursor = Cursors.Hand;
         AutoSize = false;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         var textWidth = TextRenderer.MeasureText(text, Theme.Body).Width;
         Width = Math.Max(84, textWidth + 32 + (glyph is null ? 0 : 24));
         ApplyStyle();
@@ -221,9 +222,17 @@ internal sealed class FlatButton : Button
             : _down ? FlatAppearance.MouseDownBackColor
             : _hover ? FlatAppearance.MouseOverBackColor
             : BackColor;
-        g.Clear(back);
-        if (Style != Kind.Primary || !Enabled)
-            using (var pen = new Pen(Theme.Border)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        // Rounded like the text boxes (FieldFrame), on whatever the button sits on.
+        g.Clear(Parent?.BackColor is { A: 255 } under ? under : Theme.CardBg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6))
+        using (var fill = new SolidBrush(back))
+        {
+            g.FillPath(fill, path);
+            if (Style != Kind.Primary || !Enabled)
+                using (var pen = new Pen(Theme.Border)) g.DrawPath(pen, path);
+        }
+        g.SmoothingMode = SmoothingMode.Default;
         var fore = Enabled ? ForeColor : Theme.TextSecondary;
         const TextFormatFlags centre = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
         if (Glyph is null)
