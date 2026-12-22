@@ -995,7 +995,7 @@ internal sealed class ParentForm : ChromeForm
         var title = PageTitle("Schedule");
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
-        head.Controls.Add(Theme.Label("Choose a group, then click or drag on the grid to paint when its apps are allowed. PC time is for the whole PC.", Theme.Body, Theme.TextSecondary));
+        head.Controls.Add(Theme.Label("Choose a group, or PC time for the whole PC, then paint when it is allowed.", Theme.Body, Theme.TextSecondary));
 
         var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
         var addGroup = new FlatButton("New group", FlatButton.Kind.Secondary) { Dock = DockStyle.Right };

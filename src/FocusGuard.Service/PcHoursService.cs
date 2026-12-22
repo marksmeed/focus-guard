@@ -19,6 +19,7 @@ public sealed class PcHoursService : BackgroundService
     private readonly PcLockTracker _tracker = new();
     private readonly Dictionary<int, int> _tries = new();
     private bool _idle = true;
+    private bool _checked;
 
     public PcHoursService(LimiterRuntime runtime, ILogger<PcHoursService> log)
     {
@@ -40,6 +41,10 @@ public sealed class PcHoursService : BackgroundService
     {
         var now = TrustedClock.Now;
         var config = _runtime.Config;
+        // A parent has just turned the hours on: whoever is using the PC gets notice first. Not when the service has only
+        // just started, or ending it would be a way to get a minute at the PC.
+        var justTurnedOn = _idle && _checked;
+        _checked = true;
         if (!config.Enabled || config.PcHours is not { On: true } || _runtime.InMaintenance(now))
         {
             if (_idle) return;
@@ -68,6 +73,7 @@ public sealed class PcHoursService : BackgroundService
         _tracker.SignedIn(people.Keys);
         foreach (var (who, sessions) in people)
         {
+            if (justTurnedOn && sessions.Count > 0) _tracker.Check(who, true, true, null, now);
             var state = _tracker.Check(who, sessions.Count > 0, allowed, ends, now);
             foreach (var session in sessions)
             {
