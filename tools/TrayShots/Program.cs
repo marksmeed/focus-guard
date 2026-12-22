@@ -6,7 +6,8 @@ using FocusGuard.Tray;
 namespace TrayShots;
 
 /// <summary>
-/// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones.
+/// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
+/// the Activity page and the report dialog.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -30,6 +31,17 @@ internal static class Program
         Save("phones-code");
         form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) } });
         Save("phones-list");
+        showPage.Invoke(form, new object[] { "activity" });
+        Save("activity");
+        using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
+        {
+            report.Show();
+            Application.DoEvents();
+            using var picture = new Bitmap(report.Width, report.Height);
+            report.DrawToBitmap(picture, new Rectangle(Point.Empty, report.Size));
+            picture.Save(Path.Combine(folder, "report.png"), ImageFormat.Png);
+            Check("report", report);
+        }
         return faults == 0 ? 0 : 1;
 
         void Save(string name)

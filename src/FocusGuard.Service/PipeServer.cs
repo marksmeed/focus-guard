@@ -98,11 +98,12 @@ public sealed class PipeServer : BackgroundService
         }
     }
 
-    /// <summary>Answers any request from the tray app, including the two that go out to focusguard.uk.</summary>
+    /// <summary>Answers any request from the tray app, including the ones that go out to focusguard.uk.</summary>
     public async Task<IpcResponse> AnswerAsync(IpcRequest request, CancellationToken ct) => request.Command switch
     {
         IpcCommands.RequestPinReset => await RequestPinResetAsync(ct),
         IpcCommands.PairPhone => await PairPhoneAsync(request, ct),
+        IpcCommands.SendReport => await SendReportAsync(request, ct),
         _ => Handle(request),
     };
 
@@ -150,6 +151,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
             case IpcCommands.SetSiteDefault:
+            case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
@@ -193,6 +195,37 @@ public sealed class PipeServer : BackgroundService
         }
     }
 
+    /// <summary>The report the parent was last shown. Only this is ever sent, so what they read is what goes.</summary>
+    private volatile string? _report;
+
+    public static readonly Uri ReportUrl = new("https://focusguard.uk/api/report.php");
+
+    private async Task<IpcResponse> SendReportAsync(IpcRequest request, CancellationToken ct)
+    {
+        var now = TrustedClock.Now;
+        if (CheckPin(request.Pin, now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (_report is not { } report) return IpcResponse.Fail("Open the report again, then send it.");
+        var email = request.Email?.Trim() ?? "";
+        if (email.Length > 0 && !ParentEmail.LooksValid(email)) return IpcResponse.Fail("That email address doesn't look right.");
+        var note = request.Note?.Trim() ?? "";
+        if (note.Length > AppReport.MaxNote) note = note[..AppReport.MaxNote];
+        try
+        {
+            using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["report"] = report, ["note"] = note, ["email"] = email });
+            using var reply = await ResetHttp.PostAsync(ReportUrl, body, ct);
+            if (reply.StatusCode == System.Net.HttpStatusCode.TooManyRequests) return IpcResponse.Fail("Several reports were sent in the last hour. Please try again later.");
+            if (!reply.IsSuccessStatusCode) throw new HttpRequestException($"HTTP {(int)reply.StatusCode}");
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            _log.LogWarning(ex, "Could not send the report");
+            return IpcResponse.Fail("The report couldn't be sent. Check the PC is online and try again.");
+        }
+        _report = null;
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Report", "Sent to FocusGuard from this PC"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private IpcResponse RemovePhone(IpcRequest request, DateTimeOffset now)
     {
         if (request.PhoneId is null || Phones?.Remove(request.PhoneId) != true) return IpcResponse.Fail("That phone isn't connected any more.");
@@ -222,6 +255,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
         IpcCommands.RemovePhone => RemovePhone(request, now),
+        IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
         _ => IpcResponse.Fail("Unknown command"),
     };

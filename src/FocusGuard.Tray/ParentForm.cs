@@ -772,6 +772,7 @@ internal sealed class ParentForm : ChromeForm
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is never sent.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
+                     "If you press Send a report on the Activity page, the list of closed programs it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
@@ -785,10 +786,10 @@ internal sealed class ParentForm : ChromeForm
         credits.Margin = new Padding(4, 4, 0, 0);
 
         var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 222), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 262), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 660);
+        page.AutoScrollMinSize = new Size(0, 700);
         return page;
     }
 
@@ -1136,8 +1137,34 @@ internal sealed class ParentForm : ChromeForm
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
         head.Controls.Add(_activitySummary);
-        _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC only, for 30 days.";
-        return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100));
+        _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
+
+        var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var ask = Theme.Label("Did FocusGuard close something this PC needs?", Theme.Body, Theme.TextSecondary);
+        ask.Anchor = AnchorStyles.Left;
+        foot.Controls.Add(ask, 0, 0);
+        _reportButton.Anchor = AnchorStyles.Right;
+        _reportButton.Click += async (_, _) => await SendReportAsync();
+        foot.Controls.Add(_reportButton, 1, 0);
+        return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
+    }
+
+    private readonly FlatButton _reportButton = new("Send a report…");
+
+    private async Task SendReportAsync()
+    {
+        _lastActivity = DateTime.Now;
+        _reportButton.Enabled = false;
+        var made = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.MakeReport, Pin = _pin });
+        if (IsDisposed) return;
+        _reportButton.Enabled = true;
+        if (!made.Ok || made.Report is null) { ShowMessage(false, made.Error ?? "The report couldn't be made."); return; }
+        using var dialog = new ReportDialog(made.Report, _pin);
+        if (dialog.ShowDialog(this) != DialogResult.OK) return;
+        ShowMessage(true, "Report sent. Thank you.");
+        await LoadActivityAsync();
     }
 
     private async Task LoadActivityAsync()
@@ -1150,8 +1177,8 @@ internal sealed class ParentForm : ChromeForm
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0
-            ? "Nothing yet today. Kept on this PC only, for 30 days."
-            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC only, for 30 days.";
+            ? "Nothing yet today. Kept on this PC for 30 days."
+            : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC for 30 days.";
     }
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)

@@ -1,7 +1,8 @@
 namespace FocusGuard.Core;
 
 /// <summary>The folders <see cref="Essentials"/> needs to know about on this PC.</summary>
-public sealed record SystemFolders(string Windows, string InstallDir, string ProgramFiles = @"C:\Program Files", string ProgramData = @"C:\ProgramData");
+public sealed record SystemFolders(string Windows, string InstallDir, string ProgramFiles = @"C:\Program Files", string ProgramData = @"C:\ProgramData",
+    string ProgramFilesX86 = @"C:\Program Files (x86)");
 
 /// <summary>
 /// Processes that are never closed, whatever the rules say, because Windows or FocusGuard itself needs them.
@@ -29,7 +30,7 @@ public static class Essentials
     {
         "mstsc.exe", "msrdc.exe", "msra.exe", "quickassist.exe", "WindowsSandbox.exe", "WindowsSandboxClient.exe",
         "WindowsSandboxRemoteSession.exe", "vmconnect.exe", "hh.exe", "mshta.exe", "wsl.exe", "wslhost.exe",
-        "wslg.exe", "bash.exe", "iexplore.exe",
+        "wslg.exe", "bash.exe", "iexplore.exe", "msedgewebview2.exe",
     };
 
     /// <summary>FocusGuard's own programs, the only ones exempt in its install folder.</summary>

@@ -932,6 +932,24 @@ public sealed class LimiterRuntime
         return _today;
     }
 
+    /// <summary>The report of closed programs a parent can send to FocusGuard (see <see cref="AppReport"/>).</summary>
+    public string MakeReport(DateTimeOffset now)
+    {
+        List<SeenApp> apps;
+        LimiterConfig config;
+        lock (_gate)
+        {
+            config = _config;
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            apps = _seen.Snapshot(a => Classify(engine, a));
+        }
+        var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
+        // Reading signatures can take a while, so not while holding the lock.
+        return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
+            p => ProgramFiles.FactsFor(p).Publisher, p => ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
+            OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers);
+    }
+
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
@@ -960,6 +978,14 @@ public sealed class LimiterRuntime
     }
 
     public StatusInfo BuildStatus(DateTimeOffset now)
+    {
+        var status = StatusWithHelpers(now);
+        // Programs the PC needs are left out of the apps list, like Windows' own, unless a parent has put one on a list.
+        // Outside the lock, because the first look at a program reads its signature.
+        return status with { SeenApps = status.SeenApps.Where(a => !ProgramFiles.IsKnownSecuritySoftware(a.Path) && (a.RuleId is not null || !ProgramFiles.IsHelper(a.Path))).ToList() };
+    }
+
+    private StatusInfo StatusWithHelpers(DateTimeOffset now)
     {
         lock (_gate)
         {

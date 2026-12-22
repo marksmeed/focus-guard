@@ -131,16 +131,32 @@ public static class CliCommands
         var store = new Store(Store.DefaultDirectory);
         var config = File.Exists(store.ConfigPath) ? store.LoadConfig() : DefaultConfig.Create();
         config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
-        var folders = new SystemFolders(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
-        var essential = Essentials.IsEssential(path, folders, NativeMethods.IsSignedByMicrosoft);
+        var essential = Essentials.IsEssential(path, ProgramFiles.Folders, NativeMethods.IsSignedByMicrosoft);
         var publisher = NativeMethods.TrustedPublisher(path);
         var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
         Console.WriteLine($"essential={essential}");
+        Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
+        Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
+        Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
+        if (PcHelpers.PackageOf(path, ProgramFiles.Folders) is { } package) Console.WriteLine($"package={NativeMethods.DescribePackage(package)}");
         return 0;
     }
 
+    /// <summary>
+    /// check-webview &lt;process id&gt;: says which program a running WebView2 belongs to and whether that alone would keep
+    /// it open. For testing on a real PC.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int CheckWebView(string[] args)
+    {
+        if (args.Length == 0 || !int.TryParse(args[0], out var id)) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-webview <process id>"); return 2; }
+        string? asked = null;
+        var host = ProgramFiles.AllowedWebViewHost(id, path => { asked = path; return false; });
+        Console.WriteLine($"host={host ?? asked ?? "(none)"}");
+        Console.WriteLine($"leftopen={host is not null}");
+        return 0;
+    }
 }

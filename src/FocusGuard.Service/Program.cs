@@ -21,6 +21,8 @@ if (args.Length > 0 && args[0] == "verify-pin")
     return CliCommands.VerifyPin(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "check-app" && OperatingSystem.IsWindows())
     return CliCommands.CheckApp(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "check-webview" && OperatingSystem.IsWindows())
+    return CliCommands.CheckWebView(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWindows())
     return CliCommands.RemoveWebsiteRules();
 if (args.Length > 0 && args[0] == "apply-update")
