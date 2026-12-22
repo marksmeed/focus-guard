@@ -25,9 +25,19 @@ internal sealed class ActivityList : UserControl
         _scroll.ValueChanged += (_, _) => Invalidate();
     }
 
-    public void SetEntries(List<ActivityEntry> entries)
+    /// <summary>What to say while there is nothing to show.</summary>
+    private string _emptyTitle = "Nothing here yet", _emptyText = NoActivity;
+    public const string NoActivity = "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.";
+
+    public void SetEntries(List<ActivityEntry> entries, string emptyTitle = "Nothing here yet", string emptyText = NoActivity)
     {
-        var key = entries.Count == 0 ? "" : $"{entries.Count}:{entries[0].At:O}";
+        if (emptyText != _emptyText)
+        {
+            // The page has been switched between what happened and the websites visited.
+            (_emptyTitle, _emptyText, _key) = (emptyTitle, emptyText, "?");
+            _scroll.Value = 0;
+        }
+        var key = entries.Count == 0 ? "" : $"{entries.Count}:{entries[0].At:O}:{entries[0].Detail}";
         if (key == _key) return; // Unchanged: keep the scroll position.
         _key = key;
         var rows = new List<(DateTime?, ActivityEntry?)>();
@@ -85,6 +95,7 @@ internal sealed class ActivityList : UserControl
         ActivityType.Sorted => (Theme.Glyph.Calendar, Theme.Accent, Theme.AccentLight, "Sorted"),
         ActivityType.Phone => (Theme.Glyph.Phone, Theme.Accent, Theme.AccentLight, "Phone"),
         ActivityType.Setting => (Theme.Glyph.Settings, Theme.Neutral, Theme.NeutralBg, "Setting"),
+        ActivityType.Visited => (Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight, ""),
         ActivityType.LimitReached => (Theme.Glyph.Clock, Theme.Warn, Theme.WarnBg, "Daily limit reached"),
         _ => (Theme.Glyph.Blocked, Theme.Neutral, Theme.NeutralBg, "Declined"),
     };
@@ -95,8 +106,7 @@ internal sealed class ActivityList : UserControl
         g.Clear(BackColor);
         if (_rows.Count == 0)
         {
-            EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, "Nothing here yet",
-                "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.");
+            EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, _emptyTitle, _emptyText);
             return;
         }
 
@@ -126,7 +136,7 @@ internal sealed class ActivityList : UserControl
                 var timeW = 60;
                 var textX = 60;
                 var textW = ContentWidth - textX - timeW - 16;
-                TextRenderer.DrawText(g, $"{look.Verb}: {entry.ItemName}", Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
+                TextRenderer.DrawText(g, look.Verb.Length == 0 ? entry.ItemName : $"{look.Verb}: {entry.ItemName}", Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if (!string.IsNullOrEmpty(entry.Detail))
                     TextRenderer.DrawText(g, entry.Detail, Theme.Hint, new Rectangle(textX, y + 28, textW, 18), Theme.TextSecondary,

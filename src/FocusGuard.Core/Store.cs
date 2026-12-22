@@ -18,6 +18,7 @@ public sealed class Store
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
     public string SeenSitesPath => Path.Combine(Directory, "seen-sites.json");
+    public string SiteVisitsPath => Path.Combine(Directory, "site-visits.jsonl");
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
     public string CategoriesPath => Path.Combine(Directory, "app-categories.json");

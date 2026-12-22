@@ -18,6 +18,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BrowserWatcher _browsers = new();
     private ParentForm? _parentForm;
     private BlockedDialog? _blockedDialog;
+    /// <summary>The child is told openly that the websites are listed.</summary>
+    private readonly ToolStripMenuItem _historyItem = new("Your parent can see which websites you visit") { Enabled = false, Visible = false };
 
     public TrayContext()
     {
@@ -25,6 +27,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_statusItem);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(_askItem);
+        menu.Items.Add(_historyItem);
         menu.Items.Add("Parent…", null, async (_, _) => await OpenParentAsync());
         menu.Opening += (_, _) => BuildAskMenu();
         MenuRenderer.Apply(menu);
@@ -98,6 +101,7 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         _status = response.Status;
+        _historyItem.Visible = _status.SiteHistoryOn;
         var text = Format.Status(_status);
         _statusItem.Text = text;
         _icon.Text = Truncate("FocusGuard: " + text, 63);

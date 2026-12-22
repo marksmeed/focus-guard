@@ -26,6 +26,8 @@ public enum ActivityType
     Protected,
     /// <summary>Something that may be an attempt to get round FocusGuard (clock changed, FocusGuard stopped, Safe Mode...).</summary>
     Alert,
+    /// <summary>A website that was visited. Only for showing: these are kept by <see cref="SiteVisitLog"/>.</summary>
+    Visited,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

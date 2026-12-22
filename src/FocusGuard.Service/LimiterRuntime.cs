@@ -104,6 +104,7 @@ public sealed class LimiterRuntime
         _store = store;
         _owner = role.IsEnforcer;
         _activity = new ActivityLog(store.ActivityPath);
+        if (_owner) _siteVisits = new SiteVisitLog(store.SiteVisitsPath, TrustedClock.Now);
         _log = log;
         if (_owner && OperatingSystem.IsWindows()) DataFolderSecurity.Apply(store, log);
 
@@ -290,6 +291,8 @@ public sealed class LimiterRuntime
     // ---------- Websites ----------
 
     private readonly SeenSitesTracker _seenSites;
+    /// <summary>Only in the enforcer service, which is the one the tray talks to.</summary>
+    private readonly SiteVisitLog? _siteVisits;
     private readonly SiteWatch _siteWatch = new();
     private DateTimeOffset _seenSitesSavedAt = DateTimeOffset.MinValue;
     private bool _seenSitesDirty;
@@ -303,7 +306,7 @@ public sealed class LimiterRuntime
     /// The tray says which sites are showing in the child's browser windows. Notes them for the parent's list and,
     /// when website rules are on, works out warnings, countdowns and which tabs to close.
     /// </summary>
-    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now)
+    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now, bool locked = false)
     {
         SiteScan scan;
         var verdicts = new List<SiteVerdict>();
@@ -319,6 +322,7 @@ public sealed class LimiterRuntime
             {
                 _sitesClosingSoon = new();
                 _siteGroupsInUse = new();
+                if (!locked) NoteVisits(hosts, now);
                 return verdicts;
             }
             PruneExpired(now);
@@ -328,6 +332,8 @@ public sealed class LimiterRuntime
             _siteGroupsInUse = scan.GroupsInUse;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
+            // The browser's own "blocked" page isn't a visit. Those are on the Activity page.
+            if (!locked) NoteVisits(scan.Verdicts.Where(v => !v.CloseNow).Select(v => v.Page), now);
             foreach (var host in background.Where(SiteNames.IsPage).Distinct().Take(100).Except(hosts))
             {
                 // The same countdown applies whether or not the tab is showing.
@@ -344,6 +350,14 @@ public sealed class LimiterRuntime
         }
         return verdicts;
     }
+
+    private void NoteVisits(IEnumerable<string> pages, DateTimeOffset now)
+    {
+        if (!_config.SiteHistoryOn) return;
+        _siteVisits?.Note(pages.Select(p => SiteNames.MainSite(SiteNames.HostOf(p))).Select(s => (s, SiteNames.Display(s))), now);
+    }
+
+    public List<SiteVisit> RecentSiteVisits(DateTimeOffset now) => _siteVisits?.Recent(now - SiteVisitLog.KeepFor, 2000) ?? new();
 
     /// <summary>App groups whose daily time an open website is using.</summary>
     public IReadOnlyCollection<string> SiteGroupsInUse(DateTimeOffset now)
@@ -508,6 +522,7 @@ public sealed class LimiterRuntime
         {
             if (_seenDirty) SaveSeenNow();
             if (_seenSitesDirty) SaveSeenSitesNow(TrustedClock.Now);
+            _siteVisits?.Flush();
         }
     }
 
@@ -1018,6 +1033,8 @@ public sealed class LimiterRuntime
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
+                SiteHistoryOn = _config.SiteHistoryOn,
+                SiteHistoryTold = _config.SiteHistoryTold,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
                 ClosingSoon = _config.Enabled

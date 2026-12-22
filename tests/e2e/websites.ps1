@@ -146,7 +146,7 @@ function ServiceLog {
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
 
 # Three made-up sites, all served from this machine.
-"`n127.0.0.1 school.test www.school.test video.test other.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
+"`n127.0.0.1 school.test www.school.test video.test other.test private.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
 $server = Join-Path $env:TEMP 'site.py'
 @"
 from http.server import *
@@ -388,6 +388,18 @@ Send @{ command = 'clearOverrides' } | Out-Null
 Restart-Service FocusGuard -Force -ErrorAction SilentlyContinue
 Start-Sleep 8
 Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | Where-Object count -eq 0) }
+
+# The parent's list of websites visited, with one opened in a private window.
+Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Out-Null
+Start-Sleep 8
+& $browser "--user-data-dir=$userData" --incognito "http://private.test:$port/secret-page"
+function Visits { (Send @{ command = 'siteVisits' }).siteVisits }
+Check 'Visited: a site in a private window is listed' 40 { Visits | Where-Object { $_.site -eq 'private.test' -and $_.seconds -ge 5 } }
+Visits | ForEach-Object { Write-Host "      $($_.at) $($_.name), $($_.seconds) s" }
+Check 'Visited: an allowed site is listed' 1 { Visits | Where-Object { $_.site -eq 'school.test' -and $_.seconds -ge 5 } }
+Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 'bet365.com') }
+Start-Sleep 65
+Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
 
 # A browser window that doesn't answer.
 Get-Process chrome | Where-Object MainWindowTitle | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }

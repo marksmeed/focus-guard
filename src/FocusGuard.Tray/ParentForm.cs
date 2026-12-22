@@ -827,7 +827,7 @@ internal sealed class ParentForm : ChromeForm
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
-                     "Your rules, PIN and parent email stay on this PC. For websites only the site's name is kept, for 30 days, never the page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
+                     "Your rules, PIN and parent email stay on this PC. For websites, only the site's name and when and how long it was open are kept, for 30 days, never the page. You can turn that list off on the Activity page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
@@ -845,7 +845,7 @@ internal sealed class ParentForm : ChromeForm
         credits.Margin = new Padding(4, 4, 0, 0);
 
         var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 262), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 284), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
         page.AutoScrollMinSize = new Size(0, 700);
@@ -938,6 +938,8 @@ internal sealed class ParentForm : ChromeForm
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
+        _historyOn.Checked = status.SiteHistoryOn;
+        if (status.PinSet && !status.SiteHistoryTold && Visible) BeginInvoke(async () => await TellAboutHistoryAsync());
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
         _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";
@@ -1195,6 +1197,34 @@ internal sealed class ParentForm : ChromeForm
         var title = PageTitle("Activity");
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
+        var views = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 4, 0, 8) };
+        var pills = new[] { new FilterPill("What happened") { Selected = true }, new FilterPill("Websites visited") };
+        for (var i = 0; i < pills.Length; i++)
+        {
+            var visits = i == 1;
+            pills[i].Click += async (_, _) =>
+            {
+                _showVisits = visits;
+                pills[0].Selected = !visits;
+                pills[1].Selected = visits;
+                _historySwitch.Visible = visits;
+                await LoadActivityAsync();
+            };
+        }
+        views.Controls.AddRange(pills);
+        _historySwitch.Controls.Add(_historyOn);
+        _historySwitch.Controls.Add(new Label { Text = "Keep this list", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(4, 5, 0, 0) });
+        _historyOn.AccessibleName = "Keep a list of websites visited";
+        _historyOn.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.SiteHistoryOn;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = on },
+                on ? "FocusGuard will list the websites visited." : "Websites visited won't be listed from now on.");
+            await LoadActivityAsync();
+        };
+        views.Controls.Add(_historySwitch);
+        head.Controls.Add(views);
         head.Controls.Add(_activitySummary);
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
 
@@ -1230,11 +1260,45 @@ internal sealed class ParentForm : ChromeForm
         await LoadActivityAsync();
     }
 
+    private bool _showVisits;
+    private readonly ToggleSwitch _historyOn = new() { Margin = new Padding(12, 2, 0, 0) };
+    private readonly FlowLayoutPanel _historySwitch = new() { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Visible = false };
+
+    private async Task LoadVisitsAsync()
+    {
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.SiteVisits, Pin = _pin });
+        if (!response.Ok || response.SiteVisits is null || !_showVisits) return;
+        _activity.SetEntries(response.SiteVisits.Select(v => new ActivityEntry(v.At, ActivityType.Visited, v.Name, v.HowLong())).ToList(), "No websites yet",
+            "Websites opened in Chrome, Edge or Brave show here, private windows included. Other browsers don't.");
+        _activitySummary.Text = "Names only, never the pages or searches. Kept on this PC for 30 days. Works in Chrome, Edge and Brave.";
+    }
+
+    private bool _historyAsked;
+
+    /// <summary>Says once that the websites visited are listed, because that is on unless a parent turns it off.</summary>
+    private async Task TellAboutHistoryAsync()
+    {
+        if (_historyAsked) return;
+        _historyAsked = true;
+        var keep = MessageBox.Show(this,
+            "FocusGuard keeps a list of the websites visited on this PC, for you to look at on the Activity page.\n\n" +
+            "It keeps the websites' names only, never the pages or searches. The list stays on this PC and goes back 30 days. " +
+            "Your child can see that it's on, in FocusGuard's menu by the clock.\n\nKeep the list on?",
+            "Websites visited", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
+        await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = keep },
+            keep ? "The websites visited are on the Activity page." : "Websites visited won't be listed.");
+    }
+
     private async Task LoadActivityAsync()
     {
         _activityLoaded = DateTime.Now;
+        if (_showVisits)
+        {
+            await LoadVisitsAsync();
+            return;
+        }
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.Activity, Pin = _pin });
-        if (!response.Ok || response.Activity is null) return;
+        if (!response.Ok || response.Activity is null || _showVisits) return;
         var entries = response.Activity;
         _activity.SetEntries(entries);
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();

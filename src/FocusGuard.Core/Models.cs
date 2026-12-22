@@ -157,6 +157,12 @@ public sealed record LimiterConfig
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 
+    /// <summary>Keep a list of the websites visited (names only, on this PC, for 30 days). On by default.</summary>
+    public bool SiteHistoryOn { get; init; } = true;
+
+    /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
+    public bool SiteHistoryTold { get; init; }
+
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
 }

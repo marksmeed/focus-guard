@@ -218,6 +218,12 @@ Start-Sleep 5
 WholeScreen 'blocked-desktop'
 
 # ---- The Parent panel
+Send @{ command = 'setSiteHistory'; enabled = $true } | Out-Null # Answers the question the panel asks once.
+Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" "--user-data-dir=$env:TEMP\visits", '--no-first-run', '--no-default-browser-check', 'https://www.bbc.co.uk/bitesize'
+Start-Sleep 25
+Start-Process "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" "--user-data-dir=$env:TEMP\visits", 'https://en.wikipedia.org/wiki/Volcano'
+Start-Sleep 15
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Get-Process FocusGuard.Tray | Stop-Process -Force
 Start-Process 'C:\Program Files\FocusGuard\FocusGuard.Tray.exe'
 Start-Sleep 6
@@ -235,6 +241,7 @@ foreach ($page in 'Apps', 'Websites', 'Schedule', 'Requests', 'Activity', 'Setti
     Press $panel $page
     Start-Sleep 2
     Shot $page.ToLower() $panel
+    if ($page -eq 'Activity') { Press $panel 'Websites visited'; Start-Sleep 2; Shot 'activity-websites' $panel; Press $panel 'What happened' }
     if ($page -in 'Apps', 'Websites') {
         foreach ($filter in @('Allowed', 'New') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }

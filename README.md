@@ -64,6 +64,10 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
+- Websites visited, with when and roughly how long they were showing, are kept in `site-visits.jsonl` for 30 days, for the
+  parent to read on the Activity page. Names only, never pages or searches, and never sent with a report. On unless a parent
+  turns it off; the child's menu by the clock says when it's on. Private windows are included, because the browser's own
+  address bar is read. Firefox and other browsers can't be seen, and are blocked while website rules are on.
 - Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a
   parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the

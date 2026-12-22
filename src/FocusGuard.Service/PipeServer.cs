@@ -144,6 +144,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.Activity:
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
+            case IpcCommands.SiteVisits:
+            case IpcCommands.SetSiteHistory:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
@@ -252,6 +254,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
+        IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
@@ -523,6 +527,15 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse SetSiteHistory(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn the list of websites visited on or off.");
+        var changed = _runtime.Config.SiteHistoryOn != on;
+        _runtime.UpdateConfig(c => c with { SiteHistoryOn = on, SiteHistoryTold = true });
+        if (changed) NoteSetting("Websites visited", on ? "Turned on" : "Turned off", $"The list of websites visited was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
 
     /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
@@ -544,7 +557,7 @@ public sealed class PipeServer : BackgroundService
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
-        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);
+        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now, request.ScreenLocked);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
     }

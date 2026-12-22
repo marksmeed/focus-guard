@@ -59,6 +59,10 @@ public static class IpcCommands
     public const string ResetPin = "resetPin";
     /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
     public const string SetAutoSort = "setAutoSort";
+    /// <summary>The websites visited in the last 30 days. Needs the PIN.</summary>
+    public const string SiteVisits = "siteVisits";
+    /// <summary>Turn the list of websites visited on or off (Enabled). Needs the PIN.</summary>
+    public const string SetSiteHistory = "setSiteHistory";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
@@ -103,6 +107,8 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For SitesOpen: the PC is locked, so nobody is looking at them.</summary>
+    public bool ScreenLocked { get; init; }
     /// <summary>For SitesOpen: what the browser extensions among those call themselves, by id.</summary>
     public Dictionary<string, string>? Extensions { get; init; }
     /// <summary>For SitesOpen: browsers (process ids) with a window whose address couldn't be read for half a minute.</summary>
@@ -121,6 +127,7 @@ public sealed record IpcResponse
     public string? Error { get; init; }
     public StatusInfo? Status { get; init; }
     public List<ActivityEntry>? Activity { get; init; }
+    public List<SiteVisit>? SiteVisits { get; init; }
     /// <summary>For SaveGroup: the id of the group saved.</summary>
     public string? GroupId { get; init; }
     /// <summary>For PairPhone: the code to show as a QR code.</summary>
@@ -178,6 +185,8 @@ public sealed record StatusInfo
 
     /// <summary>New games, video and social apps go into those groups by themselves.</summary>
     public bool AutoSortApps { get; init; }
+    public bool SiteHistoryOn { get; init; }
+    public bool SiteHistoryTold { get; init; }
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();
