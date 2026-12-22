@@ -18,6 +18,7 @@ internal sealed class WebsitesPage : UserControl
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly Segmented _unlisted = new() { Width = 190 };
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly List<ParentForm.FilterPill> _filters = new();
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true };
@@ -68,9 +69,35 @@ internal sealed class WebsitesPage : UserControl
                     group == Group.Always ? "Websites on no list are now allowed." : "Websites on no list are now blocked.")) ShowStatus(_status);
         };
 
-        var gamesRow = Columns(Theme.WindowBg);
-        gamesRow.Controls.Add(new Label { Text = "Block the browsers' own games, such as Chrome's dinosaur", AutoSize = true, ForeColor = Theme.TextSecondary, Anchor = AnchorStyles.Left }, 0, 0);
-        gamesRow.Controls.Add(_gamesOff, 1, 0);
+        // Two cards side by side, in the style of the website rules card above them.
+        var browserCards = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        browserCards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        void BrowserCard(ToggleSwitch toggle, string name, string hint, Padding margin)
+        {
+            var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 6, 16, 6), Margin = margin };
+            var grid = Columns(Theme.CardBg);
+            var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+            var label = Theme.Label(name, Theme.CardTitle);
+            label.Margin = new Padding(3, 0, 3, 2);
+            text.Controls.AddRange(new Control[] { label, Theme.Label(hint, Theme.Body, Theme.TextSecondary) });
+            grid.Controls.Add(text, 0, 0);
+            grid.Controls.Add(toggle, 1, 0);
+            card.Controls.Add(grid);
+            browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            browserCards.Controls.Add(card);
+        }
+        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", new Padding(0, 0, 4, 8));
+        BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", new Padding(4, 0, 0, 8));
+        _othersBlocked.AccessibleName = "Block other browsers";
+        _othersBlocked.Toggled += async (_, _) =>
+        {
+            if (_status is not { } status) return;
+            var block = !status.OtherBrowsersBlocked;
+            if (!await _send(new IpcRequest { Command = IpcCommands.SetOtherBrowsers, Enabled = block },
+                    block ? "Browsers that website rules can't reach are blocked, unless you allow one on the Apps page."
+                    : status.DefaultGroup == Group.Blocked ? "Turned off. Other browsers are still blocked for now, because apps on no list are."
+                    : "Other browsers now open, and website rules don't work in them.")) ShowStatus(_status);
+        };
         _gamesOff.AccessibleName = "Block the browsers' own games";
         _gamesOff.Toggled += async (_, _) =>
         {
@@ -144,7 +171,7 @@ internal sealed class WebsitesPage : UserControl
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (addRow, SizeType.Absolute, 42), (gamesRow, SizeType.Absolute, 38),
+                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (browserCards, SizeType.Absolute, 74), (addRow, SizeType.Absolute, 42),
                      (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100),
                  })
         {
@@ -177,19 +204,26 @@ internal sealed class WebsitesPage : UserControl
         _status = status;
         _on.Checked = status.WebsitesOn;
         _gamesOff.Checked = status.BrowserGamesOff;
+        _othersBlocked.Checked = status.OtherBrowsersBlocked;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
-            ? "Look through the list first, then turn this on. Works in Chrome, Edge and Brave."
+            ? "Look through the list first, then turn this on. Works in Chrome, Edge and Brave." + (Browsers.AllowedOthers(status.SeenApps).Count > 0 ? " " + Others(status) : "")
             : status.SiteListsProblem is { } problem
                 ? problem
             : !status.Enabled
                 ? "Blocking is off, so nothing is blocked yet. Turn blocking on from the Now page."
-                : "Working in Chrome, Edge and Brave. Other browsers are blocked unless you allow them on the Apps page.";
+                : "Working in Chrome, Edge and Brave. " + Others(status);
         _unlisted.SetItems(new[] { ("Blocked", (object)Group.Blocked), ("Allowed", (object)Group.Always) }, status.SiteDefaultGroup == Group.Always ? 1 : 0);
         _list.SetGroups(status.Groups);
         _list.NewFirst = _filter == 0;
         Fill();
     }
+
+    /// <summary>What applies to browsers the rules don't reach. One allowed on the Apps page wins over the switch.</summary>
+    private static string Others(StatusInfo status) =>
+        Browsers.AllowedOthers(status.SeenApps) is { Count: > 0 } allowed ? $"You've allowed {string.Join(" and ", allowed)} on the Apps page, where the rules don't work."
+        : status.OtherBrowsersBlocked || status.DefaultGroup == Group.Blocked ? "Other browsers are blocked unless you allow them on the Apps page."
+        : "Other browsers are allowed, and the rules don't work in them.";
 
     private void Fill()
     {
@@ -252,9 +286,11 @@ internal sealed class WebsitesPage : UserControl
         var notes = new List<string>();
         if (status.SiteDefaultGroup == Group.Blocked)
             notes.Add("Every website that isn't on the list will be blocked. Check that the sites needed for homework are set to Always allowed.");
-        var others = status.SeenApps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && Browsers.IsUncontrolled(a.ExeName)).Select(a => a.DisplayName).Distinct().ToList();
+        var others = Browsers.AllowedOthers(status.SeenApps);
         if (others.Count > 0)
             notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
+        else if (!status.OtherBrowsersBlocked && status.DefaultGroup != Group.Blocked)
+            notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them on this page.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;

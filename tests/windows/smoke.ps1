@@ -81,7 +81,7 @@ Check 'tray folder: Users can read' ($trayAcl -contains 'S-1-5-32-545')
 
 # The settings hold the parent PIN's hash, so an administrator can see they are there but not read them.
 $copies = 'HKLM:\SOFTWARE\FocusGuard\Settings', 'HKLM:\SOFTWARE\FocusGuardRecovery'
-function Get-Copies { @(Invoke-AsSystem (($copies | ForEach-Object { "if ((Get-ItemProperty '$_' -ErrorAction SilentlyContinue).Config) { 'kept' }" }) -join '; ') | Where-Object { $_ -eq 'kept' }).Count }
+function Get-Copies([string] $first = '') { @(Invoke-AsSystem ($first + (($copies | ForEach-Object { "if ((Get-ItemProperty '$_' -ErrorAction SilentlyContinue).Config) { 'kept' }" }) -join '; ')) | Where-Object { $_ -eq 'kept' }).Count }
 Check 'two protected settings copies exist' ((Get-Copies) -eq 2)
 foreach ($copy in $copies) {
     $read = try { (Get-ItemProperty $copy -ErrorAction Stop).Config } catch { $null }
@@ -358,8 +358,8 @@ if ($alertsAfter -ne $alerts) {
 # The protected settings copies are put back if they are removed, and nothing is said about them until then.
 $said = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like '*protected copy of the settings*' }
 Check 'no alert about the copies in normal use' (-not $said) (($said | ForEach-Object { "$($_.at)" }) -join ', ')
-Invoke-AsSystem "Remove-Item -Recurse -Force '$($copies -join "', '")'" | Out-Null
-$gone = Get-Copies
+# They are counted in the same script that removes them, because the service can put them back a moment later.
+$gone = Get-Copies "Remove-Item -Recurse -Force '$($copies -join "', '")'; "
 Start-Sleep -Seconds 40
 Check 'protected copies put back' (($gone -lt 2) -and (Get-Copies) -eq 2) "$gone left at first"
 

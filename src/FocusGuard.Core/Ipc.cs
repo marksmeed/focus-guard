@@ -55,6 +55,8 @@ public static class IpcCommands
     public const string DeleteGroup = "deleteGroup";
     /// <summary>The activity history (blocked apps, requests, approvals), newest first. Needs the PIN.</summary>
     public const string Activity = "activity";
+    /// <summary>A parent has seen the things to check up to SeenUpTo, so the Now page stops counting them. Needs the PIN.</summary>
+    public const string AlertsSeen = "alertsSeen";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
     public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
@@ -71,6 +73,8 @@ public static class IpcCommands
     public const string DeleteSiteVisits = "deleteSiteVisits";
     /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
+    /// <summary>Block browsers the website rules can't reach (Enabled). Needs the PIN.</summary>
+    public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
     public const string SetStartup = "setStartup";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
@@ -151,6 +155,8 @@ public sealed record IpcRequest
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
     public string? Note { get; init; }
+    /// <summary>For <see cref="IpcCommands.AlertsSeen"/>: the time of the newest thing to check the parent saw.</summary>
+    public DateTimeOffset? SeenUpTo { get; init; }
 
     /// <summary>The items it is about: RuleIds, or else RuleId. Empty when neither is given.</summary>
     public List<string> Targets() =>
@@ -194,7 +200,11 @@ public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset 
 /// <param name="At">When the child asked. Items asked for in one go share exactly the same time (see <see cref="Asks"/>).</param>
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
-public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null);
+public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null)
+{
+    /// <summary>What the parent chose for this one thing on the Homework page. Null when it goes by its group.</summary>
+    public bool? AllowInHomework { get; init; }
+}
 
 public sealed record StatusInfo
 {
@@ -233,6 +243,8 @@ public sealed record StatusInfo
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
     /// <summary>The browsers' own games are blocked.</summary>
     public bool BrowserGamesOff { get; init; }
+    /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
+    public bool OtherBrowsersBlocked { get; init; } = true;
     /// <summary>Every website rule, plus opened sites on no list.</summary>
     public List<SiteSummary> Sites { get; init; } = new();
     /// <summary>The ready-made website groups (porn, social media, games and so on).</summary>
@@ -262,7 +274,7 @@ public sealed record StatusInfo
         group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed && g.InHomework));
 
     /// <summary>The same for one rule, which a parent may have taken out of homework mode by itself.</summary>
-    public bool NeverCloses(Rule rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
+    public bool NeverCloses(RuleSummary rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
 
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch

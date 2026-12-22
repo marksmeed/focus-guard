@@ -163,8 +163,8 @@ public static class PhoneSnapshots
             defaultGroup = s.SiteDefaultGroup,
             problem = s.SiteListsProblem,
             // Browsers the rules don't work in that the parent has allowed, to mention before turning the rules on.
-            otherBrowsers = s.SeenApps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && Browsers.IsUncontrolled(a.ExeName))
-                .Select(a => a.DisplayName).Distinct().Order(StringComparer.Ordinal).ToList(),
+            otherBrowsers = Browsers.AllowedOthers(s.SeenApps),
+            otherBrowsersBlocked = s.OtherBrowsersBlocked,
             lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count }).ToList(),
             sites,
         };

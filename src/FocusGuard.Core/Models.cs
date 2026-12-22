@@ -214,6 +214,12 @@ public sealed record LimiterConfig
     /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
     public bool BrowserGamesOff { get; init; }
 
+    /// <summary>
+    /// Block browsers the website rules can't reach, such as Firefox and Opera, unless a parent has listed them. Works with
+    /// website rules off too. On by default.
+    /// </summary>
+    public bool OtherBrowsersBlocked { get; init; } = true;
+
     /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
     public bool SiteHistoryTold { get; init; }
 
@@ -263,6 +269,9 @@ public sealed record LimiterState
 
     /// <summary>While set and in the future, enforcement and the watchdogs pause so FocusGuard can be updated or removed.</summary>
     public DateTimeOffset? MaintenanceUntil { get; init; }
+
+    /// <summary>Things to check up to this time have been seen by a parent in the Parent panel (they stay in Activity).</summary>
+    public DateTimeOffset? AlertsSeenUpTo { get; init; }
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
