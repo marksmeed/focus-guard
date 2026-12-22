@@ -17,7 +17,8 @@ internal static class NoticeText
     {
         NoticeKind.EndingSoon => $"Its time ends at {Format.When(item.ClosesAt!.Value)}. Save your work now.",
         NoticeKind.Countdown => $"{item.Reason ?? "It isn't allowed right now"}. Save your work, or ask a parent for more time.",
-        _ => item.NextAllowedAt is { } next ? $"{item.Reason}. {item.Name} is allowed again {Format.When(next)}." : $"{item.Reason}.",
+        _ => (item.NextAllowedAt is { } next ? $"{item.Reason}. {item.Name} is allowed again {Format.When(next)}." : $"{item.Reason}.") +
+            (item.Site ? " A parent can always allow it on the Websites page." : ""),
     };
 
     public static string Detail(NoticeGroup group)

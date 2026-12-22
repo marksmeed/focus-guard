@@ -272,6 +272,8 @@ public class WebsiteTests
     [InlineData("C:/Users/Sam/My Downloads/game.htm?a", "saved-pages.local")]
     [InlineData("file:///C:/Users/Sam/essay.pdf", null)]
     [InlineData("chrome-extension://abcdef/popup.html", "extension-pages.local")]
+    [InlineData("chrome-extension://laookkfknpbbblfpciffpaejjkokdgca/dashboard.html?a#b", "laookkfknpbbblfpciffpaejjkokdgca.extension-pages.local")]
+    [InlineData("extension://laookkfknpbbblfpciffpaejjkokdgca/", "laookkfknpbbblfpciffpaejjkokdgca.extension-pages.local")]
     [InlineData("chrome://settings", null)]
     [InlineData("how do I spell necessary", null)]
     [InlineData("itch.io/my%20game", "itch.io/my game")]
@@ -288,6 +290,54 @@ public class WebsiteTests
     {
         Assert.Equal(page, SiteNames.PageFromAddress(address));
         Assert.Equal(page is not null, SiteNames.IsPage(page)); // The service takes it exactly as sent.
+    }
+
+    [Fact]
+    public void Each_browser_extension_is_a_site_of_its_own()
+    {
+        const string one = "aaaabbbbccccddddeeeeffffgggghhhh", two = "hhhhggggffffeeeeddddccccbbbbaaaa";
+        string Site(string id) => SiteNames.PageFromAddress($"chrome-extension://{id}/page.html")!;
+        var config = Config() with { SiteDefaultGroup = Group.Blocked };
+        bool Allowed(LimiterConfig c, string id) => new RuleEngine(c, new(), Utc).EvaluateSite(Site(id), At(12)).Allowed;
+        Assert.True(SiteNames.IsOnThisPc(Site(one)));
+        Assert.False(Allowed(config, one));
+
+        BrowserExtensions.Remember(one, "Tidy tabs\n");
+        var scan = new SiteWatch().Check(new RuleEngine(config, new(), Utc), new[] { Site(one) }, At(12), _ => null, (_, _) => false);
+        Assert.Equal("Tidy tabs (browser extension)", scan.Blocked.Single().ItemName);
+        var seen = new SeenSitesTracker();
+        seen.Observe(Site(one), At(12), open: false);
+        Assert.Equal("Tidy tabs", seen.Snapshot(At(12)).Single().Extension);
+        var row = seen.Summarise(config, At(12)).Single(s => s.RuleId is null);
+        Assert.Equal("Tidy tabs (browser extension)", row.Name);
+
+        // What the list sends back when a parent allows it.
+        var allowed = SiteRules.Set(config, row.Site, Group.Always);
+        Assert.True(Allowed(allowed, one));
+        Assert.False(Allowed(allowed, two));
+        // A choice made before 0.7.4, when they were all one row, still covers them all.
+        Assert.True(Allowed(SiteRules.Set(config, "extension-pages.local", Group.Always), two));
+    }
+
+    [Fact]
+    public void An_extensions_name_is_read_from_the_browsers_files()
+    {
+        const string plain = "abababababababababababababababab", translated = "cdcdcdcdcdcdcdcdcdcdcdcdcdcdcdcd";
+        var root = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            string Folder(string id) => Directory.CreateDirectory(Path.Combine(root, "Google", "Chrome", "User Data", "Profile 1", "Extensions", id, "1.0_0")).FullName;
+            File.WriteAllText(Path.Combine(Folder(plain), "manifest.json"), "{ \"name\": \"Plain\" }");
+            var folder = Folder(translated);
+            File.WriteAllText(Path.Combine(folder, "manifest.json"), "\uFEFF{ \"name\": \"__MSG_appName__\", \"default_locale\": \"en\" }");
+            Directory.CreateDirectory(Path.Combine(folder, "_locales", "en"));
+            File.WriteAllText(Path.Combine(folder, "_locales", "en", "messages.json"), "{ \"appname\": { \"message\": \"Translated\" } }");
+            Assert.Equal("Plain", BrowserExtensions.Find(root, plain));
+            Assert.Equal("Translated", BrowserExtensions.Find(root, translated));
+            Assert.Null(BrowserExtensions.Find(root, "pppppppppppppppppppppppppppppppp"));
+            Assert.Null(BrowserExtensions.Find(root, "../../secrets"));
+        }
+        finally { Directory.Delete(root, true); }
     }
 
     [Fact]
