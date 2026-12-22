@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace FocusGuard.Core;
@@ -28,7 +29,7 @@ public interface IPhoneHost
     void Log(string message, Exception? error = null);
 }
 
-/// <param name="Link">The text for the QR code.</param>
+/// <param name="Link">The text for the QR code. It ends with the PC's name, which the phone suggests for its Home Screen icon.</param>
 public sealed record PhoneOffer(string Link, DateTimeOffset Expires);
 
 /// <summary>
@@ -145,7 +146,7 @@ public sealed class PhoneLink
             _offers.Add(offer);
             OffersMade++;
         }
-        return new PhoneOffer($"{_appUrl}#1.{pc}.{PhoneCrypto.Encode(secret)}.{PhoneCrypto.Encode(PhoneCrypto.PublicBytes(key))}", offer.Expires);
+        return new PhoneOffer($"{_appUrl}#1.{pc}.{PhoneCrypto.Encode(secret)}.{PhoneCrypto.Encode(PhoneCrypto.PublicBytes(key))}.{PhoneCrypto.Encode(Encoding.UTF8.GetBytes(_host.PcName))}", offer.Expires);
     }
 
     /// <summary>Forgets a phone and its keys straight away; the relay is told at the next step.</summary>
