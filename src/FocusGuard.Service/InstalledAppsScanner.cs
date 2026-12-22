@@ -253,6 +253,10 @@ public sealed class InstalledAppsScanner : BackgroundService
         }
     }
 
+    /// <summary>The programs that the shortcuts in a folder open.</summary>
+    internal static IEnumerable<string?> ShortcutsIn(string folder) =>
+        Directory.Exists(folder) ? SafeFiles(folder, "*.lnk").Select(ResolveShortcut) : Array.Empty<string?>();
+
     private static string? ResolveShortcut(string lnkPath)
     {
         object? link = null;

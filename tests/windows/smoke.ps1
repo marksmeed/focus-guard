@@ -167,6 +167,28 @@ Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
 
+# The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
+$scan = Join-Path $env:ProgramFiles 'FgScan'
+New-Item -ItemType Directory -Force $scan | Out-Null
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\unknown.exe"
+$running = Start-Process "$scan\unknown.exe" -ArgumentList '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+$reply = Send-FocusGuard @{ command = 'checkPrograms' }
+Check 'checking programs needs the PIN' (-not $reply.ok)
+$took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'checkPrograms'; pin = '4821' } }
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
+Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
+Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
+$reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'the report lists it' ($reply.report -match 'unknown\.exe') "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = "$scan\unknown.exe"; group = 'Blocked'; pin = '4821' }
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
+Check 'a parent can then block it' ($reply.ok -and -not $row.unchecked -and $row.group -eq 'Blocked') "$($reply.error) $($row | ConvertTo-Json -Compress)"
+Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
+
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday

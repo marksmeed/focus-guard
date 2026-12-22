@@ -20,6 +20,11 @@ public sealed record SeenApp
     public string? GroupName { get; init; }
     /// <summary>FocusGuard put it in its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
+    /// <summary>Left open until it is sorted, because it was running when the PC was checked.</summary>
+    public bool Unchecked { get; init; }
+    /// <summary>Waiting for a parent to sort it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsUnsorted => RuleId is null || Unchecked;
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
 }
@@ -169,18 +174,16 @@ public static class RuleEditor
         {
             rules[index] = rules[index] with
             {
-                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false,
+                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false, Unchecked = false,
+                // A program that was only left open for now was tied to its maker; a block covers every copy in the folder.
+                SignedBy = rules[index].Unchecked && group != Group.Always ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.
                 Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
             };
         }
         else
         {
-            var baseId = new string(Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()
-                .Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-            if (baseId.Length == 0) baseId = "app";
-            var id = baseId;
-            for (var n = 2; rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
+            var id = NewId(rules, Path.GetFileNameWithoutExtension(exe));
             rules.Insert(0, new Rule
             {
                 Id = id, Name = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileNameWithoutExtension(exe) : displayName.Trim(), Kind = RuleKind.App, Group = group,
@@ -189,6 +192,16 @@ public static class RuleEditor
             rules[0] = rules[0] with { GroupId = TimedGroup(config, rules[0], group, groupId) };
         }
         return config with { Rules = rules };
+    }
+
+    /// <summary>An id for a new rule that no other rule has.</summary>
+    internal static string NewId(IReadOnlyCollection<Rule> rules, string name)
+    {
+        var baseId = new string(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        if (baseId.Length == 0) baseId = "app";
+        var id = baseId;
+        for (var n = 2; rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
+        return id;
     }
 
     /// <summary>The app group for a rule moved to "At set times": the one asked for, the one it had, or the first.</summary>

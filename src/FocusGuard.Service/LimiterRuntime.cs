@@ -624,6 +624,7 @@ public sealed class LimiterRuntime
 
     private SeenApp WithGroup(SeenApp app)
     {
+        app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
             return app.GroupId is null && !app.AutoSorted ? app : app with { GroupId = null, GroupName = null, AutoSorted = false };
         var rule = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
@@ -780,6 +781,56 @@ public sealed class LimiterRuntime
             SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
         }
+    }
+
+    /// <summary>
+    /// Makes a change, first checking the running programs if it is the one that starts closing apps on no list (or
+    /// <paramref name="check"/> asks for it). Returns how many unknown programs were left open, or null when it didn't check.
+    /// </summary>
+    public int? UpdateConfigAndCheckPrograms(Func<LimiterConfig, LimiterConfig> change, DateTimeOffset now, bool check = false)
+    {
+        LimiterConfig before;
+        CategoryList categories;
+        lock (_gate) (before, categories) = (_config, _categories);
+        if (!check && !RunningScan.IsDue(before, change(before)))
+        {
+            UpdateConfig(change);
+            return null;
+        }
+        // Reads many files, so not while holding the lock.
+        var found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories);
+        var names = new List<string>();
+        UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
+        AddFound(found, now);
+        _log.LogInformation("Checked the running programs: {Count} unknown ones left open", names.Count);
+        if (names.Count > 0)
+            RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Running programs",
+                $"{names.Count} program{(names.Count == 1 ? "" : "s")} FocusGuard doesn't know left open until you sort {(names.Count == 1 ? "it" : "them")}"));
+        return names.Count;
+    }
+
+    private void AddFound(IEnumerable<FoundProgram> found, DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            foreach (var program in found)
+                if (_seen.Find(program.Path) is null)
+                {
+                    var rule = engine.MatchApp(new AppInfo(program.Path, program.Publisher));
+                    _seen.Observe(-1, program.Path, rule, rule?.Group ?? _config.DefaultGroup, now, program.DisplayName);
+                }
+            SaveSeenNow();
+        }
+    }
+
+    /// <summary>Takes the "not checked yet" mark off programs that the updated lists now leave open.</summary>
+    public void SettleChecked()
+    {
+        List<string> waiting;
+        lock (_gate) waiting = _seen.Snapshot().Where(a => RunningScan.RuleFor(_config, a.Path) is not null).Select(a => a.Path).ToList();
+        var known = waiting.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToList();
+        if (known.Count > 0) UpdateConfig(c => RunningScan.Settle(c, known));
     }
 
     /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
@@ -942,13 +993,14 @@ public sealed class LimiterRuntime
         {
             config = _config;
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
-            apps = _seen.Snapshot(a => Classify(engine, a));
+            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).ToList();
         }
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
         return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
             p => ProgramFiles.FactsFor(p).Publisher, p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
-            OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers);
+            OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers,
+            apps.Where(p => p.Unchecked).ToList());
     }
 
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);

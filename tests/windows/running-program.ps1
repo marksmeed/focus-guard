@@ -37,9 +37,9 @@ public static class RunningProgram
     }
 
     // ProcessImageFileMapping: asks Windows whether an open file is the one the process was started from.
-    public static string IsFrom(int id, string path, uint fileAccess)
+    public static string IsFrom(int id, string path, uint fileAccess, uint access)
     {
-        var process = OpenProcess(0x1000, false, id);
+        var process = OpenProcess(access, false, id);
         var file = CreateFile(path, fileAccess, 7, IntPtr.Zero, 3, 0, IntPtr.Zero);
         if (file == new IntPtr(-1)) return "file error " + Marshal.GetLastWin32Error();
         try { return "0x" + NtQueryInformationProcess(process, 44, ref file, IntPtr.Size, IntPtr.Zero).ToString("X8"); }
@@ -54,7 +54,9 @@ function Show([string] $when, $process, [IntPtr] $base, [string[]] $files) {
     Write-Host "RUN     full name: $([RunningProgram]::FullName($id, 0)) | native: $([RunningProgram]::FullName($id, 1))"
     Write-Host "RUN     mapped: $([RunningProgram]::MappedName($id, $base, 0x1000)) | with more access: $([RunningProgram]::MappedName($id, $base, 0x410))"
     foreach ($file in $files) {
-        Write-Host "RUN     from $file`: execute $([RunningProgram]::IsFrom($id, $file, 0x100020)) | read $([RunningProgram]::IsFrom($id, $file, 0x120089)) | attributes $([RunningProgram]::IsFrom($id, $file, 0x100080))"
+        foreach ($access in 0x400, 0x1400, 0x410) {
+            Write-Host "RUN     from $file with access $($access.ToString('X'))`: execute $([RunningProgram]::IsFrom($id, $file, 0x100020, $access)) | read $([RunningProgram]::IsFrom($id, $file, 0x120089, $access)) | both $([RunningProgram]::IsFrom($id, $file, 0x1200A9, $access))"
+        }
     }
 }
 

@@ -281,6 +281,7 @@ internal sealed class ParentForm : ChromeForm
         {
             if (_last is null) return;
             var turnOn = !_last.Enabled;
+            if (turnOn) ShowMessage(true, "One moment…");
             await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
                 turnOn ? "Blocking is on." : "Blocking is off (setup mode). Nothing will be closed.");
         };
@@ -631,7 +632,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowSeenApps(List<SeenApp> all)
     {
         _allSeen = all;
-        var newCount = all.Count(a => a.RuleId is null);
+        var newCount = all.Count(a => a.IsUnsorted);
         _filters[4].Text = newCount > 0 ? $"New ({newCount})" : "New";
         _newBanner.Visible = newCount > 0 && _filter != 4;
         _newBannerText.Text = newCount == 1
@@ -649,7 +650,7 @@ internal sealed class ParentForm : ChromeForm
                 1 => a.Group == Group.Always,
                 2 => a.Group == Group.Scheduled,
                 3 => a.Group == Group.Blocked && a.RuleId is not null,
-                4 => a.RuleId is null,
+                4 => a.IsUnsorted,
                 5 => a.GroupId == "games",
                 _ => true,
             }).ToList();
@@ -701,7 +702,22 @@ internal sealed class ParentForm : ChromeForm
         radios.Controls.Add(_allowUnlisted, 1, 0);
         _blockUnlisted.Click += async (_, _) => await SetDefaultAsync(Group.Blocked);
         _allowUnlisted.Click += async (_, _) => await SetDefaultAsync(Group.Always);
+        var checkRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 48, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        checkRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        checkRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var checkHint = Theme.Label("Leave open what is running now, until you sort it on the Apps page.", Theme.Body, Theme.TextSecondary);
+        checkHint.Anchor = AnchorStyles.Left;
+        var checkPrograms = new FlatButton("Check running programs") { Anchor = AnchorStyles.Right };
+        checkPrograms.Click += async (_, _) =>
+        {
+            checkPrograms.SetBusy("Checking…");
+            await SendAsync(new IpcRequest { Command = IpcCommands.CheckPrograms }, "Checked the running programs.");
+            if (!IsDisposed) checkPrograms.SetBusy(null);
+        };
+        checkRow.Controls.Add(checkHint, 0, 0);
+        checkRow.Controls.Add(checkPrograms, 1, 0);
         unlisted.Controls.Add(radios);
+        unlisted.Controls.Add(checkRow);
         unlisted.Controls.Add(unlistedTitle);
 
         var pinCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
@@ -752,7 +768,7 @@ internal sealed class ParentForm : ChromeForm
         emailCard.Controls.Add(emailGrid);
 
 
-        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 150),
+        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 198),
             (sortCard, SizeType.Absolute, 110), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
     }
 
@@ -857,6 +873,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task SetDefaultAsync(Group group)
     {
         if (_last?.DefaultGroup == group) return;
+        if (group == Group.Blocked) ShowMessage(true, "One moment…");
         await SendAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
             group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
     }
@@ -1233,13 +1250,22 @@ internal sealed class ParentForm : ChromeForm
             : $"Today: {Count(ActivityType.Blocked)} closed · {Count(ActivityType.Asked)} asked for more time · {Count(ActivityType.Allowed)} allowed · {Count(ActivityType.Declined)} declined{(Count(ActivityType.LimitReached) > 0 ? $" · {Count(ActivityType.LimitReached)} daily limit reached" : "")}. Kept on this PC for 30 days.";
     }
 
+    /// <summary>What to say after the running programs were checked.</summary>
+    private static string LeftOpen(int? count) => count switch
+    {
+        null => "",
+        0 => " Every running program is known or sorted.",
+        1 => " 1 unknown program was left open. Sort it under New on the Apps page.",
+        _ => $" {count} unknown programs were left open. Sort them under New on the Apps page.",
+    };
+
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)
     {
         _idle.Reset();
         UseWaitCursor = true;
         var response = await SendChecked(request with { Pin = _pin });
         UseWaitCursor = false;
-        ShowMessage(response.Ok, response.Ok ? successMessage : response.Error);
+        ShowMessage(response.Ok, response.Ok ? successMessage + LeftOpen(response.LeftOpen) : response.Error);
         if (response.Ok && response.Status is not null) ShowStatus(response.Status);
         return response.Ok;
     }

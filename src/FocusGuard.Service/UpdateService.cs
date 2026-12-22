@@ -68,6 +68,7 @@ public sealed class UpdateService : BackgroundService
             {
                 _log.LogWarning(ex, "Could not refresh the list of known programs; keeping the last good one");
             }
+            _runtime.SettleChecked();
             try
             {
                 await CheckAndInstallAsync(stoppingToken, reopenParent);
