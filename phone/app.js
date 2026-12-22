@@ -672,7 +672,8 @@ const chooseSite = s => chooseGroup(s, { do: 'setSiteGroup', site: s.site }, s.r
 
 function siteRules(data) {
   const blocked = data.defaultGroup === 'Blocked';
-  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? 'On, in Chrome, Edge and Brave.';
+  const others = data.otherBrowsers.length > 0 ? `You’ve allowed ${data.otherBrowsers.join(' and ')}, where the rules don’t work.` : 'Other browsers are blocked.';
+  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in Chrome, Edge and Brave. ${others}`;
   return h('section', { class: 'card' },
     toggle('site-switch', 'Website rules', hint, data.on, busy(async () => {
       const words = data.on ? `Every website will work on ${pcName()} until you turn them back on.` : [
