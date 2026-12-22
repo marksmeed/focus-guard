@@ -74,15 +74,19 @@ if ($webview) {
         $started.Refresh()
         Write-Host "NOTE  WebView2 started by hand stays open, window '$($started.MainWindowTitle)' $($started.MainWindowHandle)"
         $result = & $service check-webview $started.Id
-        Check 'WebView2 from PowerShell is not left open' (($result -contains 'leftopen=False') -and ($result -match 'host=.*(pwsh|powershell)\.exe')) ($result -join ' ')
+        Check 'WebView2 from PowerShell is not left open' (($result -contains 'leftopen=False') -and (($result -join ' ') -match 'host=.*(pwsh|powershell)\.exe')) ($result -join ' ')
         Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue
     }
 } else { Write-Host 'SKIP  WebView2 is not installed on this machine' }
-# A real WebView2 host that PowerShell starts itself: the chain has to be read correctly for any child process.
+# Windows may keep its own copy as well (shown only).
+$own = "$env:WINDIR\System32\Microsoft-Edge-WebView\msedgewebview2.exe"
+if (Test-Path $own) { Write-Host "NOTE  Windows' own WebView2: $((& $service check-app $own) -join ' ') owner=$((Get-Acl $own).Owner)" }
+else { Write-Host "NOTE  Windows has no WebView2 of its own here" }
+# The program that started another has to be read correctly, whatever the program is.
 $child = Start-Process cmd.exe -ArgumentList '/c ping -n 20 127.0.0.1' -PassThru -WindowStyle Hidden
 Start-Sleep -Seconds 1
 $result = & $service check-webview $child.Id
-Check 'the program that started another is found' ($result -match 'host=.*(pwsh|powershell)\.exe') ($result -join ' ')
+Check 'the program that started another is found' (($result -join ' ') -match 'host=.*(pwsh|powershell)\.exe') ($result -join ' ')
 Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
 
 $updater = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"

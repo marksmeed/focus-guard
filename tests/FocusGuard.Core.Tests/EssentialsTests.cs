@@ -16,5 +16,6 @@ public class EssentialsFolderTests
         Assert.True(Essentials.IsEssential(@"C:\Windows\explorer.exe", f));
         Assert.False(Essentials.IsEssential(@"C:\Windows\System32\mstsc.exe", f));
         Assert.False(Essentials.IsEssential(@"C:\Windows\System32\mshta.exe", f));
+        Assert.False(Essentials.IsEssential(@"C:\Windows\System32\Microsoft-Edge-WebView\msedgewebview2.exe", f)); // judged by its host
     }
 }

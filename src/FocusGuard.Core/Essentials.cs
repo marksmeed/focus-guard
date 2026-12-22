@@ -30,7 +30,7 @@ public static class Essentials
     {
         "mstsc.exe", "msrdc.exe", "msra.exe", "quickassist.exe", "WindowsSandbox.exe", "WindowsSandboxClient.exe",
         "WindowsSandboxRemoteSession.exe", "vmconnect.exe", "hh.exe", "mshta.exe", "wsl.exe", "wslhost.exe",
-        "wslg.exe", "bash.exe", "iexplore.exe",
+        "wslg.exe", "bash.exe", "iexplore.exe", "msedgewebview2.exe",
     };
 
     /// <summary>FocusGuard's own programs, the only ones exempt in its install folder.</summary>

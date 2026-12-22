@@ -29,17 +29,18 @@ public sealed class ProcessEnforcer : BackgroundService
     }
 
     /// <summary>
-    /// A program in the Windows folder, or in one of Windows' own Store packages, that a person put there. The parent
-    /// hears about it.
+    /// A program in the Windows folder that a person put there. The parent hears about it.
     /// </summary>
     private void NoteIfPlacedInWindows(string path)
     {
-        var inWindows = path.StartsWith(_folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
-        if (!inWindows && PcHelpers.PackageOf(path, _folders) is null) return;
+        if (!InWindowsFolder(path)) return;
         if (ProgramFiles.PlacedByPerson(path))
             _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
-                $"Running from {(inWindows ? "the Windows folder" : "a folder that belongs to Windows")}, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
+                $"Running from the Windows folder, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
     }
+
+    private static bool InWindowsFolder(string path) =>
+        path.StartsWith(ProgramFiles.Folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// Whether to leave a program on no list open: one the PC needs, or a WebView2 (a web browser other programs show
@@ -48,8 +49,10 @@ public sealed class ProcessEnforcer : BackgroundService
     private static bool LeaveOpen(int processId, string path, RuleEngine engine, DateTimeOffset now)
     {
         if (!PcHelpers.IsWebView(path)) return ProgramFiles.IsHelper(processId, path);
-        // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it.
-        if (!Signers.IsBy(ProgramFiles.FactsFor(path).Publisher, "Microsoft Corporation")) return false;
+        // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it. Files that are part
+        // of Windows can be signed in a separate catalogue instead, so there it must be one that no person put there.
+        if (InWindowsFolder(path) ? ProgramFiles.PlacedByPerson(path)
+                : !Signers.IsBy(ProgramFiles.FactsFor(path).Publisher, "Microsoft Corporation")) return false;
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
             var app = new AppInfo(host, ProgramFiles.FactsFor(host).Publisher);
@@ -142,7 +145,6 @@ public sealed class ProcessEnforcer : BackgroundService
                 var rule = engine.MatchApp(app);
                 if (rule is null)
                 {
-                    NoteIfPlacedInWindows(path);
                     if (LeaveOpen(process.Id, path, engine, now)) continue;
                 }
                 if (rule is null && _runtime.TryAutoSort(path, GetDisplayName(path), now))

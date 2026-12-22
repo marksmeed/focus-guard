@@ -18,8 +18,7 @@ internal static class ProgramFiles
     private static readonly ProgramFacts Unknown = new(null, "");
 
     /// <summary>True for a background program Windows or the hardware needs (see <see cref="PcHelpers"/>).</summary>
-    public static bool IsHelper(string path) =>
-        PcHelpers.IsHelper(path, Folders, Lookup) && !(PcHelpers.PackageOf(path, Folders) is not null && PlacedByPerson(path));
+    public static bool IsHelper(string path) => PcHelpers.IsHelper(path, Folders, Lookup);
 
     /// <summary>The same for a running program, which in a Store package must have been started as part of that package.</summary>
     public static bool IsHelper(int processId, string path) =>
@@ -47,7 +46,8 @@ internal static class ProgramFiles
 
     /// <summary>
     /// Windows' own files belong to TrustedInstaller or SYSTEM. True for one that belongs to an administrator or a user,
-    /// so was put there by a person. False when the owner can't be read.
+    /// so was put there by a person. False when the owner can't be read. Only for the Windows folder: Store packages that
+    /// an administrator installed belong to Administrators, however genuine they are.
     /// </summary>
     public static bool PlacedByPerson(string path)
     {
