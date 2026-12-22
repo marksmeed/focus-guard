@@ -17,9 +17,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Check relay.php against a real database
-        run: |
+        run: | # No opcache: it can keep using the old config for 2 seconds after the change below.
           echo test | php server/relay-setup.php "$RUNNER_TEMP/relay" "mysql:host=127.0.0.1;dbname=fg" fg
-          FG_RELAY_CONFIG="$RUNNER_TEMP/relay/config.php" PHP_CLI_SERVER_WORKERS=6 php -S localhost:8080 -t server > /dev/null 2>&1 &
+          FG_RELAY_CONFIG="$RUNNER_TEMP/relay/config.php" PHP_CLI_SERVER_WORKERS=6 php -d opcache.enable=0 -S localhost:8080 -t server > /dev/null 2>&1 &
           sleep 2
           php server/relay-test.php http://localhost:8080/api/relay.php "$RUNNER_TEMP/relay/config.php"
           echo 'Again, with a Worker that never answers'
