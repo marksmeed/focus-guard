@@ -255,7 +255,11 @@ public sealed class RuleEngine
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
-        if (group == Group.Always || IsAlways(rule))
+        var mode = ActiveMode(now);
+        var homework = mode?.Kind == OverrideKind.HomeworkMode;
+        // A group's own homework setting decides in homework mode, even for a group that is always allowed otherwise.
+        var modeGroup = rule is { Group: Group.Scheduled } ? GroupOf(rule) : null;
+        if (group == Group.Always || (IsAlways(rule) && !(homework && modeGroup is { InHomework: false })))
             return Decision.Allow("Always allowed", rule);
 
         // A parent unlocking this specific item wins over homework mode: it is the more specific instruction.
@@ -263,9 +267,10 @@ public sealed class RuleEngine
                 (o.RuleId == ruleId || (rule is null && unlistedAppId is not null && o.RuleId == unlistedAppId))))
             return Decision.Allow("Unlocked by a parent", rule);
 
-        var mode = ActiveMode(now);
-        if (mode?.Kind == OverrideKind.HomeworkMode)
-            return Decision.Block("Homework mode is on", rule, mode.Until);
+        if (homework)
+            return modeGroup is { InHomework: true }
+                ? Decision.Allow($"{modeGroup.Name} is allowed in homework mode", rule)
+                : Decision.Block("Homework mode is on", rule, mode!.Until);
         if (mode?.Kind == OverrideKind.FreeTime)
             return Decision.Allow("Free time", rule);
 
@@ -275,9 +280,9 @@ public sealed class RuleEngine
             var appGroup = GroupOf(rule);
             if (IsInSchedule(schedule, now))
             {
-                if (appGroup is { DailyLimitMinutes: > 0 } limited &&
-                    UsedSeconds(limited.Id, now) + ExtraSeconds(from, now) >= limited.DailyLimitMinutes.Value * 60)
-                    return Decision.Block($"{limited.Name} limit reached for today", rule, NextStartAfterToday(schedule, now));
+                if (appGroup is not null && LimitToday(appGroup, now) is { } minutes &&
+                    UsedSeconds(appGroup.Id, now) + ExtraSeconds(from, now) >= minutes * 60)
+                    return Decision.Block($"{appGroup.Name} limit reached for today", rule, NextStartAfterToday(schedule, now));
                 return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
             }
             return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule, NextWindowStart(schedule, now));
@@ -310,6 +315,9 @@ public sealed class RuleEngine
     private bool IsBlockedBrowser(string? unlistedAppId) =>
         _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
 
+    /// <summary>The group's limit in minutes for the local day it is now (school day or weekend), or null for none.</summary>
+    public int? LimitToday(AppGroup group, DateTimeOffset now) => group.LimitOn(TimeZoneInfo.ConvertTime(now, _zone).DayOfWeek);
+
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>
         TimeZoneInfo.ConvertTime(now, _zone).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -330,7 +338,8 @@ public sealed class RuleEngine
     {
         if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { AlwaysAllowed: false } group) return null;
         if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id)) return null;
-        if (ActiveMode(now) is not null) return null;
+        // In homework mode a group allowed for homework keeps counting towards its daily limit, but isn't closed by it.
+        if (ActiveMode(now) is { } mode) return mode.Kind == OverrideKind.HomeworkMode && group.InHomework ? group : null;
         return IsInSchedule(group.Schedule, now) ? group : null;
     }
 
@@ -412,9 +421,9 @@ public sealed class RuleEngine
         var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
         if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
-        if (GroupUsingTime(rule, now) is { DailyLimitMinutes: > 0 } limited)
+        if (GroupUsingTime(rule, now) is { } limited && LimitToday(limited, now) is { } todays)
         {
-            var left = limited.DailyLimitMinutes.Value * 60 - UsedSeconds(limited.Id, now);
+            var left = todays * 60 - UsedSeconds(limited.Id, now);
             var end = now.AddSeconds(Math.Max(left, 0));
             if (end <= limit) candidates.Add(end);
         }

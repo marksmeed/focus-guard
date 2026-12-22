@@ -416,3 +416,55 @@ internal sealed class Toast : Form
         toast._timer.Start();
     }
 }
+
+/// <summary>Asks for a daily limit in hours and minutes, for a time not on the Schedule page's buttons.</summary>
+internal sealed class LimitDialog : StyledDialog
+{
+    private readonly TextBox _hours = new() { Width = 60, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
+    private readonly TextBox _minutes = new() { Width = 60, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
+    private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
+
+    public int Minutes { get; private set; }
+
+    public LimitDialog(string groupName, int? current)
+        : base("FocusGuard", "Daily limit", "\uE916", Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterParent;
+        var hint = Theme.Label($"The most time the apps in {groupName} can be used each day.", Theme.Body, Theme.TextSecondary);
+        hint.MaximumSize = new Size(DialogWidth - 48, 0);
+        hint.Margin = new Padding(0, 0, 0, 10);
+        Body.Controls.Add(hint);
+        if (current is > 0) { _hours.Text = (current.Value / 60).ToString(); _minutes.Text = (current.Value % 60).ToString(); }
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 4, 0, 8) };
+        Label Unit(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(6, 10, 16, 0) };
+        row.Controls.Add(new FieldFrame(_hours, 60, 40) { Margin = Padding.Empty });
+        row.Controls.Add(Unit("hours"));
+        row.Controls.Add(new FieldFrame(_minutes, 60, 40) { Margin = Padding.Empty });
+        row.Controls.Add(Unit("minutes"));
+        Body.Controls.Add(row);
+        Body.Controls.Add(_error);
+        var ok = AddButton("OK", FlatButton.Kind.Primary);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ok.Click += (_, _) =>
+        {
+            var total = Parse(_hours.Text, _minutes.Text);
+            if (total is null) { _error.Text = "Type whole numbers, such as 0 hours 45 minutes."; return; }
+            if (total < 1 || total > 24 * 60) { _error.Text = "Choose between 1 minute and 24 hours."; return; }
+            Minutes = total.Value;
+            DialogResult = DialogResult.OK;
+        };
+        Shown += (_, _) => { _hours.Focus(); _hours.SelectAll(); };
+    }
+
+    /// <summary>Hours and minutes as typed (either may be empty) to total minutes, or null if they aren't whole numbers.</summary>
+    internal static int? Parse(string hours, string minutes)
+    {
+        int Part(string s) => string.IsNullOrWhiteSpace(s) ? 0 : int.TryParse(s.Trim(), out var n) && n >= 0 ? n : -1;
+        var h = Part(hours);
+        var m = Part(minutes);
+        if (h < 0 || m < 0 || m > 59) return null;
+        return h * 60 + m;
+    }
+}

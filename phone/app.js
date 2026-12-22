@@ -84,6 +84,15 @@ const day = d => {
   return new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 const long = m => m === ALL_DAY ? 'the rest of today' : m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
+// What works in homework mode: always-allowed apps, plus groups the parent allows for homework (same words as the PC).
+const homeworkLine = (groups = []) => {
+  const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  const allowed = groups.filter(g => g.homework).map(g => g.name);
+  const closed = groups.filter(g => g.closedInHomework).map(g => g.name);
+  if (allowed.length === 0 && closed.length === 0) return 'Only always-allowed apps work.';
+  const line = allowed.length === 0 ? 'Always-allowed apps work' : `Always-allowed apps work, and ${list(allowed)}`;
+  return closed.length === 0 ? `${line}.` : `${line}, but not ${list(closed)}.`;
+};
 const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 
 const now = () => pc?.data.now;
@@ -399,7 +408,7 @@ function statusOf(s) {
   if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Every app works.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, s.learning ? 'Blocked and timed apps are closed. A game FocusGuard doesn’t know can stay open until you start blocking on the PC.' : 'Only always-allowed apps work.'];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, s.learning ? `${homeworkLine(s.groups)} A game FocusGuard doesn’t know can stay open until you start blocking on the PC.` : homeworkLine(s.groups)];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
   if (s.learning?.finished) return ['amber', 'shield', 'Finished learning', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
@@ -615,7 +624,7 @@ function chooseGroup(item, command, more) {
     await tell({ ...command, group, groupId }, `${item.name}: ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
   sheet(item.name, [h('ul', { class: 'pick' },
-    option('Always allowed', 'Works at any time, even in homework mode.', sorted && item.group === 'Always', 'Always'),
+    option('Always allowed', 'Works at any time, and in homework mode unless you change that on the PC.', sorted && item.group === 'Always', 'Always'),
     (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
     option('Blocked', 'Only works when you allow it.', sorted && item.group === 'Blocked', 'Blocked')), more]);
 }

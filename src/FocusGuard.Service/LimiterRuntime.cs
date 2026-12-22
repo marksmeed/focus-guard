@@ -433,11 +433,14 @@ public sealed class LimiterRuntime
 
     public bool CannotLock(int session) => _cannotLock.Contains(session);
 
-    /// <summary>The rules as they are in homework mode, without anything a parent has unlocked.</summary>
+    /// <summary>
+    /// The rules as they are in homework mode, without anything a parent has unlocked or allowed for homework:
+    /// only always-allowed apps.
+    /// </summary>
     public RuleEngine CreateStrictEngine(DateTimeOffset now)
     {
         lock (_gate)
-            return new RuleEngine(_config, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+            return new RuleEngine(_config with { Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList() }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
     }
 
     public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
@@ -1043,10 +1046,11 @@ public sealed class LimiterRuntime
     /// </summary>
     public void AddUsage(IReadOnlyCollection<string> groupIds, int seconds, DateTimeOffset now)
     {
-        var reached = new List<AppGroup>();
+        var reached = new List<(AppGroup Group, int Limit)>();
         lock (_gate)
         {
-            var day = new RuleEngine(_config, _state, RulesZone(_config)).DayKey(now);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            var day = engine.DayKey(now);
             var newDay = _state.Usage.Day != day;
             if (groupIds.Count == 0 && !newDay) return;
             var map = newDay ? new Dictionary<string, int>() : new Dictionary<string, int>(_state.Usage.Seconds);
@@ -1054,16 +1058,16 @@ public sealed class LimiterRuntime
             {
                 var before = map.GetValueOrDefault(id);
                 map[id] = before + seconds;
-                if (_config.Groups.FirstOrDefault(g => g.Id == id) is { DailyLimitMinutes: > 0 } g &&
-                    before < g.DailyLimitMinutes.Value * 60 && map[id] >= g.DailyLimitMinutes.Value * 60)
-                    reached.Add(g);
+                if (_config.Groups.FirstOrDefault(g => g.Id == id) is { } g && engine.LimitToday(g, now) is { } limit &&
+                    before < limit * 60 && map[id] >= limit * 60)
+                    reached.Add((g, limit));
             }
             _state = _state with { Usage = new GroupUsage { Day = day, Seconds = map } };
             if (newDay || reached.Count > 0 || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
         }
-        foreach (var g in reached)
+        foreach (var (g, limit) in reached)
             RecordActivity(new ActivityEntry(now, ActivityType.LimitReached, g.Name,
-                $"Used today's {ActivityLog.Duration(g.DailyLimitMinutes!.Value)}"));
+                $"Used today's {ActivityLog.Duration(limit)}"));
     }
 
     /// <summary>Writes today's usage now, e.g. when the service stops.</summary>
@@ -1359,6 +1363,7 @@ public sealed class LimiterRuntime
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
+                LimitToday = _config.Groups.Where(g => engine.LimitToday(g, now) is not null).ToDictionary(g => g.Id, g => engine.LimitToday(g, now)!.Value),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()

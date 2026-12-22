@@ -28,7 +28,7 @@ time, with nothing that says whose PC it is.
 Parent overrides, all with an end time:
 
 - **Free time:** everything is allowed.
-- **Homework mode:** only the Always group is allowed, even inside scheduled windows.
+- **Homework mode:** only always-allowed apps work, even inside scheduled windows, plus any app group the parent has set to "Allow in homework mode" (its time still counts towards its daily limit, but doesn't close it until homework mode ends). An always-allowed group with that switch off is closed in homework mode.
 - **Unlock one item:** one app or site (or everything unlisted) is allowed.
 
 ## Status

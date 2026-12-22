@@ -85,4 +85,50 @@ public class DailyLimitTests
         var (config, _) = Setup();
         Assert.Throws<ArgumentException>(() => AppGroups.Save(config, config.Groups[0] with { DailyLimitMinutes = 2000 }));
     }
+
+    [Fact]
+    public void WeekendLimitAppliesOnSaturdayAndSunday()
+    {
+        var (config, rule) = Setup();
+        config = AppGroups.Save(config, config.Groups[0] with { WeekendLimitMinutes = 180 }).Config;
+        // Monday 21st: the school-day hour.
+        Assert.False(new RuleEngine(config, Used(60), TimeZoneInfo.Utc).Evaluate(rule, At(17)).Allowed);
+        // Saturday 26th: three hours.
+        Assert.True(new RuleEngine(config, Used(120, "2026-12-26"), TimeZoneInfo.Utc).Evaluate(rule, At(17, 0, 26)).Allowed);
+        Assert.False(new RuleEngine(config, Used(180, "2026-12-26"), TimeZoneInfo.Utc).Evaluate(rule, At(17, 0, 26)).Allowed);
+        Assert.Equal(180, new RuleEngine(config, new LimiterState(), TimeZoneInfo.Utc).LimitToday(config.Groups[0], At(17, 0, 27)));
+    }
+
+    [Fact]
+    public void AnOldLimitCountsForWeekendsToo()
+    {
+        var (config, rule) = Setup(); // No weekend limit set, as in groups saved before there was one.
+        Assert.Null(config.Groups[0].WeekendLimitMinutes);
+        Assert.False(new RuleEngine(config, Used(60, "2026-12-26"), TimeZoneInfo.Utc).Evaluate(rule, At(17, 0, 26)).Allowed);
+    }
+
+    [Fact]
+    public void NoLimitAtWeekendsOnly()
+    {
+        var (config, rule) = Setup();
+        config = AppGroups.Save(config, config.Groups[0] with { WeekendLimitMinutes = 0 }).Config;
+        Assert.True(new RuleEngine(config, Used(500, "2026-12-26"), TimeZoneInfo.Utc).Evaluate(rule, At(19, 0, 26)).Allowed);
+        Assert.False(new RuleEngine(config, Used(60), TimeZoneInfo.Utc).Evaluate(rule, At(17)).Allowed);
+        Assert.Null(config.Groups[0].LimitOn(DayOfWeek.Sunday));
+    }
+
+    [Fact]
+    public void ACustomLimitLikeFortyFiveMinutesWorks()
+    {
+        var (config, rule) = Setup(limit: 45);
+        Assert.True(new RuleEngine(config, Used(44), TimeZoneInfo.Utc).Evaluate(rule, At(17)).Allowed);
+        Assert.False(new RuleEngine(config, Used(45), TimeZoneInfo.Utc).Evaluate(rule, At(17)).Allowed);
+    }
+
+    [Fact]
+    public void WeekendLimitMustBeWithinADay()
+    {
+        var (config, _) = Setup();
+        Assert.Throws<ArgumentException>(() => AppGroups.Save(config, config.Groups[0] with { WeekendLimitMinutes = 1441 }));
+    }
 }

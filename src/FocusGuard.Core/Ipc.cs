@@ -281,6 +281,10 @@ public sealed record StatusInfo
     public bool IsAlways(Group group, string? groupId) =>
         group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed));
 
+    /// <summary>True for something that is never closed, homework mode included, so there's nothing to ask for or unlock.</summary>
+    public bool NeverCloses(Group group, string? groupId) =>
+        group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed && g.InHomework));
+
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch
     {
@@ -292,6 +296,8 @@ public sealed record StatusInfo
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();
+    /// <summary>Today's limit in minutes for each limited app group (by id): the school-day or the weekend one.</summary>
+    public Dictionary<string, int> LimitToday { get; init; } = new();
     /// <summary>Today so far: apps closed, requests for more time, and "check this" alerts.</summary>
     public int ClosedToday { get; init; }
     public int AskedToday { get; init; }
