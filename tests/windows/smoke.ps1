@@ -234,7 +234,11 @@ foreach ($what in 'file', 'folder') {
     $right = if ($what -eq 'file') { ($result -contains 'ownfile=Yes') -and ($result -contains "path=$work\a\two.exe") } else { $result -contains 'ownfile=No' }
     Check "own file ($what): after another took its place" $right ($result -join ' ')
     if ($what -eq 'folder') {
-        $held = [IO.File]::Open("$work\a\one.exe", 'Open', 'Read', 'None')
+        # Windows' own virus check can still be reading the new file for a moment.
+        $held = $null
+        for ($try = 0; -not $held; $try++) {
+            try { $held = [IO.File]::Open("$work\a\one.exe", 'Open', 'Read', 'None') } catch { if ($try -ge 20) { throw }; Start-Sleep -Milliseconds 500 }
+        }
         $result = & $service check-process $running.Id
         $held.Dispose()
         Check 'own file: not confirmed while the file is in use' ($result -contains 'ownfile=NotConfirmed') ($result -join ' ')
