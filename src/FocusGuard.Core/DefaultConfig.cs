@@ -15,6 +15,9 @@ public static class DefaultConfig
     {
         @"%ProgramFiles%\Microsoft Office\", @"%ProgramFiles(x86)%\Microsoft Office\", @"%ProgramFiles%\WindowsApps\Microsoft.Office.",
     };
+    // Minecraft: Java Edition from the Microsoft Store runs its own Java from inside its package folder.
+    private const string MinecraftJavaStore = @"\Microsoft.4297127D64EC6_";
+
     private static List<string> OfficeSigner() => new() { "O=Microsoft Corporation" };
 
     /// <summary>
@@ -26,6 +29,11 @@ public static class DefaultConfig
         var changed = false;
         var rules = config.Rules.Select(r =>
         {
+            if (r.Id == "minecraft" && r.Kind == RuleKind.App && r.PathContains.Count > 0 && !r.PathContains.Contains(MinecraftJavaStore))
+            {
+                changed = true;
+                return r with { PathContains = r.PathContains.Append(MinecraftJavaStore).ToList() };
+            }
             if (r.Kind != RuleKind.App || r.SignedBy.Count > 0 || r.PathContains.Count > 0 || r.Publishers.Count > 0) return r;
             Rule? updated = r.Id switch
             {
@@ -68,7 +76,7 @@ public static class DefaultConfig
             {
                 Id = "minecraft", Name = "Minecraft", Group = Group.Scheduled,
                 ExeNames = new() { "Minecraft.Windows.exe", "MinecraftLauncher.exe" },
-                PathContains = new() { @"\.minecraft\", @"\Minecraft Launcher\" },
+                PathContains = new() { @"\.minecraft\", @"\Minecraft Launcher\", MinecraftJavaStore },
                 Schedule = new()
                 {
                     new() { Days = Weekdays, Start = new TimeOnly(18, 0), End = new TimeOnly(19, 30) },

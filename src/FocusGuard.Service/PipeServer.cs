@@ -44,6 +44,8 @@ public sealed class PipeServer : BackgroundService
             catch (Exception ex)
             {
                 _log.LogError(ex, "Pipe accept failed");
+                if (!_firstCreated && ex is UnauthorizedAccessException or IOException)
+                    _runtime.Alert("pipe-taken", "FocusGuard", "Another program was using FocusGuard's connection to the tray. FocusGuard keeps trying.", TimeSpan.FromHours(1));
                 await Task.Delay(1000, stoppingToken);
             }
             finally
@@ -53,7 +55,9 @@ public sealed class PipeServer : BackgroundService
         }
     }
 
-    private static NamedPipeServerStream CreatePipe()
+    private bool _firstCreated;
+
+    private NamedPipeServerStream CreatePipe()
     {
         var security = new PipeSecurity();
         security.AddAccessRule(new PipeAccessRule(
@@ -64,7 +68,8 @@ public sealed class PipeServer : BackgroundService
             PipeAccessRights.FullControl, AccessControlType.Allow));
         return NamedPipeServerStreamAcl.Create(
             Ipc.PipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 4096, 4096, security);
+            PipeTransmissionMode.Byte, PipeOptions.Asynchronous | (_firstCreated ? 0 : PipeOptions.FirstPipeInstance), 4096, 4096, security)
+            .Also(() => _firstCreated = true);
     }
 
     private async Task HandleAsync(NamedPipeServerStream pipe, CancellationToken ct)
@@ -409,4 +414,13 @@ public sealed class PipeServer : BackgroundService
         return local.Date == TrustedClock.Now.Date ? local.ToString("HH:mm") : local.ToString("ddd HH:mm");
     }
 
+}
+
+internal static class PipeExtensions
+{
+    public static T Also<T>(this T value, Action action)
+    {
+        action();
+        return value;
+    }
 }
