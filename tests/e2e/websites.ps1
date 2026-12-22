@@ -201,9 +201,11 @@ Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
 VideoTimes $true
 Start-Sleep 4
-StartBrowser $edge 9333 @("http://other.test:$port/", "http://video.test:$port/")
+StartBrowser $edge 9333 @("http://other.test:$port/")
 Check 'Edge: an unlisted site is blocked' 40 { HasTab 'other.test' }
 Write-Host "      tab names: $(TabNames)"
+# Opened as a child would, so its tab is the one showing. (A tab never looked at is dealt with when it is.)
+Open "http://video.test:$port/"
 Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
 Start-Sleep 6
 VideoTimes $false

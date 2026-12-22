@@ -166,11 +166,13 @@ Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
 
 # ---- The child's side: a blocked app, then asking for time
+Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force # This machine starts one by itself.
+Start-Sleep 3
+if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { Press 'FocusGuard' 'OK' }
 Start-Process $apps['Roblox'][0]
 Start-Sleep 7
 WholeScreen 'child-desktop'
 Shot 'closing-soon' 'FocusGuard'
-Press 'FocusGuard' '30 min'
 Press 'FocusGuard' 'Ask a parent'
 Start-Sleep 1
 Shot 'asked' 'FocusGuard'
