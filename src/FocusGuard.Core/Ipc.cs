@@ -71,6 +71,10 @@ public static class IpcCommands
     public const string Activity = "activity";
     /// <summary>A parent has seen the things to check up to SeenUpTo, so the Now page stops counting them. Needs the PIN.</summary>
     public const string AlertsSeen = "alertsSeen";
+    /// <summary>A parent has seen what FocusGuard changed by itself up to SeenUpTo. Needs the PIN.</summary>
+    public const string ChangesSeen = "changesSeen";
+    /// <summary>Take an app out of the group FocusGuard put it in (RuleId, from the Activity entry). Needs the PIN.</summary>
+    public const string UndoChange = "undoChange";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
     public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
@@ -165,7 +169,7 @@ public sealed record IpcRequest
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
     public string? Note { get; init; }
-    /// <summary>For <see cref="IpcCommands.AlertsSeen"/>: the time of the newest thing to check the parent saw.</summary>
+    /// <summary>For <see cref="IpcCommands.AlertsSeen"/> and <see cref="IpcCommands.ChangesSeen"/>: the time of the newest one the parent saw.</summary>
     public DateTimeOffset? SeenUpTo { get; init; }
 
     /// <summary>The items it is about: RuleIds, or else RuleId. Empty when neither is given.</summary>
@@ -198,6 +202,8 @@ public sealed record IpcResponse
     public List<FoundItem>? Found { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
+    /// <summary>For UndoChange: what happened, for the parent.</summary>
+    public string? Said { get; init; }
 
     /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
     public List<SiteVerdict>? Verdicts { get; init; }
@@ -302,6 +308,9 @@ public sealed record StatusInfo
     public int ClosedToday { get; init; }
     public int AskedToday { get; init; }
     public int AlertsToday { get; init; }
+    /// <summary>How many things FocusGuard changed by itself that no parent has looked at yet, and when the newest was.</summary>
+    public int ChangesUnseen { get; init; }
+    public DateTimeOffset? ChangesUpTo { get; init; }
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
     /// <summary>The FocusGuard version running, e.g. "0.2.0".</summary>
     public string AppVersion { get; init; } = "";

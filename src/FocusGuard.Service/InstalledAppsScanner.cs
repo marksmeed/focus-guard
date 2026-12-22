@@ -47,6 +47,7 @@ public sealed class InstalledAppsScanner : BackgroundService
                     _runtime.AutoSortKnownApps();
                     _runtime.StoreAsked = true;
                 }
+                _runtime.FirstLookDone();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

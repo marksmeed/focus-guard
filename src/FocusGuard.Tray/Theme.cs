@@ -332,6 +332,26 @@ internal sealed class Segmented : Control
         Invalidate();
     }
 
+    /// <summary>Wider parts for longer words, instead of all the same.</summary>
+    public bool FitWords { get; init; }
+
+    /// <summary>Where one of the choices is drawn.</summary>
+    private Rectangle Cell(int index)
+    {
+        if (!FitWords)
+        {
+            var w = (float)Width / _items.Count;
+            return new Rectangle((int)(index * w), 0, (int)w, Height - 1);
+        }
+        var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
+        var spare = (Width - words.Sum()) / (float)_items.Count;
+        var left = words.Take(index).Sum() + index * spare;
+        return new Rectangle((int)left, 0, (int)(words[index] + spare), Height - 1);
+    }
+
+    /// <summary>The narrowest this can be with room round every word.</summary>
+    public int NeededWidth => _items.Sum(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width + 12);
+
     public object? SelectedValue => _items.Count == 0 ? null : _items[_selected].Value;
     public int SelectedIndex => _selected;
     public int Count => _items.Count;
@@ -341,7 +361,7 @@ internal sealed class Segmented : Control
     {
         base.OnMouseClick(e);
         if (_items.Count == 0) return;
-        var i = Math.Clamp(e.X * _items.Count / Math.Max(1, Width), 0, _items.Count - 1);
+        var i = Enumerable.Range(0, _items.Count).FirstOrDefault(n => e.X < Cell(n).Right, _items.Count - 1);
         if (ItemClicking?.Invoke(i) == true) return;
         if (i == _selected) return;
         _selected = i;
@@ -363,10 +383,9 @@ internal sealed class Segmented : Control
             g.FillPath(white, path);
             g.DrawPath(pen, path);
         }
-        var w = (float)Width / _items.Count;
         for (var i = 0; i < _items.Count; i++)
         {
-            var cell = new Rectangle((int)(i * w), 0, (int)w, Height - 1);
+            var cell = Cell(i);
             if (i == _selected)
             {
                 using var sel = new SolidBrush(Theme.Accent);

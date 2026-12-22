@@ -222,7 +222,7 @@ public static class RuleEditor
             groupId = TimedGroup(config, rules[index], group, groupId);
             rules[index] = rules[index] with
             {
-                Group = group, GroupId = groupId, AutoSorted = false, Unchecked = false, Sha256 = null,
+                Group = group, GroupId = groupId, AutoSorted = false, Replaced = null, Unchecked = false, Sha256 = null,
                 // A program that was only left open for now, or a tool, was tied to its maker; a block covers every copy in the folder.
                 SignedBy = (rules[index].Unchecked || rules[index].WithHelpers) && !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.

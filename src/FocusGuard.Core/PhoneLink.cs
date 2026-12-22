@@ -15,6 +15,8 @@ public interface IPhoneHost
     void RelayTime(DateTimeOffset time) { }
     StatusInfo Status(DateTimeOffset now);
     List<ActivityEntry> Activity(DateTimeOffset now);
+    /// <summary>What FocusGuard changed by itself that no parent has looked at yet.</summary>
+    List<ActivityEntry> UnseenChanges(DateTimeOffset now) => new();
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
     /// <summary>The report a parent can send to FocusGuard (<see cref="AppReport"/>). Can take a minute.</summary>
@@ -104,7 +106,7 @@ public sealed class PhoneLink
 
     public List<PhoneSummary> Phones
     {
-        get { lock (_gate) return _data.Phones.Select(p => new PhoneSummary(p.Id, p.Name, p.PairedAt, p.Push is not null)).ToList(); }
+        get { lock (_gate) return _data.Phones.Select(p => SummaryOf(p)).ToList(); }
     }
 
     /// <summary>True when there is a reason to contact the relay.</summary>
@@ -349,6 +351,11 @@ public sealed class PhoneLink
                 Update(phone.Id, p => p with { Push = c.Push });
                 return new PhoneResult(c.Id, true);
 
+            case "setChangeAlerts":
+                if (c.On is not { } wanted) return new PhoneResult(c.Id, false, "Say whether to send them.");
+                Update(phone.Id, p => p with { NoChangeAlerts = !wanted });
+                return new PhoneResult(c.Id, true);
+
             case "invite":
                 try { return new PhoneResult(c.Id, true, Link: (await CreateOfferAsync(ct)).Link); }
                 catch (InvalidOperationException ex) { return new PhoneResult(c.Id, false, ex.Message); }
@@ -385,9 +392,11 @@ public sealed class PhoneLink
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
             case IpcCommands.SetSiteDefault:
+            case IpcCommands.ChangesSeen:
+            case IpcCommands.UndoChange:
                 return Run(phone, c, new IpcRequest
                 {
-                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin,
+                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin, SeenUpTo = c.SeenUpTo,
                 });
 
             default:
@@ -420,7 +429,7 @@ public sealed class PhoneLink
         });
     }
 
-    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null);
+    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null, !phone.NoChangeAlerts);
 
     private PhoneResult Run(PairedPhone phone, PhoneCommand c, IpcRequest request)
     {
@@ -504,6 +513,8 @@ public sealed class PhoneLink
                 lock (_gate) view.Notices.Remove(notice);
             }
 
+            await TellChangesAsync();
+
             view.AskAlerts.RemoveAll(sent => now - sent >= BusyPeriod);
             // One alert for everything asked for in one go.
             foreach (var ask in Asks.From(status.PendingRequests.Where(r => now - r.At < AlertWindow && r.At >= _started.AddMinutes(-2))))
@@ -528,9 +539,20 @@ public sealed class PhoneLink
             _host.Log($"Couldn't alert {phone.Name}; will try again", ex);
         }
 
-        async Task SendAsync(string title, string body, string about)
+        async Task TellChangesAsync()
         {
-            var alert = JsonSerializer.SerializeToUtf8Bytes(new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", waiting = Asks.From(status.PendingRequests).Count }, PhoneSnapshots.Json);
+            if (phone.NoChangeAlerts || !status.Enabled || status.ChangesUnseen == 0) return;
+            var told = phone.ChangesToldAt;
+            var changes = OwnChanges.ToTell(_host.UnseenChanges(now), told ?? phone.PairedAt, told?.ToOffset(now.Offset).Date == now.Date, now);
+            if (changes.Count == 0) return;
+            var (title, body) = OwnChanges.Notification(changes, _host.PcName);
+            await SendAsync(title, body, "changes", "changes");
+            Update(phone.Id, p => p with { ChangesToldAt = now });
+        }
+
+        async Task SendAsync(string title, string body, string about, string? open = null)
+        {
+            var alert = JsonSerializer.SerializeToUtf8Bytes(new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", open, waiting = Asks.From(status.PendingRequests).Count }, PhoneSnapshots.Json);
             var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(phone.Push.P256dh), PhoneCrypto.Decode(phone.Push.Auth));
             await _relay.PushAsync(pc, token, phone.Push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
         }

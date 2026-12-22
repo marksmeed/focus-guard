@@ -34,6 +34,13 @@ internal static class Program
         form.Size = form.MinimumSize;
         SaveWhole("now-busy-narrow");
         form.Size = size;
+        // The same with changes to look at, whose link is the longest.
+        var changed = status with { ClosedToday = 24, AskedToday = 5, ChangesUnseen = 13, Groups = new() { games }, UsedToday = new() { ["games"] = 5400 } };
+        form.ShowStatus(changed);
+        SaveWhole("now-changes");
+        form.Size = form.MinimumSize;
+        SaveWhole("now-changes-narrow");
+        form.Size = size;
         form.ShowStatus(status);
         // Learning mode: the Now page while it lasts and at its end, and what was found.
         var all = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
@@ -138,6 +145,20 @@ internal static class Program
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
+        // What FocusGuard changed by itself, with Undo on what can be undone.
+        var changes = new List<ActivityEntry>
+        {
+            new(now, ActivityType.Sorted, "Roblox", OwnChanges.WhySorted("Games", SuggestionSource.KnownApp)) { RuleId = "roblox", CanUndo = true },
+            OwnChanges.NewList(new SchoolSites { Sites = new() { "a.org" } }, new SchoolSites { Version = 4, Sites = new() { "a.org", "senecalearning.com", "sparxmaths.com" } }, now.AddMinutes(-9)),
+            OwnChanges.NowKnown(new[] { "HP Wolf Security" }, wereWaiting: true, now.AddMinutes(-20)),
+            OwnChanges.NewVersion("0.7.7", "0.7.9", now.AddDays(-1))!,
+        };
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { changes, "Nothing here yet", ActivityList.NoActivity });
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.Changed });
+        SaveWindow("activity-changes", form, check: false);
+        form.Size = form.MinimumSize;
+        SaveWindow("activity-changes-narrow", form, check: false);
+        form.Size = size;
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "settings" });

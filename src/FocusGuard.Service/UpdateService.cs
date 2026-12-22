@@ -128,8 +128,11 @@ public sealed class UpdateService : BackgroundService
         var lastUsed = ConfigVault.LoadKnownProgramsVersion();
         if (list.Version <= KnownPrograms.Current.Version || list.Version < lastUsed) return;
         _store.SaveDownloadedKnownPrograms(data, sig);
+        var (before, open) = (KnownPrograms.Current, _runtime.OpenByOurList());
         if (KnownPrograms.Use(list, lastUsed) == list.Version) ConfigVault.SaveKnownProgramsVersion(list.Version, _log);
         _log.LogInformation("Using version {Version} of the list of known programs", list.Version);
+        _runtime.RecordActivity(OwnChanges.NewList(before, KnownPrograms.Current, TrustedClock.Now));
+        _runtime.NoteNowOpen(open);
     }
 
     /// <summary>Downloads a newer signed list of the websites schools use, if there is one.</summary>
@@ -144,7 +147,9 @@ public sealed class UpdateService : BackgroundService
         var list = SchoolSites.Parse(data);
         if (list.Version <= SchoolSites.Current.Version) return;
         _store.SaveDownloadedSchoolSites(data, sig);
+        var before = SchoolSites.Current;
         SchoolSites.Use(list);
+        _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of school sites", list.Version);
     }
 

@@ -72,6 +72,13 @@ The phone sends its push subscription to the PC in a sealed message. The PC encr
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
 The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. Neither the relay nor the push service can read the alert, and the relay doesn't store it or where it goes, except as below.
 
+### What FocusGuard changed by itself
+
+When FocusGuard sorts an app, uses a newer list or updates itself, each phone gets one notification that covers all the changes no parent has looked at.
+It is sent at most once a day, between 9:00 and 20:00, once there has been no other change for 10 minutes. When it was sent is kept with the phone (`changesToldAt`),
+so a restart doesn't send it again, and it doesn't count towards the limit on requests. Each phone can turn it off (`setChangeAlerts`).
+`now` holds how many changes nobody has looked at (`changes`). Looking at them on any phone (`changesSeen`) or on the PC clears that everywhere.
+
 ### When the PC goes quiet
 
 The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.
@@ -120,6 +127,9 @@ in Activity too, with the phone's name.
 
 A phone can also ask for the report of closed programs (`makeReport`), which the PC makes in the background and sends as the `report` snapshot.
 `sendReport` names the report the parent read, and the PC sends exactly that text to focusguard.uk. It is taken back after sending, or after 30 minutes.
+
+Entries in `activity` that can be undone carry `undo`, the id to send back with `undoChange`. It takes an app out of the group FocusGuard put it in, and
+FocusGuard doesn't sort that app again. The app asks for the phone PIN first, because it can let an app work that was limited.
 
 Requests made in one go carry exactly the same time (`at`). The app shows them as one card with a tick for each, and answers them with
 one message (`rules`, and `notRules` for the ones left out). Older PCs never send two with the same time, so they aren't affected.

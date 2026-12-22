@@ -211,7 +211,11 @@ internal sealed class ParentForm : ChromeForm
         DragFrom(_content);
         foreach (var page in _pages.Values) DragFrom(page);
         ShowPage("now");
-        Activated += async (_, _) => await MarkAlertsSeenAsync();
+        Activated += async (_, _) =>
+        {
+            await MarkAlertsSeenAsync();
+            await MarkChangesSeenAsync();
+        };
     }
 
     // ---------- Shell ----------
@@ -378,7 +382,7 @@ internal sealed class ParentForm : ChromeForm
         }
         var viewActivity = _todayLink;
         viewActivity.Text = "View activity";
-        viewActivity.LinkClicked += (_, _) => ShowActivity(_last?.AlertsToday > 0 ? ActivityFilter.ToCheck : ActivityFilter.All);
+        viewActivity.LinkClicked += (_, _) => ShowActivity(_last?.AlertsToday > 0 ? ActivityFilter.ToCheck : _last?.ChangesUnseen > 0 ? ActivityFilter.Changed : ActivityFilter.All);
         viewActivity.AutoSize = true;
         viewActivity.Font = Theme.Body;
         viewActivity.LinkColor = Theme.Accent;
@@ -1264,6 +1268,11 @@ internal sealed class ParentForm : ChromeForm
             _todayLink.Text = status.AlertsToday == 1 ? "1 thing to check" : $"{status.AlertsToday} things to check";
             _todayLink.LinkColor = Theme.Stop;
         }
+        else if (status.ChangesUnseen > 0)
+        {
+            _todayLink.Text = status.ChangesUnseen == 1 ? "1 change since you last looked" : $"{status.ChangesUnseen} changes since you last looked";
+            _todayLink.LinkColor = Theme.Accent;
+        }
         else
         {
             _todayLink.Text = "View activity";
@@ -1638,19 +1647,24 @@ internal sealed class ParentForm : ChromeForm
         views.Controls.Add(_historySwitch);
         head.Controls.Add(views);
         head.Controls.Add(_activitySummary);
-        _activityFilter.SetItems(new (string, object)[]
-        {
-            ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
-            ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
-        }, 0);
+        SetActivityFilters("Changed by FocusGuard");
+        _activity.UndoClicked += async (_, entry) => await UndoAsync(entry);
         _activityFilter.Margin = new Padding(0, 10, 0, 10);
         _activityFilter.SelectionChanged += async (_, _) =>
         {
             _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
             await MarkAlertsSeenAsync();
+            await MarkChangesSeenAsync();
         };
         head.Controls.Add(_activityFilter);
-        head.SizeChanged += (_, _) => _activityFilter.Width = Math.Clamp(head.ClientSize.Width - 2, 420, 660); // Narrow windows too.
+        head.SizeChanged += (_, _) =>
+        {
+            _activityFilter.Width = Math.Clamp(head.ClientSize.Width - 2, 420, 660); // Narrow windows too.
+            SetActivityFilters("Changed by FocusGuard");
+            if (_activityFilter.NeededWidth > _activityFilter.Width) SetActivityFilters("Changes");
+        };
+        // The row's height is worked out before the words wrap, so without another look the filter's bottom edge is cut off.
+        _activitySummary.SizeChanged += (_, _) => { if (IsHandleCreated) BeginInvoke(() => head.Parent?.PerformLayout(head, nameof(Bounds))); };
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -1664,7 +1678,15 @@ internal sealed class ParentForm : ChromeForm
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
     }
 
-    private readonly Segmented _activityFilter = new() { Width = 660 };
+    private readonly Segmented _activityFilter = new() { Width = 660, FitWords = true };
+
+    /// <param name="changes">What to call the last one, which is shorter in a narrow window.</param>
+    private void SetActivityFilters(string changes) => _activityFilter.SetItems(new (string, object)[]
+    {
+        ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
+        ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
+        (changes, ActivityFilter.Changed),
+    }, _activityFilter.SelectedValue is ActivityFilter chosen ? (int)chosen : 0);
     private readonly FilterPill _happenedPill = new("What happened") { Selected = true };
     private readonly FilterPill _visitsPill = new("Websites visited");
 
@@ -1761,9 +1783,31 @@ internal sealed class ParentForm : ChromeForm
             ActiveForm != this || WindowState == FormWindowState.Minimized || !_pages["activity"].Visible) return;
         var newest = _activityEntries.Where(e => ActivityList.Matches(ActivityFilter.ToCheck, e)).Select(e => e.At).DefaultIfEmpty().Max();
         if (newest == default || newest <= _alertsSeenSent) return;
-        _alertsSeenSent = newest;
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.AlertsSeen, Pin = _pin, SeenUpTo = newest });
+        if (response.Ok) _alertsSeenSent = newest; // One that failed is sent again at the next reload.
         if (response.Ok && response.Status is { } status) ShowStatus(status);
+    }
+
+    private DateTimeOffset _changesSeenSent = DateTimeOffset.MinValue;
+
+    /// <summary>The same for what FocusGuard changed by itself.</summary>
+    private async Task MarkChangesSeenAsync()
+    {
+        if (_activityFilter.SelectedValue is not ActivityFilter.Changed || _showVisits || !Visible || IsLocked ||
+            ActiveForm != this || WindowState == FormWindowState.Minimized || !_pages["activity"].Visible) return;
+        var newest = _activityEntries.Where(OwnChanges.IsOne).Select(e => e.At).DefaultIfEmpty().Max();
+        if (newest == default || newest <= _changesSeenSent) return;
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.ChangesSeen, Pin = _pin, SeenUpTo = newest });
+        if (response.Ok) _changesSeenSent = newest; // One that failed is sent again at the next reload.
+        if (response.Ok && response.Status is { } status) ShowStatus(status);
+    }
+
+    private async Task UndoAsync(ActivityEntry entry)
+    {
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.UndoChange, Pin = _pin, RuleId = entry.RuleId });
+        if (response.Status is { } status) ShowStatus(status);
+        ShowMessage(response.Ok, response.Ok ? response.Said ?? "Undone." : response.Error ?? "That didn't work. Try again.");
+        await LoadActivityAsync();
     }
 
     private async Task LoadActivityAsync()
@@ -1781,6 +1825,7 @@ internal sealed class ParentForm : ChromeForm
         _activity.SetEntries(entries);
         _activityEntries = entries;
         await MarkAlertsSeenAsync();
+        await MarkChangesSeenAsync();
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0

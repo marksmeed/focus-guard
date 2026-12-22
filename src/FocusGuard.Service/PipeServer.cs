@@ -147,6 +147,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetParentEmail:
             case IpcCommands.Activity:
             case IpcCommands.AlertsSeen:
+            case IpcCommands.ChangesSeen:
+            case IpcCommands.UndoChange:
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SiteVisits:
@@ -299,6 +301,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
         IpcCommands.AlertsSeen => AlertsSeen(request, now),
+        IpcCommands.ChangesSeen => ChangesSeen(request, now),
+        IpcCommands.UndoChange => UndoChange(request, now, phone),
         IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
         IpcCommands.SetSiteHistory => SetSiteHistory(request, now),
         IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
@@ -724,6 +728,25 @@ public sealed class PipeServer : BackgroundService
         if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the things to check were seen.");
         _runtime.MarkAlertsSeen(upTo, now);
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ChangesSeen(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the changes were seen.");
+        _runtime.MarkChangesSeen(upTo, now);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse UndoChange(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        Rule undone = new();
+        try { _runtime.UpdateConfig(c => { (c, undone) = OwnChanges.Undo(c, request.RuleId); return c; }); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        var closes = undone.ExeNames.Count == 0 ? _runtime.Config.DefaultGroup != Group.Always : _runtime.GroupOfUnlisted(undone.ExeNames[0]) != Group.Always;
+        var result = undone.Replaced is not null ? "It stays open until you sort it" : closes ? "It's on no list now, so it's blocked" : "It's on no list now, so it's allowed";
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, undone.Name, $"Sorting undone {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}. {result}"));
+        _log.LogInformation("Undid the sorting of {Name}", undone.Name);
+        return IpcResponse.Success(_runtime.BuildStatus(now)) with { Said = $"{undone.Name}: undone. {result}. You can choose its place on the Apps page." };
     }
 
     private IpcResponse SetOtherBrowsers(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

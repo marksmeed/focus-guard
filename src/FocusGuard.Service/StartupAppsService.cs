@@ -126,7 +126,9 @@ public sealed class StartupAppsService : BackgroundService
                 Failed(ex);
             }
         }
-        if (stopped.Count > 0) Note($"{StartupApps.Names(stopped, 10)} won't open by {(stopped.Distinct().Count() == 1 ? "itself" : "themselves")} any more");
+        if (stopped.Count > 0)
+            _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Changed, $"{StartupApps.Names(stopped)} won't start with the PC",
+                "Your rules don't always allow " + (stopped.Distinct().Count() == 1 ? "it" : "them") + ". There is a switch for this in Settings"));
         if (putBack.Count > 0) Note($"{StartupApps.Names(putBack, 10)} can start with the PC again");
     }
 
