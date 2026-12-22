@@ -7,13 +7,34 @@ namespace FocusGuard.Tray;
 /// The Activity page's list: one row per event (closed app, request, approval), grouped under day headings, newest first.
 /// Owner-drawn like the apps list so it scrolls smoothly with hundreds of rows.
 /// </summary>
+internal enum ActivityFilter { All, ToCheck, Closed, Requests, Settings }
+
 internal sealed class ActivityList : UserControl
 {
+    private List<ActivityEntry> _entries = new();
+    private ActivityFilter _filter;
+
+    /// <summary>Which kinds of entry to show.</summary>
+    public ActivityFilter Filter
+    {
+        get => _filter;
+        set { if (_filter == value) return; _filter = value; _scroll.Value = 0; Rebuild(); }
+    }
+
+    public static bool Matches(ActivityFilter filter, ActivityType kind) => filter switch
+    {
+        ActivityFilter.ToCheck => kind is ActivityType.Alert or ActivityType.Protected,
+        ActivityFilter.Closed => kind is ActivityType.Blocked or ActivityType.LimitReached,
+        ActivityFilter.Requests => kind is ActivityType.Asked or ActivityType.Allowed or ActivityType.Declined,
+        ActivityFilter.Settings => kind is ActivityType.Setting or ActivityType.Sorted or ActivityType.Phone,
+        _ => true,
+    };
+
     private const int RowHeight = 52;
     private const int DayHeight = 34;
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight };
-    private List<(DateTime? Day, ActivityEntry? Entry)> _rows = new();
+    private List<(DateTime? Day, ActivityEntry? Entry, int Count)> _rows = new();
     private string _key = "";
 
     public ActivityList()
@@ -30,13 +51,28 @@ internal sealed class ActivityList : UserControl
         var key = entries.Count == 0 ? "" : $"{entries.Count}:{entries[0].At:O}";
         if (key == _key) return; // Unchanged: keep the scroll position.
         _key = key;
-        var rows = new List<(DateTime?, ActivityEntry?)>();
+        _entries = entries;
+        Rebuild();
+    }
+
+    /// <summary>
+    /// Builds the rows for the chosen filter. The same thing happening again and again in a row (the same app closed, the
+    /// same warning) is one row with a count, showing the latest time.
+    /// </summary>
+    private void Rebuild()
+    {
+        var rows = new List<(DateTime?, ActivityEntry?, int)>();
         DateTime? day = null;
-        foreach (var e in entries.OrderByDescending(e => e.At))
+        foreach (var e in _entries.Where(e => Matches(_filter, e.Kind)).OrderByDescending(e => e.At))
         {
             var d = e.At.LocalDateTime.Date;
-            if (day != d) { rows.Add((d, null)); day = d; }
-            rows.Add((null, e));
+            if (day != d) { rows.Add((d, null, 0)); day = d; }
+            else if (rows[^1] is (null, { } last, var count) && last.Kind == e.Kind && last.ItemName == e.ItemName && last.Detail == e.Detail)
+            {
+                rows[^1] = (null, last, count + 1);
+                continue;
+            }
+            rows.Add((null, e, 1));
         }
         _rows = rows;
         UpdateScroll();
@@ -95,8 +131,12 @@ internal sealed class ActivityList : UserControl
         g.Clear(BackColor);
         if (_rows.Count == 0)
         {
-            EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, "Nothing here yet",
-                "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.");
+            if (_filter == ActivityFilter.All || _entries.Count == 0)
+                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, "Nothing here yet",
+                    "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.");
+            else
+                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Check, "Nothing of this kind",
+                    "Nothing in the last 30 days. Choose All to see everything.");
             return;
         }
 
@@ -107,7 +147,7 @@ internal sealed class ActivityList : UserControl
         {
             var h = RowH(i);
             if (y + h <= 0) { y += h; continue; }
-            var (day, entry) = _rows[i];
+            var (day, entry, times) = _rows[i];
             if (day is { } d)
             {
                 using (var bg = new SolidBrush(Theme.WindowBg)) g.FillRectangle(bg, 0, y, ContentWidth, h);
@@ -126,7 +166,7 @@ internal sealed class ActivityList : UserControl
                 var timeW = 60;
                 var textX = 60;
                 var textW = ContentWidth - textX - timeW - 16;
-                TextRenderer.DrawText(g, $"{look.Verb}: {entry.ItemName}", Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
+                TextRenderer.DrawText(g, times > 1 ? $"{look.Verb}: {entry.ItemName} ({times} times)" : $"{look.Verb}: {entry.ItemName}", Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if (!string.IsNullOrEmpty(entry.Detail))
                     TextRenderer.DrawText(g, entry.Detail, Theme.Hint, new Rectangle(textX, y + 28, textW, 18), Theme.TextSecondary,
