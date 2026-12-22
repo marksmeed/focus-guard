@@ -108,7 +108,12 @@ public sealed class ProgramFolderGuard : BackgroundService
                 security.AddAccessRule(new FileSystemAccessRule(sid, rights,
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
             security.SetOwner(System);
-            // If someone took ownership and shut SYSTEM out, take ownership back first (SYSTEM may always do this).
+            // If someone took ownership and shut SYSTEM out, take ownership back first. With these two privileges turned on,
+            // SYSTEM may set any owner and permissions whatever the folder's list says; setting the folder's list this way
+            // also passes the new inherited permissions down to everything inside.
+            try { RegistryAccess.EnablePrivilege("SeTakeOwnershipPrivilege"); } catch (Exception) { }
+            try { RegistryAccess.EnablePrivilege("SeRestorePrivilege"); } catch (Exception) { }
+            try { RegistryAccess.EnablePrivilege("SeBackupPrivilege"); } catch (Exception) { }
             // takeown makes Administrators the owner whatever the list says; then SYSTEM is made the owner.
             RunTakeown(log, Folder);
             DataFolderSecurity.Icacls(log, Folder, "/setowner", "*S-1-5-18");
