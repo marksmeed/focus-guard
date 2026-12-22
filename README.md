@@ -92,7 +92,7 @@ opening a new page. An administrator who removes FocusGuard's services by force 
 
 ## PC time
 
-A parent can set when the PC itself can be used, on the **Schedule** page under **PC time**. It is off until then, and works only while blocking is on.
+A parent can set when the PC itself can be used, on the Parent panel's **PC time** page. It is off until then, and works only while blocking is on.
 
 - Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
   signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.
