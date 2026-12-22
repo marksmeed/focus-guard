@@ -42,6 +42,9 @@ internal static class Program
         SaveWindow("now-learning", form, check: false);
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
         SaveWindow("now-learning-finished", form, check: false);
+        form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
+        SaveWindow("now-learning-homework", form, check: false);
+        form.ShowStatus(learning);
         var found = (FoundPage)typeof(ParentForm).GetField("_found", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         showPage.Invoke(form, new object[] { "found" });
         SaveWindow("found-looking", form, check: false);

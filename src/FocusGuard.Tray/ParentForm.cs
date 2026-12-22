@@ -503,7 +503,7 @@ internal sealed class ParentForm : ChromeForm
         var done = kind switch
         {
             OverrideKind.FreeTime => $"Everything is allowed for {DurationText}.",
-            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationText}.",
+            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationText}." + (_last?.Learning is null ? "" : " Until you start blocking, a game FocusGuard doesn’t know can stay open."),
             _ => $"{name} is allowed for {DurationText}.",
         };
         await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = Minutes }, done);
@@ -524,7 +524,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Book, Theme.Accent, Theme.AccentLight);
             title = $"Homework mode until {Format.When(s.ModeUntil!.Value)}";
-            sub = s.Learning is null ? "Only always-allowed apps work" : "Blocked and timed apps are closed. Programs on no list stay open while learning";
+            sub = s.Learning is null ? "Only always-allowed apps work" : "A game we don’t know can stay open until you start blocking";
         }
         else if (unlocks.Count > 0)
         {
@@ -561,6 +561,8 @@ internal sealed class ParentForm : ChromeForm
         }
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         _statusTitle.Text = title;
+        _tiles[1].Hint = s.Learning is null ? "Only always-allowed items" : "Closes limited apps";
+        _tiles[1].Invalidate();
         _statusSub.Text = sub;
         var overrideRunning = s.ActiveOverrides.Count > 0;
         _toggle.Visible = !overrideRunning;
