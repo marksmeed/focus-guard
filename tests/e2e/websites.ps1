@@ -423,6 +423,8 @@ Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
 Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
+# Social starts out allowed from 16:00, so without this the answer depends on when the check runs.
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Open 'https://www.flickr.com/'
 Check 'Groups: a social site is blocked outside its times' 30 { BlockedPage 'flickr.com' }
 Send @{ command = 'setSiteGroup'; site = 'group:social'; group = 'Always' } | Out-Null
