@@ -3,7 +3,7 @@ name: Website rules on Windows
 # Installs FocusGuard on a real Windows machine and checks the website rules in the real Chrome and Edge.
 on:
   pull_request:
-    paths: ['src/**', 'installer/**', 'tests/e2e/websites.ps1', '.github/workflows/websites.yml']
+    paths: ['src/**', 'installer/**', 'tests/e2e/websites.ps1', 'tests/e2e/extension/**', '.github/workflows/websites.yml']
   workflow_dispatch:
 
 # A newer push makes an unfinished run pointless.

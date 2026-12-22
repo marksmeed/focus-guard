@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Test extension",
+  "version": "1.0",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAzl6dUkGVgQYxm3VEhul4kkv7Lrd5xv24ETCbTjBmI5wewmB0chveGwv0ET2Y/569VMVhQDcVTCbLSH7jGB5OB8/pu29OqYfMAnQ7WG9aHh93kBgdUNzZ81Ma5fGP/vXamFWBsLrRkQ1+C3+e/HGaBMc0LCd01VXJ7p1yyheQVjyDBqHRb9pu1KcTtv2pMpzKj9q0FnCUija3bmqQjaSZlUjpRagcJ5/NuMxS26s50QEEq3q4GDsLk8WHp+mKdqKa4/tk23BmrJff6MNIeOip4aaLAuwcd/mLj+G5+cculZB3nGQPgQOpru41HQkMHOiceIu/eD5poNqxiU7uUYwLCwIDAQAB",
+  "chrome_url_overrides": {
+    "newtab": "new.html"
+  }
+}
