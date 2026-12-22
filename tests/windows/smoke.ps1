@@ -62,6 +62,31 @@ Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join '
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')
 
+# Programs outside the Windows folder that Windows needs, as they really are on this machine.
+$webview = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($webview) {
+    $result = & $service check-app $webview.FullName
+    Check 'WebView2 is left open' ($result -contains 'helper=True') ($result -join ' ')
+    $fake = "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\fgtest.exe"
+    Copy-Item "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe" $fake
+    $result = & $service check-app $fake
+    Check 'Edge copied into its folder is not' ($result -contains 'helper=False') ($result -join ' ')
+    Remove-Item $fake
+} else { Write-Host 'SKIP  WebView2 is not installed on this machine' }
+$updater = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
+if (Test-Path $updater) {
+    $result = & $service check-app $updater
+    Check 'Edge updater is left open' ($result -contains 'helper=True') ($result -join ' ')
+}
+# Who owns the programs in WindowsApps: FocusGuard warns about ones a person put there.
+Get-ChildItem "$env:ProgramFiles\WindowsApps\*\*.exe" -ErrorAction SilentlyContinue | Select-Object -First 15 |
+    ForEach-Object { Write-Host "OWNER $((Get-Acl $_.FullName).Owner)  $($_.FullName)" }
+
+$reply = Send-FocusGuard @{ command = 'makeReport' }
+Check 'report needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
+
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday

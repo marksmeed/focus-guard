@@ -131,12 +131,11 @@ public static class CliCommands
         var store = new Store(Store.DefaultDirectory);
         var config = File.Exists(store.ConfigPath) ? store.LoadConfig() : DefaultConfig.Create();
         config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
-        var folders = new SystemFolders(Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
-            Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
-        var essential = Essentials.IsEssential(path, folders, NativeMethods.IsSignedByMicrosoft);
+        var essential = Essentials.IsEssential(path, ProgramFiles.Folders, NativeMethods.IsSignedByMicrosoft);
         var publisher = NativeMethods.TrustedPublisher(path);
         var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
         Console.WriteLine($"essential={essential}");
+        Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");

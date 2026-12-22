@@ -1,0 +1,78 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+
+namespace FocusGuard.Core;
+
+/// <summary>
+/// The report a parent can send to FocusGuard when it closes something the PC needs. It is plain text, so the parent
+/// can read exactly what will be sent. It lists programs that were closed while on no list (or that the parent has since
+/// always allowed), and leaves out websites, games and other apps the parent has blocked or timed, requests, and the
+/// names of people and Windows accounts.
+/// </summary>
+public static class AppReport
+{
+    public const int MaxApps = 200;
+    public const int MaxNote = 1000;
+
+    private static readonly Regex UserFolder = new(@"(\\Users\\)[^\\]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex Organisation = new("(?:^|, )O=(?:\"(?<name>[^\"]+)\"|(?<name>[^,]+))", RegexOptions.CultureInvariant);
+
+    /// <summary>One closed program, with how often and when it was last closed.</summary>
+    public sealed record ClosedApp(SeenApp App, int Times, DateTimeOffset Last);
+
+    /// <summary>The closed programs that belong in a report, most often closed first.</summary>
+    public static List<ClosedApp> Closed(IEnumerable<SeenApp> apps, IEnumerable<ActivityEntry> activity)
+    {
+        // The history has names only: the rule's name, or the file name for an app on no list.
+        var closed = activity.Where(e => e.Kind == ActivityType.Blocked)
+            .GroupBy(e => e.ItemName, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(g => g.Key, g => (Times: g.Count(), Last: g.Max(e => e.At)), StringComparer.OrdinalIgnoreCase);
+        return apps
+            .Where(a => a.Starts > 0 && (a.RuleId is null || a.Group == Group.Always))
+            .Select(a => closed.TryGetValue(Path.GetFileNameWithoutExtension(a.ExeName), out var c) ? new ClosedApp(a, c.Times, c.Last) : null)
+            .OfType<ClosedApp>()
+            .OrderByDescending(c => c.Times).ThenBy(c => c.App.Path, StringComparer.OrdinalIgnoreCase)
+            .Take(MaxApps).ToList();
+    }
+
+    /// <param name="publisherOf">The signer's certificate subject for a program, or null when it isn't validly signed.</param>
+    /// <param name="isLeftAlone">True for a program this version no longer closes.</param>
+    public static string Build(string version, string windows, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
+        Func<string, string?> publisherOf, Func<string, bool> isLeftAlone)
+    {
+        var text = new StringBuilder();
+        text.AppendLine($"FocusGuard {version}, {windows}");
+        text.AppendLine($"Report made {Date(now)}");
+        text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.DefaultGroup == Group.Always ? "allowed" : "blocked")}.");
+        text.AppendLine();
+        if (closed.Count == 0)
+        {
+            text.AppendLine("No programs on no list were closed in the last 30 days.");
+            return text.ToString();
+        }
+        text.AppendLine($"Programs closed in the last 30 days: {closed.Count}");
+        foreach (var (app, times, last) in closed)
+        {
+            var state = app.RuleId is not null ? "always allowed by a parent" : isLeftAlone(app.Path) ? "left open by this version" : "on no list";
+            text.AppendLine();
+            text.AppendLine(string.Equals(app.DisplayName, Path.GetFileNameWithoutExtension(app.ExeName), StringComparison.OrdinalIgnoreCase)
+                ? app.ExeName : $"{app.ExeName} ({OneLine(app.DisplayName)})");
+            text.AppendLine($"  {HidePeople(app.Path)}");
+            text.AppendLine($"  Signed by: {Signer(publisherOf(app.Path))}");
+            text.AppendLine($"  Closed {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
+        }
+        return text.ToString();
+    }
+
+    /// <summary>The path with the Windows account's folder name taken out.</summary>
+    public static string HidePeople(string path) => UserFolder.Replace(path.Replace('/', '\\'), "$1(user)");
+
+    /// <summary>The company in a certificate subject, e.g. "NVIDIA Corporation".</summary>
+    public static string Signer(string? subject) =>
+        subject is null ? "nobody, or not valid" : Organisation.Match(subject) is { Success: true } m ? m.Groups["name"].Value.Trim() : "someone with no company name";
+
+    private static string OneLine(string s) => Regex.Replace(s, @"\s+", " ").Trim();
+
+    private static string Date(DateTimeOffset at) => at.ToString("d MMMM yyyy HH:mm", CultureInfo.InvariantCulture);
+}

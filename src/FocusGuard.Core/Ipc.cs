@@ -75,6 +75,10 @@ public static class IpcCommands
     public const string RemoveSite = "removeSite";
     /// <summary>Choose what happens to websites on no list: Blocked (default) or Always. Needs the PIN.</summary>
     public const string SetSiteDefault = "setSiteDefault";
+    /// <summary>Make a report of the programs that were closed, for the parent to read. Sends nothing. Needs the PIN.</summary>
+    public const string MakeReport = "makeReport";
+    /// <summary>Send the last report made (with an optional Note and Email) to FocusGuard. Needs the PIN.</summary>
+    public const string SendReport = "sendReport";
 }
 
 public sealed record IpcRequest
@@ -105,6 +109,8 @@ public sealed record IpcRequest
     public AppGroup? AppGroup { get; init; }
     /// <summary>For RemovePhone.</summary>
     public string? PhoneId { get; init; }
+    /// <summary>For SendReport: what the parent wants to add.</summary>
+    public string? Note { get; init; }
 }
 
 public sealed record IpcResponse
@@ -117,6 +123,8 @@ public sealed record IpcResponse
     public string? GroupId { get; init; }
     /// <summary>For PairPhone: the code to show as a QR code.</summary>
     public PhoneOffer? PhoneOffer { get; init; }
+    /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
+    public string? Report { get; init; }
 
     /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
     public List<SiteVerdict>? Verdicts { get; init; }

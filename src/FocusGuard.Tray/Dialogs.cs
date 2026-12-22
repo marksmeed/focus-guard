@@ -22,7 +22,7 @@ internal abstract class StyledDialog : ChromeForm
         Padding = new Padding(Side - 8, 12, Side - 8, 12),
     };
 
-    protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle)
+    protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle, int width = DialogWidth)
     {
         Text = windowTitle;
         ShowInTaskbar = false;
@@ -33,7 +33,7 @@ internal abstract class StyledDialog : ChromeForm
         var badge = new GlyphBadge(40) { Margin = new Padding(0, 0, 12, 0) };
         badge.Set(glyph, tint, circle);
         var heading = Theme.Label(title, Theme.DialogTitle);
-        heading.MaximumSize = new Size(DialogWidth - 2 * Side - 52, 0);
+        heading.MaximumSize = new Size(width - 2 * Side - 52, 0);
         heading.Anchor = AnchorStyles.Left;
         heading.Margin = Padding.Empty;
         var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 14) };
@@ -55,11 +55,11 @@ internal abstract class StyledDialog : ChromeForm
         Controls.Add(Buttons);
         Controls.Add(titleBar);
         DragFrom(outer, head, heading);
-        ClientSize = new Size(DialogWidth, 240);
+        ClientSize = new Size(width, 240);
         Load += (_, _) =>
         {
             outer.PerformLayout();
-            ClientSize = new Size(DialogWidth, titleBar.Height + outer.PreferredSize.Height + Buttons.Height + 2);
+            ClientSize = new Size(width, titleBar.Height + outer.PreferredSize.Height + Buttons.Height + 2);
         };
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
@@ -302,6 +302,59 @@ internal sealed class EmailDialog : StyledDialog
             DialogResult = DialogResult.OK;
         };
         Shown += (_, _) => _email.Focus();
+    }
+}
+
+/// <summary>
+/// Shows the whole report of closed programs, so the parent can read it, then sends it. Nothing goes before Send is pressed.
+/// </summary>
+internal sealed class ReportDialog : StyledDialog
+{
+    private const int ReportWidth = 560;
+    private const int Inner = ReportWidth - 48;
+    private readonly TextBox _note = new() { Font = Theme.Body, MaxLength = AppReport.MaxNote, PlaceholderText = "For example: the sound stopped working" };
+    private readonly TextBox _email = new() { Font = Theme.Body, MaxLength = 200, PlaceholderText = "Only if you would like a reply" };
+    private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
+    private readonly string _pin;
+
+    public ReportDialog(string report, string pin)
+        : base("FocusGuard", "Send a report", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, ReportWidth)
+    {
+        _pin = pin;
+        StartPosition = FormStartPosition.CenterParent;
+        var hint = Theme.Label("If FocusGuard closed something this PC needs, send this list so it can be fixed. Websites, your child's name and apps you've blocked or given times aren't in it. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
+        hint.MaximumSize = new Size(Inner, 0);
+        hint.Margin = new Padding(0, 0, 0, 8);
+        Body.Controls.Add(hint);
+        Body.Controls.Add(new TextBox
+        {
+            Text = report.ReplaceLineEndings("\r\n"), Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, BackColor = Theme.WindowBg,
+            BorderStyle = BorderStyle.FixedSingle, Font = Theme.Body, Size = new Size(Inner, 210), Margin = new Padding(0, 0, 0, 10), TabStop = false,
+        });
+        Body.Controls.Add(Theme.Label("What went wrong? (optional)", Theme.BodyBold));
+        _note.Margin = new Padding(0, 4, 0, 8);
+        Body.Controls.Add(new FieldFrame(_note, Inner));
+        Body.Controls.Add(Theme.Label("Your email (optional)", Theme.BodyBold));
+        _email.Margin = new Padding(0, 4, 0, 4);
+        Body.Controls.Add(new FieldFrame(_email, Inner));
+        _error.MaximumSize = new Size(Inner, 0);
+        Body.Controls.Add(_error);
+        var send = AddButton("Send report", FlatButton.Kind.Primary);
+        CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = send;
+        send.Click += async (_, _) =>
+        {
+            send.Enabled = false;
+            _error.ForeColor = Theme.TextSecondary;
+            _error.Text = "Sending…";
+            var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SendReport, Pin = _pin, Note = _note.Text, Email = _email.Text });
+            if (IsDisposed) return;
+            if (reply.Ok) { DialogResult = DialogResult.OK; return; }
+            send.Enabled = true;
+            _error.ForeColor = Theme.Stop;
+            _error.Text = reply.Error ?? "The report couldn't be sent.";
+        };
+        Shown += (_, _) => _note.Focus();
     }
 }
 

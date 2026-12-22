@@ -19,8 +19,6 @@ public sealed class InstalledAppsScanner : BackgroundService
 
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<InstalledAppsScanner> _log;
-    private readonly string _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-    private readonly string _installDir = AppContext.BaseDirectory;
 
     public InstalledAppsScanner(LimiterRuntime runtime, ILogger<InstalledAppsScanner> log)
     {
@@ -120,9 +118,7 @@ public sealed class InstalledAppsScanner : BackgroundService
         foreach (var app in StartMenuApps().Concat(StoreApps()))
         {
             if (!app.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
-            if (Essentials.IsEssential(app.Path, new SystemFolders(_windowsDir, _installDir,
-                    Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)),
-                    NativeMethods.IsSignedByMicrosoft)) continue;
+            if (Essentials.IsEssential(app.Path, ProgramFiles.Folders, NativeMethods.IsSignedByMicrosoft)) continue;
             if (LooksLikeUninstaller(app)) continue;
             found.TryAdd(app.Path, app);
         }

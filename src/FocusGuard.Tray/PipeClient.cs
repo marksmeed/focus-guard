@@ -24,8 +24,8 @@ internal static class PipeClient
         try
         {
             await using var pipe = new NamedPipeClientStream(".", Ipc.PipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
-            // These two go out to focusguard.uk, so give them longer.
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(request.Command is IpcCommands.RequestPinReset or IpcCommands.PairPhone ? 30 : 5));
+            // These go out to focusguard.uk, or read many files, so give them longer.
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(request.Command is IpcCommands.RequestPinReset or IpcCommands.PairPhone or IpcCommands.MakeReport or IpcCommands.SendReport ? 30 : 5));
             await pipe.ConnectAsync(cts.Token);
             // The real FocusGuard runs as a Windows service, in session 0. Anything else answering on this name is an
             // impostor, so don't send it anything (it could be collecting the PIN).

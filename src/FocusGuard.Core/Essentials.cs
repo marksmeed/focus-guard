@@ -1,7 +1,8 @@
 namespace FocusGuard.Core;
 
 /// <summary>The folders <see cref="Essentials"/> needs to know about on this PC.</summary>
-public sealed record SystemFolders(string Windows, string InstallDir, string ProgramFiles = @"C:\Program Files", string ProgramData = @"C:\ProgramData");
+public sealed record SystemFolders(string Windows, string InstallDir, string ProgramFiles = @"C:\Program Files", string ProgramData = @"C:\ProgramData",
+    string ProgramFilesX86 = @"C:\Program Files (x86)");
 
 /// <summary>
 /// Processes that are never closed, whatever the rules say, because Windows or FocusGuard itself needs them.
