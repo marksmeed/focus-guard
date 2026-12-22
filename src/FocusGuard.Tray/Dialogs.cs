@@ -99,8 +99,13 @@ internal sealed class PinBox : Panel
         Controls.Add(show);
         Paint += (_, e) =>
         {
+            e.Graphics.Clear(Parent?.BackColor ?? Color.White);
+            e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            using var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6);
+            using var fill = new SolidBrush(Color.White);
             using var pen = new Pen(Box.Focused ? Theme.Accent : Theme.Border, Box.Focused ? 2 : 1);
-            e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+            e.Graphics.FillPath(fill, path);
+            e.Graphics.DrawPath(pen, path);
         };
         Box.GotFocus += (_, _) => Invalidate();
         Box.LostFocus += (_, _) => Invalidate();
@@ -221,7 +226,7 @@ internal sealed class ForgotPinDialog : StyledDialog
         Body.Controls.Add(Theme.Label("Code from the email", Theme.BodyBold));
         _code.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
         _code.Margin = new Padding(0, 4, 0, 10);
-        Body.Controls.Add(_code);
+        Body.Controls.Add(new FieldFrame(_code, 160, 40));
         Body.Controls.Add(Theme.Label("New PIN (4 to 12 digits)", Theme.BodyBold));
         Body.Controls.Add(_first);
         Body.Controls.Add(Theme.Label("Type it again", Theme.BodyBold));
@@ -285,7 +290,7 @@ internal sealed class EmailDialog : StyledDialog
         hint.MaximumSize = new Size(DialogWidth - 48, 0);
         hint.Margin = new Padding(0, 0, 0, 10);
         Body.Controls.Add(hint);
-        Body.Controls.Add(_email);
+        Body.Controls.Add(new FieldFrame(_email, 292, 40) { Margin = new Padding(0, 4, 0, 8) });
         Body.Controls.Add(_error);
         var ok = AddButton("Save", FlatButton.Kind.Primary);
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);

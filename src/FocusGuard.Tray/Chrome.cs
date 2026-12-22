@@ -86,6 +86,46 @@ internal class ChromeForm : Form
         if (hit != 0) m.Result = (IntPtr)hit;
     }
 
+    /// <summary>
+    /// Windows often opens a window behind the active one when it was asked for from the tray (after a double-click, the
+    /// PIN check runs first), so the box inside has the cursor but typing goes elsewhere. Bring the window to the front
+    /// and make it active before the Shown handlers put the cursor in their first box.
+    /// </summary>
+    protected override void OnShown(EventArgs e)
+    {
+        BringToForeground();
+        base.OnShown(e);
+    }
+
+    internal void BringToForeground()
+    {
+        if (!IsHandleCreated) return;
+        var foreground = GetForegroundWindow();
+        if (foreground != Handle)
+        {
+            var theirs = GetWindowThreadProcessId(foreground, IntPtr.Zero);
+            var ours = GetCurrentThreadId();
+            var attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true);
+            try
+            {
+                BringWindowToTop(Handle);
+                SetForegroundWindow(Handle);
+            }
+            finally
+            {
+                if (attached) AttachThreadInput(ours, theirs, false);
+            }
+        }
+        Activate();
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
+    [DllImport("user32.dll")] private static extern bool AttachThreadInput(uint idAttach, uint idAttachTo, bool attach);
+    [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
+
     [DllImport("user32.dll")]
     private static extern bool ReleaseCapture();
 

@@ -452,7 +452,10 @@ internal sealed class ParentForm : ChromeForm
         panel.SuspendLayout();
         foreach (Control c in panel.Controls) c.Dispose();
         panel.Controls.Clear();
-        if (requests.Count == 0)
+        if (requests.Count == 0 && panel == _requestRows)
+            panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
+                "When your child asks for more time, the request shows here and you can allow it or say no.") { Size = EmptySize(panel) });
+        else if (requests.Count == 0)
             panel.Controls.Add(Theme.Label("No requests right now. When your child asks for more time it shows here.", Theme.Body, Theme.TextSecondary));
         foreach (var r in requests)
         {
@@ -469,10 +472,16 @@ internal sealed class ParentForm : ChromeForm
         panel.Resize += ResizeRows;
     }
 
+    private static Size EmptySize(Control panel) => new(Math.Max(300, panel.ClientSize.Width - 8), Math.Max(240, panel.ClientSize.Height - 8));
+
     private static void ResizeRows(object? sender, EventArgs e)
     {
         if (sender is not FlowLayoutPanel p) return;
-        foreach (Control c in p.Controls) if (c is RequestRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
+        foreach (Control c in p.Controls)
+        {
+            if (c is RequestRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
+            else if (c is EmptyStatePanel) c.Size = EmptySize(p);
+        }
     }
 
     // ---------- Apps ----------
@@ -896,7 +905,7 @@ internal sealed class ParentForm : ChromeForm
     // ---------- Schedule ----------
 
     private readonly FlowLayoutPanel _groupPills = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
-    private readonly TextBox _groupName = new() { Font = Theme.CardTitle, BorderStyle = BorderStyle.FixedSingle, Width = 220 };
+    private readonly TextBox _groupName = new() { Font = Theme.Body };
     private readonly Label _groupApps = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, MaximumSize = new Size(640, 0) };
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
@@ -929,7 +938,7 @@ internal sealed class ParentForm : ChromeForm
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
-        nameRow.Controls.Add(_groupName);
+        nameRow.Controls.Add(new FieldFrame(_groupName, 220) { Margin = new Padding(0, 2, 0, 0) });
         var presets = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
         var afterSchool = new FlatButton("After school");
         var weekends = new FlatButton("Weekends");

@@ -14,7 +14,7 @@ internal sealed class WebsitesPage : UserControl
     private readonly ToggleSwitch _on = new() { Anchor = AnchorStyles.Right };
     private readonly Label _state = Theme.Label("", Theme.CardTitle);
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
-    private readonly TextBox _add = new() { Font = Theme.Body, BorderStyle = BorderStyle.FixedSingle, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
+    private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly Segmented _unlisted = new() { Width = 190 };
     private readonly SearchBox _search = new() { Width = 260 };
@@ -48,9 +48,9 @@ internal sealed class WebsitesPage : UserControl
 
         var addRow = Columns(Theme.WindowBg);
         var addBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Left };
-        _add.Margin = new Padding(0, 5, 8, 0);
+        _add.Margin = new Padding(0, 1, 8, 0);
         _addButton.Margin = Padding.Empty;
-        addBox.Controls.AddRange(new Control[] { _add, _addButton });
+        addBox.Controls.AddRange(new Control[] { new FieldFrame(_add, 260), _addButton });
         var unlistedBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Right };
         unlistedBox.Controls.Add(new Label { Text = "Sites on no list:", AutoSize = true, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         _unlisted.Margin = Padding.Empty;

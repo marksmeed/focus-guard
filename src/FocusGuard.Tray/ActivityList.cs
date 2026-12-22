@@ -95,8 +95,8 @@ internal sealed class ActivityList : UserControl
         g.Clear(BackColor);
         if (_rows.Count == 0)
         {
-            TextRenderer.DrawText(g, "Nothing yet. When an app is closed, or your child asks for more time, it shows here.", Theme.Body,
-                new Rectangle(16, 0, ContentWidth - 32, 90), Theme.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.WordBreak);
+            EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, "Nothing here yet",
+                "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.");
             return;
         }
 

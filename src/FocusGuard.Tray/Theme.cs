@@ -438,3 +438,87 @@ internal sealed class SearchBox : Control
         TextRenderer.DrawText(g, Theme.Glyph.Search, icon, new Rectangle(10, 0, 22, Height), Theme.TextSecondary, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
     }
 }
+
+/// <summary>
+/// A text box in the app's style: white, with a soft rounded border like the cards and buttons, turning teal while typing,
+/// and some room round the text. The TextBox inside is the one the page already uses; only where it is added changes.
+/// </summary>
+internal sealed class FieldFrame : Control
+{
+    public readonly TextBox Box;
+
+    public FieldFrame(TextBox box, int width, int height = 36)
+    {
+        Box = box;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        box.BorderStyle = BorderStyle.None;
+        box.BackColor = Color.White;
+        Size = new Size(width, Math.Max(height, box.PreferredHeight + 12));
+        Margin = box.Margin;
+        box.Margin = Padding.Empty;
+        Cursor = Cursors.IBeam;
+        Controls.Add(box);
+        box.GotFocus += (_, _) => Invalidate();
+        box.LostFocus += (_, _) => Invalidate();
+        Click += (_, _) => box.Focus();
+        Layout += (_, _) => box.SetBounds(10, (Height - box.PreferredHeight) / 2, Width - 20, box.PreferredHeight);
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Parent?.BackColor ?? Theme.WindowBg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        var focused = Box.Focused;
+        using var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6);
+        using var fill = new SolidBrush(Color.White);
+        using var pen = new Pen(focused ? Theme.Accent : Theme.Border, focused ? 2 : 1);
+        g.FillPath(fill, path);
+        g.DrawPath(pen, path);
+    }
+}
+
+/// <summary>An empty page: a soft teal circle with an icon, a short heading and a line of help, centred in the space.</summary>
+internal static class EmptyState
+{
+    public static void Draw(Graphics g, Rectangle area, string glyph, string title, string text)
+    {
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        const int circle = 64;
+        var textW = Math.Min(area.Width - 32, 360);
+        var titleH = TextRenderer.MeasureText(g, title, Theme.CardTitle, new Size(textW, 0), TextFormatFlags.WordBreak).Height;
+        var bodyH = TextRenderer.MeasureText(g, text, Theme.Body, new Size(textW, 0), TextFormatFlags.WordBreak).Height;
+        var total = circle + 16 + titleH + 6 + bodyH;
+        var y = area.Top + Math.Max(16, (area.Height - total) / 2 - 20);
+        var cx = area.Left + area.Width / 2;
+        using (var b = new SolidBrush(Theme.AccentLight)) g.FillEllipse(b, cx - circle / 2, y, circle, circle);
+        using (var icon = Theme.Icon(22f))
+            TextRenderer.DrawText(g, glyph, icon, new Rectangle(cx - circle / 2, y, circle, circle), Theme.Accent,
+                TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        y += circle + 16;
+        var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+        TextRenderer.DrawText(g, title, Theme.CardTitle, new Rectangle(cx - textW / 2, y, textW, titleH), Theme.Text, flags);
+        y += titleH + 6;
+        TextRenderer.DrawText(g, text, Theme.Body, new Rectangle(cx - textW / 2, y, textW, bodyH), Theme.TextSecondary, flags);
+    }
+}
+
+/// <summary>A control that fills its parent with an <see cref="EmptyState"/>.</summary>
+internal sealed class EmptyStatePanel : Control
+{
+    private readonly string _glyph, _title, _text;
+
+    public EmptyStatePanel(string glyph, string title, string text)
+    {
+        (_glyph, _title, _text) = (glyph, title, text);
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        Margin = Padding.Empty;
+        AccessibleName = title + ". " + text;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        e.Graphics.Clear(Parent?.BackColor ?? Theme.CardBg);
+        EmptyState.Draw(e.Graphics, ClientRectangle, _glyph, _title, _text);
+    }
+}
