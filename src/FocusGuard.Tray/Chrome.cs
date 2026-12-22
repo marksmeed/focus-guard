@@ -17,8 +17,8 @@ internal class ChromeForm : Form
     {
         FormBorderStyle = FormBorderStyle.None;
         DoubleBuffered = true;
-        Padding = new Padding(1); // room for the thin border painted below
-        BackColor = Theme.Border;
+        // No outline: the shadow and Windows 11's rounded corners mark the edge.
+        BackColor = Color.White;
     }
 
     protected override void OnHandleCreated(EventArgs e)

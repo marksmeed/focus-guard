@@ -45,6 +45,13 @@ public static class Win {
       if (IsWindowVisible(h) && t.ToString().StartsWith(start)) { Console.WriteLine("Closing: " + t); Close(h); }
       return true; }, IntPtr.Zero); }
   public static void Hide(IntPtr h) { ShowWindow(h, 6); }
+  [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
+  [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
+  [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // What resizing answer the window a mouse meets at this screen point gives (WM_NCHITTEST).
+  public static int HitTest(int x, int y) {
+    var h = WindowFromPoint(new P { X = x, Y = y });
+    return (int)SendMessage(h, 0x84, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF))); }
 }
 '@
 $panel = "FocusGuard $([char]0x2013) Parent"
@@ -252,6 +259,14 @@ Keys $pin; Keys '{ENTER}'
 Window $panel | Out-Null
 Start-Sleep 4
 Shot 'now' $panel
+# The panel can still be resized by its edges, now it has no outline: left 10, right 11, top 12, bottom 15.
+$e = [Win]::Rect((Window $panel)); $midX = $e[0] + [int]($e[2] / 2); $midY = $e[1] + [int]($e[3] / 2)
+$edges = @(@('left', $e[0], $midY, 10), @('right', ($e[0] + $e[2] - 1), $midY, 11), @('top', $midX, $e[1], 12), @('bottom', $midX, ($e[1] + $e[3] - 1), 15))
+foreach ($edge in $edges) {
+    $got = [Win]::HitTest($edge[1], $edge[2])
+    if ($got -ne $edge[3]) { throw "The Parent panel's $($edge[0]) edge answers $got, not $($edge[3]), so it can't be resized there" }
+}
+Write-Host 'Parent panel edges resize'
 foreach ($page in 'Apps', 'Websites', 'Schedule', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2

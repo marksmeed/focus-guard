@@ -22,6 +22,21 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _toast = new() { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 6000 };
     private readonly List<NavItem> _nav = new();
+    private Panel? _navPanel;
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (_navPanel is null) return;
+        using var teal = new SolidBrush(Theme.Accent);
+        e.Graphics.FillRectangle(teal, 0, 0, _navPanel.Right, ClientSize.Height);
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        Invalidate(false);
+    }
     private readonly Dictionary<string, Control> _pages = new();
     private readonly Label _navVersion = Theme.Label("", Theme.Hint, Theme.TextSecondary);
 
@@ -153,6 +168,9 @@ internal sealed class ParentForm : ChromeForm
         MinimumSize = new Size(760, 520);
         Resizable = true;
         BackColor = Theme.WindowBg;
+        // A 1-pixel edge that is the form itself, so Windows asks it about resizing (the menu and page cover the rest).
+        // Beside the menu it is painted teal, so no line shows.
+        Padding = new Padding(1);
         Font = Theme.Body;
         KeyPreview = true;
 
@@ -186,7 +204,7 @@ internal sealed class ParentForm : ChromeForm
     private Control BuildNav()
     {
         // Teal side panel, the same as Setup's: shield and name at the top, then the pages.
-        var nav = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Accent, Padding = new Padding(10, 8, 10, 12) };
+        var nav = _navPanel = new Panel { Dock = DockStyle.Left, Width = 200, BackColor = Theme.Accent, Padding = new Padding(10, 8, 10, 12) };
         var brand = new Panel { Dock = DockStyle.Top, Height = 72, BackColor = Theme.Accent };
         brand.Paint += (_, e) =>
         {
@@ -911,7 +929,7 @@ internal sealed class ParentForm : ChromeForm
         support.Controls.Add(supGrid);
 
         var privacy = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
-        var privacyText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, BackColor = Theme.CardBg, WrapContents = false };
+        var privacyText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, BackColor = Theme.CardBg, WrapContents = false };
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
@@ -927,16 +945,18 @@ internal sealed class ParentForm : ChromeForm
             privacyText.Controls.Add(l);
         }
         privacy.Controls.Add(privacyText);
+        privacy.AutoSize = true;
+        privacy.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
         var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files. Ready-made website groups: IPFire Domain Blocklist, © IPFire Team, CC BY-SA 4.0.", Theme.Hint, Theme.TextSecondary);
         credits.MaximumSize = new Size(610, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
         var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 284), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 700);
+        page.AutoScrollMinSize = new Size(0, 860);
         return page;
     }
 
@@ -1602,7 +1622,9 @@ internal sealed class ParentForm : ChromeForm
             TextRenderer.DrawText(g, Glyph, icon, new Rectangle(14, 0, 28, Height), fore, TextFormatFlags.VerticalCenter | TextFormatFlags.Left);
             // Room for the badge only when there is one; a label too long for one line wraps onto two rather than being cut.
             var font = _selected ? new Font(Theme.Nav, FontStyle.Bold) : Theme.Nav;
-            var textWidth = Width - (_badge > 0 ? 90 : 52);
+            var scale = DeviceDpi / 96f;
+            var badgeSize = (int)Math.Round(22 * scale);
+            var textWidth = Width - (_badge > 0 ? 64 + badgeSize : 52);
             var flags = TextFormatFlags.Left | TextFormatFlags.WordBreak | TextFormatFlags.NoPadding;
             var size = TextRenderer.MeasureText(g, Text, font, new Size(textWidth, Height), flags);
             var top = Math.Max(0, (Height - size.Height) / 2);
@@ -1610,10 +1632,12 @@ internal sealed class ParentForm : ChromeForm
             if (_selected) font.Dispose();
             if (_badge > 0)
             {
-                var r = new Rectangle(Width - 36, (Height - 22) / 2, 24, 22);
+                // A round badge the same distance from the pill's right end as the icon is from its left, at any display scaling.
+                var r = new Rectangle(Width - badgeSize - (int)Math.Round(14 * scale), (Height - badgeSize) / 2, badgeSize, badgeSize);
                 using var b = new SolidBrush(Color.White);
                 g.FillEllipse(b, r);
-                TextRenderer.DrawText(g, _badge.ToString(), Theme.BodyBold, r, Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                TextRenderer.DrawText(g, _badge > 9 ? "9+" : _badge.ToString(), Theme.BodyBold, r, Theme.Accent,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding | TextFormatFlags.SingleLine);
             }
         }
     }
