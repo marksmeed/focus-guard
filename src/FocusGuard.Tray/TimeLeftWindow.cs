@@ -5,7 +5,7 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>
-/// A bar at the top of the screen with the time left, shown over a full-screen game. It never takes the keyboard, clicks go
+/// A bar in the bottom right corner of the screen, above the taskbar, with the time left, shown over a full-screen game. It never takes the keyboard, clicks go
 /// straight through it, and it puts itself back on top when a game does the same. A game that has the screen to itself
 /// ("exclusive" full screen) can still hide it, so then the warning is spoken as well.
 /// </summary>
@@ -83,17 +83,17 @@ internal sealed class TimeLeftWindow : Form
             _detail.Location = new Point(70, _title.Bottom + 2);
             ClientSize = new Size(Math.Max(_title.Right, _detail.Right) + 24, Math.Max(_detail.Bottom + 12, _badge.Bottom + 14));
         }
-        var place = new Point(screen.X + (screen.Width - Width) / 2, screen.Y + 24);
+        var place = new Point(screen.Right - Width - 16, screen.Bottom - Height - 16);
         if (Location != place) Location = place;
         if (!Visible) Show();
         QuietTop.Raise(this); // Games that keep themselves on top would cover it again.
     }
 
-    /// <summary>The screen with the window being used, or the main one.</summary>
+    /// <summary>The screen with the window being used, or the main one, without its taskbar.</summary>
     private static Rectangle ScreenInUse()
     {
         var window = GetForegroundWindow();
-        return window != IntPtr.Zero ? Screen.FromHandle(window).Bounds : Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1280, 720);
+        return window != IntPtr.Zero ? Screen.FromHandle(window).WorkingArea : Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
     }
 
     private static bool HasScreenToItself() => SHQueryUserNotificationState(out var state) == 0 && state == Direct3DFullScreen;

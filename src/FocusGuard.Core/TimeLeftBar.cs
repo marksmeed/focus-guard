@@ -6,7 +6,7 @@ namespace FocusGuard.Core;
 public sealed record TimeLeftNotice(string Title, bool Announce, bool Urgent);
 
 /// <summary>
-/// Decides what the bar at the top of the screen says before something closes or the PC locks. The pop-up with the choices
+/// Decides what the bar in the corner of the screen says before something closes or the PC locks. The pop-up with the choices
 /// can end up behind a full-screen game, so this shows the time left over the game as well: for a few seconds at the
 /// first warning, and all through the last minute or a countdown.
 /// </summary>
