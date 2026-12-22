@@ -761,17 +761,21 @@ internal sealed class ParentForm : ChromeForm
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
-            l.MaximumSize = new Size(600, 0);
+            l.MaximumSize = new Size(590, 0);
             privacyText.Controls.Add(l);
         }
         privacy.Controls.Add(privacyText);
 
         var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files. Ready-made website groups: IPFire Domain Blocklist, © IPFire Team, CC BY-SA 4.0.", Theme.Hint, Theme.TextSecondary);
-        credits.MaximumSize = new Size(640, 0);
+        credits.MaximumSize = new Size(610, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
-        return Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
+        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
             (privacy, SizeType.Absolute, 202), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+        // Taller than the smallest window, so it scrolls there.
+        page.AutoScroll = true;
+        page.AutoScrollMinSize = new Size(0, 640);
+        return page;
     }
 
     private static void OpenLink(string url)

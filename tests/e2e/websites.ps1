@@ -286,7 +286,8 @@ Open 'https://www.bet365.com/'
 Check 'Edge: a gambling site is blocked' 40 { BlockedPage 'bet365.com' }
 Open 'https://example.com/'
 Check 'Edge: a site on no list opens' 30 { OpenPage 'example.com' }
-Open 'edge://surf/'
+# Opened through the browser itself, because it ignores its own pages on the command line.
+Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?edge://surf" | Out-Null
 Start-Sleep 6
 Write-Host "      surf: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
 Shot 'surf'

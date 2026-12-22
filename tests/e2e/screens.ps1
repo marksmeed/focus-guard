@@ -26,6 +26,7 @@ public static class Win {
   [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr h, int c);
   public struct R { public int L, T, Rt, B; }
   public static void Click(int x, int y) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(2, 0, 0, 0, IntPtr.Zero); mouse_event(4, 0, 0, 0, IntPtr.Zero); }
+  public static void Wheel(int x, int y, int d) { SetCursorPos(x, y); System.Threading.Thread.Sleep(150); mouse_event(0x800, 0, 0, unchecked((uint)d), IntPtr.Zero); }
   // The front-most visible window with exactly this title.
   public static IntPtr Find(string title) {
     var found = IntPtr.Zero;
@@ -238,4 +239,9 @@ foreach ($page in 'Apps', 'Websites', 'Schedule', 'Requests', 'Activity', 'Setti
         foreach ($filter in @('Allowed', 'New') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }
 }
+# The rest of the About page.
+$r = [Win]::Rect((Window $panel))
+[Win]::Wheel($r[0] + 550, $r[1] + 450, -1200)
+Start-Sleep 1
+Shot 'about-bottom' $panel
 Write-Host 'All pictures taken.'
