@@ -33,8 +33,11 @@ jobs:
 
       - name: Windows checks (install, permissions, signatures, uninstall)
         shell: pwsh
+        # A step that runs out of time keeps its log; a job that does keeps nothing.
+        timeout-minutes: 26
         run: ./tests/windows/smoke.ps1
 
       - name: Windows update check (live release, then this build)
         shell: pwsh
+        timeout-minutes: 10
         run: ./tests/windows/update.ps1

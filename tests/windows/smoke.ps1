@@ -14,7 +14,10 @@ function Send-FocusGuard([hashtable] $request) {
         $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
         $reader = New-Object System.IO.StreamReader($pipe)
         $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 5))
-        return $reader.ReadLine() | ConvertFrom-Json
+        # A reply that never comes fails here, with the command named, rather than holding the job until GitHub stops it.
+        $line = $reader.ReadLineAsync()
+        if (-not $line.Wait(180000)) { throw "No reply from FocusGuard to $($request.command) within 3 minutes" }
+        return $line.Result | ConvertFrom-Json
     } finally { $pipe.Dispose() }
 }
 
