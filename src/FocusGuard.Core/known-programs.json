@@ -3,6 +3,8 @@
   "version": 2,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
+    {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
+    {"folder": "Google\\Chrome\\Application\\PlatformExperienceHelper\\", "companies": ["Google LLC"], "details": ["Google Chrome"]},
     {"folder": "Google\\Update\\", "companies": ["Google LLC"], "details": ["Google Update"]},
     {"folder": "Google\\GoogleUpdater\\", "companies": ["Google LLC"], "details": ["GoogleUpdater", "Google Updater"]},
     {"folder": "Common Files\\microsoft shared\\ink\\", "companies": ["Microsoft Corporation"], "details": ["TabTip", "InputPersonalization"]},

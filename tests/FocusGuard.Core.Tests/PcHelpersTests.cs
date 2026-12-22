@@ -33,6 +33,8 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe", "CN=NVIDIA Corporation, O=NVIDIA Corporation, C=US", "NVIDIA Container")]
     [InlineData(@"C:\Program Files\Realtek\Audio\HDA\RtkNGUI64.exe", "CN=x, O=Realtek Semiconductor Corp., C=TW", "Realtek HD Audio Manager")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe", "CN=x, O=Microsoft Corporation", "Microsoft Edge Update")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\159.0.4402.72\identity_helper.exe", "CN=x, O=Microsoft Corporation", "PWA Identity Proxy Host")]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "CN=x, O=Google LLC", "Google Chrome")]
     [InlineData(@"c:\program files\lghub\lghub_agent.exe", "O=Logitech Inc", "LGHUB Agent")]
     public void SignedHelpersInTheirMakersFolderAreLeftOpen(string path, string publisher, string details)
     {
@@ -51,6 +53,8 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files\Lenovo\Lenovo Hotkey.exe", "O=Lenovo", "Some other program")] // the name on the outside
     [InlineData(@"C:\Program Files\Intel\x.exe", "O=Intelligent Games Ltd", "Thunderbolt")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeUpdate\game.exe", "O=Microsoft Corporation", "Minecraft")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "O=Microsoft Corporation", "Microsoft Edge")]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe", "O=Google LLC", "Google Chrome")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe", "O=Microsoft Corporation", "Microsoft Edge WebView2")]
     [InlineData(@"C:\Program Files\Common Files\microsoft shared\ink\game.exe", null, "TabTip")]
     public void OtherProgramsAreStillOrdinaryApps(string path, string? publisher, string details) =>
