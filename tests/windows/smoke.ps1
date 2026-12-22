@@ -186,6 +186,25 @@ Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction Si
 Start-Sleep -Seconds 40
 Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
 
+# The program folder is locked: only SYSTEM can change it, and a file that is deleted anyway is put back.
+$programDir = Join-Path $env:ProgramFiles 'FocusGuard'
+$programAcl = Get-Acl $programDir
+$adminWrite = $programAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' -and
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Write) }
+Check 'program folder owned by SYSTEM' ($programAcl.Owner -match 'SYSTEM') $programAcl.Owner
+Check 'program folder: administrators can only read' (-not $adminWrite) (($programAcl.Access | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" }) -join '; ')
+$victim = Join-Path $programDir 'FocusGuard.Service.deps.json'
+Remove-Item $victim -Force -ErrorAction SilentlyContinue
+Check 'an administrator cannot delete a program file' (Test-Path $victim)
+takeown /F $victim /A | Out-Null
+icacls $victim /grant '*S-1-5-32-544:F' /Q | Out-Null
+Remove-Item $victim -Force -ErrorAction SilentlyContinue
+$gone = -not (Test-Path $victim)
+$back = $false
+for ($i = 0; $i -lt 20 -and -not $back; $i++) { Start-Sleep -Seconds 5; $back = Test-Path $victim }
+Check 'a deleted program file is put back' ($gone -and $back) "deleted=$gone back=$back"
+
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status
 Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Select-Object -First 1 | Stop-Process -Force
@@ -205,6 +224,7 @@ Push-Location $out
 .\uninstall.ps1 -Pin 4821
 Pop-Location
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
+Check 'program folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')))
 Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
 

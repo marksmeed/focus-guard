@@ -178,6 +178,7 @@ internal sealed class Installer
     public void Install(InstallOptions options, bool keepExistingSettings)
     {
         Step("Copying FocusGuard into Program Files…");
+        UnlockProgramDir();
         Directory.CreateDirectory(InstallDir);
         ExtractPayload(InstallDir);
 
@@ -229,6 +230,7 @@ internal sealed class Installer
         Thread.Sleep(1500);
 
         Step("Copying the new version…");
+        UnlockProgramDir();
         ExtractPayload(InstallDir);
 
         Step("Starting FocusGuard again…");
@@ -264,6 +266,7 @@ internal sealed class Installer
         Thread.Sleep(2000);
 
         Step("Deleting the program files…");
+        UnlockProgramDir();
         TryDelete(InstallDir);
         if (!keepSettings)
         {
@@ -299,6 +302,17 @@ internal sealed class Installer
         if (!Directory.Exists(DataDir)) return;
         Run("takeown", $"/F \"{DataDir}\" /R /A");
         Run("icacls", $"\"{DataDir}\" /reset /T /C /Q");
+    }
+
+    /// <summary>
+    /// The service locks the program folder so only SYSTEM can change it. Setup (as an administrator) takes ownership
+    /// and puts it back to normal permissions before copying a new version or removing it. The service locks it again.
+    /// </summary>
+    private void UnlockProgramDir()
+    {
+        if (!Directory.Exists(InstallDir)) return;
+        Run("takeown", $"/F \"{InstallDir}\" /R /A /D Y");
+        Run("icacls", $"\"{InstallDir}\" /reset /T /C /Q");
     }
 
     private void Step(string message) => Log?.Invoke(message);
@@ -402,7 +416,10 @@ internal sealed class Installer
             var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
             var self = Program.ExecutablePath;
             if (self is not null && !string.Equals(self, setupCopy, StringComparison.OrdinalIgnoreCase))
+            {
+                UnlockProgramDir(); // FocusGuard locks it again within a minute.
                 File.Copy(self, setupCopy, overwrite: true);
+            }
             using var key = Registry.LocalMachine.CreateSubKey(UninstallKey);
             key.SetValue("DisplayName", "FocusGuard");
             key.SetValue("DisplayVersion", Version);
