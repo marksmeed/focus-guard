@@ -38,6 +38,15 @@ internal sealed class ParentForm : ChromeForm
         Invalidate(false);
     }
     private readonly Dictionary<string, Control> _pages = new();
+    // The mode in a line across the top of every page but Now, which has the card.
+    private readonly Label _modeStrip = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, Cursor = Cursors.Hand, Padding = new Padding(38, 0, 0, 0) };
+    private Color _modeColour = Theme.Accent;
+    // When the rules on a page aren't being used yet: says so in the warning colour, with a button that fixes it.
+    private readonly Panel _notInForce = new() { Dock = DockStyle.Top, Height = 46, BackColor = Theme.WindowBg, Visible = false, Padding = new Padding(0, 0, 0, 8) };
+    private readonly Label _notInForceText = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.Warn, BackColor = Theme.WarnBg, Padding = new Padding(12, 0, 8, 0) };
+    private readonly FlatButton _notInForceFix = new("Turn blocking on", FlatButton.Kind.Primary) { Dock = DockStyle.Right };
+    private Func<Task>? _notInForceAction;
+    private string _page = "now";
     private readonly Label _navVersion = Theme.Label("", Theme.Hint, Theme.TextSecondary);
 
     // Now
@@ -210,6 +219,21 @@ internal sealed class ParentForm : ChromeForm
         _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
         _content.Controls.Add(_toast);
+        var warnRow = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WarnBg, Padding = new Padding(0, 4, 6, 4) };
+        warnRow.Controls.Add(_notInForceText);
+        warnRow.Controls.Add(_notInForceFix);
+        _notInForce.Controls.Add(warnRow);
+        _notInForceFix.Click += async (_, _) => { if (_notInForceAction is { } fix) await fix(); };
+        _content.Controls.Add(_notInForce);
+        _modeStrip.Click += (_, _) => ShowPage("now");
+        _modeStrip.Paint += (_, e) =>
+        {
+            // A dot in the mode's colour before the words, as on the Now card's badge.
+            using var dot = new SolidBrush(_modeColour);
+            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+            var d = 8 * DeviceDpi / 96;
+            e.Graphics.FillEllipse(dot, 24 * DeviceDpi / 96, (_modeStrip.Height - d) / 2, d, d);
+        };
 
         Controls.Add(_content);
         Controls.Add(BuildNav());
@@ -304,7 +328,8 @@ internal sealed class ParentForm : ChromeForm
         close.Click += (_, _) => Close();
         max.Click += (_, _) => ToggleMaximise();
         min.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        strip.Controls.AddRange(new Control[] { min, max, close });
+        strip.Controls.AddRange(new Control[] { _modeStrip, min, max, close });
+        _modeStrip.BringToFront();
         DragFrom(strip);
         Controls.Add(strip);
         strip.BringToFront();
@@ -315,6 +340,8 @@ internal sealed class ParentForm : ChromeForm
     {
         _idle.Reset();
         foreach (var (k, page) in _pages) page.Visible = k == key;
+        _page = key;
+        ShowModeStrip();
         foreach (var item in _nav) item.Selected = item.Key == key;
         if (key == "activity") _ = LoadActivityAsync();
         if (key == "found") _ = _found.LoadAsync();
@@ -641,6 +668,9 @@ internal sealed class ParentForm : ChromeForm
         }
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         _statusTitle.Text = title;
+        _modeColour = _statusBadge.Tint;
+        _modeStrip.Text = $"Mode right now: {title}";
+        ShowModeStrip();
         _tiles[0].Hint = "Only what you’ve chosen on the Homework page works";
         _tiles[0].Invalidate();
         _statusSub.Text = sub;
@@ -656,6 +686,37 @@ internal sealed class ParentForm : ChromeForm
         _nowRequests.Visible = asks.Count > 0;
         _nowRequestsTitle.Text = $"Requests ({asks.Count})";
         FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
+    }
+
+    private void ShowModeStrip()
+    {
+        _modeStrip.Visible = _page != "now" && _last is not null;
+        _modeStrip.Invalidate();
+        if (_last is not { } s) return;
+        var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime" or "found";
+        string? line = null, button = null;
+        Func<Task>? fix = null;
+        if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
+        {
+            line = "Blocking is off, so the rules on this page aren’t being used.";
+            button = "Turn blocking on";
+            fix = async () =>
+            {
+                ShowMessage(true, "Checking what is running first. This can take a minute.");
+                await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = true }, "Blocking is on.");
+            };
+        }
+        else if (_page is "apps" or "schedule" && s.Enabled && s.Learning is { Finished: false } learning)
+        {
+            line = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd}, so apps it doesn’t know stay open, except in homework mode.";
+            button = "See what it found";
+            fix = () => { ShowPage("found"); return Task.CompletedTask; };
+        }
+        _notInForce.Visible = line is not null;
+        if (line is null) return;
+        _notInForceText.Text = line;
+        _notInForceFix.SetText(button!);
+        _notInForceAction = fix;
     }
 
     // ---------- Learning ----------
@@ -1004,7 +1065,7 @@ internal sealed class ParentForm : ChromeForm
         pinGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pinGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var pinText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
-        pinText.Controls.Add(Theme.Label("Parent PIN", Theme.CardTitle));
+        pinText.Controls.Add(Theme.Label("PC PIN", Theme.CardTitle));
         pinText.Controls.Add(Theme.Label("Needed to open this panel and to allow extra time.", Theme.Body, Theme.TextSecondary));
         var changePin = new FlatButton("Change PIN…") { Anchor = AnchorStyles.Right };
         changePin.Click += async (_, _) => await ChangePinAsync();
@@ -1375,7 +1436,7 @@ internal sealed class ParentForm : ChromeForm
     private bool InHomework => _last?.Groups.FirstOrDefault(g => g.Id == _groupId)?.InHomework == true;
     private string _groupsKey = "";
     private readonly Label _limitLabel = new() { Text = "School days", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) };
-    private const string LimitHelp = "The most time the apps in this group can be used each day, inside their allowed times. Free time and extra time from a parent don't count.";
+    private const string LimitHelp = "The most time the apps in this group can be used each day, inside their set times. Time when everything is allowed, and extra time from a parent, don't count.";
 
     private Control BuildSchedulePage()
     {
@@ -2099,7 +2160,7 @@ internal sealed class ParentForm : ChromeForm
             BackColor = Theme.CardBg;
             Margin = new Padding(0, 0, 0, 2);
             var allow = new FlatButton("Allow", FlatButton.Kind.Primary);
-            var decline = new FlatButton("Decline");
+            var decline = new FlatButton("Not now");
             allow.Click += (_, _) => Allow?.Invoke(this, EventArgs.Empty);
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
             var pic = new PictureBox { Image = icon, Size = new Size(32, 32), Location = new Point(4, 10), SizeMode = PictureBoxSizeMode.Zoom };
@@ -2133,7 +2194,7 @@ internal sealed class ParentForm : ChromeForm
             Margin = new Padding(0, 0, 0, 2);
             var allow = new FlatButton(listed ? "Allow ticked" : "Review", FlatButton.Kind.Primary);
             allow.Click += (_, _) => (listed ? Allow : Review)?.Invoke(this, EventArgs.Empty);
-            var decline = new FlatButton("Decline") { Visible = listed };
+            var decline = new FlatButton("Not now") { Visible = listed };
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
             var name = Theme.Label(ask.What, Theme.BodyBold);
             name.Location = new Point(8, 15);

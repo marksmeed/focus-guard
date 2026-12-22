@@ -50,9 +50,11 @@ internal sealed class WebsitesPage : UserControl
 
         var addRow = Columns(Theme.WindowBg);
         var addBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Left };
-        _add.Margin = new Padding(0, 1, 8, 0);
+        _add.Margin = new Padding(0, 0, 8, 0);
+        var addFrame = new FieldFrame(_add, 260);
         _addButton.Margin = Padding.Empty;
-        addBox.Controls.AddRange(new Control[] { new FieldFrame(_add, 260), _addButton });
+        _addButton.Height = addFrame.Height; // Level with the text box, top and bottom.
+        addBox.Controls.AddRange(new Control[] { addFrame, _addButton });
         var unlistedBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Right };
         unlistedBox.Controls.Add(new Label { Text = "Sites on no list:", AutoSize = true, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         _unlisted.Margin = Padding.Empty;

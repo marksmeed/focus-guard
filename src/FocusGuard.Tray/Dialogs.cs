@@ -121,7 +121,7 @@ internal sealed class PinPromptDialog : StyledDialog
 
     public string Pin => _pin.Text;
 
-    public PinPromptDialog(string? error = null, string title = "Parent PIN", string? about = null)
+    public PinPromptDialog(string? error = null, string title = "PC PIN", string? about = null)
         : base("FocusGuard", title, Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;

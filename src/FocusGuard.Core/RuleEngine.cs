@@ -322,7 +322,7 @@ public sealed class RuleEngine
                 ? Decision.Allow(rule is { AllowInHomework: null } && GroupOf(rule) is { } allowed ? $"{allowed.Name} is allowed in homework mode" : "Allowed in homework mode", rule)
                 : Decision.Block("Homework mode is on", rule);
         if (mode?.Kind == OverrideKind.FreeTime)
-            return Decision.Allow("Free time", rule);
+            return Decision.Allow("Everything allowed", rule);
 
         if (group == Group.Scheduled)
         {
