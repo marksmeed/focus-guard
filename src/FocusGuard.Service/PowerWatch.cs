@@ -24,12 +24,14 @@ public sealed class ShutdownAwareLifetime : WindowsServiceLifetime
 /// <summary>
 /// Calls back when the PC is about to sleep, and when it wakes. Windows waits up to 2 seconds for the call to return,
 /// which it wouldn't for a service's ordinary power events. "Shut down" with fast startup counts as sleep here.
+/// Also calls back when the screen turns on or off, and once at the start with how it is.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class PowerWatch : IDisposable
 {
     private const uint DeviceNotifyCallback = 2;
-    private const uint Suspend = 0x4, ResumeSuspend = 0x7, ResumeAutomatic = 0x12;
+    private const uint Suspend = 0x4, ResumeSuspend = 0x7, ResumeAutomatic = 0x12, SettingChanged = 0x8013;
+    private static readonly Guid ScreenState = new("6fe69556-704a-47a0-8f24-c28d936fda47"); // GUID_CONSOLE_DISPLAY_STATE
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate uint Callback(IntPtr context, uint type, IntPtr setting);
@@ -47,17 +49,26 @@ public sealed class PowerWatch : IDisposable
     [DllImport("powrprof.dll")]
     private static extern uint PowerUnregisterSuspendResumeNotification(IntPtr handle);
 
-    private Subscription _subscription; // Held so that the callback isn't collected while Windows can still call it.
-    private IntPtr _handle;
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSettingRegisterNotification(in Guid setting, uint flags, ref Subscription recipient, out IntPtr handle);
 
-    public PowerWatch(Action sleeping, Action woke, ILogger log)
+    [DllImport("powrprof.dll")]
+    private static extern uint PowerSettingUnregisterNotification(IntPtr handle);
+
+    private Subscription _subscription; // Held so that the callback isn't collected while Windows can still call it.
+    private IntPtr _handle, _screen;
+
+    public PowerWatch(Action sleeping, Action woke, Action<bool> screen, ILogger log)
     {
-        _subscription.Callback = (_, type, _) =>
+        _subscription.Callback = (_, type, setting) =>
         {
             try
             {
                 if (type == Suspend) sleeping();
                 else if (type is ResumeSuspend or ResumeAutomatic) woke();
+                // The setting's id (16 bytes), the length of its value (4) and the value: 0 off, 1 on, 2 dimmed.
+                else if (type == SettingChanged && setting != IntPtr.Zero && Marshal.PtrToStructure<Guid>(setting) == ScreenState)
+                    screen(Marshal.ReadInt32(setting, 20) != 0);
             }
             catch (Exception ex)
             {
@@ -67,11 +78,14 @@ public sealed class PowerWatch : IDisposable
         };
         var error = PowerRegisterSuspendResumeNotification(DeviceNotifyCallback, ref _subscription, out _handle);
         if (error != 0) log.LogWarning("Windows won't say when the PC sleeps (error {Error})", error);
+        error = PowerSettingRegisterNotification(ScreenState, DeviceNotifyCallback, ref _subscription, out _screen);
+        if (error != 0) log.LogWarning("Windows won't say when the screen turns on (error {Error})", error);
     }
 
     public void Dispose()
     {
         if (_handle != IntPtr.Zero) PowerUnregisterSuspendResumeNotification(_handle);
-        _handle = IntPtr.Zero;
+        if (_screen != IntPtr.Zero) PowerSettingUnregisterNotification(_screen);
+        _handle = _screen = IntPtr.Zero;
     }
 }

@@ -430,6 +430,7 @@ $warnings = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 3 
     Where-Object { $_.ProviderName -like '*FocusGuard*' } | ForEach-Object { $_.Message }
 $warnings | ForEach-Object { Write-Host "WARNING $_" }
 Check 'Windows says when the PC sleeps' (-not ($warnings -like "*won't say when the PC sleeps*"))
+Check 'Windows says when the screen turns on' (-not ($warnings -like "*won't say when the screen turns on*"))
 Check 'no FocusGuard errors in the event log' (-not $errors)
 
 Push-Location $out

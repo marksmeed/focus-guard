@@ -336,6 +336,12 @@ public class PhoneLinkTests
         await ConnectAsync();
         await _link.SayGoodbyeAsync(default);
         Assert.Equal(1, _relay.Goodbyes);
+        _link.Asleep = true;
+        await _link.StepAsync(default);
+        Assert.True(_relay.Asleep);
+        _link.Asleep = false;
+        await _link.StepAsync(default);
+        Assert.False(_relay.Asleep);
     }
 
     [Fact]
@@ -558,6 +564,7 @@ public class PhoneLinkTests
         public readonly List<string> Alerts = new();
         public readonly List<string?> Alarms = new();
         public int Goodbyes;
+        public bool Asleep;
         public int Puts;
         public string? RefusePuts;
         public TimeSpan TimeOffset;
@@ -575,6 +582,7 @@ public class PhoneLinkTests
                 if (!_known) foreach (var p in r.GetProperty("phones").EnumerateArray()) Phones.Add(p.GetProperty("id").GetString()!);
                 _known = true;
             }
+            if (op == "pc.poll") Asleep = r.GetProperty("asleep").GetBoolean();
             object answer = !_known ? new { ok = false, error = "unknown" } : op switch
             {
                 "pc.poll" => Poll(r.GetProperty("ack").EnumerateArray().Select(a => a.GetInt64()).ToHashSet()),
