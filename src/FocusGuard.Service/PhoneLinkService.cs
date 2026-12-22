@@ -53,21 +53,34 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     private readonly SemaphoreSlim _stepping = new(1, 1);
     /// <summary>When the PC said it was going to sleep (in milliseconds since it started), or 0.</summary>
     private long _asleepAt;
-    /// <summary>If it hasn't slept after this long, it isn't going to.</summary>
+    private volatile bool _screenOn = true;
+    /// <summary>If it hasn't slept after this long and the screen is on, it isn't going to.</summary>
     private const long SleepSoon = 60_000;
 
     /// <summary>Says goodbye while Windows holds off sleeping, and makes no more contact until the PC wakes: that would undo it.</summary>
     private void Sleeping()
     {
+        _link.Asleep = true;
         Interlocked.Exchange(ref _asleepAt, Math.Max(1, Environment.TickCount64));
         SayGoodbye(TimeSpan.FromMilliseconds(1700));
     }
 
     private void Woke()
     {
+        _link.Asleep = false;
         Interlocked.Exchange(ref _asleepAt, 0);
         CheckNow();
     }
+
+    /// <summary>On laptops that stay half awake with the lid shut, the screen says best whether anyone is there.</summary>
+    private void ScreenTurned(bool on)
+    {
+        _screenOn = on;
+        if (on && Interlocked.Read(ref _asleepAt) > 0) Woke();
+    }
+
+    /// <summary>True just after a goodbye, when the PC is probably about to stop.</summary>
+    private bool KeepingQuiet => Interlocked.Read(ref _asleepAt) is > 0 and var asleep && Environment.TickCount64 - asleep < SleepSoon;
 
     private void SayGoodbye(TimeSpan within)
     {
@@ -81,7 +94,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Woke, _log) : null;
+        using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Woke, ScreenTurned, _log) : null;
         await RunAsync(stoppingToken);
         // Only then: a parent should hear about FocusGuard being stopped any other way, or not coming back after an update.
         if ((OperatingSystem.IsWindows() && ShutdownAwareLifetime.ShuttingDown) ||
@@ -108,11 +121,9 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             // The PC has been asleep, so the line is probably dead without knowing it.
             if (round - lastRound > 30_000) { _line.Close(); due = DateTime.UtcNow; }
             lastRound = round;
-            if (Interlocked.Read(ref _asleepAt) is > 0 and var asleep)
-            {
-                if (round - asleep < SleepSoon) continue;
-                Woke();
-            }
+            if (KeepingQuiet) continue;
+            // With the screen off it may still be half asleep, so the goodbye stands.
+            if (Interlocked.Read(ref _asleepAt) > 0 && _screenOn) Woke();
             if (told && round - lastStep < 500) continue;
             // Go straight away when a code is first shown or the child has just asked for time.
             var asks = _runtime.State.PendingRequests;
@@ -129,7 +140,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
                 await _stepping.WaitAsync(stoppingToken);
                 try
                 {
-                    if (Interlocked.Read(ref _asleepAt) > 0) continue; // Said goodbye while this was waiting.
+                    if (KeepingQuiet) continue; // Said goodbye while this was waiting.
                     due = DateTime.UtcNow + await _link.StepAsync(stoppingToken);
                 }
                 finally { _stepping.Release(); }

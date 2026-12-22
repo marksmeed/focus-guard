@@ -156,12 +156,24 @@ call('pc.bye', $quiet);
 $ago(1000);
 $watch();
 check('not sent after a goodbye', 1, $left());
+call('pc.poll', $quiet + ['asleep' => true]);
+$ago(1000);
+$watch();
+check('nor when it asks again half asleep', 1, $left());
 call('pc.poll', $quiet);
 $ago(1000);
 $db->exec("UPDATE fg_alarms SET sent = " . (time() - 900));
 $watch();
 check('not sent twice for one silence', 1, $left());
 $db->exec("UPDATE fg_alarms SET sent = 0");
+$others = array_map(fn() => b64(16), range(1, 4));
+foreach ($others as $o) {
+    $db->exec("INSERT INTO fg_pcs (id, token, seen) SELECT '$o', token, seen FROM fg_pcs WHERE id = '{$quiet['pc']}'");
+    $db->exec("INSERT INTO fg_alarms (phone, pc, endpoint, body, off, sent) VALUES ('" . b64(16) . "', '$o', 'https://push.invalid/x', 'AAAA', 0, 0)");
+}
+$watch();
+check('not sent when most PCs go quiet together', 1, $left());
+foreach ($others as $o) $db->exec("DELETE FROM fg_alarms WHERE pc = '$o'");
 $watch();
 check('sent when it goes quiet', 0, $left());
 $leave();

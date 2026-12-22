@@ -73,9 +73,12 @@ The child decides when to ask, so there is at most one alert per app every 5 min
 The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.
 `php relay.php watch`, run every 5 minutes, sends it when a PC hasn't asked for anything for 15 minutes. The PC says goodbye (`pc.bye`) when Windows
 sleeps or shuts down and when FocusGuard is being removed with the PIN, and then nothing is sent. Its next contact cancels the goodbye.
+A laptop can stay half awake with its lid shut. Contact it makes with the screen still off is marked `asleep` and leaves the goodbye standing.
 
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
 - One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
+- The push service keeps it for 24 hours for a phone that is off.
+- If 5 or more PCs are quiet and fewer are not, they probably can't reach the website, so the alerts wait.
 - If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
 
 ## How often the PC connects

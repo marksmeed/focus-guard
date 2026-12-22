@@ -84,6 +84,8 @@ public sealed class PhoneLink
 
     /// <summary>Tells this PC when to look for messages, if the relay offers that.</summary>
     public PhoneLine? Line { get; init; }
+    /// <summary>True from saying goodbye until the PC wakes. Contact in between doesn't take the goodbye back.</summary>
+    public volatile bool Asleep;
 
     public List<PhoneSummary> Phones
     {
@@ -181,7 +183,7 @@ public sealed class PhoneLink
                 await _relay.RemoveAsync(pc, token, id, ct);
                 lock (_gate) Save(_data with { Removed = _data.Removed.Where(r => r != id).ToList() });
             }
-            poll = await _relay.PollAsync(pc, token, _done, Line?.IsOpen == true, ct);
+            poll = await _relay.PollAsync(pc, token, _done, Line?.IsOpen == true, Asleep, ct);
         }
         catch (RelayException ex) when (ex.Code == "unknown")
         {
@@ -189,7 +191,7 @@ public sealed class PhoneLink
             _host.Log("The relay no longer knows this PC; registering again");
             await _relay.RegisterAsync(pc, token, PhonesNow(), ct);
             lock (_gate) foreach (var view in _views.Values) view.Alarm = null;
-            poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), Line?.IsOpen == true, ct);
+            poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), Line?.IsOpen == true, Asleep, ct);
         }
 
         _host.RelayTime(DateTimeOffset.FromUnixTimeMilliseconds(poll.Time));
@@ -479,7 +481,7 @@ public sealed class PhoneLink
             var alert = JsonSerializer.SerializeToUtf8Bytes(new
             {
                 title = $"Not heard from {(child is null ? _host.PcName : $"{child}’s PC")}",
-                body = $"It stopped answering about 15 minutes ago and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look.",
+                body = $"It stopped answering and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look.",
                 pc, tag = $"{pc}-quiet", open = "home",
             }, PhoneSnapshots.Json);
             var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(push.P256dh), PhoneCrypto.Decode(push.Auth));
@@ -488,7 +490,7 @@ public sealed class PhoneLink
         view.Alarm = made;
     }
 
-    /// <summary>Tells the relay that this PC is about to go quiet, so that parents aren't alerted. The next step undoes it.</summary>
+    /// <summary>Tells the relay that this PC is about to go quiet, so that parents aren't alerted. The next step undoes it, unless <see cref="Asleep"/>.</summary>
     public async Task SayGoodbyeAsync(CancellationToken ct)
     {
         string? pc, token;

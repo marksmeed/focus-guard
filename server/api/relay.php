@@ -29,6 +29,8 @@ const WATCHING_SECONDS = 45;      // a phone that asked this recently has the ap
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const QUIET_SECONDS = 900;        // a PC that is on asks at least every 5 minutes, so after this long something is wrong
 const QUIET_AGAIN_SECONDS = 3600; // between two of those alerts to one phone
+const QUIET_KEEP_SECONDS = 86400; // a phone that is off still gets one when it is next on
+const QUIET_MANY = 5;             // when this many PCs are quiet and fewer are not, the fault is here
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
 const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144];
@@ -149,7 +151,8 @@ function vapid(array $config, string $endpoint): string {
     return "vapid t=$input." . b64u($raw) . ", k={$config['vapid_public']}";
 }
 
-function push(array $config, string $endpoint, string $sealed): void {
+/** @param int $keep How many seconds the push service keeps it for a phone that is off. */
+function push(array $config, string $endpoint, string $sealed, int $keep = 1800): void {
     $url = parse_url($endpoint);
     $ok = is_array($url) && ($url['scheme'] ?? '') === 'https' && preg_match(PUSH_HOSTS, $url['host'] ?? '')
         && !isset($url['port']) && !isset($url['user']) && !isset($url['pass']);
@@ -163,7 +166,7 @@ function push(array $config, string $endpoint, string $sealed): void {
         CURLOPT_FOLLOWLOCATION => false,
         CURLOPT_TIMEOUT => 15,
         CURLOPT_HTTPHEADER => [
-            'Content-Type: application/octet-stream', 'Content-Encoding: aes128gcm', 'TTL: 1800', 'Urgency: high',
+            'Content-Type: application/octet-stream', 'Content-Encoding: aes128gcm', "TTL: $keep", 'Urgency: high',
             'Authorization: ' . vapid($config, $endpoint),
         ],
     ]);
@@ -276,7 +279,8 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
 
         case 'pc.poll':
             run($db, 'UPDATE fg_pcs SET seen = ? WHERE id = ?', [$now, $pc]);
-            quietAlerts($db, 'UPDATE fg_alarms SET off = 0 WHERE pc = ? AND off = 1', [$pc]);
+            // On a laptop with its lid shut, services can carry on for a while. That doesn't take its goodbye back.
+            if (($in['asleep'] ?? null) !== true) quietAlerts($db, 'UPDATE fg_alarms SET off = 0 WHERE pc = ? AND off = 1', [$pc]);
             foreach (array_slice(is_array($in['ack'] ?? null) ? $in['ack'] : [], 0, 100) as $done) {
                 if (is_int($done)) run($db, 'DELETE FROM fg_messages WHERE id = ? AND pc = ?', [$done, $pc]);
             }
@@ -363,9 +367,16 @@ function watch(PDO $db, array $config): void {
     // Once for each time it goes quiet: it must have been heard from since the last one.
     $quiet = run($db, 'SELECT a.phone, a.endpoint, a.body, a.sent FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc
         WHERE a.off = 0 AND c.seen < ? AND c.seen > ? AND c.seen > a.sent AND a.sent < ? LIMIT 500', [$now - QUIET_SECONDS, $now - 86400, $now - QUIET_AGAIN_SECONDS])->fetchAll();
+    // If most PCs went quiet together, they probably can't get through to this website. The alerts wait until they can.
+    $pcs = fn(string $seen) => (int)run($db, "SELECT COUNT(DISTINCT a.pc) FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc WHERE a.off = 0 AND $seen", [$now - QUIET_SECONDS])->fetchColumn();
+    $silent = $pcs('c.seen < ? AND c.seen > ' . ($now - 86400) . ' AND c.seen > a.sent');
+    if ($silent >= QUIET_MANY && $silent > $pcs('c.seen >= ?')) {
+        error_log("FocusGuard relay: $silent PCs went quiet together, so no parent is alerted yet");
+        return;
+    }
     foreach ($quiet as $a) {
         if (run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ? AND sent = ? AND off = 0', [$now, $a['phone'], $a['sent']])->rowCount() !== 1) continue;
-        try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/'))); }
+        try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/')), QUIET_KEEP_SECONDS); }
         catch (Refusal $e) {
             if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_alarms WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
             else run($db, 'UPDATE fg_alarms SET sent = ? WHERE phone = ?', [$a['sent'], $a['phone']]); // Try again next time.
