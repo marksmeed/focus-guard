@@ -149,7 +149,7 @@ internal sealed class PcCover : Form
         pinRow.Controls.Add(_allow);
         _card.Controls.AddRange(new Control[]
         {
-            title, _left, Theme.Label("More time", Theme.BodyBold), _minutes, Theme.Label("PC PIN", Theme.BodyBold), pinRow, _result, _ask,
+            title, _left, Theme.Label("More time", Theme.BodyBold), _minutes, Theme.Label("Parent PIN", Theme.BodyBold), pinRow, _result, _ask,
         });
         foreach (Control c in _card.Controls) c.Margin = new Padding(0, c.Margin.Top, 0, c.Margin.Bottom);
         Controls.Add(_card);

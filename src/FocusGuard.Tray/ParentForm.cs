@@ -39,7 +39,7 @@ internal sealed class ParentForm : ChromeForm
     }
     private readonly Dictionary<string, Control> _pages = new();
     // The mode in a line across the top of every page but Now, which has the card.
-    private readonly Label _modeStrip = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, Cursor = Cursors.Hand, Padding = new Padding(38, 0, 0, 0) };
+    private readonly Label _modeStrip = new() { Dock = DockStyle.Left, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, Cursor = Cursors.Hand, Padding = new Padding(38, 0, 0, 0) };
     private Color _modeColour = Theme.Accent;
     // When the rules on a page aren't being used yet: says so in the warning colour, with a button that fixes it.
     private readonly Panel _notInForce = new() { Dock = DockStyle.Top, Height = 46, BackColor = Theme.WindowBg, Visible = false, Padding = new Padding(0, 0, 0, 8) };
@@ -634,6 +634,8 @@ internal sealed class ParentForm : ChromeForm
         _statusTitle.Text = title;
         _modeColour = _statusBadge.Tint;
         _modeStrip.Text = $"Mode right now: {title}";
+        // Only as wide as its words, so the rest of the strip still drags the window.
+        _modeStrip.Width = Math.Min(_modeStrip.Padding.Left + TextRenderer.MeasureText(_modeStrip.Text, _modeStrip.Font).Width + 8, Math.Max(100, ClientSize.Width - 420));
         ShowModeStrip();
         _tiles[0].Hint = s.Learning is null ? "Always-allowed apps, plus any groups you allow for homework" : "Closes limited apps";
         _tiles[0].Invalidate();
@@ -672,7 +674,7 @@ internal sealed class ParentForm : ChromeForm
         }
         else if (_page is "apps" or "schedule" && s.Enabled && s.Learning is { Finished: false } learning)
         {
-            line = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd}, so apps it doesn’t know stay open.";
+            line = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}, so apps it doesn’t know stay open.";
             button = "See what it found";
             fix = () => { ShowPage("found"); return Task.CompletedTask; };
         }
@@ -765,7 +767,7 @@ internal sealed class ParentForm : ChromeForm
                 group.Allow += async (_, _) =>
                 {
                     var (yes, no) = group.Choice();
-                    if (yes.Count == 0) { ShowMessage(false, "Tick at least one, or press Decline."); return; }
+                    if (yes.Count == 0) { ShowMessage(false, "Tick at least one, or press Not now."); return; }
                     await SendAsync(new IpcRequest
                     {
                         Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, Minutes = ask.Minutes,
@@ -773,7 +775,7 @@ internal sealed class ParentForm : ChromeForm
                     }, $"{Asks.Names(yes.Select(r => r.ItemName))} {(yes.Count == 1 ? "is" : "are")} allowed for {ActivityLog.Duration(ask.Minutes)}.");
                 };
                 group.Decline += async (_, _) => await SendAsync(
-                    new IpcRequest { Command = IpcCommands.DeclineRequest, RuleIds = ask.Items.Select(r => r.RuleId).ToList() }, $"Request for {ask.Names} declined.");
+                    new IpcRequest { Command = IpcCommands.DeclineRequest, RuleIds = ask.Items.Select(r => r.RuleId).ToList() }, $"Request for {ask.Names} turned down.");
                 panel.Controls.Add(group);
                 continue;
             }
@@ -783,7 +785,7 @@ internal sealed class ParentForm : ChromeForm
             row.Allow += async (_, _) => await SendAsync(
                 new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
                 $"{r.ItemName} is allowed for {r.Minutes} minutes.");
-            row.Decline += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.DeclineRequest, RuleId = r.RuleId }, $"Request for {r.ItemName} declined.");
+            row.Decline += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.DeclineRequest, RuleId = r.RuleId }, $"Request for {r.ItemName} turned down.");
             panel.Controls.Add(row);
         }
         panel.ResumeLayout();
@@ -1029,7 +1031,7 @@ internal sealed class ParentForm : ChromeForm
         pinGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         pinGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var pinText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
-        pinText.Controls.Add(Theme.Label("PC PIN", Theme.CardTitle));
+        pinText.Controls.Add(Theme.Label("Parent PIN", Theme.CardTitle));
         pinText.Controls.Add(Theme.Label("Needed to open this panel and to allow extra time.", Theme.Body, Theme.TextSecondary));
         var changePin = new FlatButton("Change PIN…") { Anchor = AnchorStyles.Right };
         changePin.Click += async (_, _) => await ChangePinAsync();
