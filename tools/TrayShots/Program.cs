@@ -66,12 +66,12 @@ internal static class Program
         var groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
         SeenApp Tool(string name) => new() { ExeName = name + ".exe", DisplayName = name, Path = $@"C:\Program Files\{name}\{name}.exe", RuleId = name, RuleName = name, Group = Group.Scheduled, GroupId = AppGroups.UtilitiesId, GroupName = "Utilities", GroupAlways = true, AutoSorted = true };
         form.ShowStatus(status with { Groups = groups, SeenApps = new() { Tool("7-Zip"), Tool("Google Drive"), Tool("WinRAR") } });
-        Save("apps-utilities");
+        SaveWindow("apps-utilities", form, check: false);
         showPage.Invoke(form, new object[] { "schedule" });
         foreach (var group in new[] { "games", AppGroups.UtilitiesId })
         {
             typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { group });
-            Save("schedule-" + group);
+            SaveWindow("schedule-" + group, form, check: false);
             Check("schedule-" + group, pages["schedule"]);
         }
         form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });

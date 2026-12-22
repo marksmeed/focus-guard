@@ -1114,11 +1114,11 @@ internal sealed class ParentForm : ChromeForm
         var top = new TableLayoutPanel { Dock = DockStyle.Top, Height = 40, ColumnCount = 2, BackColor = Theme.CardBg };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var nameRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        var nameRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         _groupNameRow = nameRow;
         nameRow.Controls.Add(new FieldFrame(_groupName, 220) { Margin = new Padding(0, 2, 0, 0) });
-        var presets = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
+        var presets = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
         var afterSchool = new FlatButton("After school");
         var weekends = new FlatButton("Weekends");
         var clear = new FlatButton("Clear");
@@ -1144,7 +1144,7 @@ internal sealed class ParentForm : ChromeForm
         _limit.SelectionChanged += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         limitRow.Controls.Add(_limit);
 
-        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
         info.Controls.Add(_groupSummary);
         info.Controls.Add(_groupApps);
 
