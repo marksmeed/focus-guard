@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.ServiceProcess;
 
 namespace FocusGuard.Service;
@@ -74,7 +73,7 @@ public sealed class Watchdog : BackgroundService
         if (!exists)
         {
             _log.LogWarning("{Partner} is missing; re-creating it", partner);
-            Recreate(partner);
+            ServiceSetup.Create(partner, Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe"), _log);
         }
         var recreated = !exists;
 
@@ -85,20 +84,5 @@ public sealed class Watchdog : BackgroundService
             if (sc.Status == ServiceControllerStatus.Paused) sc.Continue(); else sc.Start();
         }
         return recreated;
-    }
-
-    private void Recreate(string name)
-    {
-        var exe = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe");
-        var binPath = $"\"{exe}\" --role {_role.PartnerRoleArg}";
-        RunSc($"create {name} binPath= \"{binPath.Replace("\"", "\\\"")}\" start= auto DisplayName= \"{name}\"");
-        RunSc($"failure {name} reset= 60 actions= restart/1000/restart/1000/restart/1000");
-    }
-
-    private void RunSc(string arguments)
-    {
-        using var p = Process.Start(new ProcessStartInfo("sc.exe", arguments) { CreateNoWindow = true, UseShellExecute = false });
-        p?.WaitForExit(10_000);
-        if (p is { ExitCode: not 0 }) _log.LogWarning("sc.exe {Args} exited with {Code}", arguments, p.ExitCode);
     }
 }

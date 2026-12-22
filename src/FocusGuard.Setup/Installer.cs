@@ -63,6 +63,8 @@ internal sealed class Installer
 
     public static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FocusGuard");
     public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard");
+    private static string RecoveryDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FocusGuard Recovery");
+    private const string StartupCheckName = "FocusGuard Startup Check";
     private static string ServiceExe => Path.Combine(InstallDir, "FocusGuard.Service.exe");
     private static string TrayExe => Path.Combine(InstallDir, "FocusGuard.Tray.exe");
     private static string ConfigPath => Path.Combine(DataDir, "config.json");
@@ -269,6 +271,7 @@ internal sealed class Installer
         }
         using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
         Run("schtasks.exe", "/Delete /TN \"FocusGuard Health Check\" /F");
+        RemoveStartupCheck();
         // Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
         var service = Path.Combine(InstallDir, "FocusGuard.Service.exe");
         if (File.Exists(service)) Run(service, "remove-website-rules");
@@ -317,6 +320,20 @@ internal sealed class Installer
         }
         catch (Exception) { /* not there, or not allowed */ }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+    }
+
+    /// <summary>
+    /// Removes what puts FocusGuard back when it is removed without the PIN: a scheduled task, and the second copy of the
+    /// program that it runs from.
+    /// </summary>
+    private void RemoveStartupCheck()
+    {
+        Run("schtasks.exe", $"/End /TN \"{StartupCheckName}\"");
+        Run("schtasks.exe", $"/Delete /TN \"{StartupCheckName}\" /F");
+        if (!Directory.Exists(RecoveryDir)) return;
+        Run("takeown", $"/F \"{RecoveryDir}\" /R /A /D Y");
+        Run("icacls", $"\"{RecoveryDir}\" /reset /T /C /Q");
+        TryDelete(RecoveryDir);
     }
 
     /// <summary>

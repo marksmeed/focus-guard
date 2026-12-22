@@ -73,12 +73,16 @@ public sealed class ProgramFolderGuard : BackgroundService
                     if (!Directory.Exists(Folder)) RestoreFolder(manifest);
                     // The permissions are checked every few seconds (it is cheap), so a folder taken over is locked again
                     // before much can use the gap; the files themselves each minute.
-                    if (!IsLocked()) Lock(_log);
+                    if (!IsLocked(Folder)) Lock(_log, Folder);
                     if (DateTime.UtcNow - lastFull >= Every)
                     {
                         lastFull = DateTime.UtcNow;
                         manifest ??= LoadOrMake(); // tried again each minute until it works
-                        if (manifest is not null) CheckAndRepair(manifest);
+                        if (manifest is not null)
+                        {
+                            CheckAndRepair(manifest);
+                            KeepStartupCheck(manifest);
+                        }
                     }
                 }
             }
@@ -91,10 +95,10 @@ public sealed class ProgramFolderGuard : BackgroundService
     }
 
     /// <summary>Exactly SYSTEM (owner, full control), administrators and users (read and run), and nothing inherited.</summary>
-    private static bool IsLocked()
+    internal static bool IsLocked(string folder)
     {
         DirectorySecurity security;
-        try { security = new DirectoryInfo(Folder).GetAccessControl(); }
+        try { security = new DirectoryInfo(folder).GetAccessControl(); }
         catch (UnauthorizedAccessException) { return false; } // SYSTEM was shut out: not locked as it should be
 
         if (!security.AreAccessRulesProtected || !System.Equals(security.GetOwner(typeof(SecurityIdentifier)))) return false;
@@ -106,7 +110,7 @@ public sealed class ProgramFolderGuard : BackgroundService
     }
 
     /// <summary>SYSTEM owns everything and has full control; administrators and users read and run. Everything inside takes the folder's list.</summary>
-    private static void Lock(ILogger log)
+    internal static void Lock(ILogger log, string folder)
     {
         try
         {
@@ -123,12 +127,12 @@ public sealed class ProgramFolderGuard : BackgroundService
             try { RegistryAccess.EnablePrivilege("SeRestorePrivilege"); } catch (Exception) { }
             try { RegistryAccess.EnablePrivilege("SeBackupPrivilege"); } catch (Exception) { }
             // takeown makes Administrators the owner whatever the list says; then SYSTEM is made the owner.
-            RunTakeown(log, Folder);
-            DataFolderSecurity.Icacls(log, Folder, "/setowner", "*S-1-5-18");
-            new DirectoryInfo(Folder).SetAccessControl(security);
-            DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
-            DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/reset", "/T", "/C");
-            DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
+            RunTakeown(log, folder);
+            DataFolderSecurity.Icacls(log, folder, "/setowner", "*S-1-5-18");
+            new DirectoryInfo(folder).SetAccessControl(security);
+            DataFolderSecurity.Icacls(log, Path.Combine(folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
+            DataFolderSecurity.Icacls(log, Path.Combine(folder, "*"), "/reset", "/T", "/C");
+            DataFolderSecurity.Icacls(log, Path.Combine(folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
         }
         catch (Exception ex)
         {
@@ -154,6 +158,12 @@ public sealed class ProgramFolderGuard : BackgroundService
         {
             log.LogWarning(ex, "Could not unlock the program folder for maintenance");
         }
+    }
+
+    internal static bool HasHash(string path, string sha256)
+    {
+        try { return File.Exists(path) && Hash(path) == sha256; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     private static string Hash(string path)
@@ -210,6 +220,28 @@ public sealed class ProgramFolderGuard : BackgroundService
         }
     }
 
+    /// <summary>
+    /// Keeps the second copy of the program and the scheduled task that runs the startup check from it. Nothing is said
+    /// the first time they are made for a version, or after a parent paused FocusGuard.
+    /// </summary>
+    private void KeepStartupCheck(Manifest manifest)
+    {
+        var made = RecoveryCopy.WasMade(_store.Directory);
+        if (RecoveryCopy.Ensure(manifest, CopyPath, _log) && made)
+            _runtime.Alert("recovery-copy", "FocusGuard's files",
+                "Someone deleted or changed the second copy of FocusGuard that puts it back if it's removed. It was put right.", TimeSpan.FromMinutes(30));
+
+        if (made && DateTime.UtcNow - _taskChecked < TimeSpan.FromMinutes(5)) return; // Checking it runs a program.
+        var wrong = HealthTask.EnsureStartupCheck(_log);
+        if (wrong is { Fixed: false }) return; // Tried again next time.
+        _taskChecked = DateTime.UtcNow;
+        if (!made) RecoveryCopy.NoteMade(_store.Directory);
+        else if (wrong is { } found)
+            _runtime.Alert("startup-check", "FocusGuard", $"FocusGuard's startup check was {found.What}. It was put back.", TimeSpan.FromHours(1));
+    }
+
+    private DateTime _taskChecked = DateTime.MinValue;
+
     private void CheckAndRepair(Manifest manifest)
     {
         var wrong = new List<Entry>();
@@ -229,7 +261,7 @@ public sealed class ProgramFolderGuard : BackgroundService
 
         if (wrong.Count > 0)
         {
-            Lock(_log);
+            Lock(_log, Folder);
             var putBack = PutBack(wrong);
             _runtime.Alert("program-files", "FocusGuard's files",
             putBack == wrong.Count
@@ -297,7 +329,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         manifest ??= File.Exists(ManifestPath) ? JsonSerializer.Deserialize<Manifest>(File.ReadAllText(ManifestPath)) : null;
         if (manifest is null || !File.Exists(CopyPath)) return;
         Directory.CreateDirectory(Folder);
-        Lock(_log);
+        Lock(_log, Folder);
         var putBack = PutBack(manifest.Files);
         _runtime.Alert("program-files", "FocusGuard's files",
             $"FocusGuard's program folder was removed or renamed. FocusGuard made it again ({putBack} of {manifest.Files.Count} files).", TimeSpan.FromMinutes(30));

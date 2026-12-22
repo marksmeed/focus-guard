@@ -49,6 +49,7 @@ public sealed class ServiceHealth
             var safeMode = _role.IsEnforcer && InSafeMode();
             if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
             if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
+            if (_role.IsEnforcer) TellPutBack();
             var marker = MarkerPath(Me);
             if (File.Exists(marker))
             {
@@ -66,6 +67,15 @@ public sealed class ServiceHealth
         _lastAwake = NativeMethods.AwakeTime();
         StartRegistryWatch();
         return unclean;
+    }
+
+    /// <summary>The startup check put FocusGuard back before this start: tell the parent, once.</summary>
+    private void TellPutBack()
+    {
+        var path = StartupCheck.NotePath(_runtime.DataDirectory);
+        if (FocusGuard.Core.Recovery.Note.Load(path) is not { } note) return;
+        _runtime.Alert("put-back", "FocusGuard", note.Text(), TimeSpan.Zero);
+        File.Delete(path);
     }
 
     /// <summary>A clean stop (Windows shutting down, an update, an uninstall with the PIN).</summary>
@@ -354,21 +364,31 @@ public sealed class ServiceHealth
                 }
             }
         }
-        foreach (var exe in new[] { "FocusGuard.Service.exe", "FocusGuard.Tray.exe" })
+        foreach (var exe in ClearDebuggers(_log))
+            _runtime.Alert("debugger-" + exe, "FocusGuard", "Someone set Windows to stop FocusGuard's program from starting. It was put back.");
+    }
+
+    /// <summary>
+    /// Windows can be told to start another program (a "debugger") in place of one. Takes that away from FocusGuard's
+    /// programs, and returns those that had it.
+    /// </summary>
+    internal static List<string> ClearDebuggers(ILogger log)
+    {
+        var cleared = new List<string>();
+        foreach (var exe in new[] { "FocusGuard.Service.exe", "FocusGuard.Tray.exe", RecoveryCopy.ExeName })
         {
             try
             {
                 using var key = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}", writable: true);
-                if (key?.GetValue("Debugger") is not null)
-                {
-                    key.DeleteValue("Debugger", throwOnMissingValue: false);
-                    _runtime.Alert("debugger-" + exe, "FocusGuard", "Someone set Windows to stop FocusGuard's program from starting. It was put back.");
-                }
+                if (key?.GetValue("Debugger") is null) continue;
+                key.DeleteValue("Debugger", throwOnMissingValue: false);
+                cleared.Add(exe);
             }
             catch (Exception ex)
             {
-                _log.LogDebug(ex, "Could not check start-up settings for {Exe}", exe);
+                log.LogDebug(ex, "Could not check start-up settings for {Exe}", exe);
             }
         }
+        return cleared;
     }
 }

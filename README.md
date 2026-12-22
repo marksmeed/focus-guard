@@ -121,6 +121,16 @@ stopping the services; leave it out until you're happy everything works.
 To update, double-click **Install.cmd** from the new build and enter your PIN. It swaps the files in place and keeps
 your settings and apps list. To remove it, double-click **Uninstall.cmd** and enter your PIN.
 
+### If it is removed without the PIN
+
+A scheduled task, **FocusGuard Startup Check**, runs when Windows starts and every five minutes. If FocusGuard's services or
+program files were removed or turned off without the parent PIN, it puts them back with the same settings and tells the
+parent. It runs from a second copy of the program in `C:\Program Files\FocusGuard Recovery` (about 170 MB), which the service
+keeps up to date and locked.
+
+Removing FocusGuard with the PIN removes the task and that folder too. If an older uninstaller leaves them behind, the
+startup check sees that the PIN was used and removes itself within a few minutes; the last few files go at the next restart.
+
 ## Settings
 
 Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel or the phone

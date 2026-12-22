@@ -30,6 +30,8 @@ if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWi
     return CliCommands.RemoveWebsiteRules();
 if (args.Length > 0 && args[0] == "health-check" && OperatingSystem.IsWindows())
     return HealthTask.Run();
+if (args.Length > 0 && args[0] == "startup-check" && OperatingSystem.IsWindows())
+    return StartupCheck.Run();
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
