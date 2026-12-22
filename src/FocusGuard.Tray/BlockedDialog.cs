@@ -40,6 +40,8 @@ internal sealed class BlockedDialog : ChromeForm
 
     private const int DialogWidth = 444;
     private const int LinesShown = 6;
+    /// <summary>The PIN box names each app being allowed, and this many fit.</summary>
+    private const int MostToAllow = 12;
     private static readonly (string Label, object Value)[] AskChoices = { ("15 min", 15), ("30 min", 30), ("1 hour", 60) };
 
     private readonly TitleBar _strip;
@@ -295,10 +297,10 @@ internal sealed class BlockedDialog : ChromeForm
     private List<NoticeItem> Chosen() =>
         Several ? _group.Items.Where(i => !i.Asked && !_unticked.Contains(i.RuleId)).ToList() : _group.Items.ToList();
 
-    private void SayNothingTicked()
+    private void Say(string problem)
     {
         _result.ForeColor = Theme.Stop;
-        _result.Text = "Tick at least one first.";
+        _result.Text = problem;
         Rebuild();
     }
 
@@ -306,7 +308,7 @@ internal sealed class BlockedDialog : ChromeForm
     {
         var minutes = Minutes;
         var chosen = Chosen();
-        if (chosen.Count == 0) { SayNothingTicked(); return; }
+        if (chosen.Count == 0) { Say("Tick at least one first."); return; }
         var before = _group.Items.Select(i => i.RuleId).ToList();
         var ids = chosen.Select(i => i.RuleId).ToList();
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleIds = ids, Minutes = minutes });
@@ -331,10 +333,13 @@ internal sealed class BlockedDialog : ChromeForm
         string? error = null;
         var minutes = Minutes;
         var chosen = Chosen();
-        if (chosen.Count == 0) { SayNothingTicked(); return; }
+        if (chosen.Count == 0) { Say("Tick at least one first."); return; }
+        if (chosen.Count > MostToAllow) { Say($"Tick {MostToAllow} or fewer to allow them here."); return; }
+        var before = _group.Items.Select(i => i.RuleId).ToList();
+        var what = $"This allows {(chosen.Count == 1 ? "" : $"{chosen.Count} things ")}for {AskLabel(minutes)}: {string.Join(", ", chosen.Select(i => i.Name.Length <= 40 ? i.Name : i.Name[..39] + "…"))}.";
         while (true)
         {
-            using var prompt = new PinPromptDialog(error);
+            using var prompt = new PinPromptDialog(error, about: what);
             _promptOpen = true;
             var answer = prompt.ShowDialog(this);
             _promptOpen = false;
@@ -350,7 +355,9 @@ internal sealed class BlockedDialog : ChromeForm
             });
             if (response.Ok)
             {
-                Close();
+                _group.Remove(before);
+                if (_group.Items.Count == 0) Close();
+                else ShowGroup(); // Something joined while the PIN was typed.
                 Toast.Pop($"{Asks.Names(chosen.Select(i => i.Name))} {(chosen.Count == 1 ? "is" : "are")} allowed", $"For {AskLabel(minutes)} more.");
                 return;
             }

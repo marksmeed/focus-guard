@@ -103,6 +103,33 @@ public class NoticeGroupTests
     }
 
     [Fact]
+    public void Only_known_things_can_be_asked_for_and_everything_else_only_alone()
+    {
+        var rules = new HashSet<string> { "minecraft" };
+        Assert.Equal(new[] { "minecraft", "*unlisted*:a.exe", "site:roblox.com" },
+            Asks.Allowed(new[] { "minecraft", RuleEngine.UnlistedRuleId, "*unlisted*:a.exe", "site:roblox.com", "nope", "*unlisted*:", "*unlisted*:" + new string('a', 300) }, rules));
+        Assert.Equal(new[] { RuleEngine.UnlistedRuleId }, Asks.Allowed(new[] { RuleEngine.UnlistedRuleId }, rules));
+    }
+
+    [Fact]
+    public void Only_so_many_can_wait_and_they_always_fit_in_a_message_to_a_phone()
+    {
+        List<TimeRequest> Waiting(int count, string id) => Enumerable.Range(0, count).Select(i => new TimeRequest(Now, id + i, id + i, 30)).ToList();
+        Assert.True(Asks.Fit(Waiting(50, "*unlisted*:game")));
+        Assert.False(Asks.Fit(Waiting(51, "a")));
+        Assert.False(Asks.Fit(Waiting(50, "*unlisted*:" + new string('\u6e38', 240)))); // Six characters each once written as JSON.
+    }
+
+    [Fact]
+    public void Asking_is_limited_to_what_a_person_would_do()
+    {
+        var limit = new AskLimit();
+        for (var i = 0; i < 10; i++) Assert.True(limit.TryAsk(Now.AddSeconds(i)));
+        Assert.False(limit.TryAsk(Now.AddMinutes(1)));
+        Assert.True(limit.TryAsk(Now.AddMinutes(6)));
+    }
+
+    [Fact]
     public void A_request_can_name_one_item_or_several()
     {
         Assert.Equal(new[] { "a" }, new IpcRequest { RuleId = "a" }.Targets());

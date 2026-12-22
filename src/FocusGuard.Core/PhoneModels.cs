@@ -106,8 +106,8 @@ public static class PhoneSnapshots
         mode = s.Mode,
         until = s.ModeUntil,
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
-            .Select(o => new { rule = o.RuleId, name = RuleName(s, o.RuleId), until = o.Until }).ToList(),
-        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = r.ItemName, minutes = r.Minutes, at = r.At }).ToList(),
+            .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
+        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.DailyLimitMinutes, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         defaultGroup = s.DefaultGroup,
         version = s.AppVersion,
@@ -131,7 +131,7 @@ public static class PhoneSnapshots
 
     public static object Activity(IEnumerable<ActivityEntry> entries) => new
     {
-        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = e.ItemName, detail = e.Detail }).ToList(),
+        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail }).ToList(),
     };
 
     private static string RuleName(StatusInfo s, string? ruleId)

@@ -96,6 +96,9 @@ public sealed class NoticeGroup
         return changed;
     }
 
+    /// <summary>Takes items out, e.g. because a parent has just decided about them.</summary>
+    public void Remove(IReadOnlyCollection<string> ruleIds) => _items.RemoveAll(i => ruleIds.Any(id => Same(id, i.RuleId)));
+
     public void MarkAsked(IEnumerable<string> ruleIds)
     {
         var asked = ruleIds.ToHashSet(StringComparer.OrdinalIgnoreCase);

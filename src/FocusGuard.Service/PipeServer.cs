@@ -295,18 +295,23 @@ public sealed class PipeServer : BackgroundService
         return lockedUntil is { } until ? $"Too many wrong PINs. Try again after {TimeText(until)}." : "Wrong PIN.";
     }
 
+    private readonly AskLimit _askLimit = new();
+
     private IpcResponse AskForTime(IpcRequest request, DateTimeOffset now)
     {
         var asked = request.Targets();
         if (asked.Count == 0) asked.Add(RuleEngine.UnlistedRuleId);
-        var rules = _runtime.Config.Rules.Select(r => r.Id).ToHashSet();
-        asked.RemoveAll(id => !rules.Contains(id) && !RuleEngine.IsUnlisted(id) && SiteNames.FromId(id) is null);
+        asked = Asks.Allowed(asked, _runtime.Config.Rules.Select(r => r.Id).ToHashSet());
         if (asked.Count == 0) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
         // The same time on each is what keeps them together for the parent.
         var requests = asked.Select(id => new TimeRequest(now, id, _runtime.NameForRule(id), minutes)).ToList();
 
-        _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => !asked.Contains(r.RuleId)).Concat(requests).ToList() });
+        List<TimeRequest> With(IEnumerable<TimeRequest> waiting) => waiting.Where(r => !asked.Contains(r.RuleId)).Concat(requests).ToList();
+        if (!Asks.Fit(With(_runtime.State.PendingRequests))) return IpcResponse.Fail("Too many requests are waiting. A parent needs to answer those first.");
+        if (!_askLimit.TryAsk(now)) return IpcResponse.Fail("That's a lot of requests. Wait a few minutes, then ask again.");
+
+        _runtime.UpdateState(s => s with { PendingRequests = With(s.PendingRequests) });
         foreach (var r in requests)
         {
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, r.ItemName, $"Asked for {ActivityLog.Duration(minutes)}"));
