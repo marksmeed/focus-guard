@@ -177,7 +177,7 @@ HOW = f'''
     <p>No, not unless you ask it to. FocusGuard starts in setup mode, where it lists the apps on the PC but doesn’t close any of them. I would suggest leaving it like that for a day or two, so you can see what your child actually uses. Then open the Parent panel, sort the apps and turn blocking on.</p>
   </div>
   <div>
-    <img class="side-pic" src="/assets/img/how-countdown.webp" width="420" height="260" alt="The message your child sees: an app closes in 5 minutes, with OK and Ask for more time." loading="lazy">
+    <img class="side-pic" src="/assets/img/how-countdown.png" width="420" height="260" alt="The message your child sees: an app closes in 5 minutes, with OK and Ask for more time." loading="lazy">
     <h2>What will my child see?</h2>
     <p>When an app isn’t allowed, a message appears with a 30 second countdown, so there is a chance to save any work before it closes. Your child can ask for 15 minutes, 30 minutes or an hour more. If you are there you can type your PIN and allow it. Otherwise the request waits for you in the Parent panel.</p>
   </div>
@@ -211,10 +211,10 @@ DOWNLOAD = f'''
 <section><div class="wrap">
   <h2>How do I set up FocusGuard?</h2>
   <ol class="steps4 timeline">
-    <li><div><h3>Open the installer</h3><p>Find FocusGuard Setup in your Downloads folder and open it.</p></div><img src="/assets/img/inst1.jpg" width="110" height="105" alt=""></li>
-    <li><div><h3>Choose your child’s account</h3><p>This is the one they use to sign in to Windows. Yours isn’t limited.</p></div><img src="/assets/img/inst2.jpg" width="113" height="90" alt=""></li>
-    <li><div><h3>Set a parent PIN</h3><p>Use 4 to 12 digits. Add your email too, in case you forget it.</p></div><img src="/assets/img/inst3.jpg" width="125" height="100" alt=""></li>
-    <li><div><h3>Press Install</h3><p>FocusGuard starts in setup mode, so nothing is blocked yet.</p></div><img src="/assets/img/inst4.jpg" width="113" height="100" alt=""></li>
+    <li><div><h3>Open the installer</h3><p>Find FocusGuard Setup in your Downloads folder and open it.</p></div><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11M7.5 9.5 12 14l4.5-4.5"/><path d="M4 15v4a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-4"/></svg></span></li>
+    <li><div><h3>Choose your child’s account</h3><p>This is the one they use to sign in to Windows. Yours isn’t limited.</p></div><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/></svg></span></li>
+    <li><div><h3>Set a parent PIN</h3><p>Use 4 to 12 digits. Add your email too, in case you forget it.</p></div><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/><path d="M9.5 15h.01M12 15h.01M14.5 15h.01"/></svg></span></li>
+    <li><div><h3>Press Install</h3><p>FocusGuard starts in setup mode, so nothing is blocked yet.</p></div><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m8 12.5 2.8 2.8L16.5 9.5"/></svg></span></li>
   </ol>
   <h2 style="margin-top:40px">What should I do next?</h2>
   <ul class="after">
@@ -285,7 +285,7 @@ DONATE = f'''
 
 PRIVACY = f'''
 <div class="page-head tint-head"><div class="wrap"><h1>Your family’s data stays at home</h1><p>FocusGuard keeps your rules, apps list and activity on your own PC. This page explains what does go over the internet, and why.</p>
-  <div class="flow"><img src="/assets/img/privacy-flow.jpg" width="684" height="140" alt="Your PC keeps the rules, apps and history. Our server relays encrypted messages. Your phone runs the optional parent app. The links between them are locked.">
+  <div class="flow"><div class="flow-row"><div class="flow-node"><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/></svg></span><strong>Your PC</strong><span>Keeps the rules, apps and history</span></div><span class="flow-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><div class="flow-node"><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 18a4 4 0 0 1-.6-8A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9z"/></svg></span><strong>Our server</strong><span>Relays encrypted messages</span></div><span class="flow-arrow" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></span><div class="flow-node"><span class="inst-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M11 18.5h2"/></svg></span><strong>Your phone</strong><span>Runs the optional parent app</span></div></div>
   <p class="flow-note">{LOCK_S}Only your devices can read the messages.</p></div>
 </div></div>
 <section><div class="wrap">
