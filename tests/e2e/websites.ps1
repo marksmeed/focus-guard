@@ -427,6 +427,24 @@ Open 'https://www.phonicsplay.co.uk/'
 Check 'School: one that is also on the list of games opens' 40 { OpenPage 'phonicsplay.co.uk' }
 OpenTabs
 
+# One Google Site is allowed by itself. The browser goes by the start of an address, so it lets one through whose name starts
+# the same, and the tray has to close that. Neither site needs to exist: Google's "not found" page has the same address.
+Send @{ command = 'setSiteGroup'; site = 'https://sites.google.com/view/focusguard-test/home'; group = 'Always' } | Out-Null
+Start-Sleep 8
+function GoogleSite([string] $name) { [bool](Tabs | Where-Object { $_.url -match "^https://sites\.google\.com/view/$name(/|\?|$)" }) }
+Open 'https://sites.google.com/view/focusguard-test'
+Check 'Google Sites: the one a parent allowed opens' 40 { (GoogleSite 'focusguard-test') -and -not (BlockedPage 'sites.google.com') }
+Open 'https://sites.google.com/view/focusguard-test-games'
+$seen = $false
+Check 'Google Sites: one whose name starts the same is closed' 60 {
+    $open = GoogleSite 'focusguard-test-games'
+    if ($open) { $script:seen = $true }
+    $script:seen -and -not $open
+}
+Write-Host "      it was open first: $seen"
+Check 'Google Sites: the allowed one stays open' 1 { GoogleSite 'focusguard-test' }
+OpenTabs
+
 # The parent's list of websites visited, with one opened in a private window.
 Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Out-Null
 Start-Sleep 8
