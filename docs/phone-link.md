@@ -67,7 +67,9 @@ The child decides when to ask, so there is at most one alert per app every 5 min
 
 ## How often the PC connects
 
-The relay tells the PC when to ask again: every 2 seconds while a phone has the app open, otherwise every 10 seconds.
+The relay tells the PC when to ask again: every 2 seconds while a code is showing, every 3 while a phone has the app open, otherwise
+every 30 (`IDLE_SECONDS`). The open app asks every 5 seconds, or 1.5 while it waits for an answer, and stops when it is locked or out of sight.
+A request from the child is sent straight away.
 A PC with no phone connected and no code showing never contacts the relay.
 
 ## What a phone can do

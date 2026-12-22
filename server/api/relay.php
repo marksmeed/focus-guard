@@ -15,6 +15,7 @@ header('X-Content-Type-Options: nosniff');
 
 const MESSAGE_SECONDS = 600;      // how long a phone's message waits for the PC
 const OFFER_SECONDS = 1200;       // a little longer than the PC keeps its side
+const IDLE_SECONDS = 30;          // how often a PC asks while no phone has the app open; most of the server's work
 const WATCHING_SECONDS = 20;      // a phone that asked this recently has the app open
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const MAX_PHONES = 10;
@@ -220,7 +221,7 @@ function handle(PDO $db, array $config, array $in): array {
             $pairing = (bool)run($db, 'SELECT 1 FROM fg_offers WHERE pc = ? AND expires > ? LIMIT 1', [$pc, $now])->fetchColumn();
             if (random_int(1, 200) === 1) tidy($db, $now);
             return [
-                'time' => (int)(microtime(true) * 1000), 'next' => $watching || $pairing ? 2 : 10,
+                'time' => (int)(microtime(true) * 1000), 'next' => $pairing ? 2 : ($watching ? 3 : IDLE_SECONDS),
                 'messages' => $messages, 'watching' => $watching, 'phones' => $phones,
             ];
 

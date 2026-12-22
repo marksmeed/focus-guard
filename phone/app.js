@@ -3,9 +3,9 @@
 import { alertKey, decode, encode, forget, leave, loadPcs, pair, poll, readCode, send } from './link.js';
 import { canUseFace, checkFace, checkPhonePin, clearLock, faceOn, hasLock, loadLock, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
 
-const OFFLINE_AFTER = 45_000; // the PC checks in every 10 seconds
-const RESULT_WAIT = 25_000;
-const OTHERS_EVERY = 15_000; // how often to check a PC that isn't on screen
+const OFFLINE_AFTER = 100_000; // the PC checks in every 30 seconds
+const RESULT_WAIT = 45_000;
+const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
 const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
 const LOCK_AFTER = 60_000; // out of sight for this long
 const UNLISTED = '*unlisted*';
@@ -93,12 +93,12 @@ const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
 let toastTimer;
-function toast(message, bad = false) {
+function toast(message, bad = false, keep = bad ? 7000 : 3500) {
   const el = document.getElementById('toast');
   el.textContent = message;
   el.className = bad ? 'show bad' : 'show';
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => { el.className = ''; }, bad ? 7000 : 3500);
+  toastTimer = setTimeout(() => { el.className = ''; }, keep);
 }
 
 // ---------- Commands ----------
@@ -121,10 +121,12 @@ async function tell(command, done, target = pc) {
     return null;
   }
   toast('Sending…');
+  const slow = setTimeout(() => toast('Still sending. It can take half a minute when you’ve just opened the app.', false, RESULT_WAIT), 4000);
   const result = await new Promise(resolve => {
     waiting.set(id, { target, done: resolve, until: Date.now() + RESULT_WAIT });
     wake();
   });
+  clearTimeout(slow);
   if (!result) toast(`No answer from ${pcName(target)} yet. Check it’s on and online.`, true);
   else if (!result.ok) toast(result.error ?? 'That didn’t work. Try again.', true);
   else if (done) toast(done);
@@ -156,7 +158,7 @@ async function follow() {
     for (const [id, w] of waiting) if (Date.now() > w.until) { waiting.delete(id); w.done(null); }
     await new Promise(resolve => {
       wake = resolve;
-      setTimeout(resolve, waiting.size ? 1200 : 3000);
+      setTimeout(resolve, waiting.size ? 1500 : 5000);
     });
   }
 }
