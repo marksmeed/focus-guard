@@ -195,6 +195,7 @@ internal sealed class BrowserWatcher : IDisposable
             // A page can call itself anything, so its title only counts after a reload.
             if (state.Reloaded && IsBlockedPage(browsers, window, SiteNames.HostOf(verdict.Page), state.OpenTitle)) { state.Tries = 0; return; }
             state.TriedAt = now;
+            Say($"closing {verdict.Page}, try {state.Tries + 1}: \"{window.Title}\"");
             // Reload first; the browser can take several seconds to pick up a rule change. A page can also object
             // ("Leave site?"), so then close the tab, then the window, then the browser.
             // Reloading does nothing to a page that isn't from the web.
@@ -241,6 +242,7 @@ internal sealed class BrowserWatcher : IDisposable
         if (browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected)?.Name is not { } name || PageTitles.SiteMark(name) is not { } mark) return;
         state.RememberedAs = current;
         _marks[mark] = (state.Page!, now);
+        Say($"remembered {state.Page} as \"{mark}\"");
         if (_marks.Count > MaxRemembered) _marks.Remove(_marks.MinBy(m => m.Value.At).Key);
     }
 
@@ -258,18 +260,25 @@ internal sealed class BrowserWatcher : IDisposable
         var moved = false;
         foreach (var tab in tabs.Where(t => !t.Selected && marks.Any(m => PageTitles.HasMark(t.Name, m))))
         {
-            if (!_tabsTried.TryAdd($"{window.Handle}|{tab.Name}", now) || !browsers.Select(tab)) continue;
+            if (!_tabsTried.TryAdd($"{window.Handle}|{tab.Name}", now)) continue;
+            if (!browsers.Select(tab)) { Say($"couldn't show the tab \"{tab.Name}\""); continue; }
             moved = true;
             Thread.Sleep(400);
-            if (SiteNames.PageFromAddress(browsers.Address(window.Handle)) is not { } page) continue;
+            var page = SiteNames.PageFromAddress(browsers.Address(window.Handle));
+            Say($"looked at the tab \"{tab.Name}\": {page ?? "no address"}");
+            if (page is null) continue;
             // The tab may be on a different page from the one remembered, with a rule of its own.
             if (Ask(showing, new List<string> { page }).Verdicts?.FirstOrDefault(v => v.Page == page) is not { CloseNow: true }) continue;
             browsers.Reload(window.Handle);
             Thread.Sleep(600);
+            Say($"reloaded {page}: \"{BrowserWindows.Title(window.Handle)}\"");
         }
         // Go back, unless a tab has been opened in the meantime: that one is what the child wants to see.
         if (moved && browsers.Tabs(window.Handle).Count <= tabs.Count) browsers.Select(current);
     }
+
+    /// <summary>For a debugger or a test to listen to. Windows passes it on and keeps nothing.</summary>
+    private static void Say(string what) => Trace.WriteLine("FocusGuard websites: " + what);
 
     private static void Kill(int processId)
     {

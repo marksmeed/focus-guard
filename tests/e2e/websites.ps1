@@ -36,6 +36,7 @@ function Check([string] $what, [int] $seconds, [scriptblock] $test) {
     Write-Host "      tabs: $((Tabs | ForEach-Object { $_.title }) -join ' | ')"
     Write-Host "      windows: $((Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ' | ')"
     Write-Host "      tab names: $(TabNames)"
+    Write-Host "      the tray said:"; TraySaid | Select-Object -Last 30 | ForEach-Object { Write-Host "        $_" }
     $script:failed++
 }
 # What the browser tells screen readers its tabs are called, which is what FocusGuard sees.
@@ -74,6 +75,32 @@ function VideoTimes([bool] $allowed) {
     Send @{ command = 'saveGroup'; appGroup = @{ id = 'videos'; name = 'Videos'; schedule = $schedule } } | Out-Null
 }
 
+# What the tray says about tabs, through Windows' own channel for debug messages, which has one listener at a time.
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Concurrent; using System.IO.MemoryMappedFiles; using System.Text; using System.Threading;
+public static class DebugMessages {
+    public static readonly ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
+    public static void Listen() {
+        var ready = new EventWaitHandle(false, EventResetMode.AutoReset, "DBWIN_BUFFER_READY");
+        var sent = new EventWaitHandle(false, EventResetMode.AutoReset, "DBWIN_DATA_READY");
+        var view = MemoryMappedFile.CreateOrOpen("DBWIN_BUFFER", 4096).CreateViewAccessor();
+        new Thread(() => {
+            var bytes = new byte[4092];
+            while (true) {
+                ready.Set();
+                if (!sent.WaitOne(1000)) continue;
+                view.ReadArray(4, bytes, 0, bytes.Length);
+                var end = Array.IndexOf(bytes, (byte)0);
+                var text = Encoding.Default.GetString(bytes, 0, end < 0 ? bytes.Length : end).Trim();
+                if (text.StartsWith("FocusGuard")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
+            }
+        }) { IsBackground = true }.Start();
+    }
+}
+'@
+[DebugMessages]::Listen()
+function TraySaid { [DebugMessages]::Lines.ToArray() }
+
 # What the service said, for when something goes wrong.
 function ServiceLog {
     Write-Host '--- FocusGuard log'
@@ -92,7 +119,7 @@ from http.server import *
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers['Host'].split(':')[0]
-        body = ('<title>Song - ' + host + '</title><script>const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start()</script>').encode() if self.path == '/play' else ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
+        body = ('<title>Song - ' + host + '</title><script>const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start()</script>').encode() if self.path == '/play' else ('<title>Welcome - Real ' + host + '</title><script>setTimeout(()=>document.title="Later - Renamed page",15000)</script>').encode() if self.path == '/renamed' else ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
         self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
@@ -222,6 +249,19 @@ Start-Sleep 5
 VideoTimes $false
 Check 'Web app window: closed when its time ends' 75 { -not (HasTab 'Welcome - Real video.test') }
 
+# A page that changes its title during the countdown, in a tab that is then hidden.
+VideoTimes $true
+Start-Sleep 6
+Open "http://video.test:$port/renamed"
+Check 'Changed title: the page opens' 20 { HasTab 'Welcome - Real video.test' }
+Start-Sleep 5
+VideoTimes $false
+Check 'Changed title: it has a new title in the countdown' 20 { HasTab 'Later - Renamed page' }
+Start-Sleep 3
+Open "http://school.test:$port/"
+Start-Sleep 2
+Check 'Changed title: the hidden tab is blocked when the countdown ends' 75 { -not (HasTab 'Later - Renamed page') }
+
 # The ready-made groups, with real websites because the lists are real.
 function Sites { (Send @{ command = 'status' }).status.siteLists }
 # A page that hasn't loaded has its address as its title. A real title can start with the site's name too.
@@ -246,6 +286,18 @@ Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
 Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
+# TEMPORARY: repeats
+foreach ($round in 1..4) {
+    Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
+    Start-Sleep 8
+    Open 'https://www.chess.com/'
+    Check "Round ${round}: a game site opens" 60 { OpenPage 'chess.com' }
+    Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = @() } } | Out-Null
+    Start-Sleep 10
+    Open 'https://example.com/'
+    Check "Round ${round}: the hidden game site is blocked when Games time ends" 90 { -not (OpenPage 'chess.com') }
+}
+TraySaid | ForEach-Object { Write-Host "TRAY $_" }
 Open 'https://www.flickr.com/'
 Check 'Groups: a social site is blocked outside its times' 30 { BlockedPage 'flickr.com' }
 Send @{ command = 'setSiteGroup'; site = 'group:social'; group = 'Always' } | Out-Null
