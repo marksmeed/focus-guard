@@ -81,6 +81,19 @@ If the relay loses all its data, the PC registers again and puts its phones back
 Connecting or removing a phone, changing the PIN and turning blocking on or off are all noted in Activity, and the other connected
 phones get an alert.
 
+## The phone app's own lock
+
+Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app
+locks when it is opened and after a minute out of sight. Face ID, Touch ID or a fingerprint (WebAuthn) can be turned on as a
+quicker way in. Changing either PIN from the phone, or turning Face ID on, needs the phone PIN.
+
+- The PIN is kept only on the phone, as a PBKDF2-SHA256 hash beside the connection keys. It is never sent to the PC or the website.
+- After five wrong PINs there is a wait of 1, 2, then 5 minutes for each further try. Closing the app or changing the phone's clock
+  doesn't shorten it.
+- A forgotten phone PIN means disconnecting the phone and scanning a new code, which needs the PC PIN.
+- Phones let their own passcode stand in for Face ID, and a web page can't tell which was used. The app says so when Face ID is turned on.
+- It is a lock on the app's screens. It doesn't encrypt the keys, so it isn't meant to stop someone who can read the phone's storage.
+
 ## Limits
 
 - The keys on the PC are in `C:\ProgramData\FocusGuard\phone`, which only SYSTEM can open. A child whose account is an administrator

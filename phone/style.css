@@ -148,6 +148,14 @@ fieldset.card legend { float: left; width: 100%; margin-bottom: .25rem; font-siz
 .steps div { padding-top: .25rem; }
 .camera { display: block; width: 100%; aspect-ratio: 1; margin-bottom: .75rem; border-radius: 1rem; background: #1F2A2A; object-fit: cover; }
 
+#lock { max-width: 24rem; margin: auto; padding: calc(12vh + env(safe-area-inset-top)) 1.25rem 2rem; text-align: center; }
+main.setup > p + .note { margin-top: 1rem; }
+main.setup form > .quiet { margin-bottom: 1rem; }
+.setting + .secondary, .secondary + .setting { margin-top: .75rem; }
+#lock .field { margin-top: 1.25rem; text-align: left; }
+#lock > .link { margin-top: 1rem; }
+#lock > p { margin-bottom: .75rem; text-align: left; }
+
 .note { margin-bottom: .75rem; padding: .75rem 1rem; border-radius: .75rem; font-size: .9375rem; }
 .note.warn { background: var(--warn-bg); color: var(--warn); }
 #toast { position: fixed; z-index: 3; left: 50%; bottom: calc(5rem + env(safe-area-inset-bottom)); width: max-content; max-width: min(30rem, calc(100vw - 2rem)); padding: .75rem 1.125rem; border-radius: .75rem; background: var(--text); color: #fff; font-weight: 500; transform: translate(-50%, 1rem); opacity: 0; visibility: hidden; transition: opacity .15s, transform .15s, visibility .15s; }

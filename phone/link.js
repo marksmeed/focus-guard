@@ -19,18 +19,20 @@ export const randomId = (n = 16) => encode(random(n));
 let opening;
 function database() {
   opening ??= new Promise((done, fail) => {
-    const request = indexedDB.open('focusguard', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('pcs', { keyPath: 'id' });
+    const request = indexedDB.open('focusguard', 2);
+    request.onupgradeneeded = () => {
+      for (const name of ['pcs', 'app']) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
+    };
     request.onsuccess = () => done(request.result);
     request.onerror = () => fail(request.error);
   });
   return opening;
 }
-async function stored(mode, use) {
+async function stored(mode, use, store = 'pcs') {
   const db = await database();
   return new Promise((done, fail) => {
-    const tx = db.transaction('pcs', mode);
-    const request = use(tx.objectStore('pcs'));
+    const tx = db.transaction(store, mode);
+    const request = use(tx.objectStore(store));
     tx.oncomplete = () => done(request.result);
     tx.onerror = tx.onabort = () => fail(tx.error);
   });
@@ -38,6 +40,12 @@ async function stored(mode, use) {
 export const loadPcs = () => stored('readonly', s => s.getAll());
 const savePc = pc => stored('readwrite', s => s.put(pc));
 const deletePc = id => stored('readwrite', s => s.delete(id));
+/** For the app's own settings (see lock.js). Kept beside the keys, so one can't be cleared without the other. */
+export const appStore = {
+  get: id => stored('readonly', s => s.get(id), 'app'),
+  put: item => stored('readwrite', s => s.put(item), 'app'),
+  delete: id => stored('readwrite', s => s.delete(id), 'app'),
+};
 
 // ---------- Relay ----------
 

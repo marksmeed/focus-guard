@@ -96,7 +96,7 @@ To find a program's file name, open Task Manager, right-click it and choose **Op
 In the Parent panel, open **Phones**, press **Connect a phone** and scan the code. The phone app (`phone/`) is a web page at
 `https://focusguard.uk/app/` that can be added to the Home Screen on iPhone (iOS 16.4 or later for alerts) and Android. The PC and
 the phone talk through `server/api/relay.php`, which can't read their messages. [docs/phone-link.md](docs/phone-link.md) explains how
-it works.
+it works. Connecting a phone includes choosing a PIN for the app on that phone, which Face ID or a fingerprint can stand in for.
 
 To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
 `server/relay-setup.php` once with PHP 8.1 or later. `server/relay-test.php` checks the relay against an empty test database, and
