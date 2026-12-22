@@ -345,7 +345,7 @@ internal sealed class Installer
         if (!Directory.Exists(RecoveryDir)) return;
         Run("takeown", $"/F \"{RecoveryDir}\" /R /A /D Y");
         Run("icacls", $"\"{RecoveryDir}\" /reset /T /C /Q");
-        TryDelete(RecoveryDir);
+        DeleteOrNote(RecoveryDir);
     }
 
     /// <summary>
