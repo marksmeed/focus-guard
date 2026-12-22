@@ -253,6 +253,36 @@ Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
+# Everyday tools go into Utilities when they are the maker's own, and a program that only has a tool's name doesn't.
+$tools = @{ '7-Zip' = @("$env:ProgramFiles\7-Zip\7zFM.exe") }
+foreach ($get in @('winrar', 'WinRAR', "$env:ProgramFiles\WinRAR\WinRAR.exe"), @('notepadplusplus.install', 'Notepad++', "$env:ProgramFiles\Notepad++\notepad++.exe"),
+        @('foxitreader', 'Foxit PDF Reader', "${env:ProgramFiles(x86)}\Foxit Software\Foxit PDF Reader\FoxitPDFReader.exe"), @('paint.net', 'paint.net', "$env:ProgramFiles\paint.net\paintdotnet.exe"),
+        @('libreoffice-fresh', 'LibreOffice', "$env:ProgramFiles\LibreOffice\program\soffice.exe"), @('adobereader', 'Adobe Acrobat', "$env:ProgramFiles\Adobe\Acrobat DC\Acrobat\Acrobat.exe")) {
+    choco install $get[0] -y --no-progress --limit-output --execution-timeout 400 *> $null
+    if (Test-Path $get[2]) { $tools[$get[1]] = @($get[2]) } else { Write-Host "NOTE  $($get[1]) could not be installed here" }
+}
+$fake = Join-Path $env:TEMP 'fgtool'
+New-Item -ItemType Directory $fake -Force | Out-Null
+Copy-Item (Join-Path $env:WINDIR 'System32\PING.EXE') "$fake\7zFM.exe"
+$opened = @(Start-Process "$fake\7zFM.exe" -ArgumentList '-n 120 127.0.0.1' -PassThru -WindowStyle Hidden)
+foreach ($name in $tools.Keys) {
+    $file = $tools[$name][0]
+    $signature = Get-AuthenticodeSignature $file
+    Write-Host "TOOL  $name $((Get-Item $file).VersionInfo.FileVersion) $($signature.Status) $($signature.SignerCertificate.Subject) $((Get-FileHash $file).Hash)"
+    $opened += Start-Process $file -PassThru
+}
+Start-Sleep -Seconds 15
+$apps = (Send-FocusGuard @{ command = 'status' }).status.seenApps
+foreach ($name in $tools.Keys) {
+    $row = $apps | Where-Object { $_.path -eq $tools[$name][0] }
+    Check "$name goes into Utilities" ($row.groupId -eq 'utilities' -and $row.groupAlways) ($row | ConvertTo-Json -Compress)
+}
+$row = $apps | Where-Object { $_.path -eq "$fake\7zFM.exe" }
+Check "a program with a tool's name stays unsorted" ($row -and -not $row.ruleId) ($row | ConvertTo-Json -Compress)
+$opened | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+Remove-Item $fake -Recurse -Force -ErrorAction SilentlyContinue
+
 # The service itself, which has looked at every program once a second since it was installed, agrees.
 $moved = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like '*its file was moved*' -and $_.detail -notlike '*fgrun-*' }
 Check 'the service found no moved programs' (-not $moved) (($moved | ForEach-Object { $_.detail }) -join '; ')

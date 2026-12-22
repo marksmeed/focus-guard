@@ -74,9 +74,12 @@ public static class AppFolders
 
     /// <summary>True if the rule needs no signature, or the program is validly signed by one it names.</summary>
     public static bool SignedOk(Rule rule, AppInfo app) =>
-        rule.SignedBy.Count == 0 ||
-        (app.Publisher is { Length: > 0 } pub && rule.SignedBy.Any(s => s.StartsWith("O=", StringComparison.OrdinalIgnoreCase)
-            ? Signers.IsBy(pub, s[2..]) : s.Length > 0 && pub.Contains(s, StringComparison.OrdinalIgnoreCase)));
+        rule.SignedBy.Count == 0 || rule.SignedBy.Any(s => IsSignedBy(app.Publisher, s));
+
+    /// <summary>Compares a certificate subject with one entry of <see cref="Rule.SignedBy"/>.</summary>
+    public static bool IsSignedBy(string? publisher, string entry) =>
+        publisher is { Length: > 0 } && (entry.StartsWith("O=", StringComparison.OrdinalIgnoreCase)
+            ? Signers.IsBy(publisher, entry[2..]) : entry.Length > 0 && publisher.Contains(entry, StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>
@@ -242,7 +245,7 @@ public sealed class RuleEngine
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
-        if (group == Group.Always)
+        if (group == Group.Always || IsAlways(rule))
             return Decision.Allow("Always allowed", rule);
 
         // A parent unlocking this specific item wins over homework mode: it is the more specific instruction.
@@ -273,6 +276,9 @@ public sealed class RuleEngine
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
     }
 
+    /// <summary>True for a rule that is always allowed, by itself or because its app group is.</summary>
+    public bool IsAlways(Rule? rule) => rule is { Group: Group.Always } || (rule is { Group: Group.Scheduled } && GroupOf(rule) is { AlwaysAllowed: true });
+
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>
         TimeZoneInfo.ConvertTime(now, _zone).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
@@ -291,7 +297,7 @@ public sealed class RuleEngine
     /// </summary>
     public AppGroup? GroupUsingTime(Rule? rule, DateTimeOffset now)
     {
-        if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { } group) return null;
+        if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { AlwaysAllowed: false } group) return null;
         if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id)) return null;
         if (ActiveMode(now) is not null) return null;
         return IsInSchedule(group.Schedule, now) ? group : null;

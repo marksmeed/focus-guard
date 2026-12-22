@@ -1,6 +1,6 @@
 {
   "kind": "known-programs",
-  "version": 2,
+  "version": 3,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
     {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
@@ -40,6 +40,11 @@
     {"name": "Microsoft.WidgetsPlatformRuntime", "publisherId": "8wekyb3d8bbwe"},
     {"name": "Microsoft.SecHealthUI", "publisherId": "8wekyb3d8bbwe"},
     {"name": "Microsoft.ScreenSketch", "publisherId": "8wekyb3d8bbwe", "show": true},
+    {"name": "Microsoft.WindowsCalculator", "publisherId": "8wekyb3d8bbwe", "show": true},
+    {"name": "Microsoft.WindowsNotepad", "publisherId": "8wekyb3d8bbwe", "show": true},
+    {"name": "Microsoft.Paint", "publisherId": "8wekyb3d8bbwe", "show": true},
+    {"name": "Microsoft.WindowsAlarms", "publisherId": "8wekyb3d8bbwe", "show": true},
+    {"name": "Microsoft.MicrosoftStickyNotes", "publisherId": "8wekyb3d8bbwe", "show": true},
     {"name": "NVIDIACorp.NVIDIAControlPanel", "publisherId": "56jybvy8sckqj"},
     {"name": "RealtekSemiconductorCorp.RealtekAudioControl", "publisherId": "dt26b99r8h8gj"},
     {"name": "DolbyLaboratories.DolbyAccess", "publisherId": "rz1tebttyb220"}

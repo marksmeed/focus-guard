@@ -255,7 +255,9 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            if (!_config.AutoSortApps || !_sortTried.Add(path)) return false;
+            // A tool known by its fingerprint is tried again once its file changes.
+            var tried = AppCategories.MayBeTool(_categories, path) && OperatingSystem.IsWindows() ? ProgramFiles.KeyFor(path) ?? path : path;
+            if (!_config.AutoSortApps || !_sortTried.Add(tried)) return false;
         }
         return AutoSort(new[] { (path, displayName) }, now);
     }
@@ -275,10 +277,15 @@ public sealed class LimiterRuntime
     private bool AutoSort(IEnumerable<(string Path, string? Name)> apps, DateTimeOffset now)
     {
         List<(string Name, string GroupName)> sorted;
+        CategoryList list;
+        lock (_gate) list = _categories;
+        // Outside the lock, because the first look at a program reads its whole file.
+        var facts = apps.Select(a => OperatingSystem.IsWindows() && AppCategories.MayBeTool(list, a.Path)
+            ? (a.Path, a.Name, Publisher: ProgramFiles.Publisher(a.Path), Print: ProgramFiles.Sha256(a.Path)) : (a.Path, a.Name, null, null)).ToList();
         lock (_gate)
         {
-            var toSort = apps.Select(a => new AppToSort(a.Path, a.Name ?? "", StoreCategoryFor(a.Path))).ToList();
-            var (next, done) = AppCategories.AutoSort(_config, toSort, _categories);
+            var toSort = facts.Select(a => new AppToSort(a.Path, a.Name ?? "", StoreCategoryFor(a.Path), a.Publisher, a.Print)).ToList();
+            var (next, done) = AppCategories.AutoSort(_config, toSort, list);
             if (done.Count == 0) return false;
             _config = next;
             SaveConfigNow();
@@ -643,10 +650,10 @@ public sealed class LimiterRuntime
     {
         app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
-            return app.GroupId is null && !app.AutoSorted ? app : app with { GroupId = null, GroupName = null, AutoSorted = false };
+            return app is { GroupId: null, AutoSorted: false, GroupAlways: false } ? app : app with { GroupId = null, GroupName = null, GroupAlways = false, AutoSorted = false };
         var rule = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
-        var name = _config.Groups.FirstOrDefault(g => g.Id == rule?.GroupId)?.Name;
-        return app with { GroupId = rule?.GroupId, GroupName = name, AutoSorted = rule?.AutoSorted == true };
+        var group = _config.Groups.FirstOrDefault(g => g.Id == rule?.GroupId);
+        return app with { GroupId = rule?.GroupId, GroupName = group?.Name, GroupAlways = group?.AlwaysAllowed == true, AutoSorted = rule?.AutoSorted == true };
     }
 
     public SeenApp? FindSeen(string path)

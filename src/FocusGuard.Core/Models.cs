@@ -46,6 +46,11 @@ public sealed record AppGroup
     public List<ScheduleWindow> Schedule { get; init; } = new();
     /// <summary>Optional cap on minutes a day (for later). Null means no limit.</summary>
     public int? DailyLimitMinutes { get; init; }
+    /// <summary>Allowed at any time, in homework mode too. The times and the daily limit are kept, but don't count while this is on.</summary>
+    public bool AlwaysAllowed { get; init; }
+
+    /// <summary>What an app in this group is shown as: "Games times", or just "Utilities" when it is always allowed.</summary>
+    [JsonIgnore] public string Label => AlwaysAllowed ? Name : $"{Name} times";
 }
 
 /// <summary>One app or website and the group it belongs to.</summary>
@@ -98,10 +103,13 @@ public sealed record Rule
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
 
+    /// <summary>True when this one rule covers an app with its helpers, so moving any of them moves them all.</summary>
+    public bool WithHelpers { get; init; }
+
     /// <summary>Running when the PC was checked, and left open until a parent or the updated lists decide (see <see cref="RunningScan"/>).</summary>
     public bool Unchecked { get; init; }
 
-    /// <summary>For an unsigned app that is waiting to be checked: only this very file counts, so the rule ends when the file changes.</summary>
+    /// <summary>For an unsigned app that is waiting to be checked, or is a tool on our list: only this very file counts, so the rule ends when the file changes.</summary>
     public string? Sha256 { get; init; }
 }
 
@@ -132,6 +140,9 @@ public sealed record LimiterConfig
 
     /// <summary>True once the starter apps for school (see <see cref="DefaultConfig.AddStarterApps"/>) have been added, so ones the parent changes or removes don't come back.</summary>
     public bool AppsStarted { get; init; }
+
+    /// <summary>True once the Utilities group (see <see cref="AppGroups.AddUtilities"/>) has been added, so it doesn't come back when the parent deletes it.</summary>
+    public bool UtilitiesStarted { get; init; }
 
     /// <summary>True once the running programs have been checked (see <see cref="RunningScan"/>), which happens by itself only once.</summary>
     public bool ProgramsChecked { get; init; }

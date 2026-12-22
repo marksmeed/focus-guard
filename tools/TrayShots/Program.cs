@@ -40,6 +40,17 @@ internal static class Program
         form.ShowStatus(status with { SeenApps = new() { new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = @"C:\Program Files\Acme\acme.exe", Starts = 1, RuleId = "acme", RuleName = "Acme Tray", Group = Group.Always, Unchecked = true } } });
         showPage.Invoke(form, new object[] { "apps" });
         Save("apps");
+        var groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
+        SeenApp Tool(string name) => new() { ExeName = name + ".exe", DisplayName = name, Path = $@"C:\Program Files\{name}\{name}.exe", RuleId = name, RuleName = name, Group = Group.Scheduled, GroupId = AppGroups.UtilitiesId, GroupName = "Utilities", GroupAlways = true, AutoSorted = true };
+        form.ShowStatus(status with { Groups = groups, SeenApps = new() { Tool("7-Zip"), Tool("Google Drive"), Tool("WinRAR") } });
+        Save("apps-utilities");
+        showPage.Invoke(form, new object[] { "schedule" });
+        foreach (var group in new[] { "games", AppGroups.UtilitiesId })
+        {
+            typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { group });
+            Save("schedule-" + group);
+            Check("schedule-" + group, pages["schedule"]);
+        }
         using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();

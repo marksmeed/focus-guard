@@ -46,7 +46,7 @@ public static class DefaultConfig
             changed = true;
             return updated;
         }).ToList();
-        return AddStarterApps(changed ? config with { Rules = rules } : config);
+        return AppGroups.AddUtilities(AddStarterApps(changed ? config with { Rules = rules } : config));
     }
 
     /// <summary>

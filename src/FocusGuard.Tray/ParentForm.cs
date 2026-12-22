@@ -414,11 +414,11 @@ internal sealed class ParentForm : ChromeForm
     {
         var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
         MenuRenderer.Apply(menu);
-        var rules = _last?.Rules.Where(r => r.Group != Group.Always).OrderBy(r => r.Name).ToList() ?? new();
+        var rules = _last?.Rules.Where(r => !_last.IsAlways(r.Group, r.GroupId)).OrderBy(r => r.Name).ToList() ?? new();
         void Add(ToolStripItemCollection to, string id, string name) =>
             to.Add(name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, id, name));
         foreach (var rule in rules.Where(r => r.Kind == RuleKind.App)) Add(menu.Items, rule.Id, rule.Name);
-        var sites = (_last?.Sites ?? new List<SiteSummary>()).Where(s => s.Group != Group.Always).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        var sites = (_last?.Sites ?? new List<SiteSummary>()).Where(s => s.Group != Group.Always && !s.GroupAlways).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         if (_last is { WebsitesOn: true } && sites.Count > 0)
         {
             var websites = new ToolStripMenuItem("Websites");
@@ -605,7 +605,7 @@ internal sealed class ParentForm : ChromeForm
             foreach (var g in _last?.Groups ?? new List<AppGroup>())
             {
                 var id = g.Id;
-                menu.Items.Add($"{g.Name} times", null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled, id));
+                menu.Items.Add(g.Label, null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled, id));
             }
             if (menu.Items.Count == 0) menu.Items.Add("At set times", null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled));
             menu.Show(times, new Point(0, times.Height));
@@ -655,8 +655,8 @@ internal sealed class ParentForm : ChromeForm
              (a.RuleName ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase)) &&
             _filter switch
             {
-                1 => a.Group == Group.Always,
-                2 => a.Group == Group.Scheduled,
+                1 => a.Group == Group.Always || a.GroupAlways,
+                2 => a.Group == Group.Scheduled && !a.GroupAlways,
                 3 => a.Group == Group.Blocked && a.RuleId is not null,
                 4 => a.IsUnsorted,
                 5 => a.GroupId == "games",
@@ -690,12 +690,7 @@ internal sealed class ParentForm : ChromeForm
         }
         _apps.ClearChecks();
         var what = apps.Count == 1 ? apps[0].DisplayName : $"{apps.Count} apps";
-        ShowMessage(true, group switch
-        {
-            Group.Always => $"{what}: always allowed.",
-            Group.Scheduled => $"{what}: allowed at {(_last?.Groups.FirstOrDefault(g => g.Id == groupId)?.Name ?? "set")} times.",
-            _ => $"{what}: blocked.",
-        });
+        ShowMessage(true, $"{what}: {(_last ?? new StatusInfo()).Choice(group, groupId)}.");
     }
 
     // ---------- Settings ----------
@@ -993,6 +988,9 @@ internal sealed class ParentForm : ChromeForm
         { ("No limit", null), ("30m", 30), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
     private string? _groupId;
     private bool _groupDirty;
+    private readonly ToggleSwitch _always = new() { Margin = new Padding(0, 3, 10, 0) };
+    /// <summary>The parts that set times and limits, hidden while the group is always allowed.</summary>
+    private readonly List<Control> _timesParts = new();
     private string _groupsKey = "";
 
     private Control BuildSchedulePage()
@@ -1030,6 +1028,12 @@ internal sealed class ParentForm : ChromeForm
         top.Controls.Add(nameRow, 0, 0);
         top.Controls.Add(presets, 1, 0);
 
+        var alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
+        var alwaysText = new Label { Text = "Always allowed, in homework mode too", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        _always.AccessibleName = alwaysText.Text;
+        _always.Toggled += (_, _) => { _always.Checked = !_always.Checked; _groupDirty = true; UpdateGroupSummary(); };
+        alwaysRow.Controls.AddRange(new Control[] { _always, alwaysText });
+
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         limitRow.Controls.Add(new Label { Text = "Daily limit", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         _limit.SetItems(Limits.Select(l => (l.Label, (object)(l.Minutes ?? 0))), 0);
@@ -1053,7 +1057,9 @@ internal sealed class ParentForm : ChromeForm
         card.Controls.Add(info);
         card.Controls.Add(limitRow);
         card.Controls.Add(buttons);
+        card.Controls.Add(alwaysRow);
         card.Controls.Add(top);
+        _timesParts.AddRange(new Control[] { gridHolder, limitRow, presets });
 
         _grid.Changed += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         _groupName.TextChanged += (_, _) => { if (_groupName.Focused) _groupDirty = true; UpdateGroupSummary(); };
@@ -1105,6 +1111,7 @@ internal sealed class ParentForm : ChromeForm
     private void LoadGroup(AppGroup group)
     {
         if (!_groupName.Focused) _groupName.Text = group.Name;
+        _always.Checked = group.AlwaysAllowed;
         _grid.SetWindows(group.Schedule);
         var limitIndex = Array.FindIndex(Limits, l => l.Minutes == group.DailyLimitMinutes);
         if (limitIndex < 0)
@@ -1120,18 +1127,23 @@ internal sealed class ParentForm : ChromeForm
     private void UpdateGroupSummary()
     {
         var windows = _grid.GetWindows();
-        _groupSummary.Text = windows.Count == 0
+        foreach (var part in _timesParts) part.Visible = !_always.Checked;
+        _groupSummary.Text = _always.Checked
+            ? "These apps never close and have no daily limit. Turn this off to choose times for them."
+            : windows.Count == 0
             ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
             : "Allowed: " + string.Join(" · ", windows.Select(Describe));
         var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName)
             .Concat((_last?.Sites ?? new List<SiteSummary>()).Where(s => s.GroupId == _groupId && s.Group == Group.Scheduled).Select(s => s.Name + " website"))
             .Distinct().OrderBy(n => n).ToList();
         _groupApps.Text = apps.Count == 0
-            ? "Nothing in this group yet. On the Apps or Websites page, open an item's menu and pick this group's times."
+            ? $"Nothing in this group yet. On the Apps or Websites page, open an item's menu and pick {(_always.Checked ? "this group" : "this group's times")}."
             : $"{apps.Count} in this group: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
         var limit = _limit.SelectedValue is int m && m > 0 ? m : (int?)null;
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
-        _usedToday.Text = limit is { } l
+        // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.
+        if (_groupId == AppGroups.UtilitiesId && _always.Checked) _groupApps.Text += " OneDrive is always left open too.";
+        _usedToday.Text = _always.Checked ? "" : limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
         _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
@@ -1159,12 +1171,13 @@ internal sealed class ParentForm : ChromeForm
             Name = _groupName.Text.Trim(),
             Schedule = _grid.GetWindows(),
             DailyLimitMinutes = _limit.SelectedValue is int m && m > 0 ? m : null,
+            AlwaysAllowed = _always.Checked,
         };
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         if (response.Status is not null) ShowStatus(response.Status);
-        ShowMessage(true, changed.DailyLimitMinutes is { } lim
+        ShowMessage(true, changed.AlwaysAllowed ? $"{changed.Name} saved. Its apps are always allowed." : changed.DailyLimitMinutes is { } lim
             ? $"{changed.Name} times saved, with a daily limit of {Format.Minutes(lim)}."
             : $"{changed.Name} times saved.");
     }
@@ -1192,7 +1205,8 @@ internal sealed class ParentForm : ChromeForm
     private async Task DeleteGroupAsync()
     {
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
-        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps and websites will be blocked until you sort them again.", "FocusGuard",
+        var after = group.AlwaysAllowed ? "will stay always allowed" : "will be blocked until you sort them again";
+        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps and websites {after}.", "FocusGuard",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.DeleteGroup, GroupId = group.Id, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }

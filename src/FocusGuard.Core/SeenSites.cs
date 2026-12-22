@@ -19,6 +19,8 @@ public sealed record SiteSummary
     public Group Group { get; init; }
     public string? GroupId { get; init; }
     public string? GroupName { get; init; }
+    /// <summary>See <see cref="SeenApp.GroupAlways"/>.</summary>
+    public bool GroupAlways { get; init; }
     public bool AutoSorted { get; init; }
     /// <summary>For a site no rule covers: the ready-made group it is in, e.g. "Online games".</summary>
     public string? ListName { get; init; }
@@ -81,7 +83,7 @@ public sealed class SeenSitesTracker
             list.Add(new SiteSummary
             {
                 Site = SiteNames.Key(rule.Domains[0]), Name = rule.Name, Domains = rule.Domains.ToList(), RuleId = rule.Id,
-                Group = rule.Group, GroupId = rule.GroupId, GroupName = engine.GroupOf(rule)?.Name, AutoSorted = rule.AutoSorted,
+                Group = rule.Group, GroupId = rule.GroupId, GroupName = engine.GroupOf(rule)?.Name, GroupAlways = engine.GroupOf(rule)?.AlwaysAllowed == true, AutoSorted = rule.AutoSorted,
                 LastSeen = visits.Count > 0 ? visits.Max(v => v.LastSeen) : null, Visits = visits.Sum(v => v.Visits),
             });
         }
@@ -94,6 +96,7 @@ public sealed class SeenSitesTracker
                 Site = site.Site, Name = SiteNames.Display(site.Site), Domains = new() { site.Site }, ListName = listed?.Name,
                 Group = choice?.Group ?? config.SiteDefaultGroup, GroupId = choice?.GroupId,
                 GroupName = config.Groups.FirstOrDefault(g => g.Id == choice?.GroupId)?.Name,
+                GroupAlways = config.Groups.FirstOrDefault(g => g.Id == choice?.GroupId)?.AlwaysAllowed == true,
                 LastSeen = site.LastSeen, Visits = site.Visits,
             });
         }

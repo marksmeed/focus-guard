@@ -18,6 +18,8 @@ public sealed record SeenApp
     /// <summary>For apps at set times: the app group (e.g. "games") and its name.</summary>
     public string? GroupId { get; init; }
     public string? GroupName { get; init; }
+    /// <summary>Its app group is always allowed, so it isn't at set times (see <see cref="AppGroup.AlwaysAllowed"/>).</summary>
+    public bool GroupAlways { get; init; }
     /// <summary>FocusGuard put it in its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
     /// <summary>Left open until it is sorted, because it was running when the PC was checked.</summary>
@@ -209,7 +211,7 @@ public static class RuleEditor
             r.ExeNames.Count == 1 && string.Equals(r.ExeNames[0], exe, StringComparison.OrdinalIgnoreCase) &&
             (r.Folders.Count == 0 || AppFolders.Matches(r, exePath)));
         if (index < 0)
-            index = rules.FindIndex(r => DefaultConfig.IsStarterApp(r) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
+            index = rules.FindIndex(r => (r.WithHelpers || DefaultConfig.IsStarterApp(r)) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
         if (index >= 0)
         {
             rules[index] = rules[index] with
@@ -250,6 +252,6 @@ public static class RuleEditor
         if (group != Group.Scheduled) return null;
         if (groupId is not null) return groupId;
         if (rule.GroupId is { } existing && config.Groups.Any(g => g.Id == existing)) return existing;
-        return config.Groups.FirstOrDefault()?.Id;
+        return AppGroups.DefaultFor(config)?.Id ?? throw new ArgumentException("Choose a group.");
     }
 }

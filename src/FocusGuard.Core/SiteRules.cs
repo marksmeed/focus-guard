@@ -57,7 +57,7 @@ public static class SiteRules
         }
         var rule = rules[index];
         var timedId = group != Group.Scheduled ? null
-            : groupId ?? (config.Groups.Any(g => g.Id == rule.GroupId) ? rule.GroupId : config.Groups.FirstOrDefault()?.Id);
+            : groupId ?? (config.Groups.Any(g => g.Id == rule.GroupId) ? rule.GroupId : AppGroups.DefaultFor(config)?.Id ?? throw new ArgumentException("Choose a group."));
         rules[index] = rule with { Group = group, GroupId = timedId, AutoSorted = false };
         return config with { Rules = rules };
     }

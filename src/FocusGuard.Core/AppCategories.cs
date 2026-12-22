@@ -14,6 +14,20 @@ public sealed record CategoryList
     [JsonPropertyName("version")] public int Version { get; init; }
     [JsonPropertyName("gamePaths")] public List<string> GamePaths { get; init; } = new();
     [JsonPropertyName("apps")] public List<CategoryEntry> Apps { get; init; } = new();
+    /// <summary>Everyday tools for a group that is always allowed, so they are only known by their maker or fingerprint.</summary>
+    [JsonPropertyName("tools")] public List<ToolEntry> Tools { get; init; } = new();
+}
+
+/// <summary>A tool with the helpers it comes with. A file with the same name that isn't the maker's own doesn't count.</summary>
+public sealed record ToolEntry
+{
+    [JsonPropertyName("name")] public string Name { get; init; } = "";
+    [JsonPropertyName("group")] public string Group { get; init; } = AppGroups.UtilitiesId;
+    [JsonPropertyName("exeNames")] public List<string> ExeNames { get; init; } = new();
+    /// <summary>The companies that sign it, as written in <see cref="Rule.SignedBy"/>.</summary>
+    [JsonPropertyName("signedBy")] public List<string> SignedBy { get; init; } = new();
+    /// <summary>For a tool nobody signs: the fingerprints of the maker's own files.</summary>
+    [JsonPropertyName("sha256")] public List<string> Sha256 { get; init; } = new();
 }
 
 public sealed record CategoryEntry
@@ -26,12 +40,13 @@ public sealed record CategoryEntry
 }
 
 /// <summary>Where a suggestion came from, so the rule can match the app the right way.</summary>
-public enum SuggestionSource { KnownApp, GameFolder, StoreCategory }
+public enum SuggestionSource { KnownApp, GameFolder, StoreCategory, KnownTool }
 
 public sealed record Suggestion(string GroupId, SuggestionSource Source);
 
 /// <summary>An app to think about sorting: its path, its name, and its Microsoft Store category if it has one.</summary>
-public sealed record AppToSort(string Path, string DisplayName, string? StoreCategory = null);
+/// <param name="Publisher">Who signed it. This and the fingerprint are only needed when <see cref="AppCategories.MayBeTool"/>.</param>
+public sealed record AppToSort(string Path, string DisplayName, string? StoreCategory = null, string? Publisher = null, string? Sha256 = null);
 
 public static class AppCategories
 {
@@ -104,7 +119,22 @@ public static class AppCategories
             return new Suggestion("games", SuggestionSource.GameFolder);
         if (GroupForStoreCategory(app.StoreCategory) is { } group && StorePackage(path) is not null)
             return new Suggestion(group, SuggestionSource.StoreCategory);
-        return null;
+        return ToolFor(list, app) is { } tool ? new Suggestion(tool.Group, SuggestionSource.KnownTool) : null;
+    }
+
+    /// <summary>True when the file name is one of a tool on the list, so its maker and fingerprint are worth reading.</summary>
+    public static bool MayBeTool(CategoryList list, string path)
+    {
+        var exe = path.Replace('/', '\\').Split('\\').Last();
+        return list.Tools.Any(t => t.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase));
+    }
+
+    private static ToolEntry? ToolFor(CategoryList list, AppToSort app)
+    {
+        var exe = app.Path.Replace('/', '\\').Split('\\').Last();
+        return list.Tools.FirstOrDefault(t => t.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) &&
+            (t.SignedBy.Any(s => AppFolders.IsSignedBy(app.Publisher, s)) ||
+             (app.Sha256 is { Length: > 0 } print && t.Sha256.Contains(print, StringComparer.OrdinalIgnoreCase))));
     }
 
     /// <summary>The game's own folder under a launcher's library, e.g. "\steamapps\common\Terraria\".</summary>
@@ -157,9 +187,10 @@ public static class AppCategories
             var engine = new RuleEngine(config, new LimiterState());
             // One that was only left open for now is sorted as soon as the list knows it.
             var waiting = RunningScan.RuleFor(config, app.Path);
-            if (engine.MatchApp(new AppInfo(app.Path)) is { } rule && rule.Id != waiting?.Id) continue;
+            if (engine.MatchApp(new AppInfo(app.Path, app.Publisher, app.Sha256)) is { } rule && rule.Id != waiting?.Id) continue;
             if (Suggest(list, app) is not { } suggestion) continue;
             if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
+            if (suggestion.Source == SuggestionSource.KnownTool) config = WithoutOldTool(config, app.Path);
             if (waiting is not null) config = config with { Rules = config.Rules.Where(r => r.Id != waiting.Id).ToList() };
             config = AddRule(config, app, suggestion, group.Id, list);
             sorted.Add((Name(app), group.Name));
@@ -167,8 +198,27 @@ public static class AppCategories
         return (sorted.Count == 0 ? start : config, sorted);
     }
 
+    /// <summary>A signed tool is known by its folder and maker, its helpers with it. Others count only as this very file.</summary>
+    private static Rule ToolRule(Rule rule, ToolEntry tool, AppToSort app, string exe)
+    {
+        var folders = AppFolders.Of(app.Path) is { Length: > 0 } f ? new List<string> { f } : new();
+        return tool.SignedBy.Any(s => AppFolders.IsSignedBy(app.Publisher, s))
+            ? rule with { Name = tool.Name, ExeNames = tool.ExeNames.ToList(), Folders = folders, SignedBy = tool.SignedBy.ToList(), WithHelpers = true }
+            : rule with { Name = tool.Name, ExeNames = new() { exe }, Folders = folders, Sha256 = app.Sha256 };
+    }
+
     private static string Name(AppToSort app) =>
         string.IsNullOrWhiteSpace(app.DisplayName) ? System.IO.Path.GetFileNameWithoutExtension(app.Path.Replace('\\', '/')) : app.DisplayName.Trim();
+
+    /// <summary>Takes out the rule for this tool's file as it was before an update.</summary>
+    private static LimiterConfig WithoutOldTool(LimiterConfig config, string path)
+    {
+        var exe = path.Replace('/', '\\').Split('\\').Last();
+        return config with
+        {
+            Rules = config.Rules.Where(r => !(r is { AutoSorted: true, Sha256: not null } && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, path))).ToList(),
+        };
+    }
 
     private static LimiterConfig AddRule(LimiterConfig config, AppToSort app, Suggestion suggestion, string groupId, CategoryList list)
     {
@@ -181,6 +231,7 @@ public static class AppCategories
         // Match the way that stays true when the app updates: the game's folder, the Store package, or the file name.
         rule = suggestion.Source switch
         {
+            SuggestionSource.KnownTool when ToolFor(list, app) is { } tool => ToolRule(rule, tool, app, exe),
             SuggestionSource.GameFolder when GameFolder(list, path) is { } folder => rule with { PathContains = new() { folder } },
             SuggestionSource.StoreCategory when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
             _ when StorePackage(path) is { } package => rule with { PathContains = new() { package } },

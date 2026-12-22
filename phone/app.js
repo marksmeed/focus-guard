@@ -493,11 +493,14 @@ function requests() {
 
 // ---------- Apps ----------
 
-const FILTERS = [['all', 'All', () => true], ['new', 'New', a => a.isNew], ['Always', 'Allowed', a => a.group === 'Always'], ['Scheduled', 'Set times', a => a.group === 'Scheduled'], ['Blocked', 'Blocked', a => a.group === 'Blocked' && !a.isNew]];
+const FILTERS = [['all', 'All', () => true], ['new', 'New', a => a.isNew], ['Always', 'Allowed', a => a.group === 'Always' || (a.group === 'Scheduled' && alwaysGroup(a.groupId))], ['Scheduled', 'Set times', a => a.group === 'Scheduled' && !alwaysGroup(a.groupId)], ['Blocked', 'Blocked', a => a.group === 'Blocked' && !a.isNew]];
 const groupName = id => now()?.groups.find(g => g.id === id)?.name;
+/** A group such as Utilities, whose apps are allowed at any time. */
+const alwaysGroup = id => !!now()?.groups.find(g => g.id === id)?.always;
 function pill(a) {
   if (a.isNew) return h('span', { class: 'pill new' }, a.group === 'Always' ? 'Allowed (no list)' : 'New, not sorted');
   if (a.group === 'Always') return h('span', { class: 'pill always' }, 'Always allowed');
+  if (a.group === 'Scheduled' && alwaysGroup(a.groupId)) return h('span', { class: 'pill always' }, groupName(a.groupId));
   if (a.group === 'Scheduled') return h('span', { class: 'pill times' }, groupName(a.groupId) ? `${groupName(a.groupId)} times` : 'At set times');
   return h('span', { class: 'pill blocked' }, 'Blocked');
 }
@@ -549,7 +552,7 @@ function chooseGroup(item, command, more) {
   }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
   sheet(item.name, [h('ul', { class: 'pick' },
     option('Always allowed', 'Works at any time, even in homework mode.', sorted && item.group === 'Always', 'Always'),
-    (now()?.groups ?? []).map(g => option(`${g.name} times`, `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
+    (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
     option('Blocked', 'Only works when you allow it.', sorted && item.group === 'Blocked', 'Blocked')), more]);
 }
 
