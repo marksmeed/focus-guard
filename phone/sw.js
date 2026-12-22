@@ -1,6 +1,6 @@
 // Shows alerts, and lets the app open without a connection. The newest files are always tried first.
 
-const CACHE = 'focusguard-5';
+const CACHE = 'focusguard-6';
 const FILES = ['./', 'app.js', 'link.js', 'lock.js', 'style.css', 'manifest.js', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
 
 self.addEventListener('install', e => {
@@ -36,7 +36,7 @@ self.addEventListener('push', e => {
   e.waitUntil(Promise.all([
     self.registration.showNotification(alert.title ?? 'FocusGuard', {
       body: alert.body ?? 'Open the app to see what’s new.', tag: alert.tag, renotify: !!alert.tag,
-      icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { pc: alert.pc },
+      icon: 'icons/icon-192.png', badge: 'icons/badge-96.png', data: { pc: alert.pc, open: alert.open },
     }),
     self.navigator.setAppBadge?.(alert.waiting || 1).catch(() => {}),
   ]));
@@ -44,7 +44,7 @@ self.addEventListener('push', e => {
 
 self.addEventListener('notificationclick', e => {
   e.notification.close();
-  const go = `#requests${e.notification.data?.pc ? '/' + e.notification.data.pc : ''}`;
+  const go = `#${e.notification.data?.open ?? 'requests'}${e.notification.data?.pc ? '/' + e.notification.data.pc : ''}`;
   e.waitUntil((async () => {
     const [open] = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     if (!open) return self.clients.openWindow('./' + go);
