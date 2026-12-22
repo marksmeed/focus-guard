@@ -170,7 +170,7 @@ public sealed class LimiterRuntime
             hash != ConfigVault.StateHash(state))
         {
             // state.json was changed while FocusGuard wasn't running: don't trust its free time, unlocks or maintenance.
-            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null };
+            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null, HomeworkEndedUntil = null };
             stateChangedWhileStopped = true;
         }
         PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
@@ -426,7 +426,12 @@ public sealed class LimiterRuntime
     public RuleEngine CreateStrictEngine(DateTimeOffset now)
     {
         lock (_gate)
-            return new RuleEngine(_config with { Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList() }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+            return new RuleEngine(_config with
+            {
+                Homework = null,
+                Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList(),
+                Rules = _config.Rules.Select(r => r.AllowInHomework is null ? r : r with { AllowInHomework = null }).ToList(),
+            }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
     }
 
     public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
@@ -738,6 +743,8 @@ public sealed class LimiterRuntime
 
     private SeenApp WithGroup(SeenApp app)
     {
+        var own = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
+        app = app with { InHomework = own is null ? app.Group == Group.Always : HomeworkRules.Works(_config, own) };
         app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
             return app is { GroupId: null, AutoSorted: false, GroupAlways: false } ? app : app with { GroupId = null, GroupName = null, GroupAlways = false, AutoSorted = false };
@@ -896,6 +903,17 @@ public sealed class LimiterRuntime
             _configStamp = Stamp(_store.ConfigPath);
         }
     }
+
+    /// <summary>Lets one app, website or group work in homework mode, or not.</summary>
+    public void SetHomeworkItem(IpcRequest request, bool allow) => UpdateConfig(c =>
+    {
+        if (request.GroupId is { } group) return HomeworkRules.SetGroup(c, group, allow);
+        if (request.RuleId is { } rule) return HomeworkRules.SetRule(c, rule, allow);
+        if (request.Site is { } site) return HomeworkRules.SetSite(c, site, allow, _siteLists);
+        if (string.IsNullOrWhiteSpace(request.ExePath)) throw new ArgumentException("Choose an app, a website or a group.");
+        var current = new RuleEngine(c, _state, RulesZone(c)).MatchApp(AppForPath(request.ExePath, c));
+        return HomeworkRules.SetApp(c, request.ExePath, current, allow, _seen.Find(request.ExePath)?.DisplayName);
+    });
 
     private int _checks;
 
@@ -1238,6 +1256,9 @@ public sealed class LimiterRuntime
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
+                Homework = _config.Homework,
+                HomeworkTimeUntil = engine.HomeworkUntil(now),
+                HomeworkStartsAt = engine.HomeworkStartsAt(now),
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),

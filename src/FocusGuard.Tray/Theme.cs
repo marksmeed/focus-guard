@@ -23,6 +23,9 @@ internal static class Theme
     public static readonly Color Stop = ColorTranslator.FromHtml("#BE123C");
     public static readonly Color StopBg = ColorTranslator.FromHtml("#FFE4E6");
     public static readonly Color Neutral = ColorTranslator.FromHtml("#475569");
+    /// <summary>Homework times on the week charts.</summary>
+    public static readonly Color Homework = ColorTranslator.FromHtml("#6366F1");
+    public static readonly Color HomeworkLight = ColorTranslator.FromHtml("#C7D2FE");
     public static readonly Color NeutralBg = ColorTranslator.FromHtml("#E2E8F0");
 
     private static readonly string UiFamily = Installed("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
@@ -200,12 +203,18 @@ internal sealed class FlatButton : Button
     protected override void OnPaint(PaintEventArgs e)
     {
         base.OnPaint(e);
-        if (Glyph is null) return;
-        // Repaint with the icon glyph to the left of the text.
+        if (Glyph is null && Enabled) return;
+        // Repaint: Windows' own text for a button that can't be pressed is dark, and unreadable on teal.
         e.Graphics.Clear(Enabled ? BackColor : Theme.WindowBg);
-        if (Style != Kind.Primary)
+        if (Style != Kind.Primary || !Enabled)
             using (var pen = new Pen(Theme.Border)) e.Graphics.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
         var fore = Enabled ? ForeColor : Theme.TextSecondary;
+        if (Glyph is null)
+        {
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, fore, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+            return;
+        }
+        // The icon goes to the left of the text.
         var textSize = TextRenderer.MeasureText(e.Graphics, Text, Font);
         var total = 20 + textSize.Width;
         var x = (Width - total) / 2;

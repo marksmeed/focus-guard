@@ -20,6 +20,8 @@ public sealed record SeenApp
     public string? GroupName { get; init; }
     /// <summary>Its app group is always allowed, so it isn't at set times (see <see cref="AppGroup.AlwaysAllowed"/>).</summary>
     public bool GroupAlways { get; init; }
+    /// <summary>It works in homework mode (see <see cref="HomeworkRules"/>).</summary>
+    public bool InHomework { get; init; }
     /// <summary>FocusGuard put it in its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
     /// <summary>Left open until it is sorted, because it was running when the PC was checked.</summary>
@@ -206,17 +208,14 @@ public static class RuleEditor
         var folder = AppFolders.Of(exePath);
         var folders = folder.Length > 0 ? new List<string> { folder } : new List<string>();
         var rules = config.Rules.ToList();
-        // A rule for this program alone: just this file name, nothing broader, and (if it has folders) this folder.
-        var index = rules.FindIndex(r => r.Kind == RuleKind.App && r.PathContains.Count == 0 && r.Publishers.Count == 0 &&
-            r.ExeNames.Count == 1 && string.Equals(r.ExeNames[0], exe, StringComparison.OrdinalIgnoreCase) &&
-            (r.Folders.Count == 0 || AppFolders.Matches(r, exePath)));
-        if (index < 0)
-            index = rules.FindIndex(r => (r.WithHelpers || DefaultConfig.IsStarterApp(r)) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
+        var index = OwnRuleIndex(rules, exePath, exe);
         if (index >= 0)
         {
             groupId = TimedGroup(config, rules[index], group, groupId);
             rules[index] = rules[index] with
             {
+                // Moving it is a new choice about when it works, so one made on the Homework page doesn't outlast it.
+                AllowInHomework = rules[index].Group == group && rules[index].GroupId == groupId ? rules[index].AllowInHomework : null,
                 Group = group, GroupId = groupId, AutoSorted = false, Unchecked = false, Sha256 = null,
                 // A program that was only left open for now, or a tool, was tied to its maker; a block covers every copy in the folder.
                 SignedBy = (rules[index].Unchecked || rules[index].WithHelpers) && !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
@@ -235,6 +234,20 @@ public static class RuleEditor
             rules[0] = rules[0] with { GroupId = TimedGroup(config, rules[0], group, groupId) };
         }
         return config with { Rules = rules };
+    }
+
+    /// <summary>The rule that changes when this program is moved, or null when only a broader one covers it.</summary>
+    internal static Rule? OwnRule(List<Rule> rules, string exePath) =>
+        OwnRuleIndex(rules, exePath, new AppInfo(exePath).ExeName) is >= 0 and var i ? rules[i] : null;
+
+    private static int OwnRuleIndex(List<Rule> rules, string exePath, string exe)
+    {
+        // A rule for this program alone: just this file name, nothing broader, and (if it has folders) this folder.
+        var index = rules.FindIndex(r => r.Kind == RuleKind.App && r.PathContains.Count == 0 && r.Publishers.Count == 0 &&
+            r.ExeNames.Count == 1 && string.Equals(r.ExeNames[0], exe, StringComparison.OrdinalIgnoreCase) &&
+            (r.Folders.Count == 0 || AppFolders.Matches(r, exePath)));
+        return index >= 0 ? index
+            : rules.FindIndex(r => (r.WithHelpers || DefaultConfig.IsStarterApp(r)) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
     }
 
     /// <summary>An id for a new rule that no other rule has.</summary>

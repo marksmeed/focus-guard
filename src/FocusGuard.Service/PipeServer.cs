@@ -163,6 +163,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
             case IpcCommands.SetPcHours:
+            case IpcCommands.SetHomeworkTimes:
+            case IpcCommands.SetHomeworkItem:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return Run(request, now);
@@ -287,6 +289,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
         IpcCommands.SetPcHours => SetPcHours(request, now, phone),
+        IpcCommands.SetHomeworkTimes => SetHomeworkTimes(request, now, phone),
+        IpcCommands.SetHomeworkItem => SetHomeworkItem(request, now, phone),
         _ => IpcResponse.Fail("Unknown command"),
     };
 
@@ -379,8 +383,13 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse ClearOverrides(DateTimeOffset now, PhoneSummary? phone)
     {
-        if (_runtime.State.Overrides.Any(o => o.Until > now)) NoteFromPhone("Extra time", "Ended", now, phone);
-        _runtime.UpdateState(s => s with { Overrides = new List<Override>() });
+        var engine = _runtime.CreateEngine(now);
+        // Homework mode at one of its set times stays off until that time is over. Ending free time instead goes back to it.
+        var homework = engine.ActiveMode(now)?.Kind == OverrideKind.HomeworkMode ? engine.HomeworkUntil(now) : null;
+        if (homework is not null)
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Homework mode", $"Ended early {(phone is null ? "at this PC" : $"from {phone.Name}")}"));
+        else if (_runtime.State.Overrides.Any(o => o.Until > now)) NoteFromPhone("Extra time", "Ended", now, phone);
+        _runtime.UpdateState(s => s with { Overrides = new List<Override>(), HomeworkEndedUntil = homework ?? s.HomeworkEndedUntil });
         _log.LogInformation("All overrides ended at the PC");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -701,6 +710,32 @@ public sealed class PipeServer : BackgroundService
         if (hours.On || wasOn)
             NoteSetting(PcHours.Name, hours.On ? wasOn ? "Hours changed" : "Hours turned on" : "Hours turned off",
                 hours.On ? wasOn ? "The PC's hours were changed" : "The PC's hours were turned on" : "The PC's hours were turned off", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetHomeworkTimes(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.HomeworkTimes is not { } times) return IpcResponse.Fail("Choose the homework times.");
+        var before = _runtime.Config.Homework;
+        try { _runtime.UpdateConfig(c => HomeworkTimes.Save(c, times)); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        // New times count from now, also when a parent had ended the old one early.
+        _runtime.UpdateState(s => s with { HomeworkEndedUntil = null });
+        _log.LogInformation("The homework times were saved ({State})", times.On ? "on" : "off");
+        if (times.On || before?.On == true)
+        {
+            var what = !times.On ? "turned off" : before?.On == true ? "changed" : "turned on";
+            NoteSetting("Homework times", char.ToUpperInvariant(what[0]) + what[1..], $"The homework times were {what}", now, phone);
+        }
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetHomeworkItem(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } allow) return IpcResponse.Fail("Say whether it works in homework mode.");
+        try { _runtime.SetHomeworkItem(request, allow); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        _log.LogInformation("{Item} {State} in homework mode", request.GroupId ?? request.RuleId ?? request.Site ?? request.ExePath, allow ? "allowed" : "not allowed");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

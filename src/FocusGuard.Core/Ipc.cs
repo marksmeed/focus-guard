@@ -95,6 +95,10 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
+    public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Let one app (ExePath or RuleId), website (Site) or app group (GroupId) work in homework mode, or not (Enabled). Needs the PIN.</summary>
+    public const string SetHomeworkItem = "setHomeworkItem";
 }
 
 public sealed record IpcRequest
@@ -137,6 +141,8 @@ public sealed record IpcRequest
     public AppGroup? AppGroup { get; init; }
     /// <summary>For SetPcHours.</summary>
     public PcHours? PcHours { get; init; }
+    /// <summary>For SetHomeworkTimes.</summary>
+    public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
@@ -205,6 +211,13 @@ public sealed record StatusInfo
     public Group DefaultGroup { get; init; } = Group.Blocked;
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>When homework mode runs by itself. Null when no parent has set it.</summary>
+    public HomeworkTimes? Homework { get; init; }
+    /// <summary>When the homework time running now ends, also while free time that a parent started is on instead. Null outside those times.</summary>
+    public DateTimeOffset? HomeworkTimeUntil { get; init; }
+    /// <summary>When homework mode next starts by itself. Null when it has no set times, or blocking is off.</summary>
+    public DateTimeOffset? HomeworkStartsAt { get; init; }
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }

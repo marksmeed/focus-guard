@@ -7,7 +7,7 @@ Every app and website is in one of three groups:
 
 | Group | When it is allowed |
 | --- | --- |
-| Always | Always, even in homework mode |
+| Always | Always, and in homework mode unless a parent takes it out on the Homework page |
 | Scheduled | Inside its time windows, e.g. weekdays 18:00 to 19:30 |
 | Blocked | Only while a parent override is active |
 
@@ -21,7 +21,7 @@ runs. In the Parent panel, select apps from that list and press **Always allow**
 Parent overrides, all with an end time:
 
 - **Free time:** everything is allowed.
-- **Homework mode:** only the Always group is allowed, even inside scheduled windows.
+- **Homework mode:** only the Always group and what a parent added on the Homework page are allowed, even inside scheduled windows. It can run by itself at set times each week.
 - **Unlock one item:** one app or site (or everything unlisted) is allowed.
 
 ## Status
@@ -92,7 +92,7 @@ opening a new page. An administrator who removes FocusGuard's services by force 
 
 ## PC time
 
-A parent can set when the PC itself can be used, on the **Schedule** page under **PC time**. It is off until then, and works only while blocking is on.
+A parent can set when the PC itself can be used, on the Parent panel's **PC time** page. It is off until then, and works only while blocking is on.
 
 - Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
   signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.

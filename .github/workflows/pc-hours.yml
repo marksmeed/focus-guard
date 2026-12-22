@@ -31,7 +31,8 @@ jobs:
         run: |
           dotnet run --project tools/TrayShots -- out/pictures
           $code = $LASTEXITCODE
-          Write-Host "SHOT schedule-pc $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/schedule-pc.png')))"
+          Write-Host "SHOT pctime $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime.png')))"
+          Write-Host "SHOT pctime-narrow $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime-narrow.png')))"
           exit $code
       - name: Check the PC's hours
         shell: pwsh

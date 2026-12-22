@@ -30,10 +30,40 @@ internal sealed class WeekGrid : Control
 
     public event EventHandler? Changed;
 
+    /// <summary>The colour of the painted times. The Homework page uses its own.</summary>
+    public Color PaintColour { get; init; } = Theme.Accent;
+
+    private readonly bool[,] _homework = new bool[7, Slots];
+    private bool _hasHomework;
+    private bool _worksInHomework;
+
+    /// <summary>
+    /// Marks when homework mode runs by itself, in a second colour with a key underneath, so a parent sees when it takes
+    /// over from the painted times. Null for none.
+    /// </summary>
+    /// <param name="works">What the chart is for works in homework mode.</param>
+    public void ShowHomework(List<ScheduleWindow>? windows, bool works)
+    {
+        var before = (bool[,])_homework.Clone();
+        Mark(_homework, windows ?? new());
+        var has = windows is { Count: > 0 };
+        if (has == _hasHomework && works == _worksInHomework && before.Cast<bool>().SequenceEqual(_homework.Cast<bool>())) return;
+        (_hasHomework, _worksInHomework) = (has, works);
+        Invalidate();
+    }
+
+    private int KeyHeight => _hasHomework ? LogicalToDeviceUnits(24) : 0;
+
     /// <summary>Shows a schedule. Overnight times spill into the next morning.</summary>
     public void SetWindows(IEnumerable<ScheduleWindow> windows)
     {
-        Array.Clear(_cells);
+        Mark(_cells, windows);
+        Invalidate();
+    }
+
+    private static void Mark(bool[,] cells, IEnumerable<ScheduleWindow> windows)
+    {
+        Array.Clear(cells);
         foreach (var w in windows)
         {
             var start = SlotOf(w.Start);
@@ -41,10 +71,9 @@ internal sealed class WeekGrid : Control
             foreach (var day in w.Days)
             {
                 var d = Array.IndexOf(Days, day);
-                for (var s = start; s < end; s++) _cells[(d + s / Slots) % 7, s % Slots] = true;
+                for (var s = start; s < end; s++) cells[(d + s / Slots) % 7, s % Slots] = true;
             }
         }
-        Invalidate();
     }
 
     /// <summary>The painted times as windows; days with the same times are grouped into one window.</summary>
@@ -90,7 +119,7 @@ internal sealed class WeekGrid : Control
     private static TimeOnly TimeOf(int slot) => new(slot / 2, slot % 2 * 30);
 
     private float CellWidth => (Width - LabelWidth - 1) / (float)Slots;
-    private float RowHeight => (Height - HeaderHeight - 1) / 7f;
+    private float RowHeight => (Height - HeaderHeight - KeyHeight - 1) / 7f;
 
     private (int Day, int Slot) CellAt(Point p)
     {
@@ -156,7 +185,8 @@ internal sealed class WeekGrid : Control
             TextRenderer.DrawText(g, label, Theme.Hint, new Point((int)x - 2, 2), Theme.TextSecondary);
         }
 
-        using var on = new SolidBrush(Theme.Accent);
+        using var on = new SolidBrush(PaintColour);
+        using var homework = new SolidBrush(HomeworkColour);
         using var off = new SolidBrush(Color.FromArgb(241, 245, 245));
         using var hover = new SolidBrush(Theme.AccentLight);
         using var thin = new Pen(Color.White);
@@ -170,6 +200,8 @@ internal sealed class WeekGrid : Control
             {
                 var r = new RectangleF(LabelWidth + s * cw, y, cw, rh);
                 g.FillRectangle(_cells[d, s] ? on : (d, s) == _hover ? hover : off, r);
+                // Homework mode decides during its times. A strip of the painted colour stays, so the times under it can still be seen and changed.
+                if (_hasHomework && _homework[d, s]) g.FillRectangle(homework, r.X, r.Y, r.Width, _cells[d, s] || (d, s) == _hover ? r.Height * 0.65f : r.Height);
                 g.DrawRectangle(thin, r.X, r.Y, r.Width, r.Height);
             }
         }
@@ -177,6 +209,24 @@ internal sealed class WeekGrid : Control
         {
             var x = LabelWidth + h * 2 * cw;
             g.DrawLine(hourPen, x, HeaderHeight, x, HeaderHeight + 7 * rh);
+        }
+        if (_hasHomework) DrawKey(g, (int)(HeaderHeight + 7 * rh));
+    }
+
+    private Color HomeworkColour => _worksInHomework ? Theme.Homework : Theme.HomeworkLight;
+
+    private void DrawKey(Graphics g, int top)
+    {
+        var x = LabelWidth;
+        var box = LogicalToDeviceUnits(12);
+        var y = top + LogicalToDeviceUnits(8);
+        foreach (var (colour, text) in new[] { (PaintColour, "Allowed"), (HomeworkColour, _worksInHomework ? "Homework mode: this group works" : "Homework mode: this group is closed") })
+        {
+            using var fill = new SolidBrush(colour);
+            g.FillRectangle(fill, x, y, box, box);
+            var size = TextRenderer.MeasureText(g, text, Theme.Hint);
+            TextRenderer.DrawText(g, text, Theme.Hint, new Point(x + box + 3, y + (box - size.Height) / 2), Theme.TextSecondary);
+            x += box + size.Width + LogicalToDeviceUnits(18);
         }
     }
 }
