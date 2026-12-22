@@ -410,8 +410,17 @@ internal sealed class ParentForm : ChromeForm
         _nowRequests.Controls.Add(_nowRequestRows);
         _nowRequests.Controls.Add(reqHeader);
 
+        // One quiet line for parents; the child never sees the Parent panel.
+        var donateRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(2, 4, 0, 0) };
+        var free = Theme.Label("FocusGuard is free. If it helps your family, you can", Theme.Hint, Theme.TextSecondary);
+        free.Margin = new Padding(0);
+        var donate = new LinkLabel { Text = "donate", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0) };
+        donate.LinkClicked += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        donateRow.Controls.Add(free);
+        donateRow.Controls.Add(donate);
+
         return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 84), (today, SizeType.Absolute, 52),
-            (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
+            (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
     }
 
     private int Minutes => _duration.SelectedValue switch
