@@ -990,7 +990,7 @@ internal sealed class ParentForm : ChromeForm
         _codeWaiting = s.PinResetAt is not null;
         if (s.PinResetAt is { } ready)
         {
-            _emailStatus.Text = $"Someone pressed Forgot PIN. They can get a code by email {(s.PinResetReady ? "now" : $"from {ready.ToLocalTime():dddd HH:mm}")}.";
+            _emailStatus.Text = $"Forgot PIN was pressed. A code can be sent {(s.PinResetReady ? "now" : $"from {ready.ToLocalTime():dddd HH:mm}")}.";
             _emailStatus.ForeColor = Theme.Stop;
             _emailButton.Text = "Cancel it";
         }
