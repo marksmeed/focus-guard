@@ -13,6 +13,7 @@
 
   <ItemGroup>
     <Compile Include="..\..\src\FocusGuard.Service\*.cs" Exclude="..\..\src\FocusGuard.Service\Program.cs" LinkBase="Service" />
+    <Using Include="Microsoft.Extensions.DependencyInjection" />
     <Using Include="Microsoft.Extensions.Hosting" />
     <Using Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="8.0.1" />
