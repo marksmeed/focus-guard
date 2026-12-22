@@ -12,6 +12,8 @@ public sealed record KnownMaker
     [JsonPropertyName("companies")] public List<string> Companies { get; init; } = new();
     /// <summary>The program's details must contain one of these. Null only for makers of nothing but parts for PCs.</summary>
     [JsonPropertyName("details")] public List<string>? Details { get; init; }
+    /// <summary>A hardware maker, whose installers put parts of its drivers in the Windows folder.</summary>
+    [JsonPropertyName("driver")] public bool Driver { get; init; }
 }
 
 /// <summary>A Store package that is part of Windows or a driver.</summary>

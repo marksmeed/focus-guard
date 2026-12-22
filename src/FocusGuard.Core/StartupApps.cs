@@ -35,7 +35,7 @@ public static class StartupApps
     public static bool ShouldStop(RuleEngine engine, AppInfo app)
     {
         var rule = engine.MatchApp(app);
-        return engine.GroupFor(rule, rule is null ? RuleEngine.UnlistedAppId(app.FullPath) : null) != Group.Always;
+        return !engine.IsAlways(rule) && engine.GroupFor(rule, rule is null ? RuleEngine.UnlistedAppId(app.FullPath) : null) != Group.Always;
     }
 
     /// <param name="stop">The app shouldn't start with the PC.</param>

@@ -76,6 +76,7 @@ internal static class Theme
         (_, true) when app.Group == Group.Always => (Ok, OkBg, "Allowed (no list)"),
         (_, true) => (Neutral, NeutralBg, "New, not sorted"),
         (Group.Always, _) => (Ok, OkBg, "Always allowed"),
+        (Group.Scheduled, _) when app.GroupAlways => (Ok, OkBg, app.GroupName ?? "Always allowed"),
         (Group.Scheduled, _) => (Warn, WarnBg, app.GroupName is { Length: > 0 } g ? $"{g} times" : "At set times"),
         _ => (Stop, StopBg, "Blocked"),
     };

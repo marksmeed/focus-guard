@@ -22,6 +22,26 @@ public class SignersTests
 
 public class PcHelpersTests
 {
+    [Theory]
+    [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "AMD External Events Client Module", true)]
+    [InlineData("CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, C=US", "AMD External Events Client Module", true)]
+    [InlineData("CN=Microsoft Corporation, O=Microsoft Corporation, C=US", "AMD External Events Client Module", false)]
+    [InlineData("CN=Valve Corp., O=Valve Corp., C=US", "AMD External Events Client Module", false)]
+    [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "Some Game", false)]
+    [InlineData(null, "AMD External Events Client Module", false)]
+    [InlineData("CN=Google LLC, O=Google LLC, C=US", "Google Chrome | Google Chrome | chrome.exe", false)]
+    [InlineData("CN=Google LLC, O=Google LLC, C=US", "Google Chrome", false)]
+    [InlineData("CN=Microsoft Corporation, O=Microsoft Corporation, C=US", "PWA Identity Proxy Host | Microsoft Edge", false)]
+    [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "External Events | chrome.exe", false)]
+    public void APartOfADriverIsKnownByItsSignerAndDetails(string? signer, string details, bool known) =>
+        Assert.Equal(known, PcHelpers.IsDriverPart(new ProgramFacts(signer, details)));
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(null)]
+    public void NothingWithABrowserEngineIsAPartOfADriver(bool? engine) =>
+        Assert.False(PcHelpers.IsDriverPart(new ProgramFacts("O=\"Advanced Micro Devices, Inc.\"", "External Events", engine)));
+
     private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\FocusGuard\");
     private const string Widgets = "MicrosoftWindows.Client.WebExperience_524.1_x64__cw5n1h2txyewy";
 
@@ -36,6 +56,7 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\159.0.4402.72\identity_helper.exe", "CN=x, O=Microsoft Corporation", "PWA Identity Proxy Host")]
     [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "CN=x, O=Google LLC", "Google Chrome")]
     [InlineData(@"c:\program files\lghub\lghub_agent.exe", "O=Logitech Inc", "LGHUB Agent")]
+    [InlineData(@"C:\Program Files (x86)\Lenovo\VantageService\3.13.43.0\LenovoVantage-(LenovoServiceBridgeAddin).exe", "O=Lenovo", " | Lenovo.Vantage.AddinHost | Lenovo.Vantage.AddinHost.exe | Lenovo.Vantage.AddinHost.exe")]
     public void SignedHelpersInTheirMakersFolderAreLeftOpen(string path, string publisher, string details)
     {
         Assert.True(IsHelper(path, publisher, details));
@@ -96,6 +117,27 @@ public class PcHelpersTests
         Assert.Null(PcHelpers.WebViewHost(4, Look));
         Assert.Null(PcHelpers.WebViewHost(5, Look));
         Assert.Null(PcHelpers.WebViewHost(7, Look));
+    }
+
+    [Fact]
+    public void AcrobatsWebPagesBelongToTheProgramThatStartedThem()
+    {
+        var t = new DateTime(2026, 12, 22);
+        static bool IsPart(string path) => PcHelpers.IsWebPart(path, "Adobe Acrobat");
+        const string part = @"C:\Program Files\Adobe\Acrobat DC\Acrobat\acrocef_1\AcroCEF.exe";
+        var running = new Dictionary<int, RunningProgram>
+        {
+            [1] = new(0, t, @"C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe"),
+            [2] = new(1, t.AddMinutes(1), part),
+            [3] = new(2, t.AddMinutes(2), part),
+            [4] = new(5, t.AddMinutes(1), part),
+            [5] = new(0, t, @"C:\Windows\explorer.exe"),
+        };
+        Assert.True(IsPart(part));
+        Assert.False(IsPart(running[1].Path!));
+        Assert.True(PcHelpers.IsWebPart(running[1].Path!, "Adobe AcroCEF | Adobe Acrobat | AcroCEF.exe | AcroCEF"));
+        Assert.Same(running[1], PcHelpers.StarterOf(3, running.GetValueOrDefault, IsPart));
+        Assert.Same(running[5], PcHelpers.StarterOf(4, running.GetValueOrDefault, IsPart));
     }
 
     [Theory]

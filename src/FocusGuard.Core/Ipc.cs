@@ -240,6 +240,19 @@ public sealed record StatusInfo
     /// <summary>The names of the apps stopped that way.</summary>
     public List<string> StartupStopped { get; init; } = new();
 
+    /// <summary>True for something always allowed, by itself or because its app group is.</summary>
+    public bool IsAlways(Group group, string? groupId) =>
+        group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed));
+
+    /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
+    public string Choice(Group group, string? groupId) => group switch
+    {
+        Group.Always => "always allowed",
+        Group.Scheduled when Groups.FirstOrDefault(g => g.Id == groupId) is { } g => g.AlwaysAllowed ? $"in {g.Name}, always allowed" : $"allowed at {g.Name} times",
+        Group.Scheduled => "allowed at set times",
+        _ => "blocked",
+    };
+
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();
     /// <summary>Today so far: apps closed, requests for more time, and "check this" alerts.</summary>

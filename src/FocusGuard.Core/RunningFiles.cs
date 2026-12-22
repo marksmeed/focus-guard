@@ -52,7 +52,7 @@ public sealed class RunningFiles
 
     /// <summary>The rule for it. A rule that always allows the file at that path doesn't cover a program it isn't known to be.</summary>
     public static Rule? RuleFor(Judgement judged, RuleEngine engine) =>
-        engine.MatchApp(judged.App) is { } rule && !(judged.Unknown && rule.Group == Group.Always) ? rule : null;
+        engine.MatchApp(judged.App) is { } rule && !(judged.Unknown && engine.IsAlways(rule)) ? rule : null;
 
     public void KeepOnly(IReadOnlySet<int> running)
     {

@@ -17,6 +17,23 @@ function Send-FocusGuard([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
+# Runs a script as SYSTEM, through a one-off task, and returns what it wrote.
+function Invoke-AsSystem([string] $script) {
+    $file = Join-Path $env:SystemDrive 'fgassystem.ps1'; $said = Join-Path $env:SystemDrive 'fgassystem.txt'
+    Remove-Item $said -ErrorAction SilentlyContinue
+    "& { $script } *>&1 | Out-File '$said.part' -Encoding utf8; Move-Item '$said.part' '$said' -Force" | Set-Content $file
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$file`""
+    Register-ScheduledTask -TaskName 'FocusGuardAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FocusGuardAsSystem'
+    for ($i = 0; $i -lt 60 -and -not (Test-Path $said); $i++) { Start-Sleep -Seconds 1 }
+    Get-Content $said -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'FocusGuardAsSystem' -Confirm:$false
+    Remove-Item $file, $said -ErrorAction SilentlyContinue
+}
+
+# Only the service can read FocusGuard's data folder.
+function Read-Locked([string] $path) { Invoke-AsSystem "Get-Content '$path' -ErrorAction SilentlyContinue" }
+
 $feed = Invoke-RestMethod 'https://focusguard.uk/updates/latest.json'
 Write-Host "Live version: $($feed.version)"
 $old = 'C:\fgold'
@@ -69,13 +86,19 @@ $verify = Start-Process (Join-Path $installDir 'FocusGuard.Service.exe') -Argume
 Check 'settings and PIN kept' ($verify.ExitCode -eq 0) "exit $($verify.ExitCode)"
 $acl = (Get-Acl $data).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
 Check 'old Users entry removed' (-not ($acl -contains 'S-1-5-32-545')) ($acl -join ',')
-$log = Get-Content (Join-Path $data 'updates\update.log') -ErrorAction SilentlyContinue
+$log = Read-Locked (Join-Path $data 'updates\update.log')
 Write-Host ($log | Select-Object -Last 8 | Out-String)
 $flag = Test-Path (Join-Path $data 'tray\open-parent.flag')
 Check 'Parent panel asked to reopen' ($flag -or ($log -match 'open')) ''
 
-Push-Location $installDir
+# The live version's own uninstaller has to manage as well: PCs that updated themselves can still have an older one.
+Push-Location "$old\files"
 .\uninstall.ps1 -Pin 4821
 Pop-Location
+Check 'an older uninstaller removes the settings' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path $data))
+$spare = Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction SilentlyContinue
+Check 'what it leaves is marked as removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery') -or $spare.RemovalAllowed -eq 1)
+$again = '5555' | & (Join-Path $new 'FocusGuard.Service.exe') configure --pin - 2>&1
+Check 'FocusGuard can be set up again with a new PIN' ($LASTEXITCODE -eq 0) "$again"
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'Update checks passed.'

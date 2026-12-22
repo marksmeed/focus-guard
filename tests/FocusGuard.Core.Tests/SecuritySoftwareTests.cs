@@ -21,6 +21,7 @@ public class SecuritySoftwareTests
     [InlineData(@"C:\Program Files (x86)\TotalAV\TotalAV.exe", "O=Protected.net Group Limited")]
     [InlineData(@"C:\Program Files (x86)\McAfee\x\y.exe", "O=\"McAfee, LLC\"")]
     [InlineData(@"C:\ProgramData\Sophos\AutoUpdate\ui.exe", "O=Sophos Ltd")]
+    [InlineData(@"C:\Program Files\HP\Sure Click\servers\BrService.exe", "O=\"Bromium, Inc.\"")]
     public void KnownSecurityCompaniesAreLeftAlone(string path, string publisher)
     {
         Assert.True(Is(path, publisher));
@@ -31,6 +32,7 @@ public class SecuritySoftwareTests
     [Theory]
     [InlineData(@"C:\Program Files\AVAST Software\Browser\Application\x.exe", "O=Avast Software s.r.o.", "Avast Secure Browser")]
     [InlineData(@"C:\Program Files\Bitdefender\x\obk.exe", "O=Bitdefender SRL", "Bitdefender Safepay")]
+    [InlineData(@"C:\Program Files\HP\Sure Click\x\x.exe", "O=\"Bromium, Inc.\"", "HP Sure Click Secure Browser")]
     [InlineData(@"C:\Program Files\Fortinet\FortiClient\FortiClient.exe", "O=Fortinet, Inc.", "FortiClient")]
     [InlineData(@"C:\Program Files\Piriform\CCleaner 7\CCleaner.exe", "O=Gen Digital Inc.", "CCleaner 7")]
     [InlineData(@"C:\Program Files\Avast Software\Avast\AvastBrowser.exe", "O=Avast Software s.r.o.", "")]

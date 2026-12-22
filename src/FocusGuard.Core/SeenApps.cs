@@ -18,6 +18,8 @@ public sealed record SeenApp
     /// <summary>For apps at set times: the app group (e.g. "games") and its name.</summary>
     public string? GroupId { get; init; }
     public string? GroupName { get; init; }
+    /// <summary>Its app group is always allowed, so it isn't at set times (see <see cref="AppGroup.AlwaysAllowed"/>).</summary>
+    public bool GroupAlways { get; init; }
     /// <summary>FocusGuard put it in its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
     /// <summary>Left open until it is sorted, because it was running when the PC was checked.</summary>
@@ -209,14 +211,15 @@ public static class RuleEditor
             r.ExeNames.Count == 1 && string.Equals(r.ExeNames[0], exe, StringComparison.OrdinalIgnoreCase) &&
             (r.Folders.Count == 0 || AppFolders.Matches(r, exePath)));
         if (index < 0)
-            index = rules.FindIndex(r => DefaultConfig.IsStarterApp(r) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
+            index = rules.FindIndex(r => (r.WithHelpers || DefaultConfig.IsStarterApp(r)) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
         if (index >= 0)
         {
+            groupId = TimedGroup(config, rules[index], group, groupId);
             rules[index] = rules[index] with
             {
-                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false, Unchecked = false, Sha256 = null,
-                // A program that was only left open for now was tied to its maker; a block covers every copy in the folder.
-                SignedBy = rules[index].Unchecked && group != Group.Always ? new() : rules[index].SignedBy,
+                Group = group, GroupId = groupId, AutoSorted = false, Unchecked = false, Sha256 = null,
+                // A program that was only left open for now, or a tool, was tied to its maker; a block covers every copy in the folder.
+                SignedBy = (rules[index].Unchecked || rules[index].WithHelpers) && !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.
                 Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
             };
@@ -249,7 +252,7 @@ public static class RuleEditor
     {
         if (group != Group.Scheduled) return null;
         if (groupId is not null) return groupId;
-        if (rule.GroupId is { } existing && config.Groups.Any(g => g.Id == existing)) return existing;
-        return config.Groups.FirstOrDefault()?.Id;
+        if (config.Groups.Any(g => g.Id == rule.GroupId && !g.AlwaysAllowed)) return rule.GroupId;
+        return AppGroups.DefaultFor(config)?.Id ?? throw new ArgumentException("Choose a group.");
     }
 }

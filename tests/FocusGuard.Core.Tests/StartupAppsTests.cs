@@ -64,6 +64,21 @@ public class StartupAppsTests
     public void Decides_what_to_do(bool stop, bool parentHere, bool noted, bool off, bool ours, StartupStep expected) =>
         Assert.Equal(expected, StartupApps.Decide(stop, parentHere, noted, off, ours));
 
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)] // The parent turned "always allowed" off, so it has times like any other group.
+    public void An_app_in_a_group_that_is_always_allowed_may_start_with_the_PC(bool always, bool stop)
+    {
+        var config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(DefaultConfig.Create())) with { Enabled = true, DefaultGroup = Group.Blocked };
+        config = config with { Groups = config.Groups.Select(g => g.Id == AppGroups.UtilitiesId ? g with { AlwaysAllowed = always } : g).ToList() };
+        var drive = config.Rules.Single(r => r.Id == "google-drive");
+        Assert.Equal(AppGroups.UtilitiesId, drive.GroupId);
+        var engine = new RuleEngine(config, new LimiterState());
+        var app = new AppInfo(@"C:\Program Files\Google\Drive File Stream\1.0\GoogleDriveFS.exe", "CN=x, O=Google LLC");
+        Assert.Equal("google-drive", engine.MatchApp(app)?.Id);
+        Assert.Equal(stop, StartupApps.ShouldStop(engine, app));
+    }
+
     [Fact]
     public void Leaves_a_program_that_is_waiting_to_be_checked()
     {

@@ -96,7 +96,8 @@ A parent can set when the PC itself can be used, on the **Schedule** page under 
 
 - Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
   signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.
-- The child is warned 10 minutes and 1 minute before, and can ask for more time. If the time ends without notice (a parent ends free
+- The child is warned 10 minutes and 1 minute before, and can ask for more time. As with apps, the time left also shows in a bar
+  in the bottom right corner, over a full-screen game. A game that has the screen to itself can hide it, so then it is spoken too. If the time ends without notice (a parent ends free
   time early, say), there is a minute to save first.
 - After signing in outside the hours, the screen is covered for a minute and then locks again. A parent can type the PIN there to allow
   more time, or allow it from a phone. After three of these in half an hour parents' phones are told, and it locks at once except for
@@ -122,9 +123,10 @@ your settings and apps list. To remove it, double-click **Uninstall.cmd** and en
 
 ## Settings
 
-Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel (and later the phone
-app): the FocusGuard service is the only thing allowed to write this folder, and it undoes changes made to the file
-from outside, noting them on the Activity page. For reference, a rule looks like this:
+Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel or the phone
+app: the FocusGuard service is the only thing allowed to read or change the files in this folder, and it undoes changes
+made to the settings from outside, noting them on the Activity page. It keeps two more copies in the registry, with the
+connected phones, so deleting the files loses neither the settings nor the PIN. For reference, a rule looks like this:
 
 ```json
 {

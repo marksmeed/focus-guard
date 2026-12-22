@@ -18,6 +18,7 @@ internal sealed class TrayContext : ApplicationContext
     private readonly BrowserWatcher _browsers = new();
     private ParentForm? _parentForm;
     private BlockedDialog? _blockedDialog;
+    private readonly TimeLeftWindow _timeLeft = new();
     /// <summary>The child is told openly that the websites are listed.</summary>
     private readonly ToolStripMenuItem _historyItem = new("Your parent can see which websites you visit") { Enabled = false, Visible = false };
 
@@ -97,6 +98,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _statusItem.Text = response.Error ?? "FocusGuard is not responding";
             _icon.Text = "FocusGuard: not running";
+            _timeLeft.Set(new(), null); // Nothing closes while it isn't running.
             return;
         }
 
@@ -115,6 +117,7 @@ internal sealed class TrayContext : ApplicationContext
                 _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // setup-mode notice
         }
         ShowPcTime(_status.PcTime);
+        _timeLeft.Set(_status.ClosingSoon, _status.PcTime is { SignedInOutside: false } pc ? pc.SecondsLeft : null);
         ShowNotices(fresh.Where(b => b.RuleId is not null).Select(NoticeItem.From).ToList(), _status.ClosingSoon);
         if (_status.UpdatingTo is { } version && _updatingShown != version)
         {
@@ -129,7 +132,7 @@ internal sealed class TrayContext : ApplicationContext
     private void BuildAskMenu()
     {
         _askItem.DropDownItems.Clear();
-        var rules = _status?.Rules.Where(r => r.Group != Group.Always).ToList() ?? new();
+        var rules = _status?.Rules.Where(r => !_status.IsAlways(r.Group, r.GroupId)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
         foreach (var rule in rules)
         {
@@ -188,7 +191,7 @@ internal sealed class TrayContext : ApplicationContext
             if (waiting.Count < items.Count)
             {
                 dialog.Show();
-                dialog.Activate();
+                QuietTop.Raise(dialog); // It may have been open already, behind something.
             }
         }
         if (_blockedDialog is { IsDisposed: false } open) open.Update(closing);
@@ -223,7 +226,11 @@ internal sealed class TrayContext : ApplicationContext
         var stage = time.SecondsLeft <= 75 ? 1 : 10;
         if (stage == _pcStage) return;
         _pcStage = stage;
-        if (_pcSoon is { IsDisposed: false }) return; // Still showing from last time, with the time left kept up to date.
+        if (_pcSoon is { IsDisposed: false } showing) // From last time, with the time left kept up to date.
+        {
+            QuietTop.Raise(showing);
+            return;
+        }
         (_pcSoon = new PcLocksSoonDialog(time)).Show();
     }
 

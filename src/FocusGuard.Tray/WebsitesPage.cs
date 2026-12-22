@@ -125,7 +125,7 @@ internal sealed class WebsitesPage : UserControl
         {
             var menu = NewMenu();
             foreach (var g in _status?.Groups ?? new List<AppGroup>())
-                menu.Items.Add($"{g.Name} times", null, async (_, _) => await SetAsync(_list.CheckedApps, Group.Scheduled, g.Id));
+                menu.Items.Add(g.Label, null, async (_, _) => await SetAsync(_list.CheckedApps, Group.Scheduled, g.Id));
             menu.Show(times, new Point(0, times.Height));
         };
         buttons.Controls.AddRange(new Control[] { allow, times, block, remove });
@@ -201,8 +201,8 @@ internal sealed class WebsitesPage : UserControl
                 (term.Length == 0 || s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || s.Domains.Any(d => d.Contains(term, StringComparison.OrdinalIgnoreCase))) &&
                 _filter switch
                 {
-                    1 => s.Group == Group.Always,
-                    2 => s.Group == Group.Scheduled,
+                    1 => _status!.IsAlways(s.Group, s.GroupId),
+                    2 => s.Group == Group.Scheduled && !s.GroupAlways,
                     3 => s.Group == Group.Blocked && !IsNew(s),
                     4 => IsNew(s),
                     5 => false,
@@ -210,7 +210,7 @@ internal sealed class WebsitesPage : UserControl
                 })
             .Select(AsRow).Concat((_status?.SiteLists ?? new())
                 .Where(l => (term.Length == 0 || l.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) &&
-                    (_filter is 0 or 5 || (_filter == 1 && l.Group == Group.Always) || (_filter == 2 && l.Group == Group.Scheduled) || (_filter == 3 && l.Group == Group.Blocked)))
+                    (_filter is 0 or 5 || (_filter == 1 && _status!.IsAlways(l.Group, l.GroupId)) || (_filter == 2 && l.Group == Group.Scheduled && !_status!.IsAlways(l.Group, l.GroupId)) || (_filter == 3 && l.Group == Group.Blocked)))
                 .Select(AsRow)).ToList());
         UpdateSelectionBar();
     }
@@ -220,12 +220,12 @@ internal sealed class WebsitesPage : UserControl
     {
         Path = s.Site, DisplayName = s.Name, ExeName = s.ListName is { } list ? $"In the group {list}" : SiteNames.IsInExtension(s.Site) ? "Pages inside a browser extension" : string.Join(", ", s.Domains),
         RuleId = s.RuleId ?? (s.ListName is null ? null : InList), RuleName = s.Name,
-        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
+        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
     };
 
-    private static SeenApp AsRow(SiteListSummary l) => new()
+    private SeenApp AsRow(SiteListSummary l) => new()
     {
-        Path = l.Id, DisplayName = l.Name, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName,
+        Path = l.Id, DisplayName = l.Name, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
         ExeName = l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
     };
 
@@ -275,19 +275,14 @@ internal sealed class WebsitesPage : UserControl
             if (await _send(new IpcRequest { Command = IpcCommands.SetSiteGroup, Site = site, Group = group, GroupId = groupId }, $"{site}: {done}.")) _add.Clear();
         });
         Item("Always allowed", Group.Always, null, "always allowed");
-        foreach (var g in _status?.Groups ?? new List<AppGroup>()) Item($"{g.Name} times", Group.Scheduled, g.Id, $"allowed at {g.Name} times");
+        foreach (var g in _status?.Groups ?? new List<AppGroup>()) Item(g.Label, Group.Scheduled, g.Id, _status!.Choice(Group.Scheduled, g.Id));
         Item("Blocked", Group.Blocked, null, "blocked");
         menu.Show(_addButton, new Point(0, _addButton.Height));
     }
 
     private async Task SetAsync(IReadOnlyList<SeenApp> sites, Group group, string? groupId = null)
     {
-        var how = group switch
-        {
-            Group.Always => "always allowed",
-            Group.Scheduled => $"allowed at {_status?.Groups.FirstOrDefault(g => g.Id == groupId)?.Name ?? "set"} times",
-            _ => "blocked",
-        };
+        var how = (_status ?? new StatusInfo()).Choice(group, groupId);
         await EachAsync(sites, s => new IpcRequest { Command = IpcCommands.SetSiteGroup, Site = s.Path, Group = group, GroupId = groupId }, how);
     }
 

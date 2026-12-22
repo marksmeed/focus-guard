@@ -60,13 +60,13 @@ internal sealed class AppList : UserControl
     /// <summary>Rebuilds the per-app menu: Always allowed, one entry per app group (its times), then Blocked.</summary>
     public void SetGroups(List<AppGroup> groups)
     {
-        var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Name));
+        var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Label));
         if (_menu.Tag as string == key && _menu.Items.Count > 0) return;
         _menu.Tag = key;
         _menu.Items.Clear();
         AddMenuItem("Always allowed", Group.Always, Theme.Ok, null);
         if (groups.Count == 0) AddMenuItem("At set times", Group.Scheduled, Theme.Warn, null);
-        foreach (var g in groups) AddMenuItem($"{g.Name} times", Group.Scheduled, Theme.Warn, g.Id);
+        foreach (var g in groups) AddMenuItem(g.Label, Group.Scheduled, g.AlwaysAllowed ? Theme.Ok : Theme.Warn, g.Id);
         AddMenuItem("Blocked", Group.Blocked, Theme.Stop, null);
         if (!Websites) return;
         var remove = new ToolStripMenuItem("Remove from the list");

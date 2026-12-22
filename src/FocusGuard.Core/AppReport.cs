@@ -31,7 +31,7 @@ public static class AppReport
             .GroupBy(e => e.ItemName, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(g => g.Key, g => (Times: g.Count(), Last: g.Max(e => e.At), Refused: g.All(e => e.Detail == CouldNotClose)), StringComparer.OrdinalIgnoreCase);
         return apps
-            .Where(a => a.Starts > 0 && (a.RuleId is null || a.Group == Group.Always))
+            .Where(a => a.Starts > 0 && (a.RuleId is null || a.Group == Group.Always || a.GroupAlways))
             .Select(a => closed.TryGetValue(Path.GetFileNameWithoutExtension(a.ExeName), out var c) ? new ClosedApp(a, c.Times, c.Last, c.Refused) : null)
             .OfType<ClosedApp>()
             .OrderByDescending(c => c.Times).ThenBy(c => c.App.Path, StringComparer.OrdinalIgnoreCase)

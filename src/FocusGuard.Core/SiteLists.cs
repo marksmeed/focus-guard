@@ -103,7 +103,7 @@ public static class SiteListGroups
         config = AppGroups.Ensure(config);
         if (group == Group.Scheduled)
         {
-            groupId ??= listGroup.GroupId ?? config.Groups.FirstOrDefault()?.Id;
+            groupId ??= listGroup.GroupId ?? AppGroups.DefaultFor(config)?.Id;
             if (config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");
         }
         return config with

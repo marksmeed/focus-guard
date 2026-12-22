@@ -63,7 +63,12 @@ internal static class ProgramFiles
     /// The program a running WebView2 belongs to, when that is one whose web content may be shown: one of Windows' own, a
     /// helper, or an app that <paramref name="isAllowed"/> says the rules allow now. Null otherwise.
     /// </summary>
-    public static string? AllowedWebViewHost(int processId, Func<string, bool> isAllowed)
+    public static string? AllowedWebViewHost(int processId, Func<string, bool> isAllowed) =>
+        Starter(processId, PcHelpers.IsWebView) is var (hostId, host) &&
+        (PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host)) ? host : null;
+
+    /// <summary>The program that started this one, past any that are parts themselves. Null when it has gone or its file isn't its own.</summary>
+    public static (int Id, string Path)? Starter(int processId, Func<string, bool> isPart)
     {
         var parents = NativeMethods.ParentIds();
         var hostId = 0;
@@ -73,9 +78,7 @@ internal static class ProgramFiles
             return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
                 ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
         }
-        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host) != OwnFile.Yes) return null;
-        var fine = PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host);
-        return fine ? host : null;
+        return PcHelpers.StarterOf(processId, Look, isPart)?.Path is { } host && NativeMethods.RunsFrom(hostId, host) == OwnFile.Yes ? (hostId, host) : null;
     }
 
     /// <summary>

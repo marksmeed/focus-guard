@@ -404,6 +404,8 @@ internal sealed class SetupForm : Form
         if (_page == Page.Account) _next.Enabled = _child is not null;
     }
 
+    private const string LongerIsSafer = "6 digits or more are harder to guess.";
+
     private void CheckPinMatch()
     {
         if (_state != PcState.Fresh) return;
@@ -411,12 +413,12 @@ internal sealed class SetupForm : Form
         var second = _pin2.Text;
         if (second.Length == 0)
         {
-            _pinMatch.Text = first.Length is > 0 and < 4 ? "At least 4 digits." : " ";
+            _pinMatch.Text = first.Length switch { > 0 and < 4 => "At least 4 digits.", 4 or 5 => LongerIsSafer, _ => " " };
             _pinMatch.ForeColor = Ui.TextSecondary;
         }
         else if (first == second && first.Length >= 4)
         {
-            _pinMatch.Text = "\u2713 PINs match";
+            _pinMatch.Text = first.Length < 6 ? "\u2713 PINs match. " + LongerIsSafer : "\u2713 PINs match";
             _pinMatch.ForeColor = Ui.Ok;
         }
         else
@@ -448,7 +450,7 @@ internal sealed class SetupForm : Form
                 ShowPage(Page.Pin);
                 break;
             case Page.Pin:
-                if (!CheckPin()) return;
+                if (!await CheckPinAsync()) return;
                 if (_state == PcState.Fresh) ShowPage(Page.Ready);
                 else await RunAsync();
                 break;
@@ -462,7 +464,7 @@ internal sealed class SetupForm : Form
         }
     }
 
-    private bool CheckPin()
+    private async Task<bool> CheckPinAsync()
     {
         var pin = _pin.Text.Trim();
         if (pin.Length is < 4 or > 12 || !pin.All(c => c >= '0' && c <= '9'))
@@ -482,10 +484,15 @@ internal sealed class SetupForm : Form
             _pinError.Text = "That email address doesn't look right. Check it, or leave it empty.";
             return false;
         }
-        if (_state == PcState.SettingsKept && !Installer.KeptPinMatches(pin))
+        if (_state == PcState.SettingsKept)
         {
-            _pinError.Text = "That isn't the PIN for the settings kept from before.";
-            return false;
+            _pinError.Text = "Checking the PIN. This takes about 15 seconds.";
+            _next.Enabled = _pin.Enabled = false;
+            var right = false;
+            try { right = await Task.Run(() => Installer.KeptPinMatches(pin)); }
+            finally { _next.Enabled = _pin.Enabled = true; }
+            _pinError.Text = right ? "" : "That isn't the PIN for the settings kept from before.";
+            return right;
         }
         return true;
     }

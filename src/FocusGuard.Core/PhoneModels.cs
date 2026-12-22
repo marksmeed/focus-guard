@@ -116,7 +116,7 @@ public static class PhoneSnapshots
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
             .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
-        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.DailyLimitMinutes, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : g.DailyLimitMinutes, always = g.AlwaysAllowed ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         maxMinutes = Override.MaxMinutes,
@@ -137,7 +137,7 @@ public static class PhoneSnapshots
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
         }).ToList(),
-        rules = s.Rules.Where(r => r.Group != Group.Always && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
+        rules = s.Rules.Where(r => !s.IsAlways(r.Group, r.GroupId) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
     };
 
     /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>

@@ -26,6 +26,14 @@ function Send([hashtable] $request) {
         return $reader.ReadLine() | ConvertFrom-Json
     } finally { $pipe.Dispose() }
 }
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class FgWindow {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  public static bool Showing(string title) { var w = FindWindow(null, title); return w != IntPtr.Zero && IsWindowVisible(w); }
+}
+'@
 function Status { (Send @{ command = 'status' }).status }
 function Check([string] $name, [int] $seconds, [scriptblock] $test) {
     $until = (Get-Date).AddSeconds($seconds)
@@ -76,31 +84,28 @@ Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } 
 Start-Sleep 3
 Check 'Hours that are off do nothing' 1 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
 
-# Windows signs this machine in again by itself about half a second after a lock, so a look now and then can miss it.
-# The job above looks much more often.
-function LockedSince([datetime] $since) {
-    $at = $since.ToString('HH:mm:ss.f')
-    [bool] (Receive-Job $watch -Keep | Where-Object { $_ -match '^(\S+) (\w+)$' -and $Matches[2] -notin 'Active', 'gone' -and $Matches[1] -ge $at })
-}
-
 # ---- Someone is using the PC when the hours don't allow it any more
 $work = Start-Process ping.exe -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
 $reply = Send @{ command = 'setPcHours'; pcHours = @{ on = $true; schedule = $later } }
 Write-Host "NOTE  $($reply.confirm)"
 Check 'The only account on the PC is limited: it asks first' 1 { -not $reply.ok -and $reply.confirm -like "*$env:USERNAME*" -and (Status).pcAllowed }
 Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; schedule = $later } } | Out-Null
-$asked = Get-Date
 Check 'A minute of warning comes first' 5 { $t = (Status).pcTime; $t -and $t.secondsLeft -gt 40 -and -not $t.signedInOutside -and $t.opensAt }
 Start-Sleep 4
 Picture 'warning'
+Check 'The time left shows in the corner of the screen' 3 { [FgWindow]::Showing('FocusGuard time left') }
 Check 'The child can ask for more time' 1 { (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
 Check 'The parent sees the request' 3 { (Status).pendingRequests | Where-Object { $_.ruleId -eq '*pc*' -and $_.itemName -eq 'PC time' } }
-Check 'The screen locks when the minute is up' 75 { LockedSince $asked }
+Check 'The screen locks when the minute is up' 75 { (SessionState) -notin 'Active', 'gone' }
 Write-Host "NOTE  the session is now $(SessionState)"
 Check 'Programs keep running' 1 { -not $work.HasExited }
 Check 'It is in the activity list' 5 { (Send @{ command = 'activity' }).activity | Where-Object kind -eq 'Locked' }
 
 # ---- Signing back in, which Windows' own tscon does here without a password when SYSTEM runs it
+# This machine can sign in again by itself within half a second of being locked, too quick for a look now and then, so
+# what the watcher above saw counts as well.
+function LocksSeen { @(Receive-Job $watch -Keep | Where-Object { $_ -match ' Disc$' }).Count }
+function LockedSince([int] $before) { (SessionState) -notin 'Active', 'gone' -or (LocksSeen) -gt $before }
 function SignIn {
     schtasks /create /tn FgSignIn /tr "$env:WINDIR\System32\tscon.exe $session /dest:console" /sc once /st 00:00 /ru SYSTEM /f | Out-Null
     schtasks /run /tn FgSignIn | Out-Null
@@ -118,9 +123,9 @@ Picture 'allowed'
 # ---- Ending FocusGuard during the minute of notice doesn't give another one
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Extra time ended early: a warning again' 5 { (Status).pcTime }
-$ended = Get-Date
+$locks = LocksSeen
 Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'enforcer' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
-Check 'FocusGuard ended: it locks as soon as it is back' 35 { LockedSince $ended }
+Check 'FocusGuard ended: it locks as soon as it is back' 35 { LockedSince $locks }
 
 # ---- Ending the cover, with Windows' own ways to lock turned off
 $policies = 'Software\Microsoft\Windows\CurrentVersion\Policies\System'
@@ -132,7 +137,8 @@ SignIn
 Check 'Signed in again with locking turned off' 15 { (SessionState) -eq 'Active' }
 $signedIn = Get-Date
 $script:steps = ''
-Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; LockedSince $signedIn }
+$locks = LocksSeen
+Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; LockedSince $locks }
 Write-Host "NOTE  time since signing in, and seconds the cover had left:$steps"
 Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
 

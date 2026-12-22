@@ -53,6 +53,16 @@ public static class PcHelpers
         return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
     }
 
+    /// <summary>
+    /// True for a part of a driver, wherever its installer put it: signed by a hardware maker or by Microsoft's driver testing,
+    /// and saying it is a part we know. Only used to decide if a file in the Windows folder is worth a parent's attention.
+    /// </summary>
+    public static bool IsDriverPart(ProgramFacts facts) =>
+        facts is { Publisher: { } publisher, HasBrowserEngine: false } && !OrdinaryApps.Any(a => Has(facts.Details, a)) && KnownPrograms.Current.Makers.Any(m =>
+            m.Driver && m.Details is { Count: > 0 } known && known.Any(d => Has(facts.Details, d)) &&
+            (m.Companies.Any(c => Signers.IsBy(publisher, c)) ||
+             (Signers.IsBy(publisher, "Microsoft Corporation") && Has(publisher, "CN=Microsoft Windows Hardware Compatibility Publisher"))));
+
     /// <summary>The full name of the Store package a program is in, when it is one <see cref="KnownPrograms"/> lists.</summary>
     public static string? PackageOf(string fullPath, SystemFolders folders)
     {
@@ -93,14 +103,28 @@ public static class PcHelpers
     /// WebView2 is a whole web browser that other programs show inside themselves, and the website rules don't reach it.
     /// So it is judged by the program it belongs to. This finds that program, or null when it has gone.
     /// </summary>
-    public static RunningProgram? WebViewHost(int processId, Func<int, RunningProgram?> look)
+    public static RunningProgram? WebViewHost(int processId, Func<int, RunningProgram?> look) => StarterOf(processId, look, IsWebView);
+
+    /// <summary>
+    /// Adobe Acrobat's own web pages come from these. They are part of Acrobat, so they go by its rule while Acrobat started
+    /// them, and count as an app on no list otherwise.
+    /// </summary>
+    /// <param name="details">The file's own details (see <see cref="ProgramFacts"/>).</param>
+    public static bool IsWebPart(string fullPath, string details)
+    {
+        var file = fullPath[(fullPath.Replace('/', '\\').LastIndexOf('\\') + 1)..];
+        return new[] { "AcroCEF", "RdrCEF" }.Any(p => file.Equals(p + ".exe", StringComparison.OrdinalIgnoreCase) || details.Contains(p, StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The first program up the line that isn't a part (<paramref name="isPart"/>) itself, or null when it has gone.</summary>
+    public static RunningProgram? StarterOf(int processId, Func<int, RunningProgram?> look, Func<string, bool> isPart)
     {
         var current = look(processId);
         for (var depth = 0; current is not null && depth < 10; depth++)
         {
             // Windows reuses process numbers: a "parent" that started later is some other program.
             if (look(current.ParentId) is not { Path: { } path } parent || parent.Started > current.Started) return null;
-            if (!IsWebView(path)) return parent;
+            if (!isPart(path)) return parent;
             current = parent;
         }
         return null;

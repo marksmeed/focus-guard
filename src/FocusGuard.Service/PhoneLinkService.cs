@@ -175,18 +175,32 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 
     public PhoneLinkData LoadLink()
     {
-        try
+        var (data, _) = _store.TryLoad<PhoneLinkData>(_store.PhoneLinkPath);
+        if (OperatingSystem.IsWindows())
         {
-            return _store.LoadPhoneLink();
+            // The protected copy is saved first, so if they differ the file was deleted or changed by someone else.
+            if (ConfigVault.LoadPhones(_log) is { } kept && (data is null || Store.ToJson(kept) != Store.ToJson(data)))
+            {
+                data = kept;
+                _log.LogWarning("The list of connected phones was missing or changed; restored it from the protected copy");
+                try { _store.SavePhoneLink(data); }
+                catch (Exception ex) { _log.LogWarning(ex, "Could not save the connected phones"); }
+            }
+            else if (data is not null) ConfigVault.SavePhones(data, _log);
+            _runtime.CopyMissing = () => { if (_saved is { } saved) ConfigVault.SavePhones(saved, _log); };
         }
-        catch (Exception ex)
-        {
-            _log.LogError(ex, "Could not read the connected phones; they will need connecting again");
-            return new PhoneLinkData();
-        }
+        if (data is null && File.Exists(_store.PhoneLinkPath)) _log.LogError("Could not read the connected phones; they will need connecting again");
+        return _saved = data ?? new PhoneLinkData();
     }
 
-    public void SaveLink(PhoneLinkData data) => _store.SavePhoneLink(data);
+    private volatile PhoneLinkData? _saved;
+
+    public void SaveLink(PhoneLinkData data)
+    {
+        _saved = data;
+        if (OperatingSystem.IsWindows()) ConfigVault.SavePhones(data, _log);
+        _store.SavePhoneLink(data);
+    }
 
     public void Log(string message, Exception? error = null) => _log.LogInformation(error, "{Message}", message);
 }

@@ -10,6 +10,23 @@ $pin = '4821'
 $port = 8123
 $failed = 0
 
+# Runs a script as SYSTEM, through a one-off task, and returns what it wrote.
+function Invoke-AsSystem([string] $script) {
+    $file = Join-Path $env:SystemDrive 'fgassystem.ps1'; $said = Join-Path $env:SystemDrive 'fgassystem.txt'
+    Remove-Item $said -ErrorAction SilentlyContinue
+    "& { $script } *>&1 | Out-File '$said.part' -Encoding utf8; Move-Item '$said.part' '$said' -Force" | Set-Content $file
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$file`""
+    Register-ScheduledTask -TaskName 'FocusGuardAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FocusGuardAsSystem'
+    for ($i = 0; $i -lt 60 -and -not (Test-Path $said); $i++) { Start-Sleep -Seconds 1 }
+    Get-Content $said -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'FocusGuardAsSystem' -Confirm:$false
+    Remove-Item $file, $said -ErrorAction SilentlyContinue
+}
+
+# Only the service can read FocusGuard's data folder.
+function Read-Locked([string] $path) { Invoke-AsSystem "Get-Content '$path' -ErrorAction SilentlyContinue" }
+
 function Send([hashtable] $request) {
     if (-not $request.pin) { $request.pin = $pin }
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
@@ -414,6 +431,8 @@ Start-Sleep 10 # The hidden tab from before is being blocked.
 Open 'https://www.chess.com/'
 Check 'Groups: a game site on the list opens by itself at Games times' 60 { OpenPage 'chess.com' }
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = @() } } | Out-Null
+# Social starts with after-school times, which this test can run in.
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
 Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1' }
 Start-Sleep 10
@@ -423,6 +442,8 @@ Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
 Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
+# Social starts out allowed from 16:00, so without this the answer depends on when the check runs.
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Open 'https://www.flickr.com/'
 Check 'Groups: a social site is blocked outside its times' 30 { BlockedPage 'flickr.com' }
 Send @{ command = 'setSiteGroup'; site = 'group:social'; group = 'Always' } | Out-Null
@@ -497,10 +518,10 @@ Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 
 & $browser "--user-data-dir=$userData" --incognito "http://hidden.test:$port/"
 Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'hidden.test' }
 Start-Sleep 65
-Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
+Check 'Visited: only names are kept, never pages' 1 { $kept = Read-Locked "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
 
 Send @{ command = 'deleteSiteVisits' } | Out-Null
-Check 'Visited: deleting the list removes what was kept' 1 { -not ((Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl") -match 'school|words') }
+Check 'Visited: deleting the list removes what was kept' 1 { -not ((Read-Locked "$env:ProgramData\FocusGuard\site-visits.jsonl") -match 'school|words') }
 
 # A browser window that doesn't answer.
 Get-Process chrome | Where-Object MainWindowTitle | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }

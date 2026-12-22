@@ -34,17 +34,44 @@ public static class AppGroups
             changed = true;
         }
 
-        var first = groups[0].Id;
+        var first = groups.FirstOrDefault(g => !g.AlwaysAllowed)?.Id;
         var rules = config.Rules.Select(r =>
         {
             if (r.Group != Group.Scheduled)
                 return r.GroupId is null ? r : r with { GroupId = null };
             if (r.GroupId is { } id && groups.Any(g => g.Id == id)) return r;
-            return r with { GroupId = first };
+            return first is null ? r with { Group = Group.Blocked, GroupId = null } : r with { GroupId = first };
         }).ToList();
         if (!changed && rules.SequenceEqual(config.Rules)) return config;
         return config with { Groups = groups, Rules = rules };
     }
+
+    /// <summary>The group for everyday tools such as 7-Zip, WinRAR and Google Drive.</summary>
+    public const string UtilitiesId = "utilities";
+
+    /// <summary>
+    /// Adds the Utilities group once, always allowed. Google Drive moves into it if the parent hasn't moved it, which
+    /// changes nothing for the child. A parent's own group with that name is left as it is.
+    /// </summary>
+    public static LimiterConfig AddUtilities(LimiterConfig config)
+    {
+        if (config.UtilitiesStarted || config.Groups.Count == 0) return config;
+        config = config with { UtilitiesStarted = true };
+        if (config.Groups.Any(g => g.Id == UtilitiesId || string.Equals(g.Name, "Utilities", StringComparison.OrdinalIgnoreCase))) return config;
+        return config with
+        {
+            Groups = config.Groups.Append(new AppGroup { Id = UtilitiesId, Name = "Utilities", Schedule = StarterSchedule(), AlwaysAllowed = true }).ToList(),
+            Rules = config.Rules.Select(r => r is { Id: "google-drive", Group: Group.Always } && DefaultConfig.IsStarterApp(r)
+                ? r with { Group = Group.Scheduled, GroupId = UtilitiesId } : r).ToList(),
+        };
+    }
+
+    /// <summary>True for something always allowed, by itself or because its app group is.</summary>
+    public static bool IsAlways(LimiterConfig config, Group group, string? groupId) =>
+        group == Group.Always || (group == Group.Scheduled && config.Groups.Any(g => g.Id == groupId && g.AlwaysAllowed));
+
+    /// <summary>The group for something put "at set times" without saying which: never one that is always allowed.</summary>
+    public static AppGroup? DefaultFor(LimiterConfig config) => config.Groups.FirstOrDefault(g => !g.AlwaysAllowed);
 
     /// <summary>Adds a group (empty id) or changes one. Returns the new config and the group's id.</summary>
     public static (LimiterConfig Config, string Id) Save(LimiterConfig config, AppGroup group)
@@ -77,13 +104,17 @@ public static class AppGroups
         return (config with { Groups = groups }, id);
     }
 
-    /// <summary>Removes a group. Its apps become Blocked, the safe choice, and the parent can sort them again.</summary>
+    /// <summary>
+    /// Removes a group. Its apps become Blocked, the safe choice, and the parent can sort them again. Apps from a group
+    /// that is always allowed stay always allowed, so nothing the child is using closes.
+    /// </summary>
     public static LimiterConfig Delete(LimiterConfig config, string id)
     {
         config = Ensure(config);
-        if (config.Groups.All(g => g.Id != id)) throw new ArgumentException("That group no longer exists.");
+        if (config.Groups.FirstOrDefault(g => g.Id == id) is not { } gone) throw new ArgumentException("That group no longer exists.");
         if (config.Groups.Count == 1) throw new ArgumentException("Keep at least one group. Rename it instead.");
-        var rules = config.Rules.Select(r => r.GroupId == id ? r with { Group = Group.Blocked, GroupId = null } : r).ToList();
-        return config with { Groups = config.Groups.Where(g => g.Id != id).ToList(), Rules = rules };
+        var rules = config.Rules.Select(r => r.GroupId == id ? r with { Group = gone.AlwaysAllowed ? Group.Always : Group.Blocked, GroupId = null } : r).ToList();
+        var lists = config.SiteLists.Select(l => gone.AlwaysAllowed && l.GroupId == id ? l with { Group = Group.Always, GroupId = null } : l).ToList();
+        return config with { Groups = config.Groups.Where(g => g.Id != id).ToList(), Rules = rules, SiteLists = lists };
     }
 }

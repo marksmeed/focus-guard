@@ -24,7 +24,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private void NoteIfPlacedInWindows(string path)
     {
         if (!InWindowsFolder(path)) return;
-        if (!ProgramFiles.PlacedByPerson(path)) return;
+        if (!ProgramFiles.PlacedByPerson(path) || PcHelpers.IsDriverPart(ProgramFiles.FactsFor(path))) return;
         // Told about once per file (as it is now), not again after every restart.
         if (!_runtime.FirstTimeFor("windows-folder", path)) return;
         _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
@@ -52,6 +52,22 @@ public sealed class ProcessEnforcer : BackgroundService
         }) is not null;
     }
 
+    /// <summary>
+    /// True when a web part of an app was started by that app. Remembered, because the app can close first and its parts
+    /// a moment later.
+    /// </summary>
+    private bool StartedByItsApp(int processId, Rule rule, RuleEngine engine, LimiterConfig config)
+    {
+        if (NativeMethods.GetProcessStart(processId) is not { } started) return false;
+        if (_webParts.TryGetValue(processId, out var known) && known == started) return true;
+        if (ProgramFiles.Starter(processId, IsWebPart) is not var (_, starter) || engine.MatchApp(ProgramFiles.AppFor(starter, config))?.Id != rule.Id) return false;
+        _webParts[processId] = started;
+        return true;
+    }
+
+    private static bool IsWebPart(string path) => PcHelpers.IsWebPart(path, ProgramFiles.FactsFor(path).Details);
+
+    private readonly Dictionary<int, DateTime> _webParts = new();
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly RunningFiles _files = new();
@@ -153,14 +169,22 @@ public sealed class ProcessEnforcer : BackgroundService
                     engine = _runtime.CreateEngine(now);
                     config = _runtime.Config;
                     untilCache.Clear();
+                    // The new rule may ask for the maker or fingerprint, which weren't needed before.
+                    app = ProgramFiles.AppFor(path, config);
+                    if (ProgramFiles.KeyFor(path) != stamp) continue; // Another file took its place: judged at the next look.
+                    _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
 
+                var outsideHours = _runtime.CannotLock(process.SessionId);
+                var judge = outsideHours ? _runtime.CreateStrictEngine(now) : engine;
+                Decision decision;
+                if (rule is { WithHelpers: true } appRule && IsWebPart(path))
+                    (rule, decision) = judge.EvaluatePart(appRule, now, RuleEngine.UnlistedAppId(path), () => StartedByItsApp(process.Id, appRule, engine, config));
+                else decision = judge.Evaluate(rule, now, rule is null ? RuleEngine.UnlistedAppId(path) : null);
+                if (outsideHours) decision = decision with { Reason = "Outside the PC's hours" };
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
-                var decision = _runtime.CannotLock(process.SessionId)
-                    ? _runtime.CreateStrictEngine(now).Evaluate(rule, now, unlistedId) with { Reason = "Outside the PC's hours" }
-                    : engine.Evaluate(rule, now, unlistedId);
                 if (!config.Enabled)
                 {
                     // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is
@@ -197,6 +221,7 @@ public sealed class ProcessEnforcer : BackgroundService
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
         _files.KeepOnly(running);
+        foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
     }
