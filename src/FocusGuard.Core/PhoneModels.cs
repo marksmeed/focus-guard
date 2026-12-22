@@ -119,6 +119,8 @@ public static class PhoneSnapshots
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         // When homework mode runs by itself: until when it does now (also under free time), and when it next starts.
         homeworkTimes = s.Homework is { On: true } ? new { until = s.HomeworkTimeUntil, next = s.HomeworkStartsAt } : null,
+        // Single apps, websites or website groups have a choice of their own for homework, so the groups don't say it all.
+        homeworkChoices = config.Rules.Any(r => r.AllowInHomework is not null) || config.SiteLists.Any(c => c.AllowInHomework is not null) ? true : (bool?)null,
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         maxMinutes = Override.MaxMinutes,

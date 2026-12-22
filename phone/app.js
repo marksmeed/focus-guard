@@ -85,13 +85,14 @@ const day = d => {
 };
 const long = m => m === ALL_DAY ? 'the rest of today' : m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
 // What works in homework mode: always-allowed apps, plus groups the parent allows for homework (same words as the PC).
-const homeworkLine = (groups = []) => {
+const homeworkLine = ({ groups = [], homeworkChoices }) => {
   const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
   const allowed = groups.filter(g => g.homework).map(g => g.name);
   const closed = groups.filter(g => g.closedInHomework).map(g => g.name);
-  if (allowed.length === 0 && closed.length === 0) return 'Only always-allowed apps work.';
+  const single = homeworkChoices ? ' You’ve set some apps or websites separately on the PC.' : '';
+  if (allowed.length === 0 && closed.length === 0) return single ? `Always-allowed apps work.${single}` : 'Only always-allowed apps work.';
   const line = allowed.length === 0 ? 'Always-allowed apps work' : `Always-allowed apps work, and ${list(allowed)}`;
-  return closed.length === 0 ? `${line}.` : `${line}, but not ${list(closed)}.`;
+  return (closed.length === 0 ? `${line}.` : `${line}, but not ${list(closed)}.`) + single;
 };
 const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 
@@ -407,11 +408,12 @@ const opensAt = d => {
 function statusOf(s) {
   if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Setup mode: every app works.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
-  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, homeworkLine(s.groups)];
+  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? `Then homework mode until ${endTime(s.homeworkTimes.until)}.` : null];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, homeworkLine(s)];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
-  return ['green', 'shield', 'Blocking is on', 'Normal rules.'];
+  const next = s.homeworkTimes?.next;
+  return ['green', 'shield', 'Blocking is on', next ? `Normal rules. Homework mode starts ${day(next) === 'Today' ? 'at ' : ''}${opensAt(next)}.` : 'Normal rules.'];
 }
 
 function home() {
@@ -431,7 +433,7 @@ function home() {
     elsewhere(),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
-      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
+      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
         if (await sure('Allow everything?', `Every app and website will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
