@@ -316,7 +316,7 @@ public sealed class RuleEngine
     public Group GroupForPath(Rule? rule, string path) => GroupFor(rule, rule is null ? UnlistedAppId(path) : null);
 
     private bool IsBlockedBrowser(string? unlistedAppId) =>
-        _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
+        _config.BlocksOtherBrowsers && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
 
     /// <summary>The group's limit in minutes for the local day it is now (school day or weekend), or null for none.</summary>
     public int? LimitToday(AppGroup group, DateTimeOffset now) => group.LimitOn(TimeZoneInfo.ConvertTime(now, _zone).DayOfWeek);

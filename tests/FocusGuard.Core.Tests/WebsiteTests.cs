@@ -151,10 +151,22 @@ public class WebsiteTests
     }
 
     [Fact]
+    public void Settings_from_before_the_switch_keep_what_they_did()
+    {
+        var firefox = new AppInfo(@"C:\Program Files\Mozilla Firefox\firefox.exe");
+        var open = Config() with { DefaultGroup = Group.Always, OtherBrowsersBlocked = null };
+        // Website rules on: other browsers were already blocked, and still are.
+        Assert.False(new RuleEngine(open, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        // Website rules off: they weren't, so an update doesn't start closing them.
+        Assert.True(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
+        Assert.True(DefaultConfig.Create().BlocksOtherBrowsers);
+    }
+
+    [Fact]
     public void Browsers_the_rules_cannot_reach_are_blocked_unless_listed()
     {
         var firefox = new AppInfo(@"C:\Program Files\Mozilla Firefox\firefox.exe");
-        var open = Config() with { DefaultGroup = Group.Always };
+        var open = Config() with { DefaultGroup = Group.Always, OtherBrowsersBlocked = true };
         Assert.False(new RuleEngine(open, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
         Assert.True(new RuleEngine(open, With(OverrideKind.FreeTime, At(13)), Utc).EvaluateApp(firefox, At(12)).Allowed);
         Assert.False(new RuleEngine(open with { WebsitesOn = false }, new(), Utc).EvaluateApp(firefox, At(12)).Allowed);
