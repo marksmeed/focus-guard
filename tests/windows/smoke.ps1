@@ -89,10 +89,9 @@ foreach ($copy in $copies) {
     Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
 }
 Check 'an administrator cannot delete them' ((Get-Copies) -eq 2)
-foreach ($file in 'config.json', 'state.json') {
-    $read = try { [IO.File]::ReadAllText((Join-Path $data $file)) } catch { $null }
-    Check "an administrator cannot read $file" ((Test-Path (Join-Path $data $file)) -and $null -eq $read)
-}
+$files = @(Get-ChildItem $data -Recurse -File | Where-Object { $_.FullName -notlike "$data\tray\*" })
+$readable = $files | Where-Object { try { [IO.File]::Open($_.FullName, 'Open', 'Read', 'ReadWrite, Delete').Dispose(); $true } catch [UnauthorizedAccessException] { $false } catch { $_.Exception.InnerException -isnot [UnauthorizedAccessException] } }
+Check 'an administrator cannot read any file in the data folder' (($files.Name -contains 'config.json') -and -not $readable) "$($files.Count) files, readable: $($readable.Name -join ', ')"
 foreach ($mode in 'Minimal', 'Network') {
     Check "Safe Mode entry ($mode)" (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\FocusGuard")
 }
@@ -316,7 +315,9 @@ if ($alertsAfter -ne $alerts) {
         Select-Object -Last 8 | ForEach-Object { Write-Host "ALERT $($_.at) $($_.kind) $($_.itemName): $($_.detail)" }
 }
 
-# The protected settings copies are put back if they are removed.
+# The protected settings copies are put back if they are removed, and nothing is said about them until then.
+$said = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like '*protected copy of the settings*' }
+Check 'no alert about the copies in normal use' (-not $said) (($said | ForEach-Object { "$($_.at)" }) -join ', ')
 Invoke-AsSystem "Remove-Item -Recurse -Force '$($copies -join "', '")'" | Out-Null
 $gone = Get-Copies
 Start-Sleep -Seconds 40

@@ -126,7 +126,7 @@ public sealed class LimiterRuntime
         if (choice.FileMissing)
         {
             // Both settings files are gone, but a protected copy is there: carry on with the parent's own settings.
-            config = choice.Config;
+            config = choice.Config!;
             configSource = Store.LoadSource.Backup;
             _log.LogWarning("The settings files were missing or unreadable; restored them from the protected copy");
             restored = true;
