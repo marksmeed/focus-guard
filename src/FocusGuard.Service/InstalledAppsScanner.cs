@@ -45,6 +45,7 @@ public sealed class InstalledAppsScanner : BackgroundService
                     await LookUpStoreCategoriesAsync(apps, stoppingToken);
                     _runtime.AutoSortKnownApps();
                 }
+                _runtime.FirstLookDone();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

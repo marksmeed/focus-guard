@@ -156,6 +156,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSearchWords:
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
+            case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
@@ -289,6 +290,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
+        IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
@@ -658,11 +660,20 @@ public sealed class PipeServer : BackgroundService
         Rule undone = new();
         try { _runtime.UpdateConfig(c => { (c, undone) = OwnChanges.Undo(c, request.RuleId); return c; }); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
-        var closes = _runtime.Config.DefaultGroup != Group.Always;
+        var closes = undone.ExeNames.Count == 0 ? _runtime.Config.DefaultGroup != Group.Always : _runtime.GroupOfUnlisted(undone.ExeNames[0]) != Group.Always;
         var result = undone.Replaced is not null ? "It stays open until you sort it" : closes ? "It's on no list now, so it's blocked" : "It's on no list now, so it's allowed";
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, undone.Name, $"Sorting undone {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}. {result}"));
         _log.LogInformation("Undid the sorting of {Name}", undone.Name);
         return IpcResponse.Success(_runtime.BuildStatus(now)) with { Said = $"{undone.Name}: undone. {result}. You can choose its place on the Apps page." };
+    }
+
+    private IpcResponse SetOtherBrowsers(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } blocked) return IpcResponse.Fail("Say whether to block other browsers.");
+        var changed = _runtime.Config.OtherBrowsersBlocked != blocked;
+        _runtime.UpdateConfig(c => c with { OtherBrowsersBlocked = blocked });
+        if (changed) NoteSetting("Other browsers", blocked ? "Blocked" : "No longer blocked", $"Blocking browsers that website rules can't reach was turned {(blocked ? "on" : "off")}", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse SetStartup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

@@ -1200,6 +1200,22 @@ public sealed class LimiterRuntime
         _todayAt = DateTimeOffset.MinValue;
     }
 
+    /// <summary>
+    /// Sorting the apps already on a new PC is part of setting it up, so none of that counts as a change to look at.
+    /// </summary>
+    public void FirstLookDone()
+    {
+        lock (_gate) if (_state.ChangesSeenUpTo is not null) return;
+        UpdateState(s => s.ChangesSeenUpTo is null ? s with { ChangesSeenUpTo = TrustedClock.Now } : s);
+        _todayAt = DateTimeOffset.MinValue;
+    }
+
+    /// <summary>The group a program with this file name is in when it's on no list.</summary>
+    public Group GroupOfUnlisted(string exeName)
+    {
+        lock (_gate) return new RuleEngine(_config, _state, RulesZone(_config)).GroupFor(null, RuleEngine.UnlistedAppId(exeName));
+    }
+
     /// <summary>What FocusGuard changed by itself that no parent has looked at yet, newest first.</summary>
     public List<ActivityEntry> UnseenChanges(DateTimeOffset now)
     {
@@ -1298,6 +1314,7 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
+                OtherBrowsersBlocked = _config.OtherBrowsersBlocked,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),

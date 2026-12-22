@@ -138,8 +138,10 @@ public class PhoneLinkTests
         phone.Send(new { @do = "removeSite", rule = "web-example-com", id = "b" });
         phone.Send(new { @do = "setWebsites", on = true, id = "c" });
         phone.Send(new { @do = "setSiteDefault", group = "Always", id = "d" });
+        phone.Send(new { @do = "setOtherBrowsers", on = false, id = "e" });
         await _link.StepAsync(default);
-        Assert.Equal(new[] { IpcCommands.SetSiteGroup, IpcCommands.RemoveSite, IpcCommands.SetWebsites, IpcCommands.SetSiteDefault }, _host.Ran.Select(r => r.Command));
+        Assert.False(_host.Ran[4].Enabled);
+        Assert.Equal(new[] { IpcCommands.SetSiteGroup, IpcCommands.RemoveSite, IpcCommands.SetWebsites, IpcCommands.SetSiteDefault, IpcCommands.SetOtherBrowsers }, _host.Ran.Select(r => r.Command));
         Assert.Equal(("group:games", Group.Scheduled, "games"), (_host.Ran[0].Site, _host.Ran[0].Group, _host.Ran[0].GroupId));
         Assert.Equal("web-example-com", _host.Ran[1].RuleId);
         Assert.True(_host.Ran[2].Enabled);

@@ -310,6 +310,22 @@ Check 'Off: the opened site is on the parent''s list' 20 { (Send @{ command = 's
 Check 'Off: no policies are set' 1 { -not (Test-Path $blockKey) }
 Check 'Off: the PC''s own list is left alone' 1 { HasOwnList }
 
+# Browsers the rules can't reach are blocked with website rules off too, until a parent says otherwise.
+$firefox = "$env:ProgramFiles\Mozilla Firefox\firefox.exe"
+function OpenFirefox { & $firefox -no-remote -profile (New-Item -ItemType Directory -Force (Join-Path $env:TEMP "fox-$(Get-Random)")).FullName about:blank }
+function FirefoxOpen { [bool](Get-Process firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
+Send @{ command = 'setOtherBrowsers'; enabled = $false } | Out-Null
+OpenFirefox
+Check 'Other browsers: Firefox opens when they are not blocked' 40 { FirefoxOpen }
+Start-Sleep 10
+Check 'Other browsers: it stays open' 1 { FirefoxOpen }
+Send @{ command = 'setOtherBrowsers'; enabled = $true } | Out-Null
+Check 'Other browsers: blocking them closes it' 60 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+OpenFirefox
+Start-Sleep 5
+Check 'Other browsers: it can''t be opened again' 40 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+Check 'Other browsers: Chrome stays open' 1 { HasTab 'Welcome - Real other.test' }
+
 Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Check 'On: policies are written' 5 { Test-Path $blockKey }
 Check 'On: what the PC already blocked stays blocked' 5 { $key = Get-Item $ownList; $key.ValueCount -gt 5 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'already-blocked.test' }) }

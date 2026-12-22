@@ -267,10 +267,10 @@ foreach ($edge in $edges) {
     if ($got -ne $edge[3]) { throw "The Parent panel's $($edge[0]) edge answers $got, not $($edge[3]), so it can't be resized there" }
 }
 Write-Host 'Parent panel edges resize'
-foreach ($page in 'Apps', 'Websites', 'Schedule', 'Requests', 'Activity', 'Settings', 'About') {
+foreach ($page in 'Apps', 'Websites', 'Schedule', 'PC time', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
-    Shot $page.ToLower() $panel
+    Shot $page.ToLower().Replace(' ', '-') $panel
     if ($page -eq 'Activity') { Press $panel 'Websites visited'; Start-Sleep 2; Shot 'activity-websites' $panel; Press $panel 'What happened' }
     if ($page -in 'Apps', 'Websites') {
         foreach ($filter in @('Allowed', 'New') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }

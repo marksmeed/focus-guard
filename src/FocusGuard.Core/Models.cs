@@ -199,6 +199,12 @@ public sealed record LimiterConfig
     /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
     public bool BrowserGamesOff { get; init; }
 
+    /// <summary>
+    /// Block browsers the website rules can't reach, such as Firefox and Opera, unless a parent has listed them. Works with
+    /// website rules off too. On by default.
+    /// </summary>
+    public bool OtherBrowsersBlocked { get; init; } = true;
+
     /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
     public bool SiteHistoryTold { get; init; }
 
