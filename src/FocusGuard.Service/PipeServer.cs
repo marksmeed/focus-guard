@@ -247,7 +247,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
         IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
         IpcCommands.SetSiteDefault => SetSiteDefault(request, now),
-        IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
+        IpcCommands.VerifyPin => ParentPanelOpened(now),
         IpcCommands.EndMaintenance => EndMaintenance(now),
         IpcCommands.DeclineRequest => DeclineRequest(request, now),
         IpcCommands.SetParentEmail => SetParentEmail(request, now),
@@ -259,6 +259,15 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.Maintenance => Maintenance(request, now),
         _ => IpcResponse.Fail("Unknown command"),
     };
+
+    /// <summary>The tray checks the PIN this way before it opens the Parent panel, so each one is a panel being opened.</summary>
+    private IpcResponse ParentPanelOpened(DateTimeOffset now)
+    {
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Parent panel", "Opened with the PIN at this PC"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private DateTimeOffset _lastWrongPinLogged = DateTimeOffset.MinValue;
 
     private string? CheckPin(string? pin, DateTimeOffset now, bool allowWhenUnset)
     {
@@ -272,6 +281,13 @@ public sealed class PipeServer : BackgroundService
         var (ok, lockedUntil) = _runtime.PinAttempts.Check(() => PinHasher.Verify(pin, stored), now);
         if (ok) return null;
         _log.LogWarning("Wrong parent PIN entered");
+        // Every guess is logged, but not hundreds a minute if something keeps trying while the PIN is locked.
+        if (lockedUntil is null || now - _lastWrongPinLogged > TimeSpan.FromMinutes(1))
+        {
+            _lastWrongPinLogged = now;
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Alert, "Parent PIN",
+            lockedUntil is { } locked ? $"Wrong PIN typed at this PC. Locked until {TimeText(locked)}." : "Wrong PIN typed at this PC"));
+        }
         return lockedUntil is { } until ? $"Too many wrong PINs. Try again after {TimeText(until)}." : "Wrong PIN.";
     }
 
@@ -374,6 +390,8 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail("The code couldn't be sent. Check the PC is online and try again.");
         }
         _log.LogInformation("PIN reset code sent");
+        // Worth knowing straight away: if a parent didn't ask for it, someone at the PC is trying to change the PIN.
+        _runtime.Alert("pin-reset-code", "Forgot PIN", $"A code to change the PIN was emailed to {ParentEmail.Mask(email)}. If that wasn't you, someone at the PC pressed Forgot PIN.", TimeSpan.Zero);
         return IpcResponse.Success(new StatusInfo { ParentEmailMasked = ParentEmail.Mask(email) });
     }
 
@@ -385,7 +403,12 @@ public sealed class PipeServer : BackgroundService
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); } // check before using up the code
         string? error;
         lock (_reset) error = _reset.Verify(request.Code, now);
-        if (error is not null) { _log.LogWarning("Wrong PIN reset code"); return IpcResponse.Fail(error); }
+        if (error is not null)
+        {
+            _log.LogWarning("Wrong PIN reset code");
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Alert, "Forgot PIN", "Wrong code typed to change the PIN"));
+            return IpcResponse.Fail(error);
+        }
         try
         {
             var hash = PinHasher.Create(request.NewPin ?? "");

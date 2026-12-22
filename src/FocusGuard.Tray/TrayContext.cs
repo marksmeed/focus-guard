@@ -195,7 +195,7 @@ internal sealed class TrayContext : ApplicationContext
 
     private async Task OpenParentAsync()
     {
-        if (_parentForm is { IsDisposed: false })
+        if (_parentForm is { IsDisposed: false, IsLocked: false })
         {
             _parentForm.Activate();
             return;
@@ -206,7 +206,9 @@ internal sealed class TrayContext : ApplicationContext
         {
             var pin = await UnlockAsync();
             if (pin is null) return;
-            ShowParent(pin);
+            // A panel that locked itself comes back as it was left, so changes not yet saved aren't lost.
+            if (_parentForm is { IsDisposed: false, IsLocked: true } locked) locked.Unlock(pin);
+            else ShowParent(pin);
         }
         finally
         {
@@ -241,6 +243,8 @@ internal sealed class TrayContext : ApplicationContext
     {
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
+        _parentForm.Locked += (_, _) => _icon.ShowBalloonTip(6000, "Parent panel locked",
+            "Nobody had used it for 5 minutes. Double-click the FocusGuard icon and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }

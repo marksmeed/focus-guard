@@ -9,12 +9,9 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class ParentForm : ChromeForm
 {
-    private static readonly TimeSpan IdleLock = TimeSpan.FromMinutes(10);
     private static readonly (string Label, int Minutes)[] Durations = { ("15m", 15), ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
 
     private string _pin;
-    private readonly System.Windows.Forms.Timer _idle = new() { Interval = 30_000 };
-    private DateTime _lastActivity = DateTime.Now;
     private StatusInfo? _last;
 
     // Shell
@@ -69,10 +66,49 @@ internal sealed class ParentForm : ChromeForm
     private readonly ProgressBar _updateBar = new() { Width = 300, Height = 8, Minimum = 0, Maximum = 100, Visible = false, Margin = new Padding(3, 6, 3, 0), Style = ProgressBarStyle.Continuous };
     private string? _updatingShown;
 
+    /// <summary>How long the panel stays open with nobody using it before the PIN is needed again.</summary>
+    public static readonly TimeSpan IdleLimit = TimeSpan.FromMinutes(5);
+
+    private readonly IdleWatch _idle;
+
+    /// <summary>True after the panel locked itself; it is hidden, with any unsaved changes kept, until the PIN is typed again.</summary>
+    public bool IsLocked { get; private set; }
+
+    /// <summary>Raised when the panel locks itself after <see cref="IdleLimit"/> with no use.</summary>
+    public event EventHandler? Locked;
+
+    private void Lock()
+    {
+        if (IsLocked || IsDisposed) return;
+        IsLocked = true;
+        // Close anything open on top of the panel (a menu, a question, a dialog) so nothing is left usable.
+        foreach (var owned in OwnedForms) owned.Close();
+        Hide();
+        Locked?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Shows the panel again after the PIN was typed, exactly as it was left.</summary>
+    public void Unlock(string pin)
+    {
+        _pin = pin;
+        IsLocked = false;
+        _idle.Reset();
+        Show();
+        BringToForeground();
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing) _idle.Dispose();
+        base.Dispose(disposing);
+    }
+
     /// <param name="pin">The PIN the parent typed to open the panel; the service checks it again on every change.</param>
     public ParentForm(string pin)
     {
         _pin = pin;
+        _idle = new IdleWatch(this);
+        _idle.TimedOut += (_, _) => Lock();
         _selectAll = new SelectAllHeader(_apps) { Dock = DockStyle.Top };
         Text = "FocusGuard – Parent";
         Icon = SystemIcons.Shield;
@@ -85,12 +121,8 @@ internal sealed class ParentForm : ChromeForm
         Font = Theme.Body;
         KeyPreview = true;
 
-        _idle.Tick += (_, _) => { if (DateTime.Now - _lastActivity > IdleLock) Close(); };
-        _idle.Start();
         _toastTimer.Tick += (_, _) => { _toast.Text = ""; _toastTimer.Stop(); };
-        FormClosed += (_, _) => { _idle.Dispose(); _toastTimer.Dispose(); };
-        MouseMove += (_, _) => _lastActivity = DateTime.Now;
-        KeyDown += (_, _) => _lastActivity = DateTime.Now;
+        FormClosed += (_, _) => _toastTimer.Dispose();
 
         _pages["now"] = BuildNowPage();
         _pages["apps"] = BuildAppsPage();
@@ -181,7 +213,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void ShowPage(string key)
     {
-        _lastActivity = DateTime.Now;
+        _idle.Reset();
         foreach (var (k, page) in _pages) page.Visible = k == key;
         foreach (var item in _nav) item.Selected = item.Key == key;
         if (key == "activity") _ = LoadActivityAsync();
@@ -621,7 +653,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group, string? groupId = null)
     {
         if (apps.Count == 0) return;
-        _lastActivity = DateTime.Now;
+        _idle.Reset();
         foreach (var app in apps)
         {
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, GroupId = groupId, Pin = _pin });
@@ -1077,7 +1109,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task SaveGroupAsync()
     {
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
-        _lastActivity = DateTime.Now;
+        _idle.Reset();
         var changed = group with
         {
             Name = _groupName.Text.Trim(),
@@ -1095,7 +1127,7 @@ internal sealed class ParentForm : ChromeForm
 
     private async Task AddGroupAsync()
     {
-        _lastActivity = DateTime.Now;
+        _idle.Reset();
         var names = (_last?.Groups ?? new List<AppGroup>()).Select(g => g.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var name = "New group";
         for (var n = 2; names.Contains(name); n++) name = $"New group {n}";
@@ -1156,7 +1188,7 @@ internal sealed class ParentForm : ChromeForm
 
     private async Task SendReportAsync()
     {
-        _lastActivity = DateTime.Now;
+        _idle.Reset();
         _reportButton.SetBusy("Making the report…");
         _reportHint.Text = "Checking each program that was closed. This can take a minute.";
         var made = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.MakeReport, Pin = _pin });
@@ -1186,7 +1218,7 @@ internal sealed class ParentForm : ChromeForm
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)
     {
-        _lastActivity = DateTime.Now;
+        _idle.Reset();
         UseWaitCursor = true;
         var response = await PipeClient.SendAsync(request with { Pin = _pin });
         UseWaitCursor = false;
@@ -1414,4 +1446,60 @@ internal sealed class ParentForm : ChromeForm
         : ruleId is not null && ruleId.StartsWith(RuleEngine.UnlistedRuleId + ":", StringComparison.Ordinal) ? Path.GetFileNameWithoutExtension(ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..])
         : null;
 
+}
+
+/// <summary>
+/// Notices when nobody has used a window (keys, clicks, the mouse wheel or moving the mouse over it) for
+/// <see cref="ParentForm.IdleLimit"/>, counting the dialogs it owns as part of it.
+/// </summary>
+internal sealed class IdleWatch : IMessageFilter, IDisposable
+{
+    private const int WM_KEYDOWN = 0x100, WM_SYSKEYDOWN = 0x104, WM_MOUSEMOVE = 0x200, WM_LBUTTONDOWN = 0x201,
+        WM_RBUTTONDOWN = 0x204, WM_MBUTTONDOWN = 0x207, WM_MOUSEWHEEL = 0x20A, WM_NCMOUSEMOVE = 0xA0, WM_NCLBUTTONDOWN = 0xA1;
+
+    private readonly Form _form;
+    private readonly System.Windows.Forms.Timer _timer = new() { Interval = 10_000 };
+    private long _lastInput = Environment.TickCount64;
+
+    public event EventHandler? TimedOut;
+
+    public IdleWatch(Form form)
+    {
+        _form = form;
+        Application.AddMessageFilter(this);
+        _timer.Tick += (_, _) =>
+        {
+            if (Environment.TickCount64 - _lastInput >= (long)ParentForm.IdleLimit.TotalMilliseconds) TimedOut?.Invoke(this, EventArgs.Empty);
+        };
+        _timer.Start();
+    }
+
+    public void Reset() => _lastInput = Environment.TickCount64;
+
+    public bool PreFilterMessage(ref Message m)
+    {
+        switch (m.Msg)
+        {
+            case WM_KEYDOWN or WM_SYSKEYDOWN or WM_MOUSEMOVE or WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN
+                or WM_MOUSEWHEEL or WM_NCMOUSEMOVE or WM_NCLBUTTONDOWN:
+                if (BelongsToForm(m.HWnd)) Reset();
+                break;
+        }
+        return false; // only watching
+    }
+
+    private bool BelongsToForm(IntPtr hwnd)
+    {
+        var form = Control.FromChildHandle(hwnd)?.FindForm() ?? Control.FromHandle(hwnd) as Form;
+        // A menu opened from the panel is a separate window with no form; count it if the panel is the active window.
+        if (form is null) return Form.ActiveForm == _form;
+        for (var f = form; f is not null; f = f.Owner) if (f == _form) return true;
+        return false;
+    }
+
+    public void Dispose()
+    {
+        Application.RemoveMessageFilter(this);
+        _timer.Dispose();
+    }
 }
