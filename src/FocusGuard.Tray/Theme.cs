@@ -72,6 +72,7 @@ internal static class Theme
 
     public static (Color Fore, Color Back, string Text) Pill(SeenApp app) => (app.Group, app.RuleId is null) switch
     {
+        _ when app.Unchecked => (Neutral, NeutralBg, "Not checked yet"),
         (_, true) when app.Group == Group.Always => (Ok, OkBg, "Allowed (no list)"),
         (_, true) => (Neutral, NeutralBg, "New, not sorted"),
         (Group.Always, _) => (Ok, OkBg, "Always allowed"),

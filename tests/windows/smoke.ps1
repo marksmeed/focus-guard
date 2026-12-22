@@ -151,6 +151,17 @@ $result = & $service check-webview $child.Id
 Check 'the program that started another is found' (($result -join ' ') -match 'host=.*(pwsh|powershell)\.exe') ($result -join ' ')
 Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
 
+# Small programs that come with Chrome and Edge, where this machine has them.
+foreach ($helper in Get-ChildItem "$env:ProgramFiles\Google\Chrome\Application\PlatformExperienceHelper\*.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\*\identity_helper.exe" -ErrorAction SilentlyContinue) {
+    $v = $helper.VersionInfo
+    Write-Host "NOTE  $($helper.Name): $($v.FileDescription) | $($v.ProductName) | $($v.OriginalFilename) | $($v.InternalName)"
+    $result = & $service check-app $helper.FullName
+    Check "$($helper.Name) is left open" ($result -contains 'helper=True') ($result -join ' ')
+}
+foreach ($browser in "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") {
+    if (Test-Path $browser) { Check "$(Split-Path $browser -Leaf) is not a helper" ((& $service check-app $browser) -contains 'helper=False') }
+}
+
 $updater = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
 if (Test-Path $updater) {
     $result = & $service check-app $updater
@@ -174,6 +185,85 @@ $reply = Send-FocusGuard @{ command = 'makeReport' }
 Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
+
+# A running program is known by its own file, also after that file or its folder is moved and another is put there.
+foreach ($what in 'file', 'folder') {
+    $work = Join-Path $env:SystemDrive "fgrun-$what"
+    New-Item -ItemType Directory -Force "$work\a" | Out-Null
+    Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$work\a\one.exe"
+    $running = Start-Process "$work\a\one.exe" -ArgumentList '-n 60 127.0.0.1' -WorkingDirectory $env:WINDIR -WindowStyle Hidden -PassThru
+    Start-Sleep -Seconds 1
+    $result = & $service check-process $running.Id
+    Check "own file ($what): at its path" ($result -contains 'ownfile=Yes') ($result -join ' ')
+    if ($what -eq 'file') { Rename-Item "$work\a\one.exe" 'two.exe' } else { Rename-Item "$work\a" 'b'; New-Item -ItemType Directory "$work\a" | Out-Null }
+    Copy-Item (Get-Command dotnet).Source "$work\a\one.exe"
+    $result = & $service check-process $running.Id
+    $right = if ($what -eq 'file') { ($result -contains 'ownfile=Yes') -and ($result -contains "path=$work\a\two.exe") } else { $result -contains 'ownfile=No' }
+    Check "own file ($what): after another took its place" $right ($result -join ' ')
+    if ($what -eq 'folder') {
+        $held = [IO.File]::Open("$work\a\one.exe", 'Open', 'Read', 'None')
+        $result = & $service check-process $running.Id
+        $held.Dispose()
+        Check 'own file: not confirmed while the file is in use' ($result -contains 'ownfile=NotConfirmed') ($result -join ' ')
+    }
+    Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+$others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
+$others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
+Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
+
+# The service runs as SYSTEM, which can open Store apps' files where an administrator can't. Ask as SYSTEM too.
+$ids = @(Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $_.Id })
+$answers = Join-Path $env:SystemDrive 'fgsystem.txt'
+$ask = Join-Path $env:SystemDrive 'fgsystem.ps1'
+"foreach (`$id in $($ids -join ',')) { (& '$service' check-process `$id) -join ' ' | Add-Content '$answers' }; 'done' | Add-Content '$answers'" | Set-Content $ask
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$ask`""
+Register-ScheduledTask -TaskName 'FocusGuardAskTest' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'FocusGuardAskTest'
+$deadline = (Get-Date).AddMinutes(2)
+do { Start-Sleep -Seconds 1; $said = @(Get-Content $answers -ErrorAction SilentlyContinue) } while ($said -notcontains 'done' -and (Get-Date) -lt $deadline)
+Unregister-ScheduledTask -TaskName 'FocusGuardAskTest' -Confirm:$false
+Remove-Item $ask, $answers -ErrorAction SilentlyContinue
+$store = @($said | Where-Object { $_ -match '\\WindowsApps\\' })
+$store | ForEach-Object { Write-Host "NOTE  Store app, asked as SYSTEM: $_" }
+$unsure = @($said | Where-Object { $_ -match '^path=' -and $_ -notmatch 'path=\(none\)' -and $_ -notmatch 'ownfile=Yes$' })
+Check 'the service can tell a Store app is its own file' ($store.Count -gt 0 -and -not ($store -notmatch 'ownfile=Yes$')) "$($store.Count) Store apps"
+Check 'the service can tell for every running program' ($said -contains 'done' -and $unsure.Count -eq 0) ($unsure -join '; ')
+
+# The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
+$scan = Join-Path $env:ProgramFiles 'FgScan'
+New-Item -ItemType Directory -Force $scan | Out-Null
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\unknown.exe"
+$running = Start-Process "$scan\unknown.exe" -ArgumentList '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+$reply = Send-FocusGuard @{ command = 'checkPrograms' }
+Check 'checking programs needs the PIN' (-not $reply.ok)
+$took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'checkPrograms'; pin = '4821' } }
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
+Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
+Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
+$reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
+$before = & $service check-app "$scan\unknown.exe"
+Rename-Item "$scan\unknown.exe" 'first.exe'
+Copy-Item (Join-Path $env:WINDIR 'System32\hostname.exe') "$scan\unknown.exe"
+$after = & $service check-app "$scan\unknown.exe"
+Check 'only the file that was checked stays open' (($before -contains 'group=Always') -and ($after -contains 'rule=(none)')) "$($before -join ' ') then $($after -join ' ')"
+Remove-Item "$scan\unknown.exe"
+Rename-Item "$scan\first.exe" 'unknown.exe'
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'the report lists it' ($reply.report -match 'unknown\.exe') "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = "$scan\unknown.exe"; group = 'Blocked'; pin = '4821' }
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
+Check 'a parent can then block it' ($reply.ok -and -not $row.unchecked -and $row.group -eq 'Blocked') "$($reply.error) $($row | ConvertTo-Json -Compress)"
+Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
+
+# The service itself, which has looked at every program once a second since it was installed, agrees.
+$moved = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like '*its file was moved*' -and $_.detail -notlike '*fgrun-*' }
+Check 'the service found no moved programs' (-not $moved) (($moved | ForEach-Object { $_.detail }) -join '; ')
 
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','

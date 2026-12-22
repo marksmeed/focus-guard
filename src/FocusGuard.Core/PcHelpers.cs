@@ -4,8 +4,8 @@ namespace FocusGuard.Core;
 /// renaming or moving the file doesn't change them.</summary>
 /// <param name="Publisher">The signer's certificate subject, only when the signature is valid. Null otherwise.</param>
 /// <param name="Details">The description, product name and original file name from the file's details, in one text.</param>
-/// <param name="HasBrowserEngine">Chrome's or Firefox's engine is in the program's folder or one folder below.</param>
-public sealed record ProgramFacts(string? Publisher, string Details, bool HasBrowserEngine = false);
+/// <param name="HasBrowserEngine">Chrome's or Firefox's engine is in the program's folder or one folder below. Null when the folder can't be looked in.</param>
+public sealed record ProgramFacts(string? Publisher, string Details, bool? HasBrowserEngine = false);
 
 /// <summary>What <see cref="PcHelpers"/> needs to ask Windows about programs.</summary>
 /// <param name="Facts">Reads a file's signer and details. Slow, so only asked for programs already in a maker's folder.</param>
@@ -30,7 +30,7 @@ public static class PcHelpers
     /// <summary>Never a helper, whoever made it: browsers, game streaming, phone screens, and a script runner (Node.js).</summary>
     private static readonly string[] OrdinaryApps =
     {
-        "browser", "GeForce NOW", "GeForceNOW", "NVIDIA Web Helper", "Node.js", "Cortex", "OMEN", "GlideX", "Unison", "Mobile Connect",
+        "browser", "chrome.exe", "GeForce NOW", "GeForceNOW", "NVIDIA Web Helper", "Node.js", "Cortex", "OMEN", "GlideX", "Unison", "Mobile Connect",
     };
 
     /// <summary>
@@ -47,7 +47,7 @@ public static class PcHelpers
         var makers = KnownPrograms.Current.Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (makers.Count == 0) return false;
         var (publisher, details, isBrowser) = lookup.Facts(fullPath);
-        if (publisher is null || isBrowser) return false;
+        if (publisher is null || isBrowser is not false) return false;
         var file = below[(below.LastIndexOf('\\') + 1)..];
         if (OrdinaryApps.Any(a => Has(details, a) || Has(file, a))) return false;
         return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));

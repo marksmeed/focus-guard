@@ -27,7 +27,7 @@ internal static class PipeClient
             // These go out to focusguard.uk, or read many files, so give them longer.
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(request.Command switch
             {
-                IpcCommands.MakeReport => 120,
+                IpcCommands.MakeReport or IpcCommands.CheckPrograms or IpcCommands.SetEnabled or IpcCommands.SetDefaultGroup => 120,
                 IpcCommands.RequestPinReset or IpcCommands.PairPhone or IpcCommands.SendReport => 30,
                 _ => 5,
             }));

@@ -72,6 +72,14 @@ public class SecuritySoftwareTests
             _ => new ProgramFacts("O=Gen Digital Inc.", "Norton", HasBrowserEngine: true), Array.Empty<string>));
 
     [Fact]
+    public void AFolderThatCantBeLookedInDoesntCountAgainstAntivirus()
+    {
+        ProgramFacts Facts(string _) => new("O=Gen Digital Inc.", "Norton", HasBrowserEngine: null);
+        Assert.True(SecuritySoftware.IsSecuritySoftware(@"C:\Program Files\Norton\x\y.exe", Folders, Facts, Array.Empty<string>));
+        Assert.False(RunningScan.MayLeaveOpen(@"C:\Program Files\Acme\acme.exe", "Acme", Facts(""), Folders, AppCategories.BuiltIn, null));
+    }
+
+    [Fact]
     public void AnyMakerCountsWhenWindowsRunsItsAntivirusProtected()
     {
         const string ui = @"C:\Program Files\New Maker\Antivirus\ui\tray.exe";

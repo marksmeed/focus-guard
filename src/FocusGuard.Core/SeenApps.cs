@@ -20,6 +20,11 @@ public sealed record SeenApp
     public string? GroupName { get; init; }
     /// <summary>FocusGuard put it in its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
+    /// <summary>Left open until it is sorted, because it was running when the PC was checked.</summary>
+    public bool Unchecked { get; init; }
+    /// <summary>Waiting for a parent to sort it.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsUnsorted => RuleId is null || Unchecked;
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
 }
@@ -134,6 +139,46 @@ public sealed class SeenAppsTracker
 
     public SeenApp? Find(string path) => _apps.TryGetValue(path, out var app) ? app : null;
 
+    /// <summary>
+    /// The entries to take out, each with the path that carries on its history, if any: FocusGuard's own Setup, and what an app
+    /// leaves behind when it updates into a new version folder. Reads files, so not for use in a lock.
+    /// </summary>
+    /// <param name="paths">The most recently seen first, as in <see cref="Snapshot()"/>.</param>
+    /// <param name="isOwnSetup">Looks inside the file: another program with Setup's name stays on the list.</param>
+    public static Dictionary<string, string?> Leftovers(IEnumerable<string> paths, Func<string, bool> isOwnSetup, Func<string, bool> exists)
+    {
+        var gone = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var all = paths.ToList();
+        foreach (var path in all.Where(SetupSignature.MayBeSetup))
+            if (isOwnSetup(path) || !exists(path)) gone[path] = null;
+        foreach (var copies in all.Where(p => !gone.ContainsKey(p)).GroupBy(p => AppFolders.Of(p) + new AppInfo(p).ExeName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+        {
+            var there = copies.Where(exists).ToList();
+            if (there.Count == 0) continue; // Uninstalled, or on a drive that isn't connected.
+            foreach (var old in copies.Except(there)) gone[old] = there[0];
+        }
+        return gone;
+    }
+
+    /// <summary>Takes these entries out. The path each one gives, if any, gets its history.</summary>
+    public bool Forget(Dictionary<string, string?> gone)
+    {
+        var changed = false;
+        foreach (var (path, now) in gone)
+        {
+            if (!_apps.Remove(path, out var old)) continue;
+            changed = true;
+            if (now is null || !_apps.TryGetValue(now, out var app)) continue;
+            _apps[now] = app with
+            {
+                Starts = app.Starts + old.Starts, Installed = app.Installed || old.Installed,
+                FirstSeen = old.FirstSeen != DateTimeOffset.MinValue && (app.FirstSeen == DateTimeOffset.MinValue || old.FirstSeen < app.FirstSeen) ? old.FirstSeen : app.FirstSeen,
+                LastSeen = old.LastSeen > app.LastSeen ? old.LastSeen : app.LastSeen,
+            };
+        }
+        return changed;
+    }
+
     private void Trim()
     {
         if (_apps.Count <= MaxApps) return;
@@ -169,18 +214,16 @@ public static class RuleEditor
         {
             rules[index] = rules[index] with
             {
-                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false,
+                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false, Unchecked = false, Sha256 = null,
+                // A program that was only left open for now was tied to its maker; a block covers every copy in the folder.
+                SignedBy = rules[index].Unchecked && group != Group.Always ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.
                 Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
             };
         }
         else
         {
-            var baseId = new string(Path.GetFileNameWithoutExtension(exe).ToLowerInvariant()
-                .Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
-            if (baseId.Length == 0) baseId = "app";
-            var id = baseId;
-            for (var n = 2; rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
+            var id = NewId(rules, Path.GetFileNameWithoutExtension(exe));
             rules.Insert(0, new Rule
             {
                 Id = id, Name = string.IsNullOrWhiteSpace(displayName) ? Path.GetFileNameWithoutExtension(exe) : displayName.Trim(), Kind = RuleKind.App, Group = group,
@@ -189,6 +232,16 @@ public static class RuleEditor
             rules[0] = rules[0] with { GroupId = TimedGroup(config, rules[0], group, groupId) };
         }
         return config with { Rules = rules };
+    }
+
+    /// <summary>An id for a new rule that no other rule has.</summary>
+    internal static string NewId(IReadOnlyCollection<Rule> rules, string name)
+    {
+        var baseId = new string(name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
+        if (baseId.Length == 0) baseId = "app";
+        var id = baseId;
+        for (var n = 2; rules.Any(r => r.Id == id); n++) id = $"{baseId}-{n}";
+        return id;
     }
 
     /// <summary>The app group for a rule moved to "At set times": the one asked for, the one it had, or the first.</summary>

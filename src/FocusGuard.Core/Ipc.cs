@@ -31,6 +31,8 @@ public static class IpcCommands
     public const string Maintenance = "maintenance";
     /// <summary>Turn blocking on, or off (setup mode). Needs the PIN.</summary>
     public const string SetEnabled = "setEnabled";
+    /// <summary>Check the running programs and leave the unknown ones open until they are sorted. Needs the PIN.</summary>
+    public const string CheckPrograms = "checkPrograms";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
     public const string SetAppGroup = "setAppGroup";
     /// <summary>Choose what happens to apps and sites on no list: Blocked (default) or Always. Needs the PIN.</summary>
@@ -150,6 +152,8 @@ public sealed record IpcResponse
     public string? GroupId { get; init; }
     /// <summary>For PairPhone: the code to show as a QR code.</summary>
     public PhoneOffer? PhoneOffer { get; init; }
+    /// <summary>How many unknown programs were just left open, when the running programs were checked (see <see cref="RunningScan"/>).</summary>
+    public int? LeftOpen { get; init; }
     /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
 

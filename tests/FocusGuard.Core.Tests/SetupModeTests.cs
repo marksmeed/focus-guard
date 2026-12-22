@@ -252,4 +252,34 @@ public class SetTimesTests
         Assert.Equal(minecraft.Schedule, engine.ScheduleOf(updated.Rules.First(r => r.Name == "Roblox")));
         Assert.Equal(engine.ScheduleOf(updated.Rules.First(r => r.Id == minecraft.Id)), engine.ScheduleOf(updated.Rules.First(r => r.Name == "Roblox")));
     }
+
+    [Fact]
+    public void FocusGuardsOwnSetupIsTakenOffTheAppsListButNotAProgramWithItsName()
+    {
+        const string own = @"C:\Program Files\FocusGuard\FocusGuard-Setup.exe", deleted = @"C:\Users\sam\AppData\Local\Temp\FocusGuard-Setup.exe",
+            other = @"C:\Games\FocusGuard-Setup.exe";
+        var tracker = new SeenAppsTracker();
+        foreach (var path in new[] { own, deleted, other }) tracker.Observe(-1, path, null, Group.Blocked, DateTimeOffset.UnixEpoch);
+        Assert.True(tracker.Forget(SeenAppsTracker.Leftovers(tracker.Snapshot().Select(a => a.Path), p => p == own, p => p != deleted)));
+        Assert.Equal(other, Assert.Single(tracker.Snapshot()).Path);
+        Assert.False(tracker.Forget(SeenAppsTracker.Leftovers(new[] { other }, _ => false, _ => true)));
+    }
+
+    [Fact]
+    public void AnAppThatMovedToANewVersionFolderIsListedOnce()
+    {
+        const string old = @"C:\Program Files\Acme\1.0.0\acme.exe", now = @"C:\Program Files\Acme\1.1.0\acme.exe", elsewhere = @"C:\Tools\acme.exe";
+        var tracker = new SeenAppsTracker();
+        tracker.Observe(1, old, null, Group.Blocked, DateTimeOffset.UnixEpoch);
+        tracker.Observe(2, now, null, Group.Blocked, DateTimeOffset.UnixEpoch.AddDays(1));
+        tracker.Observe(3, elsewhere, null, Group.Blocked, DateTimeOffset.UnixEpoch.AddDays(2));
+        var paths = tracker.Snapshot().Select(a => a.Path).ToList();
+        Assert.Empty(SeenAppsTracker.Leftovers(paths, _ => false, _ => true));
+        Assert.Empty(SeenAppsTracker.Leftovers(paths, _ => false, _ => false)); // A drive that isn't connected.
+        Assert.True(tracker.Forget(SeenAppsTracker.Leftovers(paths, _ => false, p => p != old)));
+        Assert.Equal(2, tracker.Snapshot().Count);
+        Assert.Null(tracker.Find(old));
+        Assert.Equal(2, tracker.Find(now)!.Starts);
+        Assert.Equal(DateTimeOffset.UnixEpoch, tracker.Find(now)!.FirstSeen);
+    }
 }

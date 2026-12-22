@@ -220,10 +220,18 @@ StartBrowser (Join-Path $env:TEMP 'chrome-test\chrome-win64\chrome.exe') 9444 @(
 Check 'Extension: Chrome opens' 30 { ChromeOpen }
 Start-Sleep 5
 # Chrome can be quicker than the extension the first time, so open another new tab the way a child would.
-$first = @(Tabs)
-[Win32.Keys]::Press(0x11, 0x54)
+# The keys go to whichever window is in front, and that isn't always Chrome yet, so bring it forward and try again.
+foreach ($try in 1..5) {
+    $window = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    if ($window) { (New-Object -ComObject WScript.Shell).AppActivate($window.Id) | Out-Null }
+    Start-Sleep -Milliseconds 500
+    [Win32.Keys]::Press(0x11, 0x54)
+    Start-Sleep 3
+    if (HasTab 'Tidy new tab') { break }
+    Write-Host "      no new tab of the extension's after try $try"
+}
 Check 'Extension: its own new tab page shows' 15 { HasTab 'Tidy new tab' }
-$first | Where-Object title -ne 'Tidy new tab' | ForEach-Object { Invoke-RestMethod "http://127.0.0.1:$debug/json/close/$($_.id)" | Out-Null }
+Tabs | Where-Object title -ne 'Tidy new tab' | ForEach-Object { Invoke-RestMethod "http://127.0.0.1:$debug/json/close/$($_.id)" | Out-Null }
 AddressBar
 Start-Sleep 15
 OpenTabs

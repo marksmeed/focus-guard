@@ -134,7 +134,7 @@ public static class CliCommands
         KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         var essential = Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsOneDrive);
         var publisher = ProgramFiles.Publisher(path);
-        var rule = new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher));
+        var rule = new RuleEngine(config, new LimiterState()).MatchApp(ProgramFiles.AppFor(path, config));
         Console.WriteLine($"essential={essential}");
         Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
@@ -145,6 +145,20 @@ public static class CliCommands
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
         if (PcHelpers.PackageOf(path, ProgramFiles.Folders) is { } package) Console.WriteLine($"package={NativeMethods.DescribePackage(package)}");
+        return 0;
+    }
+
+    /// <summary>
+    /// check-process &lt;process id&gt;: says where Windows thinks a program is and whether its own file is still there.
+    /// For testing on a real PC.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int CheckProcess(string[] args)
+    {
+        if (args.Length == 0 || !int.TryParse(args[0], out var id)) { Console.Error.WriteLine("Usage: FocusGuard.Service.exe check-process <process id>"); return 2; }
+        var path = NativeMethods.GetProcessPath(id);
+        Console.WriteLine($"path={path ?? "(none)"}");
+        Console.WriteLine($"ownfile={(path is null ? "(none)" : NativeMethods.RunsFrom(id, path).ToString())}");
         return 0;
     }
 

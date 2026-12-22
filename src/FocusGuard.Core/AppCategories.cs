@@ -155,9 +155,12 @@ public static class AppCategories
         foreach (var app in apps)
         {
             var engine = new RuleEngine(config, new LimiterState());
-            if (engine.MatchApp(new AppInfo(app.Path)) is not null) continue;
+            // One that was only left open for now is sorted as soon as the list knows it.
+            var waiting = RunningScan.RuleFor(config, app.Path);
+            if (engine.MatchApp(new AppInfo(app.Path)) is { } rule && rule.Id != waiting?.Id) continue;
             if (Suggest(list, app) is not { } suggestion) continue;
             if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
+            if (waiting is not null) config = config with { Rules = config.Rules.Where(r => r.Id != waiting.Id).ToList() };
             config = AddRule(config, app, suggestion, group.Id, list);
             sorted.Add((Name(app), group.Name));
         }
