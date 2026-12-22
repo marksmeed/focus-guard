@@ -1,7 +1,7 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
 import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
-import { canUseFace, checkFace, checkPhonePin, clearLock, faceOn, hasLock, loadLock, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
+import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
 
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
@@ -27,6 +27,7 @@ let installPrompt = null;
 let stopCamera = null;
 let locked = false;
 let openLock = () => {};
+let faceDropped = false;
 let faceReady = false;    // this phone has Face ID, Touch ID or a fingerprint reader set up
 const waiting = new Map(); // command id -> { target, done, until }
 const checkedAt = new Map(); // PC id -> when it was last asked for news
@@ -419,7 +420,9 @@ function home() {
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
-      action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(() => start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`))),
+      action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
+        if (await sure('Allow everything?', `Every app and website will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
+      })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
       action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
@@ -666,7 +669,8 @@ function siteRules(data) {
       const words = data.on ? `Every website will work on ${pcName()} until you turn them back on.` : [
         blocked && 'Every website that isn’t on the list will be blocked, so check that the ones needed for homework are allowed.',
         data.otherBrowsers.length > 0 && `You have allowed ${data.otherBrowsers.join(' and ')}, where website rules don’t work.`].filter(Boolean).join(' ');
-      if (words && !await confirm(`Turn website rules ${data.on ? 'off' : 'on'}?`, words, `Turn website rules ${data.on ? 'off' : 'on'}`, data.on)) return;
+      const [name, yes] = [`Turn website rules ${data.on ? 'off' : 'on'}?`, `Turn website rules ${data.on ? 'off' : 'on'}`];
+      if (words && !await (data.on ? certain(name, words, yes) : confirm(name, words, yes, false))) return;
       await tell({ do: 'setWebsites', on: !data.on }, `Website rules are ${data.on ? 'off' : 'on'}.`);
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
@@ -676,6 +680,7 @@ function siteRules(data) {
 function chooseSiteDefault(data) {
   const option = (group, label, hint) => h('li', {}, h('button', { class: data.defaultGroup === group ? 'on' : '', 'aria-pressed': String(data.defaultGroup === group), onclick: busy(async () => {
     closeSheet();
+    if (group === 'Always' && data.defaultGroup !== group && !await sure('Allow websites on no list?', 'Every website you haven’t blocked or set times for will work.', 'Allow them')) return;
     await tell({ do: 'setSiteDefault', group }, `Websites on no list are now ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), data.defaultGroup === group && icon('check', 'end')));
   sheet('Websites on no list', h('ul', { class: 'pick' },
@@ -692,23 +697,27 @@ function settings() {
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
   const mine = s.phones.find(p => p.you);
   const radio = (value, label, hint) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'unlisted', value, checked: s.defaultGroup === value, 'data-key': `d-${value}`,
-    onchange: async () => { if (!await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
+    onchange: async () => { if ((value === 'Always' && !await sure('Allow apps on no list?', 'Every app you haven’t blocked or set times for will work.', 'Allow them')) || !await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
 
   return [
     title('Settings'),
     h('section', { class: 'card' },
       toggle('blocking', 'Blocking', s.enabled ? 'On. Your rules apply.' : 'Off. Every app works.', s.enabled, busy(async () => {
-        if (s.enabled && !await confirm('Turn blocking off?', `Every app will work on ${pcName()} until you turn it back on.`, 'Turn blocking off')) return;
+        if (s.enabled && !await certain('Turn blocking off?', `Every app will work on ${pcName()} until you turn it back on.`, 'Turn blocking off')) return;
         await tell({ do: 'setEnabled', on: !s.enabled }, s.enabled ? 'Blocking is off.' : 'Blocking is on.');
       })),
       canAlert()
-        ? toggle('alerts', 'Alerts on this phone', `When ${child() ?? 'your child'} asks for more time.`, alertsOn() && mine?.alerts, busy(async () => { await (alertsOn() && mine?.alerts ? turnOffAlerts() : turnOnAlerts()); refresh(); }))
+        ? toggle('alerts', 'Alerts on this phone', `When ${child() ?? 'your child'} asks for more time.`, alertsOn() && mine?.alerts, busy(async () => {
+          if (!(alertsOn() && mine?.alerts)) await turnOnAlerts();
+          else if (await sure('Turn alerts off?', 'This phone won’t be told about requests, or if something happens to FocusGuard on the PC.', 'Turn alerts off')) await turnOffAlerts();
+          refresh();
+        }))
         : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.')))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
       h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
         !p.you && h('button', { class: 'link danger', 'data-key': `rm-${p.id}`, 'aria-label': `Remove ${p.name}`, onclick: busy(async () => {
-          if (await confirm(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
+          if (await certain(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
         }) }, 'Remove')))),
       h('button', { class: 'secondary', 'data-key': 'invite', onclick: askInvite }, 'Add another parent’s phone')),
     h('section', { class: 'card' }, h('h2', {}, 'PINs'),
@@ -759,9 +768,9 @@ const pinField = (name, label) => h('label', { class: 'field' }, label, h('input
 const pinProblem = (a, b) => !/^\d{4,12}$/.test(a) ? 'Use 4 to 12 digits.' : a !== b ? 'Those don’t match. Type the same PIN twice.' : null;
 
 /** A sheet that needs the phone PIN before it does anything, so finding the app open isn't enough. */
-function pinSheet(name, words, newLabel, button, act) {
+function pinSheet(name, words, newLabel, button, act, onclose, stops = false) {
   const error = h('p', { class: 'error', role: 'alert' });
-  const go = h('button', { class: 'primary' }, button);
+  const go = h('button', { class: stops ? 'primary stop' : 'primary' }, button);
   sheet(name, h('form', { onsubmit: async e => {
     e.preventDefault();
     if (go.disabled) return;
@@ -773,8 +782,16 @@ function pinSheet(name, words, newLabel, button, act) {
     go.disabled = false;
     if (problem) { error.textContent = problem; return; }
     await act(a);
-  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go));
+  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go), onclose);
 }
+
+/** Asks for the phone PIN before a change that lets a lot through, unless it was typed in the last few minutes. False if they cancel. */
+const sure = (name, words, yes, stops = true) => pinJustTyped() ? Promise.resolve(true) : new Promise(resolve => {
+  let answer = false;
+  pinSheet(name, words, null, yes, () => { answer = true; closeSheet(); }, () => resolve(answer), stops);
+});
+/** The same, but with a question even when the PIN isn't needed. */
+const certain = (name, words, yes) => pinJustTyped() ? confirm(name, words, yes) : sure(name, words, yes);
 
 /** Another phone keeps control of the PC, so finding this app open isn't enough to add one. */
 function askInvite() {
@@ -810,13 +827,14 @@ function checkPhones(target) {
 // ---------- App lock ----------
 
 const FACE = iPhone ? 'Face ID or Touch ID' : 'fingerprint or face';
-const FACE_NOTE = 'This also accepts the phone’s own passcode. If your child knows that, leave this off.';
+const FACE_NOTE = 'This also accepts the phone’s own passcode. Anyone who knows that can open FocusGuard and allow apps, so only use this if your child doesn’t know it.';
 
 /** Covers the app until the phone PIN or Face ID opens it. What was on screen is still there underneath. */
 function lockApp() {
   if (locked || !hasLock() || !pcs.length) return;
   closeSheet();
   locked = true;
+  forgetPinTyped();
   root.inert = true;
   root.hidden = true;
   document.getElementById('toast').className = '';
@@ -834,6 +852,7 @@ function lockApp() {
     refresh();
     root.querySelector('h1')?.focus();
     wake();
+    if (faceDropped) sayFaceDropped();
   };
   const face = async () => { if (await checkFace()) open(); };
   const cover = h('main', { id: 'lock' }, h('div', { class: 'glyph' }, icon('lock')), h('h1', { tabindex: '-1' }, 'FocusGuard is locked'),
@@ -855,6 +874,12 @@ function lockApp() {
   document.body.append(cover);
   cover.querySelector('h1').focus();
   if (faceOn()) face(); // Some phones only show this after a tap, so the button is there too.
+}
+
+function sayFaceDropped() {
+  faceDropped = false;
+  sheet(`Unlocking with ${FACE} is off`, [h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusGuard. The phone PIN is now the only way in.'),
+    h('p', { class: 'quiet' }, 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')]);
 }
 
 function forgotten(cover, open) {
@@ -900,7 +925,7 @@ const turnOnFaceFrom = then => busy(async () => {
 function offerFace(then) {
   if (!faceReady || faceOn()) { then(); return; }
   page(h('div', { class: 'glyph big' }, icon('face')), title(`Unlock with ${FACE}?`), h('p', {}, 'It’s quicker than typing the phone PIN each time.'), h('p', { class: 'note warn' }, FACE_NOTE),
-    h('button', { class: 'primary', onclick: turnOnFaceFrom(then) }, `Use ${FACE}`), h('button', { class: 'secondary', onclick: then }, 'Just use the PIN'));
+    h('button', { class: 'primary', onclick: then }, 'Just use the PIN'), h('button', { class: 'secondary', onclick: turnOnFaceFrom(then) }, `Use ${FACE}`));
 }
 
 function askFacePin() {
@@ -1141,6 +1166,7 @@ async function begin() {
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();
+  faceDropped = await dropOldFace().catch(() => false);
   lockApp();
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);

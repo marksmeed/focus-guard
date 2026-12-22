@@ -235,19 +235,19 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse Run(IpcRequest request, DateTimeOffset now, PhoneSummary? phone = null) => request.Command switch
     {
         IpcCommands.StartOverride => StartOverride(request, now, phone),
-        IpcCommands.ClearOverrides => ClearOverrides(now),
+        IpcCommands.ClearOverrides => ClearOverrides(now, phone),
         IpcCommands.SetPin => SetPin(request, now, phone),
         IpcCommands.SetEnabled => SetEnabled(request, now, phone),
-        IpcCommands.SetAppGroup => SetAppGroup(request, now),
-        IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
+        IpcCommands.SetAppGroup => SetAppGroup(request, now, phone),
+        IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now, phone),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
-        IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
-        IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
+        IpcCommands.SetSiteGroup => SetSiteGroup(request, now, phone),
+        IpcCommands.RemoveSite => RemoveSite(request, now, phone),
         IpcCommands.SetSiteDefault => SetSiteDefault(request, now, phone),
         IpcCommands.VerifyPin => ParentPanelOpened(now),
         IpcCommands.EndMaintenance => EndMaintenance(now),
-        IpcCommands.DeclineRequest => DeclineRequest(request, now),
+        IpcCommands.DeclineRequest => DeclineRequest(request, now, phone),
         IpcCommands.SetParentEmail => SetParentEmail(request, now),
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
@@ -341,12 +341,13 @@ public sealed class PipeServer : BackgroundService
         var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)) : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
         foreach (var what in names) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
         _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, string.Join(", ", ruleIds), request.Minutes);
-        if (unlock && request.DeclineRuleIds is { Count: > 0 } not) Decline(not.Except(ruleIds).ToList(), now);
+        if (unlock && request.DeclineRuleIds is { Count: > 0 } not) Decline(not.Except(ruleIds).ToList(), now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse ClearOverrides(DateTimeOffset now)
+    private IpcResponse ClearOverrides(DateTimeOffset now, PhoneSummary? phone)
     {
+        if (_runtime.State.Overrides.Any(o => o.Until > now)) NoteFromPhone("Extra time", "Ended", now, phone);
         _runtime.UpdateState(s => s with { Overrides = new List<Override>() });
         _log.LogInformation("All overrides ended at the PC");
         return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -462,7 +463,39 @@ public sealed class PipeServer : BackgroundService
         Phones?.Tell(alert, phone is null ? $"At {Environment.MachineName}. If that wasn't you, check the PC." : $"From {phone.Name}.", phone?.Id);
     }
 
-    private IpcResponse SetAppGroup(IpcRequest request, DateTimeOffset now)
+    /// <summary>
+    /// Smaller changes are only noted when they come from a phone. At the PC a parent can sort dozens of apps in one go,
+    /// and the PIN had to be typed there first.
+    /// </summary>
+    private void NoteFromPhone(string item, string what, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (phone is not null) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, item, $"{what} from {phone.Name}"));
+    }
+
+    private string PlaceName(Group group, string? groupId) => group switch
+    {
+        Group.Always => "Set to Always allowed",
+        Group.Blocked => "Set to Blocked",
+        _ => _runtime.Config.Groups.FirstOrDefault(g => g.Id == groupId) is { } g ? $"Set to {g.Name} times" : "Set to scheduled times",
+    };
+
+    private IpcResponse SetSiteGroup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        var group = request.Group ?? Group.Blocked;
+        var response = ChangeSites(c => SiteRules.Set(c, request.Site, group, request.GroupId), $"{request.Site} set to {group}", now);
+        if (response.Ok) NoteFromPhone(SiteListGroups.FromId(request.Site)?.Name ?? SiteNames.Display(request.Site!), PlaceName(group, request.GroupId), now, phone);
+        return response;
+    }
+
+    private IpcResponse RemoveSite(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        var name = _runtime.NameForRule(request.RuleId);
+        var response = ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now);
+        if (response.Ok) NoteFromPhone(name, "Taken off the list", now, phone);
+        return response;
+    }
+
+    private IpcResponse SetAppGroup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (string.IsNullOrWhiteSpace(request.ExePath) || request.Group is not { } group)
             return IpcResponse.Fail("Choose an app and a group.");
@@ -475,7 +508,8 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
-        _log.LogInformation("{Exe} set to {Group} at the PC", request.ExePath, group);
+        _log.LogInformation("{Exe} set to {Group} {From}", request.ExePath, group, phone is null ? "at the PC" : "from a phone");
+        NoteFromPhone(_runtime.FindSeen(request.ExePath)?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(request.ExePath), PlaceName(group, request.GroupId), now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -510,11 +544,14 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse SetDefaultGroup(IpcRequest request, DateTimeOffset now)
+    private IpcResponse SetDefaultGroup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
             return IpcResponse.Fail("Choose allow or block for apps on no list.");
+        var changed = _runtime.Config.DefaultGroup != group;
+        var what = group == Group.Always ? "allowed" : "blocked";
         _runtime.UpdateConfig(c => c with { DefaultGroup = group });
+        if (changed) NoteSetting("Apps on no list", $"Now {what}", $"Apps on no list are now {what}", now, phone);
         _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -588,18 +625,18 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse DeclineRequest(IpcRequest request, DateTimeOffset now)
+    private IpcResponse DeclineRequest(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
-        Decline(request.Targets(), now);
+        Decline(request.Targets(), now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private void Decline(List<string> ruleIds, DateTimeOffset now)
+    private void Decline(List<string> ruleIds, DateTimeOffset now, PhoneSummary? phone)
     {
         var turnedDown = _runtime.State.PendingRequests.Where(r => ruleIds.Contains(r.RuleId)).ToList();
         _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList() });
         foreach (var declined in turnedDown)
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}"));
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}{(phone is null ? "" : $", answered from {phone.Name}")}"));
         _log.LogInformation("Request for {Rules} declined", string.Join(", ", ruleIds));
     }
 
