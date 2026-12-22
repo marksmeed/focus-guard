@@ -6,6 +6,18 @@ namespace FocusGuard.Core;
 /// </summary>
 public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<string> Allowlist)
 {
+    /// <summary>
+    /// True when sites in the ready-made groups have to be checked one by one (<see cref="SiteChecker"/>). They are far
+    /// too many for the browsers' own lists, which hold 1,000 entries. Not needed while everything unlisted is blocked.
+    /// </summary>
+    public bool ChecksLists { get; init; }
+
+    /// <summary>The proxy setting that sends likely matches to the checker, as the browsers read it, or null for none.</summary>
+    public string? ProxySettings { get; init; }
+
+    /// <summary>How many opened sites from the ready-made groups go in the browsers' own lists.</summary>
+    private const int MostListed = 100;
+
     /// <summary>No restrictions: the policies are removed.</summary>
     public static readonly SitePolicy None = new(Array.Empty<string>(), Array.Empty<string>());
 
@@ -15,32 +27,45 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>The games built into Edge and Chrome.</summary>
     private static readonly string[] BrowserGames = { "edge://surf", "chrome://dino", "brave://dino" };
 
-    public bool IsNone => Blocklist.Count == 0;
+    public bool IsNone => Blocklist.Count == 0 && !ChecksLists;
 
     /// <summary>
     /// What the browser should block right now. The browser goes by the most specific entry, the same as
     /// <see cref="RuleEngine.MatchSite"/>, so each domain goes on the list for its own state.
     /// </summary>
-    public static SitePolicy Build(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone = null)
+    /// <param name="opened">Sites opened lately, newest first. Those in a ready-made group go in the browser's lists too:
+    /// that opens one whose time it is, and gives a blocked one the browser's proper page.</param>
+    public static SitePolicy Build(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone = null,
+        SiteLists? lists = null, IEnumerable<string>? opened = null)
     {
         if (!config.Enabled || !config.WebsitesOn) return None;
-        var engine = new RuleEngine(config, state, zone);
-        if (engine.ActiveMode(now)?.Kind == OverrideKind.FreeTime) return None;
+        var engine = new RuleEngine(config, state, zone, lists);
+        var listed = lists is null ? new List<string>()
+            : (opened ?? Array.Empty<string>()).Where(s => engine.ListGroupOf(s) is not null).Take(MostListed).ToList();
+        if (engine.ActiveMode(now)?.Kind == OverrideKind.FreeTime)
+        {
+            if (lists is null || lists.IsEmpty) return None;
+            // Free time opens everything except groups such as porn, and sites in them that a parent has blocked by hand.
+            var ruled = config.Rules.Where(r => r.Kind == RuleKind.Site && r.Group == Group.Blocked).SelectMany(r => r.Domains).Select(SiteNames.Key);
+            return new SitePolicy(listed.Concat(ruled).Distinct().Where(s => !engine.EvaluateSite(s, now).Allowed).Order(StringComparer.Ordinal).ToList(), Array.Empty<string>()) { ChecksLists = true };
+        }
 
         var block = new SortedSet<string>(StringComparer.Ordinal);
         var allow = new SortedSet<string>(StringComparer.Ordinal);
         var domains = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key)
             .Concat(state.Overrides.Where(o => o.Until > now && o.Kind == OverrideKind.UnlockItem).Select(o => SiteNames.FromId(o.RuleId) ?? ""))
-            .Concat(SiteCatalog.WaysRound)
+            .Concat(SiteCatalog.WaysRound).Concat(listed)
             .Where(d => d.Length > 0).Distinct();
         foreach (var domain in domains)
             (engine.EvaluateSite(domain, now).Allowed ? allow : block).Add(domain);
 
-        if (!engine.EvaluateUnlistedSites(now).Allowed) block.Add("*");
-        if (block.Count == 0) return None;
+        var unlistedAllowed = engine.EvaluateUnlistedSites(now).Allowed;
+        if (!unlistedAllowed) block.Add("*");
+        var checks = unlistedAllowed && lists is { IsEmpty: false };
+        if (block.Count == 0 && !checks) return None;
         foreach (var page in BrowserPages) allow.Add(page);
         foreach (var game in BrowserGames) block.Add(game);
         if (engine.EvaluateSite(SiteNames.LocalPages, now).Allowed) { allow.Add("localhost"); allow.Add("data:*"); }
-        return new SitePolicy(block.ToList(), allow.ToList());
+        return new SitePolicy(block.ToList(), allow.ToList()) { ChecksLists = checks };
     }
 }

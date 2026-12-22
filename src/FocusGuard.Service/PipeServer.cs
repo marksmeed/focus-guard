@@ -481,6 +481,7 @@ public sealed class PipeServer : BackgroundService
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);
+        if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
     }
 

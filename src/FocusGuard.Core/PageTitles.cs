@@ -17,6 +17,13 @@ public static class PageTitles
 
     private static string PageTitle(string tabName) => Extras.Replace(tabName.Trim(), "");
 
+    /// <summary>True when the browser itself says the page in this tab failed to load.</summary>
+    public static bool SaysFailed(string tabName) => tabName.Contains(" - Network error", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>True for a tab that is playing sound, or whose video is in a pop-out.</summary>
+    public static bool IsPlaying(string tabName) =>
+        tabName.Contains(" - Audio playing", StringComparison.OrdinalIgnoreCase) || tabName.Contains(" - Playing in picture-in-picture", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// True when the tab shows the browser's own "blocked" page: its title is just the site's name, where a real page
     /// has a title of its own.

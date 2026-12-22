@@ -42,6 +42,7 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PipeServer>());
     builder.Services.AddHostedService<PhoneLinkService>();
     builder.Services.AddHostedService<BrowserPolicyService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SiteListService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
     builder.Services.AddSingleton<UpdateService>();

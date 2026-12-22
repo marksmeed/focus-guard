@@ -54,7 +54,7 @@ function StartBrowser([string] $exe, [int] $debugPort, [string[]] $urls) {
     $script:browser = $exe
     $script:debug = $debugPort
     $script:userData = Join-Path $env:TEMP "fg-$debugPort"
-    Start-Process $exe (@("--user-data-dir=$userData", "--remote-debugging-port=$debugPort", '--no-first-run', '--no-default-browser-check') + $urls)
+    Start-Process $exe (@("--user-data-dir=$userData", "--remote-debugging-port=$debugPort", '--no-first-run', '--no-default-browser-check', '--autoplay-policy=no-user-gesture-required') + $urls)
 }
 function Shot([string] $name) {
     # Printed in the log as text, because the log is what can be read from outside.
@@ -92,7 +92,7 @@ from http.server import *
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers['Host'].split(':')[0]
-        body = ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
+        body = ('<title>Song - ' + host + '</title><script>const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start()</script>').encode() if self.path == '/play' else ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
         self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
@@ -104,6 +104,8 @@ Write-Host "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"
 $ownList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
 New-Item $ownList -Force | Out-Null
 Set-ItemProperty $ownList -Name 1 -Value 'already-blocked.test'
+Set-ItemProperty (Split-Path $ownList) -Name ProxySettings -Value '{"ProxyMode":"direct"}'
+function EdgeProxy { (Get-Item (Split-Path $ownList)).GetValue('ProxySettings') }
 function HasOwnList { $key = Get-Item $ownList; $key.ValueCount -eq 1 -and $key.GetValue('1') -eq 'already-blocked.test' }
 
 & (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
@@ -203,11 +205,72 @@ Check 'Tampering: the new tray answers, so the browser stays open' 1 { HasTab 'W
 
 VideoTimes $true
 Start-Sleep 6
+# A video or song playing in a tab that isn't showing counts towards the daily limit.
+Open "http://video.test:$port/play"
+Check 'Playing: the page opens' 20 { HasTab 'Song - video.test' }
+Start-Sleep 5
+Open "http://school.test:$port/"
+Start-Sleep 10
+Write-Host "      tab names: $(TabNames)"
+function VideoSeconds { [int](Send @{ command = 'status' }).status.usedToday.videos }
+$before = VideoSeconds
+Check 'Playing: a hidden tab uses the daily time' 40 { (VideoSeconds) -ge $before + 10 }
+
 & $browser "--user-data-dir=$userData" "--app=http://video.test:$port/"
 Check 'Web app window: opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
 Start-Sleep 5
 VideoTimes $false
 Check 'Web app window: closed when its time ends' 75 { -not (HasTab 'Welcome - Real video.test') }
+
+# The ready-made groups, with real websites because the lists are real.
+function Sites { (Send @{ command = 'status' }).status.siteLists }
+function OpenPage([string] $site) { [bool](Tabs | Where-Object { $_.url -match "^https?://([a-z0-9-]+\.)*$([regex]::Escape($site))/" -and $_.title -and $_.title -notmatch "^(www\.)?$([regex]::Escape($site))" }) }
+function BlockedPage([string] $site) { [bool](Tabs | Where-Object { $_.title -match "^(www\.)?$([regex]::Escape($site))$" }) }
+Check 'Groups: the lists are downloaded' 120 { -not (Sites | Where-Object count -eq 0) }
+Sites | ForEach-Object { Write-Host "      $($_.name): $($_.group) $($_.groupName), $($_.count) websites" }
+$chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
+Check 'Groups: nothing to check while unlisted sites are blocked' 5 { -not (Get-Item $chromeKey).GetValue('ProxySettings') }
+$allDay = @(@{ days = @(0..6); start = '00:00:00'; end = '00:00:00' })
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
+Start-Sleep 10 # The hidden tab from before is being blocked.
+Open 'https://www.chess.com/'
+Check 'Groups: a game site on the list opens by itself at Games times' 60 { OpenPage 'chess.com' }
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = @() } } | Out-Null
+Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
+Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1' }
+Start-Sleep 10
+Open 'https://example.com/'
+Check 'Groups: a site on no list opens' 30 { OpenPage 'example.com' }
+Open 'https://www.bet365.com/'
+Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
+Shot 'group-blocked'
+Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
+Open 'https://www.flickr.com/'
+Check 'Groups: a social site is blocked outside its times' 30 { BlockedPage 'flickr.com' }
+Send @{ command = 'setSiteGroup'; site = 'group:social'; group = 'Always' } | Out-Null
+Check 'Groups: allowing the group opens it' 60 { Open 'https://www.flickr.com/'; Start-Sleep 3; OpenPage 'flickr.com' }
+Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
+Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
+Start-Sleep 10
+Check 'Groups: free time opens other sites' 30 { Open 'https://www.iana.org/'; Start-Sleep 3; OpenPage 'iana.org' }
+Open 'https://www.betfair.com/'
+Check 'Groups: gambling stays blocked in free time' 30 { BlockedPage 'betfair.com' }
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = 'site:betfair.com'; minutes = 10 } | Out-Null
+Check 'Groups: a parent can still allow one site' 40 { -not (BlockedPage 'betfair.com') }
+Send @{ command = 'clearOverrides' } | Out-Null
+Send @{ command = 'setSiteGroup'; site = 'paddypower.com'; group = 'Blocked' } | Out-Null
+Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
+Start-Sleep 10
+Open 'https://www.paddypower.com/'
+Check 'Groups: a gambling site also blocked by hand stays blocked in free time' 30 { BlockedPage 'paddypower.com' }
+Send @{ command = 'clearOverrides' } | Out-Null
+Restart-Service FocusGuard -Force -ErrorAction SilentlyContinue
+Start-Sleep 8
+Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | Where-Object count -eq 0) }
+
+# A browser window that doesn't answer.
+Get-Process chrome | Where-Object MainWindowTitle | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }
+Check 'Tampering: a browser that can''t be read is closed' 150 { -not (Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0) }
 
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
@@ -222,13 +285,34 @@ Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.te
 Start-Sleep 6
 VideoTimes $false
 Check 'Edge: the page is blocked when its time ends' 75 { HasTab 'video.test' }
+# With unlisted sites allowed, so that only the ready-made groups and Edge's own game are blocked.
+Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
+Start-Sleep 10
+Open 'https://www.bet365.com/'
+Check 'Edge: a gambling site is blocked' 40 { BlockedPage 'bet365.com' }
+Open 'https://example.com/'
+Check 'Edge: a site on no list opens' 30 { OpenPage 'example.com' }
+# Opened through the browser itself, because it ignores its own pages on the command line.
+Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?edge://surf" | Out-Null
+Check 'Edge: its own game is blocked' 15 { Tabs | Where-Object { $_.url -eq 'edge://surf/' -and $_.title -match '^edge://surf' } }
+Write-Host "      surf: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
+Shot 'surf'
+Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
 Open "http://www.school.test:$port/"
+# A locked PC: nothing on the screen can be read, and that's no reason to close the browser.
+$tabsBefore = @(Tabs).Count
+rundll32.exe user32.dll,LockWorkStation
+Start-Sleep 10
+Write-Host "      locked: $([bool](Get-Process LogonUI -ErrorAction SilentlyContinue))"
+Start-Sleep 110
+Check 'Locked for two minutes: the browser stays open' 1 { @(Tabs).Count -ge $tabsBefore -and $tabsBefore -gt 0 }
 Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
 Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
+Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"direct"}' }
 
 if ($failed) { ServiceLog; throw "$failed check(s) failed" }
 Write-Host 'All website checks passed.' -ForegroundColor Green

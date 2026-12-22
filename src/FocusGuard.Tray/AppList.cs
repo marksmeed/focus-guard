@@ -86,7 +86,7 @@ internal sealed class AppList : UserControl
     public void SetApps(List<SeenApp> apps)
     {
         // A fixed A to Z order, so rows don't move about as apps are opened and the list refreshes.
-        _apps = apps.OrderBy(a => NewFirst && a.RuleId is null ? 0 : 1).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        _apps = apps.OrderBy(a => SiteListGroups.FromId(a.Path) is not null ? 0 : NewFirst && a.RuleId is null ? 1 : 2).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
         _checked.IntersectWith(apps.Select(a => a.Path));
         UpdateScroll();
         Invalidate();
@@ -217,7 +217,7 @@ internal sealed class AppList : UserControl
         if (e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
             _menuApp = app;
-            if (Websites) _menu.Items[^1].Enabled = app.RuleId is not null;
+            if (Websites) _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
             foreach (ToolStripMenuItem mi in _menu.Items)
                 mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && app.RuleId is not null && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
                     ? Theme.BodyBold : Theme.Body;
@@ -243,6 +243,8 @@ internal sealed class AppList : UserControl
         {
             lines.Add(Websites ? "Not opened in the last 30 days" : "Installed, not opened yet");
         }
+        if (SiteListGroups.FromId(app.Path) is not null)
+            return "Checked on this PC against a list that is updated every day.\nA website you add yourself always goes by your own choice.";
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -279,6 +281,7 @@ internal sealed class AppList : UserControl
             var textX = row.X + 92;
             var textW = PillBounds(row).X - textX - 8;
             var isGame = app.GroupId == "games";
+            if (SiteListGroups.FromId(app.Path) is not null) isGame = false;
             var tagW = isGame ? 48 : 0;
             var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, app.DisplayName, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
             TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, Math.Max(20, nameW), 22), Theme.Text,

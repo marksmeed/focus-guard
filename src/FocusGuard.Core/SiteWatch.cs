@@ -4,7 +4,8 @@ namespace FocusGuard.Core;
 /// <param name="Page">The site, with the path in it if there is one.</param>
 /// <param name="Allowed">The rules allow it right now.</param>
 /// <param name="CloseNow">The rules don't allow it and any countdown is over: reload the tab so the browser blocks it.</param>
-public sealed record SiteVerdict(string Page, bool Allowed, bool CloseNow);
+/// <param name="JustListed">Allowed because of a ready-made group, so the browser may only now be hearing about it.</param>
+public sealed record SiteVerdict(string Page, bool Allowed, bool CloseNow, bool JustListed = false);
 
 /// <summary>What one look at the open websites found.</summary>
 public sealed record SiteScan
@@ -44,7 +45,7 @@ public sealed class SiteWatch
             var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
             if (!checkedKeys.TryGetValue(id, out var result))
                 checkedKeys[id] = result = CheckOne(engine, host, id, decision, now, latestRequestAt, wantsCloseNow, scan);
-            scan.Verdicts.Add(new SiteVerdict(host, result.Allowed, result.CloseNow));
+            scan.Verdicts.Add(new SiteVerdict(host, result.Allowed, result.CloseNow, result.Allowed && engine.ListGroupOf(host) is not null));
         }
         _grace.EndScan(now);
         Forget(_allowedAt, now);

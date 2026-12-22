@@ -36,6 +36,7 @@ public static class SiteRules
     /// </summary>
     public static LimiterConfig Set(LimiterConfig config, string? address, Group group, string? groupId = null)
     {
+        if (SiteListGroups.FromId(address) is { } listGroup) return SiteListGroups.Set(config, listGroup, group, groupId);
         config = AppGroups.Ensure(config);
         var host = SiteNames.FromAddress(address) ?? throw new ArgumentException("That doesn't look like a website. Try something like example.com.");
         if (groupId is not null && config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");

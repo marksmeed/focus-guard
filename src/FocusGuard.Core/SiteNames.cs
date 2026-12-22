@@ -123,7 +123,7 @@ public static class SiteNames
         _ => site,
     };
 
-    private static bool IsEnding(string[] labels) =>
+    internal static bool IsEnding(string[] labels) =>
         labels.Length == 2 && labels[1].Length == 2 && CountrySecondLevel.Contains(labels[0]);
 
     /// <summary>The whole site a host belongs to: "m.example.co.uk" gives "example.co.uk".</summary>

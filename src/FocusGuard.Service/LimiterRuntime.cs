@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -308,7 +309,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             var hosts = showing.Where(SiteNames.IsPage).Distinct().Take(50).ToList();
-            foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now);
+            foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now, _siteLists);
             if (_seenSitesDirty && now - _seenSitesSavedAt >= TimeSpan.FromSeconds(30)) SaveSeenSitesNow(now);
 
             if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now))
@@ -318,7 +319,7 @@ public sealed class LimiterRuntime
                 return verdicts;
             }
             PruneExpired(now);
-            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            var engine = new RuleEngine(_config, _state, RulesZone(_config), _siteLists);
             scan = _siteWatch.Check(engine, hosts, now, LatestRequestAt, (id, name) => WantsCloseNow(id, name, now));
             _sitesClosingSoon = scan.ClosingSoon;
             _siteGroupsInUse = scan.GroupsInUse;
@@ -356,7 +357,92 @@ public sealed class LimiterRuntime
 
     public SitePolicy CurrentSitePolicy(DateTimeOffset now)
     {
-        lock (_gate) return SitePolicy.Build(_config, _state, now, RulesZone(_config));
+        lock (_gate)
+        {
+            var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
+                _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
+            if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
+            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules))
+                _scriptFor = (lists, _config.Rules, $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
+            return policy with
+            {
+                // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
+                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version), ProxyPacMandatory = true }),
+            };
+        }
+    }
+
+    /// <summary>
+    /// Closes browsers with a window whose website the tray couldn't work out. Only browsers in the child's own session,
+    /// whatever the tray says.
+    /// </summary>
+    public void CloseUnreadable(IEnumerable<int> processIds, int session, DateTimeOffset now)
+    {
+        if (CurrentSitePolicy(now).IsNone || InMaintenance(now)) return;
+        foreach (var id in processIds.Distinct().Take(10))
+        {
+            try
+            {
+                using var process = System.Diagnostics.Process.GetProcessById(id);
+                if (process.SessionId != session || !Browsers.IsControlled(process.ProcessName + ".exe")) continue;
+                process.Kill();
+                Alert("browser-unreadable", "Website rules", "A browser was closed because FocusGuard couldn't see which website was open in it");
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                // Already closed.
+            }
+        }
+    }
+
+    // ---------- Ready-made website groups ----------
+
+    private SiteLists? _siteLists;
+    private SiteChecker? _checker;
+    private (SiteLists? Lists, List<Rule>? Rules, string Version) _scriptFor = (null, null, "");
+
+    public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
+
+    /// <summary>When every list was last known to be up to date.</summary>
+    public DateTimeOffset? SiteListsChecked { get; private set; }
+
+    /// <summary>Why the ready-made groups aren't working, for the parent, or null.</summary>
+    public string? SiteListsProblem { get; set; }
+
+    public void UseSiteLists(SiteLists lists, DateTimeOffset? checkedAt)
+    {
+        lock (_gate)
+        {
+            _siteLists = lists;
+            SiteListsChecked = checkedAt;
+        }
+    }
+
+    public void UseChecker(SiteChecker checker)
+    {
+        lock (_gate) _checker = checker;
+    }
+
+    /// <summary>Whole sites a rule covers. A rule for part of a site ("bbc.co.uk/iplayer") doesn't cover the site.</summary>
+    private IEnumerable<string> RuledSites() =>
+        _config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).Where(d => !d.Contains('/'));
+
+    /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
+    public string? SiteScript(int port)
+    {
+        lock (_gate) return _siteLists?.Script(RuledSites(), port);
+    }
+
+    /// <summary>For the checker: may this site be opened now? Null for a site the script wouldn't have sent.</summary>
+    public Decision? CheckListedSite(string host)
+    {
+        lock (_gate)
+        {
+            if (_siteLists is not { } lists || !lists.MightHave(host)) return null;
+            var now = TrustedClock.Now;
+            if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now)) return Decision.Allow("Website rules are off", null);
+            return new RuleEngine(_config, _state, RulesZone(_config), lists).EvaluateSite(host, now);
+        }
     }
 
     private void SaveSeenSitesNow(DateTimeOffset now)
@@ -486,6 +572,7 @@ public sealed class LimiterRuntime
     }
 
     private bool _configSavePending, _stateSavePending;
+    private long _lastSaveFailure;
 
     /// <summary>
     /// A save that keeps failing (the file held open by another program) mustn't stop FocusGuard: it carries on with
@@ -500,6 +587,7 @@ public sealed class LimiterRuntime
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
+            _lastSaveFailure = Environment.TickCount64;
             _log.LogWarning(ex, "Could not save the {What} file; will try again", what);
             Alert("save-failed", "FocusGuard settings", "FocusGuard couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
             return false;
@@ -509,6 +597,8 @@ public sealed class LimiterRuntime
     /// <summary>Retries saves that failed earlier.</summary>
     private void RetryPendingSaves()
     {
+        // At most every 30 seconds: each try can take about a second while the main lock is held.
+        if (Environment.TickCount64 - _lastSaveFailure < 30_000) return;
         if (_configSavePending) SaveConfigNow();
         if (_stateSavePending) SaveStateNow();
     }
@@ -899,7 +989,10 @@ public sealed class LimiterRuntime
                     : new List<ClosingSoon>(),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
-                Sites = _seenSites.Summarise(_config, now),
+                Sites = _seenSites.Summarise(_config, now, _siteLists),
+                SiteLists = SiteListGroups.Summarise(_config, _siteLists),
+                SiteListsUpdated = SiteListsChecked,
+                SiteListsProblem = _config.WebsitesOn ? SiteListsProblem : null,
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
