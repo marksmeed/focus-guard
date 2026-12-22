@@ -925,7 +925,7 @@ public sealed class LimiterRuntime
         {
             var start = new DateTimeOffset(now.Date, now.Offset);
             var entries = _activity.Recent(start, 5000);
-            _today = (entries.Count(e => e.Kind == ActivityType.Blocked), entries.Count(e => e.Kind == ActivityType.Asked),
+            _today = (entries.Count(e => e.Kind == ActivityType.Blocked), entries.Where(e => e.Kind == ActivityType.Asked).DistinctBy(e => e.At).Count(),
                 entries.Count(e => e.Kind is ActivityType.Alert or ActivityType.Protected));
         }
         catch (Exception)
