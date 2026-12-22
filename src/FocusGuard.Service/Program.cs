@@ -4,9 +4,10 @@ using FocusGuard.Service;
 // FocusGuard.Service.exe runs as one of two Windows services that watch each other:
 //   --role enforcer  closes blocked apps and answers the tray app (service "FocusGuard")
 //   --role guard     only restarts the enforcer if it stops (service "FocusGuardGuard")
-// It also has two admin commands used by the installer:
+// It also has admin commands used by the installers:
 //   FocusGuard.Service.exe set-pin <new> [current]
 //   FocusGuard.Service.exe init-config
+//   FocusGuard.Service.exe remove-website-rules   (takes them out of the browsers, for uninstalling)
 // and one the updater starts from the downloaded copy of a new version:
 //   FocusGuard.Service.exe apply-update <new files folder> <install folder>
 
@@ -20,6 +21,8 @@ if (args.Length > 0 && args[0] == "verify-pin")
     return CliCommands.VerifyPin(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "check-app" && OperatingSystem.IsWindows())
     return CliCommands.CheckApp(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWindows())
+    return CliCommands.RemoveWebsiteRules();
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
@@ -38,6 +41,7 @@ if (role.IsEnforcer)
     builder.Services.AddSingleton<PipeServer>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<PipeServer>());
     builder.Services.AddHostedService<PhoneLinkService>();
+    builder.Services.AddHostedService<BrowserPolicyService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
     builder.Services.AddSingleton<UpdateService>();

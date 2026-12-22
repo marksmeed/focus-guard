@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -125,7 +126,7 @@ public sealed class LimiterRuntime
             {
                 // The settings were deleted or destroyed after FocusGuard had been set up. Don't fall back to an open
                 // state: keep blocking on, so the parent notices and sets things up again.
-                config = config with { Enabled = true };
+                config = config with { Enabled = true, WebsitesOn = true };
                 SettingsLost = true;
                 _log.LogWarning("The settings file was missing or unreadable; starting with blocking on");
                 restored = true;
@@ -146,7 +147,7 @@ public sealed class LimiterRuntime
             changedWhileStopped = true;
         }
         if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
-        _config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(config));
+        _config = SiteRules.Ensure(DefaultConfig.AddKnownFolders(AppGroups.Ensure(config)));
         if (_owner && OperatingSystem.IsWindows() && _config.ExemptUserSids is null && _config.EnforcedUsers.Count > 0)
         {
             try { _config = Accounts.MigrateToSids(_config, Accounts.LocalProfiles(), log); }
@@ -196,6 +197,7 @@ public sealed class LimiterRuntime
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
+        _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         try { _storeCategories = store.LoadStoreCategories(); }
         catch (Exception ex) { log.LogWarning(ex, "Could not read the Store categories; starting again"); _storeCategories = new(); }
@@ -283,6 +285,100 @@ public sealed class LimiterRuntime
         return true;
     }
 
+    // ---------- Websites ----------
+
+    private readonly SeenSitesTracker _seenSites;
+    private readonly SiteWatch _siteWatch = new();
+    private DateTimeOffset _seenSitesSavedAt = DateTimeOffset.MinValue;
+    private bool _seenSitesDirty;
+    private List<ClosingSoon> _sitesClosingSoon = new();
+    private HashSet<string> _siteGroupsInUse = new();
+    private DateTimeOffset _sitesReportedAt = DateTimeOffset.MinValue;
+    /// <summary>A tray that stops reporting (closed, or the PC slept) shouldn't leave old sites counting.</summary>
+    private static readonly TimeSpan SiteReportLife = TimeSpan.FromSeconds(6);
+
+    /// <summary>
+    /// The tray says which sites are showing in the child's browser windows. Notes them for the parent's list and,
+    /// when website rules are on, works out warnings, countdowns and which tabs to close.
+    /// </summary>
+    public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now)
+    {
+        SiteScan scan;
+        var verdicts = new List<SiteVerdict>();
+        lock (_gate)
+        {
+            var hosts = showing.Where(SiteNames.IsPage).Distinct().Take(50).ToList();
+            foreach (var host in hosts) _seenSitesDirty |= _seenSites.Observe(host, now);
+            if (_seenSitesDirty && now - _seenSitesSavedAt >= TimeSpan.FromSeconds(30)) SaveSeenSitesNow(now);
+
+            if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now))
+            {
+                _sitesClosingSoon = new();
+                _siteGroupsInUse = new();
+                return verdicts;
+            }
+            PruneExpired(now);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            scan = _siteWatch.Check(engine, hosts, now, LatestRequestAt, (id, name) => WantsCloseNow(id, name, now));
+            _sitesClosingSoon = scan.ClosingSoon;
+            _siteGroupsInUse = scan.GroupsInUse;
+            _sitesReportedAt = now;
+            verdicts.AddRange(scan.Verdicts);
+            foreach (var host in background.Where(SiteNames.IsPage).Distinct().Take(100).Except(hosts))
+            {
+                // The same countdown applies whether or not the tab is showing.
+                var decision = engine.EvaluateSite(host, now);
+                var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
+                verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
+            }
+        }
+        foreach (var block in scan.Blocked)
+        {
+            RecordBlock(block);
+            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, block.Reason));
+            _log.LogInformation("Blocked website {Name}: {Reason}", block.ItemName, block.Reason);
+        }
+        return verdicts;
+    }
+
+    /// <summary>App groups whose daily time an open website is using.</summary>
+    public IReadOnlyCollection<string> SiteGroupsInUse(DateTimeOffset now)
+    {
+        lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
+    }
+
+    private readonly ConcurrentDictionary<int, DateTimeOffset> _trayHeard = new();
+
+    /// <summary>The tray in this session has just reported.</summary>
+    public void TrayHeard(int session, DateTimeOffset now) => _trayHeard[session] = now;
+
+    public DateTimeOffset? TrayLastHeard(int session) => _trayHeard.TryGetValue(session, out var at) ? at : null;
+
+    public SitePolicy CurrentSitePolicy(DateTimeOffset now)
+    {
+        lock (_gate) return SitePolicy.Build(_config, _state, now, RulesZone(_config));
+    }
+
+    private void SaveSeenSitesNow(DateTimeOffset now)
+    {
+        try
+        {
+            _store.SaveSeenSites(_seenSites.Snapshot(now));
+            _seenSitesDirty = false;
+            _seenSitesSavedAt = now;
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not save the websites list");
+        }
+    }
+
+    private static List<SeenSite> TryLoadSeenSites(Store store, ILogger log)
+    {
+        try { return store.LoadSeenSites(); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read the websites list; starting a new one"); return new(); }
+    }
+
     private static List<SeenApp> TryLoadSeenApps(Store store, ILogger log)
     {
         try { return store.LoadSeenApps(); }
@@ -319,7 +415,11 @@ public sealed class LimiterRuntime
     /// <summary>Writes the apps list now, e.g. when the service stops.</summary>
     public void FlushSeenApps()
     {
-        lock (_gate) if (_seenDirty) SaveSeenNow();
+        lock (_gate)
+        {
+            if (_seenDirty) SaveSeenNow();
+            if (_seenSitesDirty) SaveSeenSitesNow(TrustedClock.Now);
+        }
     }
 
     private void SaveSeenNow()
@@ -466,6 +566,10 @@ public sealed class LimiterRuntime
         return name is not null && config.EnforcedUsers.Contains(name, StringComparer.OrdinalIgnoreCase);
     }
 
+    /// <summary>Whether someone FocusGuard limits is signed in to this Windows session. Null when nobody is signed in to it.</summary>
+    public bool? IsSessionLimited(int sessionId) =>
+        NativeMethods.GetSessionUserName(sessionId) is { } name ? IsLimited(NativeMethods.GetSessionUserSid(sessionId), name) : null;
+
     private DateTimeOffset _lastProtectNote = DateTimeOffset.MinValue;
 
     /// <summary>
@@ -485,7 +589,7 @@ public sealed class LimiterRuntime
                     var (loaded, _) = _store.TryLoad<LimiterConfig>(_store.ConfigPath);
                     if (!_owner)
                     {
-                        if (loaded is not null) _config = DefaultConfig.AddKnownFolders(AppGroups.Ensure(loaded));
+                        if (loaded is not null) _config = SiteRules.Ensure(DefaultConfig.AddKnownFolders(AppGroups.Ensure(loaded)));
                     }
                     else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
                     {
@@ -717,6 +821,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
             var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];
@@ -760,7 +865,12 @@ public sealed class LimiterRuntime
                 AutoSortApps = _config.AutoSortApps,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
-                ClosingSoon = _config.Enabled ? _closingSoon.Where(c => c.At > now).ToList() : new List<ClosingSoon>(),
+                ClosingSoon = _config.Enabled
+                    ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
+                    : new List<ClosingSoon>(),
+                WebsitesOn = _config.WebsitesOn,
+                SiteDefaultGroup = _config.SiteDefaultGroup,
+                Sites = _seenSites.Summarise(_config, now),
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),

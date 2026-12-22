@@ -112,6 +112,15 @@ public sealed record LimiterConfig
     /// <summary>The group used for apps and sites that match no rule. Blocked by default.</summary>
     public Group DefaultGroup { get; init; } = Group.Blocked;
 
+    /// <summary>Apply the website rules in Chrome and Edge. Off until a parent has looked through the list and turns it on.</summary>
+    public bool WebsitesOn { get; init; }
+
+    /// <summary>What happens to websites on no list: Blocked (default) or Always. Separate from apps.</summary>
+    public Group SiteDefaultGroup { get; init; } = Group.Blocked;
+
+    /// <summary>True once the starter websites have been added, so ones the parent removes don't come back.</summary>
+    public bool SitesStarted { get; init; }
+
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
     /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>
     public List<string> EnforcedUsers { get; init; } = new();
@@ -161,7 +170,7 @@ public sealed record Override
 {
     public OverrideKind Kind { get; init; }
 
-    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, or "*unlisted*" for items that match no rule.</summary>
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, or "site:example.com" for one unlisted site.</summary>
     public string? RuleId { get; init; }
 
     public DateTimeOffset Until { get; init; }

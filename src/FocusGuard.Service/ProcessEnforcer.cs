@@ -131,8 +131,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 if (!sessionLimited.TryGetValue(process.SessionId, out var limited))
                 {
-                    var user = NativeMethods.GetSessionUserName(process.SessionId);
-                    limited = user is not null && _runtime.IsLimited(NativeMethods.GetSessionUserSid(process.SessionId), user);
+                    limited = _runtime.IsSessionLimited(process.SessionId) == true;
                     sessionLimited[process.SessionId] = limited;
                 }
                 if (!limited) continue;
@@ -191,6 +190,7 @@ public sealed class ProcessEnforcer : BackgroundService
         // group with an app open in its allowed time. Several apps in one group count once.
         var elapsed = _lastScan == DateTimeOffset.MinValue ? 0 : (int)Math.Round(Math.Clamp((now - _lastScan).TotalSeconds, 0, 5));
         _lastScan = now;
+        groupsInUse.UnionWith(_runtime.SiteGroupsInUse(now)); // A website and an app in one group share its daily limit.
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
         _runtime.EndScan(running, now);

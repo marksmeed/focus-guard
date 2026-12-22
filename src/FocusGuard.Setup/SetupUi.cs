@@ -175,6 +175,10 @@ internal sealed class ChoiceCard : Control
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         Title = title;
         Detail = detail;
+        Text = title; // Not drawn from here: it is what screen readers read out.
+        AccessibleName = title;
+        AccessibleDescription = detail;
+        AccessibleRole = AccessibleRole.RadioButton;
         Glyph = glyph;
         Size = new Size(212, 64);
         Margin = new Padding(0, 0, 10, 10);

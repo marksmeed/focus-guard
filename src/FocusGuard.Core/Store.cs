@@ -17,6 +17,7 @@ public sealed class Store
     public string ConfigPath => Path.Combine(Directory, "config.json");
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
+    public string SeenSitesPath => Path.Combine(Directory, "seen-sites.json");
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
     public string CategoriesPath => Path.Combine(Directory, "app-categories.json");
@@ -85,6 +86,10 @@ public sealed class Store
     public List<SeenApp> LoadSeenApps() => Load(SeenAppsPath, () => new List<SeenApp>());
 
     public void SaveSeenApps(List<SeenApp> apps) => Save(SeenAppsPath, apps);
+
+    public List<SeenSite> LoadSeenSites() => Load(SeenSitesPath, () => new List<SeenSite>());
+
+    public void SaveSeenSites(List<SeenSite> sites) => Save(SeenSitesPath, sites);
 
     public Dictionary<string, string> LoadStoreCategories() => Load(StoreCategoriesPath, () => new Dictionary<string, string>());
 

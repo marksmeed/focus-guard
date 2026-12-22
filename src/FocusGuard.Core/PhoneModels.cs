@@ -133,6 +133,7 @@ public static class PhoneSnapshots
     private static string RuleName(StatusInfo s, string? ruleId)
     {
         if (s.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+        if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
         if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
         // One app on no list: the name it gives itself, or its file name.
         var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];

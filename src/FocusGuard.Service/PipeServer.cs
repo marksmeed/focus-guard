@@ -85,7 +85,10 @@ public sealed class PipeServer : BackgroundService
                 await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
                 var line = await reader.ReadLineAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
-                var response = request is null ? IpcResponse.Fail("Bad request") : await AnswerAsync(request, ct);
+                var response = request is null ? IpcResponse.Fail("Bad request")
+                    : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
+                    : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
+                    : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
@@ -143,6 +146,10 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SetAutoSort:
+            case IpcCommands.SetWebsites:
+            case IpcCommands.SetSiteGroup:
+            case IpcCommands.RemoveSite:
+            case IpcCommands.SetSiteDefault:
             case IpcCommands.RemovePhone:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
@@ -203,6 +210,10 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAppGroup => SetAppGroup(request, now),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
+        IpcCommands.SetWebsites => SetWebsites(request, now),
+        IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
+        IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
+        IpcCommands.SetSiteDefault => SetSiteDefault(request, now),
         IpcCommands.VerifyPin => IpcResponse.Success(_runtime.BuildStatus(now)),
         IpcCommands.EndMaintenance => EndMaintenance(now),
         IpcCommands.DeclineRequest => DeclineRequest(request, now),
@@ -234,7 +245,7 @@ public sealed class PipeServer : BackgroundService
     {
         var ruleId = string.IsNullOrWhiteSpace(request.RuleId) ? RuleEngine.UnlistedRuleId : request.RuleId;
         var rule = _runtime.Config.Rules.FirstOrDefault(r => r.Id == ruleId);
-        if (rule is null && !RuleEngine.IsUnlisted(ruleId)) return IpcResponse.Fail("Unknown app or website.");
+        if (rule is null && !RuleEngine.IsUnlisted(ruleId) && SiteNames.FromId(ruleId) is null) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
         var name = _runtime.NameForRule(ruleId);
 
@@ -446,6 +457,57 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { AutoSortApps = on });
         _log.LogInformation("Sorting new apps automatically is {State}", on ? "on" : "off");
         if (on) _runtime.AutoSortKnownApps();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
+
+    /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
+    private static bool IsTray(NamedPipeServerStream pipe) =>
+        NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
+        string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
+
+    private IpcResponse TrayAlive(NamedPipeServerStream pipe)
+    {
+        var fromTray = IsTray(pipe);
+        if (fromTray && NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session) _runtime.TrayHeard(session, TrustedClock.Now);
+        return new IpcResponse { Ok = fromTray };
+    }
+
+    /// <summary>Only sites in a limited user's own session count: nobody else's browsing is looked at or kept.</summary>
+    private IpcResponse SitesOpen(NamedPipeServerStream pipe, IpcRequest request)
+    {
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusGuard's own icon by the clock can say which websites are open.");
+        if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
+            return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
+        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);
+        return new IpcResponse { Ok = true, Verdicts = verdicts };
+    }
+
+    private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn website rules on or off.");
+        return ChangeSites(c => c with { WebsitesOn = on }, $"Website rules turned {(on ? "on" : "off")}", now);
+    }
+
+    private IpcResponse SetSiteDefault(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
+            return IpcResponse.Fail("Choose allow or block for websites on no list.");
+        return ChangeSites(c => c with { SiteDefaultGroup = group }, $"Websites on no list are now {(group == Group.Always ? "allowed" : "blocked")}", now);
+    }
+
+    private IpcResponse ChangeSites(Func<LimiterConfig, LimiterConfig> change, string what, DateTimeOffset now)
+    {
+        try
+        {
+            _runtime.UpdateConfig(change);
+        }
+        catch (ArgumentException ex)
+        {
+            return IpcResponse.Fail(ex.Message);
+        }
+        _log.LogInformation("{What}, at the PC", what);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

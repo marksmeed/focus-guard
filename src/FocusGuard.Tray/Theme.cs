@@ -42,6 +42,7 @@ internal static class Theme
     public static class Glyph
     {
         public const string Home = "\uE80F";
+        public const string Globe = "\uE774";
         public const string Apps = "\uE71D";
         public const string Inbox = "\uE715";
         public const string Settings = "\uE713";

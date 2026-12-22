@@ -1,0 +1,194 @@
+using System.Diagnostics;
+using System.Runtime.InteropServices;
+using System.Text;
+using FocusGuard.Core;
+using Interop.UIAutomationClient;
+
+namespace FocusGuard.Tray;
+
+/// <summary>
+/// Reads and works Chrome, Edge and Brave windows through Windows' accessibility features (UI Automation), the way a
+/// screen reader does: the address bar, the tabs and the Reload button. Page contents are never read.
+/// </summary>
+internal sealed class BrowserWindows
+{
+    private const int NamePropertyId = 30005, ControlTypePropertyId = 30003, ClassNamePropertyId = 30012;
+    private const int ButtonType = 50000, EditType = 50004, TabItemType = 50019, DocumentType = 50030;
+    private const int InvokePatternId = 10000, ValuePatternId = 10002, SelectionItemPatternId = 10010;
+    private const int MaxElements = 1500;
+
+    private readonly IUIAutomation _uia = new CUIAutomation8();
+    private readonly IUIAutomationCondition _any;
+    private readonly IUIAutomationCacheRequest _cache;
+    private readonly Dictionary<IntPtr, IUIAutomationElement> _addressBars = new();
+
+    public BrowserWindows()
+    {
+        _any = _uia.CreateTrueCondition();
+        _cache = _uia.CreateCacheRequest();
+        foreach (var id in new[] { NamePropertyId, ControlTypePropertyId, ClassNamePropertyId }) _cache.AddProperty(id);
+    }
+
+    /// <summary>A browser window. Its title is the open page's title followed by the browser's name.</summary>
+    public sealed record Window(IntPtr Handle, int ProcessId, string Title, bool Minimised);
+
+    public List<Window> List()
+    {
+        var pids = new HashSet<int>();
+        foreach (var (exe, _) in Browsers.Controlled)
+            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
+                using (p) pids.Add(p.Id);
+        var windows = new List<Window>();
+        if (pids.Count > 0)
+        {
+            EnumWindows((h, _) =>
+            {
+                if (!IsWindowVisible(h)) return true;
+                GetWindowThreadProcessId(h, out var pid);
+                if (!pids.Contains(pid)) return true;
+                var text = new StringBuilder(64);
+                GetClassName(h, text, text.Capacity);
+                if (text.ToString() != "Chrome_WidgetWin_1") return true;
+                var title = Title(h);
+                if (title.Length > 0) windows.Add(new Window(h, pid, title, IsIconic(h)));
+                return true;
+            }, IntPtr.Zero);
+        }
+        foreach (var gone in _addressBars.Keys.Except(windows.Select(w => w.Handle)).ToList()) _addressBars.Remove(gone);
+        return windows;
+    }
+
+    public static string Title(IntPtr window)
+    {
+        var text = new StringBuilder(1024);
+        GetWindowText(window, text, text.Capacity);
+        return text.ToString();
+    }
+
+    /// <summary>
+    /// The address of the page showing in a window, or null if it can't be read. While someone is typing in the address
+    /// bar it holds what they typed, so the page's own address is used instead.
+    /// </summary>
+    public string? Address(IntPtr window)
+    {
+        try
+        {
+            if (!_addressBars.TryGetValue(window, out var bar))
+            {
+                bar = Find(window, e => e.CachedClassName == "OmniboxViewViews") ?? Find(window, e => e.CachedControlType == EditType);
+                if (bar is null) return PageAddress(window);
+                _addressBars[window] = bar;
+            }
+            return bar.CurrentHasKeyboardFocus != 0 ? PageAddress(window) : Value(bar);
+        }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException)
+        {
+            _addressBars.Remove(window); // The bar was rebuilt, e.g. after full screen: find it again next time.
+            return null;
+        }
+    }
+
+    /// <summary>The page's own address, for windows with no address bar (installed web apps, full screen).</summary>
+    private string? PageAddress(IntPtr window) =>
+        Find(window, e => e.CachedControlType == DocumentType) is { } page ? Value(page) : null;
+
+    private static string? Value(IUIAutomationElement element) =>
+        (element.GetCurrentPattern(ValuePatternId) as IUIAutomationValuePattern)?.CurrentValue;
+
+    public sealed record Tab(string Name, bool Selected, IUIAutomationElement Element);
+
+    public List<Tab> Tabs(IntPtr window) => Try(() => All(window, e => e.CachedControlType == TabItemType)
+        .Select(e => new Tab(e.CachedName ?? "", (e.GetCurrentPattern(SelectionItemPatternId) as IUIAutomationSelectionItemPattern)?.CurrentIsSelected == 1, e))
+        .ToList()) ?? new List<Tab>();
+
+    public bool Select(Tab tab) => Try(() =>
+    {
+        if (tab.Element.GetCurrentPattern(SelectionItemPatternId) is not IUIAutomationSelectionItemPattern item) return false;
+        item.Select();
+        return true;
+    });
+
+    /// <summary>Reloads the page showing, so the browser checks it against the rules again.</summary>
+    public void Reload(IntPtr window)
+    {
+        if (Try(() => Find(window, e => e.CachedClassName == "ReloadButton") is { } button && Press(button))) return;
+        PostMessage(window, WmKeyDown, VkF5, (IntPtr)0x003F0001); // No toolbar (web app or full screen): the F5 key.
+        PostMessage(window, WmKeyUp, VkF5, unchecked((IntPtr)(int)0xC03F0001));
+    }
+
+    /// <summary>Closes the tab showing. Returns false when its close button can't be found.</summary>
+    public bool CloseTab(IntPtr window) => Try(() =>
+    {
+        if (Tabs(window).FirstOrDefault(t => t.Selected) is not { } tab) return false;
+        return Search(tab.Element, e => e.CachedControlType == ButtonType, 1).FirstOrDefault() is { } button && Press(button);
+    });
+
+    public static void CloseWindow(IntPtr window) => PostMessage(window, WmClose, IntPtr.Zero, IntPtr.Zero);
+
+    private static bool Press(IUIAutomationElement button)
+    {
+        if (button.GetCurrentPattern(InvokePatternId) is not IUIAutomationInvokePattern invoke) return false;
+        invoke.Invoke();
+        return true;
+    }
+
+    private static T? Try<T>(Func<T> read)
+    {
+        try { return read(); }
+        catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException) { return default; }
+    }
+
+    private IUIAutomationElement? Find(IntPtr window, Func<IUIAutomationElement, bool> match) => Search(_uia.ElementFromHandle(window), match, 1).FirstOrDefault();
+
+    private List<IUIAutomationElement> All(IntPtr window, Func<IUIAutomationElement, bool> match) => Search(_uia.ElementFromHandle(window), match, 300);
+
+    /// <summary>Looks through the browser's own controls, level by level, without going into the page itself.</summary>
+    private List<IUIAutomationElement> Search(IUIAutomationElement root, Func<IUIAutomationElement, bool> match, int max)
+    {
+        var found = new List<IUIAutomationElement>();
+        var queue = new Queue<IUIAutomationElement>();
+        queue.Enqueue(root);
+        var looked = 0;
+        while (queue.Count > 0 && looked < MaxElements)
+        {
+            var children = queue.Dequeue().FindAllBuildCache(TreeScope.TreeScope_Children, _any, _cache);
+            for (var i = 0; children is not null && i < children.Length; i++)
+            {
+                looked++;
+                var child = children.GetElement(i);
+                if (match(child))
+                {
+                    found.Add(child);
+                    if (found.Count >= max) return found;
+                }
+                else if (child.CachedControlType != DocumentType) queue.Enqueue(child);
+            }
+        }
+        return found;
+    }
+
+    /// <summary>The browser's controls as text, for working out what a new browser version changed.</summary>
+    public string Describe(IntPtr window)
+    {
+        var text = new StringBuilder();
+        Search(_uia.ElementFromHandle(window), e =>
+        {
+            text.AppendLine($"{e.CachedControlType} [{e.CachedClassName}] {e.CachedName}");
+            return false;
+        }, 1);
+        return text.ToString();
+    }
+
+    private const uint WmClose = 0x0010, WmKeyDown = 0x0100, WmKeyUp = 0x0101;
+    private static readonly IntPtr VkF5 = (IntPtr)0x74;
+
+    private delegate bool EnumProc(IntPtr window, IntPtr parameter);
+
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc callback, IntPtr parameter);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int max);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int max);
+    [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
+}

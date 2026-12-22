@@ -1,0 +1,111 @@
+using System.Runtime.Versioning;
+using FocusGuard.Core;
+using Microsoft.Win32;
+
+namespace FocusGuard.Service;
+
+/// <summary>
+/// Writes the website rules where Chrome, Edge and Brave read them. A PC can already have lists of its own there, so
+/// FocusGuard notes what it wrote, keeps a copy of what it replaced, and puts that back when its rules are taken out.
+/// </summary>
+[SupportedOSPlatform("windows")]
+public static class BrowserPolicies
+{
+    private const string PoliciesRoot = @"SOFTWARE\Policies";
+    /// <summary>One value per list FocusGuard has written, holding what was in it before.</summary>
+    private const string NotesKey = @"SOFTWARE\FocusGuard\BrowserLists";
+    private static readonly HashSet<string> Written = new();
+
+    /// <summary>Makes every browser's lists match. <see cref="SitePolicy.None"/> takes FocusGuard's own lists out.</summary>
+    public static void Apply(SitePolicy policy, ILogger? log = null)
+    {
+        var changed = false;
+        Exception? failed = null;
+        foreach (var browser in Browsers.PolicyKeys)
+            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.Blocklist), ("URLAllowlist", policy.Allowlist) })
+            {
+                // What the PC already blocked stays blocked, unless a parent has said otherwise about the same site.
+                try { changed |= SetList(browser, name, wanted, own => name == "URLBlocklist" ? own.Except(policy.Allowlist) : own.Take(0)); }
+                catch (Exception ex) { failed ??= ex; } // The other browsers still get theirs.
+            }
+        if (changed)
+        {
+            log?.LogInformation("Website rules updated: {Blocked} blocked, {Allowed} allowed", policy.Blocklist.Count, policy.Allowlist.Count);
+            if (!NativeMethods.AnnouncePolicyChange()) log?.LogWarning("Windows did not announce the policy change; browsers may take 15 minutes to notice");
+        }
+        if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+    }
+
+    /// <summary>Makes a list policy (values named 1, 2, 3...) match exactly. Returns true if it had to change anything.</summary>
+    private static bool SetList(string browser, string name, IReadOnlyList<string> wanted, Func<string[], IEnumerable<string>> keep)
+    {
+        var browserKey = $@"{PoliciesRoot}\{browser}";
+        var path = $@"{browserKey}\{name}";
+        try
+        {
+            return Replace($"{browser}|{name}", path, wanted, keep);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            // The permissions aren't the usual ones: put them right and try again.
+            RegistryAccess.Restore($@"{PoliciesRoot}\{browser.Split('\\')[0]}", browserKey, path);
+            return Replace($"{browser}|{name}", path, wanted, keep);
+        }
+    }
+
+    private static bool Replace(string note, string path, IReadOnlyList<string> wanted, Func<string[], IEnumerable<string>> keep)
+    {
+        var before = Note(note);
+        if (wanted.Count == 0)
+        {
+            if (before is null) return false; // Not FocusGuard's list.
+            WriteList(path, before);
+            using (var notes = Registry.LocalMachine.OpenSubKey(NotesKey, writable: true)) notes?.DeleteValue(note, throwOnMissingValue: false);
+            Written.Remove(note);
+            return true;
+        }
+        if (before is null)
+        {
+            // Noted before writing, so being stopped halfway can't lose the PC's own list.
+            var existing = ReadList(path);
+            using var notes = Registry.LocalMachine.CreateSubKey(NotesKey);
+            before = Written.Contains(note) || existing.SequenceEqual(wanted) ? Array.Empty<string>() : existing.ToArray();
+            notes.SetValue(note, before, RegistryValueKind.MultiString);
+        }
+        Written.Add(note);
+        return WriteList(path, wanted.Union(keep(before)).ToList());
+    }
+
+    private static string[]? Note(string note)
+    {
+        using var notes = Registry.LocalMachine.OpenSubKey(NotesKey);
+        return notes?.GetValue(note) as string[];
+    }
+
+    private static List<string> ReadList(string path)
+    {
+        using var key = Registry.LocalMachine.OpenSubKey(path);
+        return key is null ? new() : key.GetValueNames().OrderBy(n => int.TryParse(n, out var i) ? i : int.MaxValue)
+            .Select(n => key.GetValue(n) as string).Where(v => !string.IsNullOrEmpty(v)).Select(v => v!).ToList();
+    }
+
+    private static bool WriteList(string path, IReadOnlyList<string> wanted)
+    {
+        using (var existing = Registry.LocalMachine.OpenSubKey(path))
+        {
+            if (existing is null && wanted.Count == 0) return false;
+            if (existing is not null && wanted.Count > 0 && existing.ValueCount == wanted.Count &&
+                wanted.Select((w, i) => (w, i)).All(x => existing.GetValue((x.i + 1).ToString()) as string == x.w)) return false;
+        }
+        if (wanted.Count == 0)
+        {
+            Registry.LocalMachine.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+            return true;
+        }
+        using var key = Registry.LocalMachine.CreateSubKey(path);
+        for (var i = 0; i < wanted.Count; i++) key.SetValue((i + 1).ToString(), wanted[i], RegistryValueKind.String);
+        var names = Enumerable.Range(1, wanted.Count).Select(i => i.ToString()).ToHashSet();
+        foreach (var extra in key.GetValueNames().Where(n => !names.Contains(n)).ToList()) key.DeleteValue(extra, throwOnMissingValue: false);
+        return true;
+    }
+}

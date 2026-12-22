@@ -120,10 +120,15 @@ public sealed class RuleEngine
         return null;
     }
 
-    /// <summary>Finds the site rule for a host name. The most specific domain wins, so "music.youtube.com" beats "youtube.com".</summary>
-    public Rule? MatchSite(string host)
+    /// <summary>
+    /// Finds the rule for a website or a page on it. The most specific entry wins, the same as in the browsers' own
+    /// lists: "music.youtube.com" beats "youtube.com", and "bbc.co.uk/iplayer" beats "bbc.co.uk".
+    /// </summary>
+    public Rule? MatchSite(string page)
     {
-        host = NormalizeHost(host);
+        page = SiteNames.Key(page);
+        var host = SiteNames.HostOf(page);
+        var path = page[host.Length..];
         Rule? best = null;
         var bestLength = -1;
         foreach (var rule in _config.Rules)
@@ -131,13 +136,16 @@ public sealed class RuleEngine
             if (rule.Kind != RuleKind.Site) continue;
             foreach (var raw in rule.Domains)
             {
-                var domain = NormalizeHost(raw);
+                var entry = SiteNames.Key(raw);
+                var domain = SiteNames.HostOf(entry);
                 if (domain.Length == 0) continue;
                 var matches = host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
-                if (matches && domain.Length > bestLength)
+                if (!matches || !path.StartsWith(entry[domain.Length..], StringComparison.OrdinalIgnoreCase)) continue;
+                var length = domain.Length * 1000 + entry.Length;
+                if (length > bestLength)
                 {
                     best = rule;
-                    bestLength = domain.Length;
+                    bestLength = length;
                 }
             }
         }
@@ -150,7 +158,25 @@ public sealed class RuleEngine
         return Evaluate(rule, now, now, rule is null ? UnlistedAppId(app.FullPath) : null);
     }
 
-    public Decision EvaluateSite(string host, DateTimeOffset now) => Evaluate(MatchSite(host), now);
+    public Decision EvaluateSite(string host, DateTimeOffset now) => EvaluateSite(host, now, now);
+
+    private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
+    {
+        if (MatchSite(host) is { } rule) return Evaluate(rule, at, from, null);
+        host = NormalizeHost(host);
+
+        // A parent can unlock one site that is on no list, without unlocking all the others.
+        if (_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&
+                SiteNames.FromId(o.RuleId) is { } site && SiteNames.IsUnder(host, site)))
+            return Decision.Allow("Unlocked by a parent", null);
+        var decision = Evaluate(null, at, from, null, _config.SiteDefaultGroup);
+        if (decision.Allowed && ActiveMode(at)?.Kind != OverrideKind.FreeTime && SiteCatalog.WaysRound.Any(d => SiteNames.IsUnder(host, d)))
+            return Decision.Block("It can be used to get round the rules", null);
+        return decision;
+    }
+
+    /// <summary>Evaluates websites on no list as a whole.</summary>
+    public Decision EvaluateUnlistedSites(DateTimeOffset now) => Evaluate(null, now, now, null, _config.SiteDefaultGroup);
 
     /// <summary>Evaluates a matched rule, or the default group when <paramref name="rule"/> is null.</summary>
     public Decision Evaluate(Rule? rule, DateTimeOffset now) => Evaluate(rule, now, now, null);
@@ -165,10 +191,14 @@ public sealed class RuleEngine
     /// Evaluates at <paramref name="at"/>, assuming the app keeps running from <paramref name="from"/> until then,
     /// so the time in between counts towards its group's daily limit.
     /// </summary>
-    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId)
+    private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted = null)
     {
         var now = at;
-        var group = rule?.Group ?? _config.DefaultGroup;
+        // While website rules are on, browsers they can't be applied to are blocked unless a parent has listed them,
+        // even when other apps on no list are allowed.
+        var group = rule?.Group ?? unlisted ??
+            (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
+                ? Group.Blocked : _config.DefaultGroup);
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
@@ -289,9 +319,16 @@ public sealed class RuleEngine
     /// If the item is allowed now but that ends within <paramref name="horizon"/>, the moment it stops being allowed.
     /// Null when it is blocked now, or stays allowed past the horizon. Used to warn before an app is closed.
     /// </summary>
-    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, string? unlistedAppId = null)
+    public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, string? unlistedAppId = null) =>
+        AllowedUntil(rule, now, horizon, at => Evaluate(rule, at, now, unlistedAppId));
+
+    /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan, string?)"/>, for a website.</summary>
+    public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
+        AllowedUntil(MatchSite(host), now, horizon, at => EvaluateSite(host, at, now));
+
+    private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate)
     {
-        if (!Evaluate(rule, now, now, unlistedAppId).Allowed) return null;
+        if (!evaluate(now).Allowed) return null;
         var limit = now + horizon;
 
         // Permission can only change when an override ends or a schedule window closes, so check just those moments.
@@ -306,7 +343,7 @@ public sealed class RuleEngine
         }
 
         foreach (var t in candidates.Distinct().OrderBy(t => t))
-            if (!Evaluate(rule, t, now, unlistedAppId).Allowed) return t;
+            if (!evaluate(t).Allowed) return t;
         return null;
     }
 
@@ -328,8 +365,10 @@ public sealed class RuleEngine
     {
         host = host.Trim().ToLowerInvariant();
         if (host.Contains("://")) host = host[(host.IndexOf("://", StringComparison.Ordinal) + 3)..];
-        var cut = host.IndexOfAny(new[] { '/', ':', '?', '#' });
+        var cut = host.IndexOfAny(new[] { '/', '\\', '?', '#' });
         if (cut >= 0) host = host[..cut];
+        host = host[(host.LastIndexOf('@') + 1)..]; // "name@example.com" goes to example.com
+        if (host.IndexOf(':') is >= 0 and var port) host = host[..port];
         if (host.StartsWith("*.")) host = host[2..];
         if (host.StartsWith("www.")) host = host[4..];
         return host.TrimEnd('.');

@@ -116,6 +116,46 @@ internal static class NativeMethods
         }
     }
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);
+
+    /// <summary>The Windows session of the program at the other end of a pipe.</summary>
+    public static int? GetPipeClientSession(Microsoft.Win32.SafeHandles.SafePipeHandle pipe) =>
+        GetNamedPipeClientSessionId(pipe, out var id) ? (int)id : null;
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetNamedPipeClientProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint processId);
+
+    public static int? GetPipeClientProcess(Microsoft.Win32.SafeHandles.SafePipeHandle pipe) =>
+        GetNamedPipeClientProcessId(pipe, out var id) ? (int)id : null;
+
+    [DllImport("userenv.dll", SetLastError = true)]
+    private static extern bool RefreshPolicyEx(bool machine, uint options);
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtUpdateWnfStateData(in ulong name, byte[] data, uint length, IntPtr type, IntPtr scope, uint matchingStamp, uint checkStamp);
+
+    /// <summary>
+    /// Tells programs that this PC's policies changed. Chrome and Edge listen for this and read theirs again within a
+    /// second or two; without it they only look every 15 minutes. Returns false if Windows refused.
+    /// </summary>
+    /// <remarks>
+    /// The documented way is to refresh Group Policy, but on a PC with no Group Policy of its own (nearly every home
+    /// PC) Windows then finds nothing to do and tells nobody, even when forced. So this publishes the notice that
+    /// Group Policy itself sends when it is done (the one behind RegisterGPNotification). The forced refresh stays as
+    /// a second way, in case a version of Windows changes the first.
+    /// </remarks>
+    public static bool AnnouncePolicyChange()
+    {
+        var told = false;
+        try { told = NtUpdateWnfStateData(MachinePolicyChanged, Array.Empty<byte>(), 0, IntPtr.Zero, IntPtr.Zero, 0, 0) == 0; }
+        catch (EntryPointNotFoundException) { }
+        return RefreshPolicyEx(true, ForceRefresh) && told;
+    }
+
+    private const uint ForceRefresh = 1; // RP_FORCE
+    private const ulong MachinePolicyChanged = 0x0D891E2AA3BC0875; // WNF_GPOL_SYSTEM_CHANGES
+
     [DllImport("kernel32.dll")]
     private static extern bool QueryUnbiasedInterruptTime(out ulong time);
 

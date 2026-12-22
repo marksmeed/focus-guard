@@ -327,6 +327,7 @@ public class PhoneLinkTests
     [InlineData("*unlisted*", "Other apps and sites")]
     [InlineData("*unlisted*:robloxplayer.exe", "Roblox")]
     [InlineData("*unlisted*:mystery.exe", "mystery")]
+    [InlineData("site:example.com", "example.com")]
     public void An_unlock_of_an_app_on_no_list_shows_the_apps_name(string ruleId, string name)
     {
         var host = new FakeHost();

@@ -29,7 +29,7 @@ Parent overrides, all with an end time:
 | Stage | What | State |
 | --- | --- | --- |
 | 1 | PC blocker: closes blocked apps, schedules, PIN overrides, tray icon, two watchdog services | Built, needs testing on a real PC |
-| 2 | Website control through Chrome policies | Not started |
+| 2 | Website control through Chrome, Edge and Brave policies | Built, tested on Windows by the `Website rules on Windows` workflow |
 | 3 | Relay on cPanel hosting, phone web app, push alerts | Built, needs testing on real phones |
 | 4 | MSI installer and hardening (tray restart, tamper alerts, clock checks) | Not started |
 
@@ -47,6 +47,26 @@ Parent overrides, all with an end time:
   **Ask for more time**, and opens the **Parent** panel. Every parent action is checked against the PIN
   inside the service, with a 5 minute lockout after 5 wrong PINs.
 - Windows itself (anything under `C:\Windows`), Microsoft Defender and FocusGuard are never closed.
+
+## Website rules
+
+Website rules are off until a parent turns them on from the **Websites** page. While they are on:
+
+- The service writes `URLBlocklist` and `URLAllowlist` policies for Chrome, Edge and Brave under
+  `HKLM\SOFTWARE\Policies` and checks them every second. The browser refuses blocked pages itself, so a VPN or
+  another DNS server makes no difference. FocusGuard owns those two lists: anything already in them is replaced.
+- Sites on no list are blocked, or allowed if the parent chooses (`siteDefaultGroup`, separate from apps). Well-known
+  proxy sites stay blocked either way. The most specific name wins, so `sites.google.com` can be blocked while
+  `google.com` is allowed.
+- Policies don't touch pages that are already open. The tray reads the address bar through Windows' accessibility
+  features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
+  tab, then the window, then the browser. The service restarts the tray if it is closed.
+- Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
+- The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
+- Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
+
+Known limits: browsers built into other apps (such as Steam's), and what an allowed page shows inside itself without
+opening a new page. An administrator who removes FocusGuard's services by force also stops the website rules.
 
 ## Install (stage 1)
 
