@@ -140,9 +140,11 @@ schtasks /run /tn FgAgain | Out-Null
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Signed in again after every lock: FocusGuard turns locking the screen back on' 160 { -not (Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation -and -not (Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching }
 Start-Sleep 5
-Check 'It then stays locked, with nobody signed in outside the hours' 10 { -not (Status).pcTime }
-$states = 1..10 | ForEach-Object { SessionState; Start-Sleep -Milliseconds 500 }
-Write-Host "NOTE  the session over 5 seconds: $states"
+# Locked from inside, the session stays connected behind Windows' lock screen. A lock that doesn't hold shows as Disc.
+$states = 1..30 | ForEach-Object { SessionState; Start-Sleep -Milliseconds 300 }
+Write-Host "NOTE  the session over 10 seconds: $states"
+Check 'It then stays locked, without locking again and again' 1 { -not (Status).pcTime -and -not ($states | Where-Object { $_ -ne 'Active' }) }
+Check 'Apps were not closed instead' 1 { -not ((Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "Windows didn't let*" }) }
 schtasks /end /tn FgAgain | Out-Null
 schtasks /delete /tn FgAgain /f | Out-Null
 

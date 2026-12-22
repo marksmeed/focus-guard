@@ -15,11 +15,13 @@ public sealed class PcHoursService : BackgroundService
     private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
     private const int TriesBeforeSecondWay = 5;
     private const int TriesBeforeClosing = 15;
+    private const int InsideTime = 4000;
 
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<PcHoursService> _log;
     private readonly PcLockTracker _tracker = new();
     private readonly LockTries _tries = new();
+    private readonly Dictionary<int, long> _lockingInside = new();
     private readonly PcHoursWatch _watch = new();
 
     public PcHoursService(LimiterRuntime runtime, ILogger<PcHoursService> log)
@@ -117,27 +119,33 @@ public sealed class PcHoursService : BackgroundService
     /// <summary>Locks one session. True when its screen really is locked afterwards.</summary>
     private bool Lock(int session, PcLockState state, DateTimeOffset? opens, DateTimeOffset now)
     {
+        var tick = Environment.TickCount64;
+        // Locking from inside takes a moment, and disconnecting meanwhile would stop it.
+        if (_lockingInside.TryGetValue(session, out var since) && tick - since < InsideTime) return false;
         var name = NativeMethods.GetSessionUserName(session) ?? "The account";
-        if (state.Changed)
+        var tries = _tries.Add(session, tick);
+        if (state.Changed && tries == 1)
         {
             var until = opens is { } o ? $" until {(o.Date == now.Date ? o.ToString("HH:mm") : o.ToString("ddd HH:mm"))}" : "";
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", $"Outside the PC's hours{until}"));
             _log.LogInformation("Locking session {Session}: outside the PC's hours", session);
-            if (state.TooMany)
-                _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.", TimeSpan.FromHours(1));
         }
-        var tries = _tries.Add(session, Environment.TickCount64);
-        var disconnected = NativeMethods.DisconnectSession(session);
-        var locked = Sessions() is { Count: > 0 } all && all.All(s => s.Id != session || !s.InUse);
-        if (!locked && tries is 1 or 2 or 3 or 10) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it. Windows said {Said}, locked: {Locked}", session, tries, disconnected ? "yes" : "no", NativeMethods.IsSessionLocked(session));
-        // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): ask Windows to lock it from inside the session as well.
-        if (tries >= TriesBeforeSecondWay && tries % TriesBeforeSecondWay == 0)
+        if (state is { Changed: true, TooMany: true } && tries < TriesBeforeSecondWay)
+            _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.", TimeSpan.FromHours(1));
+        if (tries == TriesBeforeClosing)
+            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+        // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): lock it from
+        // inside the session instead, which Windows doesn't undo.
+        if (tries % TriesBeforeSecondWay == 0)
         {
             AllowLocking(session);
+            _lockingInside[session] = tick;
             SessionLauncher.Start(TrayPath, session, m => _log.LogWarning("Locking from inside the session: {Message}", m), "--lock");
+            return false;
         }
-        if (tries >= TriesBeforeClosing)
-            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+        var disconnected = NativeMethods.DisconnectSession(session);
+        var locked = Sessions() is { Count: > 0 } all && all.All(s => s.Id != session || !s.InUse);
+        if (!locked && tries is (1 or 2 or 3 or 11)) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it. Windows said {Said}, locked: {Locked}", session, tries, disconnected ? "yes" : "no", NativeMethods.IsSessionLocked(session));
         return locked;
     }
 
