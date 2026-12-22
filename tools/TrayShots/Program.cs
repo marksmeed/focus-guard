@@ -78,9 +78,14 @@ internal static class Program
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true, NeedYou = 0 } });
         SaveWindow("found-start", form, check: false);
         Check("found-start", found);
-        form.ShowStatus(learning);
         found.SetFound(items);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
+        SaveWindow("found-finished", form, check: false);
+        Check("found-finished", found);
         form.Size = form.MinimumSize;
+        SaveWindow("found-finished-narrow", form, check: false);
+        Check("found-finished-narrow", found);
+        form.ShowStatus(learning);
         foreach (var (key, name) in new[] { ("found", "found-narrow"), ("now", "now-learning-narrow") })
         {
             showPage.Invoke(form, new object[] { key });

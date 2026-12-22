@@ -100,9 +100,9 @@ internal sealed class FoundPage : UserControl
         _sending.Toggled += async (_, _) => await ToggleSendingAsync();
         grid.Controls.Add(_hint, 0, 0);
         grid.Controls.Add(_sending, 1, 0);
-        grid.Controls.Add(_accept, 2, 0);
+        grid.Controls.Add(_accept, 3, 0);
         _start.Click += (_, _) => StartBlocking?.Invoke(this, EventArgs.Empty);
-        grid.Controls.Add(_start, 3, 0);
+        grid.Controls.Add(_start, 2, 0);
         bar.Controls.Add(grid);
 
         var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
@@ -256,7 +256,9 @@ internal sealed class FoundPage : UserControl
         _accept.Visible = save.Count > 0;
         _accept.SetText(_view != View.Suggestions ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : save.Count == 1 ? "Accept it" : $"Accept all {save.Count}");
         var finished = _status?.Learning is { Finished: true };
-        _start.Visible = finished && _view == View.Suggestions && ready == 0;
+        // Accepting comes first, but a parent can start without it. The question that follows says how many are waiting.
+        _start.Visible = finished && _view == View.Suggestions;
+        _start.SetKind(ready == 0 ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary);
         _hint.Text = _view switch
         {
             _ when _items.Count == 0 => "",
@@ -265,6 +267,7 @@ internal sealed class FoundPage : UserControl
             View.Sorted => "These are already on a list, or this PC needs them.",
             _ when ready == 0 => finished ? "FocusGuard has finished learning. You can start blocking when you’re ready."
                 : _status?.Learning is not null ? "There is nothing to do until FocusGuard has finished learning. It will tell you." : "New suggestions will show up here.",
+            _ when finished => "Not sure? Press Accept all first. You can change any of them later.",
             _ => "Not sure? Press Accept all. Change any you don’t agree with first, or later on the Apps page.",
         };
     }
