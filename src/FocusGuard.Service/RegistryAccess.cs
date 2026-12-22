@@ -44,7 +44,7 @@ internal static class RegistryAccess
         }
     }
 
-    private static void EnablePrivilege(string name)
+    internal static void EnablePrivilege(string name)
     {
         if (!OpenProcessToken(GetCurrentProcess(), TokenAdjustPrivileges | TokenQuery, out var token)) throw new Win32Exception();
         try

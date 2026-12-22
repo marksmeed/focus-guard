@@ -63,6 +63,8 @@ public static class UpdateApplier
                 StopService(ServiceRoles.EnforcerServiceName);
                 WaitForOldProcesses(target);
                 CopyFolder(backup, target);
+                // The older program may not know the health check's command; the older version makes its own if it has one.
+                if (OperatingSystem.IsWindows()) HealthTask.Remove();
                 StartServices();
                 Log("Previous version restored");
                 NoteFailed(updatesDir);
