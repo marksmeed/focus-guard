@@ -24,8 +24,10 @@ public sealed class ProcessEnforcer : BackgroundService
     private void NoteIfPlacedInWindows(string path)
     {
         if (!InWindowsFolder(path)) return;
-        if (ProgramFiles.PlacedByPerson(path))
-            _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
+        if (!ProgramFiles.PlacedByPerson(path)) return;
+        // Told about once per file (as it is now), not again after every restart.
+        if (!_runtime.FirstTimeFor("windows-folder", path)) return;
+        _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
                 $"Running from the Windows folder, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
     }
 

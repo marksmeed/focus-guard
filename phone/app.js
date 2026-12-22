@@ -92,7 +92,13 @@ const pcName = (p = pc) => {
   const whose = `${child(p)}${/s$/i.test(child(p)) ? '’' : '’s'} PC`;
   return pcs.some(other => other !== p && child(other) === child(p)) ? `${whose} (${name})` : whose; // One child can have two.
 };
-const asks = p => p.data.now?.requests.length ?? 0;
+/** What was asked for in one go belongs together: the PC gives those requests exactly the same time. */
+const askGroups = (p = pc) => {
+  const groups = new Map();
+  for (const r of p?.data.now?.requests ?? []) groups.set(r.at, [...(groups.get(r.at) ?? []), r]);
+  return [...groups.values()];
+};
+const asks = p => askGroups(p).length;
 const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
@@ -332,6 +338,7 @@ function show(name, focus = true) {
 /** Draws again after new information, unless that would interrupt someone typing. */
 function refresh() {
   if (!pc || !SCREENS[screen]) return; // No PC: this phone has just been disconnected.
+  forgetAnswered();
   const focused = document.activeElement?.dataset.key;
   if (LISTS[screen] && document.getElementById('list')) { LISTS[screen](); drawTabs(); root.querySelector('header').replaceWith(header()); }
   else draw();
@@ -357,7 +364,7 @@ function draw() {
 }
 
 function drawTabs() {
-  const count = now()?.requests.length ?? 0;
+  const count = asks(pc);
   document.getElementById('tabs').replaceChildren(...TABS.map(([key, label, glyph]) => {
     const on = key === screen || (key === 'home' && screen === 'activity');
     return h('button', { class: on ? 'on' : '', 'aria-current': on ? 'page' : null, 'data-key': `tab-${key}`, onclick: () => { history.replaceState(null, '', `#${key}`); show(key); } },
@@ -406,7 +413,7 @@ function home() {
     title('Home'),
     h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
-      h('span', {}, s.requests.length === 1 ? `${child() ?? 'Your child'} asked for ${short(s.requests[0].minutes)} of ${itemName(s.requests[0])}` : `${s.requests.length} requests for more time`), icon('chevron', 'end')),
+      h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
@@ -426,6 +433,9 @@ function home() {
 const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
 const todayItems = () => (pc.data.activity?.items ?? []).filter(i => day(i.at) === 'Today');
 const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
+const isSite = r => r.rule.startsWith('site:');
+const whatFor = g => g.length === 1 ? itemName(g[0]) : `${g.length} ${g.every(isSite) ? 'websites' : g.some(isSite) ? 'apps and websites' : 'apps'}`;
+const askedFor = g => `${child() ?? 'Your child'} asked for ${short(g[0].minutes)} of ${whatFor(g)}`;
 
 const WHAT = {
   Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${i.name}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
@@ -477,23 +487,54 @@ function chooseUnlock() {
 
 // ---------- Requests ----------
 
+/** What the parent left out of the waiting requests, as "PC rule". It stays out until it is answered, even if the child asks again. */
+const unticked = new Set();
+const tickKey = r => `${pc.id} ${r.rule}`;
+function forgetAnswered() {
+  if (!now()) return;
+  const waiting = new Set(now().requests.map(tickKey));
+  for (const key of unticked) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) unticked.delete(key);
+}
+
+/** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
+function askCard(g) {
+  const other = g[0].minutes === 15 ? 30 : 15;
+  const allow = m => busy(async () => {
+    const yes = g.filter(r => !unticked.has(tickKey(r)));
+    if (!yes.length) return toast('Tick at least one, or press Not now.', true);
+    await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(m), rules: yes.map(r => r.rule), notRules: g.filter(r => !yes.includes(r)).map(r => r.rule) },
+      `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${until(m)}.`);
+  });
+  return h('section', { class: 'card request' },
+    h('div', { class: 'glyph' }, icon('apps')),
+    h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(g[0].at)} at ${time(g[0].at)}`),
+    h('ul', { class: 'ticks', 'aria-label': 'Allow these' }, g.map(r => h('li', {}, h('label', {},
+      h('input', { type: 'checkbox', checked: !unticked.has(tickKey(r)), 'data-key': `tick-${tickKey(r)}`, onchange: e => e.target.checked ? unticked.delete(tickKey(r)) : unticked.add(tickKey(r)) }),
+      h('span', {}, itemName(r)))))),
+    h('button', { class: 'primary', 'data-key': `allow-${g[0].at}`, onclick: allow(g[0].minutes) }, `Allow ticked for ${short(g[0].minutes)}`),
+    h('button', { class: 'secondary', 'data-key': `other-${g[0].at}`, onclick: allow(other) }, `Allow ticked for ${short(other)}`),
+    h('button', { class: 'secondary', 'data-key': `day-${g[0].at}`, onclick: allow(ALL_DAY) }, 'Allow ticked until midnight'),
+    h('button', { class: 'secondary', 'data-key': `no-${g[0].at}`, onclick: busy(() => tell({ do: 'declineRequest', rules: g.map(r => r.rule) }, 'Request turned down.')) }, 'Not now'));
+}
+
 function requests() {
   const s = now();
-  const list = s?.requests ?? [];
-  const who = child() ?? 'Your child';
+  const list = askGroups();
   return [
     title(list.length === 1 ? 'Request' : 'Requests'),
     elsewhere(),
     list.length === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
-    list.map(r => {
+    list.map(g => {
+      if (g.length > 1) return askCard(g);
+      const [r] = g;
       const other = r.minutes === 15 ? 30 : 15;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
       const allow = m => busy(() => start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`));
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon('clock')),
-        h('h2', {}, `${who} asked for ${short(r.minutes)} of ${itemName(r)}`), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
+        h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
         group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
         h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
         h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),

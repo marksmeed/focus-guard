@@ -32,6 +32,20 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _todayClosed = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _todayAsked = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _todayGames = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly LinkLabel _todayLink = new();
+    private TableLayoutPanel? _todayGrid;
+
+    /// <summary>Leaves out the games time, then the requests count, when the Today strip is too narrow for one line.</summary>
+    private void FitToday()
+    {
+        if (_todayGrid is null) return;
+        _todayGames.Visible = _todayGames.Text.Length > 0;
+        _todayAsked.Visible = true;
+        int Needed() => _todayGrid.Controls.Cast<Control>().Where(c => c.Visible)
+            .Sum(c => c.GetPreferredSize(Size.Empty).Width + c.Margin.Horizontal) + _todayGrid.Padding.Horizontal + 8;
+        if (Needed() > _todayGrid.ClientSize.Width) _todayGames.Visible = false;
+        if (Needed() > _todayGrid.ClientSize.Width) _todayAsked.Visible = false;
+    }
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
     private readonly Segmented _duration = new() { Width = 520 };
@@ -291,9 +305,12 @@ internal sealed class ParentForm : ChromeForm
 
         // Today so far: a strip of small counts, with a link to the Activity page.
         var today = new Card { Padding = new Padding(16, 6, 16, 6), Margin = new Padding(0, 0, 0, 12) };
-        var todayGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, BackColor = Theme.CardBg };
-        for (var i = 0; i < 3; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // The longest text gets whatever is left.
+        // One line, never wrapped: the link on the right says how many things there are to check, and when the window
+        // is too narrow for everything, the games time and then the requests count are left out (Activity has them).
+        var todayGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 6, RowCount = 1, BackColor = Theme.CardBg };
+        _todayGrid = todayGrid;
+        for (var i = 0; i < 4; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var todayTitle = Theme.Label("Today", Theme.CardTitle);
         todayTitle.Anchor = AnchorStyles.Left;
@@ -301,13 +318,23 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (label, col) in new[] { (_todayClosed, 1), (_todayAsked, 2), (_todayGames, 3) })
         {
             label.Anchor = AnchorStyles.Left;
+            label.AutoSize = true;
+            label.MaximumSize = Size.Empty;
             label.Margin = new Padding(24, 0, 0, 0);
             todayGrid.Controls.Add(label, col, 0);
         }
-        var viewActivity = new LinkLabel { Text = "View activity", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
-        viewActivity.LinkClicked += (_, _) => ShowPage("activity");
-        todayGrid.Controls.Add(viewActivity, 4, 0);
+        var viewActivity = _todayLink;
+        viewActivity.Text = "View activity";
+        viewActivity.LinkClicked += (_, _) => ShowActivity(_last?.AlertsToday > 0 ? ActivityFilter.ToCheck : ActivityFilter.All);
+        viewActivity.AutoSize = true;
+        viewActivity.Font = Theme.Body;
+        viewActivity.LinkColor = Theme.Accent;
+        viewActivity.ActiveLinkColor = Theme.AccentDark;
+        viewActivity.BackColor = Theme.CardBg;
+        viewActivity.Anchor = AnchorStyles.Right;
+        todayGrid.Controls.Add(viewActivity, 5, 0);
         today.Controls.Add(todayGrid);
+        todayGrid.SizeChanged += (_, _) => FitToday();
 
         // Give extra time: three tiles and the duration picker.
         // Nothing starts when a tile is clicked: the parent picks what and how long, then presses Start.
@@ -486,9 +513,10 @@ internal sealed class ParentForm : ChromeForm
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
 
-        _nowRequests.Visible = s.PendingRequests.Count > 0;
-        _nowRequestsTitle.Text = $"Requests ({s.PendingRequests.Count})";
-        FillRequestRows(_nowRequestRows, s.PendingRequests.Take(3).ToList());
+        var asks = Asks.From(s.PendingRequests);
+        _nowRequests.Visible = asks.Count > 0;
+        _nowRequestsTitle.Text = $"Requests ({asks.Count})";
+        FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
     }
 
     // ---------- Requests ----------
@@ -500,21 +528,44 @@ internal sealed class ParentForm : ChromeForm
         return Rows((PageTitle("Requests for more time"), SizeType.AutoSize, 0), (card, SizeType.Percent, 100));
     }
 
-    private void FillRequestRows(FlowLayoutPanel panel, List<TimeRequest> requests)
+    private readonly LeftOut _leftOut = new();
+
+    private void FillRequestRows(FlowLayoutPanel panel, List<Ask> asks)
     {
-        var key = string.Join("|", requests.Select(r => $"{r.RuleId}:{r.Minutes}:{r.At:O}"));
+        var key = string.Join("|", asks.SelectMany(a => a.Items).Select(r => $"{r.RuleId}:{r.Minutes}:{r.At:O}"));
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
         foreach (Control c in panel.Controls) c.Dispose();
         panel.Controls.Clear();
-        if (requests.Count == 0 && panel == _requestRows)
+        if (asks.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
                 "When your child asks for more time, the request shows here and you can allow it or say no.") { Size = EmptySize(panel) });
-        else if (requests.Count == 0)
+        else if (asks.Count == 0)
             panel.Controls.Add(Theme.Label("No requests right now. When your child asks for more time it shows here.", Theme.Body, Theme.TextSecondary));
-        foreach (var r in requests)
+        foreach (var ask in asks)
         {
+            if (ask.Items.Count > 1)
+            {
+                // The Now page has no room to list them, and nothing should be allowed without being seen.
+                var group = new AskRow(ask, panel == _requestRows, _leftOut) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+                group.Review += (_, _) => ShowPage("requests");
+                group.Allow += async (_, _) =>
+                {
+                    var (yes, no) = group.Choice();
+                    if (yes.Count == 0) { ShowMessage(false, "Tick at least one, or press Decline."); return; }
+                    await SendAsync(new IpcRequest
+                    {
+                        Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, Minutes = ask.Minutes,
+                        RuleIds = yes.Select(r => r.RuleId).ToList(), DeclineRuleIds = no.Select(r => r.RuleId).ToList(),
+                    }, $"{Asks.Names(yes.Select(r => r.ItemName))} {(yes.Count == 1 ? "is" : "are")} allowed for {ActivityLog.Duration(ask.Minutes)}.");
+                };
+                group.Decline += async (_, _) => await SendAsync(
+                    new IpcRequest { Command = IpcCommands.DeclineRequest, RuleIds = ask.Items.Select(r => r.RuleId).ToList() }, $"Request for {ask.Names} declined.");
+                panel.Controls.Add(group);
+                continue;
+            }
+            var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
             var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
@@ -535,7 +586,7 @@ internal sealed class ParentForm : ChromeForm
         if (sender is not FlowLayoutPanel p) return;
         foreach (Control c in p.Controls)
         {
-            if (c is RequestRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
+            if (c is RequestRow or AskRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
             else if (c is EmptyStatePanel) c.Size = EmptySize(p);
         }
     }
@@ -926,6 +977,7 @@ internal sealed class ParentForm : ChromeForm
     public void ShowStatus(StatusInfo status)
     {
         _last = status;
+        _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
         ShowEmail(status);
         _apps.SetGroups(status.Groups);
@@ -933,8 +985,9 @@ internal sealed class ParentForm : ChromeForm
         _websites.ShowStatus(status);
         ShowGroups(status.Groups);
         _phones.ShowStatus(status);
-        FillRequestRows(_requestRows, status.PendingRequests);
-        foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;
+        var asks = Asks.From(status.PendingRequests);
+        FillRequestRows(_requestRows, asks);
+        foreach (var item in _nav) if (item.Key == "requests") item.Badge = asks.Count;
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
@@ -945,10 +998,15 @@ internal sealed class ParentForm : ChromeForm
         _todayGames.Text = games is null ? "" : $"{games.Name}: {Format.Minutes((status.UsedToday.TryGetValue(games.Id, out var s) ? s : 0) / 60)} used";
         if (status.AlertsToday > 0)
         {
-            _todayGames.Text += status.AlertsToday == 1 ? "  ·  1 thing to check" : $"  ·  {status.AlertsToday} things to check";
-            _todayGames.ForeColor = Theme.Stop;
+            _todayLink.Text = status.AlertsToday == 1 ? "1 thing to check" : $"{status.AlertsToday} things to check";
+            _todayLink.LinkColor = Theme.Stop;
         }
-        else _todayGames.ForeColor = Theme.TextSecondary;
+        else
+        {
+            _todayLink.Text = "View activity";
+            _todayLink.LinkColor = Theme.Accent;
+        }
+        FitToday();
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;
@@ -1196,6 +1254,14 @@ internal sealed class ParentForm : ChromeForm
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
         head.Controls.Add(_activitySummary);
+        _activityFilter.SetItems(new (string, object)[]
+        {
+            ("All", ActivityFilter.All), ("Things to check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
+            ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
+        }, 0);
+        _activityFilter.Margin = new Padding(0, 10, 0, 10);
+        _activityFilter.SelectionChanged += (_, _) => _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+        head.Controls.Add(_activityFilter);
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -1207,6 +1273,16 @@ internal sealed class ParentForm : ChromeForm
         _reportButton.Click += async (_, _) => await SendReportAsync();
         foot.Controls.Add(_reportButton, 1, 0);
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
+    }
+
+    private readonly Segmented _activityFilter = new() { Width = 560 };
+
+    /// <summary>Opens the Activity page showing only one kind of entry (the Now page's "things to check" link).</summary>
+    private void ShowActivity(ActivityFilter filter)
+    {
+        _activityFilter.Select((int)filter);
+        _activity.Filter = filter;
+        ShowPage("activity");
     }
 
     private const string ReportQuestion = "Did FocusGuard close something this PC needs?";
@@ -1459,6 +1535,56 @@ internal sealed class ParentForm : ChromeForm
 
         public event EventHandler? Allow;
         public event EventHandler? Decline;
+    }
+
+    /// <summary>Several apps asked for in one go, each with a tick so the parent can leave some out.</summary>
+    private sealed class AskRow : Panel
+    {
+        private readonly List<(CheckBox Tick, TimeRequest Request)> _ticks = new();
+
+        public AskRow(Ask ask, bool listed, LeftOut leftOut)
+        {
+            const int lineHeight = 28;
+            Height = 52 + (listed ? ask.Items.Count * lineHeight + 8 : 0);
+            BackColor = Theme.CardBg;
+            Margin = new Padding(0, 0, 0, 2);
+            var allow = new FlatButton(listed ? "Allow ticked" : "Review", FlatButton.Kind.Primary);
+            allow.Click += (_, _) => (listed ? Allow : Review)?.Invoke(this, EventArgs.Empty);
+            var decline = new FlatButton("Decline") { Visible = listed };
+            decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
+            var name = Theme.Label(ask.What, Theme.BodyBold);
+            name.Location = new Point(8, 15);
+            var detail = Theme.Label($" · {ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            Controls.AddRange(new Control[] { name, detail, allow, decline });
+            if (listed)
+                foreach (var r in ask.Items)
+                {
+                    var tick = new CheckBox
+                    {
+                        Text = r.ItemName.Replace("&", "&&"), Checked = !leftOut.Has(r.RuleId), AutoSize = false, AutoEllipsis = true, Font = Theme.Body,
+                        ForeColor = Theme.Text, Location = new Point(12, 50 + _ticks.Count * lineHeight), Height = lineHeight, Cursor = Cursors.Hand,
+                    };
+                    tick.CheckedChanged += (_, _) => leftOut.Set(r.RuleId, !tick.Checked);
+                    _ticks.Add((tick, r));
+                    Controls.Add(tick);
+                }
+            Layout += (_, _) =>
+            {
+                detail.Location = new Point(name.Right, 15);
+                decline.Location = new Point(Width - decline.Width - 4, 9);
+                allow.Location = new Point((listed ? decline.Left - 8 : Width - 4) - allow.Width, 9);
+                foreach (var (tick, _) in _ticks) tick.Width = Width - 24;
+            };
+            Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
+        }
+
+        /// <summary>What is ticked, and what isn't.</summary>
+        public (List<TimeRequest> Yes, List<TimeRequest> No) Choice() =>
+            (_ticks.Where(t => t.Tick.Checked).Select(t => t.Request).ToList(), _ticks.Where(t => !t.Tick.Checked).Select(t => t.Request).ToList());
+
+        public event EventHandler? Allow;
+        public event EventHandler? Decline;
+        public event EventHandler? Review;
     }
 
     /// <summary>For the id of one app on no list ("*unlisted*:game.exe"), that app as seen on this PC.</summary>

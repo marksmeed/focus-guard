@@ -52,6 +52,8 @@ public sealed class PhoneLink
         public readonly List<PhoneResult> Results = new();
         /// <summary>The request last alerted for each item, and when.</summary>
         public readonly Dictionary<string, (DateTimeOffset Asked, DateTimeOffset Sent)> Asked = new();
+        /// <summary>When alerts about requests were sent. One alert can be about several items.</summary>
+        public readonly List<DateTimeOffset> AskAlerts = new();
         /// <summary>Other news waiting to be sent, e.g. that another phone was connected.</summary>
         public readonly List<Notice> Notices = new();
         /// <summary>What the alert left at the relay was made from, or null when none is there.</summary>
@@ -354,7 +356,7 @@ public sealed class PhoneLink
             case IpcCommands.SetSiteDefault:
                 return Run(phone, c, new IpcRequest
                 {
-                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin,
+                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin,
                 });
 
             default:
@@ -422,13 +424,16 @@ public sealed class PhoneLink
                 lock (_gate) view.Notices.Remove(notice);
             }
 
-            foreach (var request in status.PendingRequests.Where(r => now - r.At < AlertWindow && r.At >= _started.AddMinutes(-2)))
+            view.AskAlerts.RemoveAll(sent => now - sent >= BusyPeriod);
+            // One alert for everything asked for in one go.
+            foreach (var ask in Asks.From(status.PendingRequests.Where(r => now - r.At < AlertWindow && r.At >= _started.AddMinutes(-2))))
             {
-                if (view.Asked.TryGetValue(request.RuleId, out var last) && (last.Asked == request.At || now - last.Sent < SameItemGap)) continue;
-                if (view.Asked.Values.Count(a => now - a.Sent < BusyPeriod) >= MaxAlertsPerPeriod) break;
+                if (ask.Items.All(r => view.Asked.TryGetValue(r.RuleId, out var last) && (last.Asked == r.At || now - last.Sent < SameItemGap))) continue;
+                if (view.AskAlerts.Count >= MaxAlertsPerPeriod) break;
                 var who = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : _host.PcName;
-                await SendAsync($"{who} asked for more time", $"{request.ItemName}, {ActivityLog.Duration(request.Minutes)}", PhoneSnapshots.AppId(request.RuleId));
-                view.Asked[request.RuleId] = (request.At, now);
+                await SendAsync($"{who} asked for more time", $"{ask.Names}, {ActivityLog.Duration(ask.Minutes)}", PhoneSnapshots.AppId(ask.Items[0].RuleId));
+                view.AskAlerts.Add(now);
+                foreach (var item in ask.Items) view.Asked[item.RuleId] = (item.At, now);
             }
             foreach (var old in view.Asked.Where(a => now - a.Value.Sent > AlertWindow).Select(a => a.Key).ToList()) view.Asked.Remove(old);
         }
@@ -445,7 +450,7 @@ public sealed class PhoneLink
 
         async Task SendAsync(string title, string body, string about)
         {
-            var alert = JsonSerializer.SerializeToUtf8Bytes(new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", waiting = status.PendingRequests.Count }, PhoneSnapshots.Json);
+            var alert = JsonSerializer.SerializeToUtf8Bytes(new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", waiting = Asks.From(status.PendingRequests).Count }, PhoneSnapshots.Json);
             var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(phone.Push.P256dh), PhoneCrypto.Decode(phone.Push.Auth));
             await _relay.PushAsync(pc, token, phone.Push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
         }
