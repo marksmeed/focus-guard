@@ -211,6 +211,7 @@ $adminWrite = $programAcl.Access | Where-Object {
     ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Write) }
 Check 'program folder owned by SYSTEM' ($programAcl.Owner -match 'SYSTEM') $programAcl.Owner
 Check 'program folder: administrators can only read' (-not $adminWrite) (($programAcl.Access | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" }) -join '; ')
+$shutOutAt = Get-Date # from here until the folder is locked again, a FocusGuard program may fail to start
 $victim = Join-Path $programDir 'FocusGuard.Service.deps.json'
 Remove-Item $victim -Force -ErrorAction SilentlyContinue
 Check 'an administrator cannot delete a program file' (Test-Path $victim)
@@ -222,7 +223,6 @@ $back = $false
 for ($i = 0; $i -lt 20 -and -not $back; $i++) { Start-Sleep -Seconds 5; $back = Test-Path $victim }
 Check 'a deleted program file is put back' ($gone -and $back) "deleted=$gone back=$back"
 # Taking the folder and shutting SYSTEM out doesn't stop FocusGuard locking it again.
-$shutOutAt = Get-Date
 takeown /F $programDir /A | Out-Null
 icacls $programDir /deny '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
 $relocked = $false
@@ -254,7 +254,7 @@ Check 'services come back after End task' (((Get-Service FocusGuard).Status -eq 
 # The service log must have no unhandled errors.
 $errors = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
     Where-Object { $_.ProviderName -like '*FocusGuard*' -or $_.Message -like '*FocusGuard*' } |
-    # While SYSTEM was shut out of the program folder (above), FocusGuard can't load its own files, so a start then fails.
+    # While its files were deleted or SYSTEM was shut out (above), FocusGuard can't load them, so a start then fails.
     Where-Object { -not ($shutOutAt -and $_.TimeCreated -ge $shutOutAt -and $_.TimeCreated -le $relockedAt.AddSeconds(5)) }
 foreach ($e in $errors) { Write-Host "EVENT $($e.TimeCreated) $($e.ProviderName): $($e.Message)" }
 # Warnings are shown but don't fail the run (for example what the hosting sent when a signature check failed).
