@@ -26,6 +26,14 @@ function Send([hashtable] $request) {
         return $reader.ReadLine() | ConvertFrom-Json
     } finally { $pipe.Dispose() }
 }
+Add-Type @'
+using System; using System.Runtime.InteropServices;
+public static class FgWindow {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr FindWindow(string type, string title);
+  [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
+  public static bool Showing(string title) { var w = FindWindow(null, title); return w != IntPtr.Zero && IsWindowVisible(w); }
+}
+'@
 function Status { (Send @{ command = 'status' }).status }
 function Check([string] $name, [int] $seconds, [scriptblock] $test) {
     $until = (Get-Date).AddSeconds($seconds)
@@ -85,6 +93,7 @@ Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; sche
 Check 'A minute of warning comes first' 5 { $t = (Status).pcTime; $t -and $t.secondsLeft -gt 40 -and -not $t.signedInOutside -and $t.opensAt }
 Start-Sleep 4
 Picture 'warning'
+Check 'The time left shows at the top of the screen' 3 { [FgWindow]::Showing('FocusGuard time left') }
 Check 'The child can ask for more time' 1 { (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
 Check 'The parent sees the request' 3 { (Status).pendingRequests | Where-Object { $_.ruleId -eq '*pc*' -and $_.itemName -eq 'PC time' } }
 Check 'The screen locks when the minute is up' 75 { (SessionState) -notin 'Active', 'gone' }
