@@ -78,6 +78,10 @@ public sealed record PhoneCommand
     /// <summary>For "setSiteGroup": a website, or a ready-made group of them ("group:porn").</summary>
     public string? Site { get; init; }
     public string? NewPin { get; init; }
+    /// <summary>For "sendReport": the report the parent was shown, by the id of the command that asked for it.</summary>
+    public string? Report { get; init; }
+    public string? Note { get; init; }
+    public string? Email { get; init; }
     public string? Phone { get; init; }
     public PushSubscription? Push { get; init; }
 }

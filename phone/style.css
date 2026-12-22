@@ -171,6 +171,10 @@ fieldset.card legend { float: left; width: 100%; margin-bottom: .25rem; font-siz
 main.setup > p + .note, main.setup > .quiet + .quiet { margin-top: 1rem; }
 main.setup form > .quiet { margin-bottom: 1rem; }
 .setting + .secondary, .secondary + .setting { margin-top: .75rem; }
+.field textarea { display: block; width: 100%; min-height: 5rem; margin-top: .375rem; padding: .75rem .875rem; border: 1px solid var(--control); border-radius: .75rem; background: var(--card); color: inherit; font: inherit; font-size: 1rem; font-weight: 400; resize: vertical; }
+.sheet progress { display: block; width: 100%; height: .5rem; margin: 1rem 0; accent-color: var(--accent); }
+.sheet a { color: var(--accent-dark); }
+.report { max-height: 14rem; margin: .75rem 0 1rem; padding: .75rem; overflow: auto; border: 1px solid var(--line); border-radius: .75rem; font: .8125rem/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
 #lock .field { margin-top: 1.25rem; text-align: left; }
 #lock > .link { margin-top: 1rem; }
 #lock > p { margin-bottom: .75rem; text-align: left; }

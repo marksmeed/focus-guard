@@ -16,6 +16,11 @@ public interface IPhoneHost
     List<ActivityEntry> Activity(DateTimeOffset now);
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
+    /// <summary>The report a parent can send to FocusGuard (<see cref="AppReport"/>). Can take a minute.</summary>
+    Task<string> MakeReportAsync() => throw new NotSupportedException();
+    Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>Something is ready for a phone that is waiting for it.</summary>
+    void CheckNow() { }
     /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
     void PhoneChanged(string phoneName, string what);
     PhoneLinkData LoadLink();
@@ -58,7 +63,16 @@ public sealed class PhoneLink
         public readonly List<Notice> Notices = new();
         /// <summary>What the alert left at the relay was made from, or null when none is there.</summary>
         public string? Alarm;
+        /// <summary>The report this phone asked for last, once it is made. Kept until it is sent or gets old.</summary>
+        public PhoneReport? Report;
+        /// <summary>The id of the command that asked for the report being made now, or null.</summary>
+        public string? MakingReport;
+        /// <summary>One may be at the relay. True at first, because one could be left from before a restart.</summary>
+        public bool ReportShown = true;
     }
+
+    private sealed record PhoneReport(string Id, string? Text, string? Error, DateTimeOffset At);
+    private static readonly TimeSpan ReportLife = TimeSpan.FromMinutes(30);
 
     private sealed record Notice(string Title, string Body, DateTimeOffset At);
 
@@ -341,6 +355,19 @@ public sealed class PhoneLink
             case "removePhone":
                 return c.Phone is not null && Remove(c.Phone) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
 
+            case IpcCommands.MakeReport:
+                MakeReport(phone.Id, c.Id);
+                return new PhoneResult(c.Id, true);
+
+            case IpcCommands.SendReport:
+                PhoneReport? report;
+                lock (_gate) report = ViewOf(phone.Id).Report;
+                // Only what the parent was shown is ever sent.
+                if (report?.Text is null || report.Id != c.Report) return new PhoneResult(c.Id, false, "That report is too old. Make a new one, then send it.");
+                var sent = await _host.SendReportAsync(report.Text, c.Note, c.Email, SummaryOf(phone), ct);
+                if (sent.Ok) lock (_gate) if (ViewOf(phone.Id).Report == report) ViewOf(phone.Id).Report = null;
+                return new PhoneResult(c.Id, sent.Ok, sent.Error);
+
             case IpcCommands.SetAppGroup:
                 var app = _host.Status(_host.Now).SeenApps.FirstOrDefault(a => PhoneSnapshots.AppId(a.Path) == c.App);
                 if (app is null) return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
@@ -366,9 +393,36 @@ public sealed class PhoneLink
         }
     }
 
+    /// <summary>In the background, because it can take a minute and other commands shouldn't wait for it.</summary>
+    private void MakeReport(string phoneId, string id)
+    {
+        var view = ViewOf(phoneId);
+        lock (_gate)
+        {
+            var making = view.MakingReport is not null;
+            view.MakingReport = id; // Asked again: the one being made will do for that.
+            if (making) return;
+        }
+        _ = Task.Run(async () =>
+        {
+            string? text = null;
+            try { text = await _host.MakeReportAsync(); }
+            catch (Exception ex) { _host.Log("The report couldn't be made", ex); }
+            var now = _host.Now;
+            lock (_gate)
+            {
+                view.Report = new PhoneReport(view.MakingReport!, text, text is null ? "The report couldn't be made. Try again." : null, now);
+                view.MakingReport = null;
+            }
+            _host.CheckNow();
+        });
+    }
+
+    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null);
+
     private PhoneResult Run(PairedPhone phone, PhoneCommand c, IpcRequest request)
     {
-        var response = _host.Execute(request, new PhoneSummary(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null));
+        var response = _host.Execute(request, SummaryOf(phone));
         return new PhoneResult(c.Id, response.Ok, response.Error);
     }
 
@@ -391,6 +445,28 @@ public sealed class PhoneLink
         {
             await SendAsync("now", NowOf(status));
             view.Sent["quiet"] = quiet;
+        }
+        PhoneReport? report;
+        lock (_gate)
+        {
+            if (view.Report is { } old && now - old.At > ReportLife) view.Report = null;
+            report = view.Report;
+        }
+        // An empty one takes the last one away.
+        if (report is not null || view.ReportShown)
+        {
+            if (report is not null) view.ReportShown = true;
+            try
+            {
+                await SendAsync("report", new { id = report?.Id, text = report?.Text, error = report?.Error });
+                view.ReportShown = report is not null; // Only once it has gone, so a send that fails is tried again.
+            }
+            catch (RelayException ex) when (ex.Code == "bad slot")
+            {
+                lock (_gate) view.Report = null;
+                view.ReportShown = false;
+                if (report is not null) _host.Log("The relay doesn't take reports yet", ex);
+            }
         }
         if (!watching) return;
         await SendAsync("apps", PhoneSnapshots.Apps(status));

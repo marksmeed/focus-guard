@@ -5,9 +5,11 @@ import { appStore, decode, encode } from './link.js';
 
 const ROUNDS = 600_000;
 const FREE_TRIES = 5;
+const PIN_COUNTS_FOR = 5 * 60_000;
 const WAITS = [1, 2, 5]; // minutes after each wrong PIN from the fifth on; the last one repeats
 
 let lock = null; // { id, salt, hash, rounds, tries, face }
+let pinAt = -Infinity; // when the PIN was last typed, on the same clock; Face ID doesn't count
 let openAt = 0;  // On performance.now(), so changing the phone's clock doesn't shorten a wait.
 
 const save = async next => { await appStore.put(next); lock = next; };
@@ -17,6 +19,15 @@ export async function loadLock() {
   lock = await appStore.get('lock') ?? null;
   if (lock) openAt = performance.now() + waitFor(lock.tries); // Closing the app doesn't skip a wait either.
 }
+/** Turns off Face ID that was turned on before the app warned about it plainly. True until the person has been told. */
+export async function dropOldFace() {
+  if (lock?.face && !lock.faceSure) await save({ ...lock, face: null, faceGone: true });
+  return !!lock?.faceGone;
+}
+export const toldFaceGone = () => save({ ...lock, faceGone: false });
+/** Whether the person holding the phone has just shown that they know the PIN. */
+export const pinJustTyped = () => performance.now() - pinAt < PIN_COUNTS_FOR;
+export const forgetPinTyped = () => { pinAt = -Infinity; };
 export const hasLock = () => lock !== null;
 export const clearLock = async () => { await appStore.delete('lock'); lock = null; openAt = 0; };
 
@@ -27,8 +38,9 @@ async function hashOf(pin, salt, rounds) {
 
 export async function setPhonePin(pin) {
   const salt = encode(crypto.getRandomValues(new Uint8Array(16)));
-  await save({ id: 'lock', salt, hash: await hashOf(pin, salt, ROUNDS), rounds: ROUNDS, tries: 0, face: lock?.face ?? null });
+  await save({ id: 'lock', salt, hash: await hashOf(pin, salt, ROUNDS), rounds: ROUNDS, tries: 0, face: lock?.face ?? null, faceSure: lock?.faceSure ?? false });
   openAt = 0;
+  pinAt = performance.now();
 }
 
 let checking = Promise.resolve();
@@ -44,6 +56,7 @@ async function check(pin) {
   await save({ ...lock, tries: lock.tries + 1 }); // Counted first, so closing the app in the middle doesn't give a free try.
   if (await hashOf(pin, lock.salt, lock.rounds) === lock.hash) {
     await save({ ...lock, tries: 0 });
+    pinAt = performance.now();
     return null;
   }
   const wait = waitFor(lock.tries);
@@ -56,7 +69,7 @@ async function check(pin) {
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 let asking = null;
 
-export const faceOn = () => !!lock?.face;
+export const faceOn = () => !!lock?.face && !!lock.faceSure;
 export const canUseFace = async () => {
   try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
   catch { return false; }
@@ -70,13 +83,13 @@ export async function turnOnFace() {
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'discouraged', userVerification: 'required' }, timeout: 60_000,
   } });
-  await save({ ...lock, face: encode(made.rawId) });
+  await save({ ...lock, face: encode(made.rawId), faceSure: true });
 }
-export const turnOffFace = () => save({ ...lock, face: null });
+export const turnOffFace = () => save({ ...lock, face: null, faceSure: false });
 
 /** Asks the phone to check who is holding it. True only if it did. */
 export async function checkFace() {
-  if (!lock?.face) return false;
+  if (!faceOn()) return false;
   stopAskingFace();
   const mine = asking = new AbortController();
   try {
