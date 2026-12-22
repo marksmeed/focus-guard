@@ -617,6 +617,8 @@ public sealed class PipeServer : BackgroundService
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 1, 120);
         _runtime.UpdateState(s => s with { MaintenanceUntil = now.AddMinutes(minutes) });
         ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
+        // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
+        if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
