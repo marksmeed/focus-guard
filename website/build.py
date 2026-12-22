@@ -124,14 +124,14 @@ HOME = f'''
 <section class="promise"><div class="wrap">
   <div>{I_HOME}<p><strong>Your data stays home</strong><span>Your rules and activity are kept on your PC.</span></p></div>
   <div>{I_HEART}<p><strong>Free, no adverts</strong><span>There is nothing to pay, now or later.</span></p></div>
-  <div>{I_DEVICES}<p><strong>One PC or several</strong><span>With a phone app for parents on the way.</span></p></div>
+  <div>{I_DEVICES}<p><strong>One PC or several</strong><span>With a parent app for your phone, if you want it.</span></p></div>
 </div></section>
 <section id="how"><div class="wrap">
   <h2 class="center">How does FocusGuard work?</h2>
   <ol class="how">
     <li><div class="pic"><img src="/assets/img/how1.jpg" width="250" height="186" alt="FocusGuard listing the apps on the PC."></div><h3>Install FocusGuard</h3><p>To begin with it only lists the apps on the PC. Nothing is blocked.</p></li>
     <li><div class="pic"><img src="/assets/img/how2.jpg" width="256" height="186" alt="Choosing a rule for an app: Always allowed, Set times or Needs approval."></div><h3>Set your rules</h3><p>Choose which apps are always allowed, and which have set times.</p></li>
-    <li><div class="pic"><img src="/assets/img/how3.jpg" width="242" height="186" alt="The parent app: Sam asked for 30 minutes, with Decline and Approve."></div><h3>Allow extra time</h3><p>If your child asks for longer, you can say yes with your PIN.</p></li>
+    <li><div class="pic"><img src="/assets/img/how3.jpg" width="242" height="186" alt="The parent app: Sam asked for 30 minutes, with Decline and Approve."></div><h3>Allow extra time</h3><p>If your child asks for longer, you can say yes at the PC with your PIN, or from your phone.</p></li>
   </ol>
 </div></section>
 <section class="tint"><div class="wrap faq2">
@@ -141,7 +141,7 @@ HOME = f'''
     <details><summary>Who made FocusGuard?</summary><p>I did. I’m Mark Smeed, a parent in the UK, and I made FocusGuard for my own family. It seemed a shame not to share it, so other families are welcome to use it too.</p></details>
     <details><summary>Can my child just close FocusGuard?</summary><p>Not easily. FocusGuard runs as two Windows services, and if one is stopped the other starts it again within a few seconds. Changing the rules or removing FocusGuard needs your PIN. If your child’s account is an administrator, there is an extra option to tick during setup. <a href="/help.html#administrator">More about administrator accounts</a>.</p></details>
     <details><summary>Does FocusGuard block websites as well as apps?</summary><p>Yes, in Chrome, Edge and Brave. You can always allow a site, allow it at set times or block it. A list of school, video, game and social sites is there to start you off, and there are ready-made groups for things like porn, gambling and social media, updated every day. While website rules are on, other browsers such as Firefox are blocked unless you allow them.</p></details>
-    <details><summary>Do I need the phone app?</summary><p>No. Everything can be done at the PC with your PIN. The phone app isn’t out yet, but when it is, you will be able to say yes to extra time without getting up from the sofa.</p></details>
+    <details><summary>Do I need the phone app?</summary><p>No. Everything can be done at the PC with your PIN. That said, with the parent app on your phone you can say yes to extra time without getting up from the sofa.</p></details>
     <details><summary>Where is my family’s data stored?</summary><p>On your own PC. That includes your rules, the list of apps and the activity history. The <a href="/privacy.html">privacy page</a> explains the few things that do go over the internet, and why.</p></details>
   </div>
 </div></section>
@@ -187,7 +187,7 @@ HOW = f'''
   <div>
   <p class="soon-label">Optional</p>
   <h2>Can I approve requests from my phone?</h2>
-  <p class="prose">Not yet, but I am working on it. The parent app will work on iPhone and Android, and you will connect it to the PC by scanning a QR code. It will be optional, as everything can be done at the PC with your PIN. <a href="/parent-app.html">Read more about the parent app</a>.</p>
+  <p class="prose">Yes. The FocusGuard parent app works on iPhone and Android, and you connect it to the PC by scanning a QR code. It is optional, as everything can be done at the PC with your PIN. <a href="/parent-app.html">Read more about the parent app</a>.</p>
   <p style="margin-top:28px"><a class="btn btn-primary" href="/download.html#start">{WIN}Download free</a></p>
   </div>
 </div></section>
@@ -219,28 +219,28 @@ DOWNLOAD = f'''
   <h2 style="margin-top:40px">What should I do next?</h2>
   <ul class="after">
     <li>{I_CAL}<p><strong>Sort the apps after a day or two, then turn blocking on.</strong><span>Right-click the FocusGuard shield by the clock and choose Parent. FocusGuard keeps itself up to date after that.</span></p></li>
-    <li>{I_PHONE}<p><strong>A phone app for parents is on the way.</strong><span>It will work on iPhone and Android. Until then, everything can be done at the PC. <a href="/parent-app.html">Read about the parent app →</a></span></p></li>
+    <li>{I_PHONE}<p><strong>There is also a parent app for your phone.</strong><span>It works on iPhone and Android and is optional, as everything can be done at the PC. <a href="/parent-app.html">Read about the parent app →</a></span></p></li>
   </ul>
 </div></section>
 '''
 
 PARENT = '''
-<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Coming soon</p><h1>The FocusGuard parent app</h1><p>The parent app isn’t out yet. When it is, you will be able to answer requests for more time from your phone.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
+<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode and sort new apps into groups.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
 <section><div class="wrap">
-  <h2>How will I put it on my phone?</h2>
+  <h2>How do I put it on my phone?</h2>
   <p class="prose">You won’t need an app store, as it is a web app that you add to your home screen.</p>
   <div class="cards two">
-  <div class="card"><h3 style="font-size:1.5rem">iPhone</h3><ol><li>Open <strong>focusguard.uk/app</strong> in Safari.</li><li>Tap the Share button, then <strong>Add to Home Screen</strong>.</li><li>Open FocusGuard from your home screen and allow notifications.</li></ol></div>
-  <div class="card"><h3 style="font-size:1.5rem">Android</h3><ol><li>Open <strong>focusguard.uk/app</strong> in Chrome.</li><li>Tap the menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li><li>Open FocusGuard and allow notifications.</li></ol></div>
+  <div class="card"><h3 style="font-size:1.5rem">iPhone</h3><ol><li>Open <strong>focusguard.uk/app</strong> in Safari.</li><li>Tap the Share button, then <strong>Add to Home Screen</strong>.</li><li>Open FocusGuard from your home screen, and then connect it to the PC. Alerts only work from the home screen, so please do this first.</li></ol></div>
+  <div class="card"><h3 style="font-size:1.5rem">Android</h3><ol><li>Open <strong>focusguard.uk/app</strong> in Chrome.</li><li>Tap the menu, then <strong>Add to Home screen</strong> or <strong>Install app</strong>.</li><li>Open FocusGuard, and then connect it to the PC.</li></ol></div>
   </div>
 </div></section>
 <section class="tint"><div class="wrap prose">
-  <h2>How will I connect it to the PC?</h2>
-  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Choose <strong>Pair a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Add a PC</strong> and scan the code.</li></ol>
+  <h2>How do I connect it to the PC?</h2>
+  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Scan the code</strong> and point your phone at it.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
   <img src="/assets/img/pair-qr.webp" width="520" height="362" alt="A laptop showing an example pairing code." loading="lazy"></div>
-  <p>A second parent will be able to join by scanning a QR code from the first parent’s phone.</p>
-  <h2>Will the messages be private?</h2>
-  <p>Yes. Messages between your phone and your PC will be encrypted, and only your own devices will have the keys. They will pass through the FocusGuard server, but it won’t be able to read them.</p>
+  <p>A second parent can join by scanning a QR code from the first parent’s phone.</p>
+  <h2>Are the messages private?</h2>
+  <p>Yes. Messages between your phone and your PC are encrypted, and only your own devices have the keys. They pass through the FocusGuard server, but it can’t read them.</p>
 </div></section>
 '''
 
@@ -292,7 +292,7 @@ PRIVACY = f'''
   <h2>What happens to my family’s data?</h2>
   <div class="cards two">
     <div class="card row">{I_PC}<p><strong>What stays on your PC</strong><span>Your rules, the list of apps, 30 days of activity, the names of websites opened in the last 30 days (not the pages), and your email address if you add one. Your PIN is stored as a hash, so the PIN itself isn’t saved.</span></p></div>
-    <div class="card row">{I_CLOUD}<p><strong>What passes through the server</strong><span>When the parent app is out, its requests, approvals and updates will pass through the server encrypted. They will be deleted once delivered.</span></p></div>
+    <div class="card row">{I_CLOUD}<p><strong>What passes through the server</strong><span>If you use the parent app, its requests, approvals and updates pass through the server encrypted. What your phone sends is deleted once the PC has it, or after about 10 minutes. The latest update from the PC is kept, still encrypted, until a newer one replaces it.</span></p></div>
     <div class="card row">{I_ID}<p><strong>What the server keeps</strong><span>For the parent app, a pairing ID for each device and the time it last checked in. There are no accounts and it doesn’t ask for names.</span></p></div>
     <div class="card row">{I_EYE}<p><strong>What I will never do</strong><span>I won’t sell or share your data, show adverts, or use tracking cookies or analytics that identify you.</span></p></div>
   </div>
@@ -307,7 +307,7 @@ PRIVACY = f'''
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
     <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. Security logs are kept for up to 14 days. If you send in an idea it is kept, and your email address is only used to reply to you.</dd></div>
-    <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. When the parent app is out, unpairing your phone will remove its ID from the server.</dd></div>
+    <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. Disconnecting your phone removes its ID and its messages from the server.</dd></div>
     <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can email me at <a href="mailto:hello@focusguard.uk">hello@focusguard.uk</a>.</dd></div>
   </dl>
 </div></section>
@@ -335,7 +335,7 @@ PAGES = [
     ("index.html", "FocusGuard: free Windows app to block games during homework", "FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
     ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
-    ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app will let you answer requests for more time from an iPhone or Android phone. It isn’t out yet.", PARENT),
+    ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app lets you answer requests for more time from an iPhone or Android phone. It is free and optional.", PARENT),
     ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
