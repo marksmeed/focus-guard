@@ -886,7 +886,8 @@ public sealed class LimiterRuntime
         try
         {
             // Reads many files, so not while holding the lock.
-            found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor);
+            // The pretend PC used to test the phone app (tools/FakePc) has none to look at.
+            found = OperatingSystem.IsWindows() ? RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor) : new();
             UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
         }
         finally
