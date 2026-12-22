@@ -177,6 +177,7 @@ Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($repl
 
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
+Start-Sleep -Seconds 25 # the Today counts are worked out at most every 20 seconds
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 $reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
 Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
