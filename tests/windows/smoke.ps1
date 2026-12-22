@@ -208,6 +208,12 @@ $gone = -not (Test-Path $victim)
 $back = $false
 for ($i = 0; $i -lt 20 -and -not $back; $i++) { Start-Sleep -Seconds 5; $back = Test-Path $victim }
 Check 'a deleted program file is put back' ($gone -and $back) "deleted=$gone back=$back"
+# Taking the folder and shutting SYSTEM out doesn't stop FocusGuard locking it again.
+takeown /F $programDir /A | Out-Null
+icacls $programDir /deny '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
+$relocked = $false
+for ($i = 0; $i -lt 20 -and -not $relocked; $i++) { Start-Sleep -Seconds 5; $relocked = ((Get-Acl $programDir).Owner -match 'SYSTEM') -and -not ((Get-Acl $programDir).Access | Where-Object { $_.AccessControlType -eq 'Deny' }) }
+Check 'program folder locked again after SYSTEM was shut out' $relocked
 
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status

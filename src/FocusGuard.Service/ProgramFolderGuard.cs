@@ -85,7 +85,10 @@ public sealed class ProgramFolderGuard : BackgroundService
     /// <summary>Exactly SYSTEM (owner, full control), administrators and users (read and run), and nothing inherited.</summary>
     private static bool IsLocked()
     {
-        var security = new DirectoryInfo(Folder).GetAccessControl();
+        DirectorySecurity security;
+        try { security = new DirectoryInfo(Folder).GetAccessControl(); }
+        catch (UnauthorizedAccessException) { return false; } // SYSTEM was shut out: not locked as it should be
+
         if (!security.AreAccessRulesProtected || !System.Equals(security.GetOwner(typeof(SecurityIdentifier)))) return false;
         var rules = security.GetAccessRules(includeExplicit: true, includeInherited: true, typeof(SecurityIdentifier)).Cast<FileSystemAccessRule>().ToList();
         if (rules.Count != 3 || rules.Any(r => r.AccessControlType != AccessControlType.Allow || r.IsInherited)) return false;
@@ -105,7 +108,10 @@ public sealed class ProgramFolderGuard : BackgroundService
                 security.AddAccessRule(new FileSystemAccessRule(sid, rights,
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
             security.SetOwner(System);
+            // If someone took ownership and shut SYSTEM out, take ownership back first (SYSTEM may always do this).
+            DataFolderSecurity.Icacls(log, Folder, "/setowner", "*S-1-5-18");
             new DirectoryInfo(Folder).SetAccessControl(security);
+            DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
             DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/reset", "/T", "/C");
             DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
         }
@@ -198,24 +204,33 @@ public sealed class ProgramFolderGuard : BackgroundService
             // The file's stamp changes whenever it is written or replaced; only then is it hashed again.
             var key = ProgramFiles.KeyFor(path);
             if (key is not null && _keys.TryGetValue(file.Path, out var known) && known == key) continue;
-            if (key is null || Hash(path) != file.Sha256) wrong.Add(file);
+            // A file that can't be read (its permissions were changed, say) counts as wrong, and is put back.
+            string? hash;
+            try { hash = key is null ? null : Hash(path); }
+            catch (Exception) { hash = null; }
+            if (hash != file.Sha256) wrong.Add(file);
             else _keys[file.Path] = key;
         }
 
-        var recorded = new HashSet<string>(manifest.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
-        var newExtras = FilesInFolder().Select(p => Path.GetRelativePath(Folder, p)).Where(p => !recorded.Contains(p)).Where(_extrasTold.Add).ToList();
-        if (newExtras.Count > 0)
-            _runtime.Alert("program-files-added", "FocusGuard's files",
-                $"Files were added to FocusGuard's program folder: {Names(newExtras)}. They aren't part of FocusGuard.", TimeSpan.FromMinutes(30));
-
-        if (wrong.Count == 0) return;
-        var putBack = PutBack(wrong);
-        Lock(_log);
-        _runtime.Alert("program-files", "FocusGuard's files",
+        if (wrong.Count > 0)
+        {
+            Lock(_log);
+            var putBack = PutBack(wrong);
+            _runtime.Alert("program-files", "FocusGuard's files",
             putBack == wrong.Count
                 ? $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). FocusGuard put them back."
                 : $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). Some couldn't be put back: run FocusGuard Setup again to repair it.",
             TimeSpan.FromMinutes(30));
+        }
+
+        var recorded = new HashSet<string>(manifest.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
+        List<string> found;
+        try { found = FilesInFolder().ToList(); }
+        catch (Exception) { return; } // a folder inside can't be read yet; it is locked again next time
+        var newExtras = found.Select(p => Path.GetRelativePath(Folder, p)).Where(p => !recorded.Contains(p)).Where(_extrasTold.Add).ToList();
+        if (newExtras.Count > 0)
+            _runtime.Alert("program-files-added", "FocusGuard's files",
+                $"Files were added to FocusGuard's program folder: {Names(newExtras)}. They aren't part of FocusGuard.", TimeSpan.FromMinutes(30));
     }
 
     private static string Names(IEnumerable<string> paths)
