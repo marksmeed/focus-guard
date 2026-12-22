@@ -293,6 +293,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var item in _nav) item.Selected = item.Key == key;
         if (key == "activity") _ = LoadActivityAsync();
         if (key == "found") _ = _found.LoadAsync();
+        if (key == "settings") _checkHint.Text = CheckHint;
     }
 
     private static Label PageTitle(string text) => new()
@@ -885,19 +886,18 @@ internal sealed class ParentForm : ChromeForm
         radios.Controls.Add(_allowUnlisted, 1, 0);
         _blockUnlisted.Click += async (_, _) => await SetDefaultAsync(Group.Blocked);
         _allowUnlisted.Click += async (_, _) => await SetDefaultAsync(Group.Always);
-        var checkRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 48, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        var checkRow = new TableLayoutPanel { Dock = DockStyle.Bottom, Height = 60, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         checkRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         checkRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var checkHint = Theme.Label("Leave open what is running now, until you sort it on the Apps page.", Theme.Body, Theme.TextSecondary);
-        checkHint.Anchor = AnchorStyles.Left;
+        _checkHint.Anchor = AnchorStyles.Left;
         var checkPrograms = new FlatButton("Check running programs") { Anchor = AnchorStyles.Right };
         checkPrograms.Click += async (_, _) =>
         {
             checkPrograms.SetBusy("Checking…");
-            await SendAsync(new IpcRequest { Command = IpcCommands.CheckPrograms }, "Checked the running programs.");
+            await CheckProgramsAsync();
             if (!IsDisposed) checkPrograms.SetBusy(null);
         };
-        checkRow.Controls.Add(checkHint, 0, 0);
+        checkRow.Controls.Add(_checkHint, 0, 0);
         checkRow.Controls.Add(checkPrograms, 1, 0);
         unlisted.Controls.Add(radios);
         unlisted.Controls.Add(checkRow);
@@ -1007,16 +1007,17 @@ internal sealed class ParentForm : ChromeForm
         emailCard.Controls.Add(emailGrid);
 
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
             (learnCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 924);
+        page.AutoScrollMinSize = new Size(0, 936);
         return page;
     }
 
     // ---------- About ----------
 
+    private readonly Label _lists = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _aboutVersion = Theme.Label("", Theme.Body, Theme.TextSecondary);
 
     private Control BuildAboutPage()
@@ -1050,6 +1051,13 @@ internal sealed class ParentForm : ChromeForm
         upGrid.Controls.Add(upText, 0, 0);
         upGrid.Controls.Add(check, 1, 0);
         updates.Controls.Add(upGrid);
+
+        var lists = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var listsText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, BackColor = Theme.CardBg, WrapContents = false };
+        _lists.MaximumSize = new Size(590, 0);
+        listsText.Controls.Add(Theme.Label("Lists", Theme.CardTitle));
+        listsText.Controls.Add(_lists);
+        lists.Controls.Add(listsText);
 
         var support = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var supGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
@@ -1095,12 +1103,21 @@ internal sealed class ParentForm : ChromeForm
         credits.MaximumSize = new Size(610, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
-        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
+        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (lists, SizeType.Absolute, 164), (support, SizeType.Absolute, 124),
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 890);
+        page.AutoScrollMinSize = new Size(0, 1054);
         return page;
+    }
+
+    private static string ListsText(StatusInfo status)
+    {
+        static string At(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM yyyy, HH:mm");
+        var lines = status.Lists.Select(l => $"{l.Name}: version {l.Version}, {(l.UpdatedAt is { } at ? $"updated {At(at)}" : "came with this version of FocusGuard")}");
+        return string.Join("\n", lines) +
+            $"\n{(status.ListsCheckedAt is { } looked ? $"Last looked for newer ones {At(looked)}." : "Not looked for newer ones yet since FocusGuard started.")} " +
+            "They update without a new version of FocusGuard, and programs they know are sorted by themselves.";
     }
 
     private static void OpenLink(string url)
@@ -1114,6 +1131,33 @@ internal sealed class ParentForm : ChromeForm
     {
         var version = _last?.AppVersion is { Length: > 0 } v ? v : "";
         return "https://focusguard.uk/contact.html" + (version.Length > 0 ? "?v=" + Uri.EscapeDataString(version) : "");
+    }
+
+    private const string CheckHint = "Finds running programs to sort, and suggests what to do with each.";
+    /// <summary>Beside the button. After a check with nothing to sort it says so, until the page is opened again.</summary>
+    private readonly Label _checkHint = Theme.Label(CheckHint, Theme.Body, Theme.TextSecondary);
+
+    private async Task CheckProgramsAsync()
+    {
+        var response = await SendFoundAsync(new IpcRequest { Command = IpcCommands.CheckPrograms });
+        if (!IsDisposed && !IsLocked) ShowChecked(response);
+    }
+
+    /// <summary>What the check found: the programs waiting to be sorted, or that there is nothing to do.</summary>
+    private void ShowChecked(IpcResponse response)
+    {
+        if (!response.Ok) { ShowMessage(false, response.Error); return; }
+        var waiting = _allSeen.Count(a => a.Unchecked);
+        var answer = RunningScan.Answer(response.LeftOpen ?? 0, waiting, response.ChildSignedIn != false);
+        if (waiting == 0)
+        {
+            _checkHint.Text = answer;
+            ShowMessage(true, null); // Nothing left over from an earlier check.
+            return;
+        }
+        ShowMessage(true, answer, seconds: 20);
+        _found.ShowLeftOpen();
+        ShowPage("found");
     }
 
     private async Task SetDefaultAsync(Group group)
@@ -1226,6 +1270,7 @@ internal sealed class ParentForm : ChromeForm
             _todayLink.LinkColor = Theme.Accent;
         }
         FitToday();
+        _lists.Text = ListsText(status);
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;
@@ -1672,8 +1717,8 @@ internal sealed class ParentForm : ChromeForm
     {
         null => "",
         0 => " Every running program is known or sorted.",
-        1 => " 1 unknown program was left open. Sort it under New on the Apps page.",
-        _ => $" {count} unknown programs were left open. Sort them under New on the Apps page.",
+        1 => " 1 unknown program was left open. Sort it on the What we found page.",
+        _ => $" {count} unknown programs were left open. Sort them on the What we found page.",
     };
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)
@@ -1687,8 +1732,11 @@ internal sealed class ParentForm : ChromeForm
         return response.Ok;
     }
 
-    private void ShowMessage(bool ok, string? text)
+    private void ShowMessage(bool ok, string? text) => ShowMessage(ok, text, seconds: 6);
+
+    private void ShowMessage(bool ok, string? text, int seconds)
     {
+        _toastTimer.Interval = seconds * 1000;
         _toast.ForeColor = ok ? Theme.Ok : Theme.Stop;
         _toast.Text = text;
         _toastTimer.Stop();

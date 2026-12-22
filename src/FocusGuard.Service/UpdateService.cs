@@ -51,7 +51,11 @@ public sealed class UpdateService : BackgroundService
 
             var reopenParent = _reopenParent;
             _reopenParent = false;
-            if (!_runtime.Config.AutoUpdate) continue;
+            if (!_runtime.Config.AutoUpdate)
+            {
+                _runtime.SettleChecked(); // The lists inside a version the parent installed can know more too.
+                continue;
+            }
             try
             {
                 await RefreshAppListAsync(stoppingToken);
@@ -101,6 +105,7 @@ public sealed class UpdateService : BackgroundService
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.CategoriesUrl, Updates.CategoriesUrl + ".sig", "app list", ct);
         if (signed is null) return; // Not published yet, or not valid: the built-in list is used.
+        _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         if (data.Length > 1024 * 1024) return;
         var list = AppCategories.Parse(data);
@@ -117,6 +122,7 @@ public sealed class UpdateService : BackgroundService
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.KnownProgramsUrl, Updates.KnownProgramsUrl + ".sig", "list of known programs", ct);
         if (signed is null) return;
+        _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = KnownPrograms.Parse(data);
         var lastUsed = ConfigVault.LoadKnownProgramsVersion();
@@ -133,6 +139,7 @@ public sealed class UpdateService : BackgroundService
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.SchoolSitesUrl, Updates.SchoolSitesUrl + ".sig", "list of school sites", ct);
         if (signed is null) return;
+        _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = SchoolSites.Parse(data);
         if (list.Version <= SchoolSites.Current.Version) return;

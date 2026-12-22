@@ -275,7 +275,11 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now, phone),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
         IpcCommands.SetStartup => SetStartup(request, now, phone),
-        IpcCommands.CheckPrograms => IpcResponse.Success(null) with { LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now) },
+        IpcCommands.CheckPrograms => IpcResponse.Success(null) with
+        {
+            ChildSignedIn = SessionLauncher.AllSessions().Any(id => _runtime.IsSessionLimited(id) == true),
+            LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now),
+        },
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) },

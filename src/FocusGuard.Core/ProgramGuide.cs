@@ -79,6 +79,8 @@ public sealed record FoundItem
     public string? InGroupId { get; init; }
     /// <summary>Blocking apps on no list would close it.</summary>
     public bool WouldClose { get; init; }
+    /// <summary>Running when the programs were checked, and open until a parent chooses.</summary>
+    public bool LeftOpen { get; init; }
     /// <summary>What FocusGuard would be told about it, when it is one that can be sent. Null when it never is.</summary>
     public UnknownProgram? Send { get; init; }
     /// <summary>When it came onto the list, so that a parent has a day to take it off.</summary>

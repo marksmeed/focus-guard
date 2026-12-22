@@ -280,6 +280,9 @@ Check 'checking programs needs the PIN' (-not $reply.ok)
 $took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'checkPrograms'; pin = '4821' } }
 $row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
 Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
+Check 'the check says how many it found and that the child is signed in' ($reply.leftOpen -ge 1 -and $reply.childSignedIn -eq $true) "$($reply.leftOpen) $($reply.childSignedIn)"
+$lists = @($reply.status.lists | ForEach-Object { "$($_.name) $($_.version)" })
+Check 'the About page has the three lists' ($lists.Count -eq 3 -and -not ($lists -match ' 0$')) ($lists -join ', ')
 Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
 $reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
 $before = & $service check-app "$scan\unknown.exe"
