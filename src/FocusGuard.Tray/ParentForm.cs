@@ -38,10 +38,7 @@ internal sealed class ParentForm : ChromeForm
         Invalidate(false);
     }
     private readonly Dictionary<string, Control> _pages = new();
-    // The mode in a line across the top of every page but Now, which has the card.
-    private readonly Label _modeStrip = new() { Dock = DockStyle.Left, AutoSize = false, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, Cursor = Cursors.Hand, Padding = new Padding(38, 0, 0, 0) };
-    private Color _modeColour = Theme.Accent;
-    // When the rules on a page aren't being used yet: says so in the warning colour, with a button that fixes it.
+    // While blocking is off, the pages with rules say so in the warning colour, with a button that turns it on.
     private readonly Panel _notInForce = new() { Dock = DockStyle.Top, Height = 46, BackColor = Theme.WindowBg, Visible = false, Padding = new Padding(0, 0, 0, 8) };
     private readonly Label _notInForceText = new() { Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, ForeColor = Theme.Warn, BackColor = Theme.WarnBg, Padding = new Padding(12, 0, 8, 0) };
     private readonly FlatButton _notInForceFix = new("Turn blocking on", FlatButton.Kind.Primary) { Dock = DockStyle.Right };
@@ -225,15 +222,6 @@ internal sealed class ParentForm : ChromeForm
         _notInForce.Controls.Add(warnRow);
         _notInForceFix.Click += async (_, _) => { if (_notInForceAction is { } fix) await fix(); };
         _content.Controls.Add(_notInForce);
-        _modeStrip.Click += (_, _) => ShowPage("now");
-        _modeStrip.Paint += (_, e) =>
-        {
-            // A dot in the mode's colour before the words, as on the Now card's badge.
-            using var dot = new SolidBrush(_modeColour);
-            e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
-            var d = 8 * DeviceDpi / 96;
-            e.Graphics.FillEllipse(dot, 24 * DeviceDpi / 96, (_modeStrip.Height - d) / 2, d, d);
-        };
 
         Controls.Add(_content);
         Controls.Add(BuildNav());
@@ -328,8 +316,7 @@ internal sealed class ParentForm : ChromeForm
         close.Click += (_, _) => Close();
         max.Click += (_, _) => ToggleMaximise();
         min.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        strip.Controls.AddRange(new Control[] { _modeStrip, min, max, close });
-        _modeStrip.BringToFront();
+        strip.Controls.AddRange(new Control[] { min, max, close });
         DragFrom(strip);
         Controls.Add(strip);
         strip.BringToFront();
@@ -341,7 +328,7 @@ internal sealed class ParentForm : ChromeForm
         _idle.Reset();
         foreach (var (k, page) in _pages) page.Visible = k == key;
         _page = key;
-        ShowModeStrip();
+        ShowNotInForce();
         foreach (var item in _nav) item.Selected = item.Key == key;
         if (key == "activity") _ = LoadActivityAsync();
         if (key == "found") _ = _found.LoadAsync();
@@ -668,11 +655,7 @@ internal sealed class ParentForm : ChromeForm
         }
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         _statusTitle.Text = title;
-        _modeColour = _statusBadge.Tint;
-        _modeStrip.Text = $"Mode right now: {title}";
-        // Only as wide as its words, so the rest of the strip still drags the window.
-        _modeStrip.Width = Math.Min(_modeStrip.Padding.Left + TextRenderer.MeasureText(_modeStrip.Text, _modeStrip.Font).Width + 8, Math.Max(100, ClientSize.Width - 420));
-        ShowModeStrip();
+        ShowNotInForce();
         _tiles[0].Hint = "Only what you’ve chosen on the Homework page works";
         _tiles[0].Invalidate();
         _statusSub.Text = sub;
@@ -690,10 +673,8 @@ internal sealed class ParentForm : ChromeForm
         FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
     }
 
-    private void ShowModeStrip()
+    private void ShowNotInForce()
     {
-        _modeStrip.Visible = _page != "now" && _last is not null;
-        _modeStrip.Invalidate();
         if (_last is not { } s) return;
         var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime" or "found";
         string? line = null, button = null;
@@ -707,12 +688,6 @@ internal sealed class ParentForm : ChromeForm
                 ShowMessage(true, "Checking what is running first. This can take a minute.");
                 await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = true }, "Blocking is on.");
             };
-        }
-        else if (_page is "apps" or "schedule" && s.Enabled && s.Learning is { Finished: false } learning)
-        {
-            line = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}, so apps it doesn’t know stay open, except in homework mode.";
-            button = "See what it found";
-            fix = () => { ShowPage("found"); return Task.CompletedTask; };
         }
         _notInForce.Visible = line is not null;
         if (line is null) return;
@@ -1417,6 +1392,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlowLayoutPanel _groupPills = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
     private readonly TextBox _groupName = new() { Font = Theme.Body };
     private readonly Label _groupApps = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, MaximumSize = new Size(640, 0) };
+    private FlowLayoutPanel? _groupInfo;
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly FlatButton _saveGroup = new("Save", FlatButton.Kind.Primary);
@@ -1496,7 +1472,7 @@ internal sealed class ParentForm : ChromeForm
         _limitTip.SetToolTip(_weekendLimit, "The most time on Saturdays and Sundays. Same uses the school-day limit.");
         weekendRow.Controls.Add(_weekendLimit);
 
-        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
+        var info = _groupInfo = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
         info.Controls.Add(_groupSummary);
         info.Controls.Add(_groupApps);
 
@@ -1611,7 +1587,7 @@ internal sealed class ParentForm : ChromeForm
             : _grid.IsFull ? "Allowed all day, every day, up to the daily limit."
             : windows.Count == 0 ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
             : "Allowed: " + string.Join(" · ", windows.Select(Format.Times)) + ".")
-            + (InHomework ? " Works in homework mode too (change that on the Homework page)." : " Closes in homework mode (change that on the Homework page).");
+            + (InHomework ? " Works in homework mode too." : " Closes in homework mode.");
         var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName)
             .Concat((_last?.Sites ?? new List<SiteSummary>()).Where(s => s.GroupId == _groupId && s.Group == Group.Scheduled).Select(s => s.Name + " website"))
             .Distinct().OrderBy(n => n).ToList();
@@ -1623,6 +1599,9 @@ internal sealed class ParentForm : ChromeForm
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.
         if (_groupId == AppGroups.UtilitiesId && AllDayNoLimit) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
+        // As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.
+        if (_groupInfo is { } info)
+            info.Height = Math.Max(64, info.Padding.Vertical + _groupSummary.PreferredHeight + _groupSummary.Margin.Vertical + _groupApps.PreferredHeight + _groupApps.Margin.Vertical);
         _usedToday.Text = limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
