@@ -768,8 +768,8 @@ internal sealed class ParentForm : ChromeForm
         emailCard.Controls.Add(emailGrid);
 
 
-        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 198),
-            (sortCard, SizeType.Absolute, 110), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+        return Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
+            (sortCard, SizeType.Absolute, 104), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
     }
 
     // ---------- About ----------
