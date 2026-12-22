@@ -93,7 +93,7 @@ internal sealed class BrowserWindows
             // Many people have a new tab page that comes from an extension. The browser shows no address for it, as for
             // its own, and starts with the address bar ready to type in. That's not a page someone went to.
             if (string.IsNullOrEmpty(text)) _inExtension[window] = null;
-            return _inExtension.TryGetValue(window, out var before) && before == typing ? page : "";
+            return SiteNames.PageFromAddress(text) == typing || (_inExtension.TryGetValue(window, out var before) && before == typing) ? page : "";
         }
         catch (Exception ex) when (ex is COMException or InvalidCastException or UnauthorizedAccessException)
         {
