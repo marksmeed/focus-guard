@@ -232,6 +232,7 @@ $chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
 Check 'Groups: nothing to check while unlisted sites are blocked' 5 { -not (Get-Item $chromeKey).GetValue('ProxySettings') }
 $allDay = @(@{ days = @(0..6); start = '00:00:00'; end = '00:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
+Start-Sleep 10 # The hidden tab from before is being blocked.
 Open 'https://www.chess.com/'
 Check 'Groups: a game site on the list opens by itself at Games times' 60 { OpenPage 'chess.com' }
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = @() } } | Out-Null

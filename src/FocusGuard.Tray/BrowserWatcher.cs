@@ -246,7 +246,8 @@ internal sealed class BrowserWatcher : IDisposable
             browsers.Reload(window.Handle);
             Thread.Sleep(600);
         }
-        if (moved) browsers.Select(current);
+        // Go back, unless a tab has been opened in the meantime: that one is what the child wants to see.
+        if (moved && browsers.Tabs(window.Handle).Count <= tabs.Count) browsers.Select(current);
     }
 
     private static void Kill(int processId)
