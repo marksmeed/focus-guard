@@ -268,6 +268,8 @@ public sealed class PipeServer : BackgroundService
     }
 
     private DateTimeOffset _lastWrongPinLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset? _lockLogged;
+    private DateTimeOffset _lastWrongCodeLogged = DateTimeOffset.MinValue;
 
     private string? CheckPin(string? pin, DateTimeOffset now, bool allowWhenUnset)
     {
@@ -281,10 +283,12 @@ public sealed class PipeServer : BackgroundService
         var (ok, lockedUntil) = _runtime.PinAttempts.Check(() => PinHasher.Verify(pin, stored), now);
         if (ok) return null;
         _log.LogWarning("Wrong parent PIN entered");
-        // Every guess is logged, but not hundreds a minute if something keeps trying while the PIN is locked.
-        if (lockedUntil is null || now - _lastWrongPinLogged > TimeSpan.FromMinutes(1))
+        // Every guess is logged, and each new lock, but not hundreds a minute if something keeps trying while it's locked.
+        var newLock = lockedUntil is { } l && l != _lockLogged;
+        if (lockedUntil is null || newLock || now - _lastWrongPinLogged > TimeSpan.FromMinutes(1))
         {
             _lastWrongPinLogged = now;
+            if (newLock) _lockLogged = lockedUntil;
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Alert, "Parent PIN",
             lockedUntil is { } locked ? $"Wrong PIN typed at this PC. Locked until {TimeText(locked)}." : "Wrong PIN typed at this PC"));
         }
@@ -406,7 +410,11 @@ public sealed class PipeServer : BackgroundService
         if (error is not null)
         {
             _log.LogWarning("Wrong PIN reset code");
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Alert, "Forgot PIN", "Wrong code typed to change the PIN"));
+            if (now - _lastWrongCodeLogged > TimeSpan.FromMinutes(1))
+            {
+                _lastWrongCodeLogged = now;
+                _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Alert, "Forgot PIN", "Wrong code typed to change the PIN"));
+            }
             return IpcResponse.Fail(error);
         }
         try

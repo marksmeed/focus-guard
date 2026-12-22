@@ -75,16 +75,32 @@ internal sealed class ParentForm : ChromeForm
     public bool IsLocked { get; private set; }
 
     /// <summary>Raised when the panel locks itself after <see cref="IdleLimit"/> with no use.</summary>
-    public event EventHandler? Locked;
+    public event EventHandler<string>? Locked;
 
-    private void Lock()
+    private void Lock(string why = "Nobody had used it for 5 minutes.")
     {
         if (IsLocked || IsDisposed) return;
         IsLocked = true;
+        // A message box or menu left open isn't one of OwnedForms; with no PIN, anything it sends is refused
+        // (and isn't counted as a wrong guess).
+        _pin = "";
         // Close anything open on top of the panel (a menu, a question, a dialog) so nothing is left usable.
         foreach (var owned in OwnedForms) owned.Close();
         Hide();
-        Locked?.Invoke(this, EventArgs.Empty);
+        Locked?.Invoke(this, why);
+    }
+
+    /// <summary>
+    /// Sends a request from the panel. If the service says the PIN is wrong (it was changed on a phone, say), the panel
+    /// locks instead of sending the old PIN again and again.
+    /// </summary>
+    private async Task<IpcResponse> SendChecked(IpcRequest request)
+    {
+        var response = await PipeClient.SendAsync(request);
+        if (!response.Ok && !IsLocked && response.Error is { } error
+            && (error.StartsWith("Wrong PIN", StringComparison.Ordinal) || error.StartsWith("Too many wrong PINs", StringComparison.Ordinal)))
+            Lock("The PIN has changed. Type the new PIN to carry on.");
+        return response;
     }
 
     /// <summary>Shows the panel again after the PIN was typed, exactly as it was left.</summary>
@@ -131,7 +147,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
-        _phones = new PhonesPage(request => PipeClient.SendAsync(request with { Pin = _pin }), ShowMessage);
+        _phones = new PhonesPage(request => SendChecked(request with { Pin = _pin }), ShowMessage);
         _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
         _pages["about"] = BuildAboutPage();
@@ -656,7 +672,7 @@ internal sealed class ParentForm : ChromeForm
         _idle.Reset();
         foreach (var app in apps)
         {
-            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, GroupId = groupId, Pin = _pin });
+            var response = await SendChecked(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, GroupId = groupId, Pin = _pin });
             if (!response.Ok) { ShowMessage(false, response.Error); return; }
             if (response.Status is not null) ShowStatus(response.Status);
         }
@@ -1116,7 +1132,7 @@ internal sealed class ParentForm : ChromeForm
             Schedule = _grid.GetWindows(),
             DailyLimitMinutes = _limit.SelectedValue is int m && m > 0 ? m : null,
         };
-        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         if (response.Status is not null) ShowStatus(response.Status);
@@ -1131,7 +1147,7 @@ internal sealed class ParentForm : ChromeForm
         var names = (_last?.Groups ?? new List<AppGroup>()).Select(g => g.Name).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         var name = "New group";
         for (var n = 2; names.Contains(name); n++) name = $"New group {n}";
-        var response = await PipeClient.SendAsync(new IpcRequest
+        var response = await SendChecked(new IpcRequest
         {
             Command = IpcCommands.SaveGroup, Pin = _pin,
             AppGroup = new AppGroup { Name = name, Schedule = AppGroups.StarterSchedule() },
@@ -1150,7 +1166,7 @@ internal sealed class ParentForm : ChromeForm
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
         if (MessageBox.Show(this, $"Delete {group.Name}? Its apps and websites will be blocked until you sort them again.", "FocusGuard",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.DeleteGroup, GroupId = group.Id, Pin = _pin });
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.DeleteGroup, GroupId = group.Id, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         _groupId = null;
@@ -1189,7 +1205,7 @@ internal sealed class ParentForm : ChromeForm
     {
         _idle.Reset();
         _reportButton.Enabled = false;
-        var made = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.MakeReport, Pin = _pin });
+        var made = await SendChecked(new IpcRequest { Command = IpcCommands.MakeReport, Pin = _pin });
         if (IsDisposed) return;
         _reportButton.Enabled = true;
         if (!made.Ok || made.Report is null) { ShowMessage(false, made.Error ?? "The report couldn't be made."); return; }
@@ -1202,7 +1218,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task LoadActivityAsync()
     {
         _activityLoaded = DateTime.Now;
-        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Activity, Pin = _pin });
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.Activity, Pin = _pin });
         if (!response.Ok || response.Activity is null) return;
         var entries = response.Activity;
         _activity.SetEntries(entries);
@@ -1217,7 +1233,7 @@ internal sealed class ParentForm : ChromeForm
     {
         _idle.Reset();
         UseWaitCursor = true;
-        var response = await PipeClient.SendAsync(request with { Pin = _pin });
+        var response = await SendChecked(request with { Pin = _pin });
         UseWaitCursor = false;
         ShowMessage(response.Ok, response.Ok ? successMessage : response.Error);
         if (response.Ok && response.Status is not null) ShowStatus(response.Status);
@@ -1457,6 +1473,7 @@ internal sealed class IdleWatch : IMessageFilter, IDisposable
     private readonly Form _form;
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 10_000 };
     private long _lastInput = Environment.TickCount64;
+    private Point _lastPointer = Cursor.Position;
 
     public event EventHandler? TimedOut;
 
@@ -1479,7 +1496,16 @@ internal sealed class IdleWatch : IMessageFilter, IDisposable
         {
             case WM_KEYDOWN or WM_SYSKEYDOWN or WM_MOUSEMOVE or WM_LBUTTONDOWN or WM_RBUTTONDOWN or WM_MBUTTONDOWN
                 or WM_MOUSEWHEEL or WM_NCMOUSEMOVE or WM_NCLBUTTONDOWN:
-                if (BelongsToForm(m.HWnd)) Reset();
+                if (!BelongsToForm(m.HWnd)) break;
+                // Windows also sends a mouse move when the window under a still pointer changes (the panel redraws
+                // with each status), so only a pointer that really moved counts.
+                if (m.Msg is WM_MOUSEMOVE or WM_NCMOUSEMOVE)
+                {
+                    var at = Cursor.Position;
+                    if (at == _lastPointer) break;
+                    _lastPointer = at;
+                }
+                Reset();
                 break;
         }
         return false; // only watching
