@@ -282,7 +282,8 @@ internal sealed class BrowserWatcher : IDisposable
             if (page is null) continue;
             // The tab may be on a different page from the one remembered, with a rule of its own.
             var verdict = Ask(showing, new List<string> { page }).Verdicts?.FirstOrDefault(v => v.Page == page);
-            if (verdict is { CloseNow: false }) _tabsTried[key] = (now + TabRetryAfter, tries);
+            if (verdict is { Allowed: true }) _tabsTried[key] = (now + TabRetryAfter, tries);
+            else if (verdict is { CloseNow: false }) _tabsTried[key] = (now + TabRetrySoon, tries - 1); // In its countdown, so not a try.
             if (verdict is not { CloseNow: true }) continue;
             browsers.Reload(window.Handle);
             Thread.Sleep(600);
