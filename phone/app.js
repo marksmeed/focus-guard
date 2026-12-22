@@ -13,7 +13,7 @@ const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h'], [ALL_DAY, 
 const LOCK_AFTER = 60_000; // out of sight for this long
 const UNLISTED = '*unlisted*';
 
-const { iPhone, installed } = window.device; // from manifest.js
+const { iPhone, installed, look, colours, iconFile } = window.device; // from manifest.js
 
 let pcs = [];
 let pc = null;            // the PC on screen
@@ -1072,12 +1072,36 @@ function welcome() {
 
 /** iPhone keeps a Home Screen app's data apart from Safari's, so the app has to be added before it is connected. */
 function addToHome(code) {
-  page(title('Add FocusGuard to your Home Screen'),
-    h('p', {}, 'On iPhone, alerts only work from the Home Screen. Do this first, then connect.'),
-    steps(['Tap Share ', icon('share', 'inline'), ' in Safari. On newer iPhones it’s in the ••• menu.'], ['Choose Add to Home Screen ', icon('add', 'inline'), ', then Add.'], code ? 'Open FocusGuard from your Home Screen and choose a PIN. It connects to the PC from there.' : 'Open FocusGuard from your Home Screen and tap Scan the code.'),
+  if (!look) { chooseIcon(code); return; }
+  page(title('Add it to your Home Screen'),
+    h('p', { class: 'home-icon' }, h('img', { src: iconFile(look.colour), alt: '' }), h('b', {}, look.name)),
+    h('button', { class: 'link', onclick: () => chooseIcon(code) }, 'Change the name or colour'),
+    steps(['Tap Share ', icon('share', 'inline'), ' in Safari. On newer iPhones it’s in the ••• menu.'], ['Choose Add to Home Screen ', icon('add', 'inline'), ', then Add.'], code ? `Open ${look.name} from your Home Screen and choose a PIN. It connects to the PC from there.` : `Open ${look.name} from your Home Screen and tap Scan the code.`),
     code && h('p', { class: 'quiet' }, 'Do this while the code still shows on the PC. If the app asks for the code, scan it again.'),
-    code && h('p', { class: 'quiet' }, 'Already have FocusGuard on your Home Screen? Open that instead, go to Settings and tap Connect another PC.'),
-    h('button', { class: 'link', onclick: () => { history.replaceState(null, '', location.pathname); if (code) nameIt(code); else scan(); } }, 'Carry on in Safari without alerts'));
+    inSafari(code));
+}
+const inSafari = code => h('button', { class: 'link', onclick: () => { history.replaceState(null, '', location.pathname); if (code) nameIt(code); else scan(); } }, 'Carry on in Safari without alerts');
+
+/** iPhone fixes an icon's name and picture when it is added, so they are chosen first. manifest.js uses them when the page loads again. */
+function chooseIcon(code) {
+  const error = h('p', { class: 'error', role: 'alert' });
+  const chosen = look?.colour ?? 'teal';
+  page(title('Choose your Home Screen icon'),
+    h('p', {}, 'On iPhone, FocusGuard needs to be on your Home Screen to send you alerts. The name and colour can’t be changed after you add it.'),
+    h('form', { onsubmit: e => {
+      e.preventDefault();
+      const { name, colour } = Object.fromEntries(new FormData(e.target));
+      if (!name.trim()) { error.textContent = 'Type a name, such as Sam’s PC.'; return; }
+      sessionStorage.look = JSON.stringify({ code: code ? location.hash : '', name: name.trim(), colour });
+      location.reload();
+    } },
+      h('label', { class: 'field' }, 'Name', h('input', { name: 'name', value: look?.name ?? (code?.name || 'FocusGuard'), maxlength: '24', autocomplete: 'off', 'aria-describedby': 'name-hint', oninput: () => { error.textContent = ''; } }),
+        error, h('small', { id: 'name-hint' }, 'Long names are cut short under the icon. About 12 letters fit.')),
+      h('fieldset', { class: 'colours' }, h('legend', {}, 'Colour'), Object.entries(colours).map(([key, label]) =>
+        h('label', {}, h('input', { type: 'radio', name: 'colour', value: key, checked: key === chosen }), h('img', { src: iconFile(key), alt: '' }), h('span', {}, label)))),
+      h('button', { class: 'primary' }, 'Next')),
+    code && h('p', { class: 'quiet' }, 'Already have FocusGuard on your Home Screen? One icon can look after several PCs. Open it, go to Settings and tap Connect another PC.'),
+    inSafari(code));
 }
 
 async function scan() {

@@ -37,7 +37,7 @@ internal static class Program
         form.ShowStatus(status);
         showPage.Invoke(form, new object[] { "phones" });
         Save("phones-none");
-        phones.ShowOffer(new PhoneOffer("https://focusguard.uk/app/#1." + new string('a', 22) + "." + new string('b', 22) + "." + new string('C', 87), DateTimeOffset.Now.AddMinutes(15)));
+        phones.ShowOffer(new PhoneOffer("https://focusguard.uk/app/#1." + new string('a', 22) + "." + new string('b', 22) + "." + new string('C', 87) + "." + new string('d', 20), DateTimeOffset.Now.AddMinutes(15)));
         Save("phones-code");
         form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) } });
         Save("phones-list");
