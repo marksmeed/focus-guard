@@ -302,6 +302,7 @@ PRIVACY = f'''
     <div>{I_MAIL}<dt>Resetting your PIN</dt><dd>If you forget your PIN, the PC makes a one-time code and sends it to the server with your email address, so the code can be emailed to you. The server doesn’t store your address. It keeps a scrambled count of recent requests for a short time, to prevent misuse.</dd></div>
     <div>{I_GLOBE}<dt>Sorting new apps</dt><dd>When a new Microsoft Store app is installed, the PC asks the Microsoft Store what kind of app it is, so it can go in the right group. Only the app’s package name is sent, and you can turn this off in Settings.</dd></div>
     <div>{I_GLOBE}<dt>Website groups</dt><dd>While website rules are on, the PC downloads lists of websites, such as gambling and social media, once a day from <a href="https://www.ipfire.org/dbl/">the IPFire project</a>. Each website is checked against them on the PC itself, so the sites your child opens are never sent anywhere.</dd></div>
+    <div>{I_GLOBE}<dt>Telling the PC to check</dt><dd>If you use the parent app, your PC keeps a connection open to Cloudflare, which tells it straight away when a message is waiting on the FocusGuard server. Cloudflare sees your PC’s internet address, but none of the messages.</dd></div>
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
