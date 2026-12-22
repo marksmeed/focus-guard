@@ -329,7 +329,8 @@ Start-Sleep -Seconds 40
 Check 'protected copies put back' (($gone -lt 2) -and (Get-Copies) -eq 2) "$gone left at first"
 
 # With the settings files and the first copy deleted at once, the old PIN still works and there is no way to choose a new one.
-Invoke-AsSystem "Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])'; Get-Process FocusGuard.Service | Where-Object SessionId -eq 0 | Stop-Process -Force" | Out-Null
+# The services are ended first, or a running one puts the files back before it can lose them.
+Invoke-AsSystem "`$running = Get-Process FocusGuard.Service | Where-Object SessionId -eq 0; `$running | Stop-Process -Force; `$running | Wait-Process -Timeout 5; Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])'" | Out-Null
 Start-Sleep -Seconds 20
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'the PIN still works after the settings were deleted' ([bool]$reply.ok) "$($reply.error)"
@@ -491,14 +492,16 @@ Check 'Windows says when the PC sleeps' (-not ($warnings -like "*won't say when 
 Check 'Windows says when the screen turns on' (-not ($warnings -like "*won't say when the screen turns on*"))
 Check 'no FocusGuard errors in the event log' (-not $errors)
 
-# Without the service to unlock it, Setup's own steps still get the data folder back.
+# Without the service to unlock it, the uninstaller still get the data folder back.
 $left = Join-Path $env:ProgramData 'fgleft'
 Invoke-AsSystem "New-Item -ItemType Directory -Force '$left\phone' | Out-Null; Set-Content '$left\phone\one.json' 'x'; icacls '$left' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(CI)RX' '*S-1-5-32-544:(OI)(IO)(RA,REA,RC)' /Q; icacls '$left\phone' /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' /Q; icacls '$left' /setowner '*S-1-5-18' /T /C /Q" | ForEach-Object { Write-Host "NOTE  $_" }
 $locked = try { [IO.File]::ReadAllText("$left\phone\one.json"); $false } catch { $true }
-icacls $left /setowner '*S-1-5-32-544' /T /C /Q | Out-Null
-icacls $left /reset /T /C /Q | Out-Null
+# The uninstaller's own function; Setup's TakeBack takes the same steps.
+$script = [Management.Automation.Language.Parser]::ParseFile("$out\uninstall.ps1", [ref]$null, [ref]$null)
+Invoke-Expression ($script.Find({ $args[0] -is [Management.Automation.Language.FunctionDefinitionAst] -and $args[0].Name -eq 'Restore-Folder' }, $true).Extent.Text)
+Restore-Folder $left
 Remove-Item $left -Recurse -Force -ErrorAction SilentlyContinue
-Check 'a locked data folder can be taken back by Setup' ($locked -and -not (Test-Path $left)) "locked: $locked"
+Check 'a locked data folder can be taken back without the service' ($locked -and -not (Test-Path $left)) "locked: $locked"
 
 Push-Location $out
 .\uninstall.ps1 -Pin 4821

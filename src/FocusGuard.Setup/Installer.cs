@@ -325,11 +325,29 @@ internal sealed class Installer
     /// </summary>
     private void UnlockDataDir()
     {
-        if (!Directory.Exists(DataDir)) return;
-        Run("takeown", $"/F \"{DataDir}\" /R /A");
-        // takeown stops at a folder it can't look into; this carries on.
-        Run("icacls", $"\"{DataDir}\" /setowner *S-1-5-32-544 /T /C /Q");
-        Run("icacls", $"\"{DataDir}\" /reset /T /C /Q");
+        if (Directory.Exists(DataDir)) TakeBack(DataDir);
+    }
+
+    /// <summary>
+    /// Gives a locked folder back to administrators. One level at a time, because Windows can't look inside a folder
+    /// before it has been taken back.
+    /// </summary>
+    private void TakeBack(string folder)
+    {
+        Take(folder);
+        try
+        {
+            foreach (var file in Directory.GetFiles(folder)) Take(file);
+            foreach (var inside in Directory.GetDirectories(folder))
+                if ((File.GetAttributes(inside) & FileAttributes.ReparsePoint) == 0) TakeBack(inside);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* the rest can still go */ }
+
+        void Take(string path)
+        {
+            Run("takeown", $"/F \"{path}\" /A");
+            Run("icacls", $"\"{path}\" /reset /C /Q");
+        }
     }
 
     /// <summary>

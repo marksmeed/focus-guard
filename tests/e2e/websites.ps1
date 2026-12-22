@@ -431,6 +431,8 @@ Start-Sleep 10 # The hidden tab from before is being blocked.
 Open 'https://www.chess.com/'
 Check 'Groups: a game site on the list opens by itself at Games times' 60 { OpenPage 'chess.com' }
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = @() } } | Out-Null
+# Social starts with after-school times, which this test can run in.
+Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
 Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1' }
 Start-Sleep 10
