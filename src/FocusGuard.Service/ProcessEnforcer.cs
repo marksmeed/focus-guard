@@ -151,6 +151,10 @@ public sealed class ProcessEnforcer : BackgroundService
                     engine = _runtime.CreateEngine(now);
                     config = _runtime.Config;
                     untilCache.Clear();
+                    // The new rule may ask for the maker or fingerprint, which weren't needed before.
+                    app = ProgramFiles.AppFor(path, config);
+                    if (ProgramFiles.KeyFor(path) != stamp) continue; // Another file took its place: judged at the next look.
+                    _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
                 }
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));

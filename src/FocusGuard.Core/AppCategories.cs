@@ -190,6 +190,8 @@ public static class AppCategories
             if (engine.MatchApp(new AppInfo(app.Path, app.Publisher, app.Sha256)) is { } rule && rule.Id != waiting?.Id) continue;
             if (Suggest(list, app) is not { } suggestion) continue;
             if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
+            // A parent's own group with that name can have times, where a tool would close.
+            if (suggestion.Source == SuggestionSource.KnownTool && !group.AlwaysAllowed) continue;
             if (suggestion.Source == SuggestionSource.KnownTool) config = WithoutOldTool(config, app.Path);
             if (waiting is not null) config = config with { Rules = config.Rules.Where(r => r.Id != waiting.Id).ToList() };
             config = AddRule(config, app, suggestion, group.Id, list);

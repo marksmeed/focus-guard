@@ -66,6 +66,10 @@ public static class AppGroups
         };
     }
 
+    /// <summary>True for something always allowed, by itself or because its app group is.</summary>
+    public static bool IsAlways(LimiterConfig config, Group group, string? groupId) =>
+        group == Group.Always || (group == Group.Scheduled && config.Groups.Any(g => g.Id == groupId && g.AlwaysAllowed));
+
     /// <summary>The group for something put "at set times" without saying which: never one that is always allowed.</summary>
     public static AppGroup? DefaultFor(LimiterConfig config) => config.Groups.FirstOrDefault(g => !g.AlwaysAllowed);
 

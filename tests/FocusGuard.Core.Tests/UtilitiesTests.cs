@@ -134,6 +134,22 @@ public class UtilitiesTests
     }
 
     [Fact]
+    public void BlockingAToolBlocksAChangedCopyToo()
+    {
+        var config = Sorted(Fresh(), new AppToSort(WinRar, "WinRAR", Publisher: WinRarSigner)) with { DefaultGroup = Group.Always };
+        config = RuleEditor.SetAppGroup(config, WinRar, Group.Blocked);
+        Assert.False(Decide(config, new AppInfo(WinRar)).Allowed);
+    }
+
+    [Fact]
+    public void ToolsAreNotSortedIntoAGroupWithTimes()
+    {
+        var config = Fresh();
+        config = AppGroups.Save(config, Utilities(config) with { AlwaysAllowed = false }).Config;
+        Assert.Same(config, Sorted(config, new AppToSort(WinRar, "WinRAR", Publisher: WinRarSigner)));
+    }
+
+    [Fact]
     public void DeletingAnAlwaysAllowedGroupLeavesItsAppsAllowed()
     {
         var config = Sorted(Fresh(), new AppToSort(WinRar, "WinRAR", Publisher: WinRarSigner));
