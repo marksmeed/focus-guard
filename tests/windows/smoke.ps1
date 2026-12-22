@@ -172,6 +172,8 @@ $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | S
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
 $reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
 Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
+Start-Sleep -Seconds 3
+Check 'maintenance unlocks the program folder' ((Get-Acl (Join-Path $env:ProgramFiles 'FocusGuard')).Owner -notmatch 'SYSTEM') (Get-Acl (Join-Path $env:ProgramFiles 'FocusGuard')).Owner
 Start-Sleep -Seconds 90
 $reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = '4821' }
 Check 'maintenance ended' ([bool]$reply.ok) "$($reply.error)"
@@ -189,6 +191,33 @@ if ($alertsAfter -ne $alerts) {
 Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 40
 Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
+
+# The program folder is locked: only SYSTEM can change it, and a file that is deleted anyway is put back.
+$programDir = Join-Path $env:ProgramFiles 'FocusGuard'
+# Maintenance (above) unlocks it for Setup; it is locked again within a minute or so of maintenance ending.
+for ($i = 0; $i -lt 18 -and -not ((Get-Acl $programDir).Owner -match 'SYSTEM'); $i++) { Start-Sleep -Seconds 5 }
+$programAcl = Get-Acl $programDir
+$adminWrite = $programAcl.Access | Where-Object {
+    $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value -eq 'S-1-5-32-544' -and
+    ($_.FileSystemRights -band [Security.AccessControl.FileSystemRights]::Write) }
+Check 'program folder owned by SYSTEM' ($programAcl.Owner -match 'SYSTEM') $programAcl.Owner
+Check 'program folder: administrators can only read' (-not $adminWrite) (($programAcl.Access | ForEach-Object { "$($_.IdentityReference) $($_.FileSystemRights)" }) -join '; ')
+$victim = Join-Path $programDir 'FocusGuard.Service.deps.json'
+Remove-Item $victim -Force -ErrorAction SilentlyContinue
+Check 'an administrator cannot delete a program file' (Test-Path $victim)
+takeown /F $victim /A | Out-Null
+icacls $victim /grant '*S-1-5-32-544:F' /Q | Out-Null
+Remove-Item $victim -Force -ErrorAction SilentlyContinue
+$gone = -not (Test-Path $victim)
+$back = $false
+for ($i = 0; $i -lt 20 -and -not $back; $i++) { Start-Sleep -Seconds 5; $back = Test-Path $victim }
+Check 'a deleted program file is put back' ($gone -and $back) "deleted=$gone back=$back"
+# Taking the folder and shutting SYSTEM out doesn't stop FocusGuard locking it again.
+takeown /F $programDir /A | Out-Null
+icacls $programDir /deny '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
+$relocked = $false
+for ($i = 0; $i -lt 20 -and -not $relocked; $i++) { Start-Sleep -Seconds 5; $relocked = ((Get-Acl $programDir).Owner -match 'SYSTEM') -and -not ((Get-Acl $programDir).Access | Where-Object { $_.AccessControlType -eq 'Deny' }) }
+Check 'program folder locked again after SYSTEM was shut out' $relocked
 
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status
@@ -209,6 +238,7 @@ Push-Location $out
 .\uninstall.ps1 -Pin 4821
 Pop-Location
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
+Check 'program folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')))
 Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
 

@@ -66,6 +66,8 @@ if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
     Stop-Service FocusGuard -Force
     Start-Sleep -Seconds 2
 
+    # FocusGuard locks its program folder; take it back first (it is locked again when FocusGuard starts).
+    if (Test-Path $installDir) { takeown /F $installDir /R /A /D Y | Out-Null; icacls $installDir /reset /T /C /Q | Out-Null }
     Copy-Item -Path (Join-Path $source '*') -Destination $installDir -Recurse -Force
 
     Start-Service FocusGuard
@@ -82,6 +84,8 @@ if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
 
 Write-Host 'Copying files...'
 New-Item -ItemType Directory -Force -Path $installDir | Out-Null
+# FocusGuard locks its program folder; take it back first (it is locked again when FocusGuard starts).
+if (Test-Path $installDir) { takeown /F $installDir /R /A /D Y | Out-Null; icacls $installDir /reset /T /C /Q | Out-Null }
 Copy-Item -Path (Join-Path $source '*') -Destination $installDir -Recurse -Force
 
 Write-Host 'Creating settings...'
