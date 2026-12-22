@@ -36,6 +36,7 @@ function Check([string] $what, [int] $seconds, [scriptblock] $test) {
     Write-Host "      tabs: $((Tabs | ForEach-Object { $_.title }) -join ' | ')"
     Write-Host "      windows: $((Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | ForEach-Object MainWindowTitle) -join ' | ')"
     Write-Host "      tab names: $(TabNames)"
+    Write-Host "      the tray said:"; TraySaid | Select-Object -Last 30 | ForEach-Object { Write-Host "        $_" }
     $script:failed++
 }
 # What the browser tells screen readers its tabs are called, which is what FocusGuard sees.
@@ -74,6 +75,44 @@ function VideoTimes([bool] $allowed) {
     Send @{ command = 'saveGroup'; appGroup = @{ id = 'videos'; name = 'Videos'; schedule = $schedule } } | Out-Null
 }
 
+# What the tray says about tabs, through Windows' own channel for debug messages, which has one listener at a time.
+Add-Type -TypeDefinition @'
+using System; using System.Collections.Concurrent; using System.Runtime.InteropServices; using System.Text; using System.Threading;
+public static class DebugMessages {
+    public static readonly ConcurrentQueue<string> Lines = new ConcurrentQueue<string>();
+    public static void Listen() {
+        // Open to everyone, because the tray has fewer rights than this script.
+        IntPtr rights;
+        if (!ConvertStringSecurityDescriptorToSecurityDescriptor("D:(A;;GA;;;WD)S:(ML;;NW;;;LW)", 1, out rights, IntPtr.Zero)) throw new System.ComponentModel.Win32Exception();
+        var security = new Security { Length = Marshal.SizeOf(typeof(Security)), Descriptor = rights };
+        var ready = CreateEvent(ref security, false, false, "DBWIN_BUFFER_READY");
+        var sent = CreateEvent(ref security, false, false, "DBWIN_DATA_READY");
+        var view = MapViewOfFile(CreateFileMapping(new IntPtr(-1), ref security, 4, 0, 4096, "DBWIN_BUFFER"), 4, 0, 0, UIntPtr.Zero);
+        if (ready == IntPtr.Zero || sent == IntPtr.Zero || view == IntPtr.Zero) throw new System.ComponentModel.Win32Exception();
+        new Thread(() => {
+            var bytes = new byte[4092];
+            while (true) {
+                SetEvent(ready);
+                if (WaitForSingleObject(sent, 1000) != 0) continue;
+                Marshal.Copy(IntPtr.Add(view, 4), bytes, 0, bytes.Length);
+                var end = Array.IndexOf(bytes, (byte)0);
+                var text = Encoding.Default.GetString(bytes, 0, end < 0 ? bytes.Length : end).Trim();
+                if (text.StartsWith("FocusGuard")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
+            }
+        }) { IsBackground = true }.Start();
+    }
+    [StructLayout(LayoutKind.Sequential)] struct Security { public int Length; public IntPtr Descriptor; public int Inherit; }
+    [DllImport("advapi32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern bool ConvertStringSecurityDescriptorToSecurityDescriptor(string text, int revision, out IntPtr descriptor, IntPtr size);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateEvent(ref Security security, bool manual, bool set, string name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)] static extern IntPtr CreateFileMapping(IntPtr file, ref Security security, uint protect, uint high, uint low, string name);
+    [DllImport("kernel32.dll", SetLastError = true)] static extern IntPtr MapViewOfFile(IntPtr mapping, uint access, uint high, uint low, UIntPtr size);
+    [DllImport("kernel32.dll")] static extern bool SetEvent(IntPtr handle);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
+}
+'@
+[DebugMessages]::Listen()
+function TraySaid { [DebugMessages]::Lines.ToArray() }
+
 # What the service said, for when something goes wrong.
 function ServiceLog {
     Write-Host '--- FocusGuard log'
@@ -92,7 +131,7 @@ from http.server import *
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers['Host'].split(':')[0]
-        body = ('<title>Song - ' + host + '</title><script>const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start()</script>').encode() if self.path == '/play' else ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
+        body = ('<title>Song - ' + host + '</title><script>const a=new AudioContext(),o=a.createOscillator();o.connect(a.destination);o.start()</script>').encode() if self.path == '/play' else ('<title>Welcome - Real ' + host + '</title><script>setTimeout(()=>document.title="Later - Renamed page",15000)</script>').encode() if self.path == '/renamed' else ('<title>Welcome - Real ' + host + '</title><h1>' + host + '</h1>').encode()
         self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
@@ -221,6 +260,19 @@ Check 'Web app window: opens inside its times' 20 { HasTab 'Welcome - Real video
 Start-Sleep 5
 VideoTimes $false
 Check 'Web app window: closed when its time ends' 75 { -not (HasTab 'Welcome - Real video.test') }
+
+# A page that changes its title during the countdown, in a tab that is then hidden.
+VideoTimes $true
+Start-Sleep 6
+Open "http://video.test:$port/renamed"
+Check 'Changed title: the page opens' 20 { HasTab 'Welcome - Real video.test' }
+Start-Sleep 5
+VideoTimes $false
+Check 'Changed title: it has a new title in the countdown' 20 { HasTab 'Later - Renamed page' }
+Start-Sleep 3
+Open "http://school.test:$port/"
+Start-Sleep 2
+Check 'Changed title: the hidden tab is blocked when the countdown ends' 75 { -not (HasTab 'Later - Renamed page') }
 
 # The ready-made groups, with real websites because the lists are real.
 function Sites { (Send @{ command = 'status' }).status.siteLists }
