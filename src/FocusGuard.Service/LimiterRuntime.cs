@@ -800,6 +800,11 @@ public sealed class LimiterRuntime
         }
     }
 
+    private int _checks;
+
+    /// <summary>True while the running programs are being checked, before their "not checked yet" marks are saved.</summary>
+    public bool CheckingPrograms => Volatile.Read(ref _checks) > 0;
+
     /// <summary>
     /// Makes a change, first checking the running programs if it is the one that starts closing apps on no list (or
     /// <paramref name="check"/> asks for it). Returns how many unknown programs were left open, or null when it didn't check.
@@ -814,10 +819,19 @@ public sealed class LimiterRuntime
             UpdateConfig(change);
             return null;
         }
-        // Reads many files, so not while holding the lock.
-        var found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor);
         var names = new List<string>();
-        UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
+        List<FoundProgram> found;
+        Interlocked.Increment(ref _checks);
+        try
+        {
+            // Reads many files, so not while holding the lock.
+            found = RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor);
+            UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _checks);
+        }
         AddFound(found, now);
         _log.LogInformation("Checked the running programs: {Count} unknown ones left open", names.Count);
         if (names.Count > 0)
@@ -1015,7 +1029,7 @@ public sealed class LimiterRuntime
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
         return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
-            p => ProgramFiles.FactsFor(p).Publisher, p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
+            p => ProgramFiles.Publisher(p), p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
             OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers,
             apps.Where(p => p.Unchecked).ToList());
     }
