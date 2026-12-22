@@ -108,7 +108,7 @@ DL_BTN = f'<a class="btn btn-white" href="/download.html#start">{WIN_COL}Downloa
 
 HOME = f'''
 <section class="hero" data-video="/media/hero">
-  <div class="hero-media" aria-hidden="true"><img class="hero-still" src="/assets/img/hero-bg.jpg" alt=""><video muted loop playsinline preload="none"></video></div>
+  <div class="hero-media" aria-hidden="true"><img class="hero-still" src="/assets/img/hero-bg-1536.jpg" srcset="/assets/img/hero-bg-768.jpg 768w, /assets/img/hero-bg-1536.jpg 1536w" sizes="(max-width:860px) 100vw, 62vw" alt=""><video muted loop playsinline preload="none"></video></div>
   <div class="wrap">
     <div>
       <p class="made-pill">{HEART_O}Made by a parent in the UK</p>
