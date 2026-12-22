@@ -1233,6 +1233,7 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
+                OtherBrowsersBlocked = _config.OtherBrowsersBlocked,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
