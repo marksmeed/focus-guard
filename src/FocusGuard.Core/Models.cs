@@ -103,6 +103,10 @@ public sealed record Rule
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
 
+    /// <summary>For an app FocusGuard sorted: the "not checked yet" rule this took the place of, to put back if a parent undoes it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Rule? Replaced { get; init; }
+
     /// <summary>True when this one rule covers an app with its helpers, so moving any of them moves them all.</summary>
     public bool WithHelpers { get; init; }
 
@@ -183,6 +187,9 @@ public sealed record LimiterConfig
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 
+    /// <summary>Sorts a parent undid, so those apps aren't put back into the group (see <see cref="OwnChanges.Undo"/>).</summary>
+    public List<Rule> UndoneSorts { get; init; } = new();
+
     /// <summary>Keep a list of the websites visited (names only, on this PC, for 30 days). On by default.</summary>
     public bool SiteHistoryOn { get; init; } = true;
 
@@ -241,6 +248,12 @@ public sealed record LimiterState
 
     /// <summary>Things to check up to this time have been seen by a parent in the Parent panel (they stay in Activity).</summary>
     public DateTimeOffset? AlertsSeenUpTo { get; init; }
+
+    /// <summary>Changes FocusGuard made by itself up to this time have been seen by a parent, on the PC or a phone.</summary>
+    public DateTimeOffset? ChangesSeenUpTo { get; init; }
+
+    /// <summary>The version that ran last, to notice an update.</summary>
+    public string? RanVersion { get; init; }
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();

@@ -281,6 +281,60 @@ public class PhoneLinkTests
         Assert.False(Assert.Single(_link.Phones).Alerts);
     }
 
+    private static ActivityEntry Change(DateTimeOffset at, string name = "Roblox") => new(at, ActivityType.Sorted, name, "Put in Games, because it's on FocusGuard's app list") { RuleId = "roblox" };
+
+    [Fact]
+    public async Task Changes_are_told_once_a_day_even_after_a_restart()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        var noon = new DateTimeOffset(DateTime.Today.AddDays(1).AddHours(12));
+        _host.Clock = noon;
+        _host.Changes.Add(Change(noon.AddMinutes(-2)));
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts); // More may be coming.
+        _host.Clock = noon.AddMinutes(20);
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+
+        var again = new PhoneLink(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
+        _host.Changes.Insert(0, Change(noon.AddHours(1), "Steam"));
+        _host.Clock = noon.AddHours(2);
+        await again.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        _host.Clock = noon.AddDays(1);
+        await again.StepAsync(default);
+        await again.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
+    }
+
+    [Fact]
+    public async Task A_phone_can_turn_off_being_told_about_changes_and_keep_its_other_alerts()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        phone.Send(new { @do = "setChangeAlerts", on = false, id = "b" });
+        await _link.StepAsync(default);
+        Assert.False(_link.Phones[0].ChangeAlerts);
+        var noon = new DateTimeOffset(DateTime.Today.AddDays(1).AddHours(12));
+        _host.Clock = noon;
+        _host.Changes.Add(Change(noon.AddHours(-1)));
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+        Assert.True(_link.Phones[0].Alerts);
+    }
+
+    [Fact]
+    public async Task A_phone_can_undo_a_change_and_say_it_was_seen()
+    {
+        var phone = await ConnectAsync();
+        var at = DateTimeOffset.Now;
+        phone.Send(new { @do = "undoChange", rule = "roblox", id = "a" });
+        phone.Send(new { @do = "changesSeen", seenUpTo = at, id = "b" });
+        await _link.StepAsync(default);
+        Assert.Equal((IpcCommands.UndoChange, "roblox"), (_host.Ran[0].Command, _host.Ran[0].RuleId));
+        Assert.Equal((IpcCommands.ChangesSeen, at), (_host.Ran[1].Command, _host.Ran[1].SeenUpTo));
+    }
+
     [Fact]
     public async Task Unchanged_snapshots_are_not_sent_again()
     {
@@ -514,6 +568,7 @@ public class PhoneLinkTests
         public StatusInfo Status(DateTimeOffset now) => new()
         {
             Enabled = Enabled,
+            ChangesUnseen = Changes.Count,
             PendingRequests = Requests.ToList(),
             SeenApps = new() { new SeenApp { Path = AppPath, ExeName = "RobloxPlayer.exe", DisplayName = "Roblox" } },
         };
@@ -534,7 +589,10 @@ public class PhoneLinkTests
         public DateTimeOffset? HeardTime;
         public void RelayTime(DateTimeOffset time) => HeardTime = time;
         public void PhoneChanged(string phoneName, string what) { CheckNotLocked(); Noted.Add($"{phoneName}: {what}"); }
-        public DateTimeOffset Now { get { CheckNotLocked(); return DateTimeOffset.Now; } }
+        public DateTimeOffset Now { get { CheckNotLocked(); return Clock ?? DateTimeOffset.Now; } }
+        public DateTimeOffset? Clock;
+        public readonly List<ActivityEntry> Changes = new();
+        public List<ActivityEntry> UnseenChanges(DateTimeOffset now) => Changes.ToList();
 
         /// <summary>
         /// The service locks its own state here, and asks for <see cref="PhoneLink.Phones"/> while holding that lock.

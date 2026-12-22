@@ -32,11 +32,21 @@ public enum ActivityType
     Searched,
     /// <summary>An account was locked because it was outside the PC's hours.</summary>
     Locked,
+    /// <summary>Something else FocusGuard changed by itself (see <see cref="OwnChanges"/>). The name says what.</summary>
+    Changed,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>
 public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string ItemName, string? Detail = null, bool Site = false)
 {
+    /// <summary>For <see cref="ActivityType.Sorted"/>: the rule that was made, so it can be undone.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? RuleId { get; init; }
+
+    /// <summary>A parent can undo it. Worked out when the list is shown, not kept.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+    public bool CanUndo { get; init; }
+
     /// <summary>A website was closed, not an app. Entries from before <see cref="Site"/> was kept are known by their text.</summary>
     [JsonIgnore]
     public bool IsClosedSite => Kind == ActivityType.Blocked && (Site || Detail?.EndsWith("Websites page", StringComparison.Ordinal) == true);

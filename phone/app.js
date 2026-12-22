@@ -420,6 +420,8 @@ function home() {
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
+    s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
+      h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
@@ -433,7 +435,7 @@ function home() {
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
       usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
-    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => show('activity') }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
+    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
   ];
 }
 
@@ -449,6 +451,7 @@ const WHAT = {
   Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
   Locked: ['lock', i => `${i.name} locked`],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
+  Changed: ['settings', i => i.name],
 };
 /** Whether what was asked for is still waiting for an answer. */
 const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
@@ -458,17 +461,50 @@ function timeline(items, empty, review) {
   return h('ol', { class: 'timeline' }, items.map(i => {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
     return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
-      review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end'))));
+      review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end')),
+      review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, 'Undo')));
   }));
 }
 
+// ---------- What FocusGuard changed by itself ----------
+
+let changesOnly = false; // the Activity screen shows only those
+const isChange = i => i.kind === 'Sorted' || i.kind === 'Changed';
+const seenSent = new Map(); // PC id -> the newest change it was told that a parent has seen
+
+function showChanges() {
+  changesOnly = true;
+  show('activity');
+}
+
+/** Once the changes are on screen, tells the PC, so that it stops counting them. */
+function noteSeen(items) {
+  const target = pc;
+  const upTo = now()?.changes?.upTo;
+  if (!upTo || document.hidden || locked || seenSent.get(target.id) === upTo || !items.some(i => isChange(i) && new Date(i.at) >= new Date(upTo))) return;
+  seenSent.set(target.id, upTo);
+  tell({ do: 'changesSeen', seenUpTo: upTo }, null, target, () => {}).then(ok => { if (!ok && seenSent.get(target.id) === upTo) setTimeout(() => seenSent.delete(target.id), 60_000); });
+}
+
+/** Undoing can let an app work that was limited, so it needs the PIN. */
+async function undo(item) {
+  if (await sure(`Undo this for ${item.name}?`, `${item.name} leaves the group FocusGuard put it in, and won’t be put back. You can choose its place on the Apps page.`, 'Undo', false))
+    await tell({ do: 'undoChange', rule: item.undo }, `Undone. ${item.name} is on the Apps page if you want to move it.`);
+}
+
 function activity() {
-  const items = pc.data.activity?.items;
+  const all = pc.data.activity?.items;
+  const canFilter = !!now()?.changes; // An older PC doesn't say.
+  const only = changesOnly && canFilter;
+  const items = only ? all?.filter(isChange) : all;
+  if (only && items) noteSeen(items);
+  const choice = (key, label, on) => h('button', { class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), 'data-key': key, onclick: () => { changesOnly = key === 'only-changes'; refresh(); } }, label);
   const days = Map.groupBy ? Map.groupBy(items ?? [], i => day(i.at)) : (items ?? []).reduce((m, i) => m.set(day(i.at), [...(m.get(day(i.at)) ?? []), i]), new Map());
   return [
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
-    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
+    canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
+    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
     reportCard(),
   ];
@@ -733,7 +769,11 @@ function settings() {
           else if (await sure('Turn alerts off?', 'This phone won’t be told about requests, or if something happens to FocusGuard on the PC.', 'Turn alerts off')) await turnOffAlerts();
           refresh();
         }))
-        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.')))),
+        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.'))),
+      alertsOn() && mine?.alerts && mine.changes !== undefined && toggle('change-alerts', 'Tell me what FocusGuard changes', 'At most one a day, when it sorts an app or updates by itself.', mine.changes, busy(async () => {
+        if (mine.changes && !await sure('Turn these off?', 'You can still see what changed in Activity.', 'Turn off')) return;
+        await tell({ do: 'setChangeAlerts', on: !mine.changes }, mine.changes ? 'You won’t be told about changes.' : 'You’ll be told about changes, at most once a day.');
+      }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
       h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
@@ -1245,7 +1285,9 @@ function askInstall() {
 // ---------- Start ----------
 
 function go(hash) {
-  const [name, id] = hash.replace(/^#/, '').split('/');
+  let [name, id] = hash.replace(/^#/, '').split('/');
+  changesOnly = name === 'changes'; // from the daily notification
+  if (changesOnly) name = 'activity';
   const target = pcs.find(p => p.id === id);
   if (target) pick(target);
   if (pc) show(SCREENS[name] ? name : 'home', false);
