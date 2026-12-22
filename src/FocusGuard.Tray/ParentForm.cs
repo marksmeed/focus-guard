@@ -42,7 +42,10 @@ internal sealed class ParentForm : ChromeForm
 
     // Now
     private readonly GlyphBadge _statusBadge = new(48);
-    private readonly Label _statusTitle = Theme.Label("", Theme.CardTitle);
+    private readonly Label _statusTitle = Theme.Label("", Theme.DialogTitle);
+    private readonly Label _modeLabel = Theme.Label("Mode right now", Theme.Hint, Theme.TextSecondary);
+    /// <summary>"Next: Games times at 16:00", when the times change later today.</summary>
+    private readonly Label _nextChip = new() { AutoSize = true, Font = Theme.Hint, ForeColor = Theme.Text, BackColor = Theme.WindowBg, Padding = new Padding(8, 4, 8, 4), Margin = new Padding(0, 6, 12, 0) };
     private readonly Label _statusSub = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _todayClosed = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _todayAsked = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -324,25 +327,33 @@ internal sealed class ParentForm : ChromeForm
     {
         // Status card: one card of fixed height (no auto-sizing banner).
         var status = new Card { Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0, 0, 0, 12) };
-        var statusGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, BackColor = Theme.CardBg };
+        var statusGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 3, BackColor = Theme.CardBg };
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 64));
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         statusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 55));
-        statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 45));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+        statusGrid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _modeLabel.Margin = new Padding(3, 0, 3, 0);
+        _modeLabel.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        _statusSub.AutoSize = true;
         _statusBadge.Anchor = AnchorStyles.Left;
-        _statusTitle.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
+        _statusTitle.Anchor = AnchorStyles.Left;
+        _statusTitle.Margin = new Padding(3, 0, 3, 2);
         _statusSub.Anchor = AnchorStyles.Left | AnchorStyles.Top;
         var right = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, BackColor = Theme.CardBg, WrapContents = false };
-        right.Controls.AddRange(new Control[] { _endLearning, _toggle, _endNow });
+        right.Controls.AddRange(new Control[] { _nextChip, _endLearning, _endNow, _toggle });
         _endLearning.Margin = new Padding(0, 0, 12, 0);
         _toggle.Margin = new Padding(3, 6, 3, 3);
         statusGrid.Controls.Add(_statusBadge, 0, 0);
-        statusGrid.SetRowSpan(_statusBadge, 2);
-        statusGrid.Controls.Add(_statusTitle, 1, 0);
-        statusGrid.Controls.Add(_statusSub, 1, 1);
+        statusGrid.SetRowSpan(_statusBadge, 3);
+        statusGrid.Controls.Add(_modeLabel, 1, 0);
+        statusGrid.Controls.Add(_statusTitle, 1, 1);
+        statusGrid.Controls.Add(_statusSub, 1, 2);
         statusGrid.Controls.Add(right, 2, 0);
-        statusGrid.SetRowSpan(right, 2);
+        statusGrid.SetRowSpan(right, 3);
+        // The line under the mode name wraps rather than running under the buttons.
+        statusGrid.SizeChanged += (_, _) => _statusSub.MaximumSize = new Size(Math.Max(200, statusGrid.GetColumnWidths()[1] - 6), 0);
         status.Controls.Add(statusGrid);
         _toggle.Toggled += async (_, _) =>
         {
@@ -393,11 +404,11 @@ internal sealed class ParentForm : ChromeForm
         today.Controls.Add(todayGrid);
         todayGrid.SizeChanged += (_, _) => FitToday();
 
-        // Give extra time: three tiles and the duration picker.
+        // Change mode for a while: three tiles and the duration picker.
         // Nothing starts when a tile is clicked: the parent picks what and how long, then presses Start.
         var extra = new Card { Margin = new Padding(0, 0, 0, 12), Padding = new Padding(16, 12, 16, 12) };
         var extraHeader = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.CardBg };
-        var extraTitle = Theme.Label("Give extra time", Theme.CardTitle);
+        var extraTitle = Theme.Label("Change mode for a while", Theme.CardTitle);
         extraTitle.Location = new Point(4, 0);
         var extraHint = Theme.Label("Choose what to allow and for how long, then press Start.", Theme.Body, Theme.TextSecondary);
         extraHint.Location = new Point(4, 24);
@@ -405,15 +416,15 @@ internal sealed class ParentForm : ChromeForm
         var tiles = new TableLayoutPanel { Dock = DockStyle.Top, Height = 112, ColumnCount = 3, BackColor = Theme.CardBg };
         for (var i = 0; i < 3; i++) tiles.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 33.33f));
         var everything = new Tile(Theme.Glyph.Party, "Allow everything", "Every app and site works");
-        var homework = new Tile(Theme.Glyph.Book, "Homework mode", "Only always-allowed items");
+        var homework = new Tile(Theme.Glyph.Book, "Homework mode", "Always-allowed apps, plus any groups you allow for homework");
         var unlock = new Tile(Theme.Glyph.Key, "Unlock one thing", "Pick an app or website");
-        _tiles.AddRange(new[] { everything, homework, unlock });
+        _tiles.AddRange(new[] { homework, everything, unlock });
         everything.Click += (_, _) => Choose(everything, OverrideKind.FreeTime, null, null);
         homework.Click += (_, _) => Choose(homework, OverrideKind.HomeworkMode, null, null);
         unlock.Click += (_, _) => ShowUnlockMenu(unlock);
-        Choose(everything, OverrideKind.FreeTime, null, null);
-        tiles.Controls.Add(everything, 0, 0);
-        tiles.Controls.Add(homework, 1, 0);
+        Choose(homework, OverrideKind.HomeworkMode, null, null);
+        tiles.Controls.Add(homework, 0, 0);
+        tiles.Controls.Add(everything, 1, 0);
         tiles.Controls.Add(unlock, 2, 0);
         _duration.SetItems(Durations.Select(d => (d.Label, (object)d.Minutes)), 1);
         var durationRow = new Panel { Dock = DockStyle.Top, Height = 50, BackColor = Theme.CardBg, Padding = new Padding(0, 12, 0, 0) };
@@ -455,7 +466,7 @@ internal sealed class ParentForm : ChromeForm
         donateRow.Controls.Add(free);
         donateRow.Controls.Add(donate);
 
-        return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 84), (today, SizeType.Absolute, 52),
+        return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 104), (today, SizeType.Absolute, 52),
             (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
     }
 
@@ -539,17 +550,18 @@ internal sealed class ParentForm : ChromeForm
         var now = DateTimeOffset.Now;
         var unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem).ToList();
         string title, sub;
+        _nextChip.Visible = false;
         if (s.Mode == "FreeTime")
         {
-            _statusBadge.Set(Theme.Glyph.Clock, Theme.Warn, Theme.WarnBg);
-            title = $"Free time until {Format.When(s.ModeUntil!.Value)}";
-            sub = "Everything is allowed, including blocked apps";
+            _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
+            title = "Everything allowed";
+            sub = $"Every app and site works. Ends at {Format.When(s.ModeUntil!.Value)}.";
         }
         else if (s.Mode == "HomeworkMode")
         {
-            _statusBadge.Set(Theme.Glyph.Book, Theme.Accent, Theme.AccentLight);
-            title = $"Homework mode until {Format.When(s.ModeUntil!.Value)}";
-            sub = s.Learning is null ? HomeworkLine(s.Groups) : $"{HomeworkLine(s.Groups)}. A game we don’t know can stay open until you start blocking";
+            _statusBadge.Set(Theme.Glyph.Book, Theme.Ok, Theme.OkBg);
+            title = "Homework mode";
+            sub = $"{HomeworkLine(s.Groups)}.{(s.Learning is null ? "" : " A game we don’t know can stay open until you start blocking.")} Ends at {Format.When(s.ModeUntil!.Value)}.";
         }
         else if (unlocks.Count > 0)
         {
@@ -558,36 +570,42 @@ internal sealed class ParentForm : ChromeForm
                 : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
-            sub = unlocks.Count > 1 ? $"and {unlocks.Count - 1} more unlocked" : "Normal rules for everything else";
+            sub = unlocks.Count > 1 ? $"And {unlocks.Count - 1} more unlocked. Normal rules for everything else." : "Normal rules for everything else.";
         }
         else if (!s.Enabled)
         {
-            _statusBadge.Set(Theme.Glyph.Shield, Theme.Warn, Theme.WarnBg);
+            _statusBadge.Set(Theme.Glyph.Shield, Theme.TextSecondary, Theme.WindowBg);
             title = "Blocking is off";
-            sub = s.Learning is { Finished: false } ? "Nothing is closed. FocusGuard is still learning about this PC" : "Nothing is closed. Sort the apps, then turn blocking on";
+            sub = "Every app works. Turn the switch on to use your rules again.";
         }
         else if (s.Learning is { Finished: true } done)
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
             title = "Learning has finished";
-            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "suggestion" : "suggestions")} to accept first" : "Press Start blocking";
+            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "suggestion" : "suggestions")} to accept first." : "Press Start blocking when you’re ready.";
         }
         else if (s.Learning is { } learning)
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
-            title = $"Learning: {Learning.LeftText(learning.Until, now)}";
-            sub = "Only blocked apps are closed";
+            title = "Learning mode";
+            sub = $"FocusGuard is learning this PC until {learning.Until.ToLocalTime():dddd}. Apps it doesn’t know stay open; only what you’ve blocked or timed is closed.";
         }
         else
         {
-            _statusBadge.Set(Theme.Glyph.Shield, Theme.Ok, Theme.OkBg);
-            title = "Blocking is on";
-            sub = s.PcAllowed ? "Normal rules" : s.PcOpensAt is { } opens ? $"The PC is locked for your child until {Format.When(opens)}" : "The PC is locked for your child";
+            _statusBadge.Set(Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight);
+            title = "Normal rules";
+            sub = !s.PcAllowed ? (s.PcOpensAt is { } opens ? $"The PC is locked for your child until {Format.When(opens)}." : "The PC is locked for your child.")
+                : NormalLine(s.ClosedNow);
+            if (s.PcAllowed && s.Next is { } next)
+            {
+                _nextChip.Text = "Next: " + next.Text(Format.When(next.At));
+                _nextChip.Visible = true;
+            }
         }
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         _statusTitle.Text = title;
-        _tiles[1].Hint = s.Learning is null ? "Only always-allowed items" : "Closes limited apps";
-        _tiles[1].Invalidate();
+        _tiles[0].Hint = s.Learning is null ? "Always-allowed apps, plus any groups you allow for homework" : "Closes limited apps";
+        _tiles[0].Invalidate();
         _statusSub.Text = sub;
         var overrideRunning = s.ActiveOverrides.Count > 0;
         _toggle.Visible = !overrideRunning;
@@ -1526,13 +1544,23 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>What works in homework mode: always-allowed apps, plus any groups allowed for homework.</summary>
     internal static string HomeworkLine(IEnumerable<AppGroup> groups)
     {
-        static string List(List<string> n) => n.Count == 1 ? n[0] : string.Join(", ", n.Take(n.Count - 1)) + " and " + n[^1];
         var list = groups.ToList();
         var allowed = list.Where(g => g.InHomework && !g.AlwaysAllowed).Select(g => g.Name).ToList();
         var closed = list.Where(g => g.AlwaysAllowed && !g.InHomework).Select(g => g.Name).ToList();
         if (allowed.Count == 0 && closed.Count == 0) return "Only always-allowed apps work";
-        var line = allowed.Count == 0 ? "Always-allowed apps work" : $"Always-allowed apps work, and {List(allowed)}";
-        return closed.Count == 0 ? line : $"{line}, but not {List(closed)}";
+        var line = allowed.Count == 0 ? "Always-allowed apps work" : $"Always-allowed apps and {ModeLine.List(allowed)} work";
+        return closed.Count == 0 ? line : $"{line}, but not {ModeLine.List(closed)}";
+    }
+
+    /// <summary>What normal rules mean right now: "Games are closed until 16:00. Always-allowed apps work."</summary>
+    internal static string NormalLine(IReadOnlyList<ClosedGroup> closed)
+    {
+        if (closed.Count == 0) return "Every group's times are open. Blocked apps stay closed.";
+        var names = ModeLine.List(closed.Select(c => c.Name).ToList());
+        var verb = closed.Count == 1 ? "is" : "are";
+        var opens = closed.Where(c => c.OpensAt is not null).Select(c => c.OpensAt!.Value).DefaultIfEmpty().Min();
+        var when = closed.All(c => c.OpensAt == opens) && opens != default ? $" until {Format.When(opens)}" : closed.All(c => c.OpensAt is null) ? " for the rest of today" : " for now";
+        return $"{names} {verb} closed{when}. Always-allowed apps work.";
     }
 
     /// <summary>"Daily limit: 1h on school days, 3h at weekends." or "No daily limit."</summary>

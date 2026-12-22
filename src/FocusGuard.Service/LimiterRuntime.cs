@@ -1472,6 +1472,8 @@ public sealed class LimiterRuntime
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
+                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config)),
+                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config)),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
                 Sites = _seenSites.Summarise(_config, now, _siteLists),

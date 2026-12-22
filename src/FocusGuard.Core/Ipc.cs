@@ -253,6 +253,10 @@ public sealed record StatusInfo
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>
     public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>App groups on set times that are closed now, and when they open again today.</summary>
+    public List<ClosedGroup> ClosedNow { get; init; } = new();
+    /// <summary>The next time today that a group's times open or close.</summary>
+    public NextChange? Next { get; init; }
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
 

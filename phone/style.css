@@ -56,6 +56,11 @@ main.setup > .link:not(.back), .card > .link { display: block; margin: .5rem aut
 .status > .icon { width: 2.75rem; height: 2.75rem; }
 .status.green { background: var(--ok-bg); } .status.green > .icon { color: var(--ok); }
 .status.amber { background: var(--warn-bg); } .status.amber > .icon { color: var(--warn); }
+.status.teal { background: var(--accent-light); } .status.teal > .icon { color: var(--accent); }
+.status.blue { background: #DBEAFE; } .status.blue > .icon { color: #1D4ED8; }
+.status.grey { background: #EEF1F1; } .status.grey > .icon { color: var(--quiet); }
+.status small.mode { display: block; font-size: .8125rem; color: var(--quiet); }
+.status p.next { margin-top: .5rem; font-size: .875rem; font-weight: 600; }
 .small { flex: 1 0 100%; padding: 0 .875rem; border-radius: .625rem; background: var(--card); border: 1px solid var(--control); font-weight: 600; font-size: .9375rem; }
 .ask { display: flex; align-items: center; gap: .75rem; width: 100%; margin-bottom: .75rem; padding: .875rem 1rem; border-radius: .875rem; background: var(--accent); color: #fff; font-weight: 600; text-align: left; }
 

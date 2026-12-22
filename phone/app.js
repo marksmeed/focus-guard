@@ -90,9 +90,11 @@ const homeworkLine = (groups = []) => {
   const allowed = groups.filter(g => g.homework).map(g => g.name);
   const closed = groups.filter(g => g.closedInHomework).map(g => g.name);
   if (allowed.length === 0 && closed.length === 0) return 'Only always-allowed apps work.';
-  const line = allowed.length === 0 ? 'Always-allowed apps work' : `Always-allowed apps work, and ${list(allowed)}`;
+  const line = allowed.length === 0 ? 'Always-allowed apps work' : `Always-allowed apps and ${list(allowed)} work`;
   return closed.length === 0 ? `${line}.` : `${line}, but not ${list(closed)}.`;
 };
+// Apps on no list are closed: not while learning, when they stay open whatever the setting says.
+const unlistedBlocked = () => now()?.defaultGroup === 'Blocked' && !now()?.learning;
 const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 
 const now = () => pc?.data.now;
@@ -404,17 +406,31 @@ const opensAt = d => {
   return `${time(d)} ${new Date(d).toDateString() === tomorrow.toDateString() ? 'tomorrow' : `on ${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })}`}`;
 };
 
+// The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
-  if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Every app works.'];
+  if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
-  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, s.learning ? `${homeworkLine(s.groups)} A game FocusGuard doesn’t know can stay open until you start blocking on the PC.` : homeworkLine(s.groups)];
+  if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `Every app and site works. Ends at ${endTime(s.until)}.`];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s.groups)}${s.learning ? ' A game FocusGuard doesn’t know can stay open until you start blocking on the PC.' : ''} Ends at ${endTime(s.until)}.`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
-  if (s.learning?.finished) return ['amber', 'shield', 'Finished learning', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
-  if (s.learning) return ['green', 'shield', 'Learning about this PC', `Until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, only what you’ve blocked or timed is closed.`];
-  return ['green', 'shield', 'Blocking is on', 'Normal rules.'];
+  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
+  if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long' })}. Apps it doesn’t know stay open; only what you’ve blocked or timed is closed.`];
+  return ['teal', 'shield', 'Normal rules', normalLine(s.closedNow ?? [])];
 }
+
+// "Games are closed until 16:00. Always-allowed apps work."
+function normalLine(closed) {
+  if (closed.length === 0) return 'Every group’s times are open. Blocked apps stay closed.';
+  const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  const opens = closed.map(c => c.opens).filter(Boolean).sort()[0];
+  const when = opens && closed.every(c => c.opens === opens) ? ` until ${endTime(opens)}` : closed.every(c => !c.opens) ? ' for the rest of today' : ' for now';
+  return `${list(closed.map(c => c.name))} ${closed.length === 1 ? 'is' : 'are'} closed${when}. Always-allowed apps work.`;
+}
+
+// "Next: Games times at 16:00", only under normal rules.
+const nextLine = s => s.enabled && s.mode === 'Normal' && !s.unlocks.length && !s.learning && !pcLocked(s) && s.next
+  ? `Next: ${s.next.name} times ${s.next.opens ? 'at' : 'end at'} ${endTime(s.next.at)}` : null;
 
 function home() {
   const s = now();
@@ -433,7 +449,7 @@ function home() {
     elsewhere(),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
-    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
+    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)))),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
@@ -721,7 +737,7 @@ function siteRules(data) {
   const blocked = data.defaultGroup === 'Blocked';
   const listed = data.otherBrowsers.join(' and ');
   const canBlock = data.otherBrowsersBlocked !== undefined; // PCs before 0.7.8 always block other browsers while the rules are on.
-  const othersOpen = data.otherBrowsersBlocked === false && now()?.defaultGroup !== 'Blocked';
+  const othersOpen = data.otherBrowsersBlocked === false && !unlistedBlocked();
   const others = canBlock ? '' : listed ? ` You’ve allowed ${listed}, where the rules don’t work.` : ' Other browsers are blocked.';
   const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in Chrome, Edge and Brave.${others}`;
   return h('section', { class: 'card' },
@@ -738,8 +754,8 @@ function siteRules(data) {
         : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because apps on no list are.',
       listed && !othersOpen && `You’ve allowed ${listed}.`].filter(Boolean).join(' '), data.otherBrowsersBlocked, busy(async () => {
       const off = data.otherBrowsersBlocked;
-      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${now()?.defaultGroup === 'Blocked' ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
-      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : now()?.defaultGroup === 'Blocked' ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
+      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
+      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
       h('span', { class: 'grow' }, h('b', {}, 'Websites on no list')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
