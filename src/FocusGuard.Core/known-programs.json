@@ -1,8 +1,10 @@
 {
   "kind": "known-programs",
-  "version": 1,
+  "version": 2,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
+    {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
+    {"folder": "Google\\Chrome\\Application\\PlatformExperienceHelper\\", "companies": ["Google LLC"], "details": ["Google Chrome"]},
     {"folder": "Google\\Update\\", "companies": ["Google LLC"], "details": ["Google Update"]},
     {"folder": "Google\\GoogleUpdater\\", "companies": ["Google LLC"], "details": ["GoogleUpdater", "Google Updater"]},
     {"folder": "Common Files\\microsoft shared\\ink\\", "companies": ["Microsoft Corporation"], "details": ["TabTip", "InputPersonalization"]},
@@ -98,5 +100,21 @@
     "Fortinet, Inc.",
     "Fortinet Technologies (Canada) ULC",
     "Open Text Corporation"
-  ]
+  ],
+  "askFirst": {
+    "names": [
+      "pwsh", "powershell", "powershell_ise", "cmd", "conhost", "python", "pythonw", "py", "pyw", "pypy", "java", "javaw", "javaws", "node", "dotnet",
+      "deno", "bun", "nw", "electron", "bash", "sh", "zsh", "git-bash", "mintty", "wsl", "perl", "ruby", "rubyw", "php", "php-cgi", "lua", "luajit",
+      "wscript", "cscript", "mshta", "autohotkey", "autohotkeyu", "autohotkeyux", "autoit", "windowsterminal", "openconsole", "wt", "alacritty",
+      "conemu", "cmder", "rundll", "regsvr"
+    ],
+    "words": [
+      "browser", "vpn", "emulator", "virtual machine", "virtualbox", "vmware", "qemu", "hyper-v", "bluestacks", "ldplayer", "noxplayer", "memuplay",
+      "mumuplayer", "gameloop", "genymotion", "waydroid", "retroarch", "dolphin-emu", "pcsx", "rpcs3", "ppsspp", "duckstation", "ryujinx", "yuzu",
+      "citra", "cemu", "melonds", "mgba", "xenia", "mame", "scummvm", "dosbox", "launchbox", "geforce now", "geforcenow", "moonlight", "sunshine",
+      "parsec", "steam link", "steamlink", "shadow pc", "boosteroid", "xbox", "anydesk", "teamviewer", "rustdesk", "splashtop", "remote desktop",
+      "chrome remote", "vnc", "sandboxie", "psiphon", "wireguard", "tailscale", "zerotier", "tunnelbear", "windscribe", "ultrasurf",
+      "cloudflare warp", "game"
+    ]
+  }
 }

@@ -25,6 +25,18 @@ public sealed record KnownPackage
 }
 
 /// <summary>
+/// Programs that <see cref="RunningScan"/> never leaves open by itself, because they run other programs or show other
+/// screens, so a parent has to choose.
+/// </summary>
+public sealed record AskFirst
+{
+    /// <summary>Whole file names, without the ending and any version number after them.</summary>
+    [JsonPropertyName("names")] public List<string> Names { get; init; } = new();
+    /// <summary>Anywhere in the program's path, name or details.</summary>
+    [JsonPropertyName("words")] public List<string> Words { get; init; } = new();
+}
+
+/// <summary>
 /// The names used by <see cref="PcHelpers"/> and <see cref="SecuritySoftware"/>, from known-programs.json. A copy ships
 /// inside FocusGuard; newer ones come signed from focusguard.uk, so a missing name doesn't need a new version.
 /// The file only holds names. What a program must show to count, and what never counts, stays in those two classes.
@@ -41,6 +53,9 @@ public sealed record KnownPrograms
     [JsonPropertyName("packages")] public List<KnownPackage> Packages { get; init; } = new();
     /// <summary>Whole names of companies that make antivirus.</summary>
     [JsonPropertyName("security")] public List<string> Security { get; init; } = new();
+
+    /// <summary>Added in version 2, so an older list has none.</summary>
+    [JsonPropertyName("askFirst")] public AskFirst AskFirst { get; init; } = new();
 
     private static readonly Lazy<KnownPrograms> LazyBuiltIn = new(LoadBuiltIn);
     private static volatile KnownPrograms? _current;
@@ -66,7 +81,16 @@ public sealed record KnownPrograms
     {
         if (downloaded is null || downloaded.Version <= BuiltIn.Version || downloaded.Version < lastUsed) return BuiltIn;
         // A mistake in a downloaded list must not make FocusGuard close antivirus it knew about.
-        return downloaded with { Security = downloaded.Security.Union(BuiltIn.Security, StringComparer.OrdinalIgnoreCase).ToList() };
+        // Nor may it leave open what the built-in list says a parent chooses.
+        return downloaded with
+        {
+            Security = downloaded.Security.Union(BuiltIn.Security, StringComparer.OrdinalIgnoreCase).ToList(),
+            AskFirst = new AskFirst
+            {
+                Names = downloaded.AskFirst.Names.Union(BuiltIn.AskFirst.Names, StringComparer.OrdinalIgnoreCase).ToList(),
+                Words = downloaded.AskFirst.Words.Union(BuiltIn.AskFirst.Words, StringComparer.OrdinalIgnoreCase).ToList(),
+            },
+        };
     }
 
     private static KnownPrograms LoadBuiltIn()
@@ -88,10 +112,11 @@ public sealed record KnownPrograms
         var list = JsonSerializer.Deserialize<KnownPrograms>(json) ?? throw new InvalidDataException("Empty list of known programs.");
         if (list.Kind != FileKind) throw new InvalidDataException($"Not a list of known programs: '{list.Kind}'.");
         if (list.Version < 1) throw new InvalidDataException("Bad version.");
-        if (list.Makers is null || list.Packages is null || list.Security is null) throw new InvalidDataException("A part of the list is missing.");
+        if (list.Makers is null || list.Packages is null || list.Security is null || list.AskFirst is not { Names: not null, Words: not null }) throw new InvalidDataException("A part of the list is missing.");
         foreach (var maker in list.Makers) Require(IsSound(maker), maker?.Folder);
         foreach (var package in list.Packages) Require(IsSound(package), package?.Name);
         foreach (var company in list.Security) Require(IsCompany(company) && !MakesEverything(company), company);
+        foreach (var entry in list.AskFirst.Names.Concat(list.AskFirst.Words)) Require(!string.IsNullOrWhiteSpace(entry) && entry == entry.Trim(), entry);
         return list;
     }
 

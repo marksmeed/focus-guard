@@ -167,6 +167,85 @@ Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
 
+# A running program is known by its own file, also after that file or its folder is moved and another is put there.
+foreach ($what in 'file', 'folder') {
+    $work = Join-Path $env:SystemDrive "fgrun-$what"
+    New-Item -ItemType Directory -Force "$work\a" | Out-Null
+    Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$work\a\one.exe"
+    $running = Start-Process "$work\a\one.exe" -ArgumentList '-n 60 127.0.0.1' -WorkingDirectory $env:WINDIR -WindowStyle Hidden -PassThru
+    Start-Sleep -Seconds 1
+    $result = & $service check-process $running.Id
+    Check "own file ($what): at its path" ($result -contains 'ownfile=Yes') ($result -join ' ')
+    if ($what -eq 'file') { Rename-Item "$work\a\one.exe" 'two.exe' } else { Rename-Item "$work\a" 'b'; New-Item -ItemType Directory "$work\a" | Out-Null }
+    Copy-Item (Get-Command dotnet).Source "$work\a\one.exe"
+    $result = & $service check-process $running.Id
+    $right = if ($what -eq 'file') { ($result -contains 'ownfile=Yes') -and ($result -contains "path=$work\a\two.exe") } else { $result -contains 'ownfile=No' }
+    Check "own file ($what): after another took its place" $right ($result -join ' ')
+    if ($what -eq 'folder') {
+        $held = [IO.File]::Open("$work\a\one.exe", 'Open', 'Read', 'None')
+        $result = & $service check-process $running.Id
+        $held.Dispose()
+        Check 'own file: not confirmed while the file is in use' ($result -contains 'ownfile=NotConfirmed') ($result -join ' ')
+    }
+    Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 1
+    Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
+}
+$others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
+$others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
+Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
+
+# The service runs as SYSTEM, which can open Store apps' files where an administrator can't. Ask as SYSTEM too.
+$ids = @(Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $_.Id })
+$answers = Join-Path $env:SystemDrive 'fgsystem.txt'
+$ask = Join-Path $env:SystemDrive 'fgsystem.ps1'
+"foreach (`$id in $($ids -join ',')) { (& '$service' check-process `$id) -join ' ' | Add-Content '$answers' }; 'done' | Add-Content '$answers'" | Set-Content $ask
+$action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$ask`""
+Register-ScheduledTask -TaskName 'FocusGuardAskTest' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask -TaskName 'FocusGuardAskTest'
+$deadline = (Get-Date).AddMinutes(2)
+do { Start-Sleep -Seconds 1; $said = @(Get-Content $answers -ErrorAction SilentlyContinue) } while ($said -notcontains 'done' -and (Get-Date) -lt $deadline)
+Unregister-ScheduledTask -TaskName 'FocusGuardAskTest' -Confirm:$false
+Remove-Item $ask, $answers -ErrorAction SilentlyContinue
+$store = @($said | Where-Object { $_ -match '\\WindowsApps\\' })
+$store | ForEach-Object { Write-Host "NOTE  Store app, asked as SYSTEM: $_" }
+$unsure = @($said | Where-Object { $_ -match '^path=' -and $_ -notmatch 'path=\(none\)' -and $_ -notmatch 'ownfile=Yes$' })
+Check 'the service can tell a Store app is its own file' ($store.Count -gt 0 -and -not ($store -notmatch 'ownfile=Yes$')) "$($store.Count) Store apps"
+Check 'the service can tell for every running program' ($said -contains 'done' -and $unsure.Count -eq 0) ($unsure -join '; ')
+
+# The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
+$scan = Join-Path $env:ProgramFiles 'FgScan'
+New-Item -ItemType Directory -Force $scan | Out-Null
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\unknown.exe"
+$running = Start-Process "$scan\unknown.exe" -ArgumentList '-n 60 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+$reply = Send-FocusGuard @{ command = 'checkPrograms' }
+Check 'checking programs needs the PIN' (-not $reply.ok)
+$took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'checkPrograms'; pin = '4821' } }
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
+Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
+Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
+$reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
+$before = & $service check-app "$scan\unknown.exe"
+Rename-Item "$scan\unknown.exe" 'first.exe'
+Copy-Item (Join-Path $env:WINDIR 'System32\hostname.exe') "$scan\unknown.exe"
+$after = & $service check-app "$scan\unknown.exe"
+Check 'only the file that was checked stays open' (($before -contains 'group=Always') -and ($after -contains 'rule=(none)')) "$($before -join ' ') then $($after -join ' ')"
+Remove-Item "$scan\unknown.exe"
+Rename-Item "$scan\first.exe" 'unknown.exe'
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'the report lists it' ($reply.report -match 'unknown\.exe') "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = "$scan\unknown.exe"; group = 'Blocked'; pin = '4821' }
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
+Check 'a parent can then block it' ($reply.ok -and -not $row.unchecked -and $row.group -eq 'Blocked') "$($reply.error) $($row | ConvertTo-Json -Compress)"
+Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
+
+# The service itself, which has looked at every program once a second since it was installed, agrees.
+$moved = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like '*its file was moved*' -and $_.detail -notlike '*fgrun-*' }
+Check 'the service found no moved programs' (-not $moved) (($moved | ForEach-Object { $_.detail }) -join '; ')
+
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
 $alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
@@ -213,6 +292,10 @@ Set-ItemProperty $run 'fg choice' "`"$startApps\choice.exe`""
 Set-ItemProperty $sharedRun 'fg shared' "`"$startApps\chat.exe`""
 Set-ItemProperty "$approved\Run" 'fg game' ([byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
 Set-ItemProperty "$approved\Run" 'fg choice' ([byte[]](3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)) -Type Binary # Already off, by choice.
+# An entry whose name is too long to note mustn't stop the others being looked at.
+$longName = 'a' * 16370
+$userRun = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Run', $true)
+$userRun.SetValue($longName, "`"$startApps\game.exe`"")
 $link = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Startup')) 'fg chat.lnk'))
 $link.TargetPath = "$startApps\chat.exe"; $link.Save()
 Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
@@ -224,6 +307,7 @@ Start-Sleep -Seconds 8
 Check 'start-up: blocked app stopped' ((Get-Startup "$approved\Run" 'fg game') -like '03*') (Get-Startup "$approved\Run" 'fg game')
 Check 'start-up: blocked shortcut stopped' ((Get-Startup "$approved\StartupFolder" 'fg chat.lnk') -like '03*') (Get-Startup "$approved\StartupFolder" 'fg chat.lnk')
 Check 'start-up: blocked shared app stopped' ((Get-Startup $sharedApproved 'fg shared') -like '03*') (Get-Startup $sharedApproved 'fg shared')
+$userRun.DeleteValue($longName, $false); $userRun.Dispose()
 Check 'start-up: allowed app left alone' ((Get-Startup "$approved\Run" 'fg homework') -eq '')
 Check 'start-up: Windows program left alone' ((Get-Startup "$approved\Run" 'fg windows') -eq '')
 Check 'start-up: FocusGuard left alone' ((Get-Startup $sharedApproved 'FocusGuard') -notlike '03*')
@@ -243,6 +327,31 @@ Check 'start-up: a choice made before is kept' ((Get-Startup "$approved\Run" 'fg
 Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $true } | Out-Null
 Start-Sleep -Seconds 5
 Check 'start-up: stopped again before uninstall' ((Get-Startup $sharedApproved 'fg shared') -like '03*')
+Remove-ItemProperty $run 'fg choice'; Set-ItemProperty $run 'fg gone' "`"$startApps\choice.exe`""
+Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Always' } | Out-Null # Makes it look again now.
+Start-Sleep -Seconds 4
+$goneStopped = (Get-Startup "$approved\Run" 'fg gone') -like '03*'
+Remove-ItemProperty $run 'fg gone'
+Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Always' } | Out-Null
+Start-Sleep -Seconds 4
+Check 'start-up: a removed app is forgotten' ($goneStopped -and (Get-Startup "$approved\Run" 'fg gone') -eq '') "$goneStopped $(Get-Startup "$approved\Run" 'fg gone')"
+
+# An account that isn't signed in, with two apps turned off as FocusGuard does it. Uninstalling has to load its settings.
+$awayPassword = 'Fg-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!'
+$away = New-LocalUser 'fgaway' -Password (ConvertTo-SecureString $awayPassword -AsPlainText -Force)
+$awaySid = $away.SID.Value
+$awayApproved = 'SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$awayStore = 'Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\Fg.Test_abc\Task'
+"reg add `"HKCU\$awayApproved`" /v away /t REG_BINARY /d 030000000000000000000000 /f`r`nreg add `"HKCU\Software\Classes\$awayStore`" /v State /t REG_DWORD /d 1 /f" |
+    Set-Content -Encoding ascii C:\fgtest\away.cmd
+Start-Process cmd.exe -ArgumentList '/c C:\fgtest\away.cmd' -LoadUserProfile -Wait -WorkingDirectory C:\Windows `
+    -Credential (New-Object PSCredential('fgaway', (ConvertTo-SecureString $awayPassword -AsPlainText -Force)))
+for ($i = 0; $i -lt 60 -and ((Test-Path "Registry::HKEY_USERS\$awaySid") -or (Test-Path "Registry::HKEY_USERS\${awaySid}_Classes")); $i++) { Start-Sleep 1 }
+Check 'start-up: the other account is signed out' (-not (Test-Path "Registry::HKEY_USERS\$awaySid"))
+$notes = 'HKLM:\SOFTWARE\FocusGuard\StartupApps'
+Set-ItemProperty $notes 'S-1-5-21-1-2-3-4444|Run|nobody' ';Nobody' # An account that no longer exists comes first.
+Set-ItemProperty $notes "$awaySid|Run|away" '020000000000000000000000;Away'
+Set-ItemProperty $notes "$awaySid|Store|Fg.Test_abc\Task" ';Away'
 
 # The service log must have no unhandled errors.
 $errors = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
@@ -257,6 +366,15 @@ Push-Location $out
 .\uninstall.ps1 -Pin 4821
 Pop-Location
 Check 'start-up: put back by uninstall' (((Get-Startup "$approved\StartupFolder" 'fg chat.lnk') -eq '') -and ((Get-Startup $sharedApproved 'fg shared') -eq ''))
+$awayFolder = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$awaySid").ProfileImagePath
+Check 'start-up: the other account was let go again' (-not (Test-Path "Registry::HKEY_USERS\$awaySid") -and -not (Test-Path "Registry::HKEY_USERS\${awaySid}_Classes"))
+reg load HKU\fgaway "$awayFolder\NTUSER.DAT" | Out-Null
+reg load HKU\fgawayc "$awayFolder\AppData\Local\Microsoft\Windows\UsrClass.dat" | Out-Null
+$awayRun = (reg query "HKU\fgaway\$awayApproved" /v away) -join ' '
+$awayTask = (reg query "HKU\fgawayc\$awayStore" /v State) -join ' '
+reg unload HKU\fgaway | Out-Null; reg unload HKU\fgawayc | Out-Null
+Check 'start-up: put back for an account that is signed out' ($awayRun -match '020000000000000000000000') $awayRun
+Check 'start-up: Store app put back for an account that is signed out' ($awayTask -match '0x2') $awayTask
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
 Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))

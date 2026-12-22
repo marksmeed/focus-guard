@@ -36,7 +36,7 @@ public sealed class ProcessEnforcer : BackgroundService
     /// Whether to leave a program on no list open: one the PC needs, or a WebView2 (a web browser other programs show
     /// inside themselves) that belongs to a program that may be open.
     /// </summary>
-    private static bool LeaveOpen(int processId, string path, RuleEngine engine, DateTimeOffset now)
+    private static bool LeaveOpen(int processId, string path, RuleEngine engine, LimiterConfig config, DateTimeOffset now)
     {
         if (!PcHelpers.IsWebView(path)) return ProgramFiles.IsHelper(processId, path);
         // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it. Files that are part
@@ -45,13 +45,14 @@ public sealed class ProcessEnforcer : BackgroundService
                 : !Signers.IsBy(ProgramFiles.FactsFor(path).Publisher, "Microsoft Corporation")) return false;
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
-            var app = new AppInfo(host, ProgramFiles.FactsFor(host).Publisher);
+            var app = ProgramFiles.AppFor(host, config);
             return engine.MatchApp(app) is not null && engine.EvaluateApp(app, now).Allowed;
         }) is not null;
     }
 
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
+    private readonly RunningFiles _files = new();
     private readonly GraceTracker _grace = new();
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
@@ -87,7 +88,6 @@ public sealed class ProcessEnforcer : BackgroundService
 
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
-        var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0 || r.SignedBy.Count > 0);
         var sessionLimited = new Dictionary<int, bool>();
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
@@ -111,23 +111,41 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null) continue;
-                if (Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive))
+                var app = new AppInfo(path);
+                Rule? rule = null;
+                var leftOpen = false;
+                var stamp = ProgramFiles.KeyFor(path);
+                var answer = NativeMethods.RunsFrom(process.Id, path);
+                if (answer == OwnFile.Yes)
                 {
-                    NoteIfPlacedInWindows(path);
-                    continue;
+                    app = ProgramFiles.AppFor(path, config);
+                    var essential = Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive);
+                    if (essential) NoteIfPlacedInWindows(path);
+                    // Before any rule or mode: closing antivirus would leave the PC unprotected. Setup asks for the parent PIN itself.
+                    leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
+                    rule = leftOpen ? null : engine.MatchApp(app);
+                    leftOpen = leftOpen || (rule is null && LeaveOpen(process.Id, path, engine, config, now));
+                    // What was read only counts if the same file was there the whole time.
+                    if (ProgramFiles.KeyFor(path) != stamp) answer = OwnFile.NotConfirmed;
                 }
-
-                // Before any rule or mode: closing antivirus would leave the PC unprotected.
-                if (ProgramFiles.IsSecuritySoftware(path)) continue;
-                if (ProgramFiles.IsOwnSetup(path)) continue; // It asks for the parent PIN itself.
-
-                var app = new AppInfo(path, needPublisher ? ProgramFiles.Publisher(path) : null);
-                var rule = engine.MatchApp(app);
-                if (rule is null)
+                if (answer == OwnFile.NotConfirmed && _files.Wait(process.Id)) continue; // Perhaps in the middle of an update.
+                var ownFile = answer == OwnFile.Yes;
+                if (ownFile)
                 {
-                    if (LeaveOpen(process.Id, path, engine, now)) continue;
+                    _files.Note(process.Id, app, leftOpen, NativeMethods.GetProcessStart);
+                    if (leftOpen) continue;
                 }
-                if (rule is null && _runtime.TryAutoSort(path, GetDisplayName(path), now))
+                else
+                {
+                    var judged = _files.Judge(process.Id, path, NativeMethods.GetProcessStart(process.Id));
+                    if (judged.Unknown)
+                        _runtime.Alert("moved-file|" + path, Path.GetFileNameWithoutExtension(path),
+                            $"It is running, but its file was moved or can't be read, so FocusGuard can't tell what it is: {path}");
+                    if (judged.LeftOpen) continue;
+                    app = judged.App;
+                    rule = RunningFiles.RuleFor(judged, engine);
+                }
+                if (rule is null && ownFile && _runtime.TryAutoSort(path, GetDisplayName(path), now))
                 {
                     // A new game, video or social app was just put in its group: use the new rules straight away.
                     engine = _runtime.CreateEngine(now);
@@ -174,6 +192,7 @@ public sealed class ProcessEnforcer : BackgroundService
         groupsInUse.UnionWith(_runtime.SiteGroupsInUse(now)); // A website and an app in one group share its daily limit.
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
+        _files.KeepOnly(running);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
     }

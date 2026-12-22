@@ -65,6 +65,30 @@ public class StartupAppsTests
         Assert.Equal(expected, StartupApps.Decide(stop, parentHere, noted, off, ours));
 
     [Fact]
+    public void Leaves_a_program_that_is_waiting_to_be_checked()
+    {
+        const string path = @"C:\Program Files\Printer\status.exe";
+        var before = new LimiterConfig { Enabled = true, DefaultGroup = Group.Blocked };
+        var (config, _) = RunningScan.LeaveOpen(before, new[] { new FoundProgram(path, "Printer status", null, "AB12") });
+        bool Stop(LimiterConfig c, string? print) => StartupApps.ShouldStop(new RuleEngine(c, new LimiterState()), new AppInfo(path, null, print));
+
+        Assert.True(Stop(before, "AB12"));
+        Assert.False(Stop(config, "AB12"));
+        Assert.True(Stop(config, "CD34")); // Another file put in its place.
+    }
+
+    [Theory]
+    [InlineData("SpotifyAB.SpotifyMusic_zpdnekdrzrea0", true)]
+    [InlineData("5319275A.WhatsAppDesktop_cv1g1gvanyjgm", true)]
+    [InlineData("../Users/Sam/x_abc", false)]
+    [InlineData(@"..\x_abc", false)]
+    [InlineData("a*_abc", false)]
+    [InlineData("a_b_c", false)]
+    [InlineData("a_b\n", false)]
+    [InlineData("nothing", false)]
+    public void Knows_a_package_family_name(string name, bool expected) => Assert.Equal(expected, StartupApps.IsPackageFamily(name));
+
+    [Fact]
     public void Reads_a_store_packages_startup_tasks()
     {
         var manifest = XDocument.Parse("""

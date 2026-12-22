@@ -146,6 +146,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeleteGroup:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
+            case IpcCommands.CheckPrograms:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
@@ -243,6 +244,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
         IpcCommands.SetStartup => SetStartup(request, now, phone),
+        IpcCommands.CheckPrograms => IpcResponse.Success(null) with { LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now) },
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
         IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
@@ -445,10 +447,10 @@ public sealed class PipeServer : BackgroundService
     {
         if (request.Enabled is not { } enabled) return IpcResponse.Fail("Say whether to turn blocking on or off.");
         var changed = _runtime.Config.Enabled != enabled;
-        _runtime.UpdateConfig(c => c with { Enabled = enabled });
+        var leftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c with { Enabled = enabled }, now);
         _log.LogWarning("Blocking turned {State} {From}", enabled ? "on" : "off (setup mode)", phone is null ? "at the PC" : "from a phone");
         if (changed) NoteSetting("Blocking", enabled ? "Turned on" : "Turned off", $"Blocking was turned {(enabled ? "on" : "off")}", now, phone);
-        return IpcResponse.Success(_runtime.BuildStatus(now));
+        return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
     }
 
     /// <summary>Puts a change that matters in the Activity history and tells the parents' other phones.</summary>
@@ -511,9 +513,9 @@ public sealed class PipeServer : BackgroundService
     {
         if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
             return IpcResponse.Fail("Choose allow or block for apps on no list.");
-        _runtime.UpdateConfig(c => c with { DefaultGroup = group });
+        var leftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c with { DefaultGroup = group }, now);
         _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
-        return IpcResponse.Success(_runtime.BuildStatus(now));
+        return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
     }
 
     private IpcResponse SetAutoSort(IpcRequest request, DateTimeOffset now)
@@ -541,7 +543,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>The message comes from FocusGuard's own tray app, not from another program.</summary>
     private static bool IsTray(NamedPipeServerStream pipe) =>
         NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
-        string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase);
+        string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase) && NativeMethods.RunsFrom(id, TrayPath) == OwnFile.Yes;
 
     private IpcResponse TrayAlive(NamedPipeServerStream pipe)
     {

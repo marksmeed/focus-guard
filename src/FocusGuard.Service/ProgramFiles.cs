@@ -73,7 +73,7 @@ internal static class ProgramFiles
             return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
                 ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
         }
-        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host) return null;
+        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host) != OwnFile.Yes) return null;
         var fine = PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host);
         return fine ? host : null;
     }
@@ -85,25 +85,56 @@ internal static class ProgramFiles
     /// </summary>
     public static bool PlacedByPerson(string path)
     {
-        if (KeyFor(path) is not { } key) return false;
-        if (Placed.TryGetValue(key, out var known)) return known;
-        var placed = false;
-        try
+        return Once(Placed, 5000, path, false, () =>
         {
             var owner = new FileInfo(path).GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value;
-            placed = owner is not null && (owner == "S-1-5-32-544" || owner.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
+            return owner is not null && (owner == "S-1-5-32-544" || owner.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
                                            owner.StartsWith("S-1-12-1-", StringComparison.Ordinal));
+        });
+    }
+
+    /// <summary>
+    /// Reads something about a file and remembers it until the file changes. Gives <paramref name="unknown"/>, and remembers
+    /// nothing, when it can't be read or when another file took its place in the meantime.
+    /// </summary>
+    private static T Once<T>(ConcurrentDictionary<string, T> answers, int most, string path, T unknown, Func<T> read)
+    {
+        if (KeyFor(path) is not { } key) return unknown;
+        if (answers.TryGetValue(key, out var known)) return known;
+        try
+        {
+            var answer = read();
+            if (KeyFor(path) != key) return unknown;
+            if (answers.Count > most) answers.Clear();
+            return answers[key] = answer;
         }
         catch
         {
-            // Can't read the owner: say nothing.
+            return unknown; // Tried again next time.
         }
-        if (Placed.Count > 5000) Placed.Clear();
-        return Placed[key] = placed;
     }
 
     /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
     public static string? Publisher(string path) => FactsFor(path).Publisher;
+
+    /// <summary>What the rules need to know about a program. Its signer and fingerprint take a while to read, so only when a rule asks for them.</summary>
+    public static AppInfo AppFor(string path, LimiterConfig config)
+    {
+        var exe = new AppInfo(path).ExeName;
+        bool Named(Rule r) => r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase);
+        var signer = config.Rules.Any(r => r.Publishers.Count > 0 || (r.SignedBy.Count > 0 && Named(r)));
+        var print = config.Rules.Any(r => r.Sha256 is not null && Named(r) && AppFolders.Matches(r, path));
+        return new AppInfo(path, signer ? Publisher(path) : null, print ? Sha256(path) : null);
+    }
+
+    private static readonly ConcurrentDictionary<string, string?> Prints = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The file's fingerprint, or null when it can't be read.</summary>
+    public static string? Sha256(string path) => Once(Prints, 1000, path, null, () =>
+    {
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(file));
+    });
 
     /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
     public static bool IsOneDrive(string path)
@@ -115,26 +146,17 @@ internal static class ProgramFiles
     private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>True for FocusGuard's own Setup, wherever it was downloaded to (see <see cref="SetupSignature"/>).</summary>
-    public static bool IsOwnSetup(string path)
+    public static bool IsOwnSetup(string path) => SetupSignature.MayBeSetup(path) && Once(Setups, 500, path, false, () =>
     {
-        if (!SetupSignature.MayBeSetup(path) || KeyFor(path) is not { } key) return false;
-        if (Setups.TryGetValue(key, out var known)) return known;
-        try
-        {
-            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            if (Setups.Count > 500) Setups.Clear();
-            return Setups[key] = SetupSignature.IsSetup(file);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return false; // Tried again at the next scan.
-        }
-    }
+        using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        return SetupSignature.IsSetup(file);
+    });
 
-    public static ProgramFacts FactsFor(string path)
+    /// <summary>True for any FocusGuard Setup, also one from before they were signed, to keep it off the apps list.</summary>
+    public static bool IsAnyOwnSetup(string path) => SetupSignature.MayBeSetup(path) && (IsOwnSetup(path) || SetupSignature.IsUnsignedSetup(Sha256(path)));
+
+    public static ProgramFacts FactsFor(string path) => Once(Facts, 5000, path, Unknown, () =>
     {
-        if (KeyFor(path) is not { } key) return Unknown;
-        if (Facts.TryGetValue(key, out var known)) return known;
         var details = "";
         try
         {
@@ -145,9 +167,8 @@ internal static class ProgramFiles
         {
             // No details to read.
         }
-        if (Facts.Count > 5000) Facts.Clear();
-        return Facts[key] = new ProgramFacts(NativeMethods.TrustedPublisher(path), details, HasBrowserEngine(path));
-    }
+        return new ProgramFacts(NativeMethods.TrustedPublisher(path), details, HasBrowserEngine(path));
+    });
 
     private static bool HasBrowserEngine(string path)
     {
@@ -167,7 +188,7 @@ internal static class ProgramFiles
     /// Changes when the file is replaced or altered: its path, size, dates and <see cref="NativeMethods.FileStamp"/>.
     /// Where the disk keeps no journal, answers are only remembered for a minute. Null when there is no such file.
     /// </summary>
-    private static string? KeyFor(string path)
+    public static string? KeyFor(string path)
     {
         try
         {

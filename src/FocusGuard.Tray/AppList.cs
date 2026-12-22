@@ -88,7 +88,7 @@ internal sealed class AppList : UserControl
     public void SetApps(List<SeenApp> apps)
     {
         // A fixed A to Z order, so rows don't move about as apps are opened and the list refreshes.
-        _apps = apps.OrderBy(a => SiteListGroups.FromId(a.Path) is not null ? 0 : NewFirst && a.RuleId is null ? 1 : 2).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        _apps = apps.OrderBy(a => SiteListGroups.FromId(a.Path) is not null ? 0 : NewFirst && a.IsUnsorted ? 1 : 2).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
         _checked.IntersectWith(apps.Select(a => a.Path));
         UpdateScroll();
         Invalidate();
@@ -221,7 +221,7 @@ internal sealed class AppList : UserControl
             _menuApp = app;
             if (Websites) _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
             foreach (ToolStripMenuItem mi in _menu.Items)
-                mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && app.RuleId is not null && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
+                mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && !app.IsUnsorted && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
                     ? Theme.BodyBold : Theme.Body;
             var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
             _menu.Show(this, at);
@@ -292,6 +292,7 @@ internal sealed class AppList : UserControl
                 Theme.DrawPill(g, new Rectangle(textX + nameW + 6, row.Y + 9, 42, 18), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
             var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
             if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
+            if (app.Unchecked) sub += " · left open until you sort it";
             TextRenderer.DrawText(g, sub, Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 

@@ -93,6 +93,9 @@ public static class StartupApps
         return exists(path + ".exe") ? path + ".exe" : null;
     }
 
+    /// <summary>True for a Store package family name, "Name_PublisherId". It comes from the child's settings and goes into a file search.</summary>
+    public static bool IsPackageFamily(string name) => Regex.IsMatch(name, @"^[A-Za-z0-9.-]+_[A-Za-z0-9]+\z");
+
     /// <summary>The start-up tasks in a Store package's AppxManifest.xml, with the program each one opens.</summary>
     public static List<StorePackageStartup> InManifest(XDocument manifest, string folder)
     {

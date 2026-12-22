@@ -97,6 +97,12 @@ public sealed record Rule
 
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
+
+    /// <summary>Running when the PC was checked, and left open until a parent or the updated lists decide (see <see cref="RunningScan"/>).</summary>
+    public bool Unchecked { get; init; }
+
+    /// <summary>For an unsigned app that is waiting to be checked: only this very file counts, so the rule ends when the file changes.</summary>
+    public string? Sha256 { get; init; }
 }
 
 public sealed record LimiterConfig
@@ -126,6 +132,9 @@ public sealed record LimiterConfig
 
     /// <summary>True once the starter apps for school (see <see cref="DefaultConfig.AddStarterApps"/>) have been added, so ones the parent changes or removes don't come back.</summary>
     public bool AppsStarted { get; init; }
+
+    /// <summary>True once the running programs have been checked (see <see cref="RunningScan"/>), which happens by itself only once.</summary>
+    public bool ProgramsChecked { get; init; }
 
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
     /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>

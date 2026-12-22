@@ -36,17 +36,26 @@ internal static class StartupItems
 
     // ---------- Finding them ----------
 
-    public static List<StartupItem> ForMachine()
+    /// <summary>The entries shared by every account.</summary>
+    /// <param name="failed">Told about each list or entry that couldn't be read. The others are still returned.</param>
+    public static List<StartupItem> ForMachine(Action<Exception> failed)
     {
         var items = new List<StartupItem>();
-        AddRun(items, Machine, "Run", Registry.LocalMachine, RunPath, Expand);
-        AddRun(items, Machine, "Run32", Registry.LocalMachine, Run32Path, Expand);
-        AddFolder(items, Machine, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup));
+        Try(() => AddRun(items, Machine, "Run", Registry.LocalMachine, RunPath, Expand, failed), failed);
+        Try(() => AddRun(items, Machine, "Run32", Registry.LocalMachine, Run32Path, Expand, failed), failed);
+        Try(() => AddFolder(items, Machine, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), failed), failed);
         return items;
     }
 
+    /// <summary>One entry, list or account that can't be read or changed mustn't stop the rest.</summary>
+    private static void Try(Action action, Action<Exception> failed)
+    {
+        try { action(); }
+        catch (Exception ex) { failed(ex); }
+    }
+
     /// <summary>One account's own entries. Empty when the account isn't signed in, because its settings aren't loaded.</summary>
-    public static List<StartupItem> ForUser(string sid)
+    public static List<StartupItem> ForUser(string sid, Action<Exception> failed)
     {
         var items = new List<StartupItem>();
         if (ProfileFolder(sid) is not { } profile) return items;
@@ -55,41 +64,46 @@ internal static class StartupItems
             .Replace("%APPDATA%", profile + @"\AppData\Roaming", StringComparison.OrdinalIgnoreCase)
             .Replace("%LOCALAPPDATA%", profile + @"\AppData\Local", StringComparison.OrdinalIgnoreCase));
 
-        AddRun(items, sid, "Run", Registry.Users, $@"{sid}\{RunPath}", ExpandForUser);
-        using (var folders = Registry.Users.OpenSubKey($@"{sid}\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"))
+        Try(() => AddRun(items, sid, "Run", Registry.Users, $@"{sid}\{RunPath}", ExpandForUser, failed), failed);
+        Try(() =>
+        {
+            using var folders = Registry.Users.OpenSubKey($@"{sid}\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders");
             if (folders?.GetValue("Startup", null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string startup)
-                AddFolder(items, sid, ExpandForUser(startup));
-        AddStore(items, sid);
+                AddFolder(items, sid, ExpandForUser(startup), failed);
+        }, failed);
+        Try(() => AddStore(items, sid, failed), failed);
         return items;
     }
 
     private static string Expand(string text) => Environment.ExpandEnvironmentVariables(text);
 
-    private static void AddRun(List<StartupItem> items, string place, string kind, RegistryKey root, string path, Func<string, string> expand)
+    private static void AddRun(List<StartupItem> items, string place, string kind, RegistryKey root, string path, Func<string, string> expand, Action<Exception> failed)
     {
         using var key = root.OpenSubKey(path);
         if (key is null) return;
         foreach (var name in key.GetValueNames().Where(n => n.Length > 0))
-        {
-            if (key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is not string command) continue;
-            if (StartupApps.Read(expand(command), File.Exists) is { } found) items.Add(new StartupItem(place, kind, name, RealProgram(found)));
-        }
+            Try(() =>
+            {
+                if (key.GetValue(name, null, RegistryValueOptions.DoNotExpandEnvironmentNames) is string command &&
+                    StartupApps.Read(expand(command), File.Exists) is { } found) items.Add(new StartupItem(place, kind, name, RealProgram(found)));
+            }, failed);
     }
 
-    private static void AddFolder(List<StartupItem> items, string place, string folder)
+    private static void AddFolder(List<StartupItem> items, string place, string folder, Action<Exception> failed)
     {
         if (folder.Length < 3 || folder[1] != ':' || !Directory.Exists(folder)) return;
         foreach (var file in Directory.EnumerateFiles(folder))
-        {
-            var target = Path.GetExtension(file).ToLowerInvariant() switch
+            Try(() =>
             {
-                ".lnk" => InstalledAppsScanner.ResolveShortcut(file),
-                ".exe" => file,
-                _ => null,
-            };
-            if (target is not null && StartupApps.Read($"\"{target}\"", File.Exists) is { } found)
-                items.Add(new StartupItem(place, "StartupFolder", Path.GetFileName(file), RealProgram(found)));
-        }
+                var target = Path.GetExtension(file).ToLowerInvariant() switch
+                {
+                    ".lnk" => InstalledAppsScanner.ResolveShortcut(file),
+                    ".exe" => file,
+                    _ => null,
+                };
+                if (target is not null && StartupApps.Read($"\"{target}\"", File.Exists) is { } found)
+                    items.Add(new StartupItem(place, "StartupFolder", Path.GetFileName(file), RealProgram(found)));
+            }, failed);
     }
 
     /// <summary>The app itself, when the entry opens its updater: the newest "app-1.2.3" folder next to it has the program.</summary>
@@ -101,21 +115,24 @@ internal static class StartupItems
             .Where(File.Exists).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() ?? program;
     }
 
-    private static void AddStore(List<StartupItem> items, string sid)
+    private static void AddStore(List<StartupItem> items, string sid, Action<Exception> failed)
     {
         using var packages = Registry.Users.OpenSubKey($@"{sid}_Classes\{StorePath}");
         if (packages is null) return;
-        foreach (var family in packages.GetSubKeyNames())
-        {
-            using var package = packages.OpenSubKey(family);
-            var tasks = new List<string>();
-            foreach (var task in package?.GetSubKeyNames() ?? Array.Empty<string>())
-                using (var key = package!.OpenSubKey(task))
-                    if (key?.GetValue("State") is int) tasks.Add(task);
-            if (tasks.Count == 0) continue;
-            foreach (var startup in InPackage(family).Where(s => tasks.Contains(s.TaskId, StringComparer.OrdinalIgnoreCase) && File.Exists(s.Program)))
-                items.Add(new StartupItem(sid, "Store", $@"{family}\{startup.TaskId}", startup.Program));
-        }
+        foreach (var family in packages.GetSubKeyNames().Where(StartupApps.IsPackageFamily))
+            Try(() => AddPackage(items, sid, packages, family), failed);
+    }
+
+    private static void AddPackage(List<StartupItem> items, string sid, RegistryKey packages, string family)
+    {
+        using var package = packages.OpenSubKey(family);
+        var tasks = new List<string>();
+        foreach (var task in package?.GetSubKeyNames() ?? Array.Empty<string>())
+            using (var key = package!.OpenSubKey(task))
+                if (key?.GetValue("State") is int) tasks.Add(task);
+        if (tasks.Count == 0) return;
+        foreach (var startup in InPackage(family).Where(s => tasks.Contains(s.TaskId, StringComparer.OrdinalIgnoreCase) && File.Exists(s.Program)))
+            items.Add(new StartupItem(sid, "Store", $@"{family}\{startup.TaskId}", startup.Program));
     }
 
     /// <summary>The start-up tasks of the newest version of a Store package.</summary>
@@ -195,24 +212,30 @@ internal static class StartupItems
         else key?.DeleteValue(name, throwOnMissingValue: false);
     }
 
-    /// <summary>Puts back everything FocusGuard turned off in this place, unless someone has chosen for themselves since.</summary>
-    public static void PutBackAll(string place)
+    /// <summary>
+    /// Puts back everything FocusGuard turned off in this place, unless someone has chosen for themselves since. What
+    /// can't be reached now, such as an account that isn't signed in, keeps its note for later.
+    /// </summary>
+    public static void PutBackAll(string place, Action<Exception> failed)
     {
-        foreach (var id in Notes().Keys.Where(id => Split(id).Place == place))
-        {
-            var (off, ours) = State(id);
-            if (StartupApps.Decide(stop: false, parentHere: false, noted: true, off, ours) == StartupStep.PutBack) TurnBackOn(id);
-            Forget(id);
-        }
+        foreach (var id in Notes().Keys.Where(id => Split(id).Place == place)) Try(() => PutBack(id), failed);
     }
 
-    /// <summary>True when the account's settings can be changed now. They are only loaded while it is signed in.</summary>
-    public static bool IsLoaded(string place)
+    public static void PutBack(string id)
+    {
+        var (place, kind, _) = Split(id);
+        if (!IsLoaded(place, kind)) return;
+        var (off, ours) = State(id);
+        if (StartupApps.Decide(stop: false, parentHere: false, noted: true, off, ours) == StartupStep.PutBack) TurnBackOn(id);
+        Forget(id);
+    }
+
+    /// <summary>True when the settings can be changed now. An account's are only loaded while it is signed in.</summary>
+    private static bool IsLoaded(string place, string kind)
     {
         if (place == Machine) return true;
-        using var user = Registry.Users.OpenSubKey(place);
-        using var classes = Registry.Users.OpenSubKey(place + "_Classes");
-        return user is not null && classes is not null;
+        using var key = Registry.Users.OpenSubKey(kind == "Store" ? place + "_Classes" : place);
+        return key is not null;
     }
 
     private static RegistryKey? OpenApproved(string place, string kind, bool writable)
@@ -265,32 +288,53 @@ internal static class StartupItems
 
     /// <summary>
     /// Puts everything back when FocusGuard is removed. The child usually isn't signed in then, so their settings are
-    /// loaded for a moment.
+    /// loaded for a moment. Each account, and each of its two settings files, is tried on its own.
     /// </summary>
-    public static void PutBackEverything()
+    public static void PutBackEverything(Action<Exception> failed)
     {
-        foreach (var place in Notes().Keys.Select(id => Split(id).Place).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        Try(() =>
         {
-            if (IsLoaded(place)) { PutBackAll(place); continue; }
-            if (!Regex.IsMatch(place, @"^S-1-[0-9-]+$") || ProfileFolder(place) is not { } profile) continue;
             RegistryAccess.EnablePrivilege("SeBackupPrivilege");
             RegistryAccess.EnablePrivilege("SeRestorePrivilege");
+        }, failed);
+        foreach (var place in Notes().Keys.Select(id => Split(id).Place).Distinct(StringComparer.OrdinalIgnoreCase).ToList())
+        {
             var loaded = new List<string>();
             try
             {
-                foreach (var (name, file) in new[] { (place, @"NTUSER.DAT"), (place + "_Classes", @"AppData\Local\Microsoft\Windows\UsrClass.dat") })
+                if (place != Machine && Regex.IsMatch(place, @"^S-1-[0-9-]+$") && ProfileFolder(place) is { } profile)
                 {
-                    var error = RegLoadKey(HKeyUsers, name, Path.Combine(profile, file));
-                    if (error != 0) throw new System.ComponentModel.Win32Exception(error);
-                    loaded.Add(name);
+                    Try(() => Load(place, Path.Combine(profile, "NTUSER.DAT"), loaded), failed);
+                    Try(() => Load(place + "_Classes", Path.Combine(profile, @"AppData\Local\Microsoft\Windows\UsrClass.dat"), loaded), failed);
                 }
-                PutBackAll(place);
+                PutBackAll(place, failed);
             }
             finally
             {
-                foreach (var name in loaded) RegUnLoadKey(HKeyUsers, name);
+                foreach (var name in loaded) Try(() => Unload(name), failed);
             }
         }
+    }
+
+    private static void Load(string name, string file, List<string> loaded)
+    {
+        using (var there = Registry.Users.OpenSubKey(name))
+            if (there is not null) return; // Signed in.
+        var error = RegLoadKey(HKeyUsers, name, file);
+        if (error != 0) throw new System.ComponentModel.Win32Exception(error);
+        loaded.Add(name);
+    }
+
+    /// <summary>A file left loaded could stop the account signing in properly, so this tries for a few seconds.</summary>
+    private static void Unload(string name)
+    {
+        var error = 0;
+        for (var i = 0; i < 20; i++)
+        {
+            if ((error = RegUnLoadKey(HKeyUsers, name)) == 0) return;
+            Thread.Sleep(250);
+        }
+        throw new System.ComponentModel.Win32Exception(error);
     }
 
     private static readonly IntPtr HKeyUsers = new(unchecked((int)0x80000003));

@@ -40,32 +40,40 @@ public static class AppReport
 
     /// <param name="publisherOf">The signer's certificate subject for a program, or null when it isn't validly signed.</param>
     /// <param name="isLeftAlone">True for a program this version no longer closes.</param>
+    /// <param name="waiting">Programs left open until a parent sorts them (see <see cref="RunningScan"/>).</param>
     /// <param name="people">The names of the Windows accounts on this PC and their folders, which are taken out.</param>
     public static string Build(string version, string windows, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
-        Func<string, string?> publisherOf, Func<string, bool> isLeftAlone, SystemFolders folders, IEnumerable<string> people)
+        Func<string, string?> publisherOf, Func<string, bool> isLeftAlone, SystemFolders folders, IEnumerable<string> people,
+        IReadOnlyList<SeenApp>? waiting = null)
     {
         var text = new StringBuilder();
         text.AppendLine($"FocusGuard {version}, {windows}");
         text.AppendLine($"Report made {Date(now)}");
         text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.DefaultGroup == Group.Always ? "allowed" : "blocked")}.");
         text.AppendLine();
-        if (closed.Count == 0)
+        if (waiting is { Count: > 0 })
         {
-            text.AppendLine("No programs on no list were closed in the last 30 days.");
-            return text.ToString();
+            text.AppendLine($"Programs left open until they are sorted: {waiting.Count}");
+            foreach (var app in waiting.Take(MaxApps)) Describe(app);
+            text.AppendLine();
         }
-        text.AppendLine($"Programs closed in the last 30 days: {closed.Count}");
+        text.AppendLine(closed.Count == 0 ? "No programs on no list were closed in the last 30 days." : $"Programs closed in the last 30 days: {closed.Count}");
         foreach (var (app, times, last, refused) in closed)
         {
-            var state = isLeftAlone(app.Path) ? "left open by this version" : app.RuleId is not null ? "always allowed by a parent" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
+            var state = isLeftAlone(app.Path) ? "left open by this version" : app.Unchecked ? "left open until it is sorted" : app.RuleId is not null ? "always allowed by a parent" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
+            Describe(app);
+            text.AppendLine($"  {(refused ? "Tried to close (it stayed open)" : "Closed")} {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
+        }
+        return HidePeople(text.ToString(), people);
+
+        void Describe(SeenApp app)
+        {
             text.AppendLine();
             text.AppendLine(string.Equals(app.DisplayName, Path.GetFileNameWithoutExtension(app.ExeName), StringComparison.OrdinalIgnoreCase)
                 ? app.ExeName : $"{app.ExeName} ({OneLine(app.DisplayName)})");
             text.AppendLine($"  {WhereItIs(app.Path, folders)}");
             text.AppendLine($"  Signed by: {Signer(publisherOf(app.Path))}");
-            text.AppendLine($"  {(refused ? "Tried to close (it stayed open)" : "Closed")} {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
         }
-        return HidePeople(text.ToString(), people);
     }
 
     /// <summary>

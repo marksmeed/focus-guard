@@ -10,7 +10,7 @@ namespace FocusGuard.Service;
 /// </summary>
 /// <remarks>
 /// Some entries are shared by every account. Those are turned back on while only a parent is using the PC, so an app
-/// blocked for the child still starts for the parent.
+/// blocked for the child still starts for the parent, and off again as soon as the parent signs out.
 /// </remarks>
 [SupportedOSPlatform("windows")]
 public sealed class StartupAppsService : BackgroundService
@@ -68,17 +68,30 @@ public sealed class StartupAppsService : BackgroundService
     {
         var on = config.Enabled && config.StopStartupApps;
         var before = StartupItems.Notes();
+        void Failed(Exception ex) => _log.LogDebug(ex, "Could not read or change an app that starts with the PC");
         // Accounts that aren't limited any more, or all of them when this is off. One that isn't signed in waits until it is.
         foreach (var place in before.Keys.Select(id => StartupItems.Split(id).Place).Distinct().ToList())
-            if ((!on || config.ExemptUserSids?.Contains(place) == true) && StartupItems.IsLoaded(place)) StartupItems.PutBackAll(place);
+            if (!on || config.ExemptUserSids?.Contains(place) == true) StartupItems.PutBackAll(place, Failed);
         if (!on) return;
 
-        var items = children.SelectMany(StartupItems.ForUser).ToList();
-        // With nobody at the PC, shared entries stay as they were: whoever comes back next decides.
-        if (children.Count > 0 || parentHere) items.AddRange(StartupItems.ForMachine());
+        var items = new List<StartupItem>();
+        foreach (var place in children.Append(StartupItems.Machine))
+        {
+            var complete = true;
+            void Missed(Exception ex) { complete = false; Failed(ex); }
+            var found = place == StartupItems.Machine ? StartupItems.ForMachine(Missed) : StartupItems.ForUser(place, Missed);
+            items.AddRange(found);
+            if (!complete) continue;
+            // An app that has been removed, or no longer starts with the PC, isn't "stopped" any more.
+            var ids = found.Select(f => f.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (var id in before.Keys.Where(id => StartupItems.Split(id).Place == place && !ids.Contains(id)))
+            {
+                try { StartupItems.PutBack(id); }
+                catch (Exception ex) { Failed(ex); }
+            }
+        }
 
         var engine = new RuleEngine(config, new LimiterState());
-        var needPublisher = config.Rules.Any(r => r.Publishers.Count > 0 || r.SignedBy.Count > 0);
         var stopped = new List<string>();
         var putBack = new List<string>();
         foreach (var item in items)
@@ -86,7 +99,7 @@ public sealed class StartupAppsService : BackgroundService
             try
             {
                 var (off, ours) = StartupItems.State(item.Id);
-                switch (StartupApps.Decide(ShouldStop(engine, item.Program, needPublisher), parentHere, before.ContainsKey(item.Id), off, ours))
+                switch (StartupApps.Decide(ShouldStop(engine, item.Program, config), parentHere, before.ContainsKey(item.Id), off, ours))
                 {
                     case StartupStep.Stop:
                         var name = NameOf(item.Program);
@@ -107,9 +120,9 @@ public sealed class StartupAppsService : BackgroundService
                         break;
                 }
             }
-            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+            catch (Exception ex)
             {
-                _log.LogDebug(ex, "Could not change whether {Program} starts with the PC", item.Program);
+                Failed(ex);
             }
         }
         if (stopped.Count > 0) Note($"{StartupApps.Names(stopped, 10)} won't open by {(stopped.Distinct().Count() == 1 ? "itself" : "themselves")} any more");
@@ -120,11 +133,13 @@ public sealed class StartupAppsService : BackgroundService
         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, "Apps that start with the PC", what));
 
     /// <summary>The same programs the enforcer never closes are left alone here.</summary>
-    private static bool ShouldStop(RuleEngine engine, string program, bool needPublisher)
+    private static bool ShouldStop(RuleEngine engine, string program, LimiterConfig config)
     {
         if (Essentials.IsEssential(program, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsSecuritySoftware(program) ||
             ProgramFiles.IsOwnSetup(program) || PcHelpers.IsWebView(program)) return false;
-        var app = new AppInfo(program, needPublisher ? ProgramFiles.Publisher(program) : null);
+        // The rules for programs waiting to be checked go by the file's fingerprint. They are saved together with the change
+        // that starts closing apps on no list, so there is never a moment with that on and those rules missing.
+        var app = ProgramFiles.AppFor(program, config);
         return StartupApps.ShouldStop(engine, app) && (engine.MatchApp(app) is not null || !ProgramFiles.IsHelper(program));
     }
 
