@@ -58,6 +58,7 @@ internal class ChromeForm : Form
             var cp = base.CreateParams;
             cp.ClassStyle |= 0x20000; // CS_DROPSHADOW
             cp.Style |= 0x20000;      // WS_MINIMIZEBOX, so the taskbar button minimises and restores it
+            if (!TakesFocusWhenShown) cp.ExStyle |= QuietTop.ExTopMost;
             return cp;
         }
     }
@@ -97,8 +98,13 @@ internal class ChromeForm : Form
         base.OnShown(e);
     }
 
-    /// <summary>False for windows that pop up by themselves while someone is busy, so they don't take the keyboard.</summary>
+    /// <summary>
+    /// False for windows that pop up by themselves while someone is busy: they come up in front of everything, but don't take
+    /// the keyboard. Such a window mustn't set TopMost (see <see cref="QuietTop"/>).
+    /// </summary>
     protected virtual bool TakesFocusWhenShown => true;
+
+    protected override bool ShowWithoutActivation => !TakesFocusWhenShown;
 
     internal void BringToForeground()
     {
@@ -136,6 +142,22 @@ internal class ChromeForm : Form
 
     [DllImport("user32.dll")]
     private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
+}
+
+/// <summary>
+/// Keeps a window in front of everything without making it the one in use. The TopMost property can't do that: with it,
+/// showing the window takes the keyboard, whatever ShowWithoutActivation says.
+/// </summary>
+internal static class QuietTop
+{
+    /// <summary>For the window's CreateParams.</summary>
+    public const int ExTopMost = 0x8;
+    private const uint NoSize = 0x1, NoMove = 0x2, NoActivate = 0x10;
+
+    /// <summary>In front again, e.g. of a game that keeps itself on top.</summary>
+    public static void Raise(Form window) => SetWindowPos(window.Handle, new IntPtr(-1), 0, 0, 0, 0, NoSize | NoMove | NoActivate);
+
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 }
 
 /// <summary>Minimise, maximise and close buttons drawn as Segoe icons, for windows without a Windows title bar.</summary>

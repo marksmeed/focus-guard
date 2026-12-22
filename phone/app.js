@@ -883,7 +883,7 @@ function askInvite() {
 
 function changePcPin() {
   const target = pc;
-  pinSheet('Change PC PIN', `This is the PIN for ${pcName(target)}. You don’t need the old one.`, 'New PC PIN (4 to 12 digits)', 'Save PC PIN', async pin => {
+  pinSheet('Change PC PIN', `This is the PIN for ${pcName(target)}. You don’t need the old one. 6 digits or more are harder to guess.`, 'New PC PIN (4 to 12 digits)', 'Save PC PIN', async pin => {
     closeSheet();
     if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && target.data.now.phones.length > 1) checkPhones(target);
   });

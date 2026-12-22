@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the PC time settings, the report dialog, the pop-up for several apps at once and the Requests page.
+/// the Activity page, the PC time settings, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -106,6 +106,61 @@ internal static class Program
             pin.Show();
             SaveWindow("pin-several", pin);
         }
+        // The time left, over a window that fills the screen and has put itself on top, as some games do.
+        using (var game = new Form { FormBorderStyle = FormBorderStyle.None, BackColor = Color.DarkSlateBlue, StartPosition = FormStartPosition.Manual, Bounds = Screen.PrimaryScreen!.Bounds, TopMost = true, Text = "Pretend game" })
+        using (var bar = new TimeLeftWindow())
+        {
+            game.Show();
+            // Windows can take a moment to make it the window in use.
+            for (var tries = 0; tries < 20 && GetForegroundWindow() != game.Handle; tries++) { game.Activate(); Wait(250); }
+            var before = GetForegroundWindow();
+            Console.WriteLine($"time-left: the pretend game is in use: {before == game.Handle}");
+            bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
+            StaysQuiet("time-left", bar);
+            SaveWindow("time-left", bar);
+            game.TopMost = false;
+            game.TopMost = true; // On top again, above the bar.
+            game.BringToFront();
+            Wait(1000);
+            if (!Above(bar.Handle, game.Handle)) Fault("time-left: the game covers it");
+            using var screen = new Bitmap(game.Width, game.Height);
+            using (var g = Graphics.FromImage(screen)) g.CopyFromScreen(game.Location, Point.Empty, game.Size);
+            screen.Save(Path.Combine(folder, "time-left-screen.png"), ImageFormat.Png);
+            Console.WriteLine($"SHOT time-left-screen {Convert.ToBase64String(File.ReadAllBytes(Path.Combine(folder, "time-left-screen.png")))}");
+            bar.Set(new() { new ClosingSoon("game", "A game with a name that is far too long to fit on one line of the bar at the top", DateTimeOffset.Now.AddSeconds(58)), new ClosingSoon("two", "Steam", DateTimeOffset.Now.AddSeconds(58)) }, null);
+            SaveWindow("time-left-long", bar);
+            bar.Set(new(), 590);
+            SaveWindow("time-left-pc", bar);
+            bar.Set(new(), null);
+            if (bar.Visible) Fault("time-left: it stays after nothing is closing");
+            using (var popUp = new BlockedDialog())
+            {
+                popUp.Add(new[] { new NoticeItem("game", "Minecraft", NoticeKind.EndingSoon) { ClosesAt = DateTimeOffset.Now.AddMinutes(5) } });
+                popUp.Show();
+                QuietTop.Raise(popUp);
+                StaysQuiet("pop-up", popUp);
+            }
+            using (var locks = new PcLocksSoonDialog(new PcTimeLeft(600, false, null)))
+            {
+                locks.Show();
+                StaysQuiet("pc-locks-soon", locks);
+            }
+
+            // It has to stay up in front of the game, and never be the window in use, not even for a moment.
+            void StaysQuiet(string name, Form window)
+            {
+                var looks = "";
+                for (var look = 0; look < 40; look++)
+                {
+                    looks += !window.Visible ? "h" : GetForegroundWindow() != before ? "k" : !Above(window.Handle, game.Handle) ? "b" : ".";
+                    Wait(50);
+                }
+                Console.WriteLine($"{name}: over 2 seconds: {looks}");
+                if (looks.Contains('h')) Fault($"{name}: it isn't showing all the time");
+                if (looks.Contains('k')) Fault($"{name}: it took the keyboard from the game");
+                if (looks.Contains('b')) Fault($"{name}: the game covers it");
+            }
+        }
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with
         {
@@ -116,6 +171,22 @@ internal static class Program
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
         return faults == 0 ? 0 : 1;
+
+        void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
+
+        static void Wait(int milliseconds)
+        {
+            for (var until = Environment.TickCount64 + milliseconds; Environment.TickCount64 < until; Thread.Sleep(20)) Application.DoEvents();
+        }
+
+        // Windows lists its windows from the front to the back.
+        static bool Above(IntPtr first, IntPtr second)
+        {
+            for (var w = GetTopWindow(IntPtr.Zero); w != IntPtr.Zero; w = GetWindow(w, 2))
+                if (w == first) return true;
+                else if (w == second) return false;
+            return false;
+        }
 
         void SaveWindow(string name, Form window, bool check = true)
         {
@@ -172,4 +243,8 @@ internal static class Program
             void Fault(string what) { faults++; Console.WriteLine($"FAULT {name}: {what}"); }
         }
     }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr parent);
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);
 }

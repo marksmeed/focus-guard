@@ -27,6 +27,19 @@ function Send-FocusGuard([hashtable] $request) {
     }
 }
 
+# Gives a folder FocusGuard has locked back to administrators. One level at a time, because Windows can't look inside a
+# folder before it has been taken back.
+function Restore-Folder([string] $folder) {
+    takeown /F $folder /A | Out-Null
+    icacls $folder /reset /C /Q | Out-Null
+    Get-ChildItem $folder -File -Force -ErrorAction SilentlyContinue | ForEach-Object {
+        takeown /F $_.FullName /A | Out-Null
+        icacls $_.FullName /reset /C /Q | Out-Null
+    }
+    Get-ChildItem $folder -Directory -Force -ErrorAction SilentlyContinue |
+        Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) } | ForEach-Object { Restore-Folder $_.FullName }
+}
+
 if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
     Write-Host 'Asking FocusGuard to pause so it can be removed...'
     $reply = Send-FocusGuard @{ command = 'maintenance'; pin = $Pin; minutes = 30 }
@@ -61,12 +74,9 @@ if (Test-Path $boots) {
 if (-not $KeepSettings) {
     # The service keeps its folder locked; take it back before deleting it.
     $data = Join-Path $env:ProgramData 'FocusGuard'
-    if (Test-Path $data) {
-        takeown /F $data /R /A | Out-Null
-        icacls $data /reset /T /C /Q | Out-Null
-    }
+    if (Test-Path $data) { Restore-Folder $data }
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard' -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction SilentlyContinue
 }
 foreach ($mode in 'Minimal', 'Network') {
     foreach ($name in 'FocusGuard', 'FocusGuardGuard') {
