@@ -148,6 +148,9 @@ public sealed record LimiterConfig
     /// <summary>App groups with their allowed times (Games, Videos, Social, ...).</summary>
     public List<AppGroup> Groups { get; init; } = new();
 
+    /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
+    public PcHours? PcHours { get; init; }
+
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
@@ -179,7 +182,7 @@ public sealed record Override
 
     public OverrideKind Kind { get; init; }
 
-    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, or "site:example.com" for one unlisted site.</summary>
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, or "site:example.com" for one unlisted site.</summary>
     public string? RuleId { get; init; }
 
     public DateTimeOffset Until { get; init; }

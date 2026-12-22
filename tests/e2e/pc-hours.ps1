@@ -1,0 +1,107 @@
+<#
+.SYNOPSIS
+  Checks the PC's hours on real Windows: the warning, the lock (with programs left running), the covered screen after
+  signing back in, and a parent allowing more time. It locks the screen it runs on, so only for a throwaway test machine.
+.PARAMETER Build
+  Folder with the published service, tray and install.ps1.
+.PARAMETER Out
+  Folder for pictures. They are also printed in the log as text (lines starting SHOT).
+#>
+param([Parameter(Mandatory)] [string] $Build, [Parameter(Mandatory)] [string] $Out)
+
+$ErrorActionPreference = 'Stop'
+$pin = '4821'
+$failures = @()
+New-Item -ItemType Directory -Force $Out | Out-Null
+Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+
+function Send([hashtable] $request) {
+    if (-not $request.ContainsKey('pin')) { $request.pin = $pin }
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
+        return $reader.ReadLine() | ConvertFrom-Json
+    } finally { $pipe.Dispose() }
+}
+function Status { (Send @{ command = 'status' }).status }
+function Check([string] $name, [int] $seconds, [scriptblock] $test) {
+    $until = (Get-Date).AddSeconds($seconds)
+    do { if (& $test) { Write-Host "PASS  $name"; return }; Start-Sleep -Milliseconds 500 } while ((Get-Date) -lt $until)
+    Write-Host "FAIL  $name"; $script:failures += $name
+}
+function Picture([string] $name) {
+    try {
+        $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+        $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+        [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.X, $b.Y, 0, 0, $bmp.Size)
+        $file = Join-Path $Out "$name.png"
+        $bmp.Save($file, [System.Drawing.Imaging.ImageFormat]::Png)
+        Write-Host "SHOT $name $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))"
+    } catch { Write-Host "NOTE  no picture of $name`: $_" }
+}
+$session = (Get-Process -Id $PID).SessionId
+function SessionState {
+    $line = query session 2>$null | Where-Object { $_ -match "\s$session\s+(\w+)" } | Select-Object -First 1
+    if ($line -match "\s$session\s+(\w+)") { $Matches[1] } else { 'gone' }
+}
+
+Write-Host "This is session $session, $(SessionState)"
+& (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
+Start-Sleep 8
+Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
+Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
+$reply = Send @{ command = 'setEnabled'; enabled = $true }
+if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
+
+$soon = (Get-Date).AddHours(2)
+[array] $later = @(@{ days = 0..6; start = $soon.ToString('HH:00:00'); end = $soon.AddHours(1).ToString('HH:00:00') })
+Check 'Setting the hours needs the PIN' 1 { -not (Send @{ command = 'setPcHours'; pin = ''; pcHours = @{ on = $true; schedule = $later } }).ok }
+Check 'Hours without any time are refused' 1 { -not (Send @{ command = 'setPcHours'; pcHours = @{ on = $true; schedule = @() } }).ok }
+Check 'Asking for PC time needs hours to be on' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30 }).ok }
+Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
+Start-Sleep 3
+Check 'Hours that are off do nothing' 1 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
+
+# ---- Someone is using the PC when the hours don't allow it any more
+$work = Start-Process ping.exe -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
+Send @{ command = 'setPcHours'; pcHours = @{ on = $true; schedule = $later } } | Out-Null
+Check 'A minute of warning comes first' 5 { $t = (Status).pcTime; $t -and $t.secondsLeft -gt 40 -and -not $t.signedInOutside -and $t.opensAt }
+Start-Sleep 4
+Picture 'warning'
+Check 'The child can ask for more time' 1 { (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
+Check 'The parent sees the request' 3 { (Status).pendingRequests | Where-Object { $_.ruleId -eq '*pc*' -and $_.itemName -eq 'PC time' } }
+Check 'The screen locks when the minute is up' 75 { (SessionState) -notin 'Active', 'gone' }
+Write-Host "NOTE  the session is now $(SessionState)"
+Check 'Programs keep running' 1 { -not $work.HasExited }
+Check 'It is in the activity list' 5 { (Send @{ command = 'activity' }).activity | Where-Object kind -eq 'Locked' }
+
+# ---- Signing back in, which Windows' own tscon does here without a password when SYSTEM runs it
+function SignIn {
+    schtasks /create /tn FgSignIn /tr "$env:WINDIR\System32\tscon.exe $session /dest:console" /sc once /st 00:00 /ru SYSTEM /f | Out-Null
+    schtasks /run /tn FgSignIn | Out-Null
+}
+SignIn
+Check 'Signed back in: the screen is covered' 15 { (Status).pcTime.signedInOutside }
+Start-Sleep 5
+Picture 'cover'
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
+Check 'A parent allows time: no more countdown' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $s.pendingRequests }
+Start-Sleep 5
+Check 'The screen stays on' 1 { (SessionState) -eq 'Active' }
+Picture 'allowed'
+
+# ---- The second way to lock, from inside the session
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'Extra time ended early: a warning again' 5 { (Status).pcTime }
+Start-Process (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Tray.exe') -ArgumentList '--lock'
+Check 'FocusGuard sees that the screen is locked' 10 { -not (Status).pcTime }
+
+Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
+Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
+Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2, 3; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
+    Where-Object { $_.ProviderName -like '*FocusGuard*' } | ForEach-Object { Write-Host "EVENT $($_.LevelDisplayName) $($_.Message)" }
+if ($failures) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
+Write-Host 'All PC hours checks passed.'

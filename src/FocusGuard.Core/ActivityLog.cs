@@ -26,6 +26,8 @@ public enum ActivityType
     Protected,
     /// <summary>Something that may be an attempt to get round FocusGuard (clock changed, FocusGuard stopped, Safe Mode...).</summary>
     Alert,
+    /// <summary>An account was locked because it was outside the PC's hours.</summary>
+    Locked,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

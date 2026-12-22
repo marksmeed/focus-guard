@@ -1,0 +1,43 @@
+name: PC hours on Windows
+
+# Installs FocusGuard on a real Windows machine and checks that it locks the screen outside the PC's hours.
+on:
+  pull_request:
+    paths: ['src/**', 'installer/**', 'tools/TrayShots/**', 'tests/e2e/pc-hours.ps1', '.github/workflows/pc-hours.yml']
+  workflow_dispatch:
+
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: pc-hours-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pc-hours:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Draw the PC time settings
+        shell: pwsh
+        run: |
+          dotnet run --project tools/TrayShots -- out/pictures
+          $code = $LASTEXITCODE
+          Write-Host "SHOT schedule-pc $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/schedule-pc.png')))"
+          exit $code
+      - name: Check the PC's hours
+        shell: pwsh
+        run: tests/e2e/pc-hours.ps1 -Build out/FocusGuard -Out out/pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pc-hours
+          path: out/pictures

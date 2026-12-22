@@ -85,6 +85,7 @@ public sealed class PipeServer : BackgroundService
                 var request = line is null ? null : Ipc.Deserialize<IpcRequest>(line);
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
+                    : request.Command == IpcCommands.Status ? StatusFor(pipe)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
@@ -112,6 +113,9 @@ public sealed class PipeServer : BackgroundService
         {
             case IpcCommands.Status:
                 return IpcResponse.Success(_runtime.BuildStatus(now));
+
+            case IpcCommands.AskForTime when request.RuleId == PcHours.RuleId:
+                return AskForPcTime(request, now);
 
             case IpcCommands.AskForTime:
                 return AskForTime(request, now);
@@ -151,6 +155,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSiteDefault:
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
+            case IpcCommands.SetPcHours:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
                     return IpcResponse.Fail(pinError);
                 return Run(request, now);
@@ -255,6 +260,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
+        IpcCommands.SetPcHours => SetPcHours(request, now, phone),
         _ => IpcResponse.Fail("Unknown command"),
     };
 
@@ -547,6 +553,39 @@ public sealed class PipeServer : BackgroundService
         var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
+    }
+
+    /// <summary>The status, with whether this person's own screen is about to lock.</summary>
+    private IpcResponse StatusFor(NamedPipeServerStream pipe) => IpcResponse.Success(_runtime.BuildStatus(TrustedClock.Now) with
+    {
+        PcTime = _runtime.PcTimeFor(NativeMethods.GetPipeClientSession(pipe.SafePipeHandle)),
+    });
+
+    private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.PcHours is not { } hours) return IpcResponse.Fail("Choose when the PC can be used.");
+        var wasOn = _runtime.Config.PcHours?.On == true;
+        try { _runtime.UpdateConfig(c => PcHours.Save(c, hours)); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        _log.LogInformation("The PC's hours were saved ({State})", hours.On ? "on" : "off");
+        if (hours.On || wasOn)
+            NoteSetting(PcHours.Name, hours.On ? wasOn ? "Hours changed" : "Hours turned on" : "Hours turned off",
+                hours.On ? wasOn ? "The PC's hours were changed" : "The PC's hours were turned on" : "The PC's hours were turned off", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>The child asks for more time on the PC itself. Asking again within a minute changes nothing.</summary>
+    private IpcResponse AskForPcTime(IpcRequest request, DateTimeOffset now)
+    {
+        if (_runtime.Config.PcHours is not { On: true }) return IpcResponse.Fail("The PC has no set hours.");
+        if (_runtime.LatestRequestAt(PcHours.RuleId) is { } last && now - last < TimeSpan.FromMinutes(1)) return IpcResponse.Success(_runtime.BuildStatus(now));
+        var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
+        _runtime.UpdateState(s => s with
+        {
+            PendingRequests = s.PendingRequests.Where(r => r.RuleId != PcHours.RuleId).Append(new TimeRequest(now, PcHours.RuleId, PcHours.Name, minutes)).ToList(),
+        });
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, PcHours.Name, $"Asked for {ActivityLog.Duration(minutes)}"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse SetWebsites(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

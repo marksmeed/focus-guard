@@ -398,6 +398,27 @@ internal static class NativeMethods
         }
     }
 
+    [DllImport("wtsapi32.dll", SetLastError = true)]
+    private static extern bool WTSDisconnectSession(IntPtr server, int sessionId, bool wait);
+
+    /// <summary>Puts Windows' sign-in screen in front of a session. Its programs keep running.</summary>
+    public static bool DisconnectSession(int sessionId) => WTSDisconnectSession(WtsCurrentServer, sessionId, false);
+
+    /// <summary>True only when Windows says the session's screen is locked.</summary>
+    public static bool IsSessionLocked(int sessionId)
+    {
+        const int sessionInfoEx = 25, flagsOffset = 16, locked = 0; // WTSINFOEX: its level, then the session's id, state and flags
+        if (!WTSQuerySessionInformation(WtsCurrentServer, sessionId, sessionInfoEx, out var buffer, out var bytes)) return false;
+        try
+        {
+            return bytes >= flagsOffset + sizeof(int) && Marshal.ReadInt32(buffer) == 1 && Marshal.ReadInt32(buffer, flagsOffset) == locked;
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
     /// <summary>The Windows user name signed in to a session, or null for sessions with no user.</summary>
     public static string? GetSessionUserName(int sessionId)
     {

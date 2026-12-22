@@ -351,6 +351,13 @@ public sealed class LimiterRuntime
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
 
+    private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
+
+    /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
+    public void SetPcTime(Dictionary<int, PcTimeLeft> sessions) => _pcTime = sessions;
+
+    public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
+
     private readonly ConcurrentDictionary<int, DateTimeOffset> _trayHeard = new();
 
     /// <summary>The tray in this session has just reported.</summary>
@@ -961,6 +968,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (ruleId == PcHours.RuleId) return PcHours.Name;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
@@ -1023,6 +1031,9 @@ public sealed class LimiterRuntime
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
+                PcHours = _config.PcHours,
+                PcAllowed = engine.PcAllowed(now),
+                PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
                 Sites = _seenSites.Summarise(_config, now, _siteLists),
