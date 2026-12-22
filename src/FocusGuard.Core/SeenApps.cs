@@ -8,6 +8,8 @@ public sealed record SeenApp
     public string DisplayName { get; init; } = "";
     public string Path { get; init; } = "";
     public DateTimeOffset FirstSeen { get; init; }
+    /// <summary>When it first came onto this list, running or only installed. Null on a list from an older version.</summary>
+    public DateTimeOffset? ListedAt { get; init; }
     public DateTimeOffset LastSeen { get; init; }
     /// <summary>How many times it was started.</summary>
     public int Starts { get; init; }
@@ -27,6 +29,8 @@ public sealed record SeenApp
     /// <summary>Waiting for a parent to sort it.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsUnsorted => RuleId is null || Unchecked;
+    /// <summary>Never closed when it was last looked at: antivirus, or something the PC needs. Listed only on the "What we found" page.</summary>
+    public bool KeptOpen { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
 }
@@ -49,7 +53,7 @@ public sealed class SeenAppsTracker
     }
 
     /// <summary>Records one running process. Returns true when the list changed in a way worth saving.</summary>
-    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null)
+    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null, bool keptOpen = false)
     {
         var newProcess = !_processes.TryGetValue(processId, out var knownPath)
             || !string.Equals(knownPath, path, StringComparison.OrdinalIgnoreCase);
@@ -62,8 +66,8 @@ public sealed class SeenAppsTracker
             {
                 ExeName = exe,
                 DisplayName = string.IsNullOrWhiteSpace(displayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : displayName.Trim(),
-                Path = path, FirstSeen = now, LastSeen = now, Starts = 1,
-                RuleId = rule?.Id, RuleName = rule?.Name, Group = group,
+                Path = path, FirstSeen = now, LastSeen = now, ListedAt = now, Starts = 1,
+                RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen,
             };
             Trim();
             return true;
@@ -73,7 +77,7 @@ public sealed class SeenAppsTracker
         {
             Starts = newProcess ? app.Starts + 1 : app.Starts,
             LastSeen = now - app.LastSeen >= LastSeenResolution || newProcess ? now : app.LastSeen,
-            RuleId = rule?.Id, RuleName = rule?.Name, Group = group,
+            RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen,
             DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) && !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : app.DisplayName,
         };
         if (updated == app) return false;
@@ -91,7 +95,7 @@ public sealed class SeenAppsTracker
     /// Adds installed programs that haven't run yet (0 starts) and marks known ones as installed. Uses the Start
     /// menu or Store name when the list only had a file name. Returns true when anything changed.
     /// </summary>
-    public bool AddInstalled(IEnumerable<InstalledApp> installed, Func<string, (Rule? Rule, Group Group)> classify)
+    public bool AddInstalled(IEnumerable<InstalledApp> installed, Func<string, (Rule? Rule, Group Group)> classify, DateTimeOffset now)
     {
         var changed = false;
         foreach (var item in installed)
@@ -102,7 +106,7 @@ public sealed class SeenAppsTracker
                 var exeOnly = string.Equals(app.DisplayName, System.IO.Path.GetFileNameWithoutExtension(app.ExeName), StringComparison.OrdinalIgnoreCase);
                 var updated = app with
                 {
-                    Installed = true,
+                    Installed = true, ListedAt = app.ListedAt ?? (app.FirstSeen != DateTimeOffset.MinValue ? app.FirstSeen : now),
                     DisplayName = exeOnly && !string.IsNullOrWhiteSpace(item.DisplayName) ? item.DisplayName.Trim() : app.DisplayName,
                 };
                 if (updated == app) continue;
@@ -116,7 +120,7 @@ public sealed class SeenAppsTracker
             {
                 ExeName = exe,
                 DisplayName = string.IsNullOrWhiteSpace(item.DisplayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : item.DisplayName.Trim(),
-                Path = item.Path, FirstSeen = DateTimeOffset.MinValue, LastSeen = DateTimeOffset.MinValue, Starts = 0,
+                Path = item.Path, FirstSeen = DateTimeOffset.MinValue, LastSeen = DateTimeOffset.MinValue, ListedAt = now, Starts = 0,
                 RuleId = rule?.Id, RuleName = rule?.Name, Group = group, Installed = true,
             };
             changed = true;
@@ -175,6 +179,7 @@ public sealed class SeenAppsTracker
             {
                 Starts = app.Starts + old.Starts, Installed = app.Installed || old.Installed,
                 FirstSeen = old.FirstSeen != DateTimeOffset.MinValue && (app.FirstSeen == DateTimeOffset.MinValue || old.FirstSeen < app.FirstSeen) ? old.FirstSeen : app.FirstSeen,
+                ListedAt = old.ListedAt is { } listed && !(app.ListedAt < listed) ? listed : app.ListedAt,
                 LastSeen = old.LastSeen > app.LastSeen ? old.LastSeen : app.LastSeen,
             };
         }

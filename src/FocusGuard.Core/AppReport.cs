@@ -49,7 +49,7 @@ public static class AppReport
         var text = new StringBuilder();
         text.AppendLine($"FocusGuard {version}, {windows}");
         text.AppendLine($"Report made {Date(now)}");
-        text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.DefaultGroup == Group.Always ? "allowed" : "blocked")}.");
+        text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.UnlistedGroup == Group.Always ? "allowed" : "blocked")}{(config.Learning is null ? "" : " while FocusGuard learns about this PC")}.");
         text.AppendLine();
         if (waiting is { Count: > 0 })
         {
@@ -90,7 +90,7 @@ public static class AppReport
     }
 
     /// <summary>Takes these names out wherever they are whole words.</summary>
-    private static string HidePeople(string text, IEnumerable<string> people)
+    public static string HidePeople(string text, IEnumerable<string> people)
     {
         foreach (var name in people.Where(p => p.Trim().Length > 1).Select(p => p.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).OrderByDescending(p => p.Length))
             text = Regex.Replace(text, $@"(?<!\w){Regex.Escape(name)}(?!\w)", "(user)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);

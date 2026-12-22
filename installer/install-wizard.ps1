@@ -56,7 +56,7 @@ while (-not $pin) {
 
 Write-Host ''
 Write-Host "FocusGuard will apply to: $enforceUser"
-Write-Host 'It starts in setup mode: nothing is closed until you turn blocking on in the Parent panel.'
+Write-Host 'It starts with blocking off: nothing is closed until you turn blocking on in the Parent panel.'
 $go = Read-Host 'Install now? (Y/N)'
 if ($go -notmatch '^[Yy]') { Write-Host 'Cancelled.'; return }
 

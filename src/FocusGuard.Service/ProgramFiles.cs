@@ -39,6 +39,30 @@ internal static class ProgramFiles
     /// </summary>
     public static bool IsKnownSecuritySoftware(string path) => SecurityFound.ContainsKey(path);
 
+    /// <summary>The full name of the Store package a program is in, when Windows itself has that package installed there.</summary>
+    public static string? TrustedPackage(string path)
+    {
+        const string store = @"\WindowsApps\";
+        path = path.Replace('/', '\\');
+        var start = path.IndexOf(store, StringComparison.OrdinalIgnoreCase);
+        var end = start < 0 ? -1 : path.IndexOf('\\', start + store.Length);
+        if (end < 0) return null;
+        var name = path[(start + store.Length)..end];
+        return NativeMethods.TrustedPackageFolder(name) is { } folder && path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? name : null;
+    }
+
+    private static FileVersionInfo? VersionInfo(string path)
+    {
+        try { return FileVersionInfo.GetVersionInfo(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    /// <summary>The name a program's own file gives it. Never a shortcut's name, which a person may have chosen.</summary>
+    public static string? OwnName(string path) => VersionInfo(path) is { } v
+        ? !string.IsNullOrWhiteSpace(v.FileDescription) ? v.FileDescription : string.IsNullOrWhiteSpace(v.ProductName) ? null : v.ProductName : null;
+
+    public static string? FileVersion(string path) => VersionInfo(path)?.FileVersion;
+
     /// <summary>The programs Windows is running as protected antivirus, looked up at most every 10 seconds.</summary>
     public static IReadOnlyCollection<string> ProtectedAntivirus()
     {

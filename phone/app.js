@@ -396,12 +396,14 @@ const opensAt = d => {
 };
 
 function statusOf(s) {
-  if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Setup mode: every app works.'];
+  if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Every app works.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, 'Only always-allowed apps work.'];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, s.learning ? 'Blocked and timed apps are closed. A game FocusGuard doesn’t know can stay open until you start blocking on the PC.' : 'Only always-allowed apps work.'];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
+  if (s.learning?.finished) return ['amber', 'shield', 'Finished learning', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
+  if (s.learning) return ['green', 'shield', 'Learning about this PC', `Until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}, only what you’ve blocked or timed is closed.`];
   return ['green', 'shield', 'Blocking is on', 'Normal rules.'];
 }
 

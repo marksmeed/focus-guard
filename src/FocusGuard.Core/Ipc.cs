@@ -29,8 +29,22 @@ public static class IpcCommands
     public const string SetPin = "setPin";
     /// <summary>Pause the watchdogs and enforcement so FocusGuard can be updated or removed. Needs the PIN.</summary>
     public const string Maintenance = "maintenance";
-    /// <summary>Turn blocking on, or off (setup mode). Needs the PIN.</summary>
+    /// <summary>Turn blocking on or off. Needs the PIN.</summary>
     public const string SetEnabled = "setEnabled";
+    /// <summary>Start learning about this PC, or start again from now. Needs the PIN.</summary>
+    public const string StartLearning = "startLearning";
+    /// <summary>End learning, now or after its days, and start blocking. Needs the PIN.</summary>
+    public const string EndLearning = "endLearning";
+    /// <summary>The programs found on this PC, with what each does and a suggestion (Found). Needs the PIN.</summary>
+    public const string WhatWeFound = "whatWeFound";
+    /// <summary>Put programs from that list where the parent chose (Choices). Needs the PIN.</summary>
+    public const string AcceptFound = "acceptFound";
+    /// <summary>Send the names of unknown programs, or not (Enabled). Confirmed: without waiting a day. Needs the PIN.</summary>
+    public const string SetSendUnknown = "setSendUnknown";
+    /// <summary>Never send one program (ExePath), or allow it again (Enabled). Needs the PIN.</summary>
+    public const string SetSendProgram = "setSendProgram";
+    /// <summary>Make the message for "Not right?" about one program (ExePath), for the parent to read. SendReport sends it. Needs the PIN.</summary>
+    public const string MakeFeedback = "makeFeedback";
     /// <summary>Check the running programs and leave the unknown ones open until they are sorted. Needs the PIN.</summary>
     public const string CheckPrograms = "checkPrograms";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
@@ -137,11 +151,13 @@ public sealed record IpcRequest
     public Dictionary<string, string>? Extensions { get; init; }
     /// <summary>For SitesOpen: browsers (process ids) with a window whose address couldn't be read for half a minute.</summary>
     public List<int>? Unreadable { get; init; }
+    /// <summary>For AcceptFound.</summary>
+    public List<FoundChoice>? Choices { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
     /// <summary>For SetPcHours.</summary>
     public PcHours? PcHours { get; init; }
-    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>.</summary>
+    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so it needn't wait.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
     public bool CoverUp { get; init; }
@@ -172,7 +188,9 @@ public sealed record IpcResponse
     public int? LeftOpen { get; init; }
     /// <summary>A question to ask the parent first. Nothing was changed. Send it again with Confirmed for yes.</summary>
     public string? Confirm { get; init; }
-    /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
+    /// <summary>For WhatWeFound.</summary>
+    public List<FoundItem>? Found { get; init; }
+    /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
 
     /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
@@ -182,7 +200,7 @@ public sealed record IpcResponse
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
 }
 
-/// <param name="RuleId">The rule that blocked it, or the unlisted id; null for setup-mode notices.</param>
+/// <param name="RuleId">The rule that blocked it, or the unlisted id; null for notices while blocking is off.</param>
 /// <param name="Site">True for a website, which is blocked in the browser rather than closed.</param>
 public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null, bool Site = false);
 
@@ -209,6 +227,11 @@ public sealed record StatusInfo
     public DateTimeOffset? MaintenanceUntil { get; init; }
     public bool Enabled { get; init; }
     public Group DefaultGroup { get; init; } = Group.Blocked;
+    /// <summary>Set while FocusGuard is learning, and after that until a parent starts blocking.</summary>
+    public LearningInfo? Learning { get; init; }
+    /// <summary>Whether the names of unknown programs are sent. Null when a parent hasn't been asked.</summary>
+    public bool? SendUnknown { get; init; }
+    public DateTimeOffset? SendUnknownFrom { get; init; }
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
 

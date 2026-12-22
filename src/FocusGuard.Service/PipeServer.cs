@@ -158,6 +158,13 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
+            case IpcCommands.StartLearning:
+            case IpcCommands.EndLearning:
+            case IpcCommands.WhatWeFound:
+            case IpcCommands.AcceptFound:
+            case IpcCommands.SetSendUnknown:
+            case IpcCommands.SetSendProgram:
+            case IpcCommands.MakeFeedback:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
@@ -269,6 +276,13 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
         IpcCommands.SetStartup => SetStartup(request, now, phone),
         IpcCommands.CheckPrograms => IpcResponse.Success(null) with { LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now) },
+        IpcCommands.StartLearning => StartLearning(now, phone),
+        IpcCommands.EndLearning => EndLearning(now, phone),
+        IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) },
+        IpcCommands.AcceptFound => AcceptFound(request, now),
+        IpcCommands.SetSendUnknown => SetSendUnknown(request, now),
+        IpcCommands.SetSendProgram => SetSendProgram(request, now),
+        IpcCommands.MakeFeedback => MakeFeedback(request, now),
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => SetSiteGroup(request, now, phone),
         IpcCommands.RemoveSite => RemoveSite(request, now, phone),
@@ -486,9 +500,73 @@ public sealed class PipeServer : BackgroundService
         if (request.Enabled is not { } enabled) return IpcResponse.Fail("Say whether to turn blocking on or off.");
         var changed = _runtime.Config.Enabled != enabled;
         var leftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c with { Enabled = enabled }, now);
-        _log.LogWarning("Blocking turned {State} {From}", enabled ? "on" : "off (setup mode)", phone is null ? "at the PC" : "from a phone");
+        _log.LogWarning("Blocking turned {State} {From}", enabled ? "on" : "off", phone is null ? "at the PC" : "from a phone");
         if (changed) NoteSetting("Blocking", enabled ? "Turned on" : "Turned off", $"Blocking was turned {(enabled ? "on" : "off")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
+    }
+
+    private IpcResponse StartLearning(DateTimeOffset now, PhoneSummary? phone)
+    {
+        var again = _runtime.Config.Learning is not null;
+        _runtime.UpdateConfig(c => Learning.Start(c, now));
+        _runtime.UpdateState(s => s with { LearningToldAt = null });
+        NoteSetting("Learning mode", again ? "Started again" : "Started", $"FocusGuard is learning about the PC for {Learning.Days} days, so programs on no list stay open", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse EndLearning(DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (_runtime.Config.Learning is null) return IpcResponse.Fail("Learning has already ended.");
+        var leftOpen = _runtime.UpdateConfigAndCheckPrograms(Learning.End, now);
+        NoteSetting("Learning mode", "Ended, and blocking started,", "Learning ended and blocking started", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
+    }
+
+    private IpcResponse AcceptFound(IpcRequest request, DateTimeOffset now)
+    {
+        // Only programs seen on this PC, once each.
+        var choices = (request.Choices ?? new()).Where(c => c is { Path: not null } && _runtime.FindSeen(c.Path) is not null)
+            .DistinctBy(c => c.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        if (choices.Count == 0) return IpcResponse.Fail("Choose a program first.");
+        // Reads signatures, so not inside the change itself, which holds the lock.
+        var publishers = choices.ToDictionary(c => c.Path, c => ProgramFiles.Publisher(c.Path), StringComparer.OrdinalIgnoreCase);
+        var names = choices.ToDictionary(c => c.Path, c => _runtime.FindSeen(c.Path)?.DisplayName, StringComparer.OrdinalIgnoreCase);
+        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p])); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        _log.LogInformation("{Count} programs sorted from What we found", choices.Count);
+        return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) };
+    }
+
+    private IpcResponse SetSendUnknown(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to send the names of unknown programs.");
+        var changed = _runtime.Config.SendUnknown != on;
+        _runtime.UpdateConfig(c => c with
+        {
+            SendUnknown = on,
+            SendUnknownFrom = !on ? null : request.Confirmed ? now : changed ? now + UnknownPrograms.Wait : c.SendUnknownFrom,
+        });
+        if (changed) NoteSetting("Sending unknown programs", on ? "Turned on" : "Turned off", $"Sending the names of unknown programs was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetSendProgram(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.ExePath is not { Length: > 0 } path || request.Enabled is not { } send) return IpcResponse.Fail("Choose a program.");
+        if (_runtime.FindSeen(path) is null) return IpcResponse.Fail("That program isn't on the list any more.");
+        _runtime.UpdateConfig(c => c with
+        {
+            SendLeaveOut = send ? c.SendLeaveOut.Where(p => !p.Equals(path, StringComparison.OrdinalIgnoreCase)).ToList()
+                : c.SendLeaveOut.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
+        });
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse MakeFeedback(IpcRequest request, DateTimeOffset now)
+    {
+        if (_runtime.WhatWeFound(now).FirstOrDefault(i => i.Path.Equals(request.ExePath, StringComparison.OrdinalIgnoreCase)) is not { } item)
+            return IpcResponse.Fail("That program isn't on the list any more.");
+        return new IpcResponse { Ok = true, Report = _report = _runtime.HidePeople(ProgramGuide.Feedback(item, LimiterRuntime.AppVersion, $"Windows {Environment.OSVersion.Version}")) };
     }
 
     /// <summary>Puts a change that matters in the Activity history and tells the parents' other phones.</summary>

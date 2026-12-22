@@ -553,10 +553,10 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
-    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName)
+    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName, bool keptOpen = false)
     {
         if (OperatingSystem.IsWindows() && ProgramFiles.IsAnyOwnSetup(path)) return;
-        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName);
+        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName, keptOpen);
     }
 
     private List<ClosingSoon> _closingSoon = new();
@@ -573,7 +573,7 @@ public sealed class LimiterRuntime
         {
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var config = _config;
-            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }, TrustedClock.Now))
                 return;
             _seenDirty = true;
             SaveSeenNow();
@@ -1164,6 +1164,106 @@ public sealed class LimiterRuntime
             apps.Where(p => p.Unchecked).ToList());
     }
 
+    // ---------- What we found ----------
+
+    private int? _suggestionsWaiting;
+
+    private List<string>? _sentPrograms;
+
+    /// <summary>The unknown programs already sent from this PC.</summary>
+    public IReadOnlySet<string> SentPrograms
+    {
+        get { lock (_gate) return Sent().ToHashSet(); }
+    }
+
+    /// <summary>A damaged list only means a program may be sent again.</summary>
+    private List<string> Sent()
+    {
+        if (_sentPrograms is not null) return _sentPrograms;
+        try { return _sentPrograms = _store.LoadSentPrograms(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            _log.LogWarning(ex, "Could not read which programs were sent");
+            return _sentPrograms = new();
+        }
+    }
+
+    public void NoteSent(UnknownProgram program)
+    {
+        lock (_gate)
+        {
+            _sentPrograms = Sent().Append(UnknownPrograms.Key(program)).Distinct().TakeLast(5000).ToList();
+            try { _store.SaveSentPrograms(_sentPrograms); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which programs were sent"); }
+        }
+    }
+
+    /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
+    private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
+
+    public string HidePeople(string text) => AppReport.HidePeople(text, People());
+
+    /// <summary>
+    /// Every program found on this PC, with what it does and a suggestion. The first time, it reads the signature of each
+    /// one, which can take a minute, so it isn't done while holding the lock.
+    /// </summary>
+    public List<FoundItem> WhatWeFound(DateTimeOffset now)
+    {
+        List<SeenApp> apps;
+        LimiterConfig config;
+        CategoryList categories;
+        lock (_gate)
+        {
+            (config, categories) = (_config, _categories);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).ToList();
+        }
+        var (sent, people) = (SentPrograms, People());
+        var items = new List<FoundItem>();
+        foreach (var app in apps)
+        {
+            if (!File.Exists(app.Path)) continue;
+            var facts = ProgramFiles.FactsFor(app.Path);
+            var security = ProgramFiles.IsSecuritySoftware(app.Path);
+            var helper = !security && ProgramFiles.IsHelper(app.Path);
+            var package = ProgramFiles.TrustedPackage(app.Path);
+            var store = StoreAnswerFor(app.Path);
+            var known = ProgramGuide.Explain(new ProgramToExplain(app.Path, app.DisplayName, facts, package, store, helper, security,
+                AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders);
+            var decided = app.RuleId is not null && !app.Unchecked;
+            // A Store app is only unknown once the Store has been asked whether it is a game.
+            var unknown = !known.Known && !decided && (package is null || store is not null);
+            items.Add(new FoundItem
+            {
+                Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, Group = decided ? app.Group : null, InGroupId = app.GroupId,
+                WouldClose = !known.AlwaysOpen && app.RuleId is null && config.DefaultGroup != Group.Always,
+                Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
+                ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
+            });
+            if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
+        }
+        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items);
+        return items;
+    }
+
+    /// <summary>
+    /// A fresh install that skips learning checks the running programs first. It waits until the Store has been asked about
+    /// the Store apps, but no longer than <paramref name="tooLong"/>. True once there is nothing left to do.
+    /// </summary>
+    public bool CheckFirstNow(DateTimeOffset now, bool tooLong)
+    {
+        if (!Config.CheckFirst) return true;
+        if (!StoreAsked && !tooLong) return false;
+        // The last thing that keeps apps on no list open goes in the same change that marks the unknown ones.
+        UpdateConfigAndCheckPrograms(c => c with { CheckFirst = false }, now);
+        return true;
+    }
+
+    /// <summary>The installed Store apps have been looked up since FocusGuard started.</summary>
+    public bool StoreAsked { get; set; }
+
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
@@ -1200,7 +1300,7 @@ public sealed class LimiterRuntime
         var apps = new List<SeenApp>();
         foreach (var app in status.SeenApps)
         {
-            if (ProgramFiles.IsKnownSecuritySoftware(app.Path)) continue;
+            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !PcHelpers.IsShown(app.Path, ProgramFiles.Folders))) continue;
             if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
             else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always });
         }
@@ -1227,6 +1327,13 @@ public sealed class LimiterRuntime
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
                 DefaultGroup = _config.DefaultGroup,
+                Learning = _config.Learning is { } plan ? new LearningInfo
+                {
+                    StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until,
+                    NeedYou = _suggestionsWaiting, ToldAt = _state.LearningToldAt,
+                } : null,
+                SendUnknown = _config.SendUnknown,
+                SendUnknownFrom = _config.SendUnknownFrom,
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,

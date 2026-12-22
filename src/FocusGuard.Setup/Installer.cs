@@ -26,8 +26,9 @@ internal enum PcState
 
 internal sealed class InstallOptions
 {
-    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null)
+    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null, bool sendUnknown = false)
     {
+        SendUnknown = sendUnknown;
         ParentEmail = parentEmail;
         Pin = pin;
         ChildAccount = childAccount;
@@ -37,7 +38,10 @@ internal sealed class InstallOptions
 
     public string Pin { get; }
     public string? ChildAccount { get; }
+    /// <summary>Skip learning, and start blocking once the running programs have been checked.</summary>
     public bool StartBlocking { get; }
+    /// <summary>The parent said yes to sending the names of unknown programs.</summary>
+    public bool SendUnknown { get; }
     public bool Harden { get; }
     public string? ParentEmail { get; }
 }
@@ -206,7 +210,8 @@ internal sealed class Installer
             var args = "configure --pin -";
             if (options.ChildAccount is { Length: > 0 } child) args += $" --user \"{child.Replace("\"", "")}\"";
             if (options.ParentEmail is { Length: > 0 } email) args += $" --email \"{email.Replace("\"", "")}\"";
-            if (options.StartBlocking) args += " --enabled";
+            args += options.StartBlocking ? " --enabled" : " --learn";
+            args += options.SendUnknown ? " --send-unknown yes" : " --send-unknown no";
             if (options.Harden) args += " --harden";
             if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }
@@ -277,12 +282,12 @@ internal sealed class Installer
 
         Step("Deleting the program files…");
         UnlockProgramDir();
-        TryDelete(InstallDir);
+        DeleteOrNote(InstallDir);
         if (!keepSettings)
         {
             Step("Deleting your settings and apps list…");
             UnlockDataDir();
-            TryDelete(DataDir);
+            DeleteOrNote(DataDir);
             // The service's protected copies of the settings, so a fresh install really starts fresh.
             foreach (var path in new[] { @"SOFTWARE\FocusGuard", SpareKey })
             {
@@ -316,7 +321,8 @@ internal sealed class Installer
             }
         }
         catch (Exception) { /* not there, or not allowed */ }
-        Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+        if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
+        else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
     }
 
     /// <summary>
@@ -537,6 +543,15 @@ internal sealed class Installer
         using var p = Process.Start(new ProcessStartInfo(file, arguments) { CreateNoWindow = true, UseShellExecute = false })!;
         p.WaitForExit(30_000);
         if (mustSucceed && p.ExitCode != 0) throw new InvalidOperationException($"{file} {arguments} failed (exit {p.ExitCode}).");
+    }
+
+    /// <summary>Folders that Windows wouldn't delete while removing FocusGuard.</summary>
+    public List<string> NotDeleted { get; } = new();
+
+    private void DeleteOrNote(string dir)
+    {
+        TryDelete(dir);
+        if (Directory.Exists(dir)) NotDeleted.Add(dir);
     }
 
     private static void TryDelete(string dir)

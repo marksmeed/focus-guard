@@ -305,7 +305,7 @@ public sealed class RuleEngine
     /// website rules can't reach are blocked until a parent lists them, even when other apps on no list are allowed.
     /// </summary>
     public Group GroupFor(Rule? rule, string? unlistedAppId) =>
-        rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.DefaultGroup);
+        rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.UnlistedGroup);
 
     private bool IsBlockedBrowser(string? unlistedAppId) =>
         _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);

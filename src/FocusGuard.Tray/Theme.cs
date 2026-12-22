@@ -181,6 +181,15 @@ internal sealed class FlatButton : Button
         Update(); // Draw it now, before the work starts.
     }
 
+    /// <summary>Changes what the button says and makes it as wide as that needs.</summary>
+    public void SetText(string text)
+    {
+        if (_idleText is not null) { _idleText = text; return; } // Busy: it is shown afterwards.
+        if (Text == text) return;
+        Text = text;
+        Width = Math.Max(84, TextRenderer.MeasureText(text, Font).Width + 32 + (Glyph is null ? 0 : 24));
+    }
+
     public void SetKind(Kind kind)
     {
         Style = kind;

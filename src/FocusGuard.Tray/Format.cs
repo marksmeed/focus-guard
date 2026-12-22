@@ -17,15 +17,18 @@ internal static class Format
         return local.ToString("ddd HH:mm");
     }
 
-    public static string Status(StatusInfo s) => !s.Enabled ? "Setup mode: blocking is off, so nothing is closed yet" : s.Mode switch
+    public static string Status(StatusInfo s) => !s.Enabled ? "Blocking is off, so nothing is closed" : s.Mode switch
     {
         "FreeTime" => $"Free time until {When(s.ModeUntil!.Value)}",
         "HomeworkMode" => $"Homework mode until {When(s.ModeUntil!.Value)}",
-        _ => s.MaintenanceUntil is { } m ? $"Paused for maintenance until {When(m)}" : "Normal rules",
+        _ when s.MaintenanceUntil is { } m => $"Paused for maintenance until {When(m)}",
+        _ when s.Learning is { Finished: true } => "Finished learning about this PC",
+        _ when s.Learning is not null => "Learning about this PC",
+        _ => "Normal rules",
     };
 
     public static string Block(BlockEvent e) =>
-        e.Reason.StartsWith("Setup mode", StringComparison.Ordinal) ? $"{e.ItemName} is blocked. {e.Reason}." :
+        e.Reason.StartsWith("Blocking is off", StringComparison.Ordinal) ? $"{e.ItemName} is blocked. {e.Reason}." :
         e.NextAllowedAt is { } next
             ? $"{e.ItemName} was closed. {e.Reason}. Allowed again {When(next)}."
             : $"{e.ItemName} was closed. {e.Reason}.";

@@ -11,6 +11,7 @@ public class PhoneLineTests : IDisposable
     private readonly HttpListener _server = new();
     private readonly string _address;
     private readonly SemaphoreSlim _checks = new(0);
+    private readonly SemaphoreSlim _saying = new(1);
     private readonly PhoneLine _line;
 
     public PhoneLineTests()
@@ -36,10 +37,16 @@ public class PhoneLineTests : IDisposable
 
     private async Task CheckedAsync() => Assert.True(await _checks.WaitAsync(TimeSpan.FromSeconds(10)), "Wasn't told to check.");
 
-    private static Task Say(WebSocket socket, string text) => socket.SendAsync(Encoding.ASCII.GetBytes(text), WebSocketMessageType.Text, true, default);
+    /// <summary>One at a time: on Windows, a "check" sent during a "pong" ends the connection.</summary>
+    private async Task Say(WebSocket socket, string text)
+    {
+        await _saying.WaitAsync();
+        try { await socket.SendAsync(Encoding.ASCII.GetBytes(text), WebSocketMessageType.Text, true, default); }
+        finally { _saying.Release(); }
+    }
 
     /// <summary>Answers pings, as the Worker does.</summary>
-    private static async Task AnswerAsync(WebSocket socket)
+    private async Task AnswerAsync(WebSocket socket)
     {
         var buffer = new byte[64];
         try
