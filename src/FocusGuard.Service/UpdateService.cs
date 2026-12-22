@@ -231,6 +231,7 @@ public sealed class UpdateService : BackgroundService
     private async Task<(byte[] Data, byte[] Sig, DateTimeOffset? ServerTime)?> FetchSignedAsync(
         HttpClient http, string url, string sigUrl, string what, CancellationToken ct, bool required = false)
     {
+        var onlyWebPages = true;
         for (var attempt = 1; attempt <= 3; attempt++)
         {
             using var response = await http.GetAsync(url + "?t=" + DateTime.UtcNow.Ticks, ct);
@@ -246,9 +247,19 @@ public sealed class UpdateService : BackgroundService
             _log.LogWarning("The {What}'s signature check failed (try {Attempt}): file {Type} {Length} bytes, signature {SigStatus} {SigType} {SigLength} bytes",
                 what, attempt, response.Content.Headers.ContentType?.MediaType, data.Length,
                 (int)sigResponse.StatusCode, sigResponse.Content.Headers.ContentType?.MediaType, sig.Length);
+            onlyWebPages &= IsWebPage(response) && IsWebPage(sigResponse);
             if (attempt < 3) await Task.Delay(TimeSpan.FromSeconds(20), ct);
+        }
+        if (onlyWebPages)
+        {
+            // The hosting's own page (such as its check for robots) came back each time, so no file was there to check.
+            _log.LogWarning("The hosting sent a web page instead of the {What}; nothing was changed", what);
+            return null;
         }
         _log.LogError("The {What}'s signature is not valid; ignoring it", what);
         return null;
     }
+
+    private static bool IsWebPage(HttpResponseMessage response) =>
+        string.Equals(response.Content.Headers.ContentType?.MediaType, "text/html", StringComparison.OrdinalIgnoreCase);
 }

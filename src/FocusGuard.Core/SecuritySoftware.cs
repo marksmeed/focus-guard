@@ -29,7 +29,7 @@ public static class SecuritySoftware
 
     /// <summary>Extras from the same companies that are web browsers or VPNs. The rules decide about those, as for any other.</summary>
     private static readonly Regex OrdinaryApps = new(
-        @"Browser\s*(\.exe)?\s*(\||$)|(Secure|Private|Safe) Browser|SafeZone|Safepay|VPN|\b(Neo|Opera|Chromium|Dragon|IceDragon)\b|(^|\|)\s*(chrome|browser|launcher)\.exe\s*(\||$)",
+        @"Browser\s*(\.exe)?\s*(\||$)|(Secure|Private|Safe) Browser|SafeZone|Safepay|VPN|FortiClient|\b(Neo|Opera|Chromium|Dragon|IceDragon)\b|(^|\|)\s*(chrome|browser|launcher)\.exe\s*(\||$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <param name="protectedPrograms">Paths of the programs Windows is running as protected antivirus now.</param>

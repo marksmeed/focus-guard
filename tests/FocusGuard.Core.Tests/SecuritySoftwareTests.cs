@@ -31,6 +31,7 @@ public class SecuritySoftwareTests
     [Theory]
     [InlineData(@"C:\Program Files\AVAST Software\Browser\Application\x.exe", "O=Avast Software s.r.o.", "Avast Secure Browser")]
     [InlineData(@"C:\Program Files\Bitdefender\x\obk.exe", "O=Bitdefender SRL", "Bitdefender Safepay")]
+    [InlineData(@"C:\Program Files\Fortinet\FortiClient\FortiClient.exe", "O=Fortinet, Inc.", "FortiClient")]
     [InlineData(@"C:\Program Files\Avast Software\Avast\AvastBrowser.exe", "O=Avast Software s.r.o.", "")]
     [InlineData(@"C:\Program Files\Norton\Neo\x.exe", "O=Gen Digital Inc.", "Norton Neo | Norton Neo")]
     [InlineData(@"C:\Program Files\Norton\x\x.exe", "O=Gen Digital Inc.", "Avast Browser | Avast | x.exe")]
