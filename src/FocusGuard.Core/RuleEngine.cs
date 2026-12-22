@@ -232,11 +232,7 @@ public sealed class RuleEngine
     private Decision Evaluate(Rule? rule, DateTimeOffset at, DateTimeOffset from, string? unlistedAppId, Group? unlisted = null)
     {
         var now = at;
-        // While website rules are on, browsers they can't be applied to are blocked unless a parent has listed them,
-        // even when other apps on no list are allowed.
-        var group = rule?.Group ?? unlisted ??
-            (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
-                ? Group.Blocked : _config.DefaultGroup);
+        var group = unlisted is not null && rule is null ? unlisted.Value : GroupFor(rule, unlistedAppId);
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
@@ -270,6 +266,14 @@ public sealed class RuleEngine
 
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
     }
+
+    /// <summary>
+    /// The group an app is in: its rule's, or the one for apps on no list. While website rules are on, browsers they
+    /// can't be applied to are blocked unless a parent has listed them, even when other apps on no list are allowed.
+    /// </summary>
+    public Group GroupFor(Rule? rule, string? unlistedAppId) => rule?.Group ??
+        (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
+            ? Group.Blocked : _config.DefaultGroup);
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>

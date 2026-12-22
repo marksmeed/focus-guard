@@ -253,7 +253,7 @@ public sealed class InstalledAppsScanner : BackgroundService
         }
     }
 
-    private static string? ResolveShortcut(string lnkPath)
+    internal static string? ResolveShortcut(string lnkPath)
     {
         object? link = null;
         try

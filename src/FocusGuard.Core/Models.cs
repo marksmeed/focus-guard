@@ -157,6 +157,9 @@ public sealed record LimiterConfig
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 
+    /// <summary>Stop apps the rules don't always allow from opening by themselves when the PC starts. On by default.</summary>
+    public bool StopStartupApps { get; init; } = true;
+
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
 }

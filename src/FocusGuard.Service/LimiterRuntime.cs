@@ -56,6 +56,11 @@ public sealed class LimiterRuntime
     public int? UpdatePercent { get; set; }
     public string? UpdatingTo { get; set; }
 
+    private volatile IReadOnlyList<string> _startupStopped = Array.Empty<string>();
+
+    /// <summary>Names of the apps kept from starting with the PC, set by <see cref="StartupAppsService"/>.</summary>
+    public IReadOnlyList<string> StartupStopped { get => _startupStopped; set => _startupStopped = value; }
+
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
@@ -1018,6 +1023,8 @@ public sealed class LimiterRuntime
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
+                StopStartupApps = _config.StopStartupApps,
+                StartupStopped = StartupStopped.ToList(),
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
                 ClosingSoon = _config.Enabled

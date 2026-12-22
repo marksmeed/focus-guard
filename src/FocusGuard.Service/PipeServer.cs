@@ -145,6 +145,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SaveGroup:
             case IpcCommands.DeleteGroup:
             case IpcCommands.SetAutoSort:
+            case IpcCommands.SetStartup:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
@@ -241,6 +242,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAppGroup => SetAppGroup(request, now),
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
+        IpcCommands.SetStartup => SetStartup(request, now, phone),
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => ChangeSites(c => SiteRules.Set(c, request.Site, request.Group ?? Group.Blocked, request.GroupId), $"{request.Site} set to {request.Group}", now),
         IpcCommands.RemoveSite => ChangeSites(c => SiteRules.Remove(c, request.RuleId), $"{request.RuleId} taken off the list", now),
@@ -520,6 +522,17 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { AutoSortApps = on });
         _log.LogInformation("Sorting new apps automatically is {State}", on ? "on" : "off");
         if (on) _runtime.AutoSortKnownApps();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetStartup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether blocked apps can start with the PC.");
+        var changed = _runtime.Config.StopStartupApps != on;
+        _runtime.UpdateConfig(c => c with { StopStartupApps = on });
+        _log.LogInformation("Stopping blocked apps from starting with the PC is {State}", on ? "on" : "off");
+        if (changed) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Stop blocked apps starting with the PC",
+            $"Turned {(on ? "on" : "off")} {(phone is null ? "at this PC" : $"from {phone.Name}")}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
