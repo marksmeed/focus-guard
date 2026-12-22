@@ -37,7 +37,7 @@ internal static class Program
         form.ShowStatus(status);
         showPage.Invoke(form, new object[] { "phones" });
         Save("phones-none");
-        phones.ShowOffer(new PhoneOffer("https://focusguard.uk/app/#1." + new string('a', 22) + "." + new string('b', 22) + "." + new string('C', 87), DateTimeOffset.Now.AddMinutes(15)));
+        phones.ShowOffer(new PhoneOffer("https://focusguard.uk/app/#1." + new string('a', 22) + "." + new string('b', 22) + "." + new string('C', 87) + "." + new string('d', 20), DateTimeOffset.Now.AddMinutes(15)));
         Save("phones-code");
         form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) } });
         Save("phones-list");
@@ -75,9 +75,16 @@ internal static class Program
             Check("schedule-" + group, pages["schedule"]);
         }
         form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
-        showPage.Invoke(form, new object[] { "schedule" });
-        typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { PcHours.RuleId });
-        Save("schedule-pc");
+        showPage.Invoke(form, new object[] { "pctime" });
+        SaveWindow("pctime", form, check: false);
+        Check("pctime", pages["pctime"]);
+        form.Size = form.MinimumSize;
+        // Off, with times that take two lines.
+        form.ShowStatus(status with { PcHours = new PcHours { Schedule = AppGroups.StarterSchedule() } });
+        SaveWindow("pctime-narrow", form, check: false);
+        Check("pctime-narrow", pages["pctime"]);
+        form.Size = size;
+        form.ShowStatus(status);
         using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();

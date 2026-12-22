@@ -89,6 +89,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlowLayoutPanel _requestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
 
     private readonly PhonesPage _phones;
+    private readonly PcTimePage _pcTime;
 
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
@@ -184,6 +185,9 @@ internal sealed class ParentForm : ChromeForm
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
+        _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
+        _pcTime.Saved += (_, status) => ShowStatus(status);
+        _pages["pctime"] = _pcTime;
         _phones = new PhonesPage(request => SendChecked(request with { Pin = _pin }), ShowMessage);
         _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
@@ -197,6 +201,7 @@ internal sealed class ParentForm : ChromeForm
         DragFrom(_content);
         foreach (var page in _pages.Values) DragFrom(page);
         ShowPage("now");
+        Activated += async (_, _) => await MarkAlertsSeenAsync();
     }
 
     // ---------- Shell ----------
@@ -219,7 +224,7 @@ internal sealed class ParentForm : ChromeForm
                  {
                      ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
-                     ("schedule", Theme.Glyph.Calendar, "Schedule"),
+                     ("schedule", Theme.Glyph.Calendar, "Schedule"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
@@ -231,6 +236,13 @@ internal sealed class ParentForm : ChromeForm
             _nav.Add(item);
             list.Controls.Add(item);
         }
+
+        // All the pages fit without scrolling, down to the smallest window.
+        list.Resize += (_, _) =>
+        {
+            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 30 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            foreach (var item in _nav) (item.Height, item.Margin) = (height, new Padding(0, 0, 0, 2));
+        };
 
         var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 76, FlowDirection = FlowDirection.TopDown, BackColor = Theme.Accent, Padding = Padding.Empty, WrapContents = false };
         // Closes the panel, so the PIN is needed to open it again.
@@ -410,8 +422,17 @@ internal sealed class ParentForm : ChromeForm
         _nowRequests.Controls.Add(_nowRequestRows);
         _nowRequests.Controls.Add(reqHeader);
 
+        // One quiet line for parents; the child never sees the Parent panel.
+        var donateRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(2, 4, 0, 0) };
+        var free = Theme.Label("FocusGuard is free. If it helps your family, you can", Theme.Hint, Theme.TextSecondary);
+        free.Margin = new Padding(0);
+        var donate = new LinkLabel { Text = "donate", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0) };
+        donate.LinkClicked += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        donateRow.Controls.Add(free);
+        donateRow.Controls.Add(donate);
+
         return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 84), (today, SizeType.Absolute, 52),
-            (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
+            (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
     }
 
     private int Minutes => _duration.SelectedValue switch
@@ -1042,6 +1063,7 @@ internal sealed class ParentForm : ChromeForm
         ShowSeenApps(status.SeenApps);
         _websites.ShowStatus(status);
         ShowGroups(status.Groups);
+        _pcTime.ShowStatus(status);
         _phones.ShowStatus(status);
         var asks = Asks.From(status.PendingRequests);
         FillRequestRows(_requestRows, asks);
@@ -1104,17 +1126,8 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>The parts that set times and limits, hidden while the group is always allowed.</summary>
     private readonly List<Control> _timesParts = new();
     private string _groupsKey = "";
-    private readonly Label _limitLabel = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) };
-    private FlowLayoutPanel? _groupNameRow;
-    private FlowLayoutPanel? _alwaysRow;
-    private FlatButton? _deleteGroup;
+    private readonly Label _limitLabel = new() { Text = "Daily limit", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) };
     private const string LimitHelp = "The most time the apps in this group can be used each day, inside their allowed times. Free time and extra time from a parent don't count.";
-    private readonly ToolTip _limitTip = new();
-
-    /// <summary>The PC's own hours are shown on this page as one more group, after the app groups.</summary>
-    private bool ShowingPc => _groupId == PcHours.RuleId;
-    private static AppGroup PcGroup(StatusInfo? s) => new() { Id = PcHours.RuleId, Name = PcHours.Name, Schedule = (s?.PcHours ?? PcHours.Starter).Schedule };
-    private AppGroup? GroupById(string? id) => id == PcHours.RuleId ? PcGroup(_last) : _last?.Groups.FirstOrDefault(g => g.Id == id);
 
     private Control BuildSchedulePage()
     {
@@ -1122,7 +1135,7 @@ internal sealed class ParentForm : ChromeForm
         var title = PageTitle("Schedule");
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
-        head.Controls.Add(Theme.Label("Choose a group, or PC time for the whole PC, then paint when it is allowed.", Theme.Body, Theme.TextSecondary));
+        head.Controls.Add(Theme.Label("Choose a group, then paint when it is allowed.", Theme.Body, Theme.TextSecondary));
 
         var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
         var addGroup = new FlatButton("New group", FlatButton.Kind.Secondary) { Dock = DockStyle.Right };
@@ -1136,7 +1149,6 @@ internal sealed class ParentForm : ChromeForm
         top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var nameRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
-        _groupNameRow = nameRow;
         nameRow.Controls.Add(new FieldFrame(_groupName, 220) { Margin = new Padding(0, 2, 0, 0) });
         var presets = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
         var afterSchool = new FlatButton("After school");
@@ -1152,7 +1164,7 @@ internal sealed class ParentForm : ChromeForm
         top.Controls.Add(nameRow, 0, 0);
         top.Controls.Add(presets, 1, 0);
 
-        var alwaysRow = _alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
+        var alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
         var alwaysText = new Label { Text = "Always allowed, in homework mode too", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
         _always.AccessibleName = alwaysText.Text;
         _always.Toggled += (_, _) => { _always.Checked = !_always.Checked; _groupDirty = true; UpdateGroupSummary(); };
@@ -1163,6 +1175,7 @@ internal sealed class ParentForm : ChromeForm
         _limit.SetItems(Limits.Select(l => (l.Label, (object)(l.Minutes ?? 0))), 0);
         _limit.SelectionChanged += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         limitRow.Controls.Add(_limit);
+        new ToolTip().SetToolTip(_limit, LimitHelp);
 
         var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
         info.Controls.Add(_groupSummary);
@@ -1171,7 +1184,6 @@ internal sealed class ParentForm : ChromeForm
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
         var delete = new FlatButton("Delete group", FlatButton.Kind.Danger);
         _saveGroup.Click += async (_, _) => await SaveGroupAsync();
-        _deleteGroup = delete;
         delete.Click += async (_, _) => await DeleteGroupAsync();
         buttons.Controls.AddRange(new Control[] { _saveGroup, delete, _usedToday });
 
@@ -1193,7 +1205,6 @@ internal sealed class ParentForm : ChromeForm
 
     private void ShowGroups(List<AppGroup> groups)
     {
-        groups = groups.Append(PcGroup(_last)).ToList();
         var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Name));
         if (key != _groupsKey)
         {
@@ -1230,7 +1241,7 @@ internal sealed class ParentForm : ChromeForm
         _groupId = id;
         _groupDirty = false;
         foreach (Control c in _groupPills.Controls) if (c is FilterPill p) p.Selected = (string?)p.Tag == id;
-        if (GroupById(id) is { } group) LoadGroup(group);
+        if (_last?.Groups.FirstOrDefault(g => g.Id == id) is { } group) LoadGroup(group);
     }
 
     private void LoadGroup(AppGroup group)
@@ -1238,16 +1249,6 @@ internal sealed class ParentForm : ChromeForm
         if (!_groupName.Focused) _groupName.Text = group.Name;
         _always.Checked = group.AlwaysAllowed;
         _grid.SetWindows(group.Schedule);
-        _groupNameRow!.Visible = _deleteGroup!.Visible = _alwaysRow!.Visible = !ShowingPc;
-        _limitLabel.Text = ShowingPc ? "Lock the PC at other times" : "Daily limit";
-        _limit.Width = ShowingPc ? 140 : 420;
-        _limitTip.SetToolTip(_limit, ShowingPc ? "At other times your child's account is locked. It isn't signed out, so nothing they had open is lost. Accounts FocusGuard doesn't limit aren't affected." : LimitHelp);
-        if (ShowingPc)
-        {
-            _limit.SetItems(new (string, object)[] { ("Off", 0), ("On", 1) }, _last?.PcHours?.On == true ? 1 : 0);
-            UpdateGroupSummary();
-            return;
-        }
         var limitIndex = Array.FindIndex(Limits, l => l.Minutes == group.DailyLimitMinutes);
         if (limitIndex < 0)
         {
@@ -1265,21 +1266,11 @@ internal sealed class ParentForm : ChromeForm
         _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
         _saveGroup.Enabled = _groupDirty;
         foreach (var part in _timesParts) part.Visible = !_always.Checked;
-        if (ShowingPc)
-        {
-            var on = _limit.SelectedValue is 1;
-            _groupSummary.Text = windows.Count == 0 ? "Paint at least one time when the PC can be used."
-                : (on ? "The PC can be used: " : "Off, so the PC can be used at any time. Times chosen: ") + string.Join(" · ", windows.Select(Describe));
-            _groupApps.Text = on && _last is { Enabled: false } ? "This starts once blocking is turned on, on the Now page."
-                : "Your child gets a warning 10 minutes and 1 minute before it locks, and can ask you for more time.";
-            _usedToday.Text = "";
-            return;
-        }
         _groupSummary.Text = _always.Checked
             ? "These apps never close and have no daily limit. Turn this off to choose times for them."
             : windows.Count == 0
             ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
-            : "Allowed: " + string.Join(" · ", windows.Select(Describe));
+            : "Allowed: " + string.Join(" · ", windows.Select(Format.Times));
         var apps = (_last?.SeenApps ?? new List<SeenApp>()).Where(a => a.GroupId == _groupId && a.Group == Group.Scheduled).Select(a => a.DisplayName)
             .Concat((_last?.Sites ?? new List<SiteSummary>()).Where(s => s.GroupId == _groupId && s.Group == Group.Scheduled).Select(s => s.Name + " website"))
             .Distinct().OrderBy(n => n).ToList();
@@ -1295,38 +1286,8 @@ internal sealed class ParentForm : ChromeForm
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
     }
 
-    private static string Describe(ScheduleWindow w)
-    {
-        var order = new[] { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
-        var idx = w.Days.Select(d => Array.IndexOf(order, d)).OrderBy(i => i).ToList();
-        string Day(int i) => order[i].ToString()[..3];
-        var days = idx.Count > 2 && idx.Last() - idx.First() == idx.Count - 1
-            ? $"{Day(idx.First())}–{Day(idx.Last())}"
-            : string.Join(", ", idx.Select(Day));
-        var end = w.End == TimeOnly.MinValue ? "midnight" : w.End.ToString("HH:mm");
-        return $"{days} {w.Start:HH:mm}–{end}";
-    }
-
-    private async Task SavePcHoursAsync()
-    {
-        _idle.Reset();
-        var hours = new PcHours { On = _limit.SelectedValue is 1, Schedule = _grid.GetWindows() };
-        var request = new IpcRequest { Command = IpcCommands.SetPcHours, PcHours = hours, Pin = _pin };
-        var response = await SendChecked(request);
-        if (response.Confirm is { } question)
-        {
-            if (MessageBox.Show(this, question, "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
-            response = await SendChecked(request with { Confirmed = true });
-        }
-        if (!response.Ok) { ShowMessage(false, response.Error); return; }
-        _groupDirty = false;
-        if (response.Status is not null) ShowStatus(response.Status);
-        ShowMessage(true, hours.On ? "PC time saved. Outside these times your child's account is locked." : "PC time saved. It is off, so the PC can be used at any time.");
-    }
-
     private async Task SaveGroupAsync()
     {
-        if (ShowingPc) { await SavePcHoursAsync(); return; }
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
         _idle.Reset();
         var changed = group with
@@ -1431,7 +1392,11 @@ internal sealed class ParentForm : ChromeForm
             ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
         }, 0);
         _activityFilter.Margin = new Padding(0, 10, 0, 10);
-        _activityFilter.SelectionChanged += (_, _) => _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+        _activityFilter.SelectionChanged += async (_, _) =>
+        {
+            _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+            await MarkAlertsSeenAsync();
+        };
         head.Controls.Add(_activityFilter);
         head.SizeChanged += (_, _) => _activityFilter.Width = Math.Clamp(head.ClientSize.Width - 2, 420, 660); // Narrow windows too.
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
@@ -1532,6 +1497,23 @@ internal sealed class ParentForm : ChromeForm
         _askingAboutHistory = false;
     }
 
+    private List<ActivityEntry> _activityEntries = new();
+    private DateTimeOffset _alertsSeenSent = DateTimeOffset.MinValue;
+
+    /// <summary>Once the parent has the things to check in front of them, the Now page stops counting those (they stay here).</summary>
+    private async Task MarkAlertsSeenAsync()
+    {
+        // Only while the parent is using this window with the list in front of them: Activity reloads every few
+        // seconds, and an open window nobody is looking at shouldn't clear new alerts.
+        if (_activityFilter.SelectedValue is not ActivityFilter.ToCheck || _showVisits || !Visible || IsLocked ||
+            ActiveForm != this || WindowState == FormWindowState.Minimized || !_pages["activity"].Visible) return;
+        var newest = _activityEntries.Where(e => ActivityList.Matches(ActivityFilter.ToCheck, e)).Select(e => e.At).DefaultIfEmpty().Max();
+        if (newest == default || newest <= _alertsSeenSent) return;
+        _alertsSeenSent = newest;
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.AlertsSeen, Pin = _pin, SeenUpTo = newest });
+        if (response.Ok && response.Status is { } status) ShowStatus(status);
+    }
+
     private async Task LoadActivityAsync()
     {
         _activityLoaded = DateTime.Now;
@@ -1545,6 +1527,8 @@ internal sealed class ParentForm : ChromeForm
         var entries = response.Activity;
         _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
         _activity.SetEntries(entries);
+        _activityEntries = entries;
+        await MarkAlertsSeenAsync();
         var today = entries.Where(a => a.At.LocalDateTime.Date == DateTime.Today).ToList();
         int Count(ActivityType t) => today.Count(a => a.Kind == t);
         _activitySummary.Text = today.Count == 0

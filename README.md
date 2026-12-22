@@ -65,7 +65,8 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - Policies don't touch pages that are already open. The tray reads the address bar through Windows' accessibility
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
-- Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them.
+- Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them. That has a switch of its own on the
+  Websites page (`otherBrowsersBlocked`, on to start with), which works with website rules off too.
 - "School and homework" is a ready-made group of about 270 websites that schools set work on, allowed unless a parent changes
   it. The list is `src/FocusGuard.Core/school-sites.json`; newer copies come signed from focusguard.uk, so a missing site
   doesn't need a new version (raise its "version", then `tools/sign-list.sh`). Sign-in checks those sites use stay allowed.
@@ -78,7 +79,7 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   parent to read on the Activity page. Names only, never pages, and never sent with a report. A parent can also have the words
   searched for on Google, Bing and YouTube kept (off to start with); nothing else in an address ever is. On unless a parent
   turns it off; the child's menu by the clock says when it's on. Private windows are included, because the browser's own
-  address bar is read. Firefox and other browsers can't be seen, and are blocked while website rules are on.
+  address bar is read. Firefox and other browsers can't be seen, and are blocked to start with.
 - Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a
   parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
@@ -92,7 +93,7 @@ opening a new page. An administrator who removes FocusGuard's services by force 
 
 ## PC time
 
-A parent can set when the PC itself can be used, on the **Schedule** page under **PC time**. It is off until then, and works only while blocking is on.
+A parent can set when the PC itself can be used, on the Parent panel's **PC time** page. It is off until then, and works only while blocking is on.
 
 - Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
   signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.
@@ -173,6 +174,12 @@ To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php
 `server/relay-setup.php` once with PHP 8.1 or later. Run `php public_html/api/relay.php watch` every 5 minutes with cron, for
 the alert when a PC goes quiet. `server/relay-test.php` checks the relay against an empty test database, and
 `tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.
+
+## Counting users and downloads
+
+`server/stats.php` is a private page for whoever runs the server. It shows roughly how many homes use FocusGuard, how often Setup
+is downloaded and how many PCs have a phone connected. It counts from the hosting's own access logs and saves only a total for each
+day. The top of the file says how to put it on a server, and `php server/stats-test.php` checks it.
 
 ## Build
 
