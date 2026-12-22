@@ -38,6 +38,7 @@ public sealed class InstalledAppsScanner : BackgroundService
             {
                 var apps = await Task.Run(Scan, stoppingToken);
                 _runtime.AddInstalledApps(apps);
+                await Task.Run(_runtime.TidySeenApps, stoppingToken);
                 _log.LogInformation("Found {Count} installed programs", apps.Count);
                 if (_runtime.Config.AutoSortApps)
                 {
@@ -119,7 +120,7 @@ public sealed class InstalledAppsScanner : BackgroundService
         {
             if (!app.Path.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)) continue;
             if (Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive)) continue;
-            if (LooksLikeUninstaller(app)) continue;
+            if (LooksLikeUninstaller(app) || ProgramFiles.IsAnyOwnSetup(app.Path)) continue;
             found.TryAdd(app.Path, app);
         }
         return found.Values.ToList();

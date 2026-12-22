@@ -160,6 +160,9 @@ internal static class ProgramFiles
         }
     }
 
+    /// <summary>True for any FocusGuard Setup, also one from before they were signed, to keep it off the apps list.</summary>
+    public static bool IsAnyOwnSetup(string path) => SetupSignature.MayBeSetup(path) && (IsOwnSetup(path) || SetupSignature.IsUnsignedSetup(Sha256(path)));
+
     public static ProgramFacts FactsFor(string path)
     {
         if (KeyFor(path) is not { } key) return Unknown;
@@ -196,7 +199,7 @@ internal static class ProgramFiles
     /// Changes when the file is replaced or altered: its path, size, dates and <see cref="NativeMethods.FileStamp"/>.
     /// Where the disk keeps no journal, answers are only remembered for a minute. Null when there is no such file.
     /// </summary>
-    private static string? KeyFor(string path)
+    public static string? KeyFor(string path)
     {
         try
         {

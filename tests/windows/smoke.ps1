@@ -193,7 +193,7 @@ foreach ($what in 'file', 'folder') {
 }
 $others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
 $others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
-Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No')) ($others -join '; ')
+Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
 
 # The running programs are checked: one FocusGuard doesn't know waits for a parent, and one started later doesn't.
 $scan = Join-Path $env:ProgramFiles 'FgScan'

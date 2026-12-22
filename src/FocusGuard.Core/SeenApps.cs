@@ -139,6 +139,46 @@ public sealed class SeenAppsTracker
 
     public SeenApp? Find(string path) => _apps.TryGetValue(path, out var app) ? app : null;
 
+    /// <summary>
+    /// The entries to take out, each with the path that carries on its history, if any: FocusGuard's own Setup, and what an app
+    /// leaves behind when it updates into a new version folder. Reads files, so not for use in a lock.
+    /// </summary>
+    /// <param name="paths">The most recently seen first, as in <see cref="Snapshot()"/>.</param>
+    /// <param name="isOwnSetup">Looks inside the file: another program with Setup's name stays on the list.</param>
+    public static Dictionary<string, string?> Leftovers(IEnumerable<string> paths, Func<string, bool> isOwnSetup, Func<string, bool> exists)
+    {
+        var gone = new Dictionary<string, string?>(StringComparer.OrdinalIgnoreCase);
+        var all = paths.ToList();
+        foreach (var path in all.Where(SetupSignature.MayBeSetup))
+            if (isOwnSetup(path) || !exists(path)) gone[path] = null;
+        foreach (var copies in all.Where(p => !gone.ContainsKey(p)).GroupBy(p => AppFolders.Of(p) + new AppInfo(p).ExeName, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).ToList())
+        {
+            var there = copies.Where(exists).ToList();
+            if (there.Count == 0) continue; // Uninstalled, or on a drive that isn't connected.
+            foreach (var old in copies.Except(there)) gone[old] = there[0];
+        }
+        return gone;
+    }
+
+    /// <summary>Takes these entries out. The path each one gives, if any, gets its history.</summary>
+    public bool Forget(Dictionary<string, string?> gone)
+    {
+        var changed = false;
+        foreach (var (path, now) in gone)
+        {
+            if (!_apps.Remove(path, out var old)) continue;
+            changed = true;
+            if (now is null || !_apps.TryGetValue(now, out var app)) continue;
+            _apps[now] = app with
+            {
+                Starts = app.Starts + old.Starts, Installed = app.Installed || old.Installed,
+                FirstSeen = old.FirstSeen != DateTimeOffset.MinValue && (app.FirstSeen == DateTimeOffset.MinValue || old.FirstSeen < app.FirstSeen) ? old.FirstSeen : app.FirstSeen,
+                LastSeen = old.LastSeen > app.LastSeen ? old.LastSeen : app.LastSeen,
+            };
+        }
+        return changed;
+    }
+
     private void Trim()
     {
         if (_apps.Count <= MaxApps) return;

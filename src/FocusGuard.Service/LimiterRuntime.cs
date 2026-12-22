@@ -481,6 +481,7 @@ public sealed class LimiterRuntime
     /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
     public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName)
     {
+        if (OperatingSystem.IsWindows() && ProgramFiles.IsAnyOwnSetup(path)) return;
         lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName);
     }
 
@@ -503,6 +504,17 @@ public sealed class LimiterRuntime
             _seenDirty = true;
             SaveSeenNow();
         }
+    }
+
+    /// <summary>Takes FocusGuard's own Setup and the old versions of updated apps off the apps list.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public void TidySeenApps()
+    {
+        List<string> paths;
+        lock (_gate) paths = _seen.Snapshot().Select(a => a.Path).ToList();
+        var gone = SeenAppsTracker.Leftovers(paths, ProgramFiles.IsAnyOwnSetup, File.Exists);
+        lock (_gate)
+            if (_seen.Forget(gone)) SaveSeenNow();
     }
 
     /// <summary>Writes the apps list now, e.g. when the service stops.</summary>

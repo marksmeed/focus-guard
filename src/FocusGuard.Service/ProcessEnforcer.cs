@@ -111,20 +111,27 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null) continue;
-                AppInfo app;
-                Rule? rule;
+                var app = new AppInfo(path);
+                Rule? rule = null;
+                var leftOpen = false;
+                var stamp = ProgramFiles.KeyFor(path);
                 var answer = NativeMethods.RunsFrom(process.Id, path);
-                if (answer == OwnFile.NotConfirmed && _files.Wait(process.Id)) continue; // Perhaps in the middle of an update.
-                var ownFile = answer == OwnFile.Yes;
-                if (ownFile)
+                if (answer == OwnFile.Yes)
                 {
                     app = ProgramFiles.AppFor(path, config);
                     var essential = Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive);
                     if (essential) NoteIfPlacedInWindows(path);
                     // Before any rule or mode: closing antivirus would leave the PC unprotected. Setup asks for the parent PIN itself.
-                    var leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
+                    leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
                     rule = leftOpen ? null : engine.MatchApp(app);
                     leftOpen = leftOpen || (rule is null && LeaveOpen(process.Id, path, engine, config, now));
+                    // What was read only counts if the same file was there the whole time.
+                    if (ProgramFiles.KeyFor(path) != stamp) answer = OwnFile.NotConfirmed;
+                }
+                if (answer == OwnFile.NotConfirmed && _files.Wait(process.Id)) continue; // Perhaps in the middle of an update.
+                var ownFile = answer == OwnFile.Yes;
+                if (ownFile)
+                {
                     _files.Note(process.Id, app, leftOpen, NativeMethods.GetProcessStart);
                     if (leftOpen) continue;
                 }
