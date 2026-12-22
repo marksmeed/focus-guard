@@ -308,7 +308,7 @@ public sealed class RuleEngine
         rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.DefaultGroup);
 
     private bool IsBlockedBrowser(string? unlistedAppId) =>
-        _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
+        _config.BlocksOtherBrowsers && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>

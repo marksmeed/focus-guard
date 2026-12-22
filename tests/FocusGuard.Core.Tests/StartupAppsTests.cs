@@ -34,7 +34,7 @@ public class StartupAppsTests
     public void Stops_apps_that_are_not_always_allowed()
     {
         static Rule App(string exe, Group group) => new() { Id = exe, Name = exe, Group = group, ExeNames = new() { exe } };
-        var config = new LimiterConfig { DefaultGroup = Group.Always, Rules = new() { App("a.exe", Group.Always), App("s.exe", Group.Scheduled), App("b.exe", Group.Blocked) } };
+        var config = new LimiterConfig { DefaultGroup = Group.Always, OtherBrowsersBlocked = true, Rules = new() { App("a.exe", Group.Always), App("s.exe", Group.Scheduled), App("b.exe", Group.Blocked) } };
         bool Stop(LimiterConfig c, string exe) => StartupApps.ShouldStop(new RuleEngine(c, new LimiterState()), new AppInfo(@"C:\Apps\" + exe));
 
         Assert.False(Stop(config, "a.exe"));
