@@ -24,7 +24,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private void NoteIfPlacedInWindows(string path)
     {
         if (!InWindowsFolder(path)) return;
-        if (ProgramFiles.PlacedByPerson(path))
+        if (ProgramFiles.PlacedByPerson(path) && !PcHelpers.IsDriverPart(ProgramFiles.FactsFor(path)))
             _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
                 $"Running from the Windows folder, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
     }

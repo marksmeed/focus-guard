@@ -22,6 +22,16 @@ public class SignersTests
 
 public class PcHelpersTests
 {
+    [Theory]
+    [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "AMD External Events Client Module", true)]
+    [InlineData("CN=Microsoft Windows Hardware Compatibility Publisher, O=Microsoft Corporation, C=US", "AMD External Events Client Module", true)]
+    [InlineData("CN=Microsoft Corporation, O=Microsoft Corporation, C=US", "AMD External Events Client Module", false)]
+    [InlineData("CN=Valve Corp., O=Valve Corp., C=US", "AMD External Events Client Module", false)]
+    [InlineData("CN=\"Advanced Micro Devices, Inc.\", O=\"Advanced Micro Devices, Inc.\", C=US", "Some Game", false)]
+    [InlineData(null, "AMD External Events Client Module", false)]
+    public void APartOfADriverIsKnownByItsSignerAndDetails(string? signer, string details, bool known) =>
+        Assert.Equal(known, PcHelpers.IsDriverPart(new ProgramFacts(signer, details)));
+
     private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\FocusGuard\");
     private const string Widgets = "MicrosoftWindows.Client.WebExperience_524.1_x64__cw5n1h2txyewy";
 

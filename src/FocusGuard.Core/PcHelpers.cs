@@ -53,6 +53,16 @@ public static class PcHelpers
         return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
     }
 
+    /// <summary>
+    /// True for a part of a driver, wherever its installer put it: signed by its maker or by Microsoft's driver testing,
+    /// and saying it is a part we know. Only used to decide if a file in the Windows folder is worth a parent's attention.
+    /// </summary>
+    public static bool IsDriverPart(ProgramFacts facts) =>
+        facts.Publisher is { } publisher && KnownPrograms.Current.Makers.Any(m =>
+            m.Details is { Count: > 0 } known && known.Any(d => Has(facts.Details, d)) &&
+            (m.Companies.Any(c => Signers.IsBy(publisher, c)) ||
+             (Signers.IsBy(publisher, "Microsoft Corporation") && Has(publisher, "CN=Microsoft Windows Hardware Compatibility Publisher"))));
+
     /// <summary>The full name of the Store package a program is in, when it is one <see cref="KnownPrograms"/> lists.</summary>
     public static string? PackageOf(string fullPath, SystemFolders folders)
     {

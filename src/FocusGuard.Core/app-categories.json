@@ -31,7 +31,7 @@
   "tools": [
     { "name": "WinRAR", "exeNames": ["WinRAR.exe", "Rar.exe", "UnRAR.exe"],
       "signedBy": ["O=win.rar GmbH"] },
-    { "name": "Adobe Acrobat", "exeNames": ["Acrobat.exe", "AcroRd32.exe", "AcroCEF.exe", "RdrCEF.exe", "acrotray.exe", "AcroBroker.exe", "AdobeCollabSync.exe", "AdobeARM.exe"],
+    { "name": "Adobe Acrobat", "exeNames": ["Acrobat.exe", "AcroRd32.exe", "AcroCEF.exe", "RdrCEF.exe", "acrotray.exe", "AcroBroker.exe", "AdobeCollabSync.exe", "AdobeARM.exe", "ADNotificationManager.exe", "WCChromeNativeMessagingHost.exe"],
       "signedBy": ["O=Adobe Inc.", "O=Adobe Systems, Incorporated", "O=Adobe Systems Incorporated"] },
     { "name": "Foxit PDF Reader", "exeNames": ["FoxitPDFReader.exe", "FoxitReader.exe"],
       "signedBy": ["O=FOXIT SOFTWARE INC.", "O=Foxit Software Incorporated"] },
