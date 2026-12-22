@@ -851,9 +851,9 @@ internal sealed class ParentForm : ChromeForm
         privacyText.Controls.Add(Theme.Label("Your privacy", Theme.CardTitle));
         foreach (var line in new[]
                  {
-                     "Your rules, PIN, parent email and the lists of apps and websites stay on this PC. For websites only the site's name is kept, for 30 days, never the page.",
+                     "Your rules, PIN and parent email stay on this PC. For websites only the site's name is kept, for 30 days, never the page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
-                     "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is never sent.",
+                     "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
                      "If you press Send a report on the Activity page, the list of closed programs it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
                  })
