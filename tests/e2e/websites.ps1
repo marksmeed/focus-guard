@@ -104,7 +104,7 @@ Write-Host "User $env:USERNAME, session $((Get-Process -Id $PID).SessionId)"
 $ownList = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge\URLBlocklist'
 New-Item $ownList -Force | Out-Null
 Set-ItemProperty $ownList -Name 1 -Value 'already-blocked.test'
-Set-ItemProperty (Split-Path $ownList) -Name ProxySettings -Value '{"ProxyMode":"system"}'
+Set-ItemProperty (Split-Path $ownList) -Name ProxySettings -Value '{"ProxyMode":"direct"}'
 function EdgeProxy { (Get-Item (Split-Path $ownList)).GetValue('ProxySettings') }
 function HasOwnList { $key = Get-Item $ownList; $key.ValueCount -eq 1 -and $key.GetValue('1') -eq 'already-blocked.test' }
 
@@ -288,7 +288,7 @@ Open 'https://example.com/'
 Check 'Edge: a site on no list opens' 30 { OpenPage 'example.com' }
 # Opened through the browser itself, because it ignores its own pages on the command line.
 Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?edge://surf" | Out-Null
-Start-Sleep 6
+Check 'Edge: its own game is blocked' 15 { Tabs | Where-Object { $_.url -eq 'edge://surf/' -and $_.title -match '^edge://surf' } }
 Write-Host "      surf: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
 Shot 'surf'
 Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
@@ -299,7 +299,7 @@ Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
 Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
-Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"system"}' }
+Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"direct"}' }
 
 if ($failed) { ServiceLog; throw "$failed check(s) failed" }
 Write-Host 'All website checks passed.' -ForegroundColor Green
