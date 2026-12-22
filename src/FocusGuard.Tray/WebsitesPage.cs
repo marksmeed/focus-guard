@@ -83,6 +83,7 @@ internal sealed class WebsitesPage : UserControl
             pill.Click += (_, _) =>
             {
                 _filter = i;
+                _list.NewFirst = i == 0;
                 for (var n = 0; n < _filters.Count; n++) _filters[n].Selected = n == i;
                 Fill();
             };
@@ -172,6 +173,7 @@ internal sealed class WebsitesPage : UserControl
                 : "Working in Chrome, Edge and Brave. Other browsers are blocked unless you allow them on the Apps page.";
         _unlisted.SetItems(new[] { ("Blocked", (object)Group.Blocked), ("Allowed", (object)Group.Always) }, status.SiteDefaultGroup == Group.Always ? 1 : 0);
         _list.SetGroups(status.Groups);
+        _list.NewFirst = _filter == 0;
         Fill();
     }
 
@@ -202,7 +204,7 @@ internal sealed class WebsitesPage : UserControl
     /// <summary>The list draws apps; a website fits the same row, with its domains where the file name goes.</summary>
     private static SeenApp AsRow(SiteSummary s) => new()
     {
-        Path = s.Site, DisplayName = s.Name, ExeName = s.ListName is { } list ? $"In the group {list}" : string.Join(", ", s.Domains),
+        Path = s.Site, DisplayName = s.Name, ExeName = s.ListName is { } list ? $"In the group {list}" : SiteNames.IsInExtension(s.Site) ? "Pages inside a browser extension" : string.Join(", ", s.Domains),
         RuleId = s.RuleId ?? (s.ListName is null ? null : InList), RuleName = s.Name,
         Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
     };

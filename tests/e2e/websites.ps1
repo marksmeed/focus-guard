@@ -48,6 +48,18 @@ function TabNames {
     }) -join ' | '
 }
 
+# What FocusGuard can see of the page showing: the address bar, whether it has the keyboard, and the page's own address.
+function AddressBar {
+    $automation = [System.Windows.Automation.AutomationElement]
+    $window = $automation::FromHandle((Get-Process chrome, msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowHandle)
+    foreach ($type in 'Edit', 'Document') {
+        $found = $window.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::$type)))
+        if ($found) { Write-Host "      ${type}: '$($found.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value)', keyboard: $($found.Current.HasKeyboardFocus)" }
+    }
+    $buttons = $window.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($automation::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)))
+    Write-Host "      buttons: $(($buttons | ForEach-Object { "$($_.Current.ClassName) [$($_.Current.Name)]" }) -join ' | ')"
+}
+
 function Tabs { try { (Invoke-RestMethod "http://127.0.0.1:$debug/json" -TimeoutSec 3) | Where-Object type -eq 'page' } catch { @() } }
 function HasTab([string] $title) { [bool](Tabs | Where-Object title -eq $title) }
 function Open([string] $url) { & $browser "--user-data-dir=$userData" $url }
@@ -327,6 +339,51 @@ Check 'Tampering: a browser that can''t be read is closed' 150 { -not (Get-Proce
 
 Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 2
+
+# A real extension with a new tab page of its own, put in by policy the way a school or an app would.
+$extension = 'laookkfknpbbblfpciffpaejjkokdgca'
+New-Item "$chromeKey\ExtensionInstallForcelist" -Force | Out-Null
+Set-ItemProperty "$chromeKey\ExtensionInstallForcelist" -Name 1 -Value "$extension;https://clients2.google.com/service/update2/crx"
+function ChromeOpen { [bool](Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
+function ExtensionTabs { @(Tabs | Where-Object url -like "chrome-extension://$extension/*") }
+StartBrowser $chrome 9444 @('about:blank')
+Check 'Extension: it is installed' 120 { Test-Path "$userData\Default\Extensions\$extension\*\manifest.json" }
+Start-Sleep 10
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+Start-Sleep 3
+StartBrowser $chrome 9444 @()
+Check 'Extension: Chrome opens with the extension''s new tab page' 30 { ChromeOpen }
+Start-Sleep 15
+Write-Host "      open: $((Tabs | ForEach-Object { "$($_.url) [$($_.title)]" }) -join ' | ')"
+AddressBar
+Check 'Extension: Chrome stays open on its new tab page' 1 { (ChromeOpen) -and (Tabs) }
+Shot 'extension-new-tab'
+
+# One of its pages opened on purpose, as the only tab.
+$others = Tabs
+Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?chrome-extension://$extension/dashboard.html" | Out-Null
+$others | ForEach-Object { Invoke-RestMethod "http://127.0.0.1:$debug/json/close/$($_.id)" | Out-Null }
+Check 'Extension: its page is the only tab' 5 { @(Tabs).Count -eq 1 -and @(ExtensionTabs).Count -eq 1 }
+AddressBar
+$page = @(Tabs)[0].id
+Check 'Extension: a page opened on purpose is closed' 40 { -not (Tabs | Where-Object id -eq $page) }
+Start-Sleep 10
+Check 'Extension: Chrome itself stays open' 1 { (ChromeOpen) -and (Tabs) }
+Write-Host "      open: $((Tabs | ForEach-Object { "$($_.url) [$($_.title)]" }) -join ' | ')"
+Shot 'extension-closed'
+$row = (Send @{ command = 'status' }).status.sites | Where-Object site -eq "$extension.extension-pages.local"
+Write-Host "      in the list as: $($row.name)"
+Check 'Extension: it has a row of its own in the parent''s list' 1 { $row }
+Send @{ command = 'setSiteGroup'; site = $row.site; group = 'Always' } | Out-Null
+Start-Sleep 3
+$page = (Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?chrome-extension://$extension/dashboard.html").id
+Start-Sleep 15
+Check 'Extension: its page stays open once a parent allows it' 1 { Tabs | Where-Object id -eq $page }
+TraySaid | Select-Object -Last 12 | ForEach-Object { Write-Host "        $_" }
+Get-Process chrome -ErrorAction SilentlyContinue | Stop-Process -Force
+Remove-Item -Recurse -Force "$chromeKey\ExtensionInstallForcelist"
+Start-Sleep 2
+
 VideoTimes $true
 Start-Sleep 4
 StartBrowser $edge 9333 @("http://other.test:$port/")
