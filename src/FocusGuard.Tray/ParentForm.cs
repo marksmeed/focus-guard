@@ -325,7 +325,7 @@ internal sealed class ParentForm : ChromeForm
         }
         var viewActivity = _todayLink;
         viewActivity.Text = "View activity";
-        viewActivity.LinkClicked += (_, _) => ShowPage("activity");
+        viewActivity.LinkClicked += (_, _) => ShowActivity(_last?.AlertsToday > 0 ? ActivityFilter.ToCheck : ActivityFilter.All);
         viewActivity.AutoSize = true;
         viewActivity.Font = Theme.Body;
         viewActivity.LinkColor = Theme.Accent;
@@ -1254,6 +1254,14 @@ internal sealed class ParentForm : ChromeForm
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
         head.Controls.Add(_activitySummary);
+        _activityFilter.SetItems(new (string, object)[]
+        {
+            ("All", ActivityFilter.All), ("Things to check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
+            ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
+        }, 0);
+        _activityFilter.Margin = new Padding(0, 10, 0, 10);
+        _activityFilter.SelectionChanged += (_, _) => _activity.Filter = (ActivityFilter)_activityFilter.SelectedValue!;
+        head.Controls.Add(_activityFilter);
         _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -1265,6 +1273,16 @@ internal sealed class ParentForm : ChromeForm
         _reportButton.Click += async (_, _) => await SendReportAsync();
         foot.Controls.Add(_reportButton, 1, 0);
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
+    }
+
+    private readonly Segmented _activityFilter = new() { Width = 560 };
+
+    /// <summary>Opens the Activity page showing only one kind of entry (the Now page's "things to check" link).</summary>
+    private void ShowActivity(ActivityFilter filter)
+    {
+        _activityFilter.Select((int)filter);
+        _activity.Filter = filter;
+        ShowPage("activity");
     }
 
     private const string ReportQuestion = "Did FocusGuard close something this PC needs?";

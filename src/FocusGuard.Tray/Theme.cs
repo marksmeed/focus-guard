@@ -53,7 +53,7 @@ internal static class Theme
         public const string Party = "\uE899";
         public const string Lock = "\uE72E";
         public const string Hourglass = "\uE916";
-        public const string Blocked = "\uE733";
+        public const string Blocked = "\uE711"; // Cancel (an X): in both Segoe MDL2 Assets (Windows 10) and Segoe Fluent Icons
         public const string Info = "\uE946";
         public const string Search = "\uE721";
         public const string ChevronDown = "\uE70D";
@@ -285,6 +285,13 @@ internal sealed class Segmented : Control
         _items.Clear();
         _items.AddRange(items);
         _selected = Math.Clamp(selected, 0, Math.Max(0, _items.Count - 1));
+        Invalidate();
+    }
+
+    /// <summary>Selects an item without raising SelectionChanged.</summary>
+    public void Select(int index)
+    {
+        _selected = Math.Clamp(index, 0, Math.Max(0, _items.Count - 1));
         Invalidate();
     }
 
