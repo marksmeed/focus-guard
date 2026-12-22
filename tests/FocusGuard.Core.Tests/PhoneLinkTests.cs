@@ -73,6 +73,7 @@ public class PhoneLinkTests
         Assert.Equal("Sam", now.GetProperty("child").GetString());
         Assert.True(now.GetProperty("phones")[0].GetProperty("you").GetBoolean());
         Assert.DoesNotContain("Users", phone.Read("apps").ToString()); // no file paths
+        Assert.NotNull(_host.HeardTime);
     }
 
     [Fact]
@@ -353,6 +354,8 @@ public class PhoneLinkTests
         public List<ActivityEntry> Activity(DateTimeOffset now) => new();
         public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
         public readonly List<string> Noted = new();
+        public DateTimeOffset? HeardTime;
+        public void RelayTime(DateTimeOffset time) => HeardTime = time;
         public void PhoneChanged(string phoneName, string what) => Noted.Add($"{phoneName}: {what}");
         public PhoneLinkData LoadLink() => _saved;
         public void SaveLink(PhoneLinkData data) => _saved = JsonSerializer.Deserialize<PhoneLinkData>(JsonSerializer.Serialize(data, Store.JsonOptions), Store.JsonOptions)!;

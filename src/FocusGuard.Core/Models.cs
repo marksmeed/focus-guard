@@ -122,6 +122,9 @@ public sealed record LimiterConfig
     /// </summary>
     public List<string>? ExemptUserSids { get; init; }
 
+    /// <summary>The time zone the rules use, saved the first time FocusGuard runs, so changing Windows' time zone doesn't move them.</summary>
+    public string? TimeZoneId { get; init; }
+
     /// <summary>PBKDF2 hash of the parent PIN. Null until a PIN is set.</summary>
     public PinHash? ParentPin { get; init; }
 
@@ -182,6 +185,9 @@ public sealed record LimiterState
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }
+
+    /// <summary>How far Windows' clock is from the real time, in seconds, if someone changed it.</summary>
+    public double ClockCorrectionSeconds { get; init; }
 }
 
 /// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>

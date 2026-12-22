@@ -8,6 +8,10 @@ public interface IPhoneHost
 {
     string PcName { get; }
     LimiterConfig Config { get; }
+    /// <summary>The time that requests and extra time go by.</summary>
+    DateTimeOffset Now => DateTimeOffset.Now;
+    /// <summary>Told the relay's time after each contact.</summary>
+    void RelayTime(DateTimeOffset time) { }
     StatusInfo Status(DateTimeOffset now);
     List<ActivityEntry> Activity(DateTimeOffset now);
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
@@ -60,7 +64,7 @@ public sealed class PhoneLink
     private readonly object _gate = new();
     private readonly List<Offer> _offers = new();
     private readonly Dictionary<string, PhoneView> _views = new();
-    private readonly DateTimeOffset _started = DateTimeOffset.Now;
+    private readonly DateTimeOffset _started;
     private PhoneLinkData _data;
     private readonly HashSet<long> _done = new();
     private long _version;
@@ -68,6 +72,7 @@ public sealed class PhoneLink
     public PhoneLink(IPhoneHost host, PhoneRelay relay, string appUrl = PhoneRelay.DefaultAppUrl)
     {
         _host = host;
+        _started = host.Now;
         _relay = relay;
         _appUrl = appUrl;
         _data = host.LoadLink();
@@ -138,7 +143,7 @@ public sealed class PhoneLink
             {
                 var notices = ViewOf(phone.Id).Notices;
                 notices.RemoveAll(n => n.Title == title); // Only the latest of a kind.
-                notices.Add(new Notice(title, body, DateTimeOffset.Now));
+                notices.Add(new Notice(title, body, _host.Now));
             }
         }
     }
@@ -172,6 +177,7 @@ public sealed class PhoneLink
             poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), ct);
         }
 
+        _host.RelayTime(DateTimeOffset.FromUnixTimeMilliseconds(poll.Time));
         _done.Clear();
         foreach (var message in poll.Messages)
         {
@@ -180,7 +186,7 @@ public sealed class PhoneLink
         }
         ForgetMissing(poll.Phones);
 
-        var now = DateTimeOffset.Now;
+        var now = _host.Now;
         var phones = PhonesNow();
         if (phones.Count > 0)
         {
@@ -245,7 +251,7 @@ public sealed class PhoneLink
                 var (up, down) = PhoneCrypto.LinkKeys(offer.Key, PhoneCrypto.Decode(body.Pub), offer.Secret, pc, message.Phone);
                 var phone = new PairedPhone
                 {
-                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = DateTimeOffset.Now,
+                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = _host.Now,
                     UpKey = PhoneCrypto.Encode(up), DownKey = PhoneCrypto.Encode(down), TokenHash = body.TokenHash,
                 };
                 DropOffer(offer);
@@ -311,7 +317,7 @@ public sealed class PhoneLink
                 return c.Phone is not null && Remove(c.Phone) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
 
             case IpcCommands.SetAppGroup:
-                var app = _host.Status(DateTimeOffset.Now).SeenApps.FirstOrDefault(a => PhoneSnapshots.AppId(a.Path) == c.App);
+                var app = _host.Status(_host.Now).SeenApps.FirstOrDefault(a => PhoneSnapshots.AppId(a.Path) == c.App);
                 if (app is null) return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
                 return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = app.Path, Group = c.Group, GroupId = c.GroupId });
 

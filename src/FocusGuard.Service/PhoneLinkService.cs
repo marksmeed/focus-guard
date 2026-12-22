@@ -83,10 +83,12 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 
     public string PcName => Environment.MachineName;
     public LimiterConfig Config => _runtime.Config;
+    public DateTimeOffset Now => TrustedClock.Now;
+    public void RelayTime(DateTimeOffset time) => TrustedClock.SetFromServer(time);
     public StatusInfo Status(DateTimeOffset now) => _runtime.BuildStatus(now);
     public List<ActivityEntry> Activity(DateTimeOffset now) => _runtime.RecentActivity(now.AddDays(-7), 200);
     public IpcResponse Execute(IpcRequest request, PhoneSummary phone) => _commands.HandleFromPhone(request, phone);
-    public void PhoneChanged(string phoneName, string what) => _runtime.RecordActivity(new ActivityEntry(DateTimeOffset.Now, ActivityType.Phone, phoneName, what));
+    public void PhoneChanged(string phoneName, string what) => _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Phone, phoneName, what));
 
     public PhoneLinkData LoadLink()
     {

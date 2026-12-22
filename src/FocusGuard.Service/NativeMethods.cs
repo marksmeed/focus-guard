@@ -116,6 +116,12 @@ internal static class NativeMethods
         }
     }
 
+    [DllImport("kernel32.dll")]
+    private static extern bool QueryUnbiasedInterruptTime(out ulong time);
+
+    /// <summary>Time since Windows started, not counting sleep, in 100 ns units (0 if unavailable).</summary>
+    public static ulong AwakeTime() => QueryUnbiasedInterruptTime(out var t) ? t : 0;
+
     [DllImport("wtsapi32.dll", SetLastError = true)]
     private static extern bool WTSQueryUserToken(int sessionId, out IntPtr token);
 

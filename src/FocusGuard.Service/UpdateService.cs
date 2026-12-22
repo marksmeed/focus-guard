@@ -104,7 +104,11 @@ public sealed class UpdateService : BackgroundService
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
 
-        var feed = await http.GetByteArrayAsync(Updates.FeedUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
+        using var feedResponse = await http.GetAsync(Updates.FeedUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
+        feedResponse.EnsureSuccessStatusCode();
+        var feed = await feedResponse.Content.ReadAsByteArrayAsync(ct);
+        // The server's time (over HTTPS from our own site) puts FocusGuard's clock right if Windows' clock was changed.
+        if (feedResponse.Headers.Date is { } serverTime) TrustedClock.SetFromServer(serverTime);
         var sig = await http.GetByteArrayAsync(Updates.SignatureUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
         if (!Updates.VerifySignature(feed, sig))
         {
@@ -183,7 +187,7 @@ public sealed class UpdateService : BackgroundService
         if (!File.Exists(newExe)) throw new InvalidDataException("The update has no FocusGuard.Service.exe.");
 
         // Pause the watchdogs so they don't restart the services while the new version swaps the files.
-        _runtime.UpdateState(s => s with { MaintenanceUntil = DateTimeOffset.Now.AddMinutes(10) });
+        _runtime.UpdateState(s => s with { MaintenanceUntil = TrustedClock.Now.AddMinutes(10) });
         ServiceSecurity.Apply(ServiceSecurity.Default, _log);
 
         var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);

@@ -100,7 +100,7 @@ public sealed class PipeServer : BackgroundService
 
     public IpcResponse Handle(IpcRequest request)
     {
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         switch (request.Command)
         {
             case IpcCommands.Status:
@@ -154,7 +154,7 @@ public sealed class PipeServer : BackgroundService
     /// </summary>
     public IpcResponse HandleFromPhone(IpcRequest request, PhoneSummary phone)
     {
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         _log.LogInformation("{Command} from {Phone}", request.Command, phone.Name);
         var response = Run(request, now, phone);
         // A parent who sets a new PIN from their phone shouldn't then be locked out by earlier wrong guesses.
@@ -164,7 +164,7 @@ public sealed class PipeServer : BackgroundService
 
     private async Task<IpcResponse> PairPhoneAsync(IpcRequest request, CancellationToken ct)
     {
-        if (CheckPin(request.Pin, DateTimeOffset.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
         if (Phones is null) return IpcResponse.Fail("FocusGuard is still starting. Try again in a moment.");
         try
         {
@@ -307,7 +307,7 @@ public sealed class PipeServer : BackgroundService
         var email = _runtime.Config.ParentEmail;
         if (string.IsNullOrEmpty(email))
             return IpcResponse.Fail("No parent email is set, so a code can't be sent. Add one in Settings next time you're in the Parent panel.");
-        var now = DateTimeOffset.Now;
+        var now = TrustedClock.Now;
         string? code;
         lock (_reset) code = _reset.Issue(now, out var wait);
         if (code is null) return IpcResponse.Fail("A code was sent a moment ago. Check your email, or try again in a couple of minutes.");
@@ -473,7 +473,7 @@ public sealed class PipeServer : BackgroundService
     private static string TimeText(DateTimeOffset at)
     {
         var local = at.ToLocalTime();
-        return local.Date == DateTimeOffset.Now.Date ? local.ToString("HH:mm") : local.ToString("ddd HH:mm");
+        return local.Date == TrustedClock.Now.Date ? local.ToString("HH:mm") : local.ToString("ddd HH:mm");
     }
 
 }
