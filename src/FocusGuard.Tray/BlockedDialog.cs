@@ -44,6 +44,9 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
 /// </summary>
 internal sealed class BlockedDialog : ChromeForm
 {
+    // It pops up while the child may be typing or in a game: shown on top, but it doesn't take the keyboard.
+    protected override bool TakesFocusWhenShown => false;
+
     private const int DialogWidth = 444;
     private static readonly (string Label, object Value)[] AskChoices = { ("15 min", 15), ("30 min", 30), ("1 hour", 60) };
 

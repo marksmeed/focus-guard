@@ -93,9 +93,12 @@ internal class ChromeForm : Form
     /// </summary>
     protected override void OnShown(EventArgs e)
     {
-        BringToForeground();
+        if (TakesFocusWhenShown) BringToForeground();
         base.OnShown(e);
     }
+
+    /// <summary>False for windows that pop up by themselves while someone is busy, so they don't take the keyboard.</summary>
+    protected virtual bool TakesFocusWhenShown => true;
 
     internal void BringToForeground()
     {
@@ -105,7 +108,8 @@ internal class ChromeForm : Form
         {
             var theirs = GetWindowThreadProcessId(foreground, IntPtr.Zero);
             var ours = GetCurrentThreadId();
-            var attached = theirs != 0 && theirs != ours && AttachThreadInput(ours, theirs, true);
+            // Joining a window that has stopped answering could hang this app too, so only try the plain way then.
+            var attached = theirs != 0 && theirs != ours && !IsHungAppWindow(foreground) && AttachThreadInput(ours, theirs, true);
             try
             {
                 BringWindowToTop(Handle);
@@ -120,6 +124,7 @@ internal class ChromeForm : Form
     }
 
     [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] private static extern bool IsHungAppWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern bool BringWindowToTop(IntPtr hWnd);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr hWnd, IntPtr processId);
