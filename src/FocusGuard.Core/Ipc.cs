@@ -167,6 +167,10 @@ public sealed record IpcRequest
         (RuleIds ?? (RuleId is null ? new() : new() { RuleId })).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().Take(Asks.MaxItems).ToList();
 }
 
+/// <summary>One list in use, such as the known programs.</summary>
+/// <param name="UpdatedAt">When this version was downloaded. Null when it came with FocusGuard itself.</param>
+public sealed record ListInUse(string Name, int Version, DateTimeOffset? UpdatedAt);
+
 public sealed record IpcResponse
 {
     public bool Ok { get; init; }
@@ -180,6 +184,8 @@ public sealed record IpcResponse
     public PhoneOffer? PhoneOffer { get; init; }
     /// <summary>How many unknown programs were just left open, when the running programs were checked (see <see cref="RunningScan"/>).</summary>
     public int? LeftOpen { get; init; }
+    /// <summary>For CheckPrograms: whether anyone FocusGuard limits was signed in. If not, only the programs that start with the PC could be checked.</summary>
+    public bool? ChildSignedIn { get; init; }
     /// <summary>A question to ask the parent first. Nothing was changed. Send it again with Confirmed for yes.</summary>
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
@@ -287,6 +293,10 @@ public sealed record StatusInfo
     public string AppVersion { get; init; } = "";
     /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
     public string UpdateStatus { get; init; } = "";
+    /// <summary>The lists that are updated separately from the program itself, for the About page.</summary>
+    public List<ListInUse> Lists { get; init; } = new();
+    /// <summary>When FocusGuard last looked for newer ones. Null when it hasn't since it started.</summary>
+    public DateTimeOffset? ListsCheckedAt { get; init; }
     /// <summary>How much of an update has downloaded (0 to 100), or null when nothing is downloading.</summary>
     public int? UpdatePercent { get; init; }
     /// <summary>The version being installed right now: FocusGuard is about to close and open again. Null otherwise.</summary>

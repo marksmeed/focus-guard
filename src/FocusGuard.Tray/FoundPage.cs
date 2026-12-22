@@ -10,7 +10,7 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class FoundPage : UserControl
 {
-    private enum View { Suggestions, YouChoose, Sorted, ToSend }
+    private enum View { LeftOpen, Suggestions, YouChoose, Sorted, ToSend }
 
     private readonly Func<IpcRequest, Task<IpcResponse>> _send;
     private readonly Action<bool, string?> _say;
@@ -26,7 +26,7 @@ internal sealed class FoundPage : UserControl
     private readonly ToggleSwitch _sending = new();
     private View _view = View.Suggestions;
     private bool _chosenView;
-    private bool _loading;
+    private bool _loading, _loadAgain;
     private List<FoundItem> _items = new();
     private StatusInfo? _status;
 
@@ -70,7 +70,7 @@ internal sealed class FoundPage : UserControl
         summaryRow.Controls.Add(_names, 1, 0);
 
         var pills = new FlowLayoutPanel { BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0), Margin = Padding.Empty };
-        foreach (var view in new[] { View.Suggestions, View.YouChoose, View.Sorted })
+        foreach (var view in new[] { View.LeftOpen, View.Suggestions, View.YouChoose, View.Sorted })
         {
             var pill = new ParentForm.FilterPill(NameOf(view)) { Selected = view == _view };
             pill.Click += (_, _) => { _chosenView = true; Show(view); };
@@ -122,6 +122,7 @@ internal sealed class FoundPage : UserControl
 
     private static string NameOf(View view) => view switch
     {
+        View.LeftOpen => "Just checked",
         View.Suggestions => "Suggestions",
         View.YouChoose => "You choose",
         _ => "Sorted",
@@ -142,6 +143,14 @@ internal sealed class FoundPage : UserControl
         Show(View.ToSend);
     }
 
+    /// <summary>Opens the page at the programs that a check of the running ones left open.</summary>
+    public void ShowLeftOpen()
+    {
+        _chosenView = true;
+        _search.Box.Text = "";
+        Show(View.LeftOpen);
+    }
+
     private void Show(View view)
     {
         _view = view;
@@ -152,12 +161,18 @@ internal sealed class FoundPage : UserControl
     /// <summary>Asks the service what it found. The first time it looks at every program, so it can take a minute.</summary>
     public async Task LoadAsync()
     {
-        if (_loading) return;
+        if (_loading) { _loadAgain = true; return; } // Something may have changed since it was asked.
         _loading = true;
         Fill();
         var response = await _send(new IpcRequest { Command = IpcCommands.WhatWeFound });
         _loading = false;
         if (IsDisposed) return;
+        if (_loadAgain)
+        {
+            _loadAgain = false;
+            await LoadAsync();
+            return;
+        }
         if (response.Found is { } found) SetFound(found);
         else
         {
@@ -170,13 +185,22 @@ internal sealed class FoundPage : UserControl
     {
         _items = found;
         // Start with what there is to accept, or with what to do next when there is nothing.
-        if (!_chosenView)
+        if (!_chosenView && !(_view == View.LeftOpen && _items.Any(IsLeftOpen)))
             _view = View.Suggestions;
         Show(_view);
     }
 
     private static View ViewOf(FoundItem item) => item.Decided || item.AlwaysOpen ? View.Sorted : 
         item.Advice == Advice.YouChoose ? View.YouChoose : View.Suggestions;
+
+    private static bool IsLeftOpen(FoundItem item) => item.LeftOpen && ViewOf(item) != View.Sorted;
+
+    private static bool IsIn(View view, FoundItem item) => view switch
+    {
+        View.ToSend => item.Send is not null,
+        View.LeftOpen => IsLeftOpen(item),
+        _ => ViewOf(item) == view,
+    };
 
     /// <summary>What the page suggests, or where a sorted program is now. Null when the parent has to choose.</summary>
     private (Group Group, string? GroupId)? Suggested(FoundItem item)
@@ -203,17 +227,17 @@ internal sealed class FoundPage : UserControl
     private List<FoundItem> Shown()
     {
         var term = _search.Box.Text.Trim();
-        return _items.Where(i => (_view == View.ToSend ? i is { Send: not null } : ViewOf(i) == _view) &&
+        return _items.Where(i => IsIn(_view, i) &&
                 (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || i.What.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
                  (i.Company ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase)))
-            .OrderBy(i => _view == View.Suggestions ? i.Advice : 0).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            .OrderBy(i => _view is View.Suggestions or View.LeftOpen ? i.Advice : 0).ThenBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private void Fill()
     {
         foreach (var (view, pill) in _pills)
         {
-            var n = _items.Count(i => ViewOf(i) == view);
+            var n = _items.Count(i => IsIn(view, i));
             pill.Text = n > 0 ? $"{NameOf(view)} ({n})" : NameOf(view);
             pill.Visible = n > 0 || (view == _view && !(_loading && _items.Count == 0));
         }
@@ -254,12 +278,14 @@ internal sealed class FoundPage : UserControl
         }
         var save = ToSave();
         _accept.Visible = save.Count > 0;
-        _accept.SetText(_view != View.Suggestions ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : save.Count == 1 ? "Accept it" : $"Accept all {save.Count}");
+        _accept.SetText(_view is not (View.Suggestions or View.LeftOpen) ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : save.Count == 1 ? "Accept it" : $"Accept all {save.Count}");
         var finished = _status?.Learning is { Finished: true };
         _start.Visible = finished && _view == View.Suggestions && ready == 0;
         _hint.Text = _view switch
         {
             _ when _items.Count == 0 => "",
+            View.LeftOpen when save.Count > 0 => "These were running, so they stay open until you choose. Not sure? Press Accept all, and leave any that have no suggestion.",
+            View.LeftOpen => "These were running, so they stay open until you choose. Pick for any you know, and leave the rest.",
             View.YouChoose when _status?.Learning is not null => "You can leave these for now. They stay open until you start blocking.",
             View.YouChoose => "Choose for any you know, and leave the rest. The ones that blocking would close say so.",
             View.Sorted => "These are already on a list, or this PC needs them.",

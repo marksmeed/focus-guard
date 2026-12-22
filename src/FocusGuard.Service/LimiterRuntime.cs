@@ -274,6 +274,20 @@ public sealed class LimiterRuntime
         return AutoSort(new[] { (path, displayName) }, now);
     }
 
+    /// <summary>When the lists were last looked for on focusguard.uk.</summary>
+    public DateTimeOffset? ListsCheckedAt { get; set; }
+
+    private List<ListInUse> ListsInUse()
+    {
+        DateTimeOffset? Downloaded(bool inUse, string path) => inUse && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
+        return new()
+        {
+            new("Known programs", KnownPrograms.Current.Version, Downloaded(KnownPrograms.Current.Version > KnownPrograms.BuiltIn.Version, _store.KnownProgramsPath)),
+            new("App groups", _categories.Version, Downloaded(_categories.Version > AppCategories.BuiltIn.Version, _store.CategoriesPath)),
+            new("School websites", SchoolSites.Current.Version, Downloaded(SchoolSites.Current.Version > SchoolSites.BuiltIn.Version, _store.SchoolSitesPath)),
+        };
+    }
+
     /// <summary>Sorts every app on the list (running before, or installed) that no rule covers yet.</summary>
     public bool AutoSortKnownApps()
     {
@@ -1229,7 +1243,7 @@ public sealed class LimiterRuntime
             items.Add(new FoundItem
             {
                 Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
-                Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, Group = decided ? app.Group : null, InGroupId = app.GroupId,
+                Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
                 WouldClose = !known.AlwaysOpen && app.RuleId is null && config.DefaultGroup != Group.Always,
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
@@ -1352,6 +1366,8 @@ public sealed class LimiterRuntime
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
+                Lists = ListsInUse(),
+                ListsCheckedAt = ListsCheckedAt,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
                 UpdatePercent = UpdatePercent,
                 UpdatingTo = UpdatingTo,

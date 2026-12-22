@@ -86,6 +86,20 @@ public static class RunningScan
         return (config with { Rules = rules, ProgramsChecked = true }, names);
     }
 
+    /// <summary>What to tell a parent who asked for the check.</summary>
+    /// <param name="found">How many programs it has just left open.</param>
+    /// <param name="waiting">How many are waiting to be sorted now, those included.</param>
+    /// <param name="childSignedIn">False when only the programs that start with the PC could be checked.</param>
+    public static string Answer(int found, int waiting, bool childSignedIn)
+    {
+        static string Need(int n) => n == 1 ? "1 program that needs sorting. It stays open until you choose." : $"{n} programs that need sorting. They stay open until you choose.";
+        var answer = found > 0 ? $"Found {Need(found)}"
+            : waiting > 0 ? $"Nothing new. {(waiting == 1 ? "1 program from before still needs" : $"{waiting} programs from before still need")} sorting."
+            : childSignedIn ? "Nothing new. Every program that is running is already sorted."
+            : "Nothing new.";
+        return childSignedIn ? answer : answer + " Your child isn't signed in, so sign in to their account and check again.";
+    }
+
     /// <summary>The rule that leaves this program open until it is checked, if there is one.</summary>
     public static Rule? RuleFor(LimiterConfig config, string path)
     {

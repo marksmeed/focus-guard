@@ -78,6 +78,24 @@ internal static class Program
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true, NeedYou = 0 } });
         SaveWindow("found-start", form, check: false);
         Check("found-start", found);
+        var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        // After "Check running programs": what is waiting, and what it says when nothing is.
+        void AfterCheck(string name, int count, bool signedIn, string page)
+        {
+            showPage.Invoke(form, new object[] { "settings" });
+            form.ShowStatus(status with { Groups = all, SeenApps = Enumerable.Range(1, count).Select(i => new SeenApp { ExeName = $"{i}.exe", DisplayName = $"{i}", Path = $@"C:\Acme\{i}.exe", RuleId = $"{i}", Group = Group.Always, Unchecked = true }).ToList() });
+            found.SetFound(items.Select((item, i) => item with { LeftOpen = i < count }).ToList());
+            typeof(ParentForm).GetMethod("ShowChecked", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { new IpcResponse { Ok = true, LeftOpen = count, ChildSignedIn = signedIn } });
+            SaveWindow(name, form, check: false);
+            Check(name, pages[page]);
+        }
+        AfterCheck("checked-found", 6, true, "found");
+        AfterCheck("checked-nothing", 0, true, "settings");
+        AfterCheck("checked-not-signed-in", 0, false, "settings");
+        form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
+        showPage.Invoke(form, new object[] { "about" });
+        SaveWindow("about", form, check: false);
+        Check("about", pages["about"]);
         form.ShowStatus(learning);
         found.SetFound(items);
         form.Size = form.MinimumSize;
@@ -112,7 +130,6 @@ internal static class Program
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
-        var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "settings" });
