@@ -82,16 +82,10 @@ public sealed class UpdateService : BackgroundService
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
-        using var response = await http.GetAsync(Updates.CategoriesUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
-        if (!response.IsSuccessStatusCode) return; // Not published yet: the built-in list is used.
-        var data = await response.Content.ReadAsByteArrayAsync(ct);
+        var signed = await FetchSignedAsync(http, Updates.CategoriesUrl, Updates.CategoriesUrl + ".sig", "app list", ct);
+        if (signed is null) return; // Not published yet, or not valid: the built-in list is used.
+        var (data, sig, _) = signed.Value;
         if (data.Length > 1024 * 1024) return;
-        var sig = await http.GetByteArrayAsync(Updates.CategoriesUrl + ".sig?t=" + DateTime.UtcNow.Ticks, ct);
-        if (!Updates.VerifySignature(data, sig))
-        {
-            _log.LogError("The app list's signature is not valid; ignoring it");
-            return;
-        }
         var list = AppCategories.Parse(data);
         if (list.Version <= _runtime.CategoriesVersion) return;
         _store.SaveDownloadedCategories(data, sig);
@@ -104,18 +98,15 @@ public sealed class UpdateService : BackgroundService
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
 
-        using var feedResponse = await http.GetAsync(Updates.FeedUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
-        feedResponse.EnsureSuccessStatusCode();
-        var feed = await feedResponse.Content.ReadAsByteArrayAsync(ct);
-        // The server's time (over HTTPS from our own site) puts FocusGuard's clock right if Windows' clock was changed.
-        if (feedResponse.Headers.Date is { } serverTime) TrustedClock.SetFromServer(serverTime);
-        var sig = await http.GetByteArrayAsync(Updates.SignatureUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
-        if (!Updates.VerifySignature(feed, sig))
+        var signed = await FetchSignedAsync(http, Updates.FeedUrl, Updates.SignatureUrl, "update feed", ct, required: true);
+        if (signed is null)
         {
-            _log.LogError("The update feed's signature is not valid; ignoring it");
             _runtime.UpdateStatus = $"Update feed failed its security check at {DateTime.Now:HH:mm}";
             return;
         }
+        var (feed, _, serverTime) = signed.Value;
+        // The server's time (over HTTPS from our own site) puts FocusGuard's clock right if Windows' clock was changed.
+        if (serverTime is { } time) TrustedClock.SetFromServer(time);
 
         var manifest = Updates.ParseManifest(feed);
         var current = typeof(UpdateService).Assembly.GetName().Version ?? new Version(0, 0);
@@ -230,5 +221,34 @@ public sealed class UpdateService : BackgroundService
                 _log.LogDebug(ex, "Could not remove {Path}", path);
             }
         }
+    }
+
+    /// <summary>
+    /// Fetches a file and its signature and checks them. If the check fails (for example the hosting answered with a
+    /// page of its own, or the file was being replaced), it notes what came back and tries twice more, 20 seconds apart.
+    /// Returns null if the file isn't there (unless required) or never passes.
+    /// </summary>
+    private async Task<(byte[] Data, byte[] Sig, DateTimeOffset? ServerTime)?> FetchSignedAsync(
+        HttpClient http, string url, string sigUrl, string what, CancellationToken ct, bool required = false)
+    {
+        for (var attempt = 1; attempt <= 3; attempt++)
+        {
+            using var response = await http.GetAsync(url + "?t=" + DateTime.UtcNow.Ticks, ct);
+            if (!response.IsSuccessStatusCode)
+            {
+                if (required) response.EnsureSuccessStatusCode();
+                return null;
+            }
+            var data = await response.Content.ReadAsByteArrayAsync(ct);
+            using var sigResponse = await http.GetAsync(sigUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
+            var sig = sigResponse.IsSuccessStatusCode ? await sigResponse.Content.ReadAsByteArrayAsync(ct) : Array.Empty<byte>();
+            if (Updates.VerifySignature(data, sig)) return (data, sig, response.Headers.Date);
+            _log.LogWarning("The {What}'s signature check failed (try {Attempt}): file {Type} {Length} bytes, signature {SigStatus} {SigType} {SigLength} bytes",
+                what, attempt, response.Content.Headers.ContentType?.MediaType, data.Length,
+                (int)sigResponse.StatusCode, sigResponse.Content.Headers.ContentType?.MediaType, sig.Length);
+            if (attempt < 3) await Task.Delay(TimeSpan.FromSeconds(20), ct);
+        }
+        _log.LogError("The {What}'s signature is not valid; ignoring it", what);
+        return null;
     }
 }
