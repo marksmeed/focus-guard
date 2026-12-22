@@ -65,6 +65,10 @@ public sealed record PhoneCommand
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
+    /// <summary>Several items in one answer, instead of Rule.</summary>
+    public List<string>? Rules { get; init; }
+    /// <summary>For "startOverride": the ones asked for together that the parent didn't allow.</summary>
+    public List<string>? NotRules { get; init; }
     public int Minutes { get; init; }
     public bool? On { get; init; }
     /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>

@@ -486,9 +486,10 @@ internal sealed class ParentForm : ChromeForm
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
 
-        _nowRequests.Visible = s.PendingRequests.Count > 0;
-        _nowRequestsTitle.Text = $"Requests ({s.PendingRequests.Count})";
-        FillRequestRows(_nowRequestRows, s.PendingRequests.Take(3).ToList());
+        var asks = Asks.From(s.PendingRequests);
+        _nowRequests.Visible = asks.Count > 0;
+        _nowRequestsTitle.Text = $"Requests ({asks.Count})";
+        FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
     }
 
     // ---------- Requests ----------
@@ -500,21 +501,42 @@ internal sealed class ParentForm : ChromeForm
         return Rows((PageTitle("Requests for more time"), SizeType.AutoSize, 0), (card, SizeType.Percent, 100));
     }
 
-    private void FillRequestRows(FlowLayoutPanel panel, List<TimeRequest> requests)
+    private void FillRequestRows(FlowLayoutPanel panel, List<Ask> asks)
     {
-        var key = string.Join("|", requests.Select(r => $"{r.RuleId}:{r.Minutes}:{r.At:O}"));
+        var key = string.Join("|", asks.SelectMany(a => a.Items).Select(r => $"{r.RuleId}:{r.Minutes}:{r.At:O}"));
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
         foreach (Control c in panel.Controls) c.Dispose();
         panel.Controls.Clear();
-        if (requests.Count == 0 && panel == _requestRows)
+        if (asks.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
                 "When your child asks for more time, the request shows here and you can allow it or say no.") { Size = EmptySize(panel) });
-        else if (requests.Count == 0)
+        else if (asks.Count == 0)
             panel.Controls.Add(Theme.Label("No requests right now. When your child asks for more time it shows here.", Theme.Body, Theme.TextSecondary));
-        foreach (var r in requests)
+        foreach (var ask in asks)
         {
+            if (ask.Items.Count > 1)
+            {
+                // The Now page has no room to list them, and nothing should be allowed without being seen.
+                var group = new AskRow(ask, listed: panel == _requestRows) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+                group.Review += (_, _) => ShowPage("requests");
+                group.Allow += async (_, _) =>
+                {
+                    var (yes, no) = group.Choice();
+                    if (yes.Count == 0) { ShowMessage(false, "Tick at least one, or press Decline."); return; }
+                    await SendAsync(new IpcRequest
+                    {
+                        Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, Minutes = ask.Minutes,
+                        RuleIds = yes.Select(r => r.RuleId).ToList(), DeclineRuleIds = no.Select(r => r.RuleId).ToList(),
+                    }, $"{Asks.Names(yes.Select(r => r.ItemName))} {(yes.Count == 1 ? "is" : "are")} allowed for {ActivityLog.Duration(ask.Minutes)}.");
+                };
+                group.Decline += async (_, _) => await SendAsync(
+                    new IpcRequest { Command = IpcCommands.DeclineRequest, RuleIds = ask.Items.Select(r => r.RuleId).ToList() }, $"Request for {ask.Names} declined.");
+                panel.Controls.Add(group);
+                continue;
+            }
+            var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
             var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
@@ -535,7 +557,7 @@ internal sealed class ParentForm : ChromeForm
         if (sender is not FlowLayoutPanel p) return;
         foreach (Control c in p.Controls)
         {
-            if (c is RequestRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
+            if (c is RequestRow or AskRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
             else if (c is EmptyStatePanel) c.Size = EmptySize(p);
         }
     }
@@ -930,8 +952,9 @@ internal sealed class ParentForm : ChromeForm
         _websites.ShowStatus(status);
         ShowGroups(status.Groups);
         _phones.ShowStatus(status);
-        FillRequestRows(_requestRows, status.PendingRequests);
-        foreach (var item in _nav) if (item.Key == "requests") item.Badge = status.PendingRequests.Count;
+        var asks = Asks.From(status.PendingRequests);
+        FillRequestRows(_requestRows, asks);
+        foreach (var item in _nav) if (item.Key == "requests") item.Badge = asks.Count;
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
@@ -1456,6 +1479,55 @@ internal sealed class ParentForm : ChromeForm
 
         public event EventHandler? Allow;
         public event EventHandler? Decline;
+    }
+
+    /// <summary>Several apps asked for in one go, each with a tick so the parent can leave some out.</summary>
+    private sealed class AskRow : Panel
+    {
+        private readonly List<(CheckBox Tick, TimeRequest Request)> _ticks = new();
+
+        public AskRow(Ask ask, bool listed)
+        {
+            const int lineHeight = 28;
+            Height = 52 + (listed ? ask.Items.Count * lineHeight + 8 : 0);
+            BackColor = Theme.CardBg;
+            Margin = new Padding(0, 0, 0, 2);
+            var allow = new FlatButton(listed ? "Allow ticked" : "Review", FlatButton.Kind.Primary);
+            allow.Click += (_, _) => (listed ? Allow : Review)?.Invoke(this, EventArgs.Empty);
+            var decline = new FlatButton("Decline") { Visible = listed };
+            decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
+            var name = Theme.Label(ask.What, Theme.BodyBold);
+            name.Location = new Point(8, 15);
+            var detail = Theme.Label($" · {ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            Controls.AddRange(new Control[] { name, detail, allow, decline });
+            if (listed)
+                foreach (var r in ask.Items)
+                {
+                    var tick = new CheckBox
+                    {
+                        Text = r.ItemName.Replace("&", "&&"), Checked = true, AutoSize = false, AutoEllipsis = true, Font = Theme.Body,
+                        ForeColor = Theme.Text, Location = new Point(12, 50 + _ticks.Count * lineHeight), Height = lineHeight, Cursor = Cursors.Hand,
+                    };
+                    _ticks.Add((tick, r));
+                    Controls.Add(tick);
+                }
+            Layout += (_, _) =>
+            {
+                detail.Location = new Point(name.Right, 15);
+                decline.Location = new Point(Width - decline.Width - 4, 9);
+                allow.Location = new Point((listed ? decline.Left - 8 : Width - 4) - allow.Width, 9);
+                foreach (var (tick, _) in _ticks) tick.Width = Width - 24;
+            };
+            Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
+        }
+
+        /// <summary>What is ticked, and what isn't.</summary>
+        public (List<TimeRequest> Yes, List<TimeRequest> No) Choice() =>
+            (_ticks.Where(t => t.Tick.Checked).Select(t => t.Request).ToList(), _ticks.Where(t => !t.Tick.Checked).Select(t => t.Request).ToList());
+
+        public event EventHandler? Allow;
+        public event EventHandler? Decline;
+        public event EventHandler? Review;
     }
 
     /// <summary>For the id of one app on no list ("*unlisted*:game.exe"), that app as seen on this PC.</summary>

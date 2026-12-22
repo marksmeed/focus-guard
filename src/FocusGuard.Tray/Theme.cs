@@ -350,7 +350,6 @@ internal sealed class GlyphBadge : Control
     public string Glyph { get; set; } = Theme.Glyph.Shield;
     public Color Tint { get; set; } = Theme.Accent;
     public Color Circle { get; set; } = Theme.AccentLight;
-    public Image? Badge { get; set; }
 
     public void Set(string glyph, Color tint, Color circle)
     {
@@ -367,7 +366,6 @@ internal sealed class GlyphBadge : Control
         using (var b = new SolidBrush(Circle)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
         using var font = Theme.Icon(Width * 0.36f);
         TextRenderer.DrawText(g, Glyph, font, ClientRectangle, Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        if (Badge is not null) g.DrawImage(Badge, Width - 20, Height - 20, 20, 20);
     }
 }
 

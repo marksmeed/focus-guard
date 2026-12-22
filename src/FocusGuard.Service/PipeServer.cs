@@ -297,19 +297,21 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse AskForTime(IpcRequest request, DateTimeOffset now)
     {
-        var ruleId = string.IsNullOrWhiteSpace(request.RuleId) ? RuleEngine.UnlistedRuleId : request.RuleId;
-        var rule = _runtime.Config.Rules.FirstOrDefault(r => r.Id == ruleId);
-        if (rule is null && !RuleEngine.IsUnlisted(ruleId) && SiteNames.FromId(ruleId) is null) return IpcResponse.Fail("Unknown app or website.");
+        var asked = request.Targets();
+        if (asked.Count == 0) asked.Add(RuleEngine.UnlistedRuleId);
+        var rules = _runtime.Config.Rules.Select(r => r.Id).ToHashSet();
+        asked.RemoveAll(id => !rules.Contains(id) && !RuleEngine.IsUnlisted(id) && SiteNames.FromId(id) is null);
+        if (asked.Count == 0) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
-        var name = _runtime.NameForRule(ruleId);
+        // The same time on each is what keeps them together for the parent.
+        var requests = asked.Select(id => new TimeRequest(now, id, _runtime.NameForRule(id), minutes)).ToList();
 
-        _runtime.UpdateState(s => s with
+        _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => !asked.Contains(r.RuleId)).Concat(requests).ToList() });
+        foreach (var r in requests)
         {
-            PendingRequests = s.PendingRequests.Where(r => r.RuleId != ruleId)
-                .Append(new TimeRequest(now, ruleId, name, minutes)).ToList(),
-        });
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, name, $"Asked for {ActivityLog.Duration(minutes)}"));
-        _log.LogInformation("Time requested: {Name} for {Minutes} minutes", name, minutes);
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, r.ItemName, $"Asked for {ActivityLog.Duration(minutes)}"));
+            _log.LogInformation("Time requested: {Name} for {Minutes} minutes", r.ItemName, minutes);
+        }
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -317,28 +319,26 @@ public sealed class PipeServer : BackgroundService
     {
         if (request.Kind is not { } kind) return IpcResponse.Fail("Choose what to allow.");
         if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 24 hours.");
-        if (kind == OverrideKind.UnlockItem && string.IsNullOrWhiteSpace(request.RuleId)) return IpcResponse.Fail("Choose an app or website.");
+        var unlock = kind == OverrideKind.UnlockItem;
+        var ruleIds = unlock ? request.Targets() : new List<string>();
+        if (unlock && ruleIds.Count == 0) return IpcResponse.Fail("Choose an app or website.");
 
-        var ruleId = kind == OverrideKind.UnlockItem ? request.RuleId : null;
-        var entry = new Override { Kind = kind, RuleId = ruleId, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
+        var entry = new Override { Kind = kind, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
+        var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id }) : new[] { entry };
         _runtime.UpdateState(s => s with
         {
             // A new mode replaces any running mode, so "latest wins" is also what the parent sees.
             Overrides = s.Overrides
-                .Where(o => kind == OverrideKind.UnlockItem ? !(o.Kind == kind && o.RuleId == ruleId) : o.Kind == OverrideKind.UnlockItem)
-                .Append(entry).ToList(),
+                .Where(o => unlock ? !(o.Kind == kind && o.RuleId is { } id && ruleIds.Contains(id)) : o.Kind == OverrideKind.UnlockItem)
+                .Concat(entries).ToList(),
             PendingRequests = kind == OverrideKind.FreeTime
                 ? new List<TimeRequest>()
-                : s.PendingRequests.Where(r => r.RuleId != ruleId).ToList(),
+                : s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList(),
         });
-        var what = kind switch
-        {
-            OverrideKind.FreeTime => "Everything",
-            OverrideKind.UnlockItem => _runtime.NameForRule(ruleId),
-            _ => "Homework mode",
-        };
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
-        _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, ruleId, request.Minutes);
+        var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)) : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
+        foreach (var what in names) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
+        _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, string.Join(", ", ruleIds), request.Minutes);
+        if (unlock && request.DeclineRuleIds is { Count: > 0 } not) Decline(not.Except(ruleIds).ToList(), now);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -586,12 +586,17 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse DeclineRequest(IpcRequest request, DateTimeOffset now)
     {
-        var declined = _runtime.State.PendingRequests.FirstOrDefault(r => r.RuleId == request.RuleId);
-        _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => r.RuleId != request.RuleId).ToList() });
-        if (declined is not null)
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}"));
-        _log.LogInformation("Request for {Rule} declined at the PC", request.RuleId);
+        Decline(request.Targets(), now);
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private void Decline(List<string> ruleIds, DateTimeOffset now)
+    {
+        var turnedDown = _runtime.State.PendingRequests.Where(r => ruleIds.Contains(r.RuleId)).ToList();
+        _runtime.UpdateState(s => s with { PendingRequests = s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList() });
+        foreach (var declined in turnedDown)
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}"));
+        _log.LogInformation("Request for {Rules} declined", string.Join(", ", ruleIds));
     }
 
     private IpcResponse EndMaintenance(DateTimeOffset now)

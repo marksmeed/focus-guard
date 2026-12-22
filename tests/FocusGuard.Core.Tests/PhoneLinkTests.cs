@@ -300,6 +300,34 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task Apps_asked_for_in_one_go_share_one_alert()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        var at = DateTimeOffset.Now;
+        for (var i = 0; i < 8; i++) _host.Requests.Add(new TimeRequest(at, $"app{i}", $"App {i}", 30));
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        _host.Requests.Add(new TimeRequest(at.AddSeconds(5), "minecraft", "Minecraft", 30)); // The group used up only one alert.
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
+    }
+
+    [Fact]
+    public async Task New_names_in_a_group_do_not_get_round_the_limit_on_alerts()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        for (var i = 1; i <= 20; i++)
+        {
+            _host.Requests.Clear();
+            var at = DateTimeOffset.Now.AddMilliseconds(i);
+            for (var n = 0; n < i; n++) _host.Requests.Add(new TimeRequest(at, $"app{n}", $"App {n}", 30));
+            await _link.StepAsync(default);
+        }
+        Assert.Equal(6, _relay.Alerts.Count);
+    }
+
+    [Fact]
     public async Task Alert_details_that_cannot_work_are_refused()
     {
         var phone = await ConnectAsync();
