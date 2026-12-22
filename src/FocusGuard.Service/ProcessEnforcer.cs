@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography.X509Certificates;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -18,15 +17,6 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<ProcessEnforcer> _log;
     private readonly SystemFolders _folders = ProgramFiles.Folders;
-    private readonly Dictionary<string, bool> _microsoftCache = new(StringComparer.OrdinalIgnoreCase);
-
-    private bool IsSignedByMicrosoftCached(string path)
-    {
-        var key = FileKey(path);
-        if (_microsoftCache.Count > 5000) _microsoftCache.Clear();
-        if (!_microsoftCache.TryGetValue(key, out var ok)) _microsoftCache[key] = ok = NativeMethods.IsSignedByMicrosoft(path);
-        return ok;
-    }
 
     /// <summary>
     /// A program in the Windows folder that a person put there. The parent hears about it.
@@ -60,20 +50,6 @@ public sealed class ProcessEnforcer : BackgroundService
         }) is not null;
     }
 
-    /// <summary>A cache key that changes when the file is replaced: its path, size and last change time.</summary>
-    private static string FileKey(string path)
-    {
-        try
-        {
-            var info = new FileInfo(path);
-            return $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{info.CreationTimeUtc.Ticks}";
-        }
-        catch
-        {
-            return path + "|?";
-        }
-    }
-    private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly GraceTracker _grace = new();
@@ -135,7 +111,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null) continue;
-                if (Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached))
+                if (Essentials.IsEssential(path, _folders, ProgramFiles.IsSignedByMicrosoft))
                 {
                     NoteIfPlacedInWindows(path);
                     continue;
@@ -144,7 +120,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 // Before any rule or mode: closing antivirus would leave the PC unprotected.
                 if (ProgramFiles.IsSecuritySoftware(path)) continue;
 
-                var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
+                var app = new AppInfo(path, needPublisher ? ProgramFiles.Publisher(path) : null);
                 var rule = engine.MatchApp(app);
                 if (rule is null)
                 {
@@ -267,23 +243,5 @@ public sealed class ProcessEnforcer : BackgroundService
             // Unreadable file details: fall back to the file name.
         }
         return _nameCache[path] = name?.Trim();
-    }
-
-    private string? GetPublisher(string path)
-    {
-        var key = FileKey(path);
-        if (_publisherCache.TryGetValue(key, out var cached)) return cached;
-        string? subject = null;
-        try
-        {
-            // Only a valid, trusted signature counts: a copied certificate on an unsigned file must not match a publisher rule.
-            subject = NativeMethods.TrustedPublisher(path);
-        }
-        catch
-        {
-            // Unsigned program: no publisher to match.
-        }
-        if (_publisherCache.Count > 5000) _publisherCache.Clear();
-        return _publisherCache[key] = subject;
     }
 }

@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="FocusGuard.Core.Tests" />
+    <EmbeddedResource Include="code-signing-roots.txt" LogicalName="FocusGuard.Core.code-signing-roots.txt" />
     <EmbeddedResource Include="app-categories.json" LogicalName="FocusGuard.Core.app-categories.json" />
   </ItemGroup>
 

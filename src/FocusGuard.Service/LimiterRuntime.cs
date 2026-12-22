@@ -609,7 +609,7 @@ public sealed class LimiterRuntime
         var exe = new AppInfo(path).ExeName;
         if (OperatingSystem.IsWindows() && config.Rules.Any(r => r.SignedBy.Count > 0 &&
                 r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))))
-            return new AppInfo(path, NativeMethods.TrustedPublisher(path));
+            return new AppInfo(path, ProgramFiles.Publisher(path));
         return new AppInfo(path);
     }
 
