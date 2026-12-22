@@ -305,7 +305,7 @@ public sealed class RuleEngine
     /// </summary>
     public Group GroupFor(Rule? rule, string? unlistedAppId) => rule?.Group ??
         (_config.WebsitesOn && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..])
-            ? Group.Blocked : _config.DefaultGroup);
+            ? Group.Blocked : _config.UnlistedGroup);
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>

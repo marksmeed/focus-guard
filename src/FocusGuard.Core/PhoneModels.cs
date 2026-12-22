@@ -121,6 +121,8 @@ public static class PhoneSnapshots
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         maxMinutes = Override.MaxMinutes,
         defaultGroup = s.DefaultGroup,
+        // Only while learning, when apps on no list stay open whatever defaultGroup says.
+        learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished } : null,
         version = s.AppVersion,
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts }).ToList(),
         results = results.ToList(),

@@ -118,13 +118,34 @@ public sealed record LimiterConfig
     public int Version { get; init; } = 1;
 
     /// <summary>
-    /// False is setup mode: nothing is closed, FocusGuard only notes which apps run so the parent can sort them.
-    /// A fresh install starts in setup mode.
+    /// False closes nothing: FocusGuard only notes which apps run so the parent can sort them. A fresh install turns this
+    /// on and starts <see cref="Learning"/>.
     /// </summary>
     public bool Enabled { get; init; }
 
     /// <summary>The group used for apps and sites that match no rule. Blocked by default.</summary>
     public Group DefaultGroup { get; init; } = Group.Blocked;
+
+    /// <summary>Set while FocusGuard is learning about this PC. Apps on no list stay open until a parent ends it.</summary>
+    public LearningPlan? Learning { get; init; }
+
+    /// <summary>
+    /// Set by a fresh install that skips learning: the running programs are checked as soon as FocusGuard is ready, and
+    /// until then apps on no list stay open.
+    /// </summary>
+    public bool CheckFirst { get; init; }
+
+    /// <summary>What happens to apps on no list now, which isn't always the parent's setting for them (<see cref="DefaultGroup"/>).</summary>
+    [JsonIgnore] public Group UnlistedGroup => Learning is not null || CheckFirst ? Group.Always : DefaultGroup;
+
+    /// <summary>Send FocusGuard the names of programs it doesn't know (see <see cref="UnknownPrograms"/>). Null until a parent has said yes or no.</summary>
+    public bool? SendUnknown { get; init; }
+
+    /// <summary>Nothing is sent before this, so the parent can read the list first.</summary>
+    public DateTimeOffset? SendUnknownFrom { get; init; }
+
+    /// <summary>Paths of programs the parent has taken off the list to send.</summary>
+    public List<string> SendLeaveOut { get; init; } = new();
 
     /// <summary>Apply the website rules in Chrome and Edge. Off until a parent has looked through the list and turns it on.</summary>
     public bool WebsitesOn { get; init; }
@@ -244,6 +265,9 @@ public sealed record LimiterState
 
     /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
     public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
+
+    /// <summary>When a parent was last told that learning has finished.</summary>
+    public DateTimeOffset? LearningToldAt { get; init; }
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }

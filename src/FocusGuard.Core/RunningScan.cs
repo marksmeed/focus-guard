@@ -14,7 +14,7 @@ public static class RunningScan
     public const int MaxPrograms = 300;
 
     /// <summary>True while apps on no list are being closed.</summary>
-    public static bool ClosesUnlisted(LimiterConfig config) => config.Enabled && config.DefaultGroup != Group.Always;
+    public static bool ClosesUnlisted(LimiterConfig config) => config.Enabled && config.UnlistedGroup != Group.Always;
 
     /// <summary>True when this change starts closing apps on no list on a PC that hasn't been checked yet.</summary>
     public static bool IsDue(LimiterConfig before, LimiterConfig after) => !after.ProgramsChecked && !ClosesUnlisted(before) && ClosesUnlisted(after);
@@ -52,7 +52,7 @@ public static class RunningScan
         new(@"^[a-z]:\\Users\\[^\\]+\\", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>"python" from "python3.12.exe".</summary>
-    private static string Stem(string exe)
+    internal static string Stem(string exe)
     {
         var name = exe[..^4];
         var stem = name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '-', '_');

@@ -27,6 +27,8 @@ public sealed record SeenApp
     /// <summary>Waiting for a parent to sort it.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsUnsorted => RuleId is null || Unchecked;
+    /// <summary>Never closed when it was last looked at: antivirus, or something the PC needs. Listed only on the "What we found" page.</summary>
+    public bool KeptOpen { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
 }
@@ -49,7 +51,7 @@ public sealed class SeenAppsTracker
     }
 
     /// <summary>Records one running process. Returns true when the list changed in a way worth saving.</summary>
-    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null)
+    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null, bool keptOpen = false)
     {
         var newProcess = !_processes.TryGetValue(processId, out var knownPath)
             || !string.Equals(knownPath, path, StringComparison.OrdinalIgnoreCase);
@@ -63,7 +65,7 @@ public sealed class SeenAppsTracker
                 ExeName = exe,
                 DisplayName = string.IsNullOrWhiteSpace(displayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : displayName.Trim(),
                 Path = path, FirstSeen = now, LastSeen = now, Starts = 1,
-                RuleId = rule?.Id, RuleName = rule?.Name, Group = group,
+                RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen,
             };
             Trim();
             return true;
@@ -73,7 +75,7 @@ public sealed class SeenAppsTracker
         {
             Starts = newProcess ? app.Starts + 1 : app.Starts,
             LastSeen = now - app.LastSeen >= LastSeenResolution || newProcess ? now : app.LastSeen,
-            RuleId = rule?.Id, RuleName = rule?.Name, Group = group,
+            RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen,
             DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) && !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : app.DisplayName,
         };
         if (updated == app) return false;

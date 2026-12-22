@@ -59,6 +59,9 @@ public sealed record KnownPrograms
     /// <summary>Added in version 2, so an older list has none.</summary>
     [JsonPropertyName("askFirst")] public AskFirst AskFirst { get; init; } = new();
 
+    /// <summary>What programs do, for parents (see <see cref="ProgramGuide"/>). Added in version 4, so an older list has none.</summary>
+    [JsonPropertyName("guide")] public List<GuideEntry> Guide { get; init; } = new();
+
     private static readonly Lazy<KnownPrograms> LazyBuiltIn = new(LoadBuiltIn);
     private static volatile KnownPrograms? _current;
 
@@ -114,11 +117,12 @@ public sealed record KnownPrograms
         var list = JsonSerializer.Deserialize<KnownPrograms>(json) ?? throw new InvalidDataException("Empty list of known programs.");
         if (list.Kind != FileKind) throw new InvalidDataException($"Not a list of known programs: '{list.Kind}'.");
         if (list.Version < 1) throw new InvalidDataException("Bad version.");
-        if (list.Makers is null || list.Packages is null || list.Security is null || list.AskFirst is not { Names: not null, Words: not null }) throw new InvalidDataException("A part of the list is missing.");
+        if (list.Makers is null || list.Packages is null || list.Security is null || list.Guide is null || list.AskFirst is not { Names: not null, Words: not null }) throw new InvalidDataException("A part of the list is missing.");
         foreach (var maker in list.Makers) Require(IsSound(maker), maker?.Folder);
         foreach (var package in list.Packages) Require(IsSound(package), package?.Name);
         foreach (var company in list.Security) Require(IsCompany(company) && !MakesEverything(company), company);
         foreach (var entry in list.AskFirst.Names.Concat(list.AskFirst.Words)) Require(!string.IsNullOrWhiteSpace(entry) && entry == entry.Trim(), entry);
+        foreach (var entry in list.Guide) Require(entry is not null && entry.IsSound(), entry?.Name ?? entry?.What);
         return list;
     }
 

@@ -56,6 +56,7 @@ if (role.IsEnforcer)
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
+    builder.Services.AddHostedService<LearningService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ProgramFolderGuard>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());

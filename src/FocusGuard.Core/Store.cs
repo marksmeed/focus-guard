@@ -27,6 +27,7 @@ public sealed class Store
     public string KnownProgramsPath => Path.Combine(Directory, "known-programs.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
+    public string SentProgramsPath => Path.Combine(Directory, "sent-programs.json");
 
     /// <summary>The phone link's keys, in a folder only SYSTEM and administrators can read.</summary>
     public string PhoneDirectory => Path.Combine(Directory, "phone");
@@ -99,6 +100,11 @@ public sealed class Store
     public Dictionary<string, string> LoadStoreCategories() => Load(StoreCategoriesPath, () => new Dictionary<string, string>());
 
     public void SaveStoreCategories(Dictionary<string, string> categories) => Save(StoreCategoriesPath, categories);
+
+    /// <summary>The unknown programs already sent from this PC (see <see cref="UnknownPrograms.Key"/>).</summary>
+    public List<string> LoadSentPrograms() => Load(SentProgramsPath, () => new List<string>());
+
+    public void SaveSentPrograms(List<string> keys) => Save(SentProgramsPath, keys);
 
     public PhoneLinkData LoadPhoneLink() => Load(PhoneLinkPath, () => new PhoneLinkData());
 

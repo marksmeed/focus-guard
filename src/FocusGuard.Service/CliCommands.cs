@@ -56,8 +56,9 @@ public static class CliCommands
     }
 
     /// <summary>
-    /// configure --pin &lt;pin&gt; [--user &lt;name&gt;] [--email &lt;address&gt;] [--enabled] [--harden]. Used by Setup on a fresh install:
-    /// writes new settings with the PIN, the child's account and the chosen options. Refuses when a PIN is already set,
+    /// configure --pin &lt;pin&gt; [--user &lt;name&gt;] [--email &lt;address&gt;] [--learn | --enabled] [--send-unknown yes|no] [--harden].
+    /// Used by Setup on a fresh install: writes new settings with the PIN, the child's account and the chosen options. --learn
+    /// starts learning mode; --enabled skips it and starts blocking once the running programs have been checked. Refuses when a PIN is already set,
     /// so it can't be used to get round a forgotten (or unknown) PIN.
     /// </summary>
     public static int Configure(string[] args)
@@ -66,7 +67,7 @@ public static class CliCommands
         var pin = Secret(Value("--pin"));
         if (pin is null)
         {
-            Console.Error.WriteLine("Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--email <address>] [--enabled] [--harden]");
+            Console.Error.WriteLine("Usage: FocusGuard.Service.exe configure --pin <PIN> [--user <name>] [--email <address>] [--learn | --enabled] [--send-unknown yes|no] [--harden]");
             return 2;
         }
         var store = new Store(Store.DefaultDirectory);
@@ -86,9 +87,13 @@ public static class CliCommands
                 ParentPin = PinHasher.Create(pin),
                 EnforcedUsers = string.IsNullOrWhiteSpace(user) ? new List<string>() : new List<string> { user.Trim() },
                 Enabled = args.Contains("--enabled"),
+                CheckFirst = args.Contains("--enabled"),
+                SendUnknown = Value("--send-unknown") switch { "yes" => true, "no" => false, _ => null },
+                SendUnknownFrom = Value("--send-unknown") == "yes" ? DateTimeOffset.Now + UnknownPrograms.Wait : null,
                 HardenServices = args.Contains("--harden"),
                 ParentEmail = string.IsNullOrEmpty(email) ? null : email,
             };
+            if (args.Contains("--learn")) config = Learning.Fresh(config with { CheckFirst = false }, DateTimeOffset.Now);
             store.SaveConfig(config);
             return 0;
         }

@@ -143,6 +143,9 @@ public sealed class ProcessEnforcer : BackgroundService
                     leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
                     rule = leftOpen ? null : engine.MatchApp(app);
                     leftOpen = leftOpen || (rule is null && LeaveOpen(process.Id, path, engine, config, now));
+                    // While learning, the ones that are never closed are listed too, so a parent can see what they do.
+                    if (leftOpen && !essential && config.Learning is not null && !PcHelpers.IsWebView(path) && !ProgramFiles.IsOwnSetup(path))
+                        _runtime.ObserveApp(process.Id, path, null, Group.Always, now, GetDisplayName(path), keptOpen: true);
                     // What was read only counts if the same file was there the whole time.
                     if (ProgramFiles.KeyFor(path) != stamp) answer = OwnFile.NotConfirmed;
                 }
@@ -187,7 +190,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
                 if (!config.Enabled)
                 {
-                    // Setup mode closes nothing. For apps the parent has listed, say what would happen, so it is
+                    // While blocking is off nothing closes. For apps the parent has listed, say what would happen, so it is
                     // clear why a blocked app still opens. Unlisted apps stay quiet or this would never stop.
                     if (!decision.Allowed && rule is not null) NoteWouldBlock(rule, decision, now);
                     continue;
@@ -294,7 +297,7 @@ public sealed class ProcessEnforcer : BackgroundService
         if (_lastLogged.TryGetValue(key, out var last) && now - last < TimeSpan.FromMinutes(10)) return;
         _lastLogged[key] = now;
         _runtime.RecordBlock(new BlockEvent(now, rule.Name,
-            $"Setup mode is on, so it was left open. Once blocking is on it will be closed ({decision.Reason.ToLowerInvariant()})", null));
+            $"Blocking is off, so it was left open. Once blocking is on it will be closed ({decision.Reason.ToLowerInvariant()})", null));
     }
 
     private string? GetDisplayName(string path)
