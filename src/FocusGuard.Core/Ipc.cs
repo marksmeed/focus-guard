@@ -89,6 +89,10 @@ public sealed record IpcRequest
     public string? Pin { get; init; }
     public OverrideKind? Kind { get; init; }
     public string? RuleId { get; init; }
+    /// <summary>For AskForTime, DeclineRequest and unlocking: several items at once, instead of RuleId.</summary>
+    public List<string>? RuleIds { get; init; }
+    /// <summary>For unlocking: requests to turn down in the same go, because the parent allowed only some of them.</summary>
+    public List<string>? DeclineRuleIds { get; init; }
     public int Minutes { get; init; }
     public string? NewPin { get; init; }
     public bool? Enabled { get; init; }
@@ -115,6 +119,10 @@ public sealed record IpcRequest
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
     public string? Note { get; init; }
+
+    /// <summary>The items it is about: RuleIds, or else RuleId. Empty when neither is given.</summary>
+    public List<string> Targets() =>
+        (RuleIds ?? (RuleId is null ? new() : new() { RuleId })).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().Take(Asks.MaxItems).ToList();
 }
 
 public sealed record IpcResponse
@@ -148,6 +156,7 @@ public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reaso
 /// <param name="Grace">True during that grace period: the app closes at <paramref name="At"/> unless a parent allows it.</param>
 public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset At, string? Reason = null, bool Grace = false);
 
+/// <param name="At">When the child asked. Items asked for in one go share exactly the same time (see <see cref="Asks"/>).</param>
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
 public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null);
