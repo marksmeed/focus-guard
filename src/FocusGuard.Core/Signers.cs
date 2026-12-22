@@ -29,5 +29,8 @@ public static class Signers
     public static bool IsBy(string? subject, string organisation) =>
         Organisation(subject) is { } name && Plain(name) is { Length: > 0 } plain && plain == Plain(organisation);
 
+    /// <summary>True when two company names are the same. Capitals, spaces and punctuation don't matter.</summary>
+    internal static bool SameCompany(string a, string b) => Plain(a) == Plain(b);
+
     private static string Plain(string s) => new(s.Where(char.IsLetterOrDigit).Select(char.ToUpperInvariant).ToArray());
 }

@@ -21,6 +21,8 @@ public sealed class Store
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
     public string CategoriesPath => Path.Combine(Directory, "app-categories.json");
+
+    public string KnownProgramsPath => Path.Combine(Directory, "known-programs.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
 
@@ -105,13 +107,19 @@ public sealed class Store
     }
 
     /// <summary>The downloaded app list, if there is one and its signature is still valid.</summary>
-    public CategoryList? LoadDownloadedCategories()
+    public CategoryList? LoadDownloadedCategories() => LoadSigned(CategoriesPath, AppCategories.Parse);
+
+    /// <summary>The downloaded list of known programs, if there is one, its signature is still valid and it is sound.</summary>
+    public KnownPrograms? LoadDownloadedKnownPrograms(string publicKey = Updates.PublicKey) =>
+        LoadSigned(KnownProgramsPath, KnownPrograms.Parse, publicKey);
+
+    private static T? LoadSigned<T>(string path, Func<byte[], T> parse, string publicKey = Updates.PublicKey) where T : class
     {
         try
         {
-            if (!File.Exists(CategoriesPath) || !File.Exists(CategoriesPath + ".sig")) return null;
-            var data = File.ReadAllBytes(CategoriesPath);
-            return Updates.VerifySignature(data, File.ReadAllBytes(CategoriesPath + ".sig")) ? AppCategories.Parse(data) : null;
+            if (!File.Exists(path) || !File.Exists(path + ".sig")) return null;
+            var data = File.ReadAllBytes(path);
+            return Updates.VerifySignature(data, File.ReadAllBytes(path + ".sig"), publicKey) ? parse(data) : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
         {
@@ -119,11 +127,15 @@ public sealed class Store
         }
     }
 
-    public void SaveDownloadedCategories(byte[] data, byte[] signature)
+    public void SaveDownloadedCategories(byte[] data, byte[] signature) => SaveSigned(CategoriesPath, data, signature);
+
+    public void SaveDownloadedKnownPrograms(byte[] data, byte[] signature) => SaveSigned(KnownProgramsPath, data, signature);
+
+    private void SaveSigned(string path, byte[] data, byte[] signature)
     {
         System.IO.Directory.CreateDirectory(Directory);
-        File.WriteAllBytes(CategoriesPath + ".sig", signature);
-        File.WriteAllBytes(CategoriesPath, data);
+        File.WriteAllBytes(path + ".sig", signature);
+        File.WriteAllBytes(path, data);
     }
 
     private static T Load<T>(string path, Func<T> fallback) where T : class

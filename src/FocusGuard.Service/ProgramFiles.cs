@@ -102,6 +102,35 @@ internal static class ProgramFiles
         return Placed[key] = placed;
     }
 
+    /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
+    public static string? Publisher(string path) => FactsFor(path).Publisher;
+
+    /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
+    public static bool IsOneDrive(string path)
+    {
+        var (publisher, details, isBrowser) = FactsFor(path);
+        return !isBrowser && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for FocusGuard's own Setup, wherever it was downloaded to (see <see cref="SetupSignature"/>).</summary>
+    public static bool IsOwnSetup(string path)
+    {
+        if (!SetupSignature.MayBeSetup(path) || KeyFor(path) is not { } key) return false;
+        if (Setups.TryGetValue(key, out var known)) return known;
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (Setups.Count > 500) Setups.Clear();
+            return Setups[key] = SetupSignature.IsSetup(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false; // Tried again at the next scan.
+        }
+    }
+
     public static ProgramFacts FactsFor(string path)
     {
         if (KeyFor(path) is not { } key) return Unknown;
@@ -134,13 +163,18 @@ internal static class ProgramFiles
         }
     }
 
-    /// <summary>Changes when the file is replaced: its path, size and dates. Null when there is no such file.</summary>
+    /// <summary>
+    /// Changes when the file is replaced or altered: its path, size, dates and <see cref="NativeMethods.FileStamp"/>.
+    /// Where the disk keeps no journal, answers are only remembered for a minute. Null when there is no such file.
+    /// </summary>
     private static string? KeyFor(string path)
     {
         try
         {
             var info = new FileInfo(path);
-            return info.Exists ? $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{info.CreationTimeUtc.Ticks}" : null;
+            if (!info.Exists) return null;
+            var stamp = NativeMethods.FileStamp(path) ?? "minute " + Environment.TickCount64 / 60_000;
+            return $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{info.CreationTimeUtc.Ticks}|{stamp}";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
         {

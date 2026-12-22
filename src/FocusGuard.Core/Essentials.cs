@@ -33,15 +33,21 @@ public static class Essentials
         "wslg.exe", "bash.exe", "iexplore.exe", "msedgewebview2.exe",
     };
 
+    /// <summary>OneDrive and the helpers it starts for syncing, sharing files with Office, and updating.</summary>
+    private static readonly HashSet<string> OneDrivePrograms = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "OneDrive.exe", "FileCoAuth.exe", "OneDrive.Sync.Service.exe", "OneDriveLauncher.exe", "OneDriveStandaloneUpdater.exe",
+    };
+
     /// <summary>FocusGuard's own programs, the only ones exempt in its install folder.</summary>
     public static readonly HashSet<string> OwnPrograms = new(StringComparer.OrdinalIgnoreCase) { "FocusGuard.Service.exe", "FocusGuard.Tray.exe" };
 
     /// <summary>
     /// True when the process must never be closed: programs in the Windows folder (but not its writable corners),
-    /// FocusGuard's own folder, Microsoft Defender's folders, and OneDrive when it is signed by Microsoft.
+    /// FocusGuard's own folder, Microsoft Defender's folders, and OneDrive.
     /// </summary>
-    /// <param name="isSignedByMicrosoft">Checks a program's verified signature. Null means don't exempt anything by signature.</param>
-    public static bool IsEssential(string fullPath, SystemFolders folders, Func<string, bool>? isSignedByMicrosoft = null)
+    /// <param name="isOneDrive">Checks a program's signature and details. Null means don't exempt OneDrive.</param>
+    public static bool IsEssential(string fullPath, SystemFolders folders, Func<string, bool>? isOneDrive = null)
     {
         if (string.IsNullOrWhiteSpace(fullPath)) return true; // Unknown path: we cannot judge it, so leave it alone.
         var path = fullPath.Replace('/', '\\');
@@ -61,9 +67,9 @@ public static class Essentials
             return true;
 
         // OneDrive installs per user (in AppData) as well as in Program Files, so its folder alone proves nothing.
-        if (string.Equals(exe, "OneDrive.exe", StringComparison.OrdinalIgnoreCase) &&
+        if (OneDrivePrograms.Contains(exe) &&
             (path.Contains(@"\Microsoft\OneDrive\", StringComparison.OrdinalIgnoreCase) || path.Contains(@"\Microsoft OneDrive\", StringComparison.OrdinalIgnoreCase)))
-            return isSignedByMicrosoft?.Invoke(fullPath) == true;
+            return isOneDrive?.Invoke(fullPath) == true;
 
         return false;
     }

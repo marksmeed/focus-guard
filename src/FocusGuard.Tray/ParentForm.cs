@@ -1190,24 +1190,28 @@ internal sealed class ParentForm : ChromeForm
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var ask = Theme.Label("Did FocusGuard close something this PC needs?", Theme.Body, Theme.TextSecondary);
-        ask.Anchor = AnchorStyles.Left;
-        foot.Controls.Add(ask, 0, 0);
+        _reportHint.Anchor = AnchorStyles.Left;
+        foot.Controls.Add(_reportHint, 0, 0);
         _reportButton.Anchor = AnchorStyles.Right;
         _reportButton.Click += async (_, _) => await SendReportAsync();
         foot.Controls.Add(_reportButton, 1, 0);
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, 52));
     }
 
+    private const string ReportQuestion = "Did FocusGuard close something this PC needs?";
+    private readonly Label _reportHint = Theme.Label(ReportQuestion, Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _reportButton = new("Send a report…");
 
     private async Task SendReportAsync()
     {
         _idle.Reset();
-        _reportButton.Enabled = false;
+        _reportButton.SetBusy("Making the report…");
+        _reportHint.Text = "Checking each program that was closed. This can take a minute.";
         var made = await SendChecked(new IpcRequest { Command = IpcCommands.MakeReport, Pin = _pin });
         if (IsDisposed) return;
-        _reportButton.Enabled = true;
+        _reportButton.SetBusy(null);
+        _reportHint.Text = ReportQuestion;
+        if (IsLocked) return;
         if (!made.Ok || made.Report is null) { ShowMessage(false, made.Error ?? "The report couldn't be made."); return; }
         using var dialog = new ReportDialog(made.Report, _pin);
         if (dialog.ShowDialog(this) != DialogResult.OK) return;

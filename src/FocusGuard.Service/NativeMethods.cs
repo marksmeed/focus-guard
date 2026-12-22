@@ -58,46 +58,105 @@ internal static class NativeMethods
     [DllImport("wintrust.dll", CharSet = CharSet.Unicode)]
     private static extern int WinVerifyTrust(IntPtr window, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WinTrustData data);
 
-    /// <summary>True when the file carries a valid code signature that Windows trusts (not just a certificate).</summary>
-    public static bool HasTrustedSignature(string path)
+    [DllImport("wintrust.dll")]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
+
+    [DllImport("wintrust.dll")]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr providerData, uint signer, bool counterSigner, uint counterSignerIndex);
+
+    [DllImport("wintrust.dll")]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint index);
+
+    /// <summary>
+    /// The subject of a file's code-signing certificate. Only when the signature is valid, Windows trusts it, and the
+    /// authority at the top of its chain is one Microsoft lists (see <see cref="FocusGuard.Core.SigningRoots"/>).
+    /// </summary>
+    public static string? TrustedPublisher(string path)
     {
+        const uint verify = 1, close = 2;
         var file = new WinTrustFileInfo { StructSize = (uint)Marshal.SizeOf<WinTrustFileInfo>(), FilePath = path };
         var filePtr = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+        var data = new WinTrustData
+        {
+            StructSize = (uint)Marshal.SizeOf<WinTrustData>(),
+            UiChoice = 2, RevocationChecks = 0, UnionChoice = 1, FileInfo = filePtr, StateAction = verify,
+            // WTD_CACHE_ONLY_URL_RETRIEVAL (0x1000) | WTD_REVOCATION_CHECK_NONE (0x10): never go online, so a
+            // scan never waits on the network and works the same offline.
+            ProvFlags = 0x00001000 | 0x00000010,
+        };
+        Marshal.StructureToPtr(file, filePtr, false);
         try
         {
-            Marshal.StructureToPtr(file, filePtr, false);
-            var data = new WinTrustData
-            {
-                StructSize = (uint)Marshal.SizeOf<WinTrustData>(),
-                UiChoice = 2, RevocationChecks = 0, UnionChoice = 1, FileInfo = filePtr, StateAction = 0,
-                // WTD_CACHE_ONLY_URL_RETRIEVAL (0x1000) | WTD_REVOCATION_CHECK_NONE (0x10): never go online, so a
-                // scan never waits on the network and works the same offline.
-                ProvFlags = 0x00001000 | 0x00000010,
-            };
-            return WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data) == 0;
+            return WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data) == 0 ? SignerFrom(data.StateData) : null;
         }
         catch
         {
-            return false;
+            return null;
         }
         finally
         {
+            data.StateAction = close;
+            WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data);
             Marshal.DestroyStructure<WinTrustFileInfo>(filePtr);
             Marshal.FreeHGlobal(filePtr);
         }
     }
 
-    /// <summary>The subject of a file's code-signing certificate, only if the signature is valid and trusted.</summary>
-    public static string? TrustedPublisher(string path)
+    /// <summary>Reads the signer from the chain Windows has just checked, so both answers are about the same signature.</summary>
+    private static string? SignerFrom(IntPtr state)
     {
-        if (!HasTrustedSignature(path)) return null;
-        try { return System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(path).Subject; }
-        catch { return null; }
+        const int chainLengthOffset = 12; // CRYPT_PROVIDER_SGNR: its size (4 bytes), a FILETIME (8), then the chain's length
+        var provider = WTHelperProvDataFromStateData(state);
+        if (provider == IntPtr.Zero) return null;
+        var signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+        if (signer == IntPtr.Zero) return null;
+        var length = Marshal.ReadInt32(signer, chainLengthOffset);
+        if (length < 1) return null;
+        using var top = CertificateAt(signer, (uint)length - 1);
+        if (top is null || !FocusGuard.Core.SigningRoots.IsKnown(top.RawData)) return null;
+        using var own = CertificateAt(signer, 0);
+        return own?.Subject;
     }
 
-    /// <summary>True for a program validly signed by Microsoft.</summary>
-    public static bool IsSignedByMicrosoft(string path) =>
-        FocusGuard.Core.Signers.IsBy(TrustedPublisher(path), "Microsoft Corporation");
+    private static System.Security.Cryptography.X509Certificates.X509Certificate2? CertificateAt(IntPtr signer, uint index)
+    {
+        var entry = WTHelperGetProvCertFromChain(signer, index);
+        if (entry == IntPtr.Zero) return null;
+        var context = Marshal.ReadIntPtr(entry, IntPtr.Size); // CRYPT_PROVIDER_CERT: its size, then the certificate
+        return context == IntPtr.Zero ? null : new(context);
+    }
+
+    // ---------- Telling when a file has changed ----------
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, IntPtr input, int inputSize, byte[] output, int outputSize, out int returned, IntPtr overlapped);
+
+    /// <summary>
+    /// The file's number on its disk and the number of its last change in the disk's own journal. Windows gives every
+    /// change a new number. Null when the disk keeps no journal (a USB stick, for example).
+    /// </summary>
+    public static string? FileStamp(string path)
+    {
+        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, readFileUsnData = 0x000900EB;
+        try
+        {
+            using var file = CreateFile(path, readAttributes, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
+            var record = new byte[1024];
+            if (file.IsInvalid || !DeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out var size, IntPtr.Zero) || size < 48) return null;
+            // USN_RECORD_V2 has 8-byte file numbers and USN_RECORD_V3 has 16-byte ones; the file's, its folder's, then the change.
+            var idSize = BitConverter.ToUInt16(record, 4) switch { 2 => 8, 3 => 16, _ => 0 };
+            if (idSize == 0) return null;
+            var change = BitConverter.ToInt64(record, 8 + 2 * idSize);
+            return change == 0 ? null : Convert.ToHexString(record, 8, idSize) + "|" + change;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
 
     // ---------- Store packages ----------
 

@@ -46,7 +46,52 @@ public static class DefaultConfig
             changed = true;
             return updated;
         }).ToList();
-        return changed ? config with { Rules = rules } : config;
+        return AddStarterApps(changed ? config with { Rules = rules } : config);
+    }
+
+    /// <summary>
+    /// Apps most children need for school, always allowed from the start. OneDrive is never closed anyway (see
+    /// <see cref="Essentials"/>), and Snipping Tool is in known-programs.json. A parent can move any of these.
+    /// </summary>
+    private static readonly Rule[] StarterApps =
+    {
+        new()
+        {
+            Id = "google-drive", Name = "Google Drive", Group = Group.Always,
+            ExeNames = new() { "GoogleDriveFS.exe", "crashpad_handler.exe" }, Folders = new() { @"%ProgramFiles%\Google\Drive File Stream\" }, SignedBy = new() { "O=Google LLC" },
+        },
+        new()
+        {
+            Id = "teams", Name = "Microsoft Teams", Group = Group.Always,
+            ExeNames = new() { "ms-teams.exe", "ms-teamsupdate.exe", "msteams_autostarter.exe", "Teams.exe" },
+            Folders = new() { @"%ProgramFiles%\WindowsApps\MSTeams_", @"\AppData\Local\Microsoft\Teams\current\" }, SignedBy = new() { "O=Microsoft Corporation" },
+        },
+        new()
+        {
+            Id = "zoom", Name = "Zoom", Group = Group.Always,
+            // Zoom.exe also runs the meeting itself; the rest share the screen, play sound, update Zoom and so on.
+            ExeNames = new()
+            {
+                "Zoom.exe", "Zoom_launcher.exe", "ZoomHybridConf.exe", "CptHost.exe", "CptControl.exe", "CptInstall.exe", "CptService.exe",
+                "aomhost64.exe", "airhost.exe", "zWebview2Agent.exe", "zcfagent.exe", "CefAgent.exe", "zTscoder.exe", "ZoomDocConverter.exe",
+                "ZoomOutlookIMPlugin.exe", "ZoomOutlookMAPI.exe", "ZoomOutlookMAPI64.exe", "zUpdater.exe", "Installer.exe", "zCrashReport.exe", "zCrashReport64.exe",
+            },
+            Folders = new() { @"\AppData\Roaming\Zoom\bin\", @"\AppData\Roaming\Zoom\uninstall\", @"%ProgramFiles%\Zoom\bin\", @"%ProgramFiles(x86)%\Zoom\bin\" },
+            SignedBy = new() { "O=\"Zoom Communications, Inc.\"", "O=\"Zoom Video Communications, Inc.\"" },
+        },
+    };
+
+    /// <summary>True for a starter app's own rule, which covers the app with its helpers and updater, so they move together.</summary>
+    public static bool IsStarterApp(Rule rule) => StarterApps.Any(s => s.Id == rule.Id && s.ExeNames.SequenceEqual(rule.ExeNames));
+
+    /// <summary>Adds the starter apps once. They go last, and not at all where a rule already names the app, so what a parent chose stays.</summary>
+    public static LimiterConfig AddStarterApps(LimiterConfig config)
+    {
+        if (config.AppsStarted) return config;
+        var named = config.Rules.Where(r => r.Kind == RuleKind.App).SelectMany(r => r.ExeNames).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var ids = config.Rules.Select(r => r.Id).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var added = StarterApps.Where(r => !ids.Contains(r.Id) && !named.Contains(r.ExeNames[0]));
+        return config with { AppsStarted = true, Rules = config.Rules.Concat(added).ToList() };
     }
 
     private static readonly List<DayOfWeek> Weekdays = new()
@@ -56,7 +101,7 @@ public static class DefaultConfig
 
     private static readonly List<DayOfWeek> Weekend = new() { DayOfWeek.Saturday, DayOfWeek.Sunday };
 
-    public static LimiterConfig Create() => new()
+    public static LimiterConfig Create() => AddStarterApps(new()
     {
         Enabled = false,
         DefaultGroup = Group.Blocked,
@@ -91,5 +136,5 @@ public static class DefaultConfig
                 Publishers = new() { "Valve" },
             },
         },
-    };
+    });
 }
