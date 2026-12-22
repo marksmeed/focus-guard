@@ -236,7 +236,8 @@ internal sealed class ParentForm : ChromeForm
         // Today so far: a strip of small counts, with a link to the Activity page.
         var today = new Card { Padding = new Padding(16, 6, 16, 6), Margin = new Padding(0, 0, 0, 12) };
         var todayGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 1, BackColor = Theme.CardBg };
-        for (var i = 0; i < 4; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 25));
+        for (var i = 0; i < 3; i++) todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100)); // The longest text gets whatever is left.
         todayGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var todayTitle = Theme.Label("Today", Theme.CardTitle);
         todayTitle.Anchor = AnchorStyles.Left;
@@ -244,6 +245,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (label, col) in new[] { (_todayClosed, 1), (_todayAsked, 2), (_todayGames, 3) })
         {
             label.Anchor = AnchorStyles.Left;
+            label.Margin = new Padding(24, 0, 0, 0);
             todayGrid.Controls.Add(label, col, 0);
         }
         var viewActivity = new LinkLabel { Text = "View activity", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right };
@@ -478,14 +480,14 @@ internal sealed class ParentForm : ChromeForm
         header.Controls.Add(title);
         _search.TextChanged += (_, _) => ShowSeenApps(_allSeen);
 
-        // One row: filter pills on the left, the search box on the right, lined up on the same centre.
+        // The search box shares the title's row, so the filter pills below have the full width.
         var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
         var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
         var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
         _searchBox.Location = new Point(10, 4);
         searchHolder.Controls.Add(_searchBox);
+        header.Controls.Add(searchHolder);
         pillRow.Controls.Add(pills);
-        pillRow.Controls.Add(searchHolder);
         foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New"), (5, "Games") })
         {
             var pill = new FilterPill(text) { Selected = i == 0 };

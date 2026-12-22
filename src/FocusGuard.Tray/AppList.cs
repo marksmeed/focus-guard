@@ -281,7 +281,7 @@ internal sealed class AppList : UserControl
             var textW = PillBounds(row).X - textX - 8;
             var isGame = app.GroupId == "games";
             var tagW = isGame ? 48 : 0;
-            var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, app.DisplayName, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Width + 4);
+            var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, app.DisplayName, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
             TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, Math.Max(20, nameW), 22), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (isGame)

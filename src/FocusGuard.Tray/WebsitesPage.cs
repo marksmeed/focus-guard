@@ -17,7 +17,7 @@ internal sealed class WebsitesPage : UserControl
     private readonly TextBox _add = new() { Font = Theme.Body, BorderStyle = BorderStyle.FixedSingle, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly Segmented _unlisted = new() { Width = 190 };
-    private readonly SearchBox _search = new() { Width = 200 };
+    private readonly SearchBox _search = new() { Width = 260 };
     private readonly List<ParentForm.FilterPill> _filters = new();
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true };
     private readonly Card _selectionBar = new() { Height = 60, Dock = DockStyle.Bottom, Padding = new Padding(16, 12, 12, 12), Visible = false };
@@ -31,7 +31,8 @@ internal sealed class WebsitesPage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var title = new Label { Text = "Websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+        var title = new Label { Text = "Websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
+        var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
 
         var switchCard = new Card { Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0, 0, 0, 8) };
         var switchGrid = Columns(Theme.CardBg);
@@ -68,13 +69,14 @@ internal sealed class WebsitesPage : UserControl
 
         var pillRow = new Panel { BackColor = Theme.WindowBg };
         var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
-        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 210, BackColor = Theme.WindowBg };
+        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
         _search.Location = new Point(10, 4);
         _search.Box.PlaceholderText = "Search websites";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
         pillRow.Controls.Add(pills);
-        pillRow.Controls.Add(searchHolder);
+        header.Controls.Add(title);
+        header.Controls.Add(searchHolder);
         foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = i == 0 };
@@ -128,7 +130,7 @@ internal sealed class WebsitesPage : UserControl
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (title, SizeType.AutoSize, 0), (switchCard, SizeType.Absolute, 92), (addRow, SizeType.Absolute, 42),
+                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 92), (addRow, SizeType.Absolute, 42),
                      (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100),
                  })
         {

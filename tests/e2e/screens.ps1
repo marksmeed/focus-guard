@@ -38,6 +38,11 @@ public static class Win {
   public static int[] Rect(IntPtr h) { R r; GetWindowRect(h, out r); return new[] { r.L, r.T, r.Rt - r.L, r.B - r.T }; }
   [DllImport("user32.dll")] static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
   public static void Close(IntPtr h) { PostMessage(h, 0x10, IntPtr.Zero, IntPtr.Zero); }
+  public static void CloseStarting(string start) {
+    EnumWindows((h, p) => {
+      var t = new System.Text.StringBuilder(200); GetWindowText(h, t, 200);
+      if (IsWindowVisible(h) && t.ToString().StartsWith(start)) { Console.WriteLine("Closing: " + t); Close(h); }
+      return true; }, IntPtr.Zero); }
   public static void Hide(IntPtr h) { ShowWindow(h, 6); }
 }
 '@
@@ -85,6 +90,8 @@ function WholeScreen([string] $name) { $b = [System.Windows.Forms.Screen]::Prima
 function Press([string] $title, [string] $name) {
     $root = $ui::FromHandle((Window $title))
     $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
+    # A filter with a count, such as "New (5)".
+    if (-not $found) { $found = $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "$name (*" } | Select-Object -First 1 }
     if (-not $found) {
         $all = $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | ForEach-Object { $_.Current.Name }
         WholeScreen "missing-$name"
@@ -109,6 +116,14 @@ trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; WholeScreen 'stopped'; e
 try { Set-DisplayResolution -Width 1600 -Height 1000 -Force } catch { Write-Host "Screen size unchanged: $_" }
 # Out of the way: whatever console windows are open.
 Get-Process | Where-Object MainWindowTitle | ForEach-Object { [Win]::Hide($_.MainWindowHandle) }
+
+# Out of the lists: the developer programs this machine comes with.
+New-Item -ItemType Directory -Force C:\StartMenuAside | Out-Null
+foreach ($menu in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$env:APPDATA\Microsoft\Windows\Start Menu\Programs") {
+    Get-ChildItem $menu -Recurse -Filter *.lnk -ErrorAction SilentlyContinue | Where-Object Name -notmatch 'Chrome|Edge' |
+        ForEach-Object { Move-Item $_.FullName (Join-Path C:\StartMenuAside "$([guid]::NewGuid()).lnk") -ErrorAction SilentlyContinue }
+}
+[Win]::CloseStarting('System') # A message Windows shows on this machine.
 
 # ---- Setup
 New-Item -ItemType Directory -Force C:\Users\Sam, C:\Users\Parent | Out-Null
@@ -179,7 +194,9 @@ Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
 
 # ---- The child's side: a blocked app, then asking for time
-Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force # This machine starts one by itself.
+# This machine starts Firefox by itself, so allow it, or its pop-up covers the others.
+Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | ForEach-Object { Write-Host "Firefox: $($_.CommandLine)" }
+Send @{ command = 'setAppGroup'; exePath = "$env:ProgramFiles\Mozilla Firefox\firefox.exe"; group = 'Always' } | Out-Null
 Start-Sleep 3
 ClosePopUps
 Start-Process $apps['Roblox'][0]
