@@ -122,7 +122,7 @@ public static class PhoneSnapshots
             groupId = a.GroupId,
             isNew = a.RuleId is null ? true : (bool?)null,
         }).ToList(),
-        rules = s.Rules.Where(r => r.Group != Group.Always && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind }).ToList(),
+        rules = s.Rules.Where(r => r.Group != Group.Always && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
     };
 
     public static object Activity(IEnumerable<ActivityEntry> entries) => new

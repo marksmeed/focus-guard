@@ -59,9 +59,11 @@ main.setup > .link:not(.back), .card > .link { display: block; margin: .5rem aut
 .small { flex: 1 0 100%; padding: 0 .875rem; border-radius: .625rem; background: var(--card); border: 1px solid var(--control); font-weight: 600; font-size: .9375rem; }
 .ask { display: flex; align-items: center; gap: .75rem; width: 100%; margin-bottom: .75rem; padding: .875rem 1rem; border-radius: .875rem; background: var(--accent); color: #fff; font-weight: 600; text-align: left; }
 
-.actions { display: grid; gap: .625rem; margin-top: 1rem; }
-.action { display: flex; align-items: center; gap: .875rem; min-height: 3.75rem; padding: .5rem 1.125rem; border: 1px solid var(--line); border-radius: .875rem; background: var(--card); font-weight: 600; font-size: 1.0625rem; text-align: left; }
-.action.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.actions { display: grid; margin-top: .625rem; border: 1px solid var(--line); border-radius: 1rem; background: var(--card); overflow: hidden; }
+.action { display: flex; align-items: center; gap: .875rem; min-height: 3.75rem; padding: .5rem 1.125rem; font-weight: 600; font-size: 1.0625rem; text-align: left; }
+.action + .action { border-top: 1px solid var(--line); }
+.action:focus-visible { outline-offset: -3px; border-radius: 1rem; }
+.action.on { background: var(--accent); color: #fff; }
 fieldset { min-width: 0; border: 0; padding: 0; }
 .chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: 1.25rem !important; }
 .chips legend { padding: 0 0 .5rem; color: var(--quiet); font-size: .9375rem; }
@@ -80,7 +82,9 @@ meter { flex: 1; min-width: 3rem; height: .75rem; }
 .timeline .Asked .icon { background: var(--accent-light); color: var(--accent); }
 .timeline .Blocked .icon, .timeline .Alert .icon { background: var(--stop-bg); color: var(--stop); }
 .timeline .LimitReached .icon { background: var(--warn-bg); color: var(--warn); }
-.timeline div { min-width: 0; overflow-wrap: anywhere; }
+.timeline div { display: grid; flex: 1; grid-template-columns: 1fr auto; align-content: center; column-gap: .75rem; min-width: 0; overflow-wrap: anywhere; }
+.timeline time { line-height: 1.7; }
+.timeline span, .review { grid-column: 1 / -1; }
 .timeline time, .timeline span { display: block; font-size: .875rem; color: var(--quiet); }
 .timeline b { display: block; font-weight: 600; }
 
@@ -88,6 +92,10 @@ meter { flex: 1; min-width: 3rem; height: .75rem; }
 main > .card { margin-top: 1rem; }
 .request { text-align: center; padding: 1.5rem 1.125rem 1rem; }
 .request h2 { font-size: 1.375rem; }
+.used { margin: 1rem 0 .25rem; padding: .75rem 1rem; border-radius: .75rem; background: var(--accent-light); text-align: left; }
+.used meter { display: block; width: 100%; margin-top: .375rem; }
+.review { display: flex; justify-self: start; align-items: center; gap: .375rem; margin-top: .5rem; padding: 0 .875rem; border-radius: .75rem; background: var(--accent-light); color: var(--accent-dark); font-weight: 600; }
+.timeline .review .icon { width: 1.25rem; height: 1.25rem; padding: 0; background: none; color: inherit; }
 .glyph { display: inline-grid; place-items: center; width: 4.5rem; height: 4.5rem; margin-bottom: .75rem; border-radius: 1.25rem; background: var(--ok-bg); color: var(--accent); }
 .glyph .icon { width: 2.5rem; height: 2.5rem; }
 .glyph.big { margin-top: 1rem; }
@@ -110,6 +118,7 @@ main > .card { margin-top: 1rem; }
 .pill { flex: none; max-width: 45%; padding: .1875rem .625rem; border-radius: 1rem; font-size: .8125rem; font-weight: 600; }
 .pill.always { background: #DCFCE7; color: #166534; } .pill.times { background: var(--warn-bg); color: var(--warn); }
 .pill.blocked { background: var(--stop-bg); color: #9F1239; } .pill.asks { background: var(--stop); color: #fff; } .pill.new { background: #E2E8F0; color: #475569; }
+.pill.you { display: inline-block; max-width: none; margin-left: .5rem; background: var(--accent-light); color: var(--accent-dark); }
 
 .setting { display: flex; align-items: center; gap: 1rem; padding: .625rem 0; }
 .setting + .setting { border-top: 1px solid var(--line); }
@@ -124,6 +133,7 @@ fieldset.card legend { float: left; width: 100%; margin-bottom: .25rem; font-siz
 .field .pin { -webkit-text-security: disc; }
 .radio input { flex: none; width: 1.375rem; height: 1.375rem; margin: 0; accent-color: var(--accent); }
 .radio b { font-weight: 550; }
+.radio:has(:checked) { margin: 0 -.625rem; padding: .375rem .625rem; border-radius: .75rem; background: var(--accent-light); }
 
 #tabs { position: fixed; z-index: 1; inset: auto 0 0; display: flex; justify-content: center; padding: .25rem env(safe-area-inset-right) max(.25rem, env(safe-area-inset-bottom)) env(safe-area-inset-left); border-top: 1px solid var(--line); background: var(--bg); }
 #tabs button { position: relative; display: grid; flex: 1; max-width: 8.5rem; justify-items: center; align-content: center; gap: .125rem; min-height: 3.5rem; color: var(--quiet); font-size: .8125rem; font-weight: 550; }
@@ -157,6 +167,7 @@ main.setup form > .quiet { margin-bottom: 1rem; }
 #lock .field { margin-top: 1.25rem; text-align: left; }
 #lock > .link { margin-top: 1rem; }
 #lock > p { margin-bottom: .75rem; text-align: left; }
+#lock > .which { margin: -.5rem 0 1rem; text-align: center; }
 
 .note { margin-bottom: .75rem; padding: .75rem 1rem; border-radius: .75rem; font-size: .9375rem; }
 .note.warn { background: var(--warn-bg); color: var(--warn); }

@@ -974,7 +974,7 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group)).ToList(),
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId)).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,

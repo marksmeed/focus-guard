@@ -136,7 +136,7 @@ public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset 
 
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
-public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group);
+public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null);
 
 public sealed record StatusInfo
 {

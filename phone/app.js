@@ -393,18 +393,19 @@ function home() {
     elsewhere(),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
       running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
-    h('div', { class: 'actions' },
+    h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(() => start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`))),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
-      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock)),
+      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
-      h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` }), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
+      usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
     h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => show('activity') }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
   ];
 }
 
+const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
 const todayItems = () => (pc.data.activity?.items ?? []).filter(i => day(i.at) === 'Today');
 const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
 
@@ -413,11 +414,15 @@ const WHAT = {
   Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
 };
-function timeline(items, empty) {
+/** Whether what was asked for is still waiting for an answer. */
+const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
+
+function timeline(items, empty, review) {
   if (!items.length) return h('p', { class: 'quiet' }, empty);
   return h('ol', { class: 'timeline' }, items.map(i => {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
-    return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('time', {}, time(i.at)), h('b', {}, words(i)), i.detail && h('span', { class: 'quiet' }, i.detail)));
+    return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
+      review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end'))));
   }));
 }
 
@@ -428,7 +433,7 @@ function activity() {
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
     !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
-      : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list))),
+      : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
   ];
 }
 
@@ -464,13 +469,16 @@ function requests() {
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(r => {
       const other = r.minutes === 15 ? 30 : 15;
+      const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
+      const group = groupId && s.groups.find(g => g.id === groupId);
       const allow = m => busy(() => start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`));
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon('clock')),
         h('h2', {}, `${who} asked for ${short(r.minutes)} of ${itemName(r)}`), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
+        group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
         h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
-        h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'),
-        h('button', { class: 'link', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`));
+        h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),
+        h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'));
     }),
   ];
 }
@@ -547,7 +555,7 @@ function settings() {
         : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.')))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
-      h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('small', {}, 'This phone')),
+      h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
         !p.you && h('button', { class: 'link danger', 'data-key': `rm-${p.id}`, 'aria-label': `Remove ${p.name}`, onclick: busy(async () => {
           if (await confirm(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
         }) }, 'Remove')))),
@@ -645,7 +653,7 @@ function changePhonePin() {
 /** Someone who knew the old PIN could have connected a phone, and changing the PIN doesn't disconnect it. */
 function checkPhones(target) {
   sheet('The PC PIN is changed', [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
-    h('ul', { class: 'rows' }, target.data.now.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('small', {}, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+    h('ul', { class: 'rows' }, target.data.now.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
 }
 
 // ---------- App lock ----------
@@ -678,6 +686,7 @@ function lockApp() {
   };
   const face = async () => { if (await checkFace()) open(); };
   const cover = h('main', { id: 'lock' }, h('div', { class: 'glyph' }, icon('lock')), h('h1', { tabindex: '-1' }, 'FocusGuard is locked'),
+    h('p', { class: 'quiet which' }, 'Enter the PIN you chose for this phone, not the PC PIN.'),
     faceOn() && h('button', { class: 'secondary', onclick: face }, icon('face'), `Use ${FACE}`),
     h('form', { onsubmit: async e => {
       e.preventDefault();

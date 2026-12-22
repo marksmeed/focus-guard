@@ -353,6 +353,15 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public void An_app_on_set_times_says_which_group_it_is_in()
+    {
+        var status = new StatusInfo { Rules = new() { new("minecraft", "Minecraft", RuleKind.App, Group.Scheduled, "games"), new("steam", "Steam", RuleKind.App, Group.Blocked, "games") } };
+        var rules = JsonSerializer.SerializeToElement(PhoneSnapshots.Apps(status), PhoneSnapshots.Json).GetProperty("rules");
+        Assert.Equal("games", rules[0].GetProperty("groupId").GetString());
+        Assert.False(rules[1].TryGetProperty("groupId", out _));
+    }
+
+    [Fact]
     public async Task Each_new_code_is_counted_so_the_service_checks_straight_away()
     {
         await _link.CreateOfferAsync(default);
