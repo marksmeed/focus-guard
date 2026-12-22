@@ -48,7 +48,8 @@ public sealed class StartupAppsService : BackgroundService
 
     private void Check()
     {
-        if (_runtime.InMaintenance(TrustedClock.Now)) return;
+        // While the running programs are being checked, the ones to leave alone aren't known yet.
+        if (_runtime.InMaintenance(TrustedClock.Now) || _runtime.CheckingPrograms) return;
         var people = SessionLauncher.ActiveSessions(m => _log.LogDebug("{Message}", m))
             .Select(id => (Sid: NativeMethods.GetSessionUserSid(id), Limited: _runtime.IsSessionLimited(id)))
             .Where(p => p.Sid is not null && p.Limited is not null).ToList();
