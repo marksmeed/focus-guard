@@ -19,11 +19,17 @@ public static class SecuritySoftware
         "Trend Micro, Inc.", "Avira Operations GmbH & Co. KG", "Avira Operations GmbH", "F-Secure Corporation", "WithSecure Oyj",
         "Panda Security S.L.", "Webroot Inc.", "BullGuard Ltd", "G DATA Software AG", "G DATA CyberDefense AG", "Emsisoft Ltd",
         "Check Point Software Technologies Ltd.", "K7 Computing Pvt Ltd", "Quick Heal Technologies Limited",
+        "Protected.net Group Limited", "Protected Antivirus Limited", // TotalAV
+        "Doctor Web Ltd.", "AhnLab, Inc.", "Total Defense, Inc.", "ThreatTrack Security, Inc.", "VIPRE Security", "EnigmaSoft Limited",
+        "Reason Cybersecurity Ltd.", "Reason Software Company Inc.", "Fortect Ltd", "Bkav Corporation", "ArcaBit Sp. z o.o.",
+        "IKARUS Security Software GmbH", "Comodo Security Solutions, Inc.", "Heimdal Security A/S", "MicroWorld Technologies Inc.",
+        "PC Matic, Inc.", "PC Pitstop LLC", "WatchGuard Technologies, Inc.", "Fortinet, Inc.", "Fortinet Technologies (Canada) ULC",
+        "Open Text Corporation", // Webroot's owner
     };
 
     /// <summary>Extras from the same companies that are web browsers or VPNs. The rules decide about those, as for any other.</summary>
     private static readonly Regex OrdinaryApps = new(
-        @"Browser\s*(\.exe)?\s*(\||$)|(Secure|Private|Safe) Browser|SafeZone|Safepay|VPN|\b(Neo|Opera|Chromium)\b|(^|\|)\s*(chrome|browser|launcher)\.exe\s*(\||$)",
+        @"Browser\s*(\.exe)?\s*(\||$)|(Secure|Private|Safe) Browser|SafeZone|Safepay|VPN|\b(Neo|Opera|Chromium|Dragon|IceDragon)\b|(^|\|)\s*(chrome|browser|launcher)\.exe\s*(\||$)",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <param name="protectedPrograms">Paths of the programs Windows is running as protected antivirus now.</param>
@@ -42,7 +48,10 @@ public static class SecuritySoftware
         return protectedPrograms().Any(p =>
         {
             var other = p.Replace('/', '\\');
-            return TopFolder(other, folders) is { } top && !top.EndsWith(@"\Common Files\", StringComparison.OrdinalIgnoreCase) &&
+            if (TopFolder(other, folders) is not { } top) return false;
+            // Tencent keeps its games and chat apps in the same folder as its antivirus.
+            if (top.EndsWith(@"\Tencent\", StringComparison.OrdinalIgnoreCase)) top = other[..(other.LastIndexOf('\\') + 1)];
+            return !top.EndsWith(@"\Common Files\", StringComparison.OrdinalIgnoreCase) &&
                    path.StartsWith(top, StringComparison.OrdinalIgnoreCase) &&
                    Signers.IsBy(facts(other).Publisher, company);
         });

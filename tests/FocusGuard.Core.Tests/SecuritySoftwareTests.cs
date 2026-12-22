@@ -16,6 +16,9 @@ public class SecuritySoftwareTests
     [Theory]
     [InlineData(@"C:\Program Files\Avast Software\Avast\AvastUI.exe", "CN=x, O=Avast Software s.r.o., C=CZ")]
     [InlineData(@"C:\Program Files\ESET\ESET Security\eguiproxy.exe", "CN=x, O=\"ESET, spol. s r.o.\", C=SK")]
+    [InlineData(@"C:\Program Files\ESET\ESET Security\egui.exe", "CN=\"ESET, spol. s r.o.\", O=\"ESET, spol. s r.o.\", L=Bratislava, C=SK")]
+    [InlineData(@"C:\Program Files\ESET\ESET Security\ekrn.exe", "CN=\"ESET, spol. s r.o.\", O=\"ESET, spol. s r.o.\", L=Bratislava, C=SK")]
+    [InlineData(@"C:\Program Files (x86)\TotalAV\TotalAV.exe", "O=Protected.net Group Limited")]
     [InlineData(@"C:\Program Files (x86)\McAfee\x\y.exe", "O=\"McAfee, LLC\"")]
     [InlineData(@"C:\ProgramData\Sophos\AutoUpdate\ui.exe", "O=Sophos Ltd")]
     public void KnownSecurityCompaniesAreLeftAlone(string path, string publisher)
@@ -45,6 +48,15 @@ public class SecuritySoftwareTests
     [InlineData("Browser protection service | WebAdvisor")]
     public void PartsOfOtherWordsDontMakeABrowser(string details) =>
         Assert.True(Is(@"C:\Program Files\ESET\ESET Security\x.exe", "O=\"ESET, spol. s r.o.\"", details));
+
+    [Fact]
+    public void AMakersGamesInTheSameTopFolderAreNotItsAntivirus()
+    {
+        const string engine = @"C:\Program Files (x86)\Tencent\QQPCMgr\1\engine.exe";
+        bool Check(string path) => SecuritySoftware.IsSecuritySoftware(path, Folders, _ => new ProgramFacts("O=Tencent Ltd", ""), () => new[] { engine });
+        Assert.True(Check(@"C:\Program Files (x86)\Tencent\QQPCMgr\1\tray.exe"));
+        Assert.False(Check(@"C:\Program Files (x86)\Tencent\Game\game.exe"));
+    }
 
     [Fact]
     public void AProgramWithABrowserEngineBesideItIsABrowser() =>
