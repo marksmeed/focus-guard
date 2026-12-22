@@ -27,6 +27,7 @@ $data = Join-Path $env:ProgramData 'FocusGuard'
 $scan = Join-Path $env:ProgramFiles 'FgScan'
 $shell = (Get-Process -Id $PID).Path
 
+Check 'skipping learning: nothing left from earlier steps' (-not (Test-Path $data) -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery') -and -not (Get-ScheduledTask -TaskName 'FocusGuard Startup Check' -ErrorAction SilentlyContinue)) "data $(Test-Path $data), settings $(Test-Path 'HKLM:\SOFTWARE\FocusGuard'), copy $(Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery')"
 New-Item -ItemType Directory -Force $scan | Out-Null
 foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
 $kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden

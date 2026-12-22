@@ -100,5 +100,8 @@ $spare = Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction Silen
 Check 'what it leaves is marked as removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery') -or $spare.RemovalAllowed -eq 1)
 $again = '5555' | & (Join-Path $new 'FocusGuard.Service.exe') configure --pin - 2>&1
 Check 'FocusGuard can be set up again with a new PIN' ($LASTEXITCODE -eq 0) "$again"
+# Leaves the machine clean for the next step: the settings set up above with a new PIN, both copies, and the startup check.
+& (Join-Path $new 'uninstall.ps1') -Pin 5555
+
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'Update checks passed.'
