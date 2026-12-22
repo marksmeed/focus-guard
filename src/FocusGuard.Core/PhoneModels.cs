@@ -116,7 +116,7 @@ public static class PhoneSnapshots
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
             .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
-        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         maxMinutes = Override.MaxMinutes,

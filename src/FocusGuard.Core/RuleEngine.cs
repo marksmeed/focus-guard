@@ -255,7 +255,11 @@ public sealed class RuleEngine
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
-        if (group == Group.Always || IsAlways(rule))
+        var mode = ActiveMode(now);
+        var homework = mode?.Kind == OverrideKind.HomeworkMode;
+        // A group's own homework setting decides in homework mode, even for a group that is always allowed otherwise.
+        var modeGroup = rule is { Group: Group.Scheduled } ? GroupOf(rule) : null;
+        if (group == Group.Always || (IsAlways(rule) && !(homework && modeGroup is { InHomework: false })))
             return Decision.Allow("Always allowed", rule);
 
         // A parent unlocking this specific item wins over homework mode: it is the more specific instruction.
@@ -263,9 +267,10 @@ public sealed class RuleEngine
                 (o.RuleId == ruleId || (rule is null && unlistedAppId is not null && o.RuleId == unlistedAppId))))
             return Decision.Allow("Unlocked by a parent", rule);
 
-        var mode = ActiveMode(now);
-        if (mode?.Kind == OverrideKind.HomeworkMode)
-            return Decision.Block("Homework mode is on", rule, mode.Until);
+        if (homework)
+            return modeGroup is { InHomework: true }
+                ? Decision.Allow($"{modeGroup.Name} is allowed in homework mode", rule)
+                : Decision.Block("Homework mode is on", rule, mode!.Until);
         if (mode?.Kind == OverrideKind.FreeTime)
             return Decision.Allow("Free time", rule);
 
@@ -330,7 +335,8 @@ public sealed class RuleEngine
     {
         if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { AlwaysAllowed: false } group) return null;
         if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id)) return null;
-        if (ActiveMode(now) is not null) return null;
+        // In homework mode a group allowed for homework keeps counting towards its daily limit, but isn't closed by it.
+        if (ActiveMode(now) is { } mode) return mode.Kind == OverrideKind.HomeworkMode && group.InHomework ? group : null;
         return IsInSchedule(group.Schedule, now) ? group : null;
     }
 

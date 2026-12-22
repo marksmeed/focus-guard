@@ -58,6 +58,10 @@ public sealed record AppGroup
     /// <summary>Allowed at any time, in homework mode too. The times and the daily limit are kept, but don't count while this is on.</summary>
     public bool AlwaysAllowed { get; init; }
 
+    /// <summary>Whether the group's apps and websites work in homework mode too, e.g. Videos for learning. Null (groups saved before this) means the same as <see cref="AlwaysAllowed"/>.</summary>
+    public bool? AllowInHomework { get; init; }
+    [JsonIgnore] public bool InHomework => AllowInHomework ?? AlwaysAllowed;
+
     /// <summary>What an app in this group is shown as: "Games times", or just "Utilities" when it is always allowed.</summary>
     [JsonIgnore] public string Label => AlwaysAllowed ? Name : $"{Name} times";
 }

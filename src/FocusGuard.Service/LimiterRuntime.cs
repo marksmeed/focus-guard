@@ -419,11 +419,14 @@ public sealed class LimiterRuntime
 
     public bool CannotLock(int session) => _cannotLock.Contains(session);
 
-    /// <summary>The rules as they are in homework mode, without anything a parent has unlocked.</summary>
+    /// <summary>
+    /// The rules as they are in homework mode, without anything a parent has unlocked or allowed for homework:
+    /// only always-allowed apps.
+    /// </summary>
     public RuleEngine CreateStrictEngine(DateTimeOffset now)
     {
         lock (_gate)
-            return new RuleEngine(_config, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+            return new RuleEngine(_config with { Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList() }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
     }
 
     public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;

@@ -504,7 +504,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Book, Theme.Accent, Theme.AccentLight);
             title = $"Homework mode until {Format.When(s.ModeUntil!.Value)}";
-            sub = "Only always-allowed apps work";
+            sub = HomeworkLine(s.Groups);
         }
         else if (unlocks.Count > 0)
         {
@@ -1107,6 +1107,9 @@ internal sealed class ParentForm : ChromeForm
     private string? _groupId;
     private bool _groupDirty;
     private readonly ToggleSwitch _always = new() { Margin = new Padding(0, 3, 10, 0) };
+    private readonly ToggleSwitch _homework = new() { Margin = new Padding(32, 3, 10, 0) };
+    private const string HomeworkHelp = "While homework mode is on, this group's apps and websites work whatever its times say, for example videos for learning. " +
+        "Time used then still counts towards the daily limit, but doesn't close them until homework mode ends.";
     /// <summary>The parts that set times and limits, hidden while the group is always allowed.</summary>
     private readonly List<Control> _timesParts = new();
     private string _groupsKey = "";
@@ -1159,10 +1162,15 @@ internal sealed class ParentForm : ChromeForm
         top.Controls.Add(presets, 1, 0);
 
         var alwaysRow = _alwaysRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
-        var alwaysText = new Label { Text = "Always allowed, in homework mode too", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        var alwaysText = new Label { Text = "Always allowed", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
         _always.AccessibleName = alwaysText.Text;
         _always.Toggled += (_, _) => { _always.Checked = !_always.Checked; _groupDirty = true; UpdateGroupSummary(); };
-        alwaysRow.Controls.AddRange(new Control[] { _always, alwaysText });
+        var homeworkText = new Label { Text = "Allow in homework mode", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        _homework.AccessibleName = homeworkText.Text;
+        _homework.Toggled += (_, _) => { _homework.Checked = !_homework.Checked; _groupDirty = true; UpdateGroupSummary(); };
+        _limitTip.SetToolTip(_homework, HomeworkHelp);
+        _limitTip.SetToolTip(homeworkText, HomeworkHelp);
+        alwaysRow.Controls.AddRange(new Control[] { _always, alwaysText, _homework, homeworkText });
 
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         _limitLabel.MinimumSize = new Size(100, 0);
@@ -1256,6 +1264,7 @@ internal sealed class ParentForm : ChromeForm
     {
         if (!_groupName.Focused) _groupName.Text = group.Name;
         _always.Checked = group.AlwaysAllowed;
+        _homework.Checked = group.InHomework;
         _grid.SetWindows(group.Schedule);
         _groupNameRow!.Visible = _deleteGroup!.Visible = _alwaysRow!.Visible = !ShowingPc;
         _limitLabel.Text = ShowingPc ? "Lock the PC at other times" : "School days";
@@ -1317,7 +1326,8 @@ internal sealed class ParentForm : ChromeForm
             return;
         }
         _groupSummary.Text = _always.Checked
-            ? "These apps never close and have no daily limit. Turn this off to choose times for them."
+            ? (_homework.Checked ? "These apps never close and have no daily limit. Turn this off to choose times for them."
+                : "These apps have no times or daily limit, but close in homework mode. Turn Always allowed off to choose times for them.")
             : windows.Count == 0
             ? "Never allowed. Paint some times on the grid, or the apps in this group stay blocked."
             : "Allowed: " + string.Join(" · ", windows.Select(Describe));
@@ -1335,6 +1345,14 @@ internal sealed class ParentForm : ChromeForm
         _usedToday.Text = _always.Checked ? "" : limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
+    }
+
+    /// <summary>What works in homework mode: always-allowed apps, plus any groups allowed for homework.</summary>
+    internal static string HomeworkLine(IEnumerable<AppGroup> groups)
+    {
+        var names = groups.Where(g => g.InHomework && !g.AlwaysAllowed).Select(g => g.Name).ToList();
+        return names.Count == 0 ? "Only always-allowed apps work"
+            : $"Always-allowed apps work, and {(names.Count == 1 ? names[0] : string.Join(", ", names.Take(names.Count - 1)) + " and " + names[^1])}";
     }
 
     /// <summary>"Daily limit: 1h on school days, 3h at weekends." or "No daily limit."</summary>
@@ -1388,12 +1406,15 @@ internal sealed class ParentForm : ChromeForm
             DailyLimitMinutes = ChosenLimit(_limit),
             WeekendLimitMinutes = _weekendLimit.SelectedValue is int w && w != SameAsSchoolDays ? Math.Max(w, 0) : null,
             AlwaysAllowed = _always.Checked,
+            AllowInHomework = _homework.Checked,
         };
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.SaveGroup, AppGroup = changed, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
         _groupDirty = false;
         if (response.Status is not null) ShowStatus(response.Status);
-        ShowMessage(true, changed.AlwaysAllowed ? $"{changed.Name} saved. Its apps are always allowed." : $"{changed.Name} times saved. {LimitSummary(changed)}");
+        ShowMessage(true, changed.AlwaysAllowed
+            ? $"{changed.Name} saved. Its apps are always allowed{(changed.InHomework ? "" : ", except in homework mode")}."
+            : $"{changed.Name} times saved. {LimitSummary(changed)}{(changed.InHomework ? " It works in homework mode too." : "")}");
     }
 
     private async Task AddGroupAsync()
