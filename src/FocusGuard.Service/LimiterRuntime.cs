@@ -72,6 +72,7 @@ public sealed class LimiterRuntime
         var (config, configSource) = store.TryLoad<LimiterConfig>(store.ConfigPath);
         var (state, stateSource) = store.TryLoad<LimiterState>(store.StatePath);
         var restored = false;
+        var changedWhileStopped = false;
         if (config is null && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { } vaulted)
         {
             // Both settings files are gone, but the protected copy is there: carry on with the parent's own settings.
@@ -97,6 +98,15 @@ public sealed class LimiterRuntime
         {
             _log.LogWarning("The settings file was missing or unreadable; using the backup copy");
             restored = true;
+        }
+        if (!restored && _owner && OperatingSystem.IsWindows() && ConfigVault.Load(log) is { ParentPin: not null } kept &&
+            Store.ToJson(kept) != Store.ToJson(config))
+        {
+            // The settings file was changed while FocusGuard wasn't running. The protected copy is the parent's.
+            config = kept;
+            _log.LogWarning("The settings file differed from the protected copy; using the protected copy");
+            restored = true;
+            changedWhileStopped = true;
         }
         if (stateSource == Store.LoadSource.Backup) _log.LogWarning("state.json was unreadable; using the backup copy");
         _config = SiteRules.Ensure(DefaultConfig.AddKnownFolders(AppGroups.Ensure(config)));
@@ -128,7 +138,9 @@ public sealed class LimiterRuntime
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) store.SaveState(_state);
-        if (_owner && restored)
+        if (_owner && changedWhileStopped)
+            Alert("settings-changed", "FocusGuard settings", "The settings file was changed while FocusGuard wasn't running, so the change was undone.");
+        else if (_owner && restored)
             _activity.Add(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
                 "The settings file was missing or damaged, so FocusGuard restored it"));
         _configStamp = Stamp(store.ConfigPath);
