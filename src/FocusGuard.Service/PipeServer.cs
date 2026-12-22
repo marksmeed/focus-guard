@@ -11,7 +11,7 @@ namespace FocusGuard.Service;
 /// </summary>
 public sealed class PipeServer : BackgroundService
 {
-    private const int MaxMinutes = 12 * 60;
+    private const int MaxMinutes = 24 * 60; // "All day" from just after midnight
 
     private readonly LimiterRuntime _runtime;
     private readonly UpdateService _updates;
@@ -316,7 +316,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse StartOverride(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Kind is not { } kind) return IpcResponse.Fail("Choose what to allow.");
-        if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 12 hours.");
+        if (request.Minutes is < 1 or > MaxMinutes) return IpcResponse.Fail("Choose between 1 minute and 24 hours.");
         if (kind == OverrideKind.UnlockItem && string.IsNullOrWhiteSpace(request.RuleId)) return IpcResponse.Fail("Choose an app or website.");
 
         var ruleId = kind == OverrideKind.UnlockItem ? request.RuleId : null;

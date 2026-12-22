@@ -9,7 +9,10 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class ParentForm : ChromeForm
 {
-    private static readonly (string Label, int Minutes)[] Durations = { ("15m", 15), ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) };
+    private static readonly (string Label, int Minutes)[] Durations = { ("15m", 15), ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180), ("All day", AllDay) };
+
+    /// <summary>The "All day" choice: until midnight tonight.</summary>
+    private const int AllDay = -1;
 
     private string _pin;
     private StatusInfo? _last;
@@ -363,9 +366,14 @@ internal sealed class ParentForm : ChromeForm
             (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
     }
 
-    private int Minutes => _duration.SelectedValue is int m ? m : 30;
+    private int Minutes => _duration.SelectedValue switch
+    {
+        AllDay => Math.Max(1, (int)Math.Ceiling((DateTime.Today.AddDays(1) - DateTime.Now).TotalMinutes)),
+        int m => m,
+        _ => 30,
+    };
 
-    private string DurationText => Minutes switch
+    private string DurationText => _duration.SelectedValue is AllDay ? "the rest of today" : Minutes switch
     {
         < 60 => $"{Minutes} minutes",
         60 => "1 hour",
@@ -395,7 +403,7 @@ internal sealed class ParentForm : ChromeForm
             OverrideKind.HomeworkMode => "Homework mode",
             _ => $"Unlock {_choice.Name}",
         };
-        _start.Text = $"Start {DurationText} of {what}";
+        _start.Text = _duration.SelectedValue is AllDay ? $"Start {what} for the rest of today" : $"Start {DurationText} of {what}";
         _start.Width = TextRenderer.MeasureText(_start.Text, Theme.Body).Width + 40;
         _start.Parent?.PerformLayout();
         if (_start.Parent is { } row) _start.Location = new Point(row.ClientSize.Width - _start.Width - 2, 10);
