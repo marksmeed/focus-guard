@@ -292,7 +292,7 @@ internal sealed class WebsitesPage : UserControl
         var others = Browsers.AllowedOthers(status.SeenApps);
         if (others.Count > 0)
             notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
-        else if (!status.OtherBrowsersBlocked && !UnlistedBlocked(status))
+        else if (!status.OtherBrowsersBlocked && !status.OtherBrowsersFollowWebsites && !UnlistedBlocked(status))
             notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them on this page.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",

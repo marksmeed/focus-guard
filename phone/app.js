@@ -177,6 +177,13 @@ const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minu
 const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
 const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
+// "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
+const endsAt = d => {
+  const day = new Date(d), tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (day.toDateString() === new Date().toDateString() || (time(d) === '00:00' && day.toDateString() === tomorrow.toDateString())) return `Ends at ${endTime(d)}.`;
+  return day.toDateString() === tomorrow.toDateString() ? `Ends tomorrow at ${time(d)}.` : `Ends on ${day.toLocaleDateString('en-GB', { weekday: 'long' })} at ${time(d)}.`;
+};
 
 // ---------- Keeping up to date ----------
 
@@ -409,24 +416,24 @@ const opensAt = d => {
 
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
-  if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app works. Turn it back on in the Parent panel on the PC.'];
+  if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
-  if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `Every app and site works. Ends at ${endTime(s.until)}.${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} Ends at ${endTime(s.until)}.`];
+  if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
   if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
-  if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long' })}. Apps it doesn’t know stay open, except in homework mode; only what you’ve blocked or timed is closed.`];
-  return ['teal', 'shield', 'Normal rules', normalLine(s.closedNow ?? [])];
+  if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
+  return ['teal', 'shield', 'Normal rules', s.closedNow ? normalLine(s.closedNow) : 'Your rules are in force.'];
 }
 
-// "Games are closed until 16:00. Always-allowed apps work."
+// "The Games group is closed until 16:00. Always-allowed apps still work."
 function normalLine(closed) {
-  if (closed.length === 0) return 'Every group’s times are open. Blocked apps stay closed.';
+  if (closed.length === 0) return 'All groups are open at the moment. Blocked apps stay closed.';
   const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
   const opens = closed.map(c => c.opens).filter(Boolean).sort()[0];
   const when = opens && closed.every(c => c.opens === opens) ? ` until ${endTime(opens)}` : closed.every(c => !c.opens) ? ' for the rest of today' : ' for now';
-  return `${list(closed.map(c => c.name))} ${closed.length === 1 ? 'is' : 'are'} closed${when}. Always-allowed apps work.`;
+  return `The ${list(closed.map(c => c.name))} ${closed.length === 1 ? 'group is' : 'groups are'} closed${when}. Always-allowed apps still work.`;
 }
 
 // "Next: Games times at 16:00", only under normal rules. Homework mode's next start can be on another day.
@@ -456,7 +463,7 @@ function home() {
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
-        if (await sure('Allow everything?', `Every app and website will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
+        if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
       })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
       action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),

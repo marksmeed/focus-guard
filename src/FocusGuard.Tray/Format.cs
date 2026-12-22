@@ -17,6 +17,19 @@ internal static class Format
         return local.ToString("ddd HH:mm");
     }
 
+    /// <summary>"Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."</summary>
+    public static string EndsAt(DateTimeOffset at)
+    {
+        var local = at.ToLocalTime();
+        if (local.TimeOfDay == TimeSpan.Zero && local.Date == DateTime.Today.AddDays(1)) return "Ends at midnight.";
+        if (local.Date == DateTime.Today) return $"Ends at {local:HH:mm}.";
+        if (local.Date == DateTime.Today.AddDays(1)) return $"Ends tomorrow at {local:HH:mm}.";
+        return $"Ends on {local:dddd} at {local:HH:mm}.";
+    }
+
+    /// <summary>"until 16:00" for a time today, as in "closed until 16:00".</summary>
+    public static string Until(DateTimeOffset at) => at.ToLocalTime() is var l && l.TimeOfDay == TimeSpan.Zero ? "until midnight" : $"until {l:HH:mm}";
+
     public static string Status(StatusInfo s) => !s.Enabled ? "Blocking is off, so nothing is closed" : s.Mode switch
     {
         "FreeTime" => $"Free time until {When(s.ModeUntil!.Value)}",

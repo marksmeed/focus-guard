@@ -761,7 +761,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetOtherBrowsers(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Enabled is not { } blocked) return IpcResponse.Fail("Say whether to block other browsers.");
-        var changed = _runtime.Config.OtherBrowsersBlocked != blocked;
+        var changed = _runtime.Config.BlocksOtherBrowsers != blocked;
         _runtime.UpdateConfig(c => c with { OtherBrowsersBlocked = blocked });
         if (changed) NoteSetting("Other browsers", blocked ? "Blocked" : "No longer blocked", $"Blocking browsers that website rules can't reach was turned {(blocked ? "on" : "off")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));

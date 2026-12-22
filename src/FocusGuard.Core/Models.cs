@@ -244,9 +244,11 @@ public sealed record LimiterConfig
 
     /// <summary>
     /// Block browsers the website rules can't reach, such as Firefox and Opera, unless a parent has listed them. Works with
-    /// website rules off too. On by default.
+    /// website rules off too. On for new installs. Null (settings from before the switch) keeps what those versions did:
+    /// blocked while website rules are on, so an update neither starts closing Firefox nor stops.
     /// </summary>
-    public bool OtherBrowsersBlocked { get; init; } = true;
+    public bool? OtherBrowsersBlocked { get; init; }
+    [JsonIgnore] public bool BlocksOtherBrowsers => OtherBrowsersBlocked ?? WebsitesOn;
 
     /// <summary>A parent has been told about that list and has kept it or turned it off.</summary>
     public bool SiteHistoryTold { get; init; }

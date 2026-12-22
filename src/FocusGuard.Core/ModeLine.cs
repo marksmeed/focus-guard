@@ -16,22 +16,29 @@ public sealed record NextChange(string Name, bool Opens, DateTimeOffset At)
 /// <summary>What the Now page and the phone say about the normal rules right now, worked out from the groups' times.</summary>
 public static class ModeLine
 {
-    /// <summary>Groups on set times (not always allowed) that are closed now.</summary>
+    /// <summary>
+    /// Groups on set times (not always allowed) that are closed now. One whose daily limit is used up
+    /// (<paramref name="usedUp"/>) is closed for the rest of today, whatever its times say.
+    /// </summary>
     /// <param name="homework">Whether homework mode runs by itself at a time, when a group only opens if it works in homework mode.</param>
-    public static List<ClosedGroup> Closed(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone, Func<DateTimeOffset, bool>? homework = null)
+    public static List<ClosedGroup> Closed(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone, Func<AppGroup, bool>? usedUp = null, Func<DateTimeOffset, bool>? homework = null)
     {
         var engine = new RuleEngine(new LimiterConfig(), new LimiterState(), zone);
-        return groups.Where(g => !g.AlwaysAllowed && !engine.IsInSchedule(g.Schedule, now))
-            .Select(g => new ClosedGroup(g.Name, Changes(g, now, zone, homework).Where(c => c.Opens).Select(c => (DateTimeOffset?)c.At).FirstOrDefault()))
+        return groups.Where(g => !g.AlwaysAllowed && (usedUp?.Invoke(g) == true || !engine.IsInSchedule(g.Schedule, now)))
+            .Select(g => new ClosedGroup(g.Name, usedUp?.Invoke(g) == true ? null
+                : Changes(g, now, zone, homework).Where(c => c.Opens).Select(c => (DateTimeOffset?)c.At).FirstOrDefault()))
             .ToList();
     }
 
-    /// <summary>The first time later today that homework mode starts by itself, or any group's times open or close.</summary>
-    public static NextChange? Next(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone, Func<DateTimeOffset, bool>? homework = null)
+    /// <summary>
+    /// The first time later today that homework mode starts by itself, or any group's times open or close, leaving out
+    /// groups whose limit is used up.
+    /// </summary>
+    public static NextChange? Next(IEnumerable<AppGroup> groups, DateTimeOffset now, TimeZoneInfo zone, Func<AppGroup, bool>? usedUp = null, Func<DateTimeOffset, bool>? homework = null)
     {
         var starts = homework is null || homework(now) ? new() : Steps(now, zone).Where(homework).Take(1).Select(at => new NextChange("Homework", true, at) { Homework = true }).ToList();
         // Homework first: at the same time as a group's change, it is the one that decides.
-        return starts.Concat(groups.Where(g => !g.AlwaysAllowed).SelectMany(g => Changes(g, now, zone, homework))).OrderBy(c => c.At).FirstOrDefault();
+        return starts.Concat(groups.Where(g => !g.AlwaysAllowed && usedUp?.Invoke(g) != true).SelectMany(g => Changes(g, now, zone, homework))).OrderBy(c => c.At).FirstOrDefault();
     }
 
     /// <summary>The rest of today in half hours, which match the Schedule page's grid; times painted there always fall on them.</summary>

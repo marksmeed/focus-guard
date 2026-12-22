@@ -129,6 +129,7 @@ public static class PhoneSnapshots
         homeworkChoices = config.Rules.Any(r => r.AllowInHomework is not null) || config.SiteLists.Any(c => c.AllowInHomework is not null) ? true : (bool?)null,
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
+        seriousBlocked = s.SeriousBlocked ? true : (bool?)null,
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
         maxMinutes = Override.MaxMinutes,

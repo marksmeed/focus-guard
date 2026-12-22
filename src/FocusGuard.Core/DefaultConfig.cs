@@ -104,6 +104,7 @@ public static class DefaultConfig
     public static LimiterConfig Create() => AddStarterApps(new()
     {
         Enabled = false,
+        OtherBrowsersBlocked = true,
         DefaultGroup = Group.Blocked,
         Rules = new List<Rule>
         {

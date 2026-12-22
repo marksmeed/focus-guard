@@ -20,9 +20,9 @@ public class ModeLineTests
     {
         bool Homework(DateTimeOffset t) => t >= At(16) && t < At(18);
         var groups = new[] { Group("Games", 16, 20) };
-        Assert.Equal(At(18), Assert.Single(ModeLine.Closed(groups, At(10), TimeZoneInfo.Utc, Homework)).OpensAt);
-        Assert.Equal("homework at 16:00", ModeLine.Next(groups, At(10), TimeZoneInfo.Utc, Homework)!.Text("16:00"));
-        Assert.Equal(new NextChange("Games", false, At(20)), ModeLine.Next(groups, At(19), TimeZoneInfo.Utc, Homework));
+        Assert.Equal(At(18), Assert.Single(ModeLine.Closed(groups, At(10), TimeZoneInfo.Utc, homework: Homework)).OpensAt);
+        Assert.Equal("homework at 16:00", ModeLine.Next(groups, At(10), TimeZoneInfo.Utc, homework: Homework)!.Text("16:00"));
+        Assert.Equal(new NextChange("Games", false, At(20)), ModeLine.Next(groups, At(19), TimeZoneInfo.Utc, homework: Homework));
     }
 
     [Fact]
@@ -44,6 +44,17 @@ public class ModeLineTests
     public void OpenAndAlwaysAllowedGroupsAreNotClosed()
     {
         Assert.Empty(ModeLine.Closed(new[] { Group("Games", 16, 20), Group("Utilities", 0, 1, always: true) }, At(17), TimeZoneInfo.Utc));
+    }
+
+    [Fact]
+    public void AGroupWhoseLimitIsUsedUpIsClosedForTheRestOfTodayAndLeftOutOfNext()
+    {
+        var groups = new[] { Group("Games", 9, 20), Group("Videos", 16, 20) };
+        bool usedUp(AppGroup g) => g.Name == "Games";
+        var closed = ModeLine.Closed(groups, At(10), TimeZoneInfo.Utc, usedUp);
+        Assert.Equal(new[] { "Games", "Videos" }, closed.Select(c => c.Name));
+        Assert.Null(closed[0].OpensAt);
+        Assert.Equal("Videos", ModeLine.Next(groups, At(10), TimeZoneInfo.Utc, usedUp)?.Name);
     }
 
     [Fact]

@@ -1467,6 +1467,7 @@ public sealed class LimiterRuntime
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var mode = engine.ActiveMode(now);
             var today = TodayCounts(now);
+            bool UsedUp(AppGroup g) => engine.LimitToday(g, now) is { } limit && engine.UsedSeconds(g.Id, now) >= limit * 60;
             return new StatusInfo
             {
                 Mode = mode?.Kind.ToString() ?? "Normal",
@@ -1492,7 +1493,8 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
-                OtherBrowsersBlocked = _config.OtherBrowsersBlocked,
+                OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
+                OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
@@ -1509,8 +1511,9 @@ public sealed class LimiterRuntime
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
-                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), t => engine.HomeworkUntil(t) is not null),
-                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), t => engine.HomeworkUntil(t) is not null),
+                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                SeriousBlocked = _config.WebsitesOn && SiteListGroups.All.Any(g => g.Serious && SiteListGroups.ChoiceFor(_config, g).Group == Group.Blocked),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
                 Sites = _seenSites.Summarise(_config, now, _siteLists),
