@@ -124,26 +124,29 @@ public sealed class PhoneLink
     /// <summary>Forgets a phone and its keys straight away; the relay is told at the next step.</summary>
     public bool Remove(string phoneId)
     {
+        PairedPhone? phone;
         lock (_gate)
         {
-            if (_data.Phones.FirstOrDefault(p => p.Id == phoneId) is not { } phone) return false;
+            phone = _data.Phones.FirstOrDefault(p => p.Id == phoneId);
+            if (phone is null) return false;
             Save(_data with { Phones = _data.Phones.Where(p => p.Id != phoneId).ToList(), Removed = _data.Removed.Append(phoneId).ToList() });
             _views.Remove(phoneId);
-            _host.PhoneChanged(phone.Name, "Removed");
-            return true;
         }
+        _host.PhoneChanged(phone.Name, "Removed");
+        return true;
     }
 
     /// <summary>Tells every phone about something a parent would want to know, except the one that did it.</summary>
     public void Tell(string title, string body, string? exceptPhoneId = null)
     {
+        var now = _host.Now;
         lock (_gate)
         {
             foreach (var phone in _data.Phones.Where(p => p.Push is not null && p.Id != exceptPhoneId))
             {
                 var notices = ViewOf(phone.Id).Notices;
                 notices.RemoveAll(n => n.Title == title); // Only the latest of a kind.
-                notices.Add(new Notice(title, body, _host.Now));
+                notices.Add(new Notice(title, body, now));
             }
         }
     }
@@ -235,10 +238,19 @@ public sealed class PhoneLink
 
     private void Pair(string pc, RelayMessage message)
     {
+        if (AddPhone(pc, message, _host.Now) is not { } phone) return;
+        _host.Log($"Phone connected: {phone.Name}");
+        _host.PhoneChanged(phone.Name, "Connected");
+        Tell("Another phone was connected", $"{phone.Name} can now control {_host.PcName}. If that isn't right, remove it in Settings.", phone.Id);
+    }
+
+    /// <summary>Returns null when the phone is already connected.</summary>
+    private PairedPhone? AddPhone(string pc, RelayMessage message, DateTimeOffset now)
+    {
         lock (_gate)
         {
             DropOldOffers();
-            if (_data.Phones.Any(p => p.Id == message.Phone)) return; // delivered twice
+            if (_data.Phones.Any(p => p.Id == message.Phone)) return null; // delivered twice
             if (_data.Phones.Count >= MaxPhones) throw new CryptographicException("Too many phones.");
             foreach (var offer in _offers.ToList())
             {
@@ -251,15 +263,12 @@ public sealed class PhoneLink
                 var (up, down) = PhoneCrypto.LinkKeys(offer.Key, PhoneCrypto.Decode(body.Pub), offer.Secret, pc, message.Phone);
                 var phone = new PairedPhone
                 {
-                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = _host.Now,
+                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = now,
                     UpKey = PhoneCrypto.Encode(up), DownKey = PhoneCrypto.Encode(down), TokenHash = body.TokenHash,
                 };
                 DropOffer(offer);
                 Save(_data with { Phones = _data.Phones.Append(phone).ToList() });
-                _host.Log($"Phone connected: {phone.Name}");
-                _host.PhoneChanged(phone.Name, "Connected");
-                Tell("Another phone was connected", $"{phone.Name} can now control {_host.PcName}. If that isn't right, remove it in Settings.", phone.Id);
-                return;
+                return phone;
             }
             throw new CryptographicException("No code matches this phone.");
         }
@@ -457,13 +466,15 @@ public sealed class PhoneLink
     /// <summary>A phone the relay doesn't know was disconnected on the phone itself.</summary>
     private void ForgetMissing(List<string> known)
     {
+        List<PairedPhone> missing;
         lock (_gate)
         {
-            var missing = _data.Phones.Where(p => !known.Contains(p.Id)).ToList();
+            missing = _data.Phones.Where(p => !known.Contains(p.Id)).ToList();
             if (missing.Count == 0) return;
-            foreach (var p in missing) { _host.PhoneChanged(p.Name, "Disconnected on the phone"); _views.Remove(p.Id); }
+            foreach (var p in missing) _views.Remove(p.Id);
             Save(_data with { Phones = _data.Phones.Except(missing).ToList() });
         }
+        foreach (var p in missing) _host.PhoneChanged(p.Name, "Disconnected on the phone");
     }
 
     private void Save(PhoneLinkData data)

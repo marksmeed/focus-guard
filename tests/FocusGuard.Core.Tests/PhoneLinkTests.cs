@@ -46,7 +46,7 @@ public class PhoneLinkTests
     private readonly FakeHost _host = new();
     private readonly PhoneLink _link;
 
-    public PhoneLinkTests() => _link = new PhoneLink(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
+    public PhoneLinkTests() => _link = _host.Link = new PhoneLink(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
 
     private async Task<FakePhone> ConnectAsync(string name = "Mum's iPhone")
     {
@@ -356,7 +356,22 @@ public class PhoneLinkTests
         public readonly List<string> Noted = new();
         public DateTimeOffset? HeardTime;
         public void RelayTime(DateTimeOffset time) => HeardTime = time;
-        public void PhoneChanged(string phoneName, string what) => Noted.Add($"{phoneName}: {what}");
+        public void PhoneChanged(string phoneName, string what) { CheckNotLocked(); Noted.Add($"{phoneName}: {what}"); }
+        public DateTimeOffset Now { get { CheckNotLocked(); return DateTimeOffset.Now; } }
+
+        /// <summary>
+        /// The service locks its own state here, and asks for <see cref="PhoneLink.Phones"/> while holding that lock.
+        /// So the link must never call these while it holds its lock, or the two could wait for each other for ever.
+        /// </summary>
+        public PhoneLink? Link;
+        private void CheckNotLocked()
+        {
+            if (Link is not { } link) return;
+            var asking = new Thread(() => _ = link.Phones) { IsBackground = true };
+            asking.Start();
+            Assert.True(asking.Join(TimeSpan.FromSeconds(5)), "Called while the phone link holds its lock.");
+        }
+
         public PhoneLinkData LoadLink() => _saved;
         public void SaveLink(PhoneLinkData data) => _saved = JsonSerializer.Deserialize<PhoneLinkData>(JsonSerializer.Serialize(data, Store.JsonOptions), Store.JsonOptions)!;
         public void Log(string message, Exception? error = null) { }
