@@ -65,6 +65,13 @@ Check 'protected settings copy exists' ($null -ne $vault)
 foreach ($mode in 'Minimal', 'Network') {
     Check "Safe Mode entry ($mode)" (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\FocusGuard")
 }
+# Removing a Safe Mode entry or setting a service not to start is put back within a few seconds, not at the next 30-second check.
+Remove-Item -Recurse -Force 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard' -ErrorAction SilentlyContinue
+Set-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\FocusGuardGuard' -Name Start -Value 4 -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 4
+Check 'Safe Mode entry put back at once' (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard')
+Check 'service start setting put back at once' ((Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\FocusGuardGuard').Start -eq 2)
+Check 'boot record kept' (Test-Path (Join-Path $env:ProgramData 'FocusGuard\boots.json'))
 
 $service = Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe'
 $chrome = @("$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Google\Chrome\Application\chrome.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1

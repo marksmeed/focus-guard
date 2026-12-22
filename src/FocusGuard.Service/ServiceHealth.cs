@@ -40,11 +40,14 @@ public sealed class ServiceHealth
         var unclean = false;
         try
         {
+            var safeMode = false;
             if (_role.IsEnforcer && Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Control\SafeBoot\Option") is { } option)
             {
                 option.Dispose();
-                _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode.", TimeSpan.FromHours(1));
+                safeMode = true;
+                _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
             }
+            if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
             var marker = MarkerPath(Me);
             if (File.Exists(marker))
             {
@@ -60,6 +63,7 @@ public sealed class ServiceHealth
             _log.LogWarning(ex, "Could not check how FocusGuard last stopped");
         }
         _lastAwake = NativeMethods.AwakeTime();
+        StartRegistryWatch();
         return unclean;
     }
 
@@ -89,7 +93,7 @@ public sealed class ServiceHealth
         if (now - _lastRegistryCheck > TimeSpan.FromSeconds(30))
         {
             _lastRegistryCheck = now;
-            RepairRegistry();
+            lock (_repairGate) RepairRegistry();
             if (_role.IsEnforcer) _runtime.EnsureVault();
         }
         // The scheduled task that wakes both services if they are frozen together (checking it runs a program, so not so often).
@@ -161,6 +165,103 @@ public sealed class ServiceHealth
     }
 
     /// <summary>
+    /// Compares the Windows starts in the System event log with the ones FocusGuard saw, and tells the parent about
+    /// starts FocusGuard missed, a Safe Mode start that may not have been told about (Safe Mode usually has no
+    /// internet), and the System log being cleared.
+    /// </summary>
+    private void CheckEarlierStarts(bool safeMode)
+    {
+        try
+        {
+            var path = Path.Combine(_runtime.DataDirectory, "boots.json");
+            var history = FocusGuard.Core.BootHistory.Load(path);
+            var since = history.Boots.Count > 0 ? history.Boots.Max(b => b.At) : DateTimeOffset.UtcNow.AddDays(-1);
+            var thisBoot = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
+            var findings = history.Note(thisBoot, safeMode, WindowsStarts(since.AddDays(-1)));
+            history.Save(path);
+
+            if (findings.Missed.Count > 0)
+                _runtime.Alert("missed-starts", "FocusGuard", findings.Missed.Count == 1
+                    ? $"Windows was started at {When(findings.Missed[0])} without FocusGuard running."
+                    : $"Windows was started {findings.Missed.Count} times without FocusGuard running, the latest at {When(findings.Missed[^1])}.",
+                    TimeSpan.FromHours(1));
+            if (findings.SafeModeToTell.Count > 0)
+                _runtime.Alert("safe-mode-earlier", "Safe Mode",
+                    $"Windows was started in Safe Mode at {When(findings.SafeModeToTell[^1])}. FocusGuard kept blocking.", TimeSpan.FromHours(1));
+            if (history.Boots.Count > 1 && LogClearedSince(since))
+                _runtime.Alert("log-cleared", "FocusGuard", "Someone cleared Windows' System event log.", TimeSpan.FromHours(1));
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not check earlier Windows starts");
+        }
+    }
+
+    private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm 'on' d MMM");
+
+    /// <summary>Windows starts logged since a time (Kernel-General event 12, "the operating system started").</summary>
+    private static List<DateTimeOffset> WindowsStarts(DateTimeOffset since) =>
+        SystemEvents($"*[System[Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12 and TimeCreated[@SystemTime>='{since.UtcDateTime:o}']]]");
+
+    private static bool LogClearedSince(DateTimeOffset since) =>
+        SystemEvents($"*[System[EventID=104 and TimeCreated[@SystemTime>='{since.UtcDateTime:o}']]]").Count > 0;
+
+    private static List<DateTimeOffset> SystemEvents(string query)
+    {
+        var found = new List<DateTimeOffset>();
+        using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(
+            new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName, query));
+        for (var e = reader.ReadEvent(); e is not null; e = reader.ReadEvent())
+            using (e)
+                if (e.TimeCreated is { } at) found.Add(new DateTimeOffset(at.ToUniversalTime(), TimeSpan.Zero));
+        return found;
+    }
+
+    private readonly object _repairGate = new();
+
+    /// <summary>
+    /// Watches the services' registry keys and the Safe Mode lists, so a change is put back at once rather than at the
+    /// next 30-second check (which could otherwise be beaten by restarting Windows straight after the change).
+    /// </summary>
+    private void StartRegistryWatch()
+    {
+        var keys = Services.Select(n => $@"SYSTEM\CurrentControlSet\Services\{n}")
+            .Concat(new[] { @"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal", @"SYSTEM\CurrentControlSet\Control\SafeBoot\Network" });
+        foreach (var path in keys)
+            new Thread(() => WatchKey(path)) { IsBackground = true, Name = "registry watch" }.Start();
+    }
+
+    private void WatchKey(string path)
+    {
+        while (true)
+        {
+            try
+            {
+                using (var key = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadSubTree, System.Security.AccessControl.RegistryRights.Notify | System.Security.AccessControl.RegistryRights.ReadKey))
+                {
+                    if (key is null) { Thread.Sleep(2000); }
+                    else
+                    {
+                        // Waits until the key, a value or a key inside it changes (or the key is deleted).
+                        var result = RegNotifyChangeKeyValue(key.Handle, true, 0x1 | 0x4 | 0x8 /* name, last set, security */, IntPtr.Zero, false);
+                        if (result != 0) Thread.Sleep(5000);
+                    }
+                }
+                if (!_runtime.InMaintenance(TrustedClock.Now))
+                    lock (_repairGate) RepairRegistry();
+            }
+            catch (Exception ex)
+            {
+                _log.LogDebug(ex, "Registry watch on {Path} stopped for a moment", path);
+                Thread.Sleep(5000);
+            }
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    private static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, IntPtr ev, bool async);
+
+    /// <summary>
     /// Puts back what lets both services start: automatic start, the Safe Mode entries, and no debugger set on
     /// FocusGuard's program.
     /// </summary>
@@ -180,6 +281,9 @@ public sealed class ServiceHealth
             catch (Exception ex)
             {
                 _log.LogDebug(ex, "Could not check how {Name} starts", name);
+                // Someone may have changed the key's permissions to keep FocusGuard out: put them back for next time.
+                if (ex is UnauthorizedAccessException or System.Security.SecurityException)
+                    try { RegistryAccess.Restore($@"SYSTEM\CurrentControlSet\Services\{name}"); } catch (Exception) { }
             }
             foreach (var mode in new[] { "Minimal", "Network" })
             {
