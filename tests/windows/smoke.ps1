@@ -623,8 +623,11 @@ $kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThr
 '4821' | & "$out\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
 Check 'skipping learning: Setup writes the settings' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
 # This script's own PowerShell and GitHub's programs are allowed from the start: closing one would end the whole job.
-$needed = @(Get-Process | Where-Object { $_.Name -notin 'kept', 'late' } | ForEach-Object { "$($_.Name).exe" }) +
+$running = @(Get-Process | Where-Object { $_.Name -notin 'kept', 'late' })
+# By the file's real name too, which isn't always the process name plus .exe.
+$needed = @($running | ForEach-Object { "$($_.Name).exe" }) + @($running | Where-Object Path | ForEach-Object { Split-Path $_.Path -Leaf }) +
     'Runner.Worker.exe', 'Runner.Listener.exe', 'node.exe', 'git.exe', 'bash.exe', 'cmd.exe', 'conhost.exe', (Split-Path $shell -Leaf) | Sort-Object -Unique
+Write-Host "NOTE  left open for the test machine: $($needed -join ', ')"
 $config = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
 $config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name = 'Test machine'; kind = 'App'; group = 'Always'; exeNames = @($needed) }
 $config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
