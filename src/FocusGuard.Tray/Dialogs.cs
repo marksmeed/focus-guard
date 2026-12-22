@@ -368,14 +368,23 @@ internal sealed class Toast : Form
 {
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 5000 };
 
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp = base.CreateParams;
+            cp.ClassStyle |= 0x20000; // CS_DROPSHADOW, which marks the edge now there is no outline
+            return cp;
+        }
+    }
+
     private Toast(string title, string text, string glyph, Color tint, Color circle)
     {
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
-        BackColor = Theme.Border;
-        Padding = new Padding(1);
+        BackColor = Color.White;
         Size = new Size(360, 84);
         var inner = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
         var strip = new Panel { Dock = DockStyle.Left, Width = 4, BackColor = tint };
