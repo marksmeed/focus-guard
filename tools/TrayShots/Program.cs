@@ -43,6 +43,17 @@ internal static class Program
         Save("phones-list");
         showPage.Invoke(form, new object[] { "activity" });
         Save("activity");
+        // Activity with repeats joined and a filter chosen.
+        var list = typeof(ParentForm).GetField("_activity", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        var now = DateTimeOffset.Now;
+        var entries = new List<ActivityEntry>();
+        for (var i = 0; i < 12; i++) entries.Add(new ActivityEntry(now.AddMinutes(-i), ActivityType.Blocked, "wa_3rd_party_host_64", "Not on the allowed list"));
+        entries.Add(new ActivityEntry(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."));
+        entries.Add(new ActivityEntry(now.AddMinutes(-30), ActivityType.Setting, "Parent panel", "Opened with the PIN at this PC"));
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { entries });
+        Save("activity-joined");
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
+        Save("activity-to-check");
         form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
         showPage.Invoke(form, new object[] { "schedule" });
         typeof(ParentForm).GetMethod("SelectGroup", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { PcHours.RuleId });

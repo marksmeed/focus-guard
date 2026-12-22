@@ -826,6 +826,33 @@ public sealed class LimiterRuntime
     /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
     /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
     /// </summary>
+    private readonly object _toldGate = new();
+
+    /// <summary>
+    /// True the first time a file is reported for a reason, kept across restarts in told-&lt;reason&gt;.txt. A file that
+    /// changes (size or time written) counts as new.
+    /// </summary>
+    public bool FirstTimeFor(string reason, string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            var line = $"{path}|{(info.Exists ? info.Length : 0)}|{(info.Exists ? info.LastWriteTimeUtc.Ticks : 0)}";
+            var file = Path.Combine(DataDirectory, $"told-{reason}.txt");
+            lock (_toldGate)
+            {
+                var seen = File.Exists(file) ? File.ReadAllLines(file) : Array.Empty<string>();
+                if (seen.Contains(line, StringComparer.OrdinalIgnoreCase)) return false;
+                File.WriteAllLines(file, seen.TakeLast(199).Append(line));
+            }
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "Could not keep the list of files already reported");
+        }
+        return true;
+    }
+
     public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
