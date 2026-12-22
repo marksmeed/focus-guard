@@ -1,0 +1,184 @@
+using System.Collections.Concurrent;
+using System.Diagnostics;
+using FocusGuard.Core;
+
+namespace FocusGuard.Service;
+
+/// <summary>Reads who signed a program, what its file details say and who owns it, remembering the answers until the file changes.</summary>
+internal static class ProgramFiles
+{
+    public static readonly SystemFolders Folders = new(
+        Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData),
+        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86));
+
+    private static readonly ProgramLookup Lookup = new(FactsFor, NativeMethods.TrustedPackageFolder);
+    private static readonly ConcurrentDictionary<string, ProgramFacts> Facts = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ConcurrentDictionary<string, bool> Placed = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly ProgramFacts Unknown = new(null, "");
+
+    /// <summary>True for a background program Windows or the hardware needs (see <see cref="PcHelpers"/>).</summary>
+    public static bool IsHelper(string path) => PcHelpers.IsHelper(path, Folders, Lookup);
+
+    private static readonly ConcurrentDictionary<string, bool> SecurityFound = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object ProtectedLock = new();
+    private static IReadOnlyCollection<string> _protected = Array.Empty<string>();
+    private static long _protectedAt = long.MinValue / 2;
+
+    /// <summary>True for antivirus and other security software, which is never closed (see <see cref="SecuritySoftware"/>).</summary>
+    public static bool IsSecuritySoftware(string path)
+    {
+        if (!SecuritySoftware.IsSecuritySoftware(path, Folders, FactsFor, ProtectedAntivirus)) return false;
+        SecurityFound[path] = true;
+        return true;
+    }
+
+    /// <summary>
+    /// True for a program already found to be security software. For the apps list, where checking every program's
+    /// signature would take too long.
+    /// </summary>
+    public static bool IsKnownSecuritySoftware(string path) => SecurityFound.ContainsKey(path);
+
+    /// <summary>The programs Windows is running as protected antivirus, looked up at most every 10 seconds.</summary>
+    public static IReadOnlyCollection<string> ProtectedAntivirus()
+    {
+        lock (ProtectedLock)
+        {
+            if (Environment.TickCount64 - _protectedAt < 10_000) return _protected;
+            var found = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var process in Process.GetProcesses())
+                using (process)
+                    if (NativeMethods.IsProtectedAntivirus(process.Id) && NativeMethods.GetProcessPath(process.Id) is { } path) found.Add(path);
+            _protectedAt = Environment.TickCount64;
+            return _protected = found;
+        }
+    }
+
+    /// <summary><see cref="IsHelper(string)"/> for a running program, which in a Store package must have been started as part of that package.</summary>
+    public static bool IsHelper(int processId, string path) =>
+        IsHelper(path) && (PcHelpers.PackageOf(path, Folders) is not { } package ||
+                           string.Equals(NativeMethods.PackageOfProcess(processId), package, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>
+    /// The program a running WebView2 belongs to, when that is one whose web content may be shown: one of Windows' own, a
+    /// helper, or an app that <paramref name="isAllowed"/> says the rules allow now. Null otherwise.
+    /// </summary>
+    public static string? AllowedWebViewHost(int processId, Func<string, bool> isAllowed)
+    {
+        var parents = NativeMethods.ParentIds();
+        var hostId = 0;
+        RunningProgram? Look(int id)
+        {
+            hostId = id;
+            return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
+                ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
+        }
+        if (PcHelpers.WebViewHost(processId, Look)?.Path is not { } host) return null;
+        var fine = PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host);
+        return fine ? host : null;
+    }
+
+    /// <summary>
+    /// Windows' own files belong to TrustedInstaller or SYSTEM. True for one that belongs to an administrator or a user,
+    /// so was put there by a person. False when the owner can't be read. Only for the Windows folder: Store packages that
+    /// an administrator installed belong to Administrators, however genuine they are.
+    /// </summary>
+    public static bool PlacedByPerson(string path)
+    {
+        if (KeyFor(path) is not { } key) return false;
+        if (Placed.TryGetValue(key, out var known)) return known;
+        var placed = false;
+        try
+        {
+            var owner = new FileInfo(path).GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value;
+            placed = owner is not null && (owner == "S-1-5-32-544" || owner.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
+                                           owner.StartsWith("S-1-12-1-", StringComparison.Ordinal));
+        }
+        catch
+        {
+            // Can't read the owner: say nothing.
+        }
+        if (Placed.Count > 5000) Placed.Clear();
+        return Placed[key] = placed;
+    }
+
+    /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
+    public static string? Publisher(string path) => FactsFor(path).Publisher;
+
+    /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
+    public static bool IsOneDrive(string path)
+    {
+        var (publisher, details, isBrowser) = FactsFor(path);
+        return !isBrowser && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>True for FocusGuard's own Setup, wherever it was downloaded to (see <see cref="SetupSignature"/>).</summary>
+    public static bool IsOwnSetup(string path)
+    {
+        if (!SetupSignature.MayBeSetup(path) || KeyFor(path) is not { } key) return false;
+        if (Setups.TryGetValue(key, out var known)) return known;
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            if (Setups.Count > 500) Setups.Clear();
+            return Setups[key] = SetupSignature.IsSetup(file);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false; // Tried again at the next scan.
+        }
+    }
+
+    public static ProgramFacts FactsFor(string path)
+    {
+        if (KeyFor(path) is not { } key) return Unknown;
+        if (Facts.TryGetValue(key, out var known)) return known;
+        var details = "";
+        try
+        {
+            var v = FileVersionInfo.GetVersionInfo(path);
+            details = string.Join(" | ", v.FileDescription, v.ProductName, v.OriginalFilename, v.InternalName);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // No details to read.
+        }
+        if (Facts.Count > 5000) Facts.Clear();
+        return Facts[key] = new ProgramFacts(NativeMethods.TrustedPublisher(path), details, HasBrowserEngine(path));
+    }
+
+    private static bool HasBrowserEngine(string path)
+    {
+        try
+        {
+            var folder = Path.GetDirectoryName(path);
+            return folder is not null && Directory.EnumerateDirectories(folder).Prepend(folder)
+                .Any(f => File.Exists(Path.Combine(f, "chrome.dll")) || File.Exists(Path.Combine(f, "xul.dll")));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Changes when the file is replaced or altered: its path, size, dates and <see cref="NativeMethods.FileStamp"/>.
+    /// Where the disk keeps no journal, answers are only remembered for a minute. Null when there is no such file.
+    /// </summary>
+    private static string? KeyFor(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            if (!info.Exists) return null;
+            var stamp = NativeMethods.FileStamp(path) ?? "minute " + Environment.TickCount64 / 60_000;
+            return $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{info.CreationTimeUtc.Ticks}|{stamp}";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            return null;
+        }
+    }
+}

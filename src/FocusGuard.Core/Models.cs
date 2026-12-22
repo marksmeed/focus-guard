@@ -73,7 +73,7 @@ public sealed record Rule
 
     /// <summary>
     /// For apps: when set, a match on <see cref="ExeNames"/> also needs a valid code signature whose subject
-    /// contains one of these, e.g. "O=Google LLC". Used for apps that are always allowed, so a look-alike isn't.
+    /// names one of these. "O=Google LLC" means exactly that company; other text can be anywhere in it. Used for apps that are always allowed, so a look-alike isn't.
     /// </summary>
     public List<string> SignedBy { get; init; } = new();
 
@@ -123,6 +123,9 @@ public sealed record LimiterConfig
 
     /// <summary>True once the starter websites have been added, so ones the parent removes don't come back.</summary>
     public bool SitesStarted { get; init; }
+
+    /// <summary>True once the starter apps for school (see <see cref="DefaultConfig.AddStarterApps"/>) have been added, so ones the parent changes or removes don't come back.</summary>
+    public bool AppsStarted { get; init; }
 
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
     /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>

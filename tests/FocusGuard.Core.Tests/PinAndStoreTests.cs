@@ -166,10 +166,16 @@ public class EssentialsTests
     public void RealSystemProgramsAreExempt(string path) =>
         Assert.True(Essentials.IsEssential(path, Folders));
 
-    [Fact]
-    public void OneDriveNeedsMicrosoftsSignature()
+    [Theory]
+    [InlineData("OneDrive.exe")]
+    [InlineData(@"26.228.1122.0003\FileCoAuth.exe")]
+    [InlineData(@"26.228.1122.0003\OneDrive.Sync.Service.exe")]
+    [InlineData(@"26.228.1122.0003\OneDriveLauncher.exe")]
+    [InlineData("OneDriveStandaloneUpdater.exe")]
+    public void OneDriveMustReallyBeOneDrive(string file)
     {
-        const string path = @"C:\Users\kid\AppData\Local\Microsoft\OneDrive\OneDrive.exe";
+        var path = @"C:\Users\kid\AppData\Local\Microsoft\OneDrive\" + file;
+        Assert.False(Essentials.IsEssential(@"C:\Users\kid\Downloads\" + file, Folders, _ => true));
         Assert.True(Essentials.IsEssential(path, Folders, _ => true));
         Assert.False(Essentials.IsEssential(path, Folders, _ => false));
         Assert.False(Essentials.IsEssential(path, Folders));

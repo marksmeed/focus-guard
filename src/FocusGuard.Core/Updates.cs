@@ -16,6 +16,9 @@ public static class Updates
     /// <summary>The signed list used to sort new apps into groups (see <see cref="AppCategories"/>).</summary>
     public const string CategoriesUrl = "https://focusguard.uk/updates/app-categories.json";
 
+    /// <summary>The signed list of programs the PC needs and antivirus makers (see <see cref="KnownPrograms"/>).</summary>
+    public const string KnownProgramsUrl = "https://focusguard.uk/updates/known-programs.json";
+
     /// <summary>SubjectPublicKeyInfo (DER, base64) of the release signing key.</summary>
     public const string PublicKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECl5C8ndJsacbG0TXyyLCmXb4TZIjIQiUq+xPhdzKjfgWvtoAJMPodEphblk3J72XnmBf6NK42yKYdPZ59m9kzQ==";

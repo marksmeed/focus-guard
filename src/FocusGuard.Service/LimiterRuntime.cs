@@ -200,6 +200,7 @@ public sealed class LimiterRuntime
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
+        if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
         catch (Exception ex) { log.LogWarning(ex, "Could not read the Store categories; starting again"); _storeCategories = new(); }
     }
@@ -609,7 +610,7 @@ public sealed class LimiterRuntime
         var exe = new AppInfo(path).ExeName;
         if (OperatingSystem.IsWindows() && config.Rules.Any(r => r.SignedBy.Count > 0 &&
                 r.ExeNames.Any(e => string.Equals(e, exe, StringComparison.OrdinalIgnoreCase))))
-            return new AppInfo(path, NativeMethods.TrustedPublisher(path));
+            return new AppInfo(path, ProgramFiles.Publisher(path));
         return new AppInfo(path);
     }
 
@@ -932,6 +933,24 @@ public sealed class LimiterRuntime
         return _today;
     }
 
+    /// <summary>The report of closed programs a parent can send to FocusGuard (see <see cref="AppReport"/>).</summary>
+    public string MakeReport(DateTimeOffset now)
+    {
+        List<SeenApp> apps;
+        LimiterConfig config;
+        lock (_gate)
+        {
+            config = _config;
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            apps = _seen.Snapshot(a => Classify(engine, a));
+        }
+        var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
+        // Reading signatures can take a while, so not while holding the lock.
+        return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
+            p => ProgramFiles.FactsFor(p).Publisher, p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
+            OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers);
+    }
+
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
@@ -960,6 +979,21 @@ public sealed class LimiterRuntime
     }
 
     public StatusInfo BuildStatus(DateTimeOffset now)
+    {
+        var status = StatusWithHelpers(now);
+        // Programs the PC needs are left out of the apps list, like Windows' own, unless a parent has put one on a list.
+        // Outside the lock, because the first look at a program reads its signature.
+        var apps = new List<SeenApp>();
+        foreach (var app in status.SeenApps)
+        {
+            if (ProgramFiles.IsKnownSecuritySoftware(app.Path)) continue;
+            if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
+            else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always });
+        }
+        return status with { SeenApps = apps };
+    }
+
+    private StatusInfo StatusWithHelpers(DateTimeOffset now)
     {
         lock (_gate)
         {

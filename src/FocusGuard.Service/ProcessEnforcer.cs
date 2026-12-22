@@ -1,5 +1,4 @@
 using System.Diagnostics;
-using System.Security.Cryptography.X509Certificates;
 using FocusGuard.Core;
 
 namespace FocusGuard.Service;
@@ -17,66 +16,40 @@ public sealed class ProcessEnforcer : BackgroundService
 
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<ProcessEnforcer> _log;
-    private readonly string _windowsDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
-    private readonly string _installDir = AppContext.BaseDirectory;
-    private readonly SystemFolders _folders = new(
-        Environment.GetFolderPath(Environment.SpecialFolder.Windows), AppContext.BaseDirectory,
-        Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData));
-    private readonly Dictionary<string, bool> _microsoftCache = new(StringComparer.OrdinalIgnoreCase);
-
-    private bool IsSignedByMicrosoftCached(string path)
-    {
-        var key = FileKey(path);
-        if (_microsoftCache.Count > 5000) _microsoftCache.Clear();
-        if (!_microsoftCache.TryGetValue(key, out var ok)) _microsoftCache[key] = ok = NativeMethods.IsSignedByMicrosoft(path);
-        return ok;
-    }
-
-    private readonly Dictionary<string, bool> _placedCache = new(StringComparer.OrdinalIgnoreCase);
+    private readonly SystemFolders _folders = ProgramFiles.Folders;
 
     /// <summary>
-    /// Windows' own files in the Windows folder belong to TrustedInstaller or SYSTEM. One that belongs to an
-    /// administrator or a user was copied there by a person, so the parent hears about it.
+    /// A program in the Windows folder that a person put there. The parent hears about it.
     /// </summary>
     private void NoteIfPlacedInWindows(string path)
     {
-        if (!path.StartsWith(_folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return;
-        var key = FileKey(path);
-        if (!_placedCache.TryGetValue(key, out var placed))
-        {
-            placed = false;
-            try
-            {
-                var owner = new FileInfo(path).GetAccessControl().GetOwner(typeof(System.Security.Principal.SecurityIdentifier))?.Value;
-                placed = owner is not null && (owner == "S-1-5-32-544" || owner.StartsWith("S-1-5-21-", StringComparison.Ordinal) ||
-                                               owner.StartsWith("S-1-12-1-", StringComparison.Ordinal));
-            }
-            catch
-            {
-                // Can't read the owner: say nothing.
-            }
-            if (_placedCache.Count > 5000) _placedCache.Clear();
-            _placedCache[key] = placed;
-        }
-        if (placed)
+        if (!InWindowsFolder(path)) return;
+        if (ProgramFiles.PlacedByPerson(path))
             _runtime.Alert("windows-folder|" + path, GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path),
                 $"Running from the Windows folder, where it was put by a person, not by Windows: {path}", TimeSpan.FromDays(30));
     }
 
-    /// <summary>A cache key that changes when the file is replaced: its path, size and last change time.</summary>
-    private static string FileKey(string path)
+    private static bool InWindowsFolder(string path) =>
+        path.StartsWith(ProgramFiles.Folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Whether to leave a program on no list open: one the PC needs, or a WebView2 (a web browser other programs show
+    /// inside themselves) that belongs to a program that may be open.
+    /// </summary>
+    private static bool LeaveOpen(int processId, string path, RuleEngine engine, DateTimeOffset now)
     {
-        try
+        if (!PcHelpers.IsWebView(path)) return ProgramFiles.IsHelper(processId, path);
+        // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it. Files that are part
+        // of Windows can be signed in a separate catalogue instead, so there it must be one that no person put there.
+        if (InWindowsFolder(path) ? ProgramFiles.PlacedByPerson(path)
+                : !Signers.IsBy(ProgramFiles.FactsFor(path).Publisher, "Microsoft Corporation")) return false;
+        return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
-            var info = new FileInfo(path);
-            return $"{path}|{info.Length}|{info.LastWriteTimeUtc.Ticks}|{info.CreationTimeUtc.Ticks}";
-        }
-        catch
-        {
-            return path + "|?";
-        }
+            var app = new AppInfo(host, ProgramFiles.FactsFor(host).Publisher);
+            return engine.MatchApp(app) is not null && engine.EvaluateApp(app, now).Allowed;
+        }) is not null;
     }
-    private readonly Dictionary<string, string?> _publisherCache = new(StringComparer.OrdinalIgnoreCase);
+
     private readonly Dictionary<string, string?> _nameCache = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly GraceTracker _grace = new();
@@ -138,14 +111,22 @@ public sealed class ProcessEnforcer : BackgroundService
 
                 var path = NativeMethods.GetProcessPath(process.Id);
                 if (path is null) continue;
-                if (Essentials.IsEssential(path, _folders, IsSignedByMicrosoftCached))
+                if (Essentials.IsEssential(path, _folders, ProgramFiles.IsOneDrive))
                 {
                     NoteIfPlacedInWindows(path);
                     continue;
                 }
 
-                var app = new AppInfo(path, needPublisher ? GetPublisher(path) : null);
+                // Before any rule or mode: closing antivirus would leave the PC unprotected.
+                if (ProgramFiles.IsSecuritySoftware(path)) continue;
+                if (ProgramFiles.IsOwnSetup(path)) continue; // It asks for the parent PIN itself.
+
+                var app = new AppInfo(path, needPublisher ? ProgramFiles.Publisher(path) : null);
                 var rule = engine.MatchApp(app);
+                if (rule is null)
+                {
+                    if (LeaveOpen(process.Id, path, engine, now)) continue;
+                }
                 if (rule is null && _runtime.TryAutoSort(path, GetDisplayName(path), now))
                 {
                     // A new game, video or social app was just put in its group: use the new rules straight away.
@@ -216,15 +197,36 @@ public sealed class ProcessEnforcer : BackgroundService
         closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at);
     }
 
+    private readonly Dictionary<int, int> _refusals = new();
+
+    /// <summary>
+    /// Puts a program that can't be closed in the history, at most once an hour. Only after five tries, because Windows also
+    /// refuses for a moment while a program is closing.
+    /// </summary>
+    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
+    {
+        if (_refusals.Count > 1000) _refusals.Clear();
+        if ((_refusals[processId] = _refusals.GetValueOrDefault(processId) + 1) < 5) return;
+        var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
+        if (_lastLogged.TryGetValue("refused:" + name, out var last) && now - last < TimeSpan.FromHours(1)) return;
+        _lastLogged["refused:" + name] = now;
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
+    }
+
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now)
     {
         try
         {
             process.Kill();
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (InvalidOperationException)
         {
-            return; // Already exited, or Windows refused; try again next scan.
+            return; // Already exited.
+        }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            NoteRefused(process.Id, app, decision, now);
+            return; // Windows refused; try again next scan.
         }
 
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
@@ -263,23 +265,5 @@ public sealed class ProcessEnforcer : BackgroundService
             // Unreadable file details: fall back to the file name.
         }
         return _nameCache[path] = name?.Trim();
-    }
-
-    private string? GetPublisher(string path)
-    {
-        var key = FileKey(path);
-        if (_publisherCache.TryGetValue(key, out var cached)) return cached;
-        string? subject = null;
-        try
-        {
-            // Only a valid, trusted signature counts: a copied certificate on an unsigned file must not match a publisher rule.
-            subject = NativeMethods.TrustedPublisher(path);
-        }
-        catch
-        {
-            // Unsigned program: no publisher to match.
-        }
-        if (_publisherCache.Count > 5000) _publisherCache.Clear();
-        return _publisherCache[key] = subject;
     }
 }

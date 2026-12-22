@@ -58,46 +58,260 @@ internal static class NativeMethods
     [DllImport("wintrust.dll", CharSet = CharSet.Unicode)]
     private static extern int WinVerifyTrust(IntPtr window, [MarshalAs(UnmanagedType.LPStruct)] Guid action, ref WinTrustData data);
 
-    /// <summary>True when the file carries a valid code signature that Windows trusts (not just a certificate).</summary>
-    public static bool HasTrustedSignature(string path)
+    [DllImport("wintrust.dll")]
+    private static extern IntPtr WTHelperProvDataFromStateData(IntPtr stateData);
+
+    [DllImport("wintrust.dll")]
+    private static extern IntPtr WTHelperGetProvSignerFromChain(IntPtr providerData, uint signer, bool counterSigner, uint counterSignerIndex);
+
+    [DllImport("wintrust.dll")]
+    private static extern IntPtr WTHelperGetProvCertFromChain(IntPtr signer, uint index);
+
+    /// <summary>
+    /// The subject of a file's code-signing certificate. Only when the signature is valid, Windows trusts it, and the
+    /// authority at the top of its chain is one Microsoft lists (see <see cref="FocusGuard.Core.SigningRoots"/>).
+    /// </summary>
+    public static string? TrustedPublisher(string path)
     {
+        const uint verify = 1, close = 2;
         var file = new WinTrustFileInfo { StructSize = (uint)Marshal.SizeOf<WinTrustFileInfo>(), FilePath = path };
         var filePtr = Marshal.AllocHGlobal(Marshal.SizeOf<WinTrustFileInfo>());
+        var data = new WinTrustData
+        {
+            StructSize = (uint)Marshal.SizeOf<WinTrustData>(),
+            UiChoice = 2, RevocationChecks = 0, UnionChoice = 1, FileInfo = filePtr, StateAction = verify,
+            // WTD_CACHE_ONLY_URL_RETRIEVAL (0x1000) | WTD_REVOCATION_CHECK_NONE (0x10): never go online, so a
+            // scan never waits on the network and works the same offline.
+            ProvFlags = 0x00001000 | 0x00000010,
+        };
+        Marshal.StructureToPtr(file, filePtr, false);
         try
         {
-            Marshal.StructureToPtr(file, filePtr, false);
-            var data = new WinTrustData
-            {
-                StructSize = (uint)Marshal.SizeOf<WinTrustData>(),
-                UiChoice = 2, RevocationChecks = 0, UnionChoice = 1, FileInfo = filePtr, StateAction = 0,
-                // WTD_CACHE_ONLY_URL_RETRIEVAL (0x1000) | WTD_REVOCATION_CHECK_NONE (0x10): never go online, so a
-                // scan never waits on the network and works the same offline.
-                ProvFlags = 0x00001000 | 0x00000010,
-            };
-            return WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data) == 0;
+            return WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data) == 0 ? SignerFrom(data.StateData) : null;
         }
         catch
         {
-            return false;
+            return null;
         }
         finally
         {
+            data.StateAction = close;
+            WinVerifyTrust(new IntPtr(-1), GenericVerifyV2, ref data);
             Marshal.DestroyStructure<WinTrustFileInfo>(filePtr);
             Marshal.FreeHGlobal(filePtr);
         }
     }
 
-    /// <summary>The subject of a file's code-signing certificate, only if the signature is valid and trusted.</summary>
-    public static string? TrustedPublisher(string path)
+    /// <summary>Reads the signer from the chain Windows has just checked, so both answers are about the same signature.</summary>
+    private static string? SignerFrom(IntPtr state)
     {
-        if (!HasTrustedSignature(path)) return null;
-        try { return System.Security.Cryptography.X509Certificates.X509Certificate.CreateFromSignedFile(path).Subject; }
-        catch { return null; }
+        const int chainLengthOffset = 12; // CRYPT_PROVIDER_SGNR: its size (4 bytes), a FILETIME (8), then the chain's length
+        var provider = WTHelperProvDataFromStateData(state);
+        if (provider == IntPtr.Zero) return null;
+        var signer = WTHelperGetProvSignerFromChain(provider, 0, false, 0);
+        if (signer == IntPtr.Zero) return null;
+        var length = Marshal.ReadInt32(signer, chainLengthOffset);
+        if (length < 1) return null;
+        using var top = CertificateAt(signer, (uint)length - 1);
+        if (top is null || !FocusGuard.Core.SigningRoots.IsKnown(top.RawData)) return null;
+        using var own = CertificateAt(signer, 0);
+        return own?.Subject;
     }
 
-    /// <summary>True for a program validly signed by Microsoft.</summary>
-    public static bool IsSignedByMicrosoft(string path) =>
-        TrustedPublisher(path) is { } subject && subject.Contains("O=Microsoft Corporation", StringComparison.OrdinalIgnoreCase);
+    private static System.Security.Cryptography.X509Certificates.X509Certificate2? CertificateAt(IntPtr signer, uint index)
+    {
+        var entry = WTHelperGetProvCertFromChain(signer, index);
+        if (entry == IntPtr.Zero) return null;
+        var context = Marshal.ReadIntPtr(entry, IntPtr.Size); // CRYPT_PROVIDER_CERT: its size, then the certificate
+        return context == IntPtr.Zero ? null : new(context);
+    }
+
+    // ---------- Telling when a file has changed ----------
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern Microsoft.Win32.SafeHandles.SafeFileHandle CreateFile(string name, uint access, uint share, IntPtr security, uint disposition, uint flags, IntPtr template);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool DeviceIoControl(Microsoft.Win32.SafeHandles.SafeFileHandle device, uint code, IntPtr input, int inputSize, byte[] output, int outputSize, out int returned, IntPtr overlapped);
+
+    /// <summary>
+    /// The file's number on its disk and the number of its last change in the disk's own journal. Windows gives every
+    /// change a new number. Null when the disk keeps no journal (a USB stick, for example).
+    /// </summary>
+    public static string? FileStamp(string path)
+    {
+        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, readFileUsnData = 0x000900EB;
+        try
+        {
+            using var file = CreateFile(path, readAttributes, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
+            var record = new byte[1024];
+            if (file.IsInvalid || !DeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out var size, IntPtr.Zero) || size < 48) return null;
+            // USN_RECORD_V2 has 8-byte file numbers and USN_RECORD_V3 has 16-byte ones; the file's, its folder's, then the change.
+            var idSize = BitConverter.ToUInt16(record, 4) switch { 2 => 8, 3 => 16, _ => 0 };
+            if (idSize == 0) return null;
+            var change = BitConverter.ToInt64(record, 8 + 2 * idSize);
+            return change == 0 ? null : Convert.ToHexString(record, 8, idSize) + "|" + change;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return null;
+        }
+    }
+
+    // ---------- Store packages ----------
+
+    [DllImport("kernelbase.dll", CharSet = CharSet.Unicode)] // kernel32 doesn't have this one
+    private static extern int GetStagedPackageOrigin(string packageFullName, out int origin);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetStagedPackagePathByFullName(string packageFullName, ref uint length, StringBuilder? path);
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetPackageFullName(IntPtr process, ref uint length, StringBuilder? name);
+
+    /// <summary>
+    /// The folder a Store package is installed in, by its full name. Null when Windows doesn't have that package, or it
+    /// neither came with Windows nor from the Store (for example one a person signed themselves).
+    /// </summary>
+    public static string? TrustedPackageFolder(string packageFullName)
+    {
+        const int inbox = 2, store = 3;
+        try
+        {
+            if (GetStagedPackageOrigin(packageFullName, out var origin) != 0 || origin is not (inbox or store)) return null;
+            uint length = 0;
+            GetStagedPackagePathByFullName(packageFullName, ref length, null);
+            if (length == 0) return null;
+            var path = new StringBuilder((int)length);
+            return GetStagedPackagePathByFullName(packageFullName, ref length, path) == 0 ? path.ToString() : null;
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>What Windows says about a package, for check-app.</summary>
+    public static string DescribePackage(string packageFullName)
+    {
+        try
+        {
+            var result = GetStagedPackageOrigin(packageFullName, out var origin);
+            uint length = 0;
+            var pathResult = GetStagedPackagePathByFullName(packageFullName, ref length, null);
+            return $"origin={origin} (result {result}), path length={length} (result {pathResult}), folder={TrustedPackageFolder(packageFullName) ?? "(none)"}";
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException)
+        {
+            return ex.Message;
+        }
+    }
+
+    /// <summary>The full name of the package a process runs as part of, or null when it isn't part of one.</summary>
+    public static string? PackageOfProcess(int processId)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            uint length = 0;
+            GetPackageFullName(handle, ref length, null);
+            if (length == 0) return null;
+            var name = new StringBuilder((int)length);
+            return GetPackageFullName(handle, ref length, name) == 0 ? name.ToString() : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    // ---------- Protected antivirus ----------
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessInformation(IntPtr process, int informationClass, out uint information, uint size);
+
+    /// <summary>
+    /// True when Windows runs this process as protected antivirus, which it only does for programs signed with a
+    /// certificate Microsoft gives to antivirus makers.
+    /// </summary>
+    public static bool IsProtectedAntivirus(int processId)
+    {
+        const int protectionLevelInfo = 7;
+        const uint antimalwareLight = 3;
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            return GetProcessInformation(handle, protectionLevelInfo, out var level, sizeof(uint)) && level == antimalwareLight;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    // ---------- What started a process ----------
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct ProcessEntry
+    {
+        public uint Size;
+        public uint Usage;
+        public uint ProcessId;
+        public IntPtr DefaultHeapId;
+        public uint ModuleId;
+        public uint Threads;
+        public uint ParentProcessId;
+        public int BasePriority;
+        public uint Flags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 260)] public string ExeFile;
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr CreateToolhelp32Snapshot(uint flags, uint processId);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32FirstW")]
+    private static extern bool Process32First(IntPtr snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode, EntryPoint = "Process32NextW")]
+    private static extern bool Process32Next(IntPtr snapshot, ref ProcessEntry entry);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetProcessTimes(IntPtr process, out long created, out long exited, out long kernel, out long user);
+
+    /// <summary>Every running process and the one that started it.</summary>
+    public static Dictionary<int, int> ParentIds()
+    {
+        var parents = new Dictionary<int, int>();
+        var snapshot = CreateToolhelp32Snapshot(0x2, 0);
+        if (snapshot == new IntPtr(-1)) return parents;
+        try
+        {
+            var entry = new ProcessEntry { Size = (uint)Marshal.SizeOf<ProcessEntry>() };
+            for (var more = Process32First(snapshot, ref entry); more; more = Process32Next(snapshot, ref entry))
+                parents[(int)entry.ProcessId] = (int)entry.ParentProcessId;
+        }
+        finally
+        {
+            CloseHandle(snapshot);
+        }
+        return parents;
+    }
+
+    public static DateTime? GetProcessStart(int processId)
+    {
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            return GetProcessTimes(handle, out var created, out _, out _, out _) ? DateTime.FromFileTimeUtc(created) : null;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
 
     /// <summary>Full path of a process's program, or null if it cannot be read (it exited, or it is protected).</summary>
     public static string? GetProcessPath(int processId)

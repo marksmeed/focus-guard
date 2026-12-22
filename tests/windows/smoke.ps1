@@ -18,6 +18,28 @@ function Send-FocusGuard([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
+# The list of authorities against Microsoft's list today, and against the programs on this machine. For information.
+$ours = Get-Content 'src/FocusGuard.Core/code-signing-roots.txt' | Where-Object { $_ -notlike '#*' } | ForEach-Object { ($_ -split ' ')[0] }
+try {
+    $theirs = & ./tools/code-signing-roots.ps1 | Where-Object { $_ -notlike '#*' }
+    Write-Host "NOTE  authorities: ours $(@($ours).Count), Microsoft's $(@($theirs).Count)"
+    $theirs | Where-Object { $ours -notcontains ($_ -split ' ')[0] } | ForEach-Object { Write-Host "ROOT+ $_" }
+    $prints = $theirs | ForEach-Object { ($_ -split ' ')[0] }
+    $ours | Where-Object { $prints -notcontains $_ } | ForEach-Object { Write-Host "ROOT- $_" }
+} catch { Write-Host "NOTE  Microsoft's list could not be read: $_" }
+$tops = @{}
+Get-ChildItem $env:ProgramFiles, ${env:ProgramFiles(x86)} -Recurse -Filter *.exe -ErrorAction SilentlyContinue | Get-Random -Count 60 | ForEach-Object {
+    $signature = Get-AuthenticodeSignature $_.FullName
+    if ($signature.Status -ne 'Valid' -or $signature.SignatureType -ne 'Authenticode') { return }
+    $chain = New-Object Security.Cryptography.X509Certificates.X509Chain
+    $chain.ChainPolicy.RevocationMode = 'NoCheck'; $chain.ChainPolicy.VerificationFlags = 'AllFlags'
+    $chain.Build($signature.SignerCertificate) | Out-Null
+    $top = $chain.ChainElements[$chain.ChainElements.Count - 1].Certificate
+    $print = ([Security.Cryptography.SHA256]::Create().ComputeHash($top.RawData) | ForEach-Object { $_.ToString('X2') }) -join ''
+    if ($ours -notcontains $print) { $tops["$print $($top.GetNameInfo('SimpleName', $false))"] = $_.FullName }
+}
+foreach ($top in $tops.Keys) { Write-Host "TOP   not on our list: $top ($($tops[$top]))" }
+
 $out = Resolve-Path 'out/FocusGuard'
 Push-Location $out
 .\install.ps1 -Pin 4821
@@ -57,10 +79,93 @@ if ($chrome) {
     $result = & $service check-app (Join-Path $fake 'chrome.exe')
     Check 'look-alike Chrome is not Chrome' ($result -contains 'rule=(none)') ($result -join ' ')
 } else { Write-Host 'SKIP  Chrome is not installed on this machine' }
+
+# A signature only counts when the authority at the top of its chain is on Microsoft's public list.
+$signTest = Join-Path $env:ProgramFiles 'Realtek\fgtest'
+New-Item -ItemType Directory -Force $signTest | Out-Null
+$own = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Realtek Semiconductor Corp, O=Realtek Semiconductor Corp' -CertStoreLocation Cert:\LocalMachine\My
+$own = Get-Item "Cert:\LocalMachine\My\$($own.Thumbprint)"
+$root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+$root.Open('ReadWrite'); $root.Add($own)
+$signed = Join-Path $signTest 'signed.exe'
+Copy-Item (Get-Command dotnet).Source $signed
+Set-AuthenticodeSignature $signed -Certificate $own | Out-Null
+$status = (Get-AuthenticodeSignature $signed).Status
+$result = & $service check-app $signed
+Check 'a signature from an authority not on the list is not used' (($status -eq 'Valid') -and ($result -contains 'publisher=(none)') -and ($result -contains 'helper=False')) "$status $($result -join ' ')"
+$root.Remove($own); $root.Close()
+Remove-Item "Cert:\LocalMachine\My\$($own.Thumbprint)" -ErrorAction SilentlyContinue
+
+# Every change to a file gives it a new stamp, even when its size and dates stay the same.
+function Get-Stamp($file) { (& $service check-app $file) | Where-Object { $_ -like 'stamp=*' } }
+$dates = Get-Item $signed | Select-Object LastWriteTimeUtc, CreationTimeUtc
+$stamp = Get-Stamp $signed
+$again = Get-Stamp $signed
+$bytes = [IO.File]::ReadAllBytes($signed); $bytes[200] = $bytes[200] -bxor 1; [IO.File]::WriteAllBytes($signed, $bytes)
+$item = Get-Item $signed; $item.LastWriteTimeUtc = $dates.LastWriteTimeUtc; $item.CreationTimeUtc = $dates.CreationTimeUtc
+$changed = Get-Stamp $signed
+Check 'a changed file has a new stamp' (($stamp -ne 'stamp=(none)') -and ($stamp -eq $again) -and ($stamp -ne $changed)) "$stamp, $again, $changed"
+Remove-Item (Join-Path $env:ProgramFiles 'Realtek') -Recurse -Force
+
 $result = & $service check-app (Join-Path $env:WINDIR 'explorer.exe')
+Write-Host "NOTE  $($result -like 'antivirus running=*')"
+$defender = Get-Process MsMpEng -ErrorAction SilentlyContinue
+if ($defender) { Check 'Windows says which antivirus is running' (($result -join ' ') -match 'MsMpEng\.exe') ($result -join ' ') }
+else { Write-Host 'SKIP  Microsoft Defender is not running on this machine' }
 Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join ' ')
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')
+
+# WebView2 is a web browser, so it is only left open for programs that may show web content, never from PowerShell.
+$webview = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
+if ($webview) {
+    $result = & $service check-app $webview.FullName
+    Check 'WebView2 is not left open by itself' ($result -contains 'helper=False') ($result -join ' ')
+    $started = Start-Process $webview.FullName -ArgumentList 'https://example.com' -PassThru
+    Start-Sleep -Seconds 3
+    if ($started.HasExited) { Write-Host 'NOTE  WebView2 started by hand closes by itself' }
+    else {
+        $started.Refresh()
+        Write-Host "NOTE  WebView2 started by hand stays open, window '$($started.MainWindowTitle)' $($started.MainWindowHandle)"
+        $result = & $service check-webview $started.Id
+        Check 'WebView2 from PowerShell is not left open' (($result -contains 'leftopen=False') -and (($result -join ' ') -match 'host=.*(pwsh|powershell)\.exe')) ($result -join ' ')
+        Stop-Process -Id $started.Id -Force -ErrorAction SilentlyContinue
+    }
+} else { Write-Host 'SKIP  WebView2 is not installed on this machine' }
+# Windows may keep its own copy as well (shown only).
+$own = "$env:WINDIR\System32\Microsoft-Edge-WebView\msedgewebview2.exe"
+if (Test-Path $own) { Write-Host "NOTE  Windows' own WebView2: $((& $service check-app $own) -join ' ') owner=$((Get-Acl $own).Owner)" }
+else { Write-Host "NOTE  Windows has no WebView2 of its own here" }
+# The program that started another has to be read correctly, whatever the program is.
+$child = Start-Process cmd.exe -ArgumentList '/c ping -n 20 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+$result = & $service check-webview $child.Id
+Check 'the program that started another is found' (($result -join ' ') -match 'host=.*(pwsh|powershell)\.exe') ($result -join ' ')
+Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
+
+$updater = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
+if (Test-Path $updater) {
+    $result = & $service check-app $updater
+    Check 'Edge updater is left open' ($result -contains 'helper=True') ($result -join ' ')
+}
+# Windows' own Store packages and the touch keyboard, as they really are here.
+$found = 0
+Get-ChildItem "$env:ProgramFiles\WindowsApps\*\*.exe" -ErrorAction SilentlyContinue | Where-Object { $_.FullName -match 'SecHealthUI|MicrosoftWindows\.|AppRuntime|WidgetsPlatform' } | Select-Object -First 8 | ForEach-Object {
+    $script:found++
+    $result = & $service check-app $_.FullName
+    Check "left open: $($_.FullName.Split('\')[3])\$($_.Name)" ($result -contains 'helper=True') ($result -join ' ')
+}
+$made = "$env:ProgramFiles\WindowsApps\MicrosoftWindows.FgTest_1.0.0.0_x64__cw5n1h2txyewy\game.exe"
+$result = & $service check-app $made
+Check 'a made-up Windows package is not left open' ($result -contains 'helper=False') ($result -join ' ')
+Write-Host "NOTE  $found programs in Windows' own Store packages"
+Get-ChildItem "$env:ProgramFiles\Common Files\microsoft shared\ink\*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
+    $result = & $service check-app $_.FullName; Write-Host "INK $($_.Name) $($result[1]) $($result[2])" }
+
+$reply = Send-FocusGuard @{ command = 'makeReport' }
+Check 'report needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
 
 # Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
 $ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
