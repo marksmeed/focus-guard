@@ -48,6 +48,7 @@ internal sealed class ParentForm : ChromeForm
     }
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
+    private readonly FlatButton _endLearning = new("End learning now", FlatButton.Kind.Secondary) { Visible = false };
     private readonly Segmented _duration = new() { Width = 520 };
     private readonly Card _nowRequests = new();
     private readonly FlowLayoutPanel _nowRequestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
@@ -74,10 +75,15 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlowLayoutPanel _requestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
 
     private readonly PhonesPage _phones;
+    private readonly FoundPage _found;
 
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _stopStartup = new() { Anchor = AnchorStyles.Right };
+    private readonly Label _learnHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _learnButton = new("Start learning…");
+    private readonly ToggleSwitch _sendUnknown = new() { Anchor = AnchorStyles.Right };
+    private readonly Label _sendHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _startupHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
     private readonly RadioCard _allowUnlisted = new("Allowed, except apps I block", "Anything not on a list can be used.");
@@ -160,6 +166,9 @@ internal sealed class ParentForm : ChromeForm
         FormClosed += (_, _) => _toastTimer.Dispose();
 
         _pages["now"] = BuildNowPage();
+        _found = new FoundPage(SendFoundAsync, ShowMessage);
+        _found.NotRight += async (_, item) => await NotRightAsync(item);
+        _pages["found"] = _found;
         _pages["apps"] = BuildAppsPage();
         _websites = new WebsitesPage(SendAsync);
         _pages["websites"] = _websites;
@@ -199,7 +208,7 @@ internal sealed class ParentForm : ChromeForm
         var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.Accent };
         foreach (var (key, glyph, text) in new[]
                  {
-                     ("now", Theme.Glyph.Home, "Now"), ("apps", Theme.Glyph.Apps, "Apps"),
+                     ("now", Theme.Glyph.Home, "Now"), ("found", Theme.Glyph.Search, "What we found"), ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
                      ("schedule", Theme.Glyph.Calendar, "Schedule"),
                      ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
@@ -213,6 +222,13 @@ internal sealed class ParentForm : ChromeForm
             _nav.Add(item);
             list.Controls.Add(item);
         }
+
+        // All the pages fit without scrolling, down to the smallest window.
+        list.Resize += (_, _) =>
+        {
+            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 30 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            foreach (var item in _nav) (item.Height, item.Margin) = (height, new Padding(0, 0, 0, 2));
+        };
 
         var footer = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 76, FlowDirection = FlowDirection.TopDown, BackColor = Theme.Accent, Padding = Padding.Empty, WrapContents = false };
         // Closes the panel, so the PIN is needed to open it again.
@@ -252,6 +268,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (k, page) in _pages) page.Visible = k == key;
         foreach (var item in _nav) item.Selected = item.Key == key;
         if (key == "activity") _ = LoadActivityAsync();
+        if (key == "found") _ = _found.LoadAsync();
     }
 
     private static Label PageTitle(string text) => new()
@@ -288,7 +305,9 @@ internal sealed class ParentForm : ChromeForm
         _statusTitle.Anchor = AnchorStyles.Left | AnchorStyles.Bottom;
         _statusSub.Anchor = AnchorStyles.Left | AnchorStyles.Top;
         var right = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, BackColor = Theme.CardBg, WrapContents = false };
-        right.Controls.AddRange(new Control[] { _toggle, _endNow });
+        right.Controls.AddRange(new Control[] { _endLearning, _toggle, _endNow });
+        _endLearning.Margin = new Padding(0, 0, 12, 0);
+        _toggle.Margin = new Padding(3, 6, 3, 3);
         statusGrid.Controls.Add(_statusBadge, 0, 0);
         statusGrid.SetRowSpan(_statusBadge, 2);
         statusGrid.Controls.Add(_statusTitle, 1, 0);
@@ -302,8 +321,9 @@ internal sealed class ParentForm : ChromeForm
             var turnOn = !_last.Enabled;
             if (turnOn) ShowMessage(true, "Checking what is running first. This can take a minute.");
             await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = turnOn },
-                turnOn ? "Blocking is on." : "Blocking is off (setup mode). Nothing will be closed.");
+                turnOn ? "Blocking is on." : "Blocking is off. Nothing will be closed.");
         };
+        _endLearning.Click += async (_, _) => await EndLearningAsync();
         _endNow.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides }, "Ended. Normal rules apply again.");
 
         // Today so far: a strip of small counts, with a link to the Activity page.
@@ -486,7 +506,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Book, Theme.Accent, Theme.AccentLight);
             title = $"Homework mode until {Format.When(s.ModeUntil!.Value)}";
-            sub = "Only always-allowed apps work";
+            sub = s.Learning is null ? "Only always-allowed apps work" : "Blocked and timed apps are closed. Programs on no list stay open while learning";
         }
         else if (unlocks.Count > 0)
         {
@@ -500,8 +520,20 @@ internal sealed class ParentForm : ChromeForm
         else if (!s.Enabled)
         {
             _statusBadge.Set(Theme.Glyph.Shield, Theme.Warn, Theme.WarnBg);
-            title = "Setup mode: nothing is blocked";
-            sub = "FocusGuard is listing the apps. Sort them, then turn blocking on";
+            title = "Blocking is off";
+            sub = s.Learning is { Finished: false } ? "Nothing is closed. FocusGuard is still learning about this PC" : "Nothing is closed. Sort the apps, then turn blocking on";
+        }
+        else if (s.Learning is { Finished: true } done)
+        {
+            _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
+            title = "Finished learning. Programs on no list are still open";
+            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "program needs" : "programs need")} you on the What we found page" : "Press Start blocking when you’re ready";
+        }
+        else if (s.Learning is { } learning)
+        {
+            _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
+            title = $"Learning about this PC: {Learning.LeftText(learning.Until, now)}";
+            sub = "It won’t close anything you haven’t blocked or timed";
         }
         else
         {
@@ -516,11 +548,62 @@ internal sealed class ParentForm : ChromeForm
         _toggle.Visible = !overrideRunning;
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
+        _endLearning.Visible = !overrideRunning && s.Learning is not null;
+        _endLearning.SetText(s.Learning is { Finished: true } ? "Start blocking" : "End learning now");
+        _endLearning.SetKind(s.Learning is { Finished: true } ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary);
 
         var asks = Asks.From(s.PendingRequests);
         _nowRequests.Visible = asks.Count > 0;
         _nowRequestsTitle.Text = $"Requests ({asks.Count})";
         FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
+    }
+
+    // ---------- Learning ----------
+
+    private async Task EndLearningAsync()
+    {
+        if (_last?.Learning is not { } learning) return;
+        var need = learning.NeedYou is { } n and > 0 ? $"{n} {(n == 1 ? "program still needs" : "programs still need")} you on the What we found page. " : "";
+        if (MessageBox.Show(this,
+                (learning.Finished ? "Start blocking now?" : "End learning now and start blocking?") + "\n\n" + need +
+                "FocusGuard first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +
+                (_last.DefaultGroup == Group.Always
+                    ? "Other programs on no list can still be opened, because that is your setting."
+                    : "After that, any other program on no list is closed when it’s opened."),
+                "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        _endLearning.SetBusy("Checking…");
+        await SendAsync(new IpcRequest { Command = IpcCommands.EndLearning }, "Learning has ended and blocking is on.");
+        if (!IsDisposed) _endLearning.SetBusy(null);
+        if (_last is { } status && !IsDisposed) ShowNowStatus(status);
+    }
+
+    private async Task StartLearningAsync()
+    {
+        if (MessageBox.Show(this,
+                $"Learn about this PC for {Learning.Days} days?\n\nPrograms on no list stay open until you end it. Anything you’ve blocked or timed keeps its rules.",
+                "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        await SendAsync(new IpcRequest { Command = IpcCommands.StartLearning }, $"FocusGuard is learning about this PC for {Learning.Days} days.");
+    }
+
+    /// <summary>For the "What we found" page: adds the PIN, and shows any change of settings on the other pages.</summary>
+    private async Task<IpcResponse> SendFoundAsync(IpcRequest request)
+    {
+        _idle.Reset();
+        var response = await SendChecked(request with { Pin = _pin });
+        if (response is { Ok: true, Status: { } status } && !IsDisposed) ShowStatus(status);
+        return response;
+    }
+
+    private async Task NotRightAsync(FoundItem item)
+    {
+        UseWaitCursor = true;
+        var made = await SendFoundAsync(new IpcRequest { Command = IpcCommands.MakeFeedback, ExePath = item.Path });
+        if (IsDisposed) return;
+        UseWaitCursor = false;
+        if (IsLocked) return;
+        if (!made.Ok || made.Report is null) { ShowMessage(false, made.Error ?? "The message couldn’t be made."); return; }
+        using var dialog = new ReportDialog(made.Report, _pin, item.Name);
+        if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "Sent. Thank you.");
     }
 
     // ---------- Requests ----------
@@ -780,6 +863,43 @@ internal sealed class ParentForm : ChromeForm
         unlisted.Controls.Add(checkRow);
         unlisted.Controls.Add(unlistedTitle);
 
+        var learnCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var learnGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        learnGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        learnGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var learnText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        learnText.Controls.Add(Theme.Label("Learn about this PC", Theme.CardTitle));
+        _learnHint.MaximumSize = new Size(460, 0);
+        learnText.Controls.Add(_learnHint);
+        _learnButton.Anchor = AnchorStyles.Right;
+        _learnButton.Click += async (_, _) => await StartLearningAsync();
+        learnGrid.Controls.Add(learnText, 0, 0);
+        learnGrid.Controls.Add(_learnButton, 1, 0);
+        learnCard.Controls.Add(learnGrid);
+
+        var sendCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var sendGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        sendGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sendGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var sendText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        sendText.Controls.Add(Theme.Label("Send the names of programs we don’t know", Theme.CardTitle));
+        _sendHint.MaximumSize = new Size(520, 0);
+        sendText.Controls.Add(_sendHint);
+        var seeNames = new LinkLabel { Text = "See the names", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Margin = new Padding(3, 4, 3, 0) };
+        seeNames.LinkClicked += (_, _) => { _found.ShowNames(); ShowPage("found"); };
+        sendText.Controls.Add(seeNames);
+        _sendUnknown.AccessibleName = "Send the names of programs we don’t know";
+        _sendUnknown.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = _last.SendUnknown != true;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = on },
+                on ? "Turned on. Nothing is sent for a day, so you can look at the names first." : "No names will be sent.");
+        };
+        sendGrid.Controls.Add(sendText, 0, 0);
+        sendGrid.Controls.Add(_sendUnknown, 1, 0);
+        sendCard.Controls.Add(sendGrid);
+
         var pinCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var pinGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         pinGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -848,10 +968,10 @@ internal sealed class ParentForm : ChromeForm
 
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 192),
-            (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (learnCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 678);
+        page.AutoScrollMinSize = new Size(0, 924);
         return page;
     }
 
@@ -919,7 +1039,8 @@ internal sealed class ParentForm : ChromeForm
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
-                     "If you press Send a report on the Activity page, the list of closed programs it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
+                     "If you press Send a report or Not right?, what it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
+                     "If you said yes to sending the names of programs FocusGuard doesn’t know, each one goes to focusguard.uk by itself: its name, maker, version, kind of folder and file fingerprint. Nothing says whose PC it came from. The names and the switch are in Settings.",
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
@@ -933,10 +1054,10 @@ internal sealed class ParentForm : ChromeForm
         credits.Margin = new Padding(4, 4, 0, 0);
 
         var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (support, SizeType.Absolute, 124),
-            (privacy, SizeType.Absolute, 284), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
+            (privacy, SizeType.Absolute, 334), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 700);
+        page.AutoScrollMinSize = new Size(0, 750);
         return page;
     }
 
@@ -1021,6 +1142,15 @@ internal sealed class ParentForm : ChromeForm
         _apps.SetGroups(status.Groups);
         ShowSeenApps(status.SeenApps);
         _websites.ShowStatus(status);
+        _found.ShowStatus(status);
+        foreach (var item in _nav) if (item.Key == "found") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
+        _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
+            : plan.Finished ? "FocusGuard has finished learning. Programs on no list stay open until you press Start blocking on the Now page."
+            : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
+        _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");
+        _sendUnknown.Checked = status.SendUnknown == true;
+        _sendHint.Text = "Helps us find out what they do. Only the name, maker, version, kind of folder and file fingerprint, never whose PC it is." +
+            (status is { SendUnknown: true, SendUnknownFrom: { } from } && from > DateTimeOffset.Now ? $" Nothing is sent before {Format.When(from)}." : "");
         ShowGroups(status.Groups);
         _phones.ShowStatus(status);
         var asks = Asks.From(status.PendingRequests);

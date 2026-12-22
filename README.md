@@ -14,9 +14,16 @@ Every app and website is in one of three groups:
 Apps and sites that aren't on any list are **blocked by default**. The Parent panel can switch this to
 **allow everything except what I block** (`defaultGroup` in the settings).
 
-**Setup mode.** A fresh install starts with blocking off. Nothing is closed, but FocusGuard lists every app that
-runs. In the Parent panel, select apps from that list and press **Always allow** or **Block**, then press
-**Turn blocking on** (all need the PIN). Blocking can be turned off again the same way.
+**Learning mode.** A fresh install learns about the PC for 7 days (`learning` in the settings). Apps the parent has
+blocked or timed follow their rules, and apps on no list stay open. The **What we found** page says what each program
+does (the `guide` part of `known-programs.json`) and suggests what to do with it; nothing changes until the parent
+accepts. Blocking of apps on no list never starts by itself: after the 7 days FocusGuard tells the parent, then reminds
+them every 3 days. A parent can skip learning in Setup, or end it at any time with the PIN. Either way the running
+programs are checked first, and ones FocusGuard doesn't know stay open until they are sorted.
+
+**Unknown programs.** If the parent says yes in Setup, the PC sends the names of programs it doesn't know to
+`server/api/programs.php`, from a day later: name, maker, version, kind of folder and file fingerprint, one program at a
+time, with nothing that says whose PC it is.
 
 Parent overrides, all with an end time:
 
@@ -109,7 +116,7 @@ A parent can set when the PC itself can be used, on the **Schedule** page under 
 
 1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
 2. Double-click **Install.cmd** and say yes to the administrator prompt. It asks which Windows account to apply
-   to and for a parent PIN, then installs. FocusGuard starts in setup mode, so nothing is closed yet.
+   to and for a parent PIN, then installs. Blocking starts off, so nothing is closed yet.
 3. Let your son use the PC as normal for a day or two, then right-click the shield icon in the taskbar, open
    **Parent…**, sort the apps it has seen, and turn blocking on.
 
@@ -195,7 +202,8 @@ The private signing key is not in this repository. Anyone holding it can push so
 `FocusGuard-Setup-<version>.exe` (built by `tools/make-release.sh`) is the normal way to install. It's a small
 .NET Framework 4.8 program (built into Windows 10 and 11) with the app's zip inside. It asks for administrator rights, then:
 
-- **New PC:** which account is the child's, a parent PIN, and whether to start blocking straight away or in setup mode.
+- **New PC:** which account is the child's, a parent PIN, whether to learn about the PC for 7 days or start blocking now, and whether to send
+  the names of unknown programs (yes or no, with neither chosen).
 - **Settings kept from before:** the old PIN, then reinstalls with those settings.
 - **Already installed:** update in place (PIN), or remove it, with the choice to keep settings.
 

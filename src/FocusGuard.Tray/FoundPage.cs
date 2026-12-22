@@ -1,0 +1,505 @@
+using System.Drawing.Drawing2D;
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>
+/// The Parent panel's "What we found" page: the programs on this PC with what each one does and a suggestion, grouped by
+/// that suggestion. The parent can change any of them, then accept the group with one button. Nothing is applied before.
+/// It also shows the names that are sent when the parent said yes to that.
+/// </summary>
+internal sealed class FoundPage : UserControl
+{
+    private enum View { LeaveOpen, SetTimes, Block, YouChoose, Sorted, ToSend }
+
+    private readonly Func<IpcRequest, Task<IpcResponse>> _send;
+    private readonly Action<bool, string?> _say;
+    private readonly Label _title = new() { Text = "What we found", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
+    private readonly Label _summary = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly LinkLabel _names = new() { AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Anchor = AnchorStyles.Right, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+    private readonly SearchBox _search = new() { Width = 260 };
+    private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
+    private readonly FoundList _list = new() { Dock = DockStyle.Fill };
+    private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _accept = new("Leave all of these open", FlatButton.Kind.Primary);
+    private readonly ToggleSwitch _sending = new();
+    private View _view = View.LeaveOpen;
+    private bool _chosenView;
+    private bool _loading;
+    private List<FoundItem> _items = new();
+    private StatusInfo? _status;
+
+    /// <summary>What the parent picked, by path, until it is saved.</summary>
+    private readonly Dictionary<string, (Group Group, string? GroupId)> _picked = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The parent says a suggestion isn't right.</summary>
+    public event EventHandler<FoundItem>? NotRight;
+
+    /// <param name="send">Sends a request to the service with the PIN.</param>
+    /// <param name="say">Shows a message at the bottom of the panel.</param>
+    public FoundPage(Func<IpcRequest, Task<IpcResponse>> send, Action<bool, string?> say)
+    {
+        (_send, _say) = (send, say);
+        BackColor = Theme.WindowBg;
+        Font = Theme.Body;
+
+        var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
+        _search.Location = new Point(10, 4);
+        _search.Box.PlaceholderText = "Search programs";
+        _search.Box.TextChanged += (_, _) => Fill();
+        searchHolder.Controls.Add(_search);
+        header.Controls.Add(_title);
+        header.Controls.Add(searchHolder);
+
+        _summary.AutoSize = false;
+        _summary.AutoEllipsis = true;
+        _summary.TextAlign = ContentAlignment.MiddleLeft;
+
+        _names.LinkClicked += (_, _) => ShowNames();
+        var summaryRow = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        summaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        summaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        summaryRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _summary.Dock = DockStyle.Fill;
+        summaryRow.Controls.Add(_summary, 0, 0);
+        summaryRow.Controls.Add(_names, 1, 0);
+
+        var pills = new FlowLayoutPanel { BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0), Margin = Padding.Empty };
+        foreach (var view in new[] { View.LeaveOpen, View.SetTimes, View.Block, View.YouChoose, View.Sorted })
+        {
+            var pill = new ParentForm.FilterPill(NameOf(view)) { Selected = view == _view };
+            pill.Click += (_, _) => { _chosenView = true; Show(view); };
+            _pills[view] = pill;
+            pills.Controls.Add(pill);
+        }
+
+        var listCard = new Card { Padding = new Padding(1), Margin = new Padding(0, 0, 0, 10) };
+        listCard.Controls.Add(_list);
+        _list.Picked += (_, e) => { _picked[e.Item.Path] = (e.Group, e.GroupId); Fill(); };
+        _list.NotRight += (_, item) => NotRight?.Invoke(this, item);
+        _list.SendChanged += async (_, item) => await SetSendAsync(item);
+
+        var bar = new Card { Padding = new Padding(16, 10, 12, 10), Margin = Padding.Empty };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _hint.AutoSize = false;
+        _hint.Dock = DockStyle.Fill;
+        _hint.TextAlign = ContentAlignment.MiddleLeft;
+        _accept.Anchor = _sending.Anchor = AnchorStyles.Right;
+        _sending.AccessibleName = "Send the names of unknown programs";
+        _accept.Click += async (_, _) => await AcceptAsync();
+        _sending.Toggled += async (_, _) => await ToggleSendingAsync();
+        grid.Controls.Add(_hint, 0, 0);
+        grid.Controls.Add(_sending, 1, 0);
+        grid.Controls.Add(_accept, 2, 0);
+        bar.Controls.Add(grid);
+
+        var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
+        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        foreach (var (control, type, size) in new (Control, SizeType, float)[]
+                 {
+                     (header, SizeType.Absolute, 50), (summaryRow, SizeType.Absolute, 26), (pills, SizeType.Absolute, 46), (listCard, SizeType.Percent, 100), (bar, SizeType.Absolute, 64),
+                 })
+        {
+            rows.RowStyles.Add(new RowStyle(type, size));
+            control.Dock = DockStyle.Fill;
+            rows.Controls.Add(control);
+        }
+        Controls.Add(rows);
+        Fill();
+    }
+
+    private static string NameOf(View view) => view switch
+    {
+        View.LeaveOpen => "Leave open",
+        View.SetTimes => "Set times",
+        View.Block => "Block",
+        View.YouChoose => "You choose",
+        _ => "Sorted",
+    };
+
+    public void ShowStatus(StatusInfo status)
+    {
+        _status = status;
+        _list.Groups = status.Groups;
+        _sending.Checked = status.SendUnknown == true;
+        Fill();
+    }
+
+    /// <summary>Opens the page at the names to send, from Settings.</summary>
+    public void ShowNames()
+    {
+        _chosenView = true;
+        Show(View.ToSend);
+    }
+
+    private void Show(View view)
+    {
+        _view = view;
+        foreach (var (v, pill) in _pills) pill.Selected = v == view;
+        Fill();
+    }
+
+    /// <summary>Asks the service what it found. The first time it looks at every program, so it can take a minute.</summary>
+    public async Task LoadAsync()
+    {
+        if (_loading) return;
+        _loading = true;
+        Fill();
+        var response = await _send(new IpcRequest { Command = IpcCommands.WhatWeFound });
+        _loading = false;
+        if (IsDisposed) return;
+        if (response.Found is { } found) SetFound(found);
+        else
+        {
+            _say(false, response.Error);
+            Fill();
+        }
+    }
+
+    internal void SetFound(List<FoundItem> found)
+    {
+        _items = found;
+        // Start where there is something to do.
+        if (!_chosenView)
+            _view = new[] { View.LeaveOpen, View.SetTimes, View.Block, View.YouChoose }.Cast<View?>().FirstOrDefault(v => _items.Any(i => ViewOf(i) == v)) ?? View.Sorted;
+        Show(_view);
+    }
+
+    private static View ViewOf(FoundItem item) => item.Decided || item.AlwaysOpen ? View.Sorted : item.Advice switch
+    {
+        Advice.LeaveOpen => View.LeaveOpen,
+        Advice.SetTimes => View.SetTimes,
+        Advice.Block => View.Block,
+        _ => View.YouChoose,
+    };
+
+    /// <summary>What the page suggests, or where a sorted program is now. Null when the parent has to choose.</summary>
+    private (Group Group, string? GroupId)? Suggested(FoundItem item)
+    {
+        if (item.AlwaysOpen) return (Group.Always, null);
+        if (item.Decided) return item.Group is { } now ? (now, now == Group.Scheduled ? item.InGroupId : null) : null;
+        var group = _status?.Groups.FirstOrDefault(g => g.Id == item.GroupId);
+        return item.Advice switch
+        {
+            Advice.LeaveOpen => group is { AlwaysAllowed: true } ? (Group.Scheduled, group.Id) : (Group.Always, null),
+            Advice.SetTimes when group is not null => (Group.Scheduled, group.Id),
+            Advice.Block => (Group.Blocked, null),
+            _ => null,
+        };
+    }
+
+    private (Group Group, string? GroupId)? ChoiceFor(FoundItem item) => _picked.TryGetValue(item.Path, out var picked) ? picked : Suggested(item);
+
+    /// <summary>What the button would save: the choices on show that aren't how things already are.</summary>
+    private List<FoundChoice> ToSave() => _view == View.ToSend ? new() : Shown()
+        .Where(i => !i.AlwaysOpen && ChoiceFor(i) is not null && (!i.Decided || ChoiceFor(i) != Suggested(i)))
+        .Select(i => new FoundChoice(i.Path, ChoiceFor(i)!.Value.Group, ChoiceFor(i)!.Value.GroupId)).ToList();
+
+    private List<FoundItem> Shown()
+    {
+        var term = _search.Box.Text.Trim();
+        return _items.Where(i => (_view == View.ToSend ? i is { Send: not null } : ViewOf(i) == _view) &&
+                (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || i.What.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
+                 (i.Company ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase)))
+            .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private void Fill()
+    {
+        foreach (var (view, pill) in _pills)
+        {
+            var n = _items.Count(i => ViewOf(i) == view);
+            pill.Text = n > 0 ? $"{NameOf(view)} ({n})" : NameOf(view);
+            pill.Visible = n > 0 || view == _view;
+        }
+        var names = _items.Count(i => i.Send is not null);
+        _names.Text = $"Names to send ({names})";
+        _names.Visible = names > 0;
+        var unknown = _items.Count(i => !i.Known && !i.AlwaysOpen);
+        var need = _items.Count(i => ViewOf(i) != View.Sorted);
+        var sorted = _items.Count - need;
+        _summary.Text = _loading && _items.Count == 0 ? "Looking at the programs on this PC. The first time can take a minute."
+            : _items.Count == 0 ? "" :
+            (sorted == 1 ? "1 program is sorted" : $"{sorted} programs are sorted") + (need == 0 ? "." : $" and {need} {(need == 1 ? "needs" : "need")} you.") +
+            (unknown == 0 ? "" : unknown == 1 ? " We don’t know 1 of them yet." : $" We don’t know {unknown} of them yet.");
+
+        _list.Sending = _view == View.ToSend;
+        _list.EmptyText = _loading && _items.Count == 0 ? "Looking at each program…"
+            : _search.Box.Text.Trim().Length > 0 ? "No programs match."
+            : _view switch
+            {
+                View.ToSend => "There are no names to send.",
+                View.Sorted => "Nothing is sorted yet.",
+                _ => "Nothing here needs you.",
+            };
+        _list.SetItems(Shown().Select(i => (i, ChoiceFor(i))).ToList());
+
+        _accept.Visible = _view != View.ToSend;
+        _sending.Visible = _view == View.ToSend;
+        if (_view == View.ToSend)
+        {
+            _hint.Text = _status switch
+            {
+                { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}. Take off anything you’d rather keep to yourself.",
+                { SendUnknown: true } => "Sending is on. Names go a few at a time over the day, with nothing that says whose PC it is.",
+                _ => "Sending is off. Read the list, take off anything private, then turn it on to help us find out what these are.",
+            };
+            return;
+        }
+        var save = ToSave();
+        var changed = save.Any(c => _picked.ContainsKey(c.Path));
+        _accept.Enabled = save.Count > 0;
+        _accept.SetText(save.Count == 0 ? "Save" : changed || _view is View.YouChoose or View.Sorted ? $"Save {save.Count} choice{(save.Count == 1 ? "" : "s")}" : _view switch
+        {
+            View.LeaveOpen => save.Count == 1 ? "Leave it open" : $"Leave all {save.Count} open",
+            View.SetTimes => save.Count == 1 ? "Set its times" : $"Set times for all {save.Count}",
+            _ => save.Count == 1 ? "Block it" : $"Block all {save.Count}",
+        });
+        _hint.Text = _view switch
+        {
+            View.YouChoose => "These depend on your family, or we don’t know them. Choose for each one, then save.",
+            View.Sorted => "These are already on a list, or this PC needs them.",
+            _ => "Change any you don’t agree with first. Nothing happens until you press the button.",
+        };
+    }
+
+    private async Task AcceptAsync()
+    {
+        var choices = ToSave();
+        if (choices.Count == 0) return;
+        _accept.SetBusy("Saving…");
+        var response = await _send(new IpcRequest { Command = IpcCommands.AcceptFound, Choices = choices });
+        if (IsDisposed) return;
+        _accept.SetBusy(null);
+        if (!response.Ok) { _say(false, response.Error); return; }
+        foreach (var choice in choices) _picked.Remove(choice.Path);
+        _chosenView = false;
+        if (response.Found is { } found) SetFound(found);
+        _say(true, choices.Count == 1 ? "1 program sorted." : $"{choices.Count} programs sorted.");
+    }
+
+    private async Task ToggleSendingAsync()
+    {
+        var on = _status?.SendUnknown != true;
+        // The parent has the list in front of them here, so there is no need to wait a day.
+        var response = await _send(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = on, Confirmed = on });
+        _say(response.Ok, response.Ok ? on ? "Names of unknown programs will be sent. Thank you." : "No names will be sent." : response.Error);
+    }
+
+    private async Task SetSendAsync(FoundItem item)
+    {
+        var response = await _send(new IpcRequest { Command = IpcCommands.SetSendProgram, ExePath = item.Path, Enabled = item.LeftOut });
+        if (IsDisposed) return;
+        if (!response.Ok) { _say(false, response.Error); return; }
+        _items = _items.Select(i => i.Path.Equals(item.Path, StringComparison.OrdinalIgnoreCase) ? i with { LeftOut = !item.LeftOut } : i).ToList();
+        Fill();
+    }
+}
+
+/// <summary>The parent picked where one program goes.</summary>
+internal sealed class FoundPickedEventArgs(FoundItem item, Group group, string? groupId) : EventArgs
+{
+    public FoundItem Item { get; } = item;
+    public Group Group { get; } = group;
+    public string? GroupId { get; } = groupId;
+}
+
+/// <summary>
+/// The rows of the "What we found" page: icon, name and maker, what it does, and the choice with a menu to change it.
+/// For the names to send, each row shows everything that would be sent instead.
+/// </summary>
+internal sealed class FoundList : Control
+{
+    private const int RowHeight = 68;
+    private const int ChoiceWidth = 200;
+
+    private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5, Visible = false };
+    private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
+    private List<(FoundItem Item, (Group Group, string? GroupId)? Choice)> _rows = new();
+    private int _hover = -1;
+
+    public FoundList()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
+        BackColor = Theme.CardBg;
+        Font = Theme.Body;
+        Controls.Add(_scroll);
+        _scroll.ValueChanged += (_, _) => Invalidate();
+    }
+
+    public List<AppGroup> Groups { get; set; } = new();
+    /// <summary>Shows what would be sent about each program.</summary>
+    public bool Sending { get; set; }
+    public string EmptyText { get; set; } = "";
+
+    public event EventHandler<FoundPickedEventArgs>? Picked;
+    public event EventHandler<FoundItem>? NotRight;
+    public event EventHandler<FoundItem>? SendChanged;
+
+    public void SetItems(List<(FoundItem Item, (Group Group, string? GroupId)? Choice)> rows)
+    {
+        _rows = rows;
+        UpdateScroll();
+        Invalidate();
+    }
+
+    private int ContentWidth => Width - (_scroll.Visible ? _scroll.Width : 0);
+
+    private void UpdateScroll()
+    {
+        var total = _rows.Count * RowHeight;
+        var visible = Math.Max(1, Height);
+        _scroll.Visible = total > visible;
+        _scroll.Maximum = Math.Max(0, total - 1);
+        _scroll.LargeChange = visible;
+        _scroll.Value = _scroll.Visible ? Math.Min(_scroll.Value, Math.Max(0, total - visible)) : 0;
+    }
+
+    protected override void OnResize(EventArgs e)
+    {
+        base.OnResize(e);
+        UpdateScroll();
+    }
+
+    protected override void OnMouseWheel(MouseEventArgs e)
+    {
+        base.OnMouseWheel(e);
+        if (_scroll.Visible) _scroll.Value = Math.Clamp(_scroll.Value - Math.Sign(e.Delta) * RowHeight * 2, 0, Math.Max(0, _rows.Count * RowHeight - Height));
+    }
+
+    private int RowAt(int y)
+    {
+        var i = (y + _scroll.Value) / RowHeight;
+        return i >= 0 && i < _rows.Count ? i : -1;
+    }
+
+    private Rectangle RowBounds(int i) => new(0, i * RowHeight - _scroll.Value, ContentWidth, RowHeight);
+    private static Rectangle ChoiceBounds(Rectangle row) => new(row.Right - ChoiceWidth - 12, row.Y + 8, ChoiceWidth, 30);
+    private static Rectangle NotRightBounds(Rectangle row) => new(row.Right - ChoiceWidth - 12, row.Y + 42, ChoiceWidth, 18);
+
+    private bool CanChoose(FoundItem item) => Sending ? !item.Sent : !item.AlwaysOpen;
+
+    protected override void OnMouseMove(MouseEventArgs e)
+    {
+        base.OnMouseMove(e);
+        var i = RowAt(e.Y);
+        Cursor = i >= 0 && ((ChoiceBounds(RowBounds(i)).Contains(e.Location) && CanChoose(_rows[i].Item)) || (!Sending && NotRightBounds(RowBounds(i)).Contains(e.Location)))
+            ? Cursors.Hand : Cursors.Default;
+        if (i == _hover) return;
+        _hover = i;
+        // The line may be too long for a narrow window, so the tip has all of it.
+        _tip.SetToolTip(this, i < 0 ? "" : Sending ? "" : $"{_rows[i].Item.What}{Environment.NewLine}{_rows[i].Item.Path}");
+        Invalidate();
+    }
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        _hover = -1;
+        _tip.SetToolTip(this, "");
+        Invalidate();
+    }
+
+    protected override void OnMouseClick(MouseEventArgs e)
+    {
+        base.OnMouseClick(e);
+        Focus();
+        var i = RowAt(e.Y);
+        if (i < 0) return;
+        var (item, choice) = _rows[i];
+        if (!Sending && e.Button == MouseButtons.Left && NotRightBounds(RowBounds(i)).Contains(e.Location)) { NotRight?.Invoke(this, item); return; }
+        var button = ChoiceBounds(RowBounds(i));
+        if (!CanChoose(item) || (e.Button == MouseButtons.Left && !button.Contains(e.Location))) return;
+        if (Sending) { SendChanged?.Invoke(this, item); return; }
+
+        var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
+        void Add(string text, Group group, string? groupId) => menu.Items.Add(new ToolStripMenuItem(text, null, (_, _) => Picked?.Invoke(this, new FoundPickedEventArgs(item, group, groupId)))
+        {
+            Font = choice == (group, groupId) ? Theme.BodyBold : Theme.Body,
+        });
+        Add("Leave open", Group.Always, null);
+        foreach (var g in Groups) Add(g.Label, Group.Scheduled, g.Id);
+        Add("Block", Group.Blocked, null);
+        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
+        menu.Show(this, e.Button == MouseButtons.Right ? e.Location : new Point(button.X, button.Bottom + 2));
+    }
+
+    private (Color Fore, Color Back, string Text) Pill(FoundItem item, (Group Group, string? GroupId)? choice)
+    {
+        if (Sending)
+            return item.Sent ? (Theme.Ok, Theme.OkBg, "Sent") : item.LeftOut ? (Theme.Neutral, Theme.NeutralBg, "Won’t be sent") : (Theme.Ok, Theme.OkBg, "On the list to send");
+        if (item.AlwaysOpen) return (Theme.Ok, Theme.OkBg, "Always open");
+        if (choice is not { } c) return (Theme.Neutral, Theme.NeutralBg, "Choose…");
+        return c.Group switch
+        {
+            Group.Always => (Theme.Ok, Theme.OkBg, "Leave open"),
+            Group.Blocked => (Theme.Stop, Theme.StopBg, "Block"),
+            _ when Groups.FirstOrDefault(g => g.Id == c.GroupId) is { } g => g.AlwaysAllowed ? (Theme.Ok, Theme.OkBg, g.Label) : (Theme.Warn, Theme.WarnBg, g.Label),
+            _ => (Theme.Warn, Theme.WarnBg, "At set times"),
+        };
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(BackColor);
+        if (_rows.Count == 0)
+        {
+            TextRenderer.DrawText(g, EmptyText, Theme.Body, new Rectangle(0, 0, ContentWidth, 90), Theme.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
+        const TextFormatFlags line = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+        using var border = new Pen(Theme.Border);
+        for (var i = Math.Max(0, _scroll.Value / RowHeight); i < _rows.Count && RowBounds(i).Y < Height; i++)
+        {
+            var (item, choice) = _rows[i];
+            var row = RowBounds(i);
+            if (i == _hover)
+                using (var hover = new SolidBrush(Theme.WindowBg)) g.FillRectangle(hover, row);
+            if (i < _rows.Count - 1) g.DrawLine(border, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
+
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(AppIcons.For(item.Path, item.Name, 32), row.X + 16, row.Y + 16, 32, 32);
+
+            var x = row.X + 62;
+            var width = ChoiceBounds(row).X - x - 12;
+            var name = Sending ? item.Send!.Name : item.Name;
+            var company = Sending ? item.Send!.Company : item.Company ?? "No company has signed it";
+            var nameWidth = Math.Min(width, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
+            TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(x, row.Y + 5, nameWidth, 22), Theme.Text, line);
+            if (width - nameWidth > 60) TextRenderer.DrawText(g, company, Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
+            var (what, note) = Sending
+                ? ($"{(item.Send!.Version.Length > 0 ? $"Version {item.Send.Version}. " : "")}Kind of folder: {item.Send.Folder}", $"File fingerprint: {item.Send.Sha256}")
+                : (item.What, item.WouldClose && !item.Decided ? "Blocking programs on no list would close this one" : "");
+            TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, 20), Theme.Text, line);
+            TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Y + 45, width, 17), Sending ? Theme.TextSecondary : Theme.Warn, line);
+
+            var (fore, back, text) = Pill(item, choice);
+            var button = ChoiceBounds(row);
+            if (CanChoose(item))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using var path = Theme.Rounded(new Rectangle(button.X, button.Y, button.Width - 1, button.Height - 1), 6);
+                using var white = new SolidBrush(Color.White);
+                g.FillPath(white, path);
+                g.DrawPath(border, path);
+            }
+            Theme.DrawPill(g, Rectangle.Inflate(button, -4, -3), fore, back, text, Theme.Hint);
+            if (CanChoose(item))
+            {
+                if (Sending)
+                    TextRenderer.DrawText(g, item.LeftOut ? "Put back" : "Take off", Theme.Hint, new Rectangle(button.X, row.Y + 42, ChoiceWidth, 18), Theme.Accent, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                else
+                    using (var chevron = Theme.Icon(9f))
+                        TextRenderer.DrawText(g, Theme.Glyph.ChevronDown, chevron, new Rectangle(button.Right - 28, button.Y, 24, button.Height), Theme.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            }
+            if (!Sending) TextRenderer.DrawText(g, "Not right?", Theme.Hint, NotRightBounds(row), Theme.Accent, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+        }
+    }
+}

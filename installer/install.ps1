@@ -12,7 +12,7 @@
 .PARAMETER Harden
   Lock the services so that even an administrator can't stop them from Services or Task Manager.
 .PARAMETER StartEnabled
-  Start blocking straight away. Without it, FocusGuard starts in setup mode: nothing is closed, it only
+  Start blocking straight away. Without it, FocusGuard starts with blocking off: nothing is closed, it only
   lists the apps that run so you can sort them in the Parent panel, then turn blocking on with your PIN.
 #>
 [CmdletBinding()]
@@ -138,6 +138,6 @@ Start-Process $trayExe
 Write-Host ''
 Write-Host 'FocusGuard is installed and running.' -ForegroundColor Green
 if (-not $StartEnabled) {
-    Write-Host 'It is in setup mode: nothing will be closed until you turn blocking on in the Parent panel.' -ForegroundColor Yellow
+    Write-Host 'Blocking is off: nothing will be closed until you turn blocking on in the Parent panel.' -ForegroundColor Yellow
 }
 Write-Host "Settings: $configPath"

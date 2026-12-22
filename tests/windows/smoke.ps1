@@ -1,6 +1,6 @@
 # Installs FocusGuard on a throwaway Windows machine (the CI runner) and checks the parts that can only be
 # checked on real Windows: services start, the data folder and settings copy are locked down, signatures are
-# read, Chrome is recognised, and uninstall cleans up. Blocking stays off (setup mode), so nothing is closed.
+# read, Chrome is recognised, and uninstall cleans up. Blocking stays off for most of it, so nothing is closed.
 $ErrorActionPreference = 'Stop'
 $failures = @()
 function Check([string] $name, [bool] $ok, [string] $detail = '') {
@@ -13,7 +13,7 @@ function Send-FocusGuard([hashtable] $request) {
     try {
         $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
         $reader = New-Object System.IO.StreamReader($pipe)
-        $writer.WriteLine(($request | ConvertTo-Json -Compress))
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 5))
         return $reader.ReadLine() | ConvertFrom-Json
     } finally { $pipe.Dispose() }
 }
@@ -258,6 +258,44 @@ $reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = "$scan\unknown.ex
 $row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
 Check 'a parent can then block it' ($reply.ok -and -not $row.unchecked -and $row.group -eq 'Blocked') "$($reply.error) $($row | ConvertTo-Json -Compress)"
 Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+
+# Learning mode: a blocked program is closed, one on no list stays open, and only a parent ends it.
+$reply = Send-FocusGuard @{ command = 'startLearning' }
+Check 'learning: starting it needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'startLearning'; pin = '4821' }
+Check 'learning: started for 7 days' ($reply.ok -and [math]::Round((([datetime]$reply.status.learning.until) - ([datetime]$reply.status.learning.startedAt)).TotalDays) -eq 7) "$($reply.error) $($reply.status.learning | ConvertTo-Json -Compress)"
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\learned.exe"
+Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $true } | Out-Null
+$blocked = Start-Process "$scan\unknown.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
+$learned = Start-Process "$scan\learned.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 60 -and -not $blocked.HasExited; $i++) { Start-Sleep 1 }
+Check 'learning: a blocked program is closed' $blocked.HasExited
+Check 'learning: a program on no list stays open' (-not $learned.HasExited)
+$reply = Send-FocusGuard @{ command = 'whatWeFound' }
+Check 'learning: what was found needs the PIN' (-not $reply.ok -and -not $reply.found)
+$took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'whatWeFound'; pin = '4821' } }
+Write-Host "NOTE  what we found: $(@($reply.found).Count) programs in $([int]$took.TotalSeconds) s"
+$reply.found | ForEach-Object { Write-Host "FOUND $($_.advice) known=$($_.known) open=$($_.alwaysOpen) decided=$($_.decided) send=$([bool]$_.send) | $($_.name) | $($_.company) | $($_.what)" }
+$item = $reply.found | Where-Object { $_.path -eq "$scan\learned.exe" }
+Check 'learning: an unknown program is said to be unknown' ($item -and -not $item.known -and $item.advice -eq 'YouChoose' -and $item.wouldClose) ($item | ConvertTo-Json -Compress)
+$people = @($env:USERNAME, $env:COMPUTERNAME)
+$named = $reply.found | Where-Object { $_.send } | Where-Object { $text = $_.send | ConvertTo-Json -Compress; $people | Where-Object { $text -match "\b$([regex]::Escape($_))\b" } }
+Check 'learning: nothing to send has the account or PC name in it' (-not $named) ($named | ConvertTo-Json -Compress)
+Check 'learning: nothing unsigned is on the list to send' (-not ($reply.found | Where-Object { $_.send -and -not $_.company }))
+Check 'learning: nothing is sent unless a parent says yes' ($null -eq $reply.status.sendUnknown -and -not (Test-Path (Join-Path $env:ProgramData 'FocusGuard\sent-programs.json')))
+$reply = Send-FocusGuard @{ command = 'makeFeedback'; pin = '4821'; exePath = "$scan\learned.exe" }
+Check 'learning: Not right? makes a message without the folder' ($reply.ok -and $reply.report -like 'FocusGuard *' -and $reply.report -notlike '*FgScan*') "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'acceptFound'; pin = '4821'; choices = @(@{ path = "$scan\learned.exe"; group = 'Blocked' }) }
+for ($i = 0; $i -lt 60 -and -not $learned.HasExited; $i++) { Start-Sleep 1 }
+Check 'learning: a choice from the page is applied' ($reply.ok -and $learned.HasExited) "$($reply.error)"
+Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
+$reply = Send-FocusGuard @{ command = 'endLearning' }
+Check 'learning: ending it needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'endLearning'; pin = '4821' }
+Check 'learning: ended, with blocking on' ($reply.ok -and $null -eq $reply.status.learning -and $reply.status.enabled) "$($reply.error)"
+Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $false } | Out-Null
+Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Blocked' } | Out-Null
+$blocked, $learned | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -479,6 +517,9 @@ Check 'start-up: put back for an account that is signed out' ($awayRun -match '0
 Check 'start-up: Store app put back for an account that is signed out' ($awayTask -match '0x2') $awayTask
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
 Check 'program folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')))
+Check 'settings folder removed' (-not (Test-Path (Join-Path $env:ProgramData 'FocusGuard')))
+schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
+Check 'health check task removed' ($LASTEXITCODE -ne 0)
 Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
 
