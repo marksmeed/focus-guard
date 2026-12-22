@@ -1196,8 +1196,9 @@ internal sealed class ParentForm : ChromeForm
         gridHolder.Controls.Add(_grid);
         card.Controls.Add(gridHolder);
         card.Controls.Add(info);
-        card.Controls.Add(weekendRow);
+        // Docked controls added later sit nearer the bottom, so School days comes out above Weekends.
         card.Controls.Add(limitRow);
+        card.Controls.Add(weekendRow);
         card.Controls.Add(buttons);
         card.Controls.Add(alwaysRow);
         card.Controls.Add(top);
