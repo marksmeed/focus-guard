@@ -29,7 +29,8 @@ internal sealed record AppNotice(string Title, string Detail, string? RuleId, st
 
     public static AppNotice Closed(BlockEvent e) => new(
         e.Site ? $"{e.ItemName} isn't allowed right now" : $"{e.ItemName} was closed",
-        e.NextAllowedAt is { } next ? $"{e.Reason}. {e.ItemName} is allowed again {Format.When(next)}." : $"{e.Reason}.",
+        (e.NextAllowedAt is { } next ? $"{e.Reason}. {e.ItemName} is allowed again {Format.When(next)}." : $"{e.Reason}.") +
+            (e.Site ? " A parent can always allow it on the Websites page." : ""),
         e.RuleId, e.ItemName);
 
     public static AppNotice ClosingSoon(ClosingSoon c, int minutesLeft) => new(

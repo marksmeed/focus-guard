@@ -654,6 +654,9 @@ internal sealed class ParentForm : ChromeForm
                 _ => true,
             }).ToList();
         _apps.NewFirst = _filter == 0;
+        // Someone who has just read a website's name in a pop-up may well look for it here.
+        _apps.EmptyText = term.Length > 1 && _last?.Sites.FirstOrDefault(s => s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) is { } site
+            ? $"{site.Name} is on the Websites page." : null;
         _apps.SetApps(apps);
         _selectAll.Invalidate();
         UpdateSelectionBar();
