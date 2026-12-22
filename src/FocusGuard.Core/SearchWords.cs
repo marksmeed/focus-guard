@@ -18,6 +18,7 @@ public static class SearchWords
     public static SiteSearch? FromAddress(string? address)
     {
         address = address?.Trim() ?? "";
+        if (address.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) address = address["view-source:".Length..];
         if (SiteNames.PageFromAddress(address) is not { } page) return null;
         var host = SiteNames.HostOf(page);
         if (host.StartsWith("www.", StringComparison.Ordinal)) host = host[4..];

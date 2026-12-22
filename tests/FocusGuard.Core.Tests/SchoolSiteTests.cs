@@ -116,6 +116,7 @@ public class SchoolSiteTests
     [InlineData("accounts.google.com/v3/signin?continue=https://sites.google.com/view/a", "accounts.google.com/v3/signin")]
     [InlineData("https://accounts.google.com/v3/signin?continue=https://sites.google.com/view/a", "accounts.google.com/v3/signin")]
     [InlineData("poki.com/https://bbc.co.uk/news", "poki.com/https://bbc.co.uk/news")]
+    [InlineData("https://poki.com/a/https%3A//example.com/news", "poki.com/a/https://example.com/news")]
     [InlineData("poki.com?https://bbc.co.uk/news", "poki.com")]
     public void Another_address_inside_an_address_is_not_the_site(string address, string page)
     {

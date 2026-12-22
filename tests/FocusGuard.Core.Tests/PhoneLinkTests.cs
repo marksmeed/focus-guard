@@ -304,6 +304,41 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task An_alarm_is_left_once_and_taken_away_when_blocking_or_alerts_are_off()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { "https://push.test/1" }, _relay.Alarms);
+        _host.Enabled = false;
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        _host.Enabled = true;
+        await _link.StepAsync(default);
+        phone.Send(new { @do = "setPush", id = "b" });
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { "https://push.test/1", null, "https://push.test/1", null }, _relay.Alarms);
+    }
+
+    [Fact]
+    public async Task A_relay_that_lost_its_data_gets_the_alarm_again()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        _relay.Forget();
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alarms.Count);
+    }
+
+    [Fact]
+    public async Task Goodbye_is_only_said_with_a_phone_connected()
+    {
+        await _link.SayGoodbyeAsync(default);
+        Assert.Equal(0, _relay.Goodbyes);
+        await ConnectAsync();
+        await _link.SayGoodbyeAsync(default);
+        Assert.Equal(1, _relay.Goodbyes);
+    }
+
+    [Fact]
     public async Task Connecting_another_phone_is_noted_and_the_first_phone_is_told()
     {
         await ConnectWithAlertsAsync("Mum");
@@ -435,8 +470,10 @@ public class PhoneLinkTests
         public readonly List<TimeRequest> Requests = new();
         public string PcName => "SAM-PC";
         public LimiterConfig Config { get; } = new() { EnforcedUsers = new() { "Sam" } };
+        public bool Enabled = true;
         public StatusInfo Status(DateTimeOffset now) => new()
         {
+            Enabled = Enabled,
             PendingRequests = Requests.ToList(),
             SeenApps = new() { new SeenApp { Path = AppPath, ExeName = "RobloxPlayer.exe", DisplayName = "Roblox" } },
         };
@@ -519,6 +556,8 @@ public class PhoneLinkTests
         public readonly HashSet<string> Phones = new();
         public readonly Dictionary<(string, string), string> Slots = new();
         public readonly List<string> Alerts = new();
+        public readonly List<string?> Alarms = new();
+        public int Goodbyes;
         public int Puts;
         public string? RefusePuts;
         public TimeSpan TimeOffset;
@@ -544,6 +583,8 @@ public class PhoneLinkTests
                 "pc.remove" => Remove(S("phone")),
                 "pc.push" when S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
                 "pc.push" => Push(S("endpoint")),
+                "pc.alarm" => Alarm(r.TryGetProperty("endpoint", out var e) ? e.GetString() : null),
+                "pc.bye" => Bye(),
                 _ => new { ok = true },
             };
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = JsonContent.Create(answer) };
@@ -561,6 +602,8 @@ public class PhoneLinkTests
 
         private object Put(string phone, string slot, string body) { Puts++; Slots[(phone, slot)] = body; return new { ok = true }; }
         private object Remove(string phone) { Phones.Remove(phone); _messages.RemoveAll(m => m.Phone == phone); return new { ok = true }; }
+        private object Alarm(string? endpoint) { Alarms.Add(endpoint); return new { ok = true }; }
+        private object Bye() { Goodbyes++; return new { ok = true }; }
         private object Push(string endpoint) { Alerts.Add(endpoint); return new { ok = true }; }
     }
 }

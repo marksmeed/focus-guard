@@ -113,6 +113,7 @@ public class SiteVisitTests : IDisposable
     [InlineData("volcano facts", null)]
     [InlineData(null, null)]
     [InlineData("google.com/search?q=what+is+https://example.com", "what is https://example.com")]
+    [InlineData("view-source:https://www.google.com/search?q=volcano", "volcano")]
     public void Only_the_words_searched_for_are_taken_and_only_from_known_search_sites(string? address, string? words) =>
         Assert.Equal(words, SearchWords.FromAddress(address)?.Words);
 

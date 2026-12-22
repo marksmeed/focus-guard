@@ -50,7 +50,45 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         try { _checkNow.Release(); } catch (SemaphoreFullException) { }
     }
 
+    private readonly SemaphoreSlim _stepping = new(1, 1);
+    /// <summary>When the PC said it was going to sleep (in milliseconds since it started), or 0.</summary>
+    private long _asleepAt;
+    /// <summary>If it hasn't slept after this long, it isn't going to.</summary>
+    private const long SleepSoon = 60_000;
+
+    /// <summary>Says goodbye while Windows holds off sleeping, and makes no more contact until the PC wakes: that would undo it.</summary>
+    private void Sleeping()
+    {
+        Interlocked.Exchange(ref _asleepAt, Math.Max(1, Environment.TickCount64));
+        SayGoodbye(TimeSpan.FromMilliseconds(1700));
+    }
+
+    private void Woke()
+    {
+        Interlocked.Exchange(ref _asleepAt, 0);
+        CheckNow();
+    }
+
+    private void SayGoodbye(TimeSpan within)
+    {
+        if (!_link.Active) return;
+        using var time = new CancellationTokenSource(within);
+        var free = _stepping.Wait(within / 3); // Contact already under way mustn't arrive after the goodbye.
+        try { Task.Run(() => _link.SayGoodbyeAsync(time.Token)).Wait(within); }
+        catch (AggregateException ex) { _log.LogInformation(ex.InnerException, "Could not say that this PC is going quiet"); }
+        finally { if (free) _stepping.Release(); }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Woke, _log) : null;
+        await RunAsync(stoppingToken);
+        // Only then: a parent should hear about FocusGuard being stopped any other way, or not coming back after an update.
+        if ((OperatingSystem.IsWindows() && ShutdownAwareLifetime.ShuttingDown) ||
+            (_runtime.InMaintenance(TrustedClock.Now) && _runtime.UpdatingTo is null)) SayGoodbye(TimeSpan.FromSeconds(3));
+    }
+
+    private async Task RunAsync(CancellationToken stoppingToken)
     {
         var due = DateTime.UtcNow;
         var backOff = TimeSpan.FromSeconds(5);
@@ -70,6 +108,11 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             // The PC has been asleep, so the line is probably dead without knowing it.
             if (round - lastRound > 30_000) { _line.Close(); due = DateTime.UtcNow; }
             lastRound = round;
+            if (Interlocked.Read(ref _asleepAt) is > 0 and var asleep)
+            {
+                if (round - asleep < SleepSoon) continue;
+                Woke();
+            }
             if (told && round - lastStep < 500) continue;
             // Go straight away when a code is first shown or the child has just asked for time.
             var asks = _runtime.State.PendingRequests;
@@ -83,7 +126,13 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             lastOffer = offer;
             try
             {
-                due = DateTime.UtcNow + await _link.StepAsync(stoppingToken);
+                await _stepping.WaitAsync(stoppingToken);
+                try
+                {
+                    if (Interlocked.Read(ref _asleepAt) > 0) continue; // Said goodbye while this was waiting.
+                    due = DateTime.UtcNow + await _link.StepAsync(stoppingToken);
+                }
+                finally { _stepping.Release(); }
                 backOff = TimeSpan.FromSeconds(5);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
