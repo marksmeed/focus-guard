@@ -168,6 +168,9 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public StatusInfo Status(DateTimeOffset now) => _runtime.BuildStatus(now);
     public List<ActivityEntry> Activity(DateTimeOffset now) => _runtime.RecentActivity(now.AddDays(-7), 200);
     public IpcResponse Execute(IpcRequest request, PhoneSummary phone) => _commands.HandleFromPhone(request, phone);
+    public Task<string> MakeReportAsync() => Task.Run(() => _runtime.MakeReport(TrustedClock.Now));
+    public Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => _commands.SendReportAsync(report, note, email, phone, ct);
+    void IPhoneHost.CheckNow() => CheckNow();
     public void PhoneChanged(string phoneName, string what) => _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Phone, phoneName, what));
 
     public PhoneLinkData LoadLink()

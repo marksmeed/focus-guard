@@ -47,7 +47,7 @@ over, the app asks for a scan.
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
   nothing. The relay's clock is used because the child can change the PC's.
-- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`). A newer one replaces the older one.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, and `report` when one was asked for). A newer one replaces the older one.
   Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
 
 ## What the relay stores
@@ -110,8 +110,12 @@ websites, set a new PIN, and add or remove phones. A phone can be removed from t
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
 If the relay loses all its data, the PC registers again and puts its phones back.
 
-Connecting or removing a phone, changing the PIN, turning blocking or website rules on or off and changing what happens to unlisted websites are all noted in Activity, and the other connected
-phones get an alert.
+Connecting or removing a phone, changing the PIN, turning blocking or website rules on or off and changing what happens to unlisted apps or websites are all noted in Activity, and the other connected
+phones get an alert. Smaller changes made from a phone (moving an app or website, taking a website off the list, ending extra time) are noted
+in Activity too, with the phone's name.
+
+A phone can also ask for the report of closed programs (`makeReport`), which the PC makes in the background and sends as the `report` snapshot.
+`sendReport` names the report the parent read, and the PC sends exactly that text to focusguard.uk. It is taken back after sending, or after 30 minutes.
 
 Requests made in one go carry exactly the same time (`at`). The app shows them as one card with a tick for each, and answers them with
 one message (`rules`, and `notRules` for the ones left out). Older PCs never send two with the same time, so they aren't affected.
@@ -121,6 +125,8 @@ one message (`rules`, and `notRules` for the ones left out). Older PCs never sen
 Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app
 locks when it is opened and after a minute out of sight. Face ID, Touch ID or a fingerprint (WebAuthn) can be turned on as a
 quicker way in. Changing either PIN from the phone, or turning Face ID on, needs the phone PIN.
+Turning blocking, website rules or alerts off, allowing everything or whatever is on no list (also for a while, or when the child asks for it), and removing another phone need it too,
+unless it was typed in the last 5 minutes since the app was opened. Opening the app with Face ID doesn't count as typing it.
 
 - The PIN is kept only on the phone, as a PBKDF2-SHA256 hash beside the connection keys. It is never sent to the PC or the website.
 - After five wrong PINs there is a wait of 1, 2, then 5 minutes for each further try. Closing the app or changing the phone's clock

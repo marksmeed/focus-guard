@@ -1,11 +1,12 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
 import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
-import { canUseFace, checkFace, checkPhonePin, clearLock, faceOn, hasLock, loadLock, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
+import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, toldFaceGone, turnOffFace, turnOnFace } from './lock.js';
 
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
 const RESULT_WAIT = 45_000;
+const REPORT_WAIT = 180_000; // the PC checks who made each program it closed
 const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
 const ALL_DAY = -1; // until midnight tonight
 const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h'], [ALL_DAY, 'All day']];
@@ -27,6 +28,7 @@ let installPrompt = null;
 let stopCamera = null;
 let locked = false;
 let openLock = () => {};
+let faceDropped = false;
 let faceReady = false;    // this phone has Face ID, Touch ID or a fingerprint reader set up
 const waiting = new Map(); // command id -> { target, done, until }
 const checkedAt = new Map(); // PC id -> when it was last asked for news
@@ -102,8 +104,9 @@ const asks = p => askGroups(p).length;
 const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
+const toast = (...args) => say(...args);
 let toastTimer;
-function toast(message, bad = false, keep = bad ? 7000 : 3500) {
+function say(message, bad = false, keep = bad ? 7000 : 3500) {
   const el = document.getElementById('toast');
   el.textContent = message;
   el.className = bad ? 'show bad' : 'show';
@@ -113,8 +116,8 @@ function toast(message, bad = false, keep = bad ? 7000 : 3500) {
 
 // ---------- Commands ----------
 
-/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why). */
-async function tell(command, done, target = pc) {
+/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why, with toast). */
+async function tell(command, done, target = pc, toast = say) {
   for (let tries = 0; tries < 4 && !online(target); tries++) { // It may only be that it hasn't been asked lately.
     if (tries) await new Promise(resolve => setTimeout(resolve, 1000));
     if (!pcs.includes(target)) return null;
@@ -230,6 +233,8 @@ async function check(target) {
     waiting.get(r.id)?.done(r);
     waiting.delete(r.id);
   }
+  const report = target.data.report;
+  if (report?.id) { waiting.get(`report ${report.id}`)?.done(report); waiting.delete(`report ${report.id}`); }
   if ((target === pc && changed.length) || before !== look()) refresh();
   if (changed.includes('now')) { badge(); keepAlerts(target); }
 }
@@ -419,7 +424,9 @@ function home() {
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
-      action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(() => start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`))),
+      action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
+        if (await sure('Allow everything?', `Every app and website will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
+      })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
       action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
@@ -463,6 +470,7 @@ function activity() {
     title('Activity'),
     !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
+    reportCard(),
   ];
 }
 
@@ -476,7 +484,7 @@ function chooseUnlock() {
   const fill = () => {
     const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
     list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
-      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
+      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); if (await sureOf([r.id], minutes)) await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
     if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
@@ -502,6 +510,7 @@ function askCard(g) {
   const allow = m => busy(async () => {
     const yes = g.filter(r => !unticked.has(tickKey(r)));
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
+    if (!await sureOf(yes.map(r => r.rule), m)) return;
     await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(m), rules: yes.map(r => r.rule), notRules: g.filter(r => !yes.includes(r)).map(r => r.rule) },
       `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${until(m)}.`);
   });
@@ -531,7 +540,7 @@ function requests() {
       const other = r.minutes === 15 ? 30 : 15;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
-      const allow = m => busy(() => start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`));
+      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon('clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
@@ -669,7 +678,8 @@ function siteRules(data) {
       const words = data.on ? `Every website will work on ${pcName()} until you turn them back on.` : [
         blocked && 'Every website that isn’t on the list will be blocked, so check that the ones needed for homework are allowed.',
         data.otherBrowsers.length > 0 && `You have allowed ${data.otherBrowsers.join(' and ')}, where website rules don’t work.`].filter(Boolean).join(' ');
-      if (words && !await confirm(`Turn website rules ${data.on ? 'off' : 'on'}?`, words, `Turn website rules ${data.on ? 'off' : 'on'}`, data.on)) return;
+      const [name, yes] = [`Turn website rules ${data.on ? 'off' : 'on'}?`, `Turn website rules ${data.on ? 'off' : 'on'}`];
+      if (words && !await (data.on ? certain(name, words, yes) : confirm(name, words, yes, false))) return;
       await tell({ do: 'setWebsites', on: !data.on }, `Website rules are ${data.on ? 'off' : 'on'}.`);
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
@@ -679,6 +689,7 @@ function siteRules(data) {
 function chooseSiteDefault(data) {
   const option = (group, label, hint) => h('li', {}, h('button', { class: data.defaultGroup === group ? 'on' : '', 'aria-pressed': String(data.defaultGroup === group), onclick: busy(async () => {
     closeSheet();
+    if (group === 'Always' && data.defaultGroup !== group && !await sure('Allow websites on no list?', 'Every website you haven’t blocked or set times for will work.', 'Allow them')) return;
     await tell({ do: 'setSiteDefault', group }, `Websites on no list are now ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), data.defaultGroup === group && icon('check', 'end')));
   sheet('Websites on no list', h('ul', { class: 'pick' },
@@ -695,23 +706,27 @@ function settings() {
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
   const mine = s.phones.find(p => p.you);
   const radio = (value, label, hint) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'unlisted', value, checked: s.defaultGroup === value, 'data-key': `d-${value}`,
-    onchange: async () => { if (!await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
+    onchange: async () => { if ((value === 'Always' && !await sure('Allow apps on no list?', 'Every app you haven’t blocked or set times for will work.', 'Allow them')) || !await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
 
   return [
     title('Settings'),
     h('section', { class: 'card' },
       toggle('blocking', 'Blocking', s.enabled ? 'On. Your rules apply.' : 'Off. Every app works.', s.enabled, busy(async () => {
-        if (s.enabled && !await confirm('Turn blocking off?', `Every app will work on ${pcName()} until you turn it back on.`, 'Turn blocking off')) return;
+        if (s.enabled && !await certain('Turn blocking off?', `Every app will work on ${pcName()} until you turn it back on.`, 'Turn blocking off')) return;
         await tell({ do: 'setEnabled', on: !s.enabled }, s.enabled ? 'Blocking is off.' : 'Blocking is on.');
       })),
       canAlert()
-        ? toggle('alerts', 'Alerts on this phone', `When ${child() ?? 'your child'} asks for more time.`, alertsOn() && mine?.alerts, busy(async () => { await (alertsOn() && mine?.alerts ? turnOffAlerts() : turnOnAlerts()); refresh(); }))
+        ? toggle('alerts', 'Alerts on this phone', `When ${child() ?? 'your child'} asks for more time.`, alertsOn() && mine?.alerts, busy(async () => {
+          if (!(alertsOn() && mine?.alerts)) await turnOnAlerts();
+          else if (await sure('Turn alerts off?', 'This phone won’t be told about requests, or if something happens to FocusGuard on the PC.', 'Turn alerts off')) await turnOffAlerts();
+          refresh();
+        }))
         : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.')))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
       h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
         !p.you && h('button', { class: 'link danger', 'data-key': `rm-${p.id}`, 'aria-label': `Remove ${p.name}`, onclick: busy(async () => {
-          if (await confirm(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
+          if (await certain(`Remove ${p.name}?`, `It won’t be able to control ${pcName()} any more.`, 'Remove phone')) await tell({ do: 'removePhone', phone: p.id }, `${p.name} removed.`);
         }) }, 'Remove')))),
       h('button', { class: 'secondary', 'data-key': 'invite', onclick: askInvite }, 'Add another parent’s phone')),
     h('section', { class: 'card' }, h('h2', {}, 'PINs'),
@@ -719,6 +734,7 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
+    reportCard(),
     h('section', { class: 'card' }, h('h2', {}, 'This phone'),
       h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),
       h('button', { class: 'link danger', 'data-key': 'leave', onclick: busy(async () => {
@@ -733,6 +749,73 @@ function settings() {
       }) }, `Disconnect from ${pcName()}`)),
     h('p', { class: 'quiet small-print' }, `FocusGuard ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
   ];
+}
+
+// ---------- Reports ----------
+
+const reportCard = () => h('section', { class: 'card' }, h('h2', {}, 'Something not working?'),
+  h('p', { class: 'quiet' }, 'If FocusGuard closed something the PC needs, send us a report so it can be fixed.'),
+  h('button', { class: 'secondary', 'data-key': 'report', onclick: askReport }, 'Send a report'));
+
+function askReport() {
+  if (pcs.length === 1) { makeReport(pc); return; }
+  sheet('Which PC is it about?', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { onclick: () => makeReport(p) }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')))))));
+}
+
+/** The PC makes the report, because only it knows what was closed. The parent reads it here before anything is sent. */
+async function makeReport(target) {
+  let closed = false;
+  let id = null;
+  const status = h('p', { role: 'status' }, `Checking that ${pcName(target)} is on…`);
+  const body = h('div', { 'aria-busy': 'true' }, status, h('progress', { 'aria-label': 'Making the report' }));
+  sheet('Send a report', body, () => { closed = true; waiting.delete(`report ${id}`); });
+  const show = (...content) => { body.removeAttribute('aria-busy'); body.replaceChildren(...content.filter(Boolean)); };
+  const failed = words => show(h('p', { class: 'error', role: 'alert' }, words), h('button', { class: 'primary', onclick: () => makeReport(target) }, 'Try again'),
+    h('p', { class: 'quiet' }, 'You can also ', h('a', { href: 'https://focusguard.uk/contact.html', target: '_blank', rel: 'noopener' }, 'write to us'), '.'));
+
+  await check(target);
+  for (let tries = 0; tries < 3 && !online(target) && !closed; tries++) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await check(target);
+  }
+  if (closed) return;
+  if (!online(target)) { failed(`${pcName(target)} is off or offline. The PC makes the report, so turn it on and try again.`); return; }
+
+  status.textContent = 'Checking each program that was closed. This can take a minute.';
+  let problem = '';
+  const asked = await tell({ do: 'makeReport' }, null, target, (words, bad) => { if (bad) problem = words; });
+  if (closed) return;
+  if (!asked) { failed(problem || 'The report couldn’t be made. Try again.'); return; }
+  id = asked.id;
+  const report = target.data.report?.id === id ? target.data.report : await new Promise(resolve => {
+    waiting.set(`report ${id}`, { target, done: resolve, until: Date.now() + REPORT_WAIT });
+    wake();
+  });
+  if (closed) return;
+  if (!report?.text) { failed(report?.error ?? `No report from ${pcName(target)} yet. Check it’s on and online.`); return; }
+
+  const error = h('p', { class: 'error', role: 'alert' });
+  const send = h('button', { class: 'primary' }, 'Send report');
+  show(h('form', { onsubmit: async e => {
+    e.preventDefault();
+    if (send.disabled) return;
+    const { note, email } = Object.fromEntries(new FormData(e.target));
+    error.textContent = '';
+    send.disabled = true;
+    send.setAttribute('aria-busy', 'true');
+    send.textContent = 'Sending…';
+    const sent = await tell({ do: 'sendReport', report: id, note: note.trim(), email: email.trim() }, null, target, (words, bad) => { if (bad) error.textContent = words; });
+    if (closed) { if (sent) toast('Report sent. Thank you.'); return; }
+    if (sent) { show(h('p', { role: 'status' }, icon('check', 'inline'), ' Report sent. Thank you.'), h('button', { class: 'primary', onclick: closeSheet }, 'Done')); return; }
+    send.disabled = false;
+    send.removeAttribute('aria-busy');
+    send.textContent = 'Send report';
+    error.textContent ||= 'The report couldn’t be sent. Try again.';
+  } }, h('p', {}, 'It can include games you haven’t sorted yet. It leaves out websites, Windows account names, and apps you’ve blocked or given times. This is everything that will be sent, with anything you add below:'),
+    h('pre', { class: 'report', tabindex: '0', role: 'region', 'aria-label': 'The report' }, report.text.trim()),
+    h('label', { class: 'field' }, 'What went wrong? (optional)', h('textarea', { name: 'note', maxlength: '1000', placeholder: 'For example: the sound stopped working' })),
+    h('label', { class: 'field' }, 'Your email, only if you’d like a reply', h('input', { type: 'email', name: 'email', maxlength: '200', autocomplete: 'email' })),
+    error, send));
 }
 
 async function invite(target) {
@@ -762,9 +845,9 @@ const pinField = (name, label) => h('label', { class: 'field' }, label, h('input
 const pinProblem = (a, b) => !/^\d{4,12}$/.test(a) ? 'Use 4 to 12 digits.' : a !== b ? 'Those don’t match. Type the same PIN twice.' : null;
 
 /** A sheet that needs the phone PIN before it does anything, so finding the app open isn't enough. */
-function pinSheet(name, words, newLabel, button, act) {
+function pinSheet(name, words, newLabel, button, act, onclose, stops = false) {
   const error = h('p', { class: 'error', role: 'alert' });
-  const go = h('button', { class: 'primary' }, button);
+  const go = h('button', { class: stops ? 'primary stop' : 'primary' }, button);
   sheet(name, h('form', { onsubmit: async e => {
     e.preventDefault();
     if (go.disabled) return;
@@ -776,8 +859,18 @@ function pinSheet(name, words, newLabel, button, act) {
     go.disabled = false;
     if (problem) { error.textContent = problem; return; }
     await act(a);
-  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go));
+  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go), onclose);
 }
+
+/** Asks for the phone PIN before a change that lets a lot through, unless it was typed in the last few minutes. False if they cancel. */
+const sure = (name, words, yes, stops = true) => pinJustTyped() ? Promise.resolve(true) : new Promise(resolve => {
+  let answer = false;
+  pinSheet(name, words, null, yes, () => { answer = true; closeSheet(); }, () => resolve(answer), stops);
+});
+/** Everything on no list is nearly everything, so that needs the PIN as well. */
+const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every app and website on no list will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
+/** The same as sure, but with a question even when the PIN isn't needed. */
+const certain = (name, words, yes) => pinJustTyped() ? confirm(name, words, yes) : sure(name, words, yes);
 
 /** Another phone keeps control of the PC, so finding this app open isn't enough to add one. */
 function askInvite() {
@@ -813,13 +906,14 @@ function checkPhones(target) {
 // ---------- App lock ----------
 
 const FACE = iPhone ? 'Face ID or Touch ID' : 'fingerprint or face';
-const FACE_NOTE = 'This also accepts the phone’s own passcode. If your child knows that, leave this off.';
+const FACE_NOTE = 'This also accepts the phone’s own passcode. Anyone who knows that can open FocusGuard and allow apps, so only use this if your child doesn’t know it.';
 
 /** Covers the app until the phone PIN or Face ID opens it. What was on screen is still there underneath. */
 function lockApp() {
   if (locked || !hasLock() || !pcs.length) return;
   closeSheet();
   locked = true;
+  forgetPinTyped();
   root.inert = true;
   root.hidden = true;
   document.getElementById('toast').className = '';
@@ -837,6 +931,7 @@ function lockApp() {
     refresh();
     root.querySelector('h1')?.focus();
     wake();
+    if (faceDropped) sayFaceDropped();
   };
   const face = async () => { if (await checkFace()) open(); };
   const cover = h('main', { id: 'lock' }, h('div', { class: 'glyph' }, icon('lock')), h('h1', { tabindex: '-1' }, 'FocusGuard is locked'),
@@ -858,6 +953,12 @@ function lockApp() {
   document.body.append(cover);
   cover.querySelector('h1').focus();
   if (faceOn()) face(); // Some phones only show this after a tap, so the button is there too.
+}
+
+function sayFaceDropped() {
+  faceDropped = false;
+  sheet(`Unlocking with ${FACE} is off`, [h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusGuard. The phone PIN is now the only way in.'),
+    h('p', { class: 'quiet' }, 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')], () => { if (!locked) toldFaceGone().catch(e => console.warn(e)); });
 }
 
 function forgotten(cover, open) {
@@ -903,7 +1004,7 @@ const turnOnFaceFrom = then => busy(async () => {
 function offerFace(then) {
   if (!faceReady || faceOn()) { then(); return; }
   page(h('div', { class: 'glyph big' }, icon('face')), title(`Unlock with ${FACE}?`), h('p', {}, 'It’s quicker than typing the phone PIN each time.'), h('p', { class: 'note warn' }, FACE_NOTE),
-    h('button', { class: 'primary', onclick: turnOnFaceFrom(then) }, `Use ${FACE}`), h('button', { class: 'secondary', onclick: then }, 'Just use the PIN'));
+    h('button', { class: 'primary', onclick: then }, 'Just use the PIN'), h('button', { class: 'secondary', onclick: turnOnFaceFrom(then) }, `Use ${FACE}`));
 }
 
 function askFacePin() {
@@ -1144,6 +1245,7 @@ async function begin() {
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();
+  faceDropped = await dropOldFace().catch(() => true); // It isn't used either way.
   lockApp();
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
