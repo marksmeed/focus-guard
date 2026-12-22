@@ -80,18 +80,26 @@ public sealed class ServiceHealth
             if (gap > TimeSpan.FromSeconds(60))
                 _runtime.Alert("paused-" + Me, "FocusGuard", $"FocusGuard was paused for {LimitedText(gap)}.");
         }
-        _lastAwake = awake;
-
-        try { File.WriteAllText(HeartbeatPath(Me), DateTimeOffset.UtcNow.ToString("O")); }
-        catch (Exception) { /* folder locked for a moment */ }
-
-        CheckPartnerHeartbeat();
+        Beat(awake);
+        CheckPartnerHeartbeat(awake);
 
         if (now - _lastRegistryCheck > TimeSpan.FromSeconds(30))
         {
             _lastRegistryCheck = now;
             RepairRegistry();
         }
+    }
+
+    /// <summary>
+    /// Writes this service's heartbeat: Windows' awake time, which doesn't count sleep and can't be changed, so
+    /// waking from sleep or a change to the clock doesn't make a heartbeat look old. Also called during maintenance.
+    /// </summary>
+    public void Beat(ulong awake = 0)
+    {
+        if (awake == 0) awake = NativeMethods.AwakeTime();
+        _lastAwake = awake;
+        try { File.WriteAllText(HeartbeatPath(Me), awake.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        catch (Exception) { /* folder locked for a moment */ }
     }
 
     private static string LimitedText(TimeSpan gap) =>
@@ -101,13 +109,16 @@ public sealed class ServiceHealth
     /// The partner is listed as running but hasn't written its heartbeat for a while: it is frozen. End it, and
     /// Windows starts it again (its recovery is set to restart).
     /// </summary>
-    private void CheckPartnerHeartbeat()
+    private void CheckPartnerHeartbeat(ulong awake)
     {
         try
         {
             var path = HeartbeatPath(Partner);
             if (!File.Exists(path)) return;
-            var age = DateTime.UtcNow - File.GetLastWriteTimeUtc(path);
+            // Older versions wrote a date; a value from before a restart is larger than now. Neither counts as frozen.
+            if (!ulong.TryParse(File.ReadAllText(path).Trim(), System.Globalization.NumberStyles.None,
+                    System.Globalization.CultureInfo.InvariantCulture, out var partnerAwake) || partnerAwake > awake) return;
+            var age = TimeSpan.FromTicks((long)(awake - partnerAwake));
             if (age < TimeSpan.FromSeconds(45)) return;
             using var sc = new System.ServiceProcess.ServiceController(_role.PartnerServiceName);
             if (sc.Status != System.ServiceProcess.ServiceControllerStatus.Running) return;
@@ -126,7 +137,7 @@ public sealed class ServiceHealth
                     try { p.Kill(); } catch (Exception) { }
                 }
             }
-            File.SetLastWriteTimeUtc(path, DateTime.UtcNow); // give it time to start again
+            File.WriteAllText(path, awake.ToString(System.Globalization.CultureInfo.InvariantCulture)); // give it time to start again
             _runtime.Alert("frozen", "FocusGuard", "Part of FocusGuard stopped answering (it may have been frozen), so it was restarted.");
         }
         catch (Exception ex)

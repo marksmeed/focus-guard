@@ -38,6 +38,7 @@ public sealed class Watchdog : BackgroundService
                 if (_runtime.InMaintenance(TrustedClock.Now))
                 {
                     hardened = false;
+                    if (OperatingSystem.IsWindows()) _health?.Beat(); // so neither service looks frozen when maintenance ends
                     continue;
                 }
                 if (CheckPartner()) hardened = false; // A re-created service needs locking again.

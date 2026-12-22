@@ -99,7 +99,11 @@ public static class CliCommands
     {
         var config = new Store(Store.DefaultDirectory).LoadConfig();
         var pin = args.Length > 0 ? Secret(args[0]) : null;
-        return pin is not null && config.ParentPin is { } hash && PinHasher.Verify(pin, hash) ? 0 : 3;
+        if (pin is null) return 3;
+        if (config.ParentPin is { } hash && PinHasher.Verify(pin, hash)) return 0;
+        // The settings files may be gone with only the protected copy left: check the PIN there too.
+        if (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is { } kept && PinHasher.Verify(pin, kept)) return 0;
+        return 3;
     }
 
     /// <summary>

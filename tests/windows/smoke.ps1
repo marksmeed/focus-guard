@@ -7,6 +7,17 @@ function Check([string] $name, [bool] $ok, [string] $detail = '') {
     if ($ok) { Write-Host "PASS  $name" } else { Write-Host "FAIL  $name $detail"; $script:failures += $name }
 }
 
+function Send-FocusGuard([hashtable] $request) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress))
+        return $reader.ReadLine() | ConvertFrom-Json
+    } finally { $pipe.Dispose() }
+}
+
 $out = Resolve-Path 'out/FocusGuard'
 Push-Location $out
 .\install.ps1 -Pin 4821
@@ -50,6 +61,20 @@ $result = & $service check-app (Join-Path $env:WINDIR 'explorer.exe')
 Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join ' ')
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')
+
+# Leaving maintenance must not look like a frozen service: the same processes keep running and nothing is alerted.
+$ids = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
+$alerts = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
+$reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
+Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
+Start-Sleep -Seconds 90
+$reply = Send-FocusGuard @{ command = 'endMaintenance'; pin = '4821' }
+Check 'maintenance ended' ([bool]$reply.ok) "$($reply.error)"
+Start-Sleep -Seconds 60
+$after = (Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 } | Sort-Object Id).Id -join ','
+Check 'same services after maintenance' ($ids -eq $after) "before $ids, after $after"
+$alertsAfter = (Send-FocusGuard @{ command = 'status' }).status.alertsToday
+Check 'no alerts after maintenance' ($alertsAfter -eq $alerts) "before $alerts, after $alertsAfter"
 
 # A frozen or ended service comes back.
 $before = (Get-Service FocusGuard).Status

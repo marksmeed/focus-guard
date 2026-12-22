@@ -117,8 +117,7 @@ public sealed class LimiterRuntime
         if (_owner)
         {
             TrustedClock.CorrectionChanged += c => UpdateState(s => s with { ClockCorrectionSeconds = c.TotalSeconds });
-            TrustedClock.Jumped += j => Alert("clock", "Windows clock",
-                $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration((int)Math.Round(j.Duration().TotalMinutes))}. FocusGuard carries on with the real time.");
+            TrustedClock.Jumped += ClockSync.JumpSeen; // reported by ClockMoved once the server's time has been checked
             if (_config.TimeZoneId is null)
             {
                 _config = _config with { TimeZoneId = TimeZoneInfo.Local.Id };
@@ -573,6 +572,10 @@ public sealed class LimiterRuntime
 
     /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
     private readonly Dictionary<string, DateTimeOffset> _lastAlert = new();
+
+    /// <summary>Reports a change to Windows' clock that the server's time didn't show to be a fix.</summary>
+    public void ClockMoved(TimeSpan j) => Alert("clock", "Windows clock",
+        $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusGuard carries on with the real time.");
 
     /// <summary>
     /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same

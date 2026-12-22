@@ -9,10 +9,12 @@ public static class TrustedClock
 {
     private static readonly object Gate = new();
     private static TimeSpan _correction;
+    // The starting point that Windows' clock is compared with: the timer and the clock at that moment.
     private static long _lastTick;
     private static DateTimeOffset _lastWall;
     private static readonly TimeSpan JumpLimit = TimeSpan.FromSeconds(90);
     private static readonly TimeSpan ServerLimit = TimeSpan.FromMinutes(5);
+    private const double DriftSecondsPerHour = 4;
 
     /// <summary>Called with the size of a clock change (positive: moved forward).</summary>
     public static event Action<TimeSpan>? Jumped;
@@ -44,16 +46,26 @@ public static class TrustedClock
                 var tick = Environment.TickCount64;
                 if (_lastTick != 0)
                 {
-                    var expected = _lastWall + TimeSpan.FromMilliseconds(tick - _lastTick);
-                    var difference = wall - expected;
-                    if (difference.Duration() > JumpLimit)
+                    // Compared with a fixed starting point, so many small changes add up and are noticed too.
+                    var elapsed = TimeSpan.FromMilliseconds(tick - _lastTick);
+                    var difference = wall - (_lastWall + elapsed);
+                    var allowed = JumpLimit + TimeSpan.FromSeconds(elapsed.TotalHours * DriftSecondsPerHour);
+                    if (difference.Duration() > allowed)
                     {
                         _correction -= difference;
                         jump = difference;
+                        _lastTick = 0;
+                    }
+                    else if (elapsed > TimeSpan.FromDays(1))
+                    {
+                        _lastTick = 0; // start again from today, so ordinary drift doesn't build up
                     }
                 }
-                _lastTick = tick;
-                _lastWall = wall;
+                if (_lastTick == 0)
+                {
+                    _lastTick = tick;
+                    _lastWall = wall;
+                }
                 result = (wall + _correction).ToLocalTime();
             }
             if (jump is { } j)
@@ -75,6 +87,7 @@ public static class TrustedClock
         lock (Gate)
         {
             var wall = DateTimeOffset.UtcNow;
+            _lastTick = 0; // start comparing afresh from the server's answer
             if ((serverUtc - wall).Duration() < TimeSpan.FromMinutes(2))
             {
                 if (_correction != TimeSpan.Zero) changed = _correction = TimeSpan.Zero;
