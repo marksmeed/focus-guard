@@ -62,7 +62,9 @@ public sealed class StartupAppsService : BackgroundService
 
         var children = people.Where(p => p.Limited == true).Select(p => p.Sid!).Distinct().ToList();
         Apply(config, children, parentHere: children.Count == 0 && people.Count > 0);
-        _runtime.StartupStopped = StartupItems.Notes().Values.Select(n => n.ShownName).Distinct().ToList();
+        var notes = StartupItems.Notes().Values;
+        _runtime.StartupStopped = notes.Select(n => n.ShownName).Distinct().ToList();
+        _runtime.StartupStoppedPrograms = notes.Select(n => n.Program).OfType<string>().Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
     private void Apply(LimiterConfig config, List<string> children, bool parentHere)
@@ -104,7 +106,7 @@ public sealed class StartupAppsService : BackgroundService
                 {
                     case StartupStep.Stop:
                         var name = NameOf(item.Program);
-                        StartupItems.Stop(item.Id, name);
+                        StartupItems.Stop(item.Id, name, item.Program);
                         if (!before.ContainsKey(item.Id)) stopped.Add(name);
                         _log.LogInformation("Stopped {Name} from starting with the PC ({Program})", name, item.Program);
                         break;
@@ -120,6 +122,7 @@ public sealed class StartupAppsService : BackgroundService
                         StartupItems.Forget(item.Id);
                         break;
                 }
+                if (before.TryGetValue(item.Id, out var note) && note.Program != item.Program) StartupItems.NoteProgram(item.Id, item.Program);
             }
             catch (Exception ex)
             {

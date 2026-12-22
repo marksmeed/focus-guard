@@ -29,6 +29,8 @@ public sealed record SeenApp
     public bool IsUnsorted => RuleId is null || Unchecked;
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
+    /// <summary>FocusGuard keeps it from starting with the PC. Worked out each time for the Parent panel, not saved.</summary>
+    public bool StartupStopped { get; init; }
 }
 
 /// <summary>A program found in the Start menu or among Store apps.</summary>

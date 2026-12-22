@@ -25,6 +25,28 @@ public sealed record StartupCommand(string Program, string? Starts = null);
 /// <summary>An app in a Store package that can start with the PC.</summary>
 public sealed record StorePackageStartup(string TaskId, string Program);
 
+/// <summary>What FocusGuard notes about an entry it turned off.</summary>
+/// <param name="Before">How Windows had it.</param>
+/// <param name="ShownName">The name to show a parent.</param>
+/// <param name="Program">The program it opens. Null in notes made before 0.7.9, until it is next looked at.</param>
+public sealed record StartupNote(byte[] Before, string ShownName, string? Program)
+{
+    /// <summary>"hex;name|C:\path". A path can't hold a "|", so the last one is where it starts.</summary>
+    public string Write() => $"{Convert.ToHexString(Before)};{ShownName}{(Program is null ? "" : "|" + Program)}";
+
+    public static StartupNote? Read(string text)
+    {
+        var cut = text.IndexOf(';');
+        if (cut < 0) return null;
+        byte[] before;
+        try { before = Convert.FromHexString(text[..cut]); }
+        catch (FormatException) { before = Array.Empty<byte>(); }
+        var rest = text[(cut + 1)..];
+        var bar = rest.LastIndexOf('|');
+        return bar < 0 ? new StartupNote(before, rest, null) : new StartupNote(before, rest[..bar], rest[(bar + 1)..]);
+    }
+}
+
 /// <summary>Decides which apps may start with the PC. The Windows parts are in the service's StartupItems.</summary>
 public static class StartupApps
 {
@@ -50,6 +72,26 @@ public static class StartupApps
         if (parentHere) return turnedOffByUs ? StartupStep.Lend : StartupStep.Leave;
         return off ? StartupStep.Leave : StartupStep.Stop;
     }
+
+    /// <summary>
+    /// True when the Apps page should say this app won't start with the PC. One the parent has just allowed doesn't say it,
+    /// even in the moment before it is put back.
+    /// </summary>
+    /// <param name="programs">The programs FocusGuard has kept from starting with the PC.</param>
+    public static bool IsStopped(SeenApp app, IReadOnlyCollection<string> programs)
+    {
+        if (app.Group == Group.Always || app.GroupAlways) return false;
+        // A Store app often has a small program of its own for starting with the PC, and its folder changes with every version.
+        var package = PackageOf(app.Path);
+        return programs.Any(p => string.Equals(p, app.Path, StringComparison.OrdinalIgnoreCase) ||
+            (package is not null && string.Equals(package, PackageOf(p), StringComparison.OrdinalIgnoreCase)));
+    }
+
+    /// <summary>The package family of a program in the Store apps folder, or null.</summary>
+    private static string? PackageOf(string path) =>
+        InStoreFolder.Match(path) is { Success: true } m ? $"{m.Groups[1].Value}_{m.Groups[2].Value}" : null;
+
+    private static readonly Regex InStoreFolder = new(@"^[A-Z]:\\Program Files\\WindowsApps\\([^\\_]+)_[^\\]*_([^\\_]+)\\", RegexOptions.IgnoreCase);
 
     private static readonly Regex ProcessStart = new(@"--processStart(?:AndWait)?[ =]+""?([^""\\/:]+?\.exe)", RegexOptions.IgnoreCase);
 

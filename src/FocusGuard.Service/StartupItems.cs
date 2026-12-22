@@ -179,20 +179,20 @@ internal static class StartupItems
     }
 
     /// <summary>Turns it off. How it was is noted first, so being stopped halfway loses nothing.</summary>
-    public static void Stop(string id, string shownName)
+    public static void Stop(string id, string shownName, string program)
     {
         var (place, kind, name) = Split(id);
         if (kind == "Store")
         {
             using var task = OpenStore(place, name, writable: true);
             if (task is null) return;
-            Note(id, Array.Empty<byte>(), shownName);
+            Note(id, new StartupNote(Array.Empty<byte>(), shownName, program));
             task.SetValue("State", StoreOffByUser, RegistryValueKind.DWord);
             return;
         }
         using var key = OpenApproved(place, kind, writable: true);
         if (key is null) return;
-        Note(id, key.GetValue(name) as byte[] ?? Array.Empty<byte>(), shownName);
+        Note(id, new StartupNote(key.GetValue(name) as byte[] ?? Array.Empty<byte>(), shownName, program));
         key.SetValue(name, Off, RegistryValueKind.Binary);
     }
 
@@ -207,7 +207,7 @@ internal static class StartupItems
             return;
         }
         using var key = OpenApproved(place, kind, writable: true);
-        var before = Notes().GetValueOrDefault(id).Before;
+        var before = Notes().GetValueOrDefault(id)?.Before;
         if (before is { Length: > 0 }) key?.SetValue(name, before, RegistryValueKind.Binary);
         else key?.DeleteValue(name, throwOnMissingValue: false);
     }
@@ -250,26 +250,30 @@ internal static class StartupItems
 
     // ---------- Notes ----------
 
-    /// <summary>Everything FocusGuard has turned off: how it was, and the name to show a parent.</summary>
-    public static Dictionary<string, (byte[] Before, string ShownName)> Notes()
+    /// <summary>Everything FocusGuard has turned off: how it was, its name and its program.</summary>
+    public static Dictionary<string, StartupNote> Notes()
     {
-        var notes = new Dictionary<string, (byte[], string)>(StringComparer.OrdinalIgnoreCase);
+        var notes = new Dictionary<string, StartupNote>(StringComparer.OrdinalIgnoreCase);
         using var key = Registry.LocalMachine.OpenSubKey(NotesKey);
         foreach (var id in key?.GetValueNames() ?? Array.Empty<string>())
         {
-            if (id.Split('|').Length < 3 || key!.GetValue(id) is not string text || text.IndexOf(';') is var cut && cut < 0) continue;
-            byte[] before;
-            try { before = Convert.FromHexString(text[..cut]); }
-            catch (FormatException) { before = Array.Empty<byte>(); }
-            notes[id] = (before, text[(cut + 1)..]);
+            if (id.Split('|').Length >= 3 && key!.GetValue(id) is string text && StartupNote.Read(text) is { } note) notes[id] = note;
         }
         return notes;
     }
 
-    private static void Note(string id, byte[] before, string shownName)
+    private static void Note(string id, StartupNote note)
     {
         using var key = Registry.LocalMachine.CreateSubKey(NotesKey);
-        if (key.GetValue(id) is null) key.SetValue(id, Convert.ToHexString(before) + ";" + shownName, RegistryValueKind.String);
+        if (key.GetValue(id) is null) key.SetValue(id, note.Write(), RegistryValueKind.String);
+    }
+
+    /// <summary>Keeps the program in a note up to date: an app's folder can change with its version.</summary>
+    public static void NoteProgram(string id, string program)
+    {
+        if (Notes().GetValueOrDefault(id) is not { } note || note.Program == program) return;
+        using var key = Registry.LocalMachine.OpenSubKey(NotesKey, writable: true);
+        key?.SetValue(id, (note with { Program = program }).Write(), RegistryValueKind.String);
     }
 
     public static void Forget(string id)

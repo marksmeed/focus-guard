@@ -232,6 +232,19 @@ internal sealed class AppList : UserControl
         CheckedChanged?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>
+    /// The small line under the name. An app that won't start with the PC says only that, so the line stays short enough
+    /// to read; the tip has the rest.
+    /// </summary>
+    private static string SubFor(SeenApp app)
+    {
+        if (app.StartupStopped) return $"{app.ExeName} · won't start with the PC";
+        var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
+        if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
+        if (app.Unchecked) sub += " · left open until you sort it";
+        return sub;
+    }
+
     private string TipFor(SeenApp app)
     {
         var lines = new List<string> { Websites ? app.ExeName : app.Path };
@@ -244,6 +257,11 @@ internal sealed class AppList : UserControl
         else
         {
             lines.Add(Websites ? "Not opened in the last 30 days" : "Installed, not opened yet");
+        }
+        if (app.StartupStopped)
+        {
+            if (app.AutoSorted) lines.Add($"Put in {app.GroupName ?? "its group"} automatically");
+            lines.Add("Won't start with the PC. You can change this in Settings.");
         }
         if (SiteListGroups.FromId(app.Path) is not null)
             return "Checked on this PC against a list that is updated every day.\nA website you add yourself always goes by your own choice.";
@@ -290,10 +308,7 @@ internal sealed class AppList : UserControl
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (isGame)
                 Theme.DrawPill(g, new Rectangle(textX + nameW + 6, row.Y + 9, 42, 18), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
-            var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
-            if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
-            if (app.Unchecked) sub += " · left open until you sort it";
-            TextRenderer.DrawText(g, sub, Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
+            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
 
             var (fore, back, text) = Theme.Pill(app);

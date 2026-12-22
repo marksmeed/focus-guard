@@ -474,6 +474,8 @@ Check 'start-up: FocusGuard left alone' ((Get-Startup $sharedApproved 'FocusGuar
 Check 'start-up: entry itself kept' ((Get-ItemProperty $run).'fg game' -eq "$startApps\game.exe --silent")
 $names = (Send-FocusGuard @{ command = 'status' }).status.startupStopped
 Check 'start-up: panel is told which' (@($names).Count -ge 1) "$names"
+$notesNow = Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\StartupApps'
+Check 'start-up: the note says which program' (@($notesNow.PSObject.Properties | Where-Object { $_.Name -like '*|fg game' -and $_.Value -like "*|$startApps\game.exe" }).Count -eq 1)
 Write-Host "NOTE  stopped from starting with the PC: $($names -join ', ')"
 $reply = Send-FocusGuard @{ command = 'setStartup'; enabled = $false }
 Check 'start-up: turning it off needs the PIN' (-not $reply.ok)
