@@ -131,7 +131,7 @@ function FakeApp([string] $path, [string] $name, [string] $colour) {
     $g = [System.Drawing.Graphics]::FromImage($bmp); $g.SmoothingMode = 'AntiAlias'; $g.TextRenderingHint = 'AntiAlias'
     $g.FillRectangle((New-Object System.Drawing.SolidBrush ([System.Drawing.ColorTranslator]::FromHtml($colour))), 2, 2, 44, 44)
     $format = New-Object System.Drawing.StringFormat; $format.Alignment = 'Center'; $format.LineAlignment = 'Center'
-    $g.DrawString($name.Substring(0, 1), (New-Object System.Drawing.Font 'Segoe UI', 20, 'Bold'), [System.Drawing.Brushes]::White, (New-Object System.Drawing.RectangleF 0, 0, 48, 48), $format)
+    $g.DrawString($name.Substring(0, 1), ([System.Drawing.Font]::new('Segoe UI', [single]20, [System.Drawing.FontStyle]::Bold)), [System.Drawing.Brushes]::White, [System.Drawing.RectangleF]::new(0, 0, 48, 48), $format)
     $ms = New-Object System.IO.MemoryStream; $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png); $png = $ms.ToArray()
     $ico = Join-Path $env:TEMP 'app.ico'
     [IO.File]::WriteAllBytes($ico, [byte[]](0, 0, 1, 0, 1, 0, 48, 48, 0, 0, 1, 0, 32, 0) + [BitConverter]::GetBytes([int]$png.Length) + [BitConverter]::GetBytes(22) + $png)
