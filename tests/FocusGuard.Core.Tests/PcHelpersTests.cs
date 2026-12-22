@@ -55,6 +55,7 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeUpdate\game.exe", "O=Microsoft Corporation", "Minecraft")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "O=Microsoft Corporation", "Microsoft Edge")]
     [InlineData(@"C:\Program Files\Google\Chrome\Application\chrome.exe", "O=Google LLC", "Google Chrome")]
+    [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "O=Google LLC", "Google Chrome | Google Chrome | chrome.exe | chrome_exe")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe", "O=Microsoft Corporation", "Microsoft Edge WebView2")]
     [InlineData(@"C:\Program Files\Common Files\microsoft shared\ink\game.exe", null, "TabTip")]
     public void OtherProgramsAreStillOrdinaryApps(string path, string? publisher, string details) =>

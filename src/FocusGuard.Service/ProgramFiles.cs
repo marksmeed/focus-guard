@@ -115,7 +115,7 @@ internal static class ProgramFiles
     }
 
     /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
-    public static string? Publisher(string path) => FactsFor(path).Publisher;
+    public static string? Publisher(string path) => Signed(path).Publisher;
 
     /// <summary>What the rules need to know about a program. Its signer and fingerprint take a while to read, so only when a rule asks for them.</summary>
     public static AppInfo AppFor(string path, LimiterConfig config)
@@ -155,7 +155,13 @@ internal static class ProgramFiles
     /// <summary>True for any FocusGuard Setup, also one from before they were signed, to keep it off the apps list.</summary>
     public static bool IsAnyOwnSetup(string path) => SetupSignature.MayBeSetup(path) && (IsOwnSetup(path) || SetupSignature.IsUnsignedSetup(Sha256(path)));
 
-    public static ProgramFacts FactsFor(string path) => Once(Facts, 5000, path, Unknown, () =>
+    /// <summary>
+    /// A program's signer and details, and whether a browser engine is beside it. That last part is looked up each time,
+    /// because an engine can be put there without the program's own file changing.
+    /// </summary>
+    public static ProgramFacts FactsFor(string path) => Signed(path) with { HasBrowserEngine = HasBrowserEngine(path) };
+
+    private static ProgramFacts Signed(string path) => Once(Facts, 5000, path, Unknown, () =>
     {
         var details = "";
         try
@@ -167,7 +173,7 @@ internal static class ProgramFiles
         {
             // No details to read.
         }
-        return new ProgramFacts(NativeMethods.TrustedPublisher(path), details, HasBrowserEngine(path));
+        return new ProgramFacts(NativeMethods.TrustedPublisher(path), details);
     });
 
     private static bool HasBrowserEngine(string path)
@@ -180,7 +186,7 @@ internal static class ProgramFiles
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return false;
+            return true; // Can't tell, so it doesn't count as a program without one.
         }
     }
 

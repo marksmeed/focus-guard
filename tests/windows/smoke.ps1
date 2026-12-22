@@ -143,6 +143,17 @@ $result = & $service check-webview $child.Id
 Check 'the program that started another is found' (($result -join ' ') -match 'host=.*(pwsh|powershell)\.exe') ($result -join ' ')
 Stop-Process -Id $child.Id -Force -ErrorAction SilentlyContinue
 
+# Small programs that come with Chrome and Edge, where this machine has them.
+foreach ($helper in Get-ChildItem "$env:ProgramFiles\Google\Chrome\Application\PlatformExperienceHelper\*.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\*\identity_helper.exe" -ErrorAction SilentlyContinue) {
+    $v = $helper.VersionInfo
+    Write-Host "NOTE  $($helper.Name): $($v.FileDescription) | $($v.ProductName) | $($v.OriginalFilename) | $($v.InternalName)"
+    $result = & $service check-app $helper.FullName
+    Check "$($helper.Name) is left open" ($result -contains 'helper=True') ($result -join ' ')
+}
+foreach ($browser in "$env:ProgramFiles\Google\Chrome\Application\chrome.exe", "${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe") {
+    if (Test-Path $browser) { Check "$(Split-Path $browser -Leaf) is not a helper" ((& $service check-app $browser) -contains 'helper=False') }
+}
+
 $updater = "${env:ProgramFiles(x86)}\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe"
 if (Test-Path $updater) {
     $result = & $service check-app $updater

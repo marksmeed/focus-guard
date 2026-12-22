@@ -42,7 +42,7 @@ public sealed class ProcessEnforcer : BackgroundService
         // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it. Files that are part
         // of Windows can be signed in a separate catalogue instead, so there it must be one that no person put there.
         if (InWindowsFolder(path) ? ProgramFiles.PlacedByPerson(path)
-                : !Signers.IsBy(ProgramFiles.FactsFor(path).Publisher, "Microsoft Corporation")) return false;
+                : !Signers.IsBy(ProgramFiles.Publisher(path), "Microsoft Corporation")) return false;
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
             var app = ProgramFiles.AppFor(host, config);

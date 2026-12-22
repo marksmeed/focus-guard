@@ -30,7 +30,7 @@ public static class PcHelpers
     /// <summary>Never a helper, whoever made it: browsers, game streaming, phone screens, and a script runner (Node.js).</summary>
     private static readonly string[] OrdinaryApps =
     {
-        "browser", "GeForce NOW", "GeForceNOW", "NVIDIA Web Helper", "Node.js", "Cortex", "OMEN", "GlideX", "Unison", "Mobile Connect",
+        "browser", "chrome.exe", "GeForce NOW", "GeForceNOW", "NVIDIA Web Helper", "Node.js", "Cortex", "OMEN", "GlideX", "Unison", "Mobile Connect",
     };
 
     /// <summary>
