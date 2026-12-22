@@ -160,6 +160,27 @@ public class PcHoursTests
     }
 
     [Fact]
+    public void OnlyARealChangeToTheHoursGivesNotice()
+    {
+        var w = new PcHoursWatch();
+        Assert.Equal(PcHoursStart.Started, w.Start);
+        Assert.Equal(PcHoursStart.Started, w.Start); // the first look failed
+        w.InForce();
+        Assert.Equal(PcHoursStart.Running, w.Start);
+        Assert.True(w.NotInForce(paused: true));
+        Assert.False(w.NotInForce(paused: true));
+        Assert.Equal(PcHoursStart.TurnedOn, w.Start); // a parent's pause ended
+
+        w = new PcHoursWatch(); // started by an update, which keeps it paused at first
+        Assert.False(w.NotInForce(paused: true));
+        Assert.Equal(PcHoursStart.Started, w.Start);
+
+        w = new PcHoursWatch();
+        Assert.False(w.NotInForce(paused: false));
+        Assert.Equal(PcHoursStart.TurnedOn, w.Start); // the hours were off, and a parent turned them on
+    }
+
+    [Fact]
     public void StartingInsideTheHoursLocksNobody()
     {
         var t = new PcLockTracker();

@@ -401,8 +401,19 @@ internal static class NativeMethods
     [DllImport("wtsapi32.dll", SetLastError = true)]
     private static extern bool WTSDisconnectSession(IntPtr server, int sessionId, bool wait);
 
-    /// <summary>Puts Windows' sign-in screen in front of a session. Its programs keep running.</summary>
-    public static bool DisconnectSession(int sessionId) => WTSDisconnectSession(WtsCurrentServer, sessionId, false);
+    private static Task<bool>? _disconnecting;
+
+    /// <summary>
+    /// Puts Windows' sign-in screen in front of a session, and waits up to 3 seconds for it. Its programs keep running.
+    /// Call from one thread at a time.
+    /// </summary>
+    public static bool DisconnectSession(int sessionId)
+    {
+        // One that never returns must not hold up the caller, nor leave more and more threads waiting.
+        if (_disconnecting is { IsCompleted: false }) return WTSDisconnectSession(WtsCurrentServer, sessionId, false);
+        _disconnecting = Task.Run(() => WTSDisconnectSession(WtsCurrentServer, sessionId, true));
+        return _disconnecting.Wait(TimeSpan.FromSeconds(3)) && _disconnecting.Result;
+    }
 
     /// <summary>True only when Windows says the session's screen is locked.</summary>
     public static bool IsSessionLocked(int sessionId)

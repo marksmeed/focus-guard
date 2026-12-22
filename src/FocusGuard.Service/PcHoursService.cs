@@ -20,8 +20,7 @@ public sealed class PcHoursService : BackgroundService
     private readonly ILogger<PcHoursService> _log;
     private readonly PcLockTracker _tracker = new();
     private readonly Dictionary<int, int> _tries = new();
-    private bool _idle = true;
-    private bool _checked;
+    private readonly PcHoursWatch _watch = new();
 
     public PcHoursService(LimiterRuntime runtime, ILogger<PcHoursService> log)
     {
@@ -44,21 +43,17 @@ public sealed class PcHoursService : BackgroundService
         var now = TrustedClock.Now;
         var config = _runtime.Config;
         var tick = Environment.TickCount64;
-        var justStarted = !_checked;
-        // A parent has just turned the hours on: whoever is using the PC gets notice first.
-        var justTurnedOn = _idle && !justStarted;
-        _checked = true;
-        if (!config.Enabled || config.PcHours is not { On: true } || _runtime.InMaintenance(now))
+        var off = !config.Enabled || config.PcHours is not { On: true };
+        if (off || _runtime.InMaintenance(now))
         {
-            if (_idle) return;
-            _idle = true;
+            if (!_watch.NotInForce(paused: !off)) return;
             _tracker.Clear();
             _tries.Clear();
             _runtime.SetPcTime(new());
             _runtime.SetCannotLock(new());
             return;
         }
-        _idle = false;
+        var start = _watch.Start;
 
         var engine = _runtime.CreateEngine(now);
         var allowed = engine.PcAllowed(now);
@@ -74,35 +69,46 @@ public sealed class PcHoursService : BackgroundService
             if (!people.TryGetValue(who, out var mine)) people[who] = mine = new();
             if (session.InUse) mine.Add(session.Id);
         }
-        if (justStarted) StartFrom(people, now, tick);
+        if (start != PcHoursStart.Running) StartFrom(people, start, now, tick);
         _tracker.SignedIn(people.Keys);
         var covered = false;
         foreach (var (who, sessions) in people)
         {
-            if (justTurnedOn && sessions.Count > 0) _tracker.Check(who, true, true, null, tick);
             // With two sessions, both have to be covered.
             var seen = sessions.Count > 0 ? sessions.Min(id => _runtime.CoverSeen(id) ?? long.MinValue) : long.MinValue;
             var state = _tracker.Check(who, sessions.Count > 0, allowed, ends is { } end ? end - now : null, tick, seen == long.MinValue ? null : seen);
             covered |= state is { Step: PcLockStep.Cover, Changed: true };
+            var left = 0;
             foreach (var session in sessions)
             {
-                if (state.Step == PcLockStep.Lock) Lock(session, state, opens, now);
+                if (state.Step == PcLockStep.Lock) left += Lock(session, state, opens, now) ? 0 : 1;
                 else _tries.Remove(session);
-                if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.Left is { } left)
-                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(left.TotalSeconds)), state.Step == PcLockStep.Cover, opens);
+                if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.Left is { } time)
+                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(time.TotalSeconds)), state.Step == PcLockStep.Cover, opens);
+            }
+            // Every screen is locked now. Say so at once: someone could be back before the next look, and would then find no cover.
+            if (state.Step == PcLockStep.Lock && left == 0 && sessions.Count > 0)
+            {
+                _tracker.Check(who, false, false, null, tick);
+                foreach (var session in sessions) _tries.Remove(session);
             }
         }
         foreach (var gone in _tries.Keys.Except(people.Values.SelectMany(s => s)).ToList()) _tries.Remove(gone);
         _runtime.SetPcTime(told);
         _runtime.SetCannotLock(_tries.Where(t => t.Value >= TriesBeforeClosing).Select(t => t.Key).ToHashSet());
         if (covered) _runtime.UpdateState(s => s with { PcCovers = _tracker.CoverAges(tick).ToDictionary(p => p.Key, p => p.Value.Select(age => now - age).ToList()) });
+        _watch.InForce();
     }
 
-    private void StartFrom(Dictionary<string, List<int>> people, DateTimeOffset now, long tick)
+    private void StartFrom(Dictionary<string, List<int>> people, PcHoursStart start, DateTimeOffset now, long tick)
     {
         foreach (var (who, covers) in _runtime.State.PcCovers) _tracker.RestoreCovers(who, covers.Select(c => now - c), tick);
         foreach (var (who, sessions) in people)
-            if (sessions.Count > 0) _tracker.AlreadyHere(who, tick);
+        {
+            if (sessions.Count == 0) continue;
+            if (start == PcHoursStart.Started) _tracker.AlreadyHere(who, tick);
+            else _tracker.Check(who, true, true, null, tick); // So the hours seem to end now, which gives notice.
+        }
     }
 
     /// <summary>Everyone signed in, and whether each one's screen is showing and unlocked.</summary>
@@ -112,7 +118,8 @@ public sealed class PcHoursService : BackgroundService
         return SessionLauncher.AllSessions().Select(id => (id, active.Contains(id) && !NativeMethods.IsSessionLocked(id))).ToList();
     }
 
-    private void Lock(int session, PcLockState state, DateTimeOffset? opens, DateTimeOffset now)
+    /// <summary>Locks one session. True when its screen really is locked afterwards.</summary>
+    private bool Lock(int session, PcLockState state, DateTimeOffset? opens, DateTimeOffset now)
     {
         var name = NativeMethods.GetSessionUserName(session) ?? "The account";
         if (state.Changed)
@@ -124,8 +131,9 @@ public sealed class PcHoursService : BackgroundService
                 _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.", TimeSpan.FromHours(1));
         }
         var tries = _tries[session] = _tries.GetValueOrDefault(session) + 1;
-        if (!NativeMethods.DisconnectSession(session) && tries == 1) _log.LogWarning("Windows wouldn't disconnect session {Session}", session);
-        else if (tries is 2 or 3 or 10) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it", session, tries - 1);
+        var disconnected = NativeMethods.DisconnectSession(session);
+        if (Sessions() is { Count: > 0 } all && all.All(s => s.Id != session || !s.InUse)) return true;
+        if (tries is 1 or 2 or 3 or 10) _log.LogWarning("Session {Session} is still on the screen after {Tries} tries to disconnect it. Windows said {Said}, locked: {Locked}", session, tries, disconnected ? "yes" : "no", NativeMethods.IsSessionLocked(session));
         // Still on the screen after a few seconds: ask Windows to lock it from inside the session as well.
         if (tries >= TriesBeforeSecondWay && tries % TriesBeforeSecondWay == 0)
         {
@@ -134,6 +142,7 @@ public sealed class PcHoursService : BackgroundService
         }
         if (tries == 30)
             _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+        return false;
     }
 
     /// <summary>Takes out the Windows settings that turn off switching users and locking the screen, which would stop both ways.</summary>

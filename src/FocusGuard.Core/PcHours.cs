@@ -49,6 +49,40 @@ public enum PcLockStep
 /// <param name="TooMany">They have signed in outside the hours so often that the screen locks at once most of the time.</param>
 public sealed record PcLockState(PcLockStep Step, TimeSpan? Left = null, bool Changed = false, bool TooMany = false);
 
+/// <summary>How the hours came into force, which decides whether whoever is using the PC gets a minute's notice.</summary>
+public enum PcHoursStart
+{
+    /// <summary>They were already in force.</summary>
+    Running,
+    /// <summary>A parent has just turned them on, or a pause that began while FocusGuard was running has ended: give notice.</summary>
+    TurnedOn,
+    /// <summary>FocusGuard has only just started, perhaps after an update: no notice, or a restart would be a way to get time.</summary>
+    Started,
+}
+
+/// <summary>Tells a real change to the hours from FocusGuard starting again, also when an update keeps it paused at first.</summary>
+public sealed class PcHoursWatch
+{
+    private bool _known;
+    private bool _inForce;
+
+    /// <summary>What this look finds. Nothing is remembered until <see cref="InForce"/>, so a look that fails counts for nothing.</summary>
+    public PcHoursStart Start => _inForce ? PcHoursStart.Running : _known ? PcHoursStart.TurnedOn : PcHoursStart.Started;
+
+    /// <summary>The hours were applied.</summary>
+    public void InForce() => _known = _inForce = true;
+
+    /// <summary>The hours don't apply. True the first time.</summary>
+    /// <param name="paused">Only because FocusGuard is paused, for an update say.</param>
+    public bool NotInForce(bool paused)
+    {
+        var first = _inForce;
+        _inForce = false;
+        if (!paused) _known = true;
+        return first;
+    }
+}
+
 /// <summary>
 /// Works out, once a second for each account, whether to warn, cover the screen or lock. Signing straight back in only
 /// gives a covered screen for a minute, a few times, so that a parent can type the PIN. After that there is still a short
