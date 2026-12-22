@@ -527,7 +527,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
             title = "Learning has finished";
-            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "program needs" : "programs need")} you. See What we found" : "Programs on no list are still open";
+            sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "program needs" : "programs need")} you" : "Programs on no list are still open";
         }
         else if (s.Learning is { } learning)
         {

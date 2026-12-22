@@ -599,3 +599,4 @@ Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlS
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'All Windows checks passed.'
+exit 0 # The last command's own exit code (schtasks says 1 when the task is gone) isn't the result.
