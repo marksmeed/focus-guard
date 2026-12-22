@@ -62,9 +62,13 @@ public static class ConfigVault
 
     private const string StateHashName = "StateHash";
 
-    /// <summary>A fingerprint of state.json as FocusGuard last saved it (free time, unlocks, maintenance).</summary>
+    /// <summary>
+    /// A fingerprint of what in state.json gives extra time: free time, unlocks and maintenance. Time used and the
+    /// PIN lockout are left out, so a power cut between saving the two doesn't cancel the child's free time.
+    /// </summary>
     public static string StateHash(LimiterState state) =>
-        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(Store.ToJson(state))));
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(
+            Store.ToJson(new { state.Overrides, state.MaintenanceUntil }))));
 
     public static string? LoadStateHash()
     {
