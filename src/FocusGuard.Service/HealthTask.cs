@@ -47,7 +47,7 @@ public static class HealthTask
             // A service that has only just started hasn't had time to write its heartbeat.
             var processes = ServiceProcesses(service).Where(p =>
             {
-                try { if (DateTime.Now - p.StartTime >= TimeSpan.FromMinutes(2)) return true; } catch (Exception) { }
+                try { var age = DateTime.Now - p.StartTime; if (age < TimeSpan.Zero || age >= TimeSpan.FromMinutes(2)) return true; } catch (Exception) { } // a clock turned back gives a negative age
                 p.Dispose();
                 return false;
             }).ToList();

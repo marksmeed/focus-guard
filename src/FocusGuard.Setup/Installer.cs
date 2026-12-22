@@ -288,6 +288,13 @@ internal sealed class Installer
                     hklm.DeleteSubKeyTree($@"SYSTEM\CurrentControlSet\Control\SafeBoot\{mode}\{name}", throwOnMissingSubKey: false);
         }
         catch (Exception) { /* not there, or not allowed */ }
+        // The record of Windows starts goes too, or a reinstall would report every start in between as missed.
+        try
+        {
+            var boots = Path.Combine(DataDir, "boots.json");
+            if (File.Exists(boots)) { UnlockDataDir(); File.Delete(boots); }
+        }
+        catch (Exception) { /* not there, or not allowed */ }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
     }
 

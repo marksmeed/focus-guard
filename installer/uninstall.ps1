@@ -48,6 +48,13 @@ Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' 
 schtasks.exe /Delete /TN 'FocusGuard Health Check' /F 2>$null | Out-Null
 Start-Sleep -Seconds 2
 Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAction SilentlyContinue
+# The record of Windows starts goes even when settings are kept, or a reinstall would report every start in between.
+$boots = Join-Path $env:ProgramData 'FocusGuard\boots.json'
+if (Test-Path $boots) {
+    takeown /F (Join-Path $env:ProgramData 'FocusGuard') /R /A | Out-Null
+    icacls (Join-Path $env:ProgramData 'FocusGuard') /reset /T /C /Q | Out-Null
+    Remove-Item -Force $boots -ErrorAction SilentlyContinue
+}
 if (-not $KeepSettings) {
     # The service keeps its folder locked; take it back before deleting it.
     $data = Join-Path $env:ProgramData 'FocusGuard'

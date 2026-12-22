@@ -42,7 +42,8 @@ foreach ($top in $tops.Keys) { Write-Host "TOP   not on our list: $top ($($tops[
 
 $out = Resolve-Path 'out/FocusGuard'
 Push-Location $out
-.\install.ps1 -Pin 4821
+# Hardened, as on a real PC, so the health check is tested with the services' locked permissions.
+.\install.ps1 -Pin 4821 -Harden
 Pop-Location
 Start-Sleep -Seconds 25
 

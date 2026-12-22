@@ -147,7 +147,7 @@ public sealed class ServiceHealth
                 using (p)
                 {
                     if (p.Id == self || p.SessionId != 0) continue;
-                    try { if (DateTime.Now - p.StartTime < TimeSpan.FromSeconds(60)) continue; } catch { continue; } // just started
+                    try { var running = DateTime.Now - p.StartTime; if (running >= TimeSpan.Zero && running < TimeSpan.FromSeconds(60)) continue; } catch { continue; } // just started (a clock turned back gives a negative age, which isn't)
                     string? path2 = null;
                     try { path2 = p.MainModule?.FileName; } catch { }
                     if (exe is not null && path2 is not null && !string.Equals(path2, exe, StringComparison.OrdinalIgnoreCase)) continue;
@@ -175,9 +175,10 @@ public sealed class ServiceHealth
         {
             var path = Path.Combine(_runtime.DataDirectory, "boots.json");
             var history = FocusGuard.Core.BootHistory.Load(path);
-            var since = history.Boots.Count > 0 ? history.Boots.Max(b => b.At) : DateTimeOffset.UtcNow.AddDays(-1);
-            var thisBoot = DateTimeOffset.UtcNow - TimeSpan.FromMilliseconds(Environment.TickCount64);
-            var findings = history.Note(thisBoot, safeMode, WindowsStarts(since.AddDays(-1)));
+            var lastRecord = history.LastStartRecord;
+            var uptime = TimeSpan.FromMilliseconds(Environment.TickCount64);
+            var thisBoot = DateTimeOffset.UtcNow - uptime;
+            var findings = history.Note(thisBoot, safeMode, WindowsStarts(lastRecord), justStarted: uptime < TimeSpan.FromMinutes(15));
             history.Save(path);
 
             if (findings.Missed.Count > 0)
@@ -188,7 +189,7 @@ public sealed class ServiceHealth
             if (findings.SafeModeToTell.Count > 0)
                 _runtime.Alert("safe-mode-earlier", "Safe Mode",
                     $"Windows was started in Safe Mode at {When(findings.SafeModeToTell[^1])}. FocusGuard kept blocking.", TimeSpan.FromHours(1));
-            if (history.Boots.Count > 1 && LogClearedSince(since))
+            if (lastRecord > 0 && LogClearedAfter(lastRecord))
                 _runtime.Alert("log-cleared", "FocusGuard", "Someone cleared Windows' System event log.", TimeSpan.FromHours(1));
         }
         catch (Exception ex)
@@ -199,22 +200,39 @@ public sealed class ServiceHealth
 
     private static string When(DateTimeOffset at) => at.ToLocalTime().ToString("HH:mm 'on' d MMM");
 
-    /// <summary>Windows starts logged since a time (Kernel-General event 12, "the operating system started").</summary>
-    private static List<DateTimeOffset> WindowsStarts(DateTimeOffset since) =>
-        SystemEvents($"*[System[Provider[@Name='Microsoft-Windows-Kernel-General'] and EventID=12 and TimeCreated[@SystemTime>='{since.UtcDateTime:o}']]]");
-
-    private static bool LogClearedSince(DateTimeOffset since) =>
-        SystemEvents($"*[System[EventID=104 and TimeCreated[@SystemTime>='{since.UtcDateTime:o}']]]").Count > 0;
-
-    private static List<DateTimeOffset> SystemEvents(string query)
+    /// <summary>
+    /// Windows starts logged after a record number (Kernel-Boot event 27, which says the kind of start: 0 is a full
+    /// start, others are Fast Startup or waking from hibernation, which FocusGuard's services carry on through).
+    /// The first time, only the newest is read.
+    /// </summary>
+    private static List<FocusGuard.Core.BootHistory.StartEvent> WindowsStarts(long after)
     {
-        var found = new List<DateTimeOffset>();
+        var query = "*[System[Provider[@Name='Microsoft-Windows-Kernel-Boot'] and EventID=27]]";
+        var found = new List<FocusGuard.Core.BootHistory.StartEvent>();
         using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(
-            new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName, query));
+            new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName, query) { ReverseDirection = true });
         for (var e = reader.ReadEvent(); e is not null; e = reader.ReadEvent())
             using (e)
-                if (e.TimeCreated is { } at) found.Add(new DateTimeOffset(at.ToUniversalTime(), TimeSpan.Zero));
+            {
+                if (e.RecordId is not { } id) continue;
+                // A cleared log numbers from 1 again; then everything newer than the newest is enough.
+                if (found.Count > 0 && (after == 0 || id <= after)) break;
+                var full = e.Properties.Count > 0 && Convert.ToInt64(e.Properties[0].Value) == 0;
+                found.Add(new(id, full, new DateTimeOffset((e.TimeCreated ?? DateTime.Now).ToUniversalTime(), TimeSpan.Zero)));
+            }
         return found;
+    }
+
+    /// <summary>Whether the System log was cleared (event 104) since the start event with this record number.</summary>
+    private static bool LogClearedAfter(long record)
+    {
+        using var reader = new System.Diagnostics.Eventing.Reader.EventLogReader(
+            new System.Diagnostics.Eventing.Reader.EventLogQuery("System", System.Diagnostics.Eventing.Reader.PathType.LogName,
+                "*[System[Provider[@Name='Microsoft-Windows-Eventlog'] and EventID=104]]") { ReverseDirection = true });
+        using var e = reader.ReadEvent();
+        if (e is null) return false;
+        // After a clear, event 104 is near the start of the new log, so its number is below the old newest start.
+        return e.RecordId is { } id && id < record;
     }
 
     private readonly object _repairGate = new();

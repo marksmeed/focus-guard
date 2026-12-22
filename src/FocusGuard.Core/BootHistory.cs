@@ -9,6 +9,12 @@ namespace FocusGuard.Core;
 /// </summary>
 public sealed record BootHistory(List<BootHistory.Boot> Boots)
 {
+    /// <summary>The record number of the newest Windows start event seen (0 until the first check).</summary>
+    public long LastStartRecord { get; set; }
+
+    /// <summary>A Windows start event: its record number in the System log, whether it was a full start, and when.</summary>
+    public sealed record StartEvent(long Record, bool FullStart, DateTimeOffset At);
+
     public sealed record Boot(DateTimeOffset At, bool SafeMode, bool Told);
 
     /// <summary>Starts this close together are the same start: the time is worked out from the uptime, and is rough.</summary>
@@ -36,35 +42,40 @@ public sealed record BootHistory(List<BootHistory.Boot> Boots)
     public sealed record Findings(IReadOnlyList<DateTimeOffset> Missed, IReadOnlyList<DateTimeOffset> SafeModeToTell);
 
     /// <summary>
-    /// Notes this start, then compares the starts Windows logged with the ones FocusGuard saw. Only starts after the
-    /// first one FocusGuard saw count, so installing FocusGuard isn't reported. A Safe Mode start not yet told about is
-    /// told about once a normal start comes, as well as at the time.
+    /// Notes this start, then finds full Windows starts FocusGuard missed: those logged after the newest one seen last
+    /// time, apart from this start itself (the newest, when Windows has only just started). Going by the log's record
+    /// numbers, not clock times, so a clock that was wrong at start-up can't make a start look missed. The first check
+    /// reports nothing, so installing FocusGuard isn't reported. A Safe Mode start not yet told about is told about at
+    /// the next normal start, as well as at the time.
     /// </summary>
-    public Findings Note(DateTimeOffset thisBoot, bool safeMode, IEnumerable<DateTimeOffset> windowsBoots)
+    public Findings Note(DateTimeOffset thisBoot, bool safeMode, IReadOnlyCollection<StartEvent> starts, bool justStarted)
     {
-        var first = Boots.Count == 0 ? (DateTimeOffset?)null : Boots.Min(b => b.At);
         if (!Boots.Any(b => Near(b.At, thisBoot)))
             Boots.Add(new Boot(thisBoot, safeMode, Told: false));
 
-        var missed = first is null
-            ? new List<DateTimeOffset>()
-            : windowsBoots
-                .Where(w => w > first.Value + SameBoot && !Boots.Any(b => Near(b.At, w)))
-                .Distinct()
-                .OrderBy(w => w)
-                .ToList();
-        // Remember the missed ones too, so each is told about once.
-        foreach (var w in missed) Boots.Add(new Boot(w, SafeMode: false, Told: true));
+        var missed = new List<DateTimeOffset>();
+        if (starts.Count > 0)
+        {
+            var newest = starts.Max(e => e.Record);
+            // Record numbers start again when the log is cleared: start again from here.
+            if (LastStartRecord > 0 && newest >= LastStartRecord)
+                missed = starts
+                    .Where(e => e.Record > LastStartRecord && e.FullStart && !(justStarted && e.Record == newest))
+                    .OrderBy(e => e.Record)
+                    .Select(e => e.At)
+                    .ToList();
+            LastStartRecord = newest;
+        }
 
         var tell = new List<DateTimeOffset>();
-        for (var i = 0; i < Boots.Count; i++)
-        {
-            var boot = Boots[i];
-            if (!boot.SafeMode || boot.Told) continue;
-            if (Near(boot.At, thisBoot)) continue; // told about now, by the Safe Mode alert itself
-            tell.Add(boot.At);
-            Boots[i] = boot with { Told = true };
-        }
+        if (!safeMode)
+            for (var i = 0; i < Boots.Count; i++)
+            {
+                var boot = Boots[i];
+                if (!boot.SafeMode || boot.Told || Near(boot.At, thisBoot)) continue;
+                tell.Add(boot.At);
+                Boots[i] = boot with { Told = true };
+            }
         Boots.Sort((a, b) => a.At.CompareTo(b.At));
         if (Boots.Count > Keep) Boots.RemoveRange(0, Boots.Count - Keep);
         return new Findings(missed, tell);
