@@ -99,7 +99,8 @@ main > .card { margin-top: 1rem; }
 .field input { display: block; width: 100%; min-height: 3rem; margin-top: .375rem; padding: 0 .875rem; border: 1px solid var(--control); border-radius: .75rem; background: var(--card); font-size: 1rem; font-weight: 400; }
 .error { color: var(--stop); font-weight: 550; }
 .error:not(:empty)::before { content: '⚠ '; }
-.filters { display: flex; gap: .5rem; margin: 0 -1.25rem 1rem; padding: 3px 1.25rem; overflow-x: auto; scrollbar-width: none; }
+.filters { display: flex; flex-wrap: wrap; gap: .5rem; margin: 0 0 1rem; }
+.apps .name small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .filters .chip { flex: none; }
 .apps li { border-top: 1px solid var(--line); }
 .apps li.quiet { padding: 1rem 0; }

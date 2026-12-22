@@ -428,7 +428,7 @@ function requests() {
       const allow = m => busy(() => start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`));
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon('clock')),
-        h('h2', {}, `${who} asked for ${short(r.minutes)} of ${itemName(r)}`), h('p', { class: 'quiet' }, `${day(r.at) === 'Today' ? 'At' : day(r.at) + ' at'} ${time(r.at)}`),
+        h('h2', {}, `${who} asked for ${short(r.minutes)} of ${itemName(r)}`), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
         h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
         h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'),
         h('button', { class: 'link', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`));
