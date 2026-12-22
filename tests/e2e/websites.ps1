@@ -10,6 +10,14 @@ $pin = '4821'
 $port = 8123
 $failed = 0
 
+# Only the service can read FocusGuard's data folder and settings copies, so the tests read a file as a backup program does.
+function Read-Locked([string] $path) {
+    $copy = Join-Path $env:TEMP 'fgread'
+    Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
+    robocopy (Split-Path $path) $copy (Split-Path $path -Leaf) /B /COPY:DT /R:1 /W:1 | Out-Null
+    Get-Content (Join-Path $copy (Split-Path $path -Leaf)) -ErrorAction SilentlyContinue
+}
+
 function Send([hashtable] $request) {
     if (-not $request.pin) { $request.pin = $pin }
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
@@ -497,10 +505,10 @@ Check 'Visited: a blocked site isn''t' 1 { -not (Visits | Where-Object site -eq 
 & $browser "--user-data-dir=$userData" --incognito "http://hidden.test:$port/"
 Check 'Private window: an unlisted site is blocked there too' 20 { HasTab 'hidden.test' }
 Start-Sleep 65
-Check 'Visited: only names are kept, never pages' 1 { $kept = Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
+Check 'Visited: only names are kept, never pages' 1 { $kept = Read-Locked "$env:ProgramData\FocusGuard\site-visits.jsonl"; $kept -and -not ($kept -match 'secret-page|/play|my game|renamed') }
 
 Send @{ command = 'deleteSiteVisits' } | Out-Null
-Check 'Visited: deleting the list removes what was kept' 1 { -not ((Get-Content "$env:ProgramData\FocusGuard\site-visits.jsonl") -match 'school|words') }
+Check 'Visited: deleting the list removes what was kept' 1 { -not ((Read-Locked "$env:ProgramData\FocusGuard\site-visits.jsonl") -match 'school|words') }
 
 # A browser window that doesn't answer.
 Get-Process chrome | Where-Object MainWindowTitle | ForEach-Object { [Win32.Nt]::NtSuspendProcess($_.Handle) | Out-Null }

@@ -188,7 +188,8 @@ public sealed class LimiterRuntime
             }
         }
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
-        else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null && !ConfigVault.Exists()) ConfigVault.Save(_config, log);
+        // At every start, so a copy from an older version gets the newer lock.
+        else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null) ConfigVault.Save(_config, log);
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
         if (_owner && stateChangedWhileStopped)
@@ -621,16 +622,19 @@ public sealed class LimiterRuntime
 
     private TimeZoneInfo? _zone;
 
-    /// <summary>Puts back the protected settings copy if someone removed it (checked every 30 seconds).</summary>
+    /// <summary>Puts back a protected settings copy if someone removed it (checked every 30 seconds).</summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public void EnsureVault()
     {
         lock (_gate)
         {
-            if (!_owner || SettingsLost || _config.ParentPin is null || ConfigVault.Exists()) return;
+            if (!_owner || SettingsLost || _config.ParentPin is null || InMaintenance(TrustedClock.Now)) return;
+            ConfigVault.EndRemoval(_log); // The pause ran out without FocusGuard being removed.
+            if (ConfigVault.Complete()) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);
         }
+        CopyMissing?.Invoke();
         Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed. It was put back.");
     }
 
@@ -652,6 +656,9 @@ public sealed class LimiterRuntime
         if (_owner && OperatingSystem.IsWindows()) ConfigVault.SaveStateHash(_state, _log);
         _stateSavePending = !TrySave(() => _store.SaveState(_state), "state");
     }
+
+    /// <summary>Called after a protected copy was put back, for whoever keeps something else in it.</summary>
+    public Action? CopyMissing { get; set; }
 
     private bool _configSavePending, _stateSavePending;
     private long _lastSaveFailure;

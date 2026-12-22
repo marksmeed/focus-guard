@@ -17,6 +17,14 @@ function Send-FocusGuard([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
+# Only the service can read FocusGuard's data folder and settings copies, so the tests read a file as a backup program does.
+function Read-Locked([string] $path) {
+    $copy = Join-Path $env:TEMP 'fgread'
+    Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
+    robocopy (Split-Path $path) $copy (Split-Path $path -Leaf) /B /COPY:DT /R:1 /W:1 | Out-Null
+    Get-Content (Join-Path $copy (Split-Path $path -Leaf)) -ErrorAction SilentlyContinue
+}
+
 $feed = Invoke-RestMethod 'https://focusguard.uk/updates/latest.json'
 Write-Host "Live version: $($feed.version)"
 $old = 'C:\fgold'
@@ -69,7 +77,7 @@ $verify = Start-Process (Join-Path $installDir 'FocusGuard.Service.exe') -Argume
 Check 'settings and PIN kept' ($verify.ExitCode -eq 0) "exit $($verify.ExitCode)"
 $acl = (Get-Acl $data).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
 Check 'old Users entry removed' (-not ($acl -contains 'S-1-5-32-545')) ($acl -join ',')
-$log = Get-Content (Join-Path $data 'updates\update.log') -ErrorAction SilentlyContinue
+$log = Read-Locked (Join-Path $data 'updates\update.log')
 Write-Host ($log | Select-Object -Last 8 | Out-String)
 $flag = Test-Path (Join-Path $data 'tray\open-parent.flag')
 Check 'Parent panel asked to reopen' ($flag -or ($log -match 'open')) ''
@@ -77,5 +85,6 @@ Check 'Parent panel asked to reopen' ($flag -or ($log -match 'open')) ''
 Push-Location $installDir
 .\uninstall.ps1 -Pin 4821
 Pop-Location
+Check 'removed with its settings' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery') -and -not (Test-Path $data))
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'Update checks passed.'

@@ -66,7 +66,7 @@ if (-not $KeepSettings) {
         icacls $data /reset /T /C /Q | Out-Null
     }
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard' -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction SilentlyContinue
 }
 foreach ($mode in 'Minimal', 'Network') {
     foreach ($name in 'FocusGuard', 'FocusGuardGuard') {

@@ -28,7 +28,7 @@ public sealed class Store
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
 
-    /// <summary>The phone link's keys, in a folder only SYSTEM and administrators can read.</summary>
+    /// <summary>The phone link's keys, in files only the service can read.</summary>
     public string PhoneDirectory => Path.Combine(Directory, "phone");
     public string PhoneLinkPath => Path.Combine(PhoneDirectory, "phones.json");
 
@@ -61,13 +61,33 @@ public sealed class Store
         return (null, LoadSource.Missing);
     }
 
+    /// <summary>
+    /// Opens a file this program isn't allowed to read. Set by the commands Setup runs as an administrator: only the
+    /// service can read the data folder the ordinary way.
+    /// </summary>
+    public static Func<string, Stream?>? OpenLocked { get; set; }
+
+    private static Stream OpenShared(string path)
+    {
+        // Shared fully, so reading never stops the other service from saving.
+        try { return new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete); }
+        catch (UnauthorizedAccessException) when (OpenLocked is not null) { return OpenLocked(path) ?? throw new UnauthorizedAccessException(path); }
+    }
+
+    private static byte[] ReadAll(string path)
+    {
+        using var stream = OpenShared(path);
+        using var bytes = new MemoryStream();
+        stream.CopyTo(bytes);
+        return bytes.ToArray();
+    }
+
     private static T? TryRead<T>(string path) where T : class
     {
         try
         {
             if (!File.Exists(path)) return null;
-            // Shared fully, so reading never stops the other service from saving.
-            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            using var stream = OpenShared(path);
             if (stream.Length == 0) return null;
             return JsonSerializer.Deserialize<T>(stream, JsonOptions);
         }
@@ -122,8 +142,8 @@ public sealed class Store
         try
         {
             if (!File.Exists(path) || !File.Exists(path + ".sig")) return null;
-            var data = File.ReadAllBytes(path);
-            return Updates.VerifySignature(data, File.ReadAllBytes(path + ".sig"), publicKey) ? parse(data) : null;
+            var data = ReadAll(path);
+            return Updates.VerifySignature(data, ReadAll(path + ".sig"), publicKey) ? parse(data) : null;
         }
         catch (Exception ex) when (ex is IOException or JsonException or InvalidDataException or UnauthorizedAccessException)
         {

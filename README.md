@@ -122,9 +122,10 @@ your settings and apps list. To remove it, double-click **Uninstall.cmd** and en
 
 ## Settings
 
-Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel (and later the phone
-app): the FocusGuard service is the only thing allowed to write this folder, and it undoes changes made to the file
-from outside, noting them on the Activity page. For reference, a rule looks like this:
+Settings live in `C:\ProgramData\FocusGuard\config.json`. Change them in the Parent panel or the phone
+app: the FocusGuard service is the only thing allowed to read or change the files in this folder, and it undoes changes
+made to the settings from outside, noting them on the Activity page. It keeps two more copies in the registry, with the
+connected phones, so deleting the files loses neither the settings nor the PIN. For reference, a rule looks like this:
 
 ```json
 {

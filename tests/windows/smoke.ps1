@@ -18,6 +18,28 @@ function Send-FocusGuard([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
+# Only the service can read FocusGuard's data folder and settings copies, so the tests read a file as a backup program does.
+function Read-Locked([string] $path) {
+    $copy = Join-Path $env:TEMP 'fgread'
+    Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
+    robocopy (Split-Path $path) $copy (Split-Path $path -Leaf) /B /COPY:DT /R:1 /W:1 | Out-Null
+    Get-Content (Join-Path $copy (Split-Path $path -Leaf)) -ErrorAction SilentlyContinue
+}
+
+# Runs a script as SYSTEM, through a one-off task, and returns what it wrote.
+function Invoke-AsSystem([string] $script) {
+    $file = Join-Path $env:SystemDrive 'fgassystem.ps1'; $said = Join-Path $env:SystemDrive 'fgassystem.txt'
+    Remove-Item $said -ErrorAction SilentlyContinue
+    "& { $script } *>&1 | Out-File '$said.part' -Encoding utf8; Move-Item '$said.part' '$said' -Force" | Set-Content $file
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$file`""
+    Register-ScheduledTask -TaskName 'FocusGuardAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FocusGuardAsSystem'
+    for ($i = 0; $i -lt 60 -and -not (Test-Path $said); $i++) { Start-Sleep -Seconds 1 }
+    Get-Content $said -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName 'FocusGuardAsSystem' -Confirm:$false
+    Remove-Item $file, $said -ErrorAction SilentlyContinue
+}
+
 # The list of authorities against Microsoft's list today, and against the programs on this machine. For information.
 $ours = Get-Content 'src/FocusGuard.Core/code-signing-roots.txt' | Where-Object { $_ -notlike '#*' } | ForEach-Object { ($_ -split ' ')[0] }
 try {
@@ -61,8 +83,20 @@ Check 'config.json: no Users entry' (-not ($configAcl -contains 'S-1-5-32-545'))
 $trayAcl = (Get-Acl (Join-Path $data 'tray')).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
 Check 'tray folder: Users can read' ($trayAcl -contains 'S-1-5-32-545')
 
-$vault = Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue
-Check 'protected settings copy exists' ($null -ne $vault)
+# The settings hold the parent PIN's hash, so an administrator can see they are there but not read them.
+$copies = 'HKLM:\SOFTWARE\FocusGuard\Settings', 'HKLM:\SOFTWARE\FocusGuardRecovery'
+function Get-Copies { @(Invoke-AsSystem (($copies | ForEach-Object { "if ((Get-ItemProperty '$_' -ErrorAction SilentlyContinue).Config) { 'kept' }" }) -join '; ') | Where-Object { $_ -eq 'kept' }).Count }
+Check 'two protected settings copies exist' ((Get-Copies) -eq 2)
+foreach ($copy in $copies) {
+    $read = try { (Get-ItemProperty $copy -ErrorAction Stop).Config } catch { $null }
+    Check "an administrator cannot read $copy" ($null -eq $read)
+    Remove-Item $copy -Recurse -Force -ErrorAction SilentlyContinue
+}
+Check 'an administrator cannot delete them' ((Get-Copies) -eq 2)
+foreach ($file in 'config.json', 'state.json') {
+    $read = try { [IO.File]::ReadAllText((Join-Path $data $file)) } catch { $null }
+    Check "an administrator cannot read $file" ((Test-Path (Join-Path $data $file)) -and $null -eq $read)
+}
 foreach ($mode in 'Minimal', 'Network') {
     Check "Safe Mode entry ($mode)" (Test-Path "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\FocusGuard")
 }
@@ -286,10 +320,25 @@ if ($alertsAfter -ne $alerts) {
         Select-Object -Last 8 | ForEach-Object { Write-Host "ALERT $($_.at) $($_.kind) $($_.itemName): $($_.detail)" }
 }
 
-# The protected settings copy is put back if it is removed.
-Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard\Settings' -ErrorAction SilentlyContinue
+# The protected settings copies are put back if they are removed.
+Invoke-AsSystem "Remove-Item -Recurse -Force '$($copies -join "', '")'" | Out-Null
+$gone = Get-Copies
 Start-Sleep -Seconds 40
-Check 'protected copy put back' ($null -ne (Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\Settings' -Name Config -ErrorAction SilentlyContinue))
+Check 'protected copies put back' (($gone -lt 2) -and (Get-Copies) -eq 2) "$gone left at first"
+
+# With the settings files and the first copy deleted at once, the old PIN still works and there is no way to choose a new one.
+Invoke-AsSystem "Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])'; Get-Process FocusGuard.Service | Where-Object SessionId -eq 0 | Stop-Process -Force" | Out-Null
+Start-Sleep -Seconds 20
+$reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
+Check 'the PIN still works after the settings were deleted' ([bool]$reply.ok) "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'setPin'; newPin = '9999' }
+$restored = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 3; StartTime = (Get-Date).AddMinutes(-3) } -ErrorAction SilentlyContinue | Where-Object { $_.Message -like '*restored them from the protected copy*' }
+Check 'the settings came back from the spare copy' ([bool]$restored)
+Check 'no new PIN without the old one' (-not $reply.ok)
+$first = 9999 | & $service configure --pin - 2>&1; $code = $LASTEXITCODE
+Check 'Setup cannot start again with a new PIN' ($code -eq 3) "exit $code $first"
+$took = Measure-Command { '1111' | & $service verify-pin - | Out-Null; $script:wrong = $LASTEXITCODE; '4821' | & $service verify-pin - | Out-Null; $script:right = $LASTEXITCODE }
+Check 'Setup can check the old PIN, slowly' ($wrong -eq 3 -and $right -eq 0 -and $took.TotalSeconds -ge 20) "wrong $wrong, right $right, $([int]$took.TotalSeconds) s"
 
 # The program folder is locked: only SYSTEM can change it, and a file that is deleted anyway is put back.
 $programDir = Join-Path $env:ProgramFiles 'FocusGuard'
@@ -327,9 +376,9 @@ Add-Type -Name Freeze -Namespace FG -MemberDefinition '[DllImport("ntdll.dll")] 
 $frozen = Get-Process FocusGuard.Service | Where-Object { $_.SessionId -eq 0 }
 foreach ($p in $frozen) { [void][FG.Freeze]::NtSuspendProcess([FG.Freeze]::OpenProcess(0x0800, $false, $p.Id)) }
 $beat = Join-Path $env:ProgramData 'FocusGuard\heartbeat-enforcer.txt'
-$before = Get-Content $beat
+$before = Read-Locked $beat
 $awake = $false
-for ($i = 0; $i -lt 40 -and -not $awake; $i++) { Start-Sleep -Seconds 5; $awake = (Get-Content $beat) -ne $before }
+for ($i = 0; $i -lt 40 -and -not $awake; $i++) { Start-Sleep -Seconds 5; $awake = (Read-Locked $beat) -ne $before }
 Check 'both services frozen together come back' $awake
 Start-Sleep -Seconds 10
 $reply = Send-FocusGuard @{ command = 'activity'; pin = '4821' }
@@ -448,7 +497,8 @@ Check 'start-up: put back for an account that is signed out' ($awayRun -match '0
 Check 'start-up: Store app put back for an account that is signed out' ($awayTask -match '0x2') $awayTask
 Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue))
 Check 'program folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')))
-Check 'settings copy removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard'))
+Check 'settings copies removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery'))
+Check 'data folder removed' (-not (Test-Path $data))
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }

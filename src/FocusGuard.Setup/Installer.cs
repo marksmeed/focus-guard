@@ -84,22 +84,29 @@ internal sealed class Installer
         : PcState.Fresh;
 
     /// <summary>
-    /// The service keeps a protected copy of the settings in the registry and restores from it if the files are
+    /// The service keeps two protected copies of the settings in the registry and restores from them if the files are
     /// lost, so settings count as kept even without config.json.
     /// </summary>
-    public static bool SettingsCopyExists()
+    public static bool SettingsCopyExists() => new[] { @"SOFTWARE\FocusGuard\Settings", SpareKey }.Any(path =>
     {
         try
         {
             using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-            using var key = hklm.OpenSubKey(@"SOFTWARE\FocusGuard\Settings");
-            return key?.GetValue("Config") is string;
+            using var key = hklm.OpenSubKey(path);
+            // Marked for removal: a parent removed FocusGuard with an older uninstaller, which leaves the spare behind.
+            return key?.GetValue("Config") is string && key.GetValue("RemovalAllowed") is null;
+        }
+        catch (System.Security.SecurityException)
+        {
+            return true; // It's there, but only the service can open it.
         }
         catch (Exception)
         {
             return false;
         }
-    }
+    });
+
+    private const string SpareKey = @"SOFTWARE\FocusGuardRecovery";
 
     /// <summary>The Windows accounts that people sign in with, for the "which account is your child's" list.</summary>
     public static List<string> LocalAccounts()
@@ -276,13 +283,16 @@ internal sealed class Installer
             Step("Deleting your settings and apps list…");
             UnlockDataDir();
             TryDelete(DataDir);
-            // The service's protected copy of the settings, so a fresh install really starts fresh.
-            try
+            // The service's protected copies of the settings, so a fresh install really starts fresh.
+            foreach (var path in new[] { @"SOFTWARE\FocusGuard", SpareKey })
             {
-                using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
-                hklm.DeleteSubKeyTree(@"SOFTWARE\FocusGuard", throwOnMissingSubKey: false);
+                try
+                {
+                    using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+                    hklm.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+                }
+                catch (Exception) { /* not there, or not allowed */ }
             }
-            catch (Exception) { /* not there, or not allowed */ }
         }
         // The services' Safe Mode entries go whether or not settings are kept.
         try

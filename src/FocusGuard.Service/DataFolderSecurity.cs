@@ -8,7 +8,8 @@ namespace FocusGuard.Service;
 
 /// <summary>
 /// Locks FocusGuard's data folder (C:\ProgramData\FocusGuard) so only the service can change it: SYSTEM has full
-/// control, administrators can read it, and other users can't open it at all. The "tray" subfolder is the one place
+/// control, administrators can list it but not read the files, and other users can't open it at all. The files hold the
+/// parent PIN's hash and the connected phones' keys. The "tray" subfolder is the one place
 /// the tray app (running as the signed-in user) may read, and where Setup leaves its "open the Parent panel" note.
 /// Applied each time the enforcer starts, so updates pick it up without re-running the installer.
 /// Groups are given by SID so this works on Windows in any language.
@@ -23,13 +24,15 @@ public static class DataFolderSecurity
             Directory.CreateDirectory(store.Directory);
             Directory.CreateDirectory(store.TrayDirectory);
             // The folder's list is built from scratch, so entries left by older versions (such as Users: read) go.
-            SetOnly(store.Directory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl),
-                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.ReadAndExecute));
+            SetOnly(store.Directory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl, Everything, PropagationFlags.None),
+                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.ReadAndExecute, InheritanceFlags.ContainerInherit, PropagationFlags.None),
+                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.ReadAttributes | FileSystemRights.ReadExtendedAttributes | FileSystemRights.ReadPermissions,
+                    InheritanceFlags.ObjectInherit, PropagationFlags.InheritOnly));
             // Everything inside takes the folder's list, dropping any entries of its own.
             Icacls(log, Path.Combine(store.Directory, "*"), "/reset", "/T", "/C");
-            SetOnly(store.TrayDirectory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl),
-                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.Modify),
-                (WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute));
+            SetOnly(store.TrayDirectory, (WellKnownSidType.LocalSystemSid, FileSystemRights.FullControl, Everything, PropagationFlags.None),
+                (WellKnownSidType.BuiltinAdministratorsSid, FileSystemRights.Modify, Everything, PropagationFlags.None),
+                (WellKnownSidType.BuiltinUsersSid, FileSystemRights.ReadAndExecute, Everything, PropagationFlags.None));
         }
         catch (Exception ex)
         {
@@ -37,13 +40,14 @@ public static class DataFolderSecurity
         }
     }
 
-    private static void SetOnly(string folder, params (WellKnownSidType Sid, FileSystemRights Rights)[] entries)
+    private const InheritanceFlags Everything = InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit;
+
+    private static void SetOnly(string folder, params (WellKnownSidType Sid, FileSystemRights Rights, InheritanceFlags Inside, PropagationFlags How)[] entries)
     {
         var security = new DirectorySecurity();
         security.SetAccessRuleProtection(isProtected: true, preserveInheritance: false);
-        foreach (var (sid, rights) in entries)
-            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null), rights,
-                InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
+        foreach (var (sid, rights, inside, how) in entries)
+            security.AddAccessRule(new FileSystemAccessRule(new SecurityIdentifier(sid, null), rights, inside, how, AccessControlType.Allow));
         new DirectoryInfo(folder).SetAccessControl(security);
     }
 
