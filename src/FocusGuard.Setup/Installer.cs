@@ -218,6 +218,12 @@ internal sealed class Installer
         CreateService(GuardName, "guard", "FocusGuard Guard", "Keeps the FocusGuard service running.");
         StartService(EnforcerName);
         StartService(GuardName);
+        if (keepExistingSettings)
+        {
+            // Removing FocusGuard paused it, and that is in the settings kept: end it now rather than when it runs out.
+            Thread.Sleep(2000);
+            if (!Send("endMaintenance", options.Pin).Ok) Step("Note: maintenance mode ends by itself within 30 minutes.");
+        }
 
         Step("Starting the tray icon for every user at sign-in…");
         using (var run = Registry.LocalMachine.CreateSubKey(RunKey)) run.SetValue("FocusGuard", $"\"{TrayExe}\"");

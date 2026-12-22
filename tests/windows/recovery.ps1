@@ -49,7 +49,7 @@ function Wait-Ready { Wait-Until 180 { (Test-Path "$recovery\recovery.json") -an
 function Show-Log { Invoke-AsSystem "Get-Content '$data\startup-check.log' -Tail 12 -ErrorAction SilentlyContinue" | ForEach-Object { Write-Host "LOG   $_" } }
 function Get-Alerts([string] $like) { @((Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { $_.detail -like $like }) }
 # Stops both services at once, with everything that would start them again out of the way.
-$stopAll = "schtasks.exe /Delete /TN 'FocusGuard Health Check' /F; foreach (`$n in 'FocusGuardGuard', 'FocusGuard') { sc.exe config `$n start= disabled; sc.exe stop `$n }; Start-Sleep 1; Get-Process FocusGuard.Service, FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 3;"
+$stopAll = "schtasks.exe /Delete /TN 'FocusGuard Health Check' /F; foreach (`$n in 'FocusGuardGuard', 'FocusGuard') { sc.exe stop `$n | Out-Null }; Start-Sleep 1; Get-Process FocusGuard.Service, FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; foreach (`$n in 'FocusGuardGuard', 'FocusGuard') { sc.exe config `$n start= disabled }; Start-Sleep 3;"
 $allow = 'D:(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)'
 $unlock = "foreach (`$n in 'FocusGuardGuard', 'FocusGuard') { sc.exe sdset `$n '$allow' };"
 
@@ -75,7 +75,7 @@ Check 'a file missing from the second copy is put back' (Wait-Until 100 { Test-P
 $ifeo = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\FocusGuard.Service.exe'
 Check 'a removed task is put back' (Wait-Until 330 { Test-Task $taskName })
 Invoke-AsSystem "$unlock $stopAll Remove-Item '$program\FocusGuard.Core.dll' -Force; New-Item '$ifeo' -Force | Out-Null; Set-ItemProperty '$ifeo' Debugger 'C:\nothing.exe'" | ForEach-Object { Write-Host "NOTE  $_" }
-$off = -not (Test-Running) -and -not (Test-Path "$program\FocusGuard.Core.dll")
+$off = @(Get-Service FocusGuard, FocusGuardGuard | Where-Object { $_.StartType -eq 'Disabled' -and $_.Status -eq 'Stopped' }).Count -eq 2 -and -not (Test-Path "$program\FocusGuard.Core.dll")
 Start-ScheduledTask -TaskName $taskName
 Check 'turned off: it comes back' ($off -and (Wait-Until 150 { Test-Running })) "was off: $off"
 Show-Log
@@ -83,7 +83,7 @@ Check 'turned off: starts with Windows again' (@(Get-Service FocusGuard, FocusGu
 Check 'turned off: the file is back' (Test-Path "$program\FocusGuard.Core.dll")
 Check 'turned off: the PIN still works' (Wait-Until 60 { (Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }).ok })
 Check 'turned off: the parent is told once' ((Get-Alerts '*startup check put*').Count -eq 1) (Get-Alerts '*startup check*' | ForEach-Object detail)
-Check 'turned off: the services are locked again' (Wait-Until 60 { (sc.exe sdshow FocusGuard) -join '' -notmatch ';DC|CCDC' }) ((sc.exe sdshow FocusGuard) -join '')
+Check 'turned off: the services are locked again' (Wait-Until 60 { (sc.exe sdshow FocusGuard) -join '' -match '\(A;;CCLCSWLOCRRC;;;BA\)' }) ((sc.exe sdshow FocusGuard) -join '')
 
 # 2. Removed: services, program folder, settings folder and the other task all gone.
 Invoke-AsSystem "$unlock $stopAll sc.exe delete FocusGuardGuard; sc.exe delete FocusGuard; Remove-Item '$program', '$data' -Recurse -Force" | ForEach-Object { Write-Host "NOTE  $_" }
@@ -134,7 +134,9 @@ Check 'older uninstaller: FocusGuard stays removed' (-not (Get-Service FocusGuar
 foreach ($keep in $true, $false) {
     $how = if ($keep) { 'keeping settings' } else { 'with settings' }
     Install
-    Check "installed again ($how)" ((Wait-Ready) -and (Test-Running))
+    Check "installed again ($how): running" (Test-Running)
+    if (-not $keep) { Check 'installed again: not left paused' (-not (Send-FocusGuard @{ command = 'status' }).status.maintenanceUntil) }
+    Check "installed again ($how): the second copy is made" (Wait-Ready)
     Check "installed again: nothing to report ($how)" ((Get-Alerts '*second copy*').Count -eq 0 -and (Get-Alerts '*startup check was*').Count -le 1)
     Push-Location $out; .\uninstall.ps1 -Pin 4821 -KeepSettings:$keep; Pop-Location
     Check "uninstalled ($how): task gone" (-not (Test-Task $taskName))
