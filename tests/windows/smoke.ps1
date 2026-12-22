@@ -222,11 +222,13 @@ $back = $false
 for ($i = 0; $i -lt 20 -and -not $back; $i++) { Start-Sleep -Seconds 5; $back = Test-Path $victim }
 Check 'a deleted program file is put back' ($gone -and $back) "deleted=$gone back=$back"
 # Taking the folder and shutting SYSTEM out doesn't stop FocusGuard locking it again.
+$shutOutAt = Get-Date
 takeown /F $programDir /A | Out-Null
 icacls $programDir /deny '*S-1-5-18:(OI)(CI)F' /Q | Out-Null
 $relocked = $false
 for ($i = 0; $i -lt 20 -and -not $relocked; $i++) { Start-Sleep -Seconds 5; $relocked = ((Get-Acl $programDir).Owner -match 'SYSTEM') -and -not ((Get-Acl $programDir).Access | Where-Object { $_.AccessControlType -eq 'Deny' }) }
 Check 'program folder locked again after SYSTEM was shut out' $relocked
+$relockedAt = Get-Date
 
 # Both services frozen together are woken by the scheduled health check.
 schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
@@ -251,8 +253,10 @@ Check 'services come back after End task' (((Get-Service FocusGuard).Status -eq 
 
 # The service log must have no unhandled errors.
 $errors = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
-    Where-Object { $_.ProviderName -like '*FocusGuard*' -or $_.Message -like '*FocusGuard*' }
-foreach ($e in $errors) { Write-Host "EVENT $($e.ProviderName): $($e.Message)" }
+    Where-Object { $_.ProviderName -like '*FocusGuard*' -or $_.Message -like '*FocusGuard*' } |
+    # While SYSTEM was shut out of the program folder (above), FocusGuard can't load its own files, so a start then fails.
+    Where-Object { -not ($shutOutAt -and $_.TimeCreated -ge $shutOutAt -and $_.TimeCreated -le $relockedAt.AddSeconds(5)) }
+foreach ($e in $errors) { Write-Host "EVENT $($e.TimeCreated) $($e.ProviderName): $($e.Message)" }
 # Warnings are shown but don't fail the run (for example what the hosting sent when a signature check failed).
 Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 3; StartTime = (Get-Date).AddMinutes(-10) } -ErrorAction SilentlyContinue |
     Where-Object { $_.ProviderName -like '*FocusGuard*' } | ForEach-Object { Write-Host "WARNING $($_.Message)" }
