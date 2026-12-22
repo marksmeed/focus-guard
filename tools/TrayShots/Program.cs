@@ -168,6 +168,8 @@ internal static class Program
             Console.WriteLine($"time-left: the pretend game is in use: {before == game.Handle}");
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
             StaysQuiet("time-left", bar);
+            var corner = Screen.PrimaryScreen!.WorkingArea;
+            if (bar.Right != corner.Right - 16 || bar.Bottom != corner.Bottom - 16) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
             SaveWindow("time-left", bar);
             game.TopMost = false;
             game.TopMost = true; // On top again, above the bar.
@@ -178,7 +180,7 @@ internal static class Program
             using (var g = Graphics.FromImage(screen)) g.CopyFromScreen(game.Location, Point.Empty, game.Size);
             screen.Save(Path.Combine(folder, "time-left-screen.png"), ImageFormat.Png);
             Console.WriteLine($"SHOT time-left-screen {Convert.ToBase64String(File.ReadAllBytes(Path.Combine(folder, "time-left-screen.png")))}");
-            bar.Set(new() { new ClosingSoon("game", "A game with a name that is far too long to fit on one line of the bar at the top", DateTimeOffset.Now.AddSeconds(58)), new ClosingSoon("two", "Steam", DateTimeOffset.Now.AddSeconds(58)) }, null);
+            bar.Set(new() { new ClosingSoon("game", "A game with a name that is far too long to fit on one line of the bar in the corner", DateTimeOffset.Now.AddSeconds(58)), new ClosingSoon("two", "Steam", DateTimeOffset.Now.AddSeconds(58)) }, null);
             SaveWindow("time-left-long", bar);
             bar.Set(new(), 590);
             SaveWindow("time-left-pc", bar);

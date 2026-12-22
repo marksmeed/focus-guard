@@ -69,6 +69,15 @@ public class ProgramGuideTests
     }
 
     [Fact]
+    public void AnotherProgramByTheSameCompanyDoesNotGetItsDescription()
+    {
+        var game = Explain(@"C:\Program Files\NVIDIA Corporation\GeForceNOW\GeForceNOW.exe", "GeForce NOW", "NVIDIA Corporation", "NVIDIA GeForce NOW");
+        Assert.NotEqual(Advice.LeaveOpen, game.Advice);
+        Assert.Equal("GeForce NOW", game.Name);
+        Assert.DoesNotContain("graphics", game.What);
+    }
+
+    [Fact]
     public void AMistakeInTheListCannotSuggestLeavingABrowserOpen()
     {
         Assert.Equal(Advice.YouChoose, Explain(@"C:\Program Files\Dolby\thing.exe", "Dolby thing", "Dolby Laboratories, Inc.", "Dolby", browser: true).Advice);

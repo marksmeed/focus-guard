@@ -573,7 +573,7 @@ public sealed class LimiterRuntime
         {
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var config = _config;
-            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }, TrustedClock.Now))
                 return;
             _seenDirty = true;
             SaveSeenNow();
@@ -1166,14 +1166,26 @@ public sealed class LimiterRuntime
     /// <summary>The unknown programs already sent from this PC.</summary>
     public IReadOnlySet<string> SentPrograms
     {
-        get { lock (_gate) return (_sentPrograms ??= _store.LoadSentPrograms()).ToHashSet(); }
+        get { lock (_gate) return Sent().ToHashSet(); }
     }
 
-    public void NoteSent(IEnumerable<UnknownProgram> programs)
+    /// <summary>A damaged list only means a program may be sent again.</summary>
+    private List<string> Sent()
+    {
+        if (_sentPrograms is not null) return _sentPrograms;
+        try { return _sentPrograms = _store.LoadSentPrograms(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            _log.LogWarning(ex, "Could not read which programs were sent");
+            return _sentPrograms = new();
+        }
+    }
+
+    public void NoteSent(UnknownProgram program)
     {
         lock (_gate)
         {
-            _sentPrograms = (_sentPrograms ??= _store.LoadSentPrograms()).Concat(programs.Select(UnknownPrograms.Key)).Distinct().TakeLast(5000).ToList();
+            _sentPrograms = Sent().Append(UnknownPrograms.Key(program)).Distinct().TakeLast(5000).ToList();
             try { _store.SaveSentPrograms(_sentPrograms); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which programs were sent"); }
         }
@@ -1221,7 +1233,7 @@ public sealed class LimiterRuntime
                 Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, Group = decided ? app.Group : null, InGroupId = app.GroupId,
                 WouldClose = !known.AlwaysOpen && app.RuleId is null && config.DefaultGroup != Group.Always,
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
-                LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
+                ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
             if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
         }

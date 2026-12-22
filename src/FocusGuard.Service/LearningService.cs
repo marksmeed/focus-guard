@@ -71,23 +71,18 @@ public sealed class LearningService : BackgroundService
     }
 
     /// <summary>
-    /// Sends a few unknown programs, then waits an hour or two. Nothing about the PC goes with them, not even FocusGuard's version.
+    /// Sends one unknown program, then waits a while. Nothing about the PC goes with them, not even FocusGuard's version.
     /// </summary>
     private async Task SendUnknownAsync(DateTimeOffset now, CancellationToken ct)
     {
         if (Environment.TickCount64 < _sendAt || !MaySend(now)) return;
-        _sendAt = Environment.TickCount64 + (long)TimeSpan.FromMinutes(60 + Random.Shared.Next(60)).TotalMilliseconds;
-        var next = UnknownPrograms.Next(await Task.Run(() => _runtime.WhatWeFound(now), ct), _runtime.SentPrograms, Random.Shared);
+        _sendAt = Environment.TickCount64 + (long)TimeSpan.FromMinutes(15 + Random.Shared.Next(30)).TotalMilliseconds;
+        // The parent may change their mind while the list is being made.
+        if (UnknownPrograms.Next(await Task.Run(() => _runtime.WhatWeFound(now), ct), _runtime.SentPrograms, Random.Shared, now) is not { } program || !MaySend(TrustedClock.Now)) return;
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
-        foreach (var program in next)
-        {
-            // The parent may have changed their mind while the list was being made.
-            if (!MaySend(TrustedClock.Now)) return;
-            using var reply = await http.PostAsJsonAsync(ProgramsUrl, program, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web), ct);
-            // One the website won't take is not tried again.
-            if (reply.IsSuccessStatusCode || reply.StatusCode == System.Net.HttpStatusCode.BadRequest) _runtime.NoteSent(new[] { program });
-            else return;
-        }
+        using var reply = await http.PostAsJsonAsync(ProgramsUrl, program, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web), ct);
+        // One the website won't take is not tried again.
+        if (reply.IsSuccessStatusCode || reply.StatusCode == System.Net.HttpStatusCode.BadRequest) _runtime.NoteSent(program);
     }
 
     private bool MaySend(DateTimeOffset now) => _runtime.Config is { SendUnknown: true, SendUnknownFrom: { } from } && now >= from;

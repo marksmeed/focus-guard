@@ -28,8 +28,9 @@ sort($given);
 if ($given !== ['company', 'folder', 'name', 'sha256', 'version'] || array_filter($sent, fn($v) => !is_string($v))) reply(400, 'Not a program');
 
 // The PC leaves these out already. Anyone can write to this address, so it is checked again.
-$text = fn(string $s): bool => mb_strlen($s) >= 2 && mb_strlen($s) <= 120 && $s === trim($s) && !preg_match('/[\p{C}@\\\\\/]/u', $s);
-if (!mb_check_encoding($body, 'UTF-8') || !$text($sent['name']) || !$text($sent['company'])) reply(400, 'Not a program name');
+$text = fn(string $s): bool => mb_strlen($s) >= 2 && mb_strlen($s) <= 120 && $s === trim($s) && !preg_match('/[\p{C}@\\\\]/u', $s);
+if (!mb_check_encoding($body, 'UTF-8') || !$text($sent['name']) || str_contains($sent['name'], '/') || // A company can be an "A/S".
+     !$text($sent['company'])) reply(400, 'Not a program name');
 if (!preg_match('/^(\d{1,9}(\.\d{1,9}){0,3})?\z/', $sent['version']) || !in_array($sent['folder'], FOLDERS, true) ||
     !preg_match('/^[0-9a-f]{64}\z/', $sent['sha256'])) reply(400, 'Not a program');
 

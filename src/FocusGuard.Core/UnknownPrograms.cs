@@ -12,10 +12,8 @@ public sealed record UnknownProgram(string Name, string Company, string Version,
 /// </summary>
 public static class UnknownPrograms
 {
-    /// <summary>After a parent says yes, they have this long to read the list and change their mind.</summary>
+    /// <summary>After a parent says yes, they have this long to read the list and change their mind. The same for a program found later.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromDays(1);
-    /// <summary>A few at a time, picked at random over the following hours, so what one PC has doesn't arrive together.</summary>
-    public const int MostAtOnce = 5;
     public const int MaxText = 120;
 
     /// <param name="people">The names of the Windows accounts, their folders and the PC.</param>
@@ -30,9 +28,9 @@ public static class UnknownPrograms
             ? null : program;
     }
 
-    /// <summary>True for text with an email address in it, or the name of a person or the PC.</summary>
+    /// <summary>True for text with an email address in it, or the name of a person or the PC, or one word of it such as a surname.</summary>
     public static bool IsPersonal(string text, IEnumerable<string> people) =>
-        text.Contains('@') || people.Select(p => p.Trim()).Where(p => p.Length > 1)
+        text.Contains('@') || people.Select(p => p.Trim()).SelectMany(p => Regex.Split(p, @"[^\p{L}\p{N}]+").Where(w => w.Length > 2).Append(p)).Where(p => p.Length > 1).Distinct()
             .Any(p => Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(p)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
 
     public static string FolderKind(string path, SystemFolders folders)
@@ -49,10 +47,10 @@ public static class UnknownPrograms
     /// <summary>What a program is remembered by once it has been sent, so each goes once from a PC.</summary>
     public static string Key(UnknownProgram program) => $"{program.Name}|{program.Company}".ToLowerInvariant();
 
-    /// <summary>The next few to send, picked at random.</summary>
-    public static List<UnknownProgram> Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random) =>
-        items.Where(i => i is { Send: not null, LeftOut: false, Known: false }).Select(i => i.Send!).DistinctBy(Key).Where(p => !sent.Contains(Key(p)))
-            .OrderBy(_ => random.Next()).Take(MostAtOnce).ToList();
+    /// <summary>The next one to send, picked at random. One at a time, so what a PC has doesn't arrive together.</summary>
+    public static UnknownProgram? Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random, DateTimeOffset now) =>
+        items.Where(i => i is { Send: not null, LeftOut: false, Known: false, ListedAt: { } listed } && now - listed >= Wait).Select(i => i.Send!).DistinctBy(Key).Where(p => !sent.Contains(Key(p)))
+            .OrderBy(_ => random.Next()).FirstOrDefault();
 
     private static string OneLine(string s)
     {

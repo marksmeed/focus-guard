@@ -52,10 +52,11 @@ public static class AppCategories
 {
     private static readonly string[] HelperWords = { "redist", "setup", "install", "unins", "crash", "report", "update", "helper", "prereq", "vc_", "dxsetup", "dotnet" };
 
-    private static CategoryList? _builtIn;
+    // Lazy, so two threads asking at once get the same list (the build check once saw two copies).
+    private static readonly Lazy<CategoryList> _builtIn = new(LoadBuiltIn);
 
     /// <summary>The list that ships inside FocusGuard.</summary>
-    public static CategoryList BuiltIn => _builtIn ??= LoadBuiltIn();
+    public static CategoryList BuiltIn => _builtIn.Value;
 
     private static CategoryList LoadBuiltIn()
     {

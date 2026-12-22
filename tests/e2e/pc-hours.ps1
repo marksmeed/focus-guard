@@ -93,7 +93,7 @@ Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; sche
 Check 'A minute of warning comes first' 5 { $t = (Status).pcTime; $t -and $t.secondsLeft -gt 40 -and -not $t.signedInOutside -and $t.opensAt }
 Start-Sleep 4
 Picture 'warning'
-Check 'The time left shows at the top of the screen' 3 { [FgWindow]::Showing('FocusGuard time left') }
+Check 'The time left shows in the corner of the screen' 3 { [FgWindow]::Showing('FocusGuard time left') }
 Check 'The child can ask for more time' 1 { (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
 Check 'The parent sees the request' 3 { (Status).pendingRequests | Where-Object { $_.ruleId -eq '*pc*' -and $_.itemName -eq 'PC time' } }
 Check 'The screen locks when the minute is up' 75 { (SessionState) -notin 'Active', 'gone' }

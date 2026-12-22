@@ -35,12 +35,14 @@ foreach ([
     'something missing' => array_diff_key($good, ['folder' => 1]), 'a long name' => ['name' => str_repeat('n', 121)] + $good, 'not JSON' => 'hello', 'too much' => str_repeat(' ', 5000) . json_encode($good),
     'text that is not UTF-8' => '{"name":"' . "\xff\xfe" . 'ab","company":"Example","version":"1","folder":"AppData","sha256":"' . str_repeat('a', 64) . '"}',
 ] as $what => $bad) check("refused: $what", post($bad) === 400);
+check('refused: a slash in the name', post(['name' => 'a/b'] + $good) === 400);
 $before = saved();
 check('nothing refused was saved', count(json_decode($before, true)) === 2);
 file_put_contents("$home/fg-programs/lock", gmdate('Y-m-d H') . '|600');
 check('no more than 600 an hour from everyone', post($good) === 429 && saved() === $before);
 file_put_contents("$home/fg-programs/lock", '2020-01-01 00|600');
 check('and again the next hour', post($good) === 200);
+check('a company that is an A/S is taken', post(['company' => 'Example A/S'] + $good) === 200);
 file_put_contents("$home/fg-programs/programs.json", '{broken');
 check('a list that cannot be read is left alone', post($good) === 500 && saved() === '{broken');
 

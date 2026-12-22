@@ -325,14 +325,21 @@ Check 'learning: Not right? makes a message without the folder' ($reply.ok -and 
 $reply = Send-FocusGuard @{ command = 'acceptFound'; pin = '4821'; choices = @(@{ path = "$scan\learned.exe"; group = 'Blocked' }) }
 for ($i = 0; $i -lt 60 -and -not $learned.HasExited; $i++) { Start-Sleep 1 }
 Check 'learning: a choice from the page is applied' ($reply.ok -and $learned.HasExited) "$($reply.error)"
-Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
+# The end: what is running is checked first, so an unknown program stays open and one started later is closed.
+foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
+$kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
 $reply = Send-FocusGuard @{ command = 'endLearning' }
 Check 'learning: ending it needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'endLearning'; pin = '4821' }
 Check 'learning: ended, with blocking on' ($reply.ok -and $null -eq $reply.status.learning -and $reply.status.enabled) "$($reply.error)"
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\kept.exe" }
+Check 'learning: at the end, an unknown running program waits for a parent' ($row.unchecked -and $row.group -eq 'Always') "$($row | ConvertTo-Json -Compress)"
+$late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
+Check 'learning: after the end, one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
 Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $false } | Out-Null
-Send-FocusGuard @{ command = 'setDefaultGroup'; pin = '4821'; group = 'Blocked' } | Out-Null
-$blocked, $learned | Stop-Process -Force -ErrorAction SilentlyContinue
+$blocked, $learned, $kept, $late | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -596,6 +603,32 @@ Check 'data folder removed' (-not (Test-Path $data))
 schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
 Check 'health check task removed' ($LASTEXITCODE -ne 0)
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
+
+# A fresh install that skips learning, as Setup does it: blocking starts once the running programs have been checked.
+New-Item -ItemType Directory -Force $scan | Out-Null
+foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
+$kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden
+'4821' | & "$out\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
+Check 'skipping learning: Setup writes the settings' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+Push-Location $out
+.\install.ps1 -Pin 4821
+Pop-Location
+$row = $null
+for ($i = 0; $i -lt 50 -and -not $row.unchecked; $i++) {
+    Start-Sleep -Seconds 5
+    try { $row = (Send-FocusGuard @{ command = 'whatWeFound'; pin = '4821' }).status.seenApps | Where-Object { $_.path -eq "$scan\kept.exe" } } catch { Write-Host "NOTE  $_" }
+}
+Check 'skipping learning: an unknown running program waits for a parent' ($row.unchecked -and -not $kept.HasExited) "after $($i * 5) s: $($row | ConvertTo-Json -Compress)"
+$late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
+Check 'skipping learning: one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
+Push-Location $out
+.\uninstall.ps1 -Pin 4821
+Pop-Location
+Check 'skipping learning: removed again' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue) -and -not (Test-Path $data))
+$kept, $late | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'All Windows checks passed.'

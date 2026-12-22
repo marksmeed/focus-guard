@@ -81,6 +81,8 @@ public sealed record FoundItem
     public bool WouldClose { get; init; }
     /// <summary>What FocusGuard would be told about it, when it is one that can be sent. Null when it never is.</summary>
     public UnknownProgram? Send { get; init; }
+    /// <summary>When it came onto the list, so that a parent has a day to take it off.</summary>
+    public DateTimeOffset? ListedAt { get; init; }
     /// <summary>The parent took it off the list to send.</summary>
     public bool LeftOut { get; init; }
     public bool Sent { get; init; }
@@ -104,12 +106,17 @@ public static class ProgramGuide
         if (program.IsSecurity) return new(name, entry?.What ?? "Protects this PC against viruses and other threats.", Advice.LeaveOpen, AlwaysOpen: true);
         if (program.IsHelper) return new(name, entry?.What ?? "Part of Windows, or something this PC’s own hardware needs.", Advice.LeaveOpen, AlwaysOpen: true);
 
+        // One the list would leave open, but that may be something else by the same company, such as a way to stream games:
+        // what the list says would be wrong about it.
+        var tool = entry;
+        if (entry is { Suggest: "open" } && !RunningScan.MayLeaveOpen(program.Path, own, program.Facts, folders, categories, program.StoreCategory ?? "")) (entry, name) = (null, own);
+
         // Browsers, games and the like come before anything the list says, so a mistake in it can't suggest leaving one open.
         if (Browsers.IsControlled(exe)) return new(name, "A web browser. Website rules work in it.", Advice.YouChoose);
         if (Browsers.IsUncontrolled(exe) || program.Facts.HasBrowserEngine is true) return new(name, "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose);
         if (AppCategories.Suggest(categories, new AppToSort(program.Path, own, program.StoreCategory, program.Facts.Publisher, program.Sha256)) is { } sorted)
             return sorted.Source == SuggestionSource.KnownTool
-                ? new(name, entry?.What ?? "An everyday tool.", Advice.LeaveOpen, sorted.GroupId)
+                ? new(tool?.Name ?? own, tool?.What ?? "An everyday tool.", Advice.LeaveOpen, sorted.GroupId)
                 : new(name, entry?.What ?? sorted.GroupId switch
                 {
                     "games" => "A game, or an app that opens games.",
@@ -121,7 +128,6 @@ public static class ProgramGuide
         if (entry is not null)
         {
             var advice = entry.Suggest switch { "open" => Advice.LeaveOpen, "times" => Advice.SetTimes, "block" => Advice.Block, _ => Advice.YouChoose };
-            if (advice == Advice.LeaveOpen && !RunningScan.MayLeaveOpen(program.Path, own, program.Facts, folders, categories, program.StoreCategory ?? "")) advice = Advice.YouChoose;
             return new(name, entry.What, advice, advice == Advice.SetTimes ? entry.Group : null);
         }
         if (KindToAskAbout(program, own, exe) is { } kind) return new(name, kind, Advice.YouChoose);
