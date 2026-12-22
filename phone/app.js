@@ -1,11 +1,12 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
 import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
-import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
+import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, toldFaceGone, turnOffFace, turnOnFace } from './lock.js';
 
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
 const RESULT_WAIT = 45_000;
+const REPORT_WAIT = 180_000; // the PC checks who made each program it closed
 const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
 const ALL_DAY = -1; // until midnight tonight
 const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h'], [ALL_DAY, 'All day']];
@@ -103,8 +104,9 @@ const asks = p => askGroups(p).length;
 const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
+const toast = (...args) => say(...args);
 let toastTimer;
-function toast(message, bad = false, keep = bad ? 7000 : 3500) {
+function say(message, bad = false, keep = bad ? 7000 : 3500) {
   const el = document.getElementById('toast');
   el.textContent = message;
   el.className = bad ? 'show bad' : 'show';
@@ -114,8 +116,8 @@ function toast(message, bad = false, keep = bad ? 7000 : 3500) {
 
 // ---------- Commands ----------
 
-/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why). */
-async function tell(command, done, target = pc) {
+/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why, with toast). */
+async function tell(command, done, target = pc, toast = say) {
   for (let tries = 0; tries < 4 && !online(target); tries++) { // It may only be that it hasn't been asked lately.
     if (tries) await new Promise(resolve => setTimeout(resolve, 1000));
     if (!pcs.includes(target)) return null;
@@ -231,6 +233,8 @@ async function check(target) {
     waiting.get(r.id)?.done(r);
     waiting.delete(r.id);
   }
+  const report = target.data.report;
+  if (report?.id) { waiting.get(`report ${report.id}`)?.done(report); waiting.delete(`report ${report.id}`); }
   if ((target === pc && changed.length) || before !== look()) refresh();
   if (changed.includes('now')) { badge(); keepAlerts(target); }
 }
@@ -466,6 +470,7 @@ function activity() {
     title('Activity'),
     !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
+    reportCard(),
   ];
 }
 
@@ -479,7 +484,7 @@ function chooseUnlock() {
   const fill = () => {
     const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
     list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
-      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
+      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); if (await sureOf([r.id], minutes)) await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
     if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
@@ -505,6 +510,7 @@ function askCard(g) {
   const allow = m => busy(async () => {
     const yes = g.filter(r => !unticked.has(tickKey(r)));
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
+    if (!await sureOf(yes.map(r => r.rule), m)) return;
     await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(m), rules: yes.map(r => r.rule), notRules: g.filter(r => !yes.includes(r)).map(r => r.rule) },
       `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${until(m)}.`);
   });
@@ -534,7 +540,7 @@ function requests() {
       const other = r.minutes === 15 ? 30 : 15;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
-      const allow = m => busy(() => start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`));
+      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon('clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
@@ -725,6 +731,7 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
+    reportCard(),
     h('section', { class: 'card' }, h('h2', {}, 'This phone'),
       h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),
       h('button', { class: 'link danger', 'data-key': 'leave', onclick: busy(async () => {
@@ -739,6 +746,73 @@ function settings() {
       }) }, `Disconnect from ${pcName()}`)),
     h('p', { class: 'quiet small-print' }, `FocusGuard ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
   ];
+}
+
+// ---------- Reports ----------
+
+const reportCard = () => h('section', { class: 'card' }, h('h2', {}, 'Something not working?'),
+  h('p', { class: 'quiet' }, 'If FocusGuard closed something the PC needs, send us a report so it can be fixed.'),
+  h('button', { class: 'secondary', 'data-key': 'report', onclick: askReport }, 'Send a report'));
+
+function askReport() {
+  if (pcs.length === 1) { makeReport(pc); return; }
+  sheet('Which PC is it about?', h('ul', { class: 'pick' }, pcs.map(p => h('li', {}, h('button', { onclick: () => makeReport(p) }, h('span', {}, pcName(p), h('small', {}, p.data.now?.pc ?? '')))))));
+}
+
+/** The PC makes the report, because only it knows what was closed. The parent reads it here before anything is sent. */
+async function makeReport(target) {
+  let closed = false;
+  let id = null;
+  const status = h('p', { role: 'status' }, `Checking that ${pcName(target)} is on…`);
+  const body = h('div', { 'aria-busy': 'true' }, status, h('progress', { 'aria-label': 'Making the report' }));
+  sheet('Send a report', body, () => { closed = true; waiting.delete(`report ${id}`); });
+  const show = (...content) => { body.removeAttribute('aria-busy'); body.replaceChildren(...content.filter(Boolean)); };
+  const failed = words => show(h('p', { class: 'error', role: 'alert' }, words), h('button', { class: 'primary', onclick: () => makeReport(target) }, 'Try again'),
+    h('p', { class: 'quiet' }, 'You can also ', h('a', { href: 'https://focusguard.uk/contact.html', target: '_blank', rel: 'noopener' }, 'write to us'), '.'));
+
+  await check(target);
+  for (let tries = 0; tries < 3 && !online(target) && !closed; tries++) {
+    await new Promise(resolve => setTimeout(resolve, 1000));
+    await check(target);
+  }
+  if (closed) return;
+  if (!online(target)) { failed(`${pcName(target)} is off or offline. The PC makes the report, so turn it on and try again.`); return; }
+
+  status.textContent = 'Checking each program that was closed. This can take a minute.';
+  let problem = '';
+  const asked = await tell({ do: 'makeReport' }, null, target, (words, bad) => { if (bad) problem = words; });
+  if (closed) return;
+  if (!asked) { failed(problem || 'The report couldn’t be made. Try again.'); return; }
+  id = asked.id;
+  const report = target.data.report?.id === id ? target.data.report : await new Promise(resolve => {
+    waiting.set(`report ${id}`, { target, done: resolve, until: Date.now() + REPORT_WAIT });
+    wake();
+  });
+  if (closed) return;
+  if (!report?.text) { failed(report?.error ?? `No report from ${pcName(target)} yet. Check it’s on and online.`); return; }
+
+  const error = h('p', { class: 'error', role: 'alert' });
+  const send = h('button', { class: 'primary' }, 'Send report');
+  show(h('form', { onsubmit: async e => {
+    e.preventDefault();
+    if (send.disabled) return;
+    const { note, email } = Object.fromEntries(new FormData(e.target));
+    error.textContent = '';
+    send.disabled = true;
+    send.setAttribute('aria-busy', 'true');
+    send.textContent = 'Sending…';
+    const sent = await tell({ do: 'sendReport', report: id, note: note.trim(), email: email.trim() }, null, target, (words, bad) => { if (bad) error.textContent = words; });
+    if (closed) { if (sent) toast('Report sent. Thank you.'); return; }
+    if (sent) { show(h('p', { role: 'status' }, icon('check', 'inline'), ' Report sent. Thank you.'), h('button', { class: 'primary', onclick: closeSheet }, 'Done')); return; }
+    send.disabled = false;
+    send.removeAttribute('aria-busy');
+    send.textContent = 'Send report';
+    error.textContent ||= 'The report couldn’t be sent. Try again.';
+  } }, h('p', {}, 'It can include games you haven’t sorted yet. It leaves out websites, Windows account names, and apps you’ve blocked or given times. This is everything that will be sent, with anything you add below:'),
+    h('pre', { class: 'report', tabindex: '0', role: 'region', 'aria-label': 'The report' }, report.text.trim()),
+    h('label', { class: 'field' }, 'What went wrong? (optional)', h('textarea', { name: 'note', maxlength: '1000', placeholder: 'For example: the sound stopped working' })),
+    h('label', { class: 'field' }, 'Your email, only if you’d like a reply', h('input', { type: 'email', name: 'email', maxlength: '200', autocomplete: 'email' })),
+    error, send));
 }
 
 async function invite(target) {
@@ -790,7 +864,9 @@ const sure = (name, words, yes, stops = true) => pinJustTyped() ? Promise.resolv
   let answer = false;
   pinSheet(name, words, null, yes, () => { answer = true; closeSheet(); }, () => resolve(answer), stops);
 });
-/** The same, but with a question even when the PIN isn't needed. */
+/** Everything on no list is nearly everything, so that needs the PIN as well. */
+const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every app you haven’t sorted will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
+/** The same as sure, but with a question even when the PIN isn't needed. */
 const certain = (name, words, yes) => pinJustTyped() ? confirm(name, words, yes) : sure(name, words, yes);
 
 /** Another phone keeps control of the PC, so finding this app open isn't enough to add one. */
@@ -879,7 +955,7 @@ function lockApp() {
 function sayFaceDropped() {
   faceDropped = false;
   sheet(`Unlocking with ${FACE} is off`, [h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusGuard. The phone PIN is now the only way in.'),
-    h('p', { class: 'quiet' }, 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')]);
+    h('p', { class: 'quiet' }, 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')], () => { if (!locked) toldFaceGone().catch(e => console.warn(e)); });
 }
 
 function forgotten(cover, open) {
@@ -1166,7 +1242,7 @@ async function begin() {
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();
-  faceDropped = await dropOldFace().catch(() => false);
+  faceDropped = await dropOldFace().catch(() => true); // It isn't used either way.
   lockApp();
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);

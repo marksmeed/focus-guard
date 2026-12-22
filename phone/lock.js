@@ -19,12 +19,12 @@ export async function loadLock() {
   lock = await appStore.get('lock') ?? null;
   if (lock) openAt = performance.now() + waitFor(lock.tries); // Closing the app doesn't skip a wait either.
 }
-/** Turns off Face ID that was turned on before the app asked twice about it. True if it did. */
+/** Turns off Face ID that was turned on before the app warned about it plainly. True until the person has been told. */
 export async function dropOldFace() {
-  if (!lock?.face || lock.faceSure) return false;
-  await turnOffFace();
-  return true;
+  if (lock?.face && !lock.faceSure) await save({ ...lock, face: null, faceGone: true });
+  return !!lock?.faceGone;
 }
+export const toldFaceGone = () => save({ ...lock, faceGone: false });
 /** Whether the person holding the phone has just shown that they know the PIN. */
 export const pinJustTyped = () => performance.now() - pinAt < PIN_COUNTS_FOR;
 export const forgetPinTyped = () => { pinAt = -Infinity; };
@@ -69,7 +69,7 @@ async function check(pin) {
 const random = n => crypto.getRandomValues(new Uint8Array(n));
 let asking = null;
 
-export const faceOn = () => !!lock?.face;
+export const faceOn = () => !!lock?.face && !!lock.faceSure;
 export const canUseFace = async () => {
   try { return await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable(); }
   catch { return false; }
@@ -89,7 +89,7 @@ export const turnOffFace = () => save({ ...lock, face: null, faceSure: false });
 
 /** Asks the phone to check who is holding it. True only if it did. */
 export async function checkFace() {
-  if (!lock?.face) return false;
+  if (!faceOn()) return false;
   stopAskingFace();
   const mine = asking = new AbortController();
   try {

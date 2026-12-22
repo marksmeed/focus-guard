@@ -304,6 +304,33 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task A_report_is_read_on_the_phone_and_only_that_one_is_sent()
+    {
+        _host.Link = _link;
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "makeReport", id = "r1" });
+        await _link.StepAsync(default); // Doesn't wait for it.
+        _host.Report.SetResult("FocusGuard 1.0, closed apps");
+        Assert.True(await _host.Checks.WaitAsync(TimeSpan.FromSeconds(5)));
+        await _link.StepAsync(default);
+        Assert.Equal(("r1", "FocusGuard 1.0, closed apps"), (phone.Read("report").GetProperty("id").GetString(), phone.Read("report").GetProperty("text").GetString()));
+
+        phone.Send(new { @do = "sendReport", report = "other", id = "s0" });
+        _host.ReportError = "No";
+        phone.Send(new { @do = "sendReport", report = "r1", note = "Sound", id = "s1" });
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { "FocusGuard 1.0, closed apps|Sound||Mum's iPhone" }, _host.Reports);
+        _host.ReportError = null;
+        phone.Send(new { @do = "sendReport", report = "r1", note = "Sound", id = "s2" });
+        await _link.StepAsync(default);
+        Assert.Equal(2, _host.Reports.Count);
+        Assert.False(phone.Read("report").TryGetProperty("text", out _)); // Taken away once it's sent.
+        phone.Send(new { @do = "sendReport", report = "r1", id = "s3" });
+        await _link.StepAsync(default);
+        Assert.Equal(2, _host.Reports.Count);
+    }
+
+    [Fact]
     public async Task An_alarm_is_left_once_and_taken_away_when_blocking_or_alerts_are_off()
     {
         var phone = await ConnectWithAlertsAsync("Mum");
@@ -485,6 +512,17 @@ public class PhoneLinkTests
         };
         public List<ActivityEntry> Activity(DateTimeOffset now) => new();
         public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
+        public TaskCompletionSource<string> Report = new();
+        public readonly List<string> Reports = new();
+        public string? ReportError;
+        public Task<string> MakeReportAsync() => Report.Task;
+        public Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct)
+        {
+            Reports.Add($"{report}|{note}|{email}|{phone.Name}");
+            return Task.FromResult(ReportError is null ? IpcResponse.Success() : IpcResponse.Fail(ReportError));
+        }
+        public readonly SemaphoreSlim Checks = new(0);
+        public void CheckNow() { CheckNotLocked(); Checks.Release(); }
         public readonly List<string> Noted = new();
         public DateTimeOffset? HeardTime;
         public void RelayTime(DateTimeOffset time) => HeardTime = time;

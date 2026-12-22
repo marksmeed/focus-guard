@@ -196,16 +196,28 @@ public sealed class PipeServer : BackgroundService
     /// <summary>The report the parent was last shown. Only this is ever sent, so what they read is what goes.</summary>
     private volatile string? _report;
 
+#if DEBUG
+    // For testing against a local copy, the same as the relay's address.
+    public static readonly Uri ReportUrl = new(Environment.GetEnvironmentVariable("FOCUSGUARD_REPORT") ?? "https://focusguard.uk/api/report.php");
+#else
     public static readonly Uri ReportUrl = new("https://focusguard.uk/api/report.php");
+#endif
 
     private async Task<IpcResponse> SendReportAsync(IpcRequest request, CancellationToken ct)
     {
-        var now = TrustedClock.Now;
-        if (CheckPin(request.Pin, now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
         if (_report is not { } report) return IpcResponse.Fail("Open the report again, then send it.");
-        var email = request.Email?.Trim() ?? "";
+        var response = await SendReportAsync(report, request.Note, request.Email, null, ct);
+        if (response.Ok) _report = null;
+        return response;
+    }
+
+    /// <param name="phone">The phone the parent read it on, or null for this PC.</param>
+    public async Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary? phone, CancellationToken ct)
+    {
+        email = email?.Trim() ?? "";
         if (email.Length > 0 && !ParentEmail.LooksValid(email)) return IpcResponse.Fail("That email address doesn't look right.");
-        var note = request.Note?.Trim() ?? "";
+        note = note?.Trim() ?? "";
         if (note.Length > AppReport.MaxNote) note = note[..AppReport.MaxNote];
         try
         {
@@ -219,8 +231,8 @@ public sealed class PipeServer : BackgroundService
             _log.LogWarning(ex, "Could not send the report");
             return IpcResponse.Fail("The report couldn't be sent. Check the PC is online and try again.");
         }
-        _report = null;
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Report", "Sent to FocusGuard from this PC"));
+        var now = TrustedClock.Now;
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Report", $"Sent to FocusGuard from {phone?.Name ?? "this PC"}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
