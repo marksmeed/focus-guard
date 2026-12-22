@@ -105,9 +105,16 @@ internal static class Program
             var before = GetForegroundWindow();
             Console.WriteLine($"time-left: the pretend game is in use: {before == game.Handle}");
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
-            Wait(1000);
-            if (!bar.Visible) Fault("time-left: it isn't showing over a full-screen window");
-            if (GetForegroundWindow() != before) Fault("time-left: it took the keyboard from the game");
+            // It has to stay up, and never be the window in use, not even for a moment.
+            var looks = "";
+            for (var look = 0; look < 40; look++)
+            {
+                looks += !bar.Visible ? "h" : GetForegroundWindow() == before ? "." : "k";
+                Wait(50);
+            }
+            Console.WriteLine($"time-left: over 2 seconds: {looks}");
+            if (looks.Contains('h')) Fault("time-left: it isn't showing over a full-screen window all the time");
+            if (looks.Contains('k')) Fault("time-left: it took the keyboard from the game");
             SaveWindow("time-left", bar);
             game.TopMost = false;
             game.TopMost = true; // On top again, above the bar.

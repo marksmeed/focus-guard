@@ -29,7 +29,7 @@ internal sealed class TimeLeftWindow : Form
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
         StartPosition = FormStartPosition.Manual;
-        TopMost = true;
+        // Not the TopMost property: with that, showing the window makes it the one in use, whatever ShowWithoutActivation says.
         Font = Theme.Body;
         Opacity = 0.94;
         Controls.AddRange(new Control[] { _badge, _title, _detail });
@@ -93,11 +93,11 @@ internal sealed class TimeLeftWindow : Form
     }
 
     /// <summary>The screen with the window being used, and whether that window fills it.</summary>
-    private static (Rectangle Screen, bool Full) WhereToShow()
+    private (Rectangle Screen, bool Full) WhereToShow()
     {
         var main = Screen.PrimaryScreen?.Bounds ?? new Rectangle(0, 0, 1280, 720);
         var window = GetForegroundWindow();
-        if (window == IntPtr.Zero || !GetWindowRect(window, out var r)) return (main, HasScreenToItself());
+        if (window == IntPtr.Zero || window == Handle || !GetWindowRect(window, out var r)) return (main, HasScreenToItself());
         var bounds = Rectangle.FromLTRB(r.Left, r.Top, r.Right, r.Bottom);
         var screen = Screen.FromHandle(window).Bounds;
         var name = new System.Text.StringBuilder(64);
