@@ -87,6 +87,7 @@ public sealed class ServiceHealth
         {
             _lastRegistryCheck = now;
             RepairRegistry();
+            if (_role.IsEnforcer) _runtime.EnsureVault();
         }
     }
 

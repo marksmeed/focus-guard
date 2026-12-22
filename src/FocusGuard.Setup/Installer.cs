@@ -279,6 +279,15 @@ internal sealed class Installer
             }
             catch (Exception) { /* not there, or not allowed */ }
         }
+        // The services' Safe Mode entries go whether or not settings are kept.
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            foreach (var mode in new[] { "Minimal", "Network" })
+                foreach (var name in new[] { "FocusGuard", "FocusGuardGuard" })
+                    hklm.DeleteSubKeyTree($@"SYSTEM\CurrentControlSet\Control\SafeBoot\{mode}\{name}", throwOnMissingSubKey: false);
+        }
+        catch (Exception) { /* not there, or not allowed */ }
         Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
     }
 

@@ -210,7 +210,12 @@ public static class UpdateApplier
     {
         try
         {
-            store.SaveState(store.LoadState() with { MaintenanceUntil = null });
+            var before = store.LoadState();
+            var after = before with { MaintenanceUntil = null };
+            // Keep the fingerprint in step, but only if the file was FocusGuard's own, so a change made by someone else still shows.
+            if (OperatingSystem.IsWindows() && ConfigVault.LoadStateHash() == ConfigVault.StateHash(before))
+                ConfigVault.SaveStateHash(after, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance);
+            store.SaveState(after);
             Log("Maintenance mode ended");
         }
         catch (Exception ex)

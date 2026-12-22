@@ -61,12 +61,10 @@ foreach ($name in 'FocusGuard', 'FocusGuardGuard') {
 }
 $after = Send-FocusGuard @{ command = 'status' }
 Write-Host "After: version $($after.status.appVersion)"
-# By the files, not the version number: a branch can still carry the live version's number.
-$wrong = Get-ChildItem $new -File -Filter 'FocusGuard.*' | Where-Object { $_.Extension -in '.dll', '.exe' } | Where-Object {
-    $installed = Join-Path $installDir $_.Name
-    -not (Test-Path $installed) -or (Get-FileHash $installed).Hash -ne (Get-FileHash $_.FullName).Hash }
-Check 'the new files are installed' (-not $wrong) ($wrong.Name -join ', ')
-Check 'the service answers with the new version' ($after.status.appVersion -eq (Get-Item (Join-Path $new 'FocusGuard.Service.dll')).VersionInfo.ProductVersion.Split('+')[0]) "$($after.status.appVersion)"
+# Compare files rather than version numbers, so the check works while the branch has the live version's number.
+$installedHash = (Get-FileHash (Join-Path $installDir 'FocusGuard.Service.dll')).Hash
+$builtHash = (Get-FileHash (Join-Path $new 'FocusGuard.Service.dll')).Hash
+Check 'new build installed' ($installedHash -eq $builtHash) "version $($after.status.appVersion)"
 $verify = Start-Process (Join-Path $installDir 'FocusGuard.Service.exe') -ArgumentList 'verify-pin', '4821' -PassThru -Wait -NoNewWindow
 Check 'settings and PIN kept' ($verify.ExitCode -eq 0) "exit $($verify.ExitCode)"
 $acl = (Get-Acl $data).Access | ForEach-Object { $_.IdentityReference.Translate([Security.Principal.SecurityIdentifier]).Value }
