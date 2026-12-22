@@ -306,7 +306,7 @@ PRIVACY = f'''
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
-    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. Security logs are kept for up to 14 days. If you send in an idea it is kept, and your email address is only used to reply to you.</dd></div>
+    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. Security logs are kept for up to 14 days. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
     <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. When the parent app is out, unpairing your phone will remove its ID from the server.</dd></div>
     <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can send me a message on the <a href="/contact.html">contact page</a>.</dd></div>
   </dl>
@@ -332,16 +332,16 @@ HELP = f'''
 '''
 
 CONTACT = '''
-<div class="page-head"><div class="wrap"><h1>Contact me</h1><p>Questions, problems or ideas: send me a message and I’ll reply by email.</p></div></div>
+<div class="page-head"><div class="wrap"><h1>Contact me</h1><p>If you have a question, a problem or an idea, please send me a message and I will reply by email.</p></div></div>
 <section><div class="wrap narrow">
     <form id="contact-form" action="/api/contact.php" method="post">
       <div class="field"><label for="name">Name (optional)</label><input id="name" name="name" maxlength="100" autocomplete="name"></div>
-      <div class="field"><label for="email">Your email</label><input id="email" name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">So I can reply. It isn’t used for anything else.</p></div>
-      <div class="field"><label for="topic">What is it about?</label><select id="topic" name="topic"><option value="help">Help with FocusGuard</option><option value="idea">Idea</option><option value="other">Something else</option></select></div>
-      <div class="field"><label for="message">Message</label><textarea id="message" name="message" required maxlength="5000" rows="7"></textarea></div>
+      <div class="field"><label for="email">Your email</label><input id="email" name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">I will only use this to reply to you.</p></div>
+      <div class="field"><label for="topic">What is it about?</label><select id="topic" name="topic"><option value="help">Help with FocusGuard</option><option value="idea">An idea</option><option value="other">Something else</option></select></div>
+      <div class="field"><label for="message">Your message</label><textarea id="message" name="message" required maxlength="5000" rows="7"></textarea></div>
       <input type="hidden" name="v" id="app-version">
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
-      <button class="btn btn-primary btn-wide" type="submit">Send</button>
+      <button class="btn btn-primary btn-wide" type="submit">Send message</button>
       <p class="form-msg" role="status"></p>
     </form>
 </div></section>
@@ -355,7 +355,7 @@ PAGES = [
     ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
-    ("contact.html", "Contact FocusGuard", "Send a question, a problem or an idea about FocusGuard, and get a reply by email.", CONTACT),
+    ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),
     ("help.html", "FocusGuard help", "Help with a forgotten PIN, removing FocusGuard, administrator accounts, daily limits, VPNs and Windows warnings.", HELP),
 ]
 

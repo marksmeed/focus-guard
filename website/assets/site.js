@@ -103,8 +103,8 @@
     var msg = form.querySelector('.form-msg');
     msg.textContent = 'Sending\u2026';
     fetch(form.action, { method: 'POST', body: new FormData(form) }).then(function (r) { return r.json(); }).then(function (res) {
-      msg.textContent = res.ok ? 'Thanks, I\u2019ll get back to you by email.' : (res.error || 'That didn\u2019t send. Please try again.');
+      msg.textContent = res.ok ? 'Thank you, your message has been sent. I will reply by email.' : (res.error || 'Sorry, your message didn\u2019t send. Please try again.');
       if (res.ok) form.reset();
-    }).catch(function () { msg.textContent = 'That didn\u2019t send. Please try again.'; });
+    }).catch(function () { msg.textContent = 'Sorry, your message didn\u2019t send. Please try again.'; });
   });
 })();
