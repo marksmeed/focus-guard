@@ -380,6 +380,7 @@ public sealed class PhoneLink
             case IpcCommands.SetDefaultGroup:
             case IpcCommands.SetPin:
             case IpcCommands.SetWebsites:
+            case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
             case IpcCommands.SetSiteDefault:

@@ -26,10 +26,18 @@ public static class Browsers
         "firefox.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "zen.exe", "palemoon.exe",
         "seamonkey.exe", "duckduckgo.exe", "arc.exe", "thorium.exe", "iexplore.exe", "maxthon.exe", "ucbrowser.exe", "browser.exe",
         "torbrowser.exe", "epic.exe", "iridium.exe", "whale.exe", "360chrome.exe", "min.exe", "falkon.exe", "comet.exe",
+        "operagx.exe", "mullvadbrowser.exe", "basilisk.exe", "icecat.exe", "k-meleon.exe", "slimjet.exe", "dragon.exe", "icedragon.exe",
+        "avastbrowser.exe", "avgbrowser.exe", "ccleanerbrowser.exe", "wavebrowser.exe", "wavebox.exe", "sidekick.exe", "ghostbrowser.exe",
+        "qutebrowser.exe", "midori.exe", "otter-browser.exe", "puffin.exe", "lunascape.exe", "iron.exe", "qqbrowser.exe",
+        "sogouexplorer.exe", "cryptotabbrowser.exe", "r3dfox.exe", "safari.exe",
     };
 
     /// <summary>A browser that would ignore the website rules.</summary>
     public static bool IsUncontrolled(string exeName) => Others.Contains(exeName);
+
+    /// <summary>The names of such browsers that a parent has listed and not blocked, so website rules don't reach everywhere.</summary>
+    public static List<string> AllowedOthers(IEnumerable<SeenApp> apps) =>
+        apps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && IsUncontrolled(a.ExeName)).Select(a => a.DisplayName).Distinct().Order(StringComparer.Ordinal).ToList();
 
     public static bool IsControlled(string exeName) => Controlled.Any(b => string.Equals(b.ExeName, exeName, StringComparison.OrdinalIgnoreCase));
 }
