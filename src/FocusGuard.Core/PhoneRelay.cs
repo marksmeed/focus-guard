@@ -16,7 +16,8 @@ public sealed record RelayMessage(long Id, string Phone, string Kind, string Bod
 /// <param name="Next">Seconds until the PC should ask again.</param>
 /// <param name="Watching">Phones that have the app open.</param>
 /// <param name="Phones">Every phone the relay knows for this PC.</param>
-public sealed record RelayPoll(long Time, int Next, List<RelayMessage> Messages, List<string> Watching, List<string> Phones);
+/// <param name="Line">Where to open a <see cref="PhoneLine"/>, when the relay has that and this PC hasn't got one open.</param>
+public sealed record RelayPoll(long Time, int Next, List<RelayMessage> Messages, List<string> Watching, List<string> Phones, string? Line = null);
 
 /// <summary>Talks to server/api/relay.php. Everything passed through is already sealed.</summary>
 public sealed class PhoneRelay
@@ -40,8 +41,9 @@ public sealed class PhoneRelay
     public Task OfferAsync(string pc, string token, string pair, CancellationToken ct) => CallAsync(new { op = "pc.offer", pc, token, pair }, ct);
 
     /// <param name="ack">Messages already dealt with, which the relay can delete.</param>
-    public async Task<RelayPoll> PollAsync(string pc, string token, IReadOnlyCollection<long> ack, CancellationToken ct) =>
-        (await CallAsync(new { op = "pc.poll", pc, token, ack }, ct)).Deserialize<RelayPoll>(PhoneSnapshots.Json) ?? throw new RelayException("empty");
+    /// <param name="line">True while a <see cref="PhoneLine"/> is open, so the PC needn't ask as often.</param>
+    public async Task<RelayPoll> PollAsync(string pc, string token, IReadOnlyCollection<long> ack, bool line, CancellationToken ct) =>
+        (await CallAsync(new { op = "pc.poll", pc, token, ack, line }, ct)).Deserialize<RelayPoll>(PhoneSnapshots.Json) ?? throw new RelayException("empty");
 
     public Task PutAsync(string pc, string token, string phone, string slot, string body, CancellationToken ct) =>
         CallAsync(new { op = "pc.put", pc, token, phone, slot, body }, ct);

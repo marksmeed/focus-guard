@@ -78,6 +78,9 @@ public sealed class PhoneLink
         _data = host.LoadLink();
     }
 
+    /// <summary>Tells this PC when to look for messages, if the relay offers that.</summary>
+    public PhoneLine? Line { get; init; }
+
     public List<PhoneSummary> Phones
     {
         get { lock (_gate) return _data.Phones.Select(p => new PhoneSummary(p.Id, p.Name, p.PairedAt, p.Push is not null)).ToList(); }
@@ -174,17 +177,18 @@ public sealed class PhoneLink
                 await _relay.RemoveAsync(pc, token, id, ct);
                 lock (_gate) Save(_data with { Removed = _data.Removed.Where(r => r != id).ToList() });
             }
-            poll = await _relay.PollAsync(pc, token, _done, ct);
+            poll = await _relay.PollAsync(pc, token, _done, Line?.IsOpen == true, ct);
         }
         catch (RelayException ex) when (ex.Code == "unknown")
         {
             // The relay has lost its data. Put this PC and its phones back, so nobody has to scan a code again.
             _host.Log("The relay no longer knows this PC; registering again");
             await _relay.RegisterAsync(pc, token, PhonesNow(), ct);
-            poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), ct);
+            poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), Line?.IsOpen == true, ct);
         }
 
         _host.RelayTime(DateTimeOffset.FromUnixTimeMilliseconds(poll.Time));
+        if (poll.Line is not null) Line?.Use(poll.Line);
         _done.Clear();
         foreach (var message in poll.Messages)
         {
@@ -213,7 +217,7 @@ public sealed class PhoneLink
                 }
             }
         }
-        return TimeSpan.FromSeconds(Math.Clamp(poll.Next, 1, 300));
+        return TimeSpan.FromSeconds(Math.Clamp(poll.Next, 1, 900));
     }
 
     private List<PairedPhone> PhonesNow()

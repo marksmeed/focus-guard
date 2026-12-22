@@ -6,6 +6,8 @@
 //
 // Settings (database and alert-signing key) are in ../../fg-relay/config.php, outside public_html. server/relay-setup.php
 // makes that file's key and the tables.
+//
+// With 'nudge_url' and 'nudge_secret' in that file, PCs keep a line open to cloudflare/worker.js and are told when to ask.
 
 declare(strict_types=1);
 
@@ -16,7 +18,9 @@ header('X-Content-Type-Options: nosniff');
 const MESSAGE_SECONDS = 600;      // how long a phone's message waits for the PC
 const OFFER_SECONDS = 1200;       // a little longer than the PC keeps its side
 const IDLE_SECONDS = 30;          // how often a PC asks while no phone has the app open; most of the server's work
-const WATCHING_SECONDS = 20;      // a phone that asked this recently has the app open
+const LINE_IDLE_SECONDS = 900;    // the same for a PC with a line open, which is told when there is something to collect
+const LINE_BUSY_SECONDS = 15;     // and while a phone has the app open or a code is showing
+const WATCHING_SECONDS = 45;      // a phone that asked this recently has the app open
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
@@ -27,10 +31,9 @@ final class Refusal extends Exception {
     public function __construct(public string $reason, public int $status = 400) { parent::__construct($reason); }
 }
 
-function answer(array $data, int $status = 200): never {
+function answer(array $data, int $status = 200): void {
     http_response_code($status);
     echo json_encode($data, JSON_UNESCAPED_SLASHES);
-    exit;
 }
 
 function text(array $in, string $name, string $pattern): string {
@@ -70,6 +73,28 @@ function signIn(PDO $db, string $table, string $id, string $token, string $missi
 }
 
 function b64u(string $data): string { return rtrim(strtr(base64_encode($data), '+/', '-_'), '='); }
+
+/** A signed address on the Worker that holds PCs' lines, or null when it isn't set up. */
+function lineAddress(array $config, string $use, string $id, int $seconds): ?string {
+    if (empty($config['nudge_url']) || empty($config['nudge_secret'])) return null;
+    $name = b64u(hash('sha256', "focusguard/line|$id", true));
+    $expires = time() + $seconds;
+    $base = $use === 'listen' ? preg_replace('/^http/', 'ws', $config['nudge_url']) : $config['nudge_url'];
+    return "$base/$use/$name/$expires/" . b64u(hash_hmac('sha256', "$use|$name|$expires", $config['nudge_secret'], true));
+}
+
+/** Tells a PC or a phone to ask now. If this fails, it still asks by itself later. */
+function nudge(array $config, string $id): void {
+    if (!$address = lineAddress($config, 'nudge', $id, 300)) return;
+    // The sender has its answer already where PHP can finish early; elsewhere it waits, but not for long.
+    if (function_exists('fastcgi_finish_request')) fastcgi_finish_request();
+    elseif (function_exists('litespeed_finish_request')) litespeed_finish_request();
+    $curl = curl_init($address);
+    curl_setopt_array($curl, [CURLOPT_POST => true, CURLOPT_POSTFIELDS => '', CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 2, CURLOPT_TIMEOUT => 3]);
+    curl_exec($curl);
+    $status = (int)curl_getinfo($curl, CURLINFO_RESPONSE_CODE);
+    if ($status !== 200) error_log("FocusGuard relay: nudge got $status");
+}
 
 /** The signed note (RFC 8292) that tells the push service who is sending. */
 function vapid(array $config, string $endpoint): string {
@@ -112,7 +137,8 @@ function push(array $config, string $endpoint, string $sealed): void {
     if ($status < 200 || $status > 299) throw new Refusal("push $status", 502);
 }
 
-function handle(PDO $db, array $config, array $in): array {
+/** @param ?string $tell Set to the PC or phone that should ask now. */
+function handle(PDO $db, array $config, array $in, ?string &$tell): array {
     $now = time();
     $op = is_string($in['op'] ?? null) ? $in['op'] : '';
     if ($op === 'key') return ['key' => $config['vapid_public']];
@@ -159,6 +185,7 @@ function handle(PDO $db, array $config, array $in): array {
         }
         run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, 'pair', $body, $now + MESSAGE_SECONDS]);
         $db->commit();
+        $tell = $pc;
         return [];
     }
 
@@ -171,6 +198,7 @@ function handle(PDO $db, array $config, array $in): array {
         switch ($op) {
             case 'phone.poll':
                 run($db, 'UPDATE fg_phones SET seen = ? WHERE id = ?', [$now, $phone]);
+                if ((int)$row['seen'] <= $now - WATCHING_SECONDS) $tell = $pc; // The app has just been opened.
                 $have = is_array($in['have'] ?? null) ? $in['have'] : [];
                 $slots = [];
                 foreach (run($db, 'SELECT slot, version FROM fg_slots WHERE phone = ?', [$phone])->fetchAll() as $s) {
@@ -179,7 +207,10 @@ function handle(PDO $db, array $config, array $in): array {
                     if ($full) $slots[$s['slot']] = ['version' => (int)$full['version'], 'body' => $full['body']];
                 }
                 $seen = (int)run($db, 'SELECT seen FROM fg_pcs WHERE id = ?', [$pc])->fetchColumn();
-                return ['time' => (int)(microtime(true) * 1000), 'pcSeen' => max(0, $now - $seen), 'slots' => (object)$slots];
+                return [
+                    'time' => (int)(microtime(true) * 1000), 'pcSeen' => max(0, $now - $seen), 'slots' => (object)$slots,
+                    'line' => ($in['line'] ?? null) === false ? lineAddress($config, 'listen', $phone, 3600) : null,
+                ];
 
             case 'phone.send':
                 $body = body($in, 8192);
@@ -187,10 +218,12 @@ function handle(PDO $db, array $config, array $in): array {
                 if ($waiting >= MAX_WAITING) throw new Refusal('too many', 429);
                 run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, 'command', $body, $now + MESSAGE_SECONDS]);
                 run($db, 'UPDATE fg_phones SET seen = ? WHERE id = ?', [$now, $phone]);
+                $tell = $pc;
                 return [];
 
             case 'phone.leave':
                 removePhone($db, $pc, $phone);
+                $tell = $pc;
                 return [];
         }
         throw new Refusal('bad op');
@@ -220,18 +253,23 @@ function handle(PDO $db, array $config, array $in): array {
             }
             $pairing = (bool)run($db, 'SELECT 1 FROM fg_offers WHERE pc = ? AND expires > ? LIMIT 1', [$pc, $now])->fetchColumn();
             if (random_int(1, 200) === 1) tidy($db, $now);
+            $hasLine = ($in['line'] ?? null) === true;
             return [
-                'time' => (int)(microtime(true) * 1000), 'next' => $pairing ? 2 : ($watching ? 3 : IDLE_SECONDS),
+                'time' => (int)(microtime(true) * 1000),
+                'next' => $hasLine ? ($pairing || $watching ? LINE_BUSY_SECONDS : LINE_IDLE_SECONDS) : ($pairing ? 2 : ($watching ? 3 : IDLE_SECONDS)),
                 'messages' => $messages, 'watching' => $watching, 'phones' => $phones,
+                'line' => $hasLine ? null : lineAddress($config, 'listen', $pc, 3600),
             ];
 
         case 'pc.put':
             $phone = id($in, 'phone');
             $slot = is_string($in['slot'] ?? null) && isset(SLOTS[$in['slot']]) ? $in['slot'] : throw new Refusal('bad slot');
             $body = body($in, SLOTS[$slot]);
-            if (!run($db, 'SELECT 1 FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->fetchColumn()) throw new Refusal('gone', 410);
+            $seen = run($db, 'SELECT seen FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->fetchColumn();
+            if ($seen === false) throw new Refusal('gone', 410);
             limit($db, "put:$pc", 6000);
             run($db, 'INSERT INTO fg_slots (phone, slot, version, body) VALUES (?, ?, 1, ?) ON DUPLICATE KEY UPDATE version = version + 1, body = VALUES(body)', [$phone, $slot, $body]);
+            if ((int)$seen > $now - WATCHING_SECONDS) $tell = $phone;
             return [];
 
         case 'pc.remove':
@@ -263,7 +301,7 @@ function tidy(PDO $db, int $now): void {
     run($db, 'DELETE FROM fg_pcs WHERE seen < ? AND NOT EXISTS (SELECT 1 FROM fg_phones WHERE fg_phones.pc = fg_pcs.id)', [$now - 86400]);
 }
 
-if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') answer(['ok' => false, 'error' => 'POST only'], 405);
+if (($_SERVER['REQUEST_METHOD'] ?? '') !== 'POST') { answer(['ok' => false, 'error' => 'POST only'], 405); exit; }
 try {
     if ((int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 300000) throw new Refusal('too large', 413);
     $in = json_decode((string)file_get_contents('php://input', false, null, 0, 300001), true, 8);
@@ -272,7 +310,9 @@ try {
     $db = new PDO($config['dsn'], $config['user'], $config['password'], [
         PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC, PDO::ATTR_EMULATE_PREPARES => false,
     ]);
-    answer(['ok' => true] + handle($db, $config, $in));
+    $tell = null;
+    answer(['ok' => true] + handle($db, $config, $in, $tell));
+    if ($tell !== null) nudge($config, $tell);
 } catch (Refusal $e) {
     answer(['ok' => false, 'error' => $e->reason], $e->status);
 } catch (Throwable $e) {

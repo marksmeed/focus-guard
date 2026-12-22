@@ -60,6 +60,7 @@ $mum = $won[0][0];
 
 $poll = call('pc.poll', $pc);
 check('the pairing message arrives', ['pair', $mum['phone']], [$poll['messages'][0]['kind'] ?? null, $poll['messages'][0]['phone'] ?? null]);
+check('a PC with a line is told when to ask', [15, null], [($r = call('pc.poll', $pc + ['line' => true]))['next'] ?? null, $r['line']]);
 check('phones are listed', [$mum['phone']], $poll['phones'] ?? null);
 check('not acknowledged, so sent again', 1, count(call('pc.poll', $pc)['messages'] ?? []));
 check('acknowledged', 0, count(call('pc.poll', $pc + ['ack' => [$poll['messages'][0]['id']]])['messages'] ?? [1]));
@@ -90,6 +91,13 @@ check('put with a bad slot', 'bad slot', $why(call('pc.put', $pc + ['phone' => $
 check('put too much', 'bad body', $why(call('pc.put', $pc + ['phone' => $mum['phone'], 'slot' => 'now', 'body' => str_repeat('A', 65537)])));
 check('put characters that are not base64', 'bad body', $why(call('pc.put', $pc + ['phone' => $mum['phone'], 'slot' => 'now', 'body' => "AA\n"])));
 $got = call('phone.poll', $mum);
+$db->exec('UPDATE fg_phones SET seen = 0');
+check('and hardly needs to while nothing is happening', 900, (function () use ($db, $pc) { $db->exec('DELETE FROM fg_offers'); return call('pc.poll', $pc + ['line' => true])['next'] ?? null; })());
+check('without a line it asks more', 30, call('pc.poll', $pc)['next'] ?? null);
+foreach (['pc.poll' => $pc, 'phone.poll' => $mum] as $op => $who) {
+    $line = call($op, $who + ['line' => false])['line'] ?? null;
+    check("$op offers a line only where that is set up", !empty($config['nudge_url']), is_string($line) && preg_match('~^wss?://.+/listen/[\w-]{43}/\d{10}/[\w-]{43}$~D', $line) === 1);
+}
 check('read', 'CCCC', $got['slots']['now']['body'] ?? null);
 check('nothing new', [], call('phone.poll', $mum + ['have' => ['now' => $got['slots']['now']['version'] ?? 0]])['slots'] ?? null);
 check("another phone doesn't see it", [], call('phone.poll', $dad)['slots'] ?? null);

@@ -1,0 +1,60 @@
+// Checks worker.js against a running copy (needs Node 22):
+//   echo NUDGE_SECRET=test > .dev.vars && npx wrangler dev --port 8787
+//   node test.mjs http://localhost:8787 test
+import { createHash, createHmac } from 'node:crypto';
+
+const [, , base, secret] = process.argv;
+const nameOf = id => createHash('sha256').update(`focusguard/line|${id}`).digest('base64url');
+const address = (use, id, { seconds = 60, key = secret, signedUse = use } = {}) => {
+  const expires = Math.floor(Date.now() / 1000) + seconds;
+  return `${base}/${use}/${nameOf(id)}/${expires}/${createHmac('sha256', key).update(`${signedUse}|${nameOf(id)}|${expires}`).digest('base64url')}`;
+};
+const nudge = async (id, options) => {
+  const reply = await fetch(address('nudge', id, options), { method: 'POST' });
+  return reply.ok ? (await reply.json()).sent : reply.status;
+};
+const listen = (id, options) => new Promise((done, fail) => {
+  const ws = new WebSocket(address('listen', id, options).replace('http', 'ws'));
+  ws.heard = [];
+  ws.onmessage = e => ws.heard.push(e.data);
+  ws.onclose = e => { ws.code = e.code; };
+  ws.onopen = () => done(ws);
+  ws.onerror = () => fail(new Error('refused'));
+});
+const soon = () => new Promise(r => setTimeout(r, 400));
+
+let failed = 0;
+const check = (what, want, got) => {
+  const ok = JSON.stringify(want) === JSON.stringify(got);
+  if (!ok) failed++;
+  console.log(ok ? 'ok   ' : 'FAIL ', what, ok ? '' : `: wanted ${JSON.stringify(want)}, got ${JSON.stringify(got)}`);
+};
+const run = Math.random().toString(36);
+const [one, two] = [`${run}1`, `${run}2`];
+
+check('nobody listening', 0, await nudge(one));
+const a = await listen(one);
+const b = await listen(two);
+check('one is told', 1, await nudge(one));
+await soon();
+check('it hears "check"', ['check'], a.heard);
+check('another PC hears nothing', [], b.heard);
+a.send('ping');
+await soon();
+check('a ping is answered', ['check', 'pong'], a.heard);
+
+check('wrong secret', 403, await nudge(one, { key: 'x' }));
+check('too old', 403, await nudge(one, { seconds: -5 }));
+check("an address for listening can't be used to nudge", 403, await nudge(one, { signedUse: 'listen' }));
+check('wrong secret for listening', 'refused', await listen(one, { key: 'x' }).catch(e => e.message));
+check('listening needs a WebSocket', 400, (await fetch(address('listen', one))).status);
+check('anything else', 404, (await fetch(base)).status);
+
+const more = [await listen(one), await listen(one), await listen(one)];
+await soon();
+check('a fourth connection closes the oldest', [4000, 3], [a.code, await nudge(one)]);
+for (const ws of [b, ...more]) ws.close();
+await soon();
+check('closed ones are forgotten', 0, await nudge(one));
+console.log(failed ? `\n${failed} failed` : '\nAll passed');
+process.exit(failed ? 1 : 0);

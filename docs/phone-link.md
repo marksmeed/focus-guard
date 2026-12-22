@@ -67,10 +67,21 @@ The child decides when to ask, so there is at most one alert per app every 5 min
 
 ## How often the PC connects
 
-The relay tells the PC when to ask again: every 2 seconds while a code is showing, every 3 while a phone has the app open, otherwise
-every 30 (`IDLE_SECONDS`). The open app asks every 5 seconds, or 1.5 while it waits for an answer, and stops when it is locked or out of sight.
-A request from the child is sent straight away.
-A PC with no phone connected and no code showing never contacts the relay.
+The PC keeps one connection open to a small Cloudflare Worker (`cloudflare/worker.js`), and so does the phone app while it is on
+screen. When something is waiting, `relay.php` has the Worker send the word `check` down it, and the PC or phone then collects its sealed
+messages from the relay. A command normally arrives in about a second, and nobody has to keep asking.
+
+- The relay hands out the address, signed with a secret it shares with the Worker, and good for an hour. The PC and phone ids are hashed in it.
+  Cloudflare sees that hash, the connection's internet address and when it was used. It never gets a message, sealed or not.
+- Both ends ping, so a connection that was cut is noticed within about two minutes. The PC also drops it after the computer has been asleep.
+- The PC still asks by itself every 15 minutes, or every 15 seconds while a phone has the app open or a code is showing. The app asks every 30 seconds.
+
+Without that connection (it isn't set up, is blocked, or Cloudflare is down) everything still works, more slowly. The relay tells the PC to
+ask every 2 seconds while a code is showing, every 3 while a phone has the app open, otherwise every 30 (`IDLE_SECONDS`). The app asks
+every 10 seconds, or 1.5 while it waits for an answer.
+
+The app stops when it is locked or out of sight. A request from the child is sent straight away.
+A PC with no phone connected and no code showing never contacts the relay or Cloudflare.
 
 ## What a phone can do
 

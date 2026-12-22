@@ -1,6 +1,7 @@
 <?php
 // Sets up the relay's database tables and its alert-signing (VAPID) key. Run once from the command line, not the web:
 //   php relay-setup.php /home/<user>/fg-relay "mysql:host=localhost;dbname=..." <db user>
+// For instant commands, also add the two lines in cloudflare/README.md to the config it writes.
 // The database password is read from standard input. Running it again keeps an existing config and adds missing tables.
 
 declare(strict_types=1);

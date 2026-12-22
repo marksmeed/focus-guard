@@ -1,9 +1,10 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
-import { alertKey, decode, encode, forget, leave, loadPcs, pair, poll, readCode, send } from './link.js';
+import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
 import { canUseFace, checkFace, checkPhonePin, clearLock, faceOn, hasLock, loadLock, setPhonePin, stopAskingFace, turnOffFace, turnOnFace } from './lock.js';
 
-const OFFLINE_AFTER = 100_000; // the PC checks in every 30 seconds
+const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
+const SETTLE = 6000; // how long the PC gets to answer after the app is opened
 const RESULT_WAIT = 45_000;
 const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
 const DURATIONS = [[15, '15m'], [30, '30m'], [60, '1h'], [120, '2h']];
@@ -105,7 +106,11 @@ function toast(message, bad = false, keep = bad ? 7000 : 3500) {
 
 /** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why). */
 async function tell(command, done, target = pc) {
-  if (!online(target)) await check(target); // It may only be that it hasn't been asked lately.
+  for (let tries = 0; tries < 4 && !online(target); tries++) { // It may only be that it hasn't been asked lately.
+    if (tries) await new Promise(resolve => setTimeout(resolve, 1000));
+    if (!pcs.includes(target)) return null;
+    await check(target);
+  }
   if (!pcs.includes(target)) return null;
   const wasOnline = online(target);
   let id;
@@ -121,7 +126,7 @@ async function tell(command, done, target = pc) {
     return null;
   }
   toast('Sending…');
-  const slow = setTimeout(() => toast('Still sending. It can take half a minute when you’ve just opened the app.', false, RESULT_WAIT), 4000);
+  const slow = setTimeout(() => toast('Still sending. It can take half a minute.', false, RESULT_WAIT), 4000);
   const result = await new Promise(resolve => {
     waiting.set(id, { target, done: resolve, until: Date.now() + RESULT_WAIT });
     wake();
@@ -149,28 +154,59 @@ const until = mins => time(Date.now() + mins * 60_000);
 // ---------- Keeping up to date ----------
 
 let wake = () => {};
+const told = new Set(); // PCs that have something new to fetch.
+let shownAt = Date.now();
+const settling = () => Date.now() - shownAt < SETTLE && !online();
+
+/** The connections that say when to check, one for each PC. Without them the app just checks more often. */
+const lines = new Map();
+const lineAfter = new Map();
+function closeLines() {
+  for (const line of lines.values()) line.close();
+  lines.clear();
+}
+function useLine(target) {
+  const address = target.line;
+  if (!address || lines.has(target) || document.hidden || locked || !pcs.includes(target) || Date.now() < (lineAfter.get(target) ?? 0)) return;
+  delete target.line; // Each address is only good for a while.
+  const mine = { open: false };
+  lines.set(target, mine);
+  const look = () => { told.add(target); wake(); };
+  mine.close = openLine(address, () => { mine.open = true; look(); }, opened => {
+    if (lines.get(target) === mine) lines.delete(target);
+    lineAfter.set(target, Date.now() + (opened ? 2000 : 60_000));
+    look();
+  });
+}
+
 async function follow() {
   for (;;) {
+    const news = new Set(told);
+    told.clear();
+    if (document.hidden || locked) closeLines();
+    for (const [target, line] of lines) if (!pcs.includes(target)) { line.close(); lines.delete(target); }
     if (!document.hidden && !locked) {
       const expecting = new Set([...waiting.values()].map(w => w.target));
-      await Promise.all(pcs.filter(p => p === pc || expecting.has(p) || Date.now() - (checkedAt.get(p.id) ?? 0) >= OTHERS_EVERY).map(check));
+      await Promise.all(pcs.filter(p => p === pc || news.has(p) || expecting.has(p) || Date.now() - (checkedAt.get(p.id) ?? 0) >= OTHERS_EVERY).map(check));
+      pcs.forEach(useLine);
     }
     for (const [id, w] of waiting) if (Date.now() > w.until) { waiting.delete(id); w.done(null); }
     await new Promise(resolve => {
       wake = resolve;
-      setTimeout(resolve, waiting.size ? 1500 : 5000);
+      if (told.size) resolve();
+      setTimeout(resolve, lines.get(pc)?.open ? (waiting.size ? 5000 : 30_000) : waiting.size || settling() ? 1500 : 10_000);
     });
   }
 }
 
 /** Fetches what's new from one PC, hands out the results that commands are waiting for, and updates the screen. */
 async function check(target) {
-  const look = () => `${online()}${reachable}${othersAsking().map(p => p.id + asks(p))}`;
+  const look = () => `${online()}${settling()}${reachable}${othersAsking().map(p => p.id + asks(p))}`;
   const before = look();
   let changed = [];
   checkedAt.set(target.id, Date.now());
   try {
-    changed = await poll(target);
+    changed = await poll(target, lines.has(target));
     if (target === pc) reachable = true;
   } catch (e) {
     if (e.code === 'gone') { await dropped(target); return; }
@@ -185,7 +221,8 @@ async function check(target) {
 }
 let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { hiddenAt = Date.now(); return; }
+  if (document.hidden) { hiddenAt = Date.now(); closeLines(); return; }
+  shownAt = Date.now();
   if (hiddenAt && Math.abs(Date.now() - hiddenAt) > LOCK_AFTER) lockApp();
   wake();
 });
@@ -348,7 +385,7 @@ function home() {
 
   return [
     title('Home'),
-    h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
+    h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, s.requests.length === 1 ? `${child() ?? 'Your child'} asked for ${short(s.requests[0].minutes)} of ${itemName(s.requests[0])}` : `${s.requests.length} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
@@ -628,6 +665,7 @@ function lockApp() {
   const open = openLock = () => {
     if (!locked) return;
     locked = false;
+    shownAt = Date.now();
     stopAskingFace();
     cover.remove();
     root.hidden = false;
