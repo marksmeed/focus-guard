@@ -7,7 +7,7 @@ UPDATED = "2026-12-21"  # Change this when the wording changes; it goes in sitem
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
-STRIPE_LINK = "https://buy.stripe.com/REPLACE_WITH_PAYMENT_LINK"
+STRIPE_LINK = "https://buy.stripe.com/8x228rdm9folayo0BK8g000"
 
 SHIELD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 6.5v8.3c0 7.4 5.1 13.6 12 15.2 6.9-1.6 12-7.8 12-15.2V6.5z" fill="#0F766E"/><path d="m10.5 16.2 3.8 3.8 7.4-7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
 WIN_COL = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#F25022" d="M2 2h9.5v9.5H2z"/><path fill="#7FBA00" d="M12.5 2H22v9.5h-9.5z"/><path fill="#00A4EF" d="M2 12.5h9.5V22H2z"/><path fill="#FFB900" d="M12.5 12.5H22V22h-9.5z"/></svg>'
@@ -274,7 +274,7 @@ DONATE = f'''
     <div class="amounts" role="group" aria-label="Donation amount">
       <button type="button" data-amount="5">£5</button><button type="button" data-amount="10" aria-pressed="true">£10</button><button type="button" data-amount="20">£20</button><button type="button" data-amount="">Other</button>
     </div>
-    <a class="btn btn-primary btn-wide" id="donate-go" href="{STRIPE_LINK}" rel="noopener">Donate £10 with Stripe</a>
+    <a class="btn btn-primary btn-wide" id="donate-go" href="{STRIPE_LINK}?__prefilled_amount=1000" data-base="{STRIPE_LINK}" rel="noopener">Donate £10 with Stripe</a>
     <p class="muted small-note">{LOCK_S}You choose the final amount on Stripe’s page.</p>
   </div>
   <h2>What do donations pay for?</h2>

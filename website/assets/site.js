@@ -88,6 +88,9 @@
       document.querySelectorAll('.amounts button').forEach(function (o) { o.setAttribute('aria-pressed', o === b ? 'true' : 'false'); });
       var a = b.getAttribute('data-amount');
       go.textContent = a ? 'Donate £' + a + ' with Stripe' : 'Donate with Stripe';
+      // Stripe's page starts at the chosen amount (in pence); with Other, the donor types their own.
+      var base = go.getAttribute('data-base');
+      go.setAttribute('href', a ? base + '?__prefilled_amount=' + (parseInt(a, 10) * 100) : base);
     });
   });
 })();
