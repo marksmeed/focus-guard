@@ -572,7 +572,7 @@ public sealed class PipeServer : BackgroundService
         if (accounts.Any(a => config.ExemptUserSids is { } exempt ? exempt.Contains(a.Sid)
                 : config.EnforcedUsers.Count > 0 && !config.EnforcedUsers.Contains(a.Name, StringComparer.OrdinalIgnoreCase))) return null;
         return $"FocusGuard limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
-            "including yours. You can still get in by typing your PIN after signing in, or from a connected phone. Turn PC time on?";
+            "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn PC time on?";
     }
 
     private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

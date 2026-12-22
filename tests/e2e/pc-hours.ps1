@@ -67,7 +67,10 @@ Check 'Hours that are off do nothing' 1 { $s = Status; $s.pcAllowed -and -not $s
 
 # ---- Someone is using the PC when the hours don't allow it any more
 $work = Start-Process ping.exe -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
-Send @{ command = 'setPcHours'; pcHours = @{ on = $true; schedule = $later } } | Out-Null
+$reply = Send @{ command = 'setPcHours'; pcHours = @{ on = $true; schedule = $later } }
+Write-Host "NOTE  $($reply.confirm)"
+Check 'The only account on the PC is limited: it asks first' 1 { -not $reply.ok -and $reply.confirm -like "*$env:USERNAME*" -and (Status).pcAllowed }
+Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; schedule = $later } } | Out-Null
 Check 'A minute of warning comes first' 5 { $t = (Status).pcTime; $t -and $t.secondsLeft -gt 40 -and -not $t.signedInOutside -and $t.opensAt }
 Start-Sleep 4
 Picture 'warning'
