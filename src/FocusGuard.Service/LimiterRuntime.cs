@@ -61,6 +61,11 @@ public sealed class LimiterRuntime
     /// <summary>Names of the apps kept from starting with the PC, set by <see cref="StartupAppsService"/>.</summary>
     public IReadOnlyList<string> StartupStopped { get => _startupStopped; set => _startupStopped = value; }
 
+    private volatile IReadOnlyList<string> _startupStoppedPrograms = Array.Empty<string>();
+
+    /// <summary>The program files of the same apps.</summary>
+    public IReadOnlyList<string> StartupStoppedPrograms { get => _startupStoppedPrograms; set => _startupStoppedPrograms = value; }
+
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
@@ -767,7 +772,7 @@ public sealed class LimiterRuntime
         var rule = engine.MatchApp(AppForPath(app.Path, _config));
         if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
-        return (rule, rule?.Group ?? _config.DefaultGroup);
+        return (rule, engine.GroupForPath(rule, app.Path));
     }
 
     private SeenApp WithGroup(SeenApp app)
@@ -1403,6 +1408,8 @@ public sealed class LimiterRuntime
             if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
             else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always });
         }
+        if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
+            apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();
         return status with { SeenApps = apps };
     }
 

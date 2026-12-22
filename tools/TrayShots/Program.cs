@@ -172,6 +172,19 @@ internal static class Program
         form.ShowStatus(status with { SeenApps = new() { new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = @"C:\Program Files\Acme\acme.exe", Starts = 1, RuleId = "acme", RuleName = "Acme Tray", Group = Group.Always, Unchecked = true } } });
         showPage.Invoke(form, new object[] { "apps" });
         Save("apps");
+        // Some of these are kept from starting with the PC, which is said on the small line under the name.
+        SeenApp Row(string name, string exe, Group group, bool stopped, string? groupName = null, bool auto = false) => new()
+        {
+            ExeName = exe, DisplayName = name, Path = $@"C:\Program Files\{name}\{exe}", Starts = 3, LastSeen = DateTimeOffset.Now, RuleId = name, RuleName = name,
+            Group = group, GroupId = groupName?.ToLowerInvariant(), GroupName = groupName, AutoSorted = auto, StartupStopped = stopped,
+        };
+        form.ShowStatus(status with { Groups = AppGroups.Ensure(new LimiterConfig()).Groups, SeenApps = new()
+        {
+            Row("Discord", "Discord.exe", Group.Scheduled, true, "Social"), Row("Epic Games Launcher", "EpicGamesLauncher.exe", Group.Scheduled, true, "Games", auto: true),
+            Row("Google Chrome", "chrome.exe", Group.Always, false), Row("Minecraft Launcher", "MinecraftLauncher.exe", Group.Scheduled, false, "Games", auto: true),
+            Row("Spotify", "Spotify.exe", Group.Blocked, true), Row("Steam", "steam.exe", Group.Blocked, true), Row("Word", "WINWORD.EXE", Group.Always, false),
+        } });
+        SaveWindow("apps-startup", form, check: false);
         var groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
         SeenApp Tool(string name) => new() { ExeName = name + ".exe", DisplayName = name, Path = $@"C:\Program Files\{name}\{name}.exe", RuleId = name, RuleName = name, Group = Group.Scheduled, GroupId = AppGroups.UtilitiesId, GroupName = "Utilities", GroupAlways = true, AutoSorted = true };
         form.ShowStatus(status with { Groups = groups, SeenApps = new() { Tool("7-Zip"), Tool("Google Drive"), Tool("WinRAR") } });
