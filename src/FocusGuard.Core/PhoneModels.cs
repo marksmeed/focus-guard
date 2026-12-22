@@ -75,6 +75,8 @@ public sealed record PhoneCommand
     public string? App { get; init; }
     public Group? Group { get; init; }
     public string? GroupId { get; init; }
+    /// <summary>For "setSiteGroup": a website, or a ready-made group of them ("group:porn").</summary>
+    public string? Site { get; init; }
     public string? NewPin { get; init; }
     public string? Phone { get; init; }
     public PushSubscription? Push { get; init; }
@@ -93,6 +95,8 @@ public static class PhoneSnapshots
 
     private const int MaxActivity = 200;
     private const int MaxApps = 600;
+    /// <summary>How long the list of websites may be as JSON. Sealed, it has to fit in the relay's 256 KB.</summary>
+    private const int MaxSitesLength = 170_000;
 
     /// <summary>A short id for an app, so its file path stays on the PC.</summary>
     public static string AppId(string path) =>
@@ -109,6 +113,7 @@ public static class PhoneSnapshots
             .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.DailyLimitMinutes, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        maxMinutes = Override.MaxMinutes,
         defaultGroup = s.DefaultGroup,
         version = s.AppVersion,
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts }).ToList(),
@@ -128,6 +133,34 @@ public static class PhoneSnapshots
         }).ToList(),
         rules = s.Rules.Where(r => r.Group != Group.Always && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
     };
+
+    /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>
+    public static object Sites(StatusInfo s)
+    {
+        var room = MaxSitesLength;
+        // Sites with a rule first, then the ones opened most recently, in case the list is too long.
+        var sites = s.Sites.OrderBy(x => x.RuleId is null).ThenByDescending(x => x.RuleId is null ? x.LastSeen : null).Select(x => new
+        {
+            site = x.Site,
+            name = x.Name,
+            domains = string.Join(", ", x.Domains) is var all && all == x.Name ? null : all.Length <= 200 ? all : all[..199] + "…",
+            group = x.Group,
+            groupId = x.GroupId,
+            rule = x.RuleId,
+            list = x.ListName,
+        }).TakeWhile(x => (room -= JsonSerializer.Serialize(x, Json).Length + 1) > 0).OrderBy(x => x.site, StringComparer.Ordinal).ToList();
+        return new
+        {
+            on = s.WebsitesOn,
+            defaultGroup = s.SiteDefaultGroup,
+            problem = s.SiteListsProblem,
+            // Browsers the rules don't work in that the parent has allowed, to mention before turning the rules on.
+            otherBrowsers = s.SeenApps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && Browsers.IsUncontrolled(a.ExeName))
+                .Select(a => a.DisplayName).Distinct().Order(StringComparer.Ordinal).ToList(),
+            lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count }).ToList(),
+            sites,
+        };
+    }
 
     public static object Activity(IEnumerable<ActivityEntry> entries) => new
     {

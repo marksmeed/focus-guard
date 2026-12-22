@@ -65,9 +65,10 @@ main.setup > .link:not(.back), .card > .link { display: block; margin: .5rem aut
 .action:focus-visible { outline-offset: -3px; border-radius: 1rem; }
 .action.on { background: var(--accent); color: #fff; }
 fieldset { min-width: 0; border: 0; padding: 0; }
-.chips { display: grid; grid-template-columns: repeat(4, 1fr); gap: .5rem; margin-top: 1.25rem !important; }
+.chips { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.25rem !important; }
 .chips legend { padding: 0 0 .5rem; color: var(--quiet); font-size: .9375rem; }
 .chip { padding: 0 .875rem; border: 1px solid var(--control); border-radius: .75rem; background: var(--card); font-weight: 550; white-space: nowrap; }
+.chips .chip { flex: 1 1 auto; padding: 0 .5rem; }
 .chip.on { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); font-weight: 650; }
 
 .rows li { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; }
@@ -127,6 +128,8 @@ main > .card { margin-top: 1rem; }
 .setting { display: flex; align-items: center; gap: 1rem; padding: .625rem 0; }
 .setting + .setting { border-top: 1px solid var(--line); }
 .setting > div { flex: 1; }
+.setting.setting:is(button) { width: 100%; min-height: 3.25rem; text-align: left; }
+#site-rules { margin-bottom: 1.25rem; }
 .switch { position: relative; flex: none; width: 3.25rem; min-height: 2.75rem; }
 .switch::before { content: ''; position: absolute; inset: .375rem 0; border-radius: 1rem; background: var(--control); transition: background .15s; }
 .switch::after { content: ''; position: absolute; top: .5625rem; left: .1875rem; width: 1.625rem; height: 1.625rem; border-radius: 50%; background: #fff; transition: transform .15s; }
@@ -165,7 +168,7 @@ fieldset.card legend { float: left; width: 100%; margin-bottom: .25rem; font-siz
 .camera { display: block; width: 100%; aspect-ratio: 1; margin-bottom: .75rem; border-radius: 1rem; background: #1F2A2A; object-fit: cover; }
 
 #lock { max-width: 24rem; margin: auto; padding: calc(12vh + env(safe-area-inset-top)) 1.25rem 2rem; text-align: center; }
-main.setup > p + .note { margin-top: 1rem; }
+main.setup > p + .note, main.setup > .quiet + .quiet { margin-top: 1rem; }
 main.setup form > .quiet { margin-bottom: 1rem; }
 .setting + .secondary, .secondary + .setting { margin-top: .75rem; }
 #lock .field { margin-top: 1.25rem; text-align: left; }

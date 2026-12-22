@@ -26,7 +26,7 @@ const WATCHING_SECONDS = 45;      // a phone that asked this recently has the ap
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
-const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072];
+const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144];
 const PUSH_HOSTS = '/^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+(\.[a-z0-9-]+)?\.notify\.windows\.com)$/';
 
 final class Refusal extends Exception {

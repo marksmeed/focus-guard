@@ -174,6 +174,9 @@ public enum OverrideKind
 
 public sealed record Override
 {
+    /// <summary>The longest one can last: "All day" from just after midnight.</summary>
+    public const int MaxMinutes = 24 * 60;
+
     public OverrideKind Kind { get; init; }
 
     /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, or "site:example.com" for one unlisted site.</summary>

@@ -225,7 +225,7 @@ DOWNLOAD = f'''
 '''
 
 PARENT = '''
-<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode and sort new apps into groups.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
+<div class="page-head with-art"><div class="wrap"><div><p class="soon-label">Optional</p><h1>The FocusGuard parent app</h1><p>With the parent app you can answer requests for more time from your phone, give extra time, start homework mode, sort new apps into groups and choose which websites are allowed.</p></div><img class="head-art" src="/assets/img/parent-phones.webp" width="440" height="517" alt="The parent app on two phones, asking whether to allow 15 more minutes."></div></div>
 <section><div class="wrap">
   <h2>How do I put it on my phone?</h2>
   <p class="prose">You won’t need an app store, as it is a web app that you add to your home screen.</p>
@@ -236,7 +236,7 @@ PARENT = '''
 </div></section>
 <section class="tint"><div class="wrap prose">
   <h2>How do I connect it to the PC?</h2>
-  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>In the parent app, tap <strong>Scan the code</strong> and point your phone at it.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
+  <div class="pair-row"><ol><li>On the PC, open the FocusGuard Parent panel and enter your PIN.</li><li>Open <strong>Phones</strong> and press <strong>Connect a phone</strong>, and a QR code will appear.</li><li>Point your phone’s camera at the code and tap the link, which opens the parent app. On iPhone, the page then shows you how to add it to your Home Screen, and you carry on from there.</li><li>Choose a PIN for the app, so that nobody else can use it if they pick up your phone. After that you can also open it with Face ID or a fingerprint.</li></ol>
   <img src="/assets/img/pair-qr.webp" width="520" height="362" alt="A laptop showing an example pairing code." loading="lazy"></div>
   <p>A second parent can join by scanning a QR code from the first parent’s phone.</p>
   <h2>Are the messages private?</h2>

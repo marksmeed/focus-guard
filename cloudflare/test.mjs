@@ -21,7 +21,15 @@ const listen = (id, options) => new Promise((done, fail) => {
   ws.onopen = () => done(ws);
   ws.onerror = () => fail(new Error('refused'));
 });
-const soon = () => new Promise(r => setTimeout(r, 400));
+/** Waits for something to be as wanted, for up to 5 seconds. A busy machine can take a while. */
+const until = async (want, get) => {
+  let got;
+  for (const end = Date.now() + 5000; ;) {
+    got = await get();
+    if (JSON.stringify(got) === JSON.stringify(want) || Date.now() > end) return got;
+    await new Promise(r => setTimeout(r, 50));
+  }
+};
 
 let failed = 0;
 const check = (what, want, got) => {
@@ -36,12 +44,10 @@ check('nobody listening', 0, await nudge(one));
 const a = await listen(one);
 const b = await listen(two);
 check('one is told', 1, await nudge(one));
-await soon();
-check('it hears "check"', ['check'], a.heard);
+check('it hears "check"', ['check'], await until(['check'], () => a.heard));
 check('another PC hears nothing', [], b.heard);
 a.send('ping');
-await soon();
-check('a ping is answered', ['check', 'pong'], a.heard);
+check('a ping is answered', ['check', 'pong'], await until(['check', 'pong'], () => a.heard));
 
 check('wrong secret', 403, await nudge(one, { key: 'x' }));
 check('too old', 403, await nudge(one, { seconds: -5 }));
@@ -51,13 +57,10 @@ check('listening needs a WebSocket', 400, (await fetch(address('listen', one))).
 check('anything else', 404, (await fetch(base)).status);
 
 const more = [await listen(one), await listen(one), await listen(one)];
-await soon();
-check('a fourth connection closes the oldest', [4000, 3], [a.code, await nudge(one)]);
+check('a fourth connection closes the oldest', [4000, 3], await until([4000, 3], async () => [a.code, await nudge(one)]));
 more[0].send('hello');
-await soon();
-check('anything but a ping closes the connection', 4001, more[0].code);
+check('anything but a ping closes the connection', 4001, await until(4001, () => more[0].code));
 for (const ws of [b, ...more]) ws.close();
-await soon();
-check('closed ones are forgotten', 0, await nudge(one));
+check('closed ones are forgotten', 0, await until(0, () => nudge(one)));
 console.log(failed ? `\n${failed} failed` : '\nAll passed');
 process.exit(failed ? 1 : 0);
