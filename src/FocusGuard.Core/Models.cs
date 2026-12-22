@@ -122,6 +122,10 @@ public sealed record Rule
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
 
+    /// <summary>For an app FocusGuard sorted: the "not checked yet" rule this took the place of, to put back if a parent undoes it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Rule? Replaced { get; init; }
+
     /// <summary>True when this one rule covers an app with its helpers, so moving any of them moves them all.</summary>
     public bool WithHelpers { get; init; }
 
@@ -137,13 +141,34 @@ public sealed record LimiterConfig
     public int Version { get; init; } = 1;
 
     /// <summary>
-    /// False is setup mode: nothing is closed, FocusGuard only notes which apps run so the parent can sort them.
-    /// A fresh install starts in setup mode.
+    /// False closes nothing: FocusGuard only notes which apps run so the parent can sort them. A fresh install turns this
+    /// on and starts <see cref="Learning"/>.
     /// </summary>
     public bool Enabled { get; init; }
 
     /// <summary>The group used for apps and sites that match no rule. Blocked by default.</summary>
     public Group DefaultGroup { get; init; } = Group.Blocked;
+
+    /// <summary>Set while FocusGuard is learning about this PC. Apps on no list stay open until a parent ends it.</summary>
+    public LearningPlan? Learning { get; init; }
+
+    /// <summary>
+    /// Set by a fresh install that skips learning: the running programs are checked as soon as FocusGuard is ready, and
+    /// until then apps on no list stay open.
+    /// </summary>
+    public bool CheckFirst { get; init; }
+
+    /// <summary>What happens to apps on no list now, which isn't always the parent's setting for them (<see cref="DefaultGroup"/>).</summary>
+    [JsonIgnore] public Group UnlistedGroup => Learning is not null || CheckFirst ? Group.Always : DefaultGroup;
+
+    /// <summary>Send FocusGuard the names of programs it doesn't know (see <see cref="UnknownPrograms"/>). Null until a parent has said yes or no.</summary>
+    public bool? SendUnknown { get; init; }
+
+    /// <summary>Nothing is sent before this, so the parent can read the list first.</summary>
+    public DateTimeOffset? SendUnknownFrom { get; init; }
+
+    /// <summary>Paths of programs the parent has taken off the list to send.</summary>
+    public List<string> SendLeaveOut { get; init; } = new();
 
     /// <summary>Apply the website rules in Chrome and Edge. Off until a parent has looked through the list and turns it on.</summary>
     public bool WebsitesOn { get; init; }
@@ -204,6 +229,9 @@ public sealed record LimiterConfig
 
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
+
+    /// <summary>Sorts a parent undid, so those apps aren't put back into the group (see <see cref="OwnChanges.Undo"/>).</summary>
+    public List<Rule> UndoneSorts { get; init; } = new();
 
     /// <summary>Keep a list of the websites visited (names only, on this PC, for 30 days). On by default.</summary>
     public bool SiteHistoryOn { get; init; } = true;
@@ -273,11 +301,20 @@ public sealed record LimiterState
     /// <summary>Things to check up to this time have been seen by a parent in the Parent panel (they stay in Activity).</summary>
     public DateTimeOffset? AlertsSeenUpTo { get; init; }
 
+    /// <summary>Changes FocusGuard made by itself up to this time have been seen by a parent, on the PC or a phone.</summary>
+    public DateTimeOffset? ChangesSeenUpTo { get; init; }
+
+    /// <summary>The version that ran last, to notice an update.</summary>
+    public string? RanVersion { get; init; }
+
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
 
     /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
     public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
+
+    /// <summary>When a parent was last told that learning has finished.</summary>
+    public DateTimeOffset? LearningToldAt { get; init; }
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }

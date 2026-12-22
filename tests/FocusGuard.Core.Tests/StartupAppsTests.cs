@@ -118,6 +118,49 @@ public class StartupAppsTests
     }
 
     [Theory]
+    [InlineData(@"C:\Games\Steam\steam.exe", Group.Blocked, true)]
+    [InlineData(@"c:\games\steam\STEAM.exe", Group.Scheduled, true)]
+    [InlineData(@"C:\Games\Steam\steam.exe", Group.Always, false)] // Just allowed.
+    [InlineData(@"C:\Games\Other\steam.exe", Group.Blocked, false)]
+    // A Store app's own starter, and another version of it.
+    [InlineData(@"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.3.0.0_x64__zpdnekdrzrea0\Spotify.exe", Group.Blocked, true)]
+    [InlineData(@"C:\Program Files\WindowsApps\SpotifyAB.Other_1.3.0.0_x64__zpdnekdrzrea0\Spotify.exe", Group.Blocked, false)]
+    public void Says_which_apps_wont_start_with_the_PC(string path, Group group, bool expected)
+    {
+        var stopped = new[] { @"C:\Games\Steam\steam.exe", @"C:\Program Files\WindowsApps\SpotifyAB.SpotifyMusic_1.2.0.0_x64__zpdnekdrzrea0\SpotifyStartupTask.exe" };
+        Assert.Equal(expected, StartupApps.IsStopped(new SeenApp { Path = path, Group = group }, stopped));
+        Assert.False(StartupApps.IsStopped(new SeenApp { Path = path, Group = Group.Scheduled, GroupAlways = true }, stopped));
+    }
+
+    /// <summary>With apps on no list allowed, a browser the website rules can't reach is still blocked, so the Apps page must say so.</summary>
+    [Theory]
+    [InlineData(true, Group.Blocked)]
+    [InlineData(false, Group.Always)]
+    public void A_blocked_browser_on_no_list_is_shown_as_stopped(bool othersBlocked, Group expected)
+    {
+        const string path = @"C:\Program Files\Mozilla Firefox\firefox.exe";
+        var engine = new RuleEngine(new LimiterConfig { DefaultGroup = Group.Always, OtherBrowsersBlocked = othersBlocked }, new LimiterState());
+        var app = new SeenApp { Path = path, Group = engine.GroupForPath(null, path) };
+        Assert.Equal(expected, app.Group);
+        Assert.Equal(othersBlocked, StartupApps.IsStopped(app, new[] { path }));
+        Assert.Equal(Group.Always, engine.GroupForPath(null, @"C:\Games\a.exe"));
+    }
+
+    [Fact]
+    public void Notes_keep_the_name_and_the_program()
+    {
+        var note = StartupNote.Read(new StartupNote(new byte[] { 2, 0 }, "A|B; C", @"C:\Games\a.exe").Write())!;
+        Assert.Equal(new byte[] { 2, 0 }, note.Before);
+        Assert.Equal(("A|B; C", @"C:\Games\a.exe"), (note.ShownName, note.Program));
+        // From before the program was noted.
+        var old = StartupNote.Read("0200;Steam")!;
+        Assert.Equal(("Steam", null), (old.ShownName, old.Program));
+        Assert.Equal("0200;Steam", old.Write());
+        Assert.Empty(StartupNote.Read("zz;Steam")!.Before);
+        Assert.Null(StartupNote.Read("nothing"));
+    }
+
+    [Theory]
     [InlineData("", "")]
     [InlineData("Steam", "Steam")]
     [InlineData("Steam|Discord|steam", "Discord and Steam")]

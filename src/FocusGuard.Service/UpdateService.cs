@@ -51,7 +51,11 @@ public sealed class UpdateService : BackgroundService
 
             var reopenParent = _reopenParent;
             _reopenParent = false;
-            if (!_runtime.Config.AutoUpdate) continue;
+            if (!_runtime.Config.AutoUpdate)
+            {
+                _runtime.SettleChecked(); // The lists inside a version the parent installed can know more too.
+                continue;
+            }
             try
             {
                 await RefreshAppListAsync(stoppingToken);
@@ -101,6 +105,7 @@ public sealed class UpdateService : BackgroundService
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.CategoriesUrl, Updates.CategoriesUrl + ".sig", "app list", ct);
         if (signed is null) return; // Not published yet, or not valid: the built-in list is used.
+        _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         if (data.Length > 1024 * 1024) return;
         var list = AppCategories.Parse(data);
@@ -117,13 +122,17 @@ public sealed class UpdateService : BackgroundService
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.KnownProgramsUrl, Updates.KnownProgramsUrl + ".sig", "list of known programs", ct);
         if (signed is null) return;
+        _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = KnownPrograms.Parse(data);
         var lastUsed = ConfigVault.LoadKnownProgramsVersion();
         if (list.Version <= KnownPrograms.Current.Version || list.Version < lastUsed) return;
         _store.SaveDownloadedKnownPrograms(data, sig);
+        var (before, open) = (KnownPrograms.Current, _runtime.OpenByOurList());
         if (KnownPrograms.Use(list, lastUsed) == list.Version) ConfigVault.SaveKnownProgramsVersion(list.Version, _log);
         _log.LogInformation("Using version {Version} of the list of known programs", list.Version);
+        _runtime.RecordActivity(OwnChanges.NewList(before, KnownPrograms.Current, TrustedClock.Now));
+        _runtime.NoteNowOpen(open);
     }
 
     /// <summary>Downloads a newer signed list of the websites schools use, if there is one.</summary>
@@ -133,11 +142,14 @@ public sealed class UpdateService : BackgroundService
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.SchoolSitesUrl, Updates.SchoolSitesUrl + ".sig", "list of school sites", ct);
         if (signed is null) return;
+        _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = SchoolSites.Parse(data);
         if (list.Version <= SchoolSites.Current.Version) return;
         _store.SaveDownloadedSchoolSites(data, sig);
+        var before = SchoolSites.Current;
         SchoolSites.Use(list);
+        _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of school sites", list.Version);
     }
 

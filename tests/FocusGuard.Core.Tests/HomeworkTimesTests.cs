@@ -222,6 +222,26 @@ public class HomeworkTimesTests
         Assert.Equal(allow, Engine(HomeworkTimes.Save(config, HomeworkTimes.Starter with { On = true })).EvaluateApp(new AppInfo(firefox), At(17)).Allowed);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AnAppSetWhileLearningIsStillWaitingToBeSortedAfterwards(bool allow)
+    {
+        const string path = @"C:\Things\thing.exe";
+        var file = new AppInfo(path, Sha256: new string('A', 64));
+        var learning = Learning.Start(Config(), At(9));
+        var config = HomeworkRules.SetApp(learning, path, null, allow, "Thing", file);
+        var rule = config.Rules.Single(r => r.Name == "Thing");
+        Assert.True(rule.Unchecked);
+        Assert.Equal(allow, HomeworkRules.Works(config, rule));
+        Assert.Equal(learning.ProgramsChecked, config.ProgramsChecked); // The check of the running programs is still due.
+        Assert.True(Learning.End(config).Rules.Single(r => r.Id == rule.Id).Unchecked);
+
+        // With nothing to know it by, it goes by the setting for apps on no list once learning ends.
+        var plain = HomeworkRules.SetApp(learning, path, null, allow, "Thing", new AppInfo(path));
+        Assert.Equal(Group.Blocked, plain.Rules.Single(r => r.Name == "Thing").Group);
+    }
+
     [Fact]
     public void AnEndingFarAheadIsIgnored()
     {

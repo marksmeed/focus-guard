@@ -30,12 +30,16 @@ if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWi
     return CliCommands.RemoveWebsiteRules();
 if (args.Length > 0 && args[0] == "health-check" && OperatingSystem.IsWindows())
     return HealthTask.Run();
+if (args.Length > 0 && args[0] == "startup-check" && OperatingSystem.IsWindows())
+    return StartupCheck.Run();
 if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
 var role = ServiceRoles.Parse(args);
 
-var builder = Host.CreateApplicationBuilder(args);
+// Without the usual defaults, which read settings from the PC's environment variables: nothing outside FocusGuard should
+// decide how it runs. SafeEventLog sets up the logging.
+var builder = Host.CreateApplicationBuilder(new HostApplicationBuilderSettings { DisableDefaults = true, ContentRootPath = AppContext.BaseDirectory });
 builder.Services.AddWindowsService(options => options.ServiceName = role.ServiceName);
 if (OperatingSystem.IsWindows() && Microsoft.Extensions.Hosting.WindowsServices.WindowsServiceHelpers.IsWindowsService())
     builder.Services.AddSingleton<IHostLifetime, ShutdownAwareLifetime>(); // In place of the one just added.
@@ -57,6 +61,7 @@ if (role.IsEnforcer)
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
+    builder.Services.AddHostedService<LearningService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ProgramFolderGuard>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());

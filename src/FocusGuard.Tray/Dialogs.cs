@@ -324,12 +324,13 @@ internal sealed class ReportDialog : StyledDialog
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
     private readonly string _pin;
 
-    public ReportDialog(string report, string pin)
-        : base("FocusGuard", "Send a report", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, ReportWidth)
+    /// <param name="about">For "Not right?": the program it is about, instead of the report of closed programs.</param>
+    public ReportDialog(string report, string pin, string? about = null)
+        : base("FocusGuard", about is null ? "Send a report" : "Not right?", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, ReportWidth)
     {
         _pin = pin;
         StartPosition = FormStartPosition.CenterParent;
-        var hint = Theme.Label("If FocusGuard closed something this PC needs, send this list so it can be fixed. It can include games you haven't sorted yet. It leaves out websites, Windows account names, and apps you've blocked or given times. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
+        var hint = Theme.Label(about is not null ? $"Say what’s wrong with what FocusGuard says about {about}, so it can be put right. This is everything that will be sent:" : "If FocusGuard closed something this PC needs, send this list so it can be fixed. It can include games you haven't sorted yet. It leaves out websites, Windows account names, and apps you've blocked or given times. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
         hint.MaximumSize = new Size(Inner, 0);
         hint.Margin = new Padding(0, 0, 0, 8);
         Body.Controls.Add(hint);
@@ -338,7 +339,8 @@ internal sealed class ReportDialog : StyledDialog
             Text = report.ReplaceLineEndings("\r\n"), Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, BackColor = Theme.WindowBg,
             BorderStyle = BorderStyle.FixedSingle, Font = Theme.Body, Size = new Size(Inner, 210), Margin = new Padding(0, 0, 0, 10), TabStop = false,
         });
-        Body.Controls.Add(Theme.Label("What went wrong? (optional)", Theme.BodyBold));
+        Body.Controls.Add(Theme.Label(about is null ? "What went wrong? (optional)" : "What should it say? (optional)", Theme.BodyBold));
+        if (about is not null) _note.PlaceholderText = "For example: this is a game";
         _note.Margin = new Padding(0, 4, 0, 8);
         Body.Controls.Add(new FieldFrame(_note, Inner));
         Body.Controls.Add(Theme.Label("Your email (optional)", Theme.BodyBold));
@@ -346,7 +348,7 @@ internal sealed class ReportDialog : StyledDialog
         Body.Controls.Add(new FieldFrame(_email, Inner));
         _error.MaximumSize = new Size(Inner, 0);
         Body.Controls.Add(_error);
-        var send = AddButton("Send report", FlatButton.Kind.Primary);
+        var send = AddButton(about is null ? "Send report" : "Send", FlatButton.Kind.Primary);
         CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
         AcceptButton = send;
         send.Click += async (_, _) =>

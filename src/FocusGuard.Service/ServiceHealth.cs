@@ -49,6 +49,7 @@ public sealed class ServiceHealth
             var safeMode = _role.IsEnforcer && InSafeMode();
             if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
             if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
+            if (_role.IsEnforcer) TellPutBack();
             var marker = MarkerPath(Me);
             if (File.Exists(marker))
             {
@@ -66,6 +67,15 @@ public sealed class ServiceHealth
         _lastAwake = NativeMethods.AwakeTime();
         StartRegistryWatch();
         return unclean;
+    }
+
+    /// <summary>The startup check put FocusGuard back before this start: tell the parent, once.</summary>
+    private void TellPutBack()
+    {
+        var path = StartupCheck.NotePath(_runtime.DataDirectory);
+        if (FocusGuard.Core.Recovery.Note.Load(path) is not { } note) return;
+        _runtime.Alert("put-back", "FocusGuard", note.Text(), TimeSpan.Zero);
+        File.Delete(path);
     }
 
     /// <summary>A clean stop (Windows shutting down, an update, an uninstall with the PIN).</summary>
@@ -282,7 +292,7 @@ public sealed class ServiceHealth
     private void StartRegistryWatch()
     {
         var keys = Services.Select(n => $@"SYSTEM\CurrentControlSet\Services\{n}")
-            .Concat(new[] { @"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal", @"SYSTEM\CurrentControlSet\Control\SafeBoot\Network" });
+            .Concat(new[] { @"SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal", @"SYSTEM\CurrentControlSet\Control\SafeBoot\Network", EnvironmentPath });
         foreach (var path in keys)
             new Thread(() => WatchKey(path)) { IsBackground = true, Name = "registry watch" }.Start();
     }
@@ -354,21 +364,68 @@ public sealed class ServiceHealth
                 }
             }
         }
-        foreach (var exe in new[] { "FocusGuard.Service.exe", "FocusGuard.Tray.exe" })
+        if (ClearDotNetSettings(_log) is { Count: > 0 } removed)
+            _runtime.Alert("dotnet-settings", "FocusGuard",
+                $"A Windows setting that can stop FocusGuard from starting was added ({string.Join(", ", removed.Take(3))}). It was removed.");
+        foreach (var exe in ClearDebuggers(_log))
+            _runtime.Alert("debugger-" + exe, "FocusGuard", "Someone set Windows to stop FocusGuard's program from starting. It was put back.");
+    }
+
+    private const string EnvironmentPath = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+    /// <summary>
+    /// Removes environment variables, for the whole PC or for FocusGuard's services, that change how .NET programs run
+    /// (see <see cref="FocusGuard.Core.WindowsSettings"/>). Returns their names. Windows reads them for services when it starts.
+    /// </summary>
+    internal static List<string> ClearDotNetSettings(ILogger log)
+    {
+        var removed = new List<string>();
+        void Clear(RegistryKey root, string path, Func<string, bool> which)
         {
             try
             {
-                using var key = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}", writable: true);
-                if (key?.GetValue("Debugger") is not null)
+                using var key = root.OpenSubKey(path, writable: true);
+                if (key is null) return;
+                foreach (var name in key.GetValueNames().Where(which))
                 {
-                    key.DeleteValue("Debugger", throwOnMissingValue: false);
-                    _runtime.Alert("debugger-" + exe, "FocusGuard", "Someone set Windows to stop FocusGuard's program from starting. It was put back.");
+                    key.DeleteValue(name, throwOnMissingValue: false);
+                    removed.Add(name);
                 }
             }
             catch (Exception ex)
             {
-                _log.LogDebug(ex, "Could not check start-up settings for {Exe}", exe);
+                log.LogDebug(ex, "Could not check the environment in {Path}", path);
             }
         }
+        Clear(Registry.LocalMachine, EnvironmentPath, FocusGuard.Core.WindowsSettings.ChangesDotNet);
+        Clear(Registry.Users, @"S-1-5-18\Environment", FocusGuard.Core.WindowsSettings.ChangesDotNet);
+        // FocusGuard sets none of its own for its services.
+        foreach (var name in Services)
+            Clear(Registry.LocalMachine, $@"SYSTEM\CurrentControlSet\Services\{name}", n => n.Equals("Environment", StringComparison.OrdinalIgnoreCase));
+        return removed;
+    }
+
+    /// <summary>
+    /// Windows can be told to start another program (a "debugger") in place of one. Takes that away from FocusGuard's
+    /// programs, and returns those that had it.
+    /// </summary>
+    internal static List<string> ClearDebuggers(ILogger log)
+    {
+        var cleared = new List<string>();
+        foreach (var exe in new[] { "FocusGuard.Service.exe", "FocusGuard.Tray.exe", RecoveryCopy.ExeName })
+        {
+            try
+            {
+                using var key = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\Image File Execution Options\{exe}", writable: true);
+                if (key?.GetValue("Debugger") is null) continue;
+                key.DeleteValue("Debugger", throwOnMissingValue: false);
+                cleared.Add(exe);
+            }
+            catch (Exception ex)
+            {
+                log.LogDebug(ex, "Could not check start-up settings for {Exe}", exe);
+            }
+        }
+        return cleared;
     }
 }

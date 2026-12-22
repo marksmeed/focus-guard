@@ -14,7 +14,7 @@ namespace FocusGuard.Setup;
 /// </summary>
 internal sealed class SetupForm : Form
 {
-    private enum Page { Welcome, Account, Pin, Ready, Working, Finished }
+    private enum Page { Welcome, Account, Pin, Learn, Names, Ready, Working, Finished }
 
     private const int BodyWidth = 452;
     private const string Everyone = "Everyone";
@@ -45,8 +45,15 @@ internal sealed class SetupForm : Form
     private readonly PinBox _email = new(digitsOnly: false, width: 320);
     private readonly Label _pinError = Ui.Para("", BodyWidth, Ui.Body, Ui.Stop);
 
+    // Learning, or blocking straight away
+    private readonly ChoiceCard _learn = new("Learn about this PC for 7 days (recommended)", "Only closes what you block or give times", "\uE721") { Width = BodyWidth };
+    private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = BodyWidth };
+
+    // Sending the names of unknown programs: neither is chosen until the parent chooses.
+    private readonly ChoiceCard _sendYes = new("Yes, send them", "Nothing goes for a day", "\uE73E");
+    private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
+
     // Ready
-    private readonly CheckBox _startBlocking = new() { Text = "Start blocking straight away", AutoSize = true, Font = Ui.Body };
     private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true, Font = Ui.Body };
 
     // Working
@@ -56,6 +63,7 @@ internal sealed class SetupForm : Form
 
     private string _resultText = "";
     private bool _failed;
+    private bool _notDeleted;
 
     public SetupForm()
     {
@@ -92,7 +100,11 @@ internal sealed class SetupForm : Form
         _pin.Box.TextChanged += (_, _) => CheckPinMatch();
         _pin2.Box.TextChanged += (_, _) => CheckPinMatch();
         _typedName.Box.TextChanged += (_, _) => { if (_typedName.Visible) SelectAccount(null, _typedName.Text.Trim()); };
-        _startBlocking.CheckedChanged += (_, _) => { if (_page == Page.Ready) ShowPage(Page.Ready); };
+        _learn.Selected = true;
+        _learn.Click += (_, _) => { _learn.Selected = true; _skip.Selected = false; };
+        _skip.Click += (_, _) => { _skip.Selected = true; _learn.Selected = false; };
+        _sendYes.Click += (_, _) => { _sendYes.Selected = true; _sendNo.Selected = false; _next.Enabled = true; };
+        _sendNo.Click += (_, _) => { _sendNo.Selected = true; _sendYes.Selected = false; _next.Enabled = true; };
 
         _back.Click += (_, _) => GoBack();
         _next.Click += async (_, _) => await GoNextAsync();
@@ -187,7 +199,7 @@ internal sealed class SetupForm : Form
     /// <summary>The pages this run goes through, for the step list on the left.</summary>
     private List<(Page Page, string Name)> Flow() => _state switch
     {
-        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Finished, "Done") },
+        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Learn, "Learning"), (Page.Names, "Unknown programs"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Finished, "Done") },
         PcState.SettingsKept => new() { (Page.Welcome, "Welcome"), (Page.Pin, "Parent PIN"), (Page.Working, "Installing"), (Page.Finished, "Done") },
         _ => new() { (Page.Welcome, "Choose"), (Page.Pin, "Parent PIN"), (Page.Working, Removing ? "Removing" : "Updating"), (Page.Finished, "Done") },
     };
@@ -203,7 +215,7 @@ internal sealed class SetupForm : Form
         _content.Controls.Clear();
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 36), BackColor = Color.White };
         stack.MouseDown += DragWindow;
-        _back.Visible = page is Page.Account or Page.Pin or Page.Ready;
+        _back.Visible = page is Page.Account or Page.Pin or Page.Learn or Page.Names or Page.Ready;
         _cancel.Visible = page is Page.Welcome;
         _next.Visible = page != Page.Working;
         _next.Enabled = true;
@@ -238,7 +250,7 @@ internal sealed class SetupForm : Form
                 {
                     Title("Set up FocusGuard on this PC");
                     Para("FocusGuard limits which apps your child can use, and when. You choose which apps are always allowed, allowed at set times, or blocked.");
-                    Para("It starts in setup mode: nothing is closed until you've sorted the apps and turned blocking on.");
+                    Para("It can learn about this PC first, so nothing you need is closed by mistake.");
                 }
                 break;
 
@@ -292,15 +304,33 @@ internal sealed class SetupForm : Form
                 focus = _pin.Box;
                 break;
 
+            case Page.Learn:
+                Title("How should FocusGuard start?");
+                stack.Controls.Add(_learn);
+                Hint("FocusGuard will spend 7 days learning about this PC. It won’t close anything you haven’t blocked. Games it recognises go in the Games group and open at the Games times, which you can change. Afterwards it tells you what each program does and what to do with it.", 4);
+                stack.Controls.Add(_skip);
+                Hint("FocusGuard checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
+                break;
+
+            case Page.Names:
+                Title("Send us the names of programs we don’t know, so we can find out what they do?");
+                Para("This helps us tell you, and other parents, what they are. For example:");
+                stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
+                Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. You can read the list first and take names off it.");
+                var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
+                choice.Controls.AddRange(new Control[] { _sendYes, _sendNo });
+                stack.Controls.Add(choice);
+                _next.Enabled = _sendYes.Selected || _sendNo.Selected;
+                break;
+
             case Page.Ready:
                 Title("Ready to install");
                 var email = _email.Text.Trim();
                 stack.Controls.Add(Summary("\uE77B", "Looks after", _child == Everyone ? "Everyone who signs in to this PC" : _child ?? ""));
                 stack.Controls.Add(Summary("\uE72E", "Parent PIN", email.Length > 0 ? $"Set. A reset code would go to {email}" : "Set. No email for a reset code"));
-                stack.Controls.Add(Summary("\uE713", "Starts in", _startBlocking.Checked ? "Blocking on: apps not sorted yet close straight away" : "Setup mode: nothing is blocked until you turn it on"));
+                stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for 7 days"));
+                stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us, starting in a day" : "Not sent"));
                 stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
-                stack.Controls.Add(_startBlocking);
-                Hint("Leave this off to sort the apps first.", 20);
                 stack.Controls.Add(_harden);
                 Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 20);
                 _next.Text = "Install";
@@ -338,7 +368,7 @@ internal sealed class SetupForm : Form
                 }
                 else
                 {
-                    Title(Removing ? "FocusGuard is removed" : "All done");
+                    Title(Removing ? _notDeleted ? "FocusGuard is almost removed" : "FocusGuard is removed" : "All done");
                     Para(_resultText);
                     if (!Removing)
                         Para("Look for the FocusGuard shield by the clock. Right-click it and choose Parent to sort apps and set times.");
@@ -432,7 +462,9 @@ internal sealed class SetupForm : Form
     {
         switch (_page)
         {
-            case Page.Ready: ShowPage(Page.Pin); break;
+            case Page.Ready: ShowPage(Page.Names); break;
+            case Page.Names: ShowPage(Page.Learn); break;
+            case Page.Learn: ShowPage(Page.Pin); break;
             case Page.Pin when _state == PcState.Fresh: ShowPage(Page.Account); break;
             default: ShowPage(Page.Welcome); break;
         }
@@ -451,8 +483,15 @@ internal sealed class SetupForm : Form
                 break;
             case Page.Pin:
                 if (!await CheckPinAsync()) return;
-                if (_state == PcState.Fresh) ShowPage(Page.Ready);
+                if (_state == PcState.Fresh) ShowPage(Page.Learn);
                 else await RunAsync();
+                break;
+            case Page.Learn:
+                ShowPage(Page.Names);
+                break;
+            case Page.Names:
+                if (!_sendYes.Selected && !_sendNo.Selected) return;
+                ShowPage(Page.Ready);
                 break;
             case Page.Ready:
                 await RunAsync();
@@ -549,7 +588,7 @@ internal sealed class SetupForm : Form
         installer.Log += message => BeginInvoke((Action)(() => OnInstallerMessage(message)));
         var pin = _pin.Text.Trim();
         var email = _email.Text.Trim();
-        var options = new InstallOptions(pin, _child == Everyone ? null : _child, _startBlocking.Checked, _harden.Checked, email.Length > 0 ? email : null);
+        var options = new InstallOptions(pin, _child == Everyone ? null : _child, _skip.Selected, _harden.Checked, email.Length > 0 ? email : null, _sendYes.Selected);
         var state = _state;
         var removing = Removing;
         var keep = _keepSettings.Checked;
@@ -561,14 +600,20 @@ internal sealed class SetupForm : Form
                 else if (state == PcState.Installed) installer.Update(pin);
                 else installer.Install(options, keepExistingSettings: state == PcState.SettingsKept);
             });
-            foreach (var (row, _) in _checklist) row.Status = CheckRow.State.Done;
+            _notDeleted = installer.NotDeleted.Count > 0;
+            foreach (var (row, starts) in _checklist)
+                row.Status = installer.NotDeleted.Contains(starts[0].StartsWith("Deleting the program") ? Installer.InstallDir : starts[0].StartsWith("Deleting your") ? Installer.DataDir : "")
+                    ? CheckRow.State.Failed : CheckRow.State.Done;
             _progress.Value = 100;
             _failed = false;
             _resultText = removing
-                ? keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed."
+                ? installer.NotDeleted.Count > 0
+                    ? $"FocusGuard has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", installer.NotDeleted)}. Restart the PC, then delete {(installer.NotDeleted.Count == 1 ? "that folder" : "those folders")} yourself."
+                    : keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed."
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
-                : options.StartBlocking ? "FocusGuard is installed and blocking is on."
-                : "FocusGuard is installed in setup mode: nothing is closed until you turn blocking on in the Parent panel.";
+                : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
+                : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."
+                : "FocusGuard is installed and will spend 7 days learning about this PC. It won’t close anything you haven’t blocked.";
             await Task.Delay(600);
         }
         catch (Exception ex)

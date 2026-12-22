@@ -150,6 +150,28 @@ public class RunningScanTests
     public void ReadsTheProgramFromAStartupCommand(string? command, string? expected) => Assert.Equal(expected, RunningScan.ProgramIn(command));
 
     [Fact]
+    public void AToolIsSortedOnceTheListKnowsIt()
+    {
+        var config = AppGroups.AddUtilities(AppGroups.Ensure(Checked(new FoundProgram(Tool, "Acme Tray", Signer))));
+        var app = new AppToSort(Tool, "Acme Tray", null, Signer);
+        Assert.Empty(AppCategories.AutoSort(config, new[] { app }, AppCategories.BuiltIn).Sorted);
+        Assert.True(Match(config, Tool, Signer)!.Unchecked);
+        var list = AppCategories.BuiltIn with { Tools = AppCategories.BuiltIn.Tools.Append(new ToolEntry { Name = "Acme Tray", ExeNames = new() { "acme.exe" }, SignedBy = new() { "O=Acme Ltd" } }).ToList() };
+        var rule = Match(AppCategories.AutoSort(config, new[] { app }, list).Config, Tool, Signer)!;
+        Assert.Equal(AppGroups.UtilitiesId, rule.GroupId);
+        Assert.False(rule.Unchecked);
+    }
+
+    [Theory]
+    [InlineData(1, 1, true, "Found 1 program that needs sorting. It stays open until you choose.")]
+    [InlineData(3, 5, true, "Found 3 programs that need sorting. They stay open until you choose.")]
+    [InlineData(0, 1, true, "Nothing new. 1 program from before still needs sorting.")]
+    [InlineData(0, 2, true, "Nothing new. 2 programs from before still need sorting.")]
+    [InlineData(0, 0, true, "Nothing new. Every program that is running is already sorted.")]
+    [InlineData(0, 0, false, "Nothing new. Your child isn't signed in, so sign in to their account and check again.")]
+    public void TheCheckSaysWhatItFound(int found, int waiting, bool signedIn, string expected) => Assert.Equal(expected, RunningScan.Answer(found, waiting, signedIn));
+
+    [Fact]
     public void TheReportListsWhatIsWaiting()
     {
         var waiting = new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = Tool, RuleId = "acme", Group = Group.Always, Unchecked = true };

@@ -219,10 +219,13 @@ internal sealed class WebsitesPage : UserControl
         Fill();
     }
 
+    /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>
+    private static bool UnlistedBlocked(StatusInfo status) => status.DefaultGroup == Group.Blocked && status.Learning is null;
+
     /// <summary>What applies to browsers the rules don't reach. One allowed on the Apps page wins over the switch.</summary>
     private static string Others(StatusInfo status) =>
         Browsers.AllowedOthers(status.SeenApps) is { Count: > 0 } allowed ? $"You've allowed {string.Join(" and ", allowed)} on the Apps page, where the rules don't work."
-        : status.OtherBrowsersBlocked || status.DefaultGroup == Group.Blocked ? "Other browsers are blocked unless you allow them on the Apps page."
+        : status.OtherBrowsersBlocked || UnlistedBlocked(status) ? "Other browsers are blocked unless you allow them on the Apps page."
         : "Other browsers are allowed, and the rules don't work in them.";
 
     private void Fill()
@@ -289,7 +292,7 @@ internal sealed class WebsitesPage : UserControl
         var others = Browsers.AllowedOthers(status.SeenApps);
         if (others.Count > 0)
             notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
-        else if (!status.OtherBrowsersBlocked && status.DefaultGroup != Group.Blocked)
+        else if (!status.OtherBrowsersBlocked && !UnlistedBlocked(status))
             notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them on this page.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",

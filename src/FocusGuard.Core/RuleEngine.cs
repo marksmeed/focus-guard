@@ -299,12 +299,14 @@ public sealed class RuleEngine
     {
         limitUsed = false;
         var now = at;
+        var mode = ActiveMode(now);
+        var homework = mode?.Kind == OverrideKind.HomeworkMode;
         var group = unlisted is not null && rule is null ? unlisted.Value : GroupFor(rule, unlistedAppId);
+        // Learning leaves apps on no list open, but not in homework mode: a game FocusGuard doesn't know would stay open.
+        if (homework && rule is null && unlisted is null && _config.Learning is not null && group == Group.Always) group = _config.DefaultGroup;
         var ruleId = rule?.Id ?? UnlistedRuleId;
         var active = _state.Overrides.Where(o => o.Until > now).ToList();
 
-        var mode = ActiveMode(now);
-        var homework = mode?.Kind == OverrideKind.HomeworkMode;
         // The choice made for homework decides in homework mode, even for something that is always allowed otherwise.
         var works = !homework || (rule is null ? group == Group.Always : HomeworkRules.Works(_config, rule));
         if ((group == Group.Always || IsAlways(rule)) && works)
@@ -361,7 +363,10 @@ public sealed class RuleEngine
     /// website rules can't reach are blocked until a parent lists them, even when other apps on no list are allowed.
     /// </summary>
     public Group GroupFor(Rule? rule, string? unlistedAppId) =>
-        rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.DefaultGroup);
+        rule?.Group ?? (IsBlockedBrowser(unlistedAppId) ? Group.Blocked : _config.UnlistedGroup);
+
+    /// <summary>The same for a program file, given the rule it matches.</summary>
+    public Group GroupForPath(Rule? rule, string path) => GroupFor(rule, rule is null ? UnlistedAppId(path) : null);
 
     private bool IsBlockedBrowser(string? unlistedAppId) =>
         _config.OtherBrowsersBlocked && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);

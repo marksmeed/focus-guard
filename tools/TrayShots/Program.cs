@@ -34,6 +34,97 @@ internal static class Program
         form.Size = form.MinimumSize;
         SaveWhole("now-busy-narrow");
         form.Size = size;
+        // The same with changes to look at, whose link is the longest.
+        var changed = status with { ClosedToday = 24, AskedToday = 5, ChangesUnseen = 13, Groups = new() { games }, UsedToday = new() { ["games"] = 5400 } };
+        form.ShowStatus(changed);
+        SaveWhole("now-changes");
+        form.Size = form.MinimumSize;
+        SaveWhole("now-changes-narrow");
+        form.Size = size;
+        form.ShowStatus(status);
+        // Learning mode: the Now page while it lasts and at its end, and what was found.
+        var all = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
+        var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), NeedYou = 5 } };
+        form.ShowStatus(learning);
+        SaveWindow("now-learning", form, check: false);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
+        SaveWindow("now-learning-finished", form, check: false);
+        form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
+        SaveWindow("now-learning-homework", form, check: false);
+        form.ShowStatus(learning);
+        var found = (FoundPage)typeof(ParentForm).GetField("_found", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        showPage.Invoke(form, new object[] { "found" });
+        SaveWindow("found-looking", form, check: false);
+        UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64));
+        FoundItem Item(string name, string company, string what, Advice advice, string? group = null, bool known = true) => new()
+            { Path = $@"C:\Program Files\{name}\{name}.exe", Name = name, Company = company, What = what, Advice = advice, GroupId = group, Known = known, WouldClose = true, Send = known ? null : Sent(name) };
+        found.SetFound(new()
+        {
+            Item("Dolby Atmos", "Dolby Laboratories, Inc.", "Controls the sound on this PC. It came with the PC.", Advice.LeaveOpen),
+            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen),
+            Item("Armoury Crate", "ASUSTeK COMPUTER INC.", "Controls fans, lights and speed on ASUS gaming PCs. It can also start games, which keep their own rules.", Advice.LeaveOpen),
+            Item("7-Zip", "Igor Pavlov", "An everyday tool.", Advice.LeaveOpen, "utilities"),
+            Item("OMEN Gaming Hub", "HP Inc", "Controls the speed and lights on an HP gaming PC. It can also open games and play them online.", Advice.SetTimes, "games"),
+            Item("Sound Helper", "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false),
+            Item("A program with a really very long name that goes on", "A company with a long name as well, Incorporated", ProgramGuide.UnknownText, Advice.YouChoose, known: false),
+            Item("Realtek HD Audio", "Realtek Semiconductor Corp", "Part of Windows, or something this PC’s own hardware needs.", Advice.LeaveOpen) with { AlwaysOpen = true, WouldClose = false },
+        });
+        SaveWindow("found-open", form, check: false);
+        Check("found-open", found);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
+        SaveWindow("found-finished", form, check: false);
+        Check("found-finished", found);
+        form.Size = form.MinimumSize;
+        SaveWindow("found-finished-narrow", form, check: false);
+        Check("found-finished-narrow", found);
+        form.Size = size;
+        form.ShowStatus(learning);
+        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names"), ("Suggestions", "found-again") })
+        {
+            var show = typeof(FoundPage).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == "Show" && m.DeclaringType == typeof(FoundPage) && m.GetParameters().Length == 1);
+            show.Invoke(found, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, view) });
+            SaveWindow(name, form, check: false);
+            Check(name, found);
+        }
+        // Everything accepted: the page says what to do next, while learning and once it has finished.
+        var items = (List<FoundItem>)typeof(FoundPage).GetField("_items", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(found)!;
+        found.SetFound(items.Select(i => i.Advice == Advice.YouChoose ? i : i with { Decided = true, Group = Group.Always }).ToList());
+        SaveWindow("found-done", form, check: false);
+        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true, NeedYou = 0 } });
+        SaveWindow("found-start", form, check: false);
+        Check("found-start", found);
+        var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        // After "Check running programs": what is waiting, and what it says when nothing is.
+        void AfterCheck(string name, int count, bool signedIn, string page)
+        {
+            showPage.Invoke(form, new object[] { "settings" });
+            form.ShowStatus(status with { Groups = all, SeenApps = Enumerable.Range(1, count).Select(i => new SeenApp { ExeName = $"{i}.exe", DisplayName = $"{i}", Path = $@"C:\Acme\{i}.exe", RuleId = $"{i}", Group = Group.Always, Unchecked = true }).ToList() });
+            found.SetFound(items.Select((item, i) => item with { LeftOpen = i < count, WouldClose = i >= count }).ToList());
+            typeof(ParentForm).GetMethod("ShowChecked", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { new IpcResponse { Ok = true, LeftOpen = count, ChildSignedIn = signedIn } });
+            SaveWindow(name, form, check: false);
+            Check(name, pages[page]);
+        }
+        AfterCheck("checked-found", 6, true, "found");
+        AfterCheck("checked-nothing", 0, true, "settings");
+        AfterCheck("checked-not-signed-in", 0, false, "settings");
+        form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
+        showPage.Invoke(form, new object[] { "about" });
+        SaveWindow("about-lists", form, check: false);
+        Check("about-lists", pages["about"]);
+        form.ShowStatus(learning);
+        found.SetFound(items);
+        form.Size = form.MinimumSize;
+        foreach (var (key, name) in new[] { ("found", "found-narrow"), ("now", "now-learning-narrow") })
+        {
+            showPage.Invoke(form, new object[] { key });
+            SaveWindow(name, form, check: false);
+        }
+        form.Size = size;
+        using (var notRight = new ReportDialog("FocusGuard 0.7.8, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusGuard said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
+        {
+            notRight.Show();
+            SaveWindow("not-right", notRight);
+        }
         form.ShowStatus(status);
         showPage.Invoke(form, new object[] { "phones" });
         Save("phones-none");
@@ -54,15 +145,46 @@ internal static class Program
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
-        var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        // What FocusGuard changed by itself, with Undo on what can be undone.
+        var changes = new List<ActivityEntry>
+        {
+            new(now, ActivityType.Sorted, "Roblox", OwnChanges.WhySorted("Games", SuggestionSource.KnownApp)) { RuleId = "roblox", CanUndo = true },
+            OwnChanges.NewList(new SchoolSites { Sites = new() { "a.org" } }, new SchoolSites { Version = 4, Sites = new() { "a.org", "senecalearning.com", "sparxmaths.com" } }, now.AddMinutes(-9)),
+            OwnChanges.NowKnown(new[] { "HP Wolf Security" }, wereWaiting: true, now.AddMinutes(-20)),
+            OwnChanges.NewVersion("0.7.7", "0.7.9", now.AddDays(-1))!,
+        };
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { changes, "Nothing here yet", ActivityList.NoActivity });
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.Changed });
+        SaveWindow("activity-changes", form, check: false);
+        form.Size = form.MinimumSize;
+        SaveWindow("activity-changes-narrow", form, check: false);
+        form.Size = size;
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
         Check("settings", pages["settings"]);
+        ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 2000);
+        SaveWindow("settings-bottom", form, check: false);
+        showPage.Invoke(form, new object[] { "about" });
+        SaveWindow("about", form, check: false);
+        Check("about", pages["about"]);
         form.ShowStatus(status with { SeenApps = new() { new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = @"C:\Program Files\Acme\acme.exe", Starts = 1, RuleId = "acme", RuleName = "Acme Tray", Group = Group.Always, Unchecked = true } } });
         showPage.Invoke(form, new object[] { "apps" });
         Save("apps");
+        // Some of these are kept from starting with the PC, which is said on the small line under the name.
+        SeenApp Row(string name, string exe, Group group, bool stopped, string? groupName = null, bool auto = false) => new()
+        {
+            ExeName = exe, DisplayName = name, Path = $@"C:\Program Files\{name}\{exe}", Starts = 3, LastSeen = DateTimeOffset.Now, RuleId = name, RuleName = name,
+            Group = group, GroupId = groupName?.ToLowerInvariant(), GroupName = groupName, AutoSorted = auto, StartupStopped = stopped,
+        };
+        form.ShowStatus(status with { Groups = AppGroups.Ensure(new LimiterConfig()).Groups, SeenApps = new()
+        {
+            Row("Discord", "Discord.exe", Group.Scheduled, true, "Social"), Row("Epic Games Launcher", "EpicGamesLauncher.exe", Group.Scheduled, true, "Games", auto: true),
+            Row("Google Chrome", "chrome.exe", Group.Always, false), Row("Minecraft Launcher", "MinecraftLauncher.exe", Group.Scheduled, false, "Games", auto: true),
+            Row("Spotify", "Spotify.exe", Group.Blocked, true), Row("Steam", "steam.exe", Group.Blocked, true), Row("Word", "WINWORD.EXE", Group.Always, false),
+        } });
+        SaveWindow("apps-startup", form, check: false);
         var groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
         SeenApp Tool(string name) => new() { ExeName = name + ".exe", DisplayName = name, Path = $@"C:\Program Files\{name}\{name}.exe", RuleId = name, RuleName = name, Group = Group.Scheduled, GroupId = AppGroups.UtilitiesId, GroupName = "Utilities", GroupAlways = true, AutoSorted = true };
         form.ShowStatus(status with { Groups = groups, SeenApps = new() { Tool("7-Zip"), Tool("Google Drive"), Tool("WinRAR") } });
@@ -85,13 +207,13 @@ internal static class Program
         SaveWindow("schedule-homework", form, check: false);
         Check("schedule-homework", pages["schedule"]);
         showPage.Invoke(form, new object[] { "homework" });
-        var view = typeof(HomeworkPage).GetMethod("Show", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var showView = typeof(HomeworkPage).GetMethod("Show", BindingFlags.Instance | BindingFlags.NonPublic)!;
         foreach (var narrow in new[] { "", "-narrow" })
         {
             if (narrow.Length > 0) form.Size = form.MinimumSize;
             for (var i = 0; i < 3; i++)
             {
-                view.Invoke(pages["homework"], new[] { Enum.ToObject(view.GetParameters()[0].ParameterType, i) });
+                showView.Invoke(pages["homework"], new[] { Enum.ToObject(showView.GetParameters()[0].ParameterType, i) });
                 var name = "homework-" + new[] { "times", "works", "add" }[i] + narrow;
                 SaveWindow(name, form, check: false);
                 Check(name, pages["homework"]);

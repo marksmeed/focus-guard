@@ -38,13 +38,21 @@ public static class HomeworkRules
 
     /// <summary>One program. If a broader rule covers it, it gets a rule of its own, in the same group as before.</summary>
     /// <param name="current">The rule it matches now, or null when it is on no list.</param>
-    public static LimiterConfig SetApp(LimiterConfig config, string exePath, Rule? current, bool allow, string? displayName = null)
+    /// <param name="file">Who made the program and its fingerprint, needed for one on no list while FocusGuard is learning.</param>
+    public static LimiterConfig SetApp(LimiterConfig config, string exePath, Rule? current, bool allow, string? displayName = null, AppInfo? file = null)
     {
         config = AppGroups.Ensure(config);
+        if (current is null && file is not null && config.UnlistedGroup != config.DefaultGroup && new RuleEngine(config, new LimiterState()).GroupForPath(null, exePath) == Group.Always)
+        {
+            // Only left open because FocusGuard is learning: it stays marked as waiting for the parent to sort it. This
+            // isn't the check of the running programs, so that one is still due.
+            var (marked, names) = RunningScan.LeaveOpen(config, new[] { new FoundProgram(exePath, displayName, file.Publisher, file.Sha256) });
+            if (names.Count > 0) config = marked with { ProgramsChecked = config.ProgramsChecked };
+        }
         if (RuleEditor.OwnRule(config.Rules, exePath) is null)
         {
             // What it does now, which for another browser is blocked even where apps on no list are allowed.
-            var group = current?.Group ?? new RuleEngine(config, new LimiterState()).GroupFor(null, RuleEngine.UnlistedAppId(exePath));
+            var group = current?.Group ?? new RuleEngine(config with { Learning = null, CheckFirst = false }, new LimiterState()).GroupForPath(null, exePath);
             config = RuleEditor.SetAppGroup(config, exePath, group, displayName, current?.GroupId);
         }
         return SetRule(config, RuleEditor.OwnRule(config.Rules, exePath)?.Id, allow);

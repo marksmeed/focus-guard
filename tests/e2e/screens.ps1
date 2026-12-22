@@ -147,15 +147,22 @@ Press $wizard 'Next'
 Keys $pin; Keys '{TAB}'; Keys $pin
 Shot 'setup-3-pin' $wizard
 Press $wizard 'Next'
-Shot 'setup-4-ready' $wizard
+Shot 'setup-4-learning' $wizard
+Press $wizard 'Next'
+Shot 'setup-5-unknown-programs' $wizard
+Press $wizard 'Next' # Neither answer is chosen yet, so this must not carry on.
+if ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Install')))) { throw 'Setup went on without an answer about unknown programs' }
+Press $wizard 'No, send nothing'
+Press $wizard 'Next'
+Shot 'setup-6-ready' $wizard
 Press $wizard 'Install'
-Shot 'setup-5-installing' $wizard
+Shot 'setup-7-installing' $wizard
 $until = (Get-Date).AddSeconds(90)
 while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Finish'))))) {
     if ((Get-Date) -gt $until) { throw 'Setup did not finish' }
     Start-Sleep 1
 }
-Shot 'setup-6-done' $wizard
+Shot 'setup-8-done' $wizard
 Press $wizard 'Finish'
 Start-Sleep 8 # The Parent panel opens by itself after Setup, and asks for the PIN.
 ClosePopUps
@@ -185,6 +192,7 @@ $apps = [ordered]@{
     'Steam' = @('C:\Games\Steam\steam.exe', '#1B2838'); 'Steam Client WebHelper' = @('C:\Games\Steam\steamwebhelper.exe', '#1B2838'); 'Racing Game' = @('C:\Games\Racing\racing.exe', '#9F1239')
     'Word' = @('C:\Apps\Word\WINWORD.EXE', '#2B579A'); 'Spotify' = @('C:\Apps\Spotify\Spotify.exe', '#1E8E4E'); 'Paint' = @('C:\Apps\Paint\Paint.exe', '#C2571A')
 }
+if (-not (Send @{ command = 'status' }).status.learning) { throw 'Setup did not start learning' }
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null   # This machine's own programs must keep running.
 Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
 foreach ($name in $apps.Keys) { FakeApp $apps[$name][0] $name $apps[$name][1]; Start-Process $apps[$name][0] }
@@ -267,6 +275,10 @@ foreach ($edge in $edges) {
     if ($got -ne $edge[3]) { throw "The Parent panel's $($edge[0]) edge answers $got, not $($edge[3]), so it can't be resized there" }
 }
 Write-Host 'Parent panel edges resize'
+Press $panel 'What we found'
+Start-Sleep 20 # It looks at every program the first time.
+Shot 'found' $panel
+foreach ($filter in 'You choose', 'Sorted', 'Names to send') { try { Press $panel $filter; Shot "found-$($filter.ToLower() -replace ' ', '-')" $panel } catch { Write-Host "NOTE $_" } }
 foreach ($page in 'Apps', 'Websites', 'Schedule', 'PC time', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
