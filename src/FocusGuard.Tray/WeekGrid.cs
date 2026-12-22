@@ -108,6 +108,12 @@ internal sealed class WeekGrid : Control
         Changed?.Invoke(this, EventArgs.Empty);
     }
 
+    /// <summary>Every hour of the week is painted.</summary>
+    public bool IsFull => _cells.Cast<bool>().All(c => c);
+
+    /// <summary>Every hour of every day.</summary>
+    public static readonly ScheduleWindow AllWeek = new() { Days = Days.ToList(), Start = TimeOnly.MinValue, End = TimeOnly.MinValue };
+
     public void ClearAll()
     {
         Array.Clear(_cells);

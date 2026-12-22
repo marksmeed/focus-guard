@@ -31,8 +31,13 @@ internal sealed class HomeworkPage : UserControl
     private StatusInfo? _last;
     private bool _dirty;
 
-    public HomeworkPage(Func<IpcRequest, string, Task<bool>> send)
+    private readonly FlatButton _start = new("Start now…") { Anchor = AnchorStyles.Right | AnchorStyles.Top };
+
+    /// <param name="start">Asks for how long, below the button, and starts homework mode.</param>
+    /// <param name="end">Ends it.</param>
+    public HomeworkPage(Func<IpcRequest, string, Task<bool>> send, Action<Control> start, Func<Task> end)
     {
+        _start.Click += async (_, _) => { if (_last?.Mode == "HomeworkMode") await end(); else start(_start); };
         _send = send;
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
@@ -75,7 +80,12 @@ internal sealed class HomeworkPage : UserControl
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        layout.Controls.Add(head, 0, 0);
+        var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        top.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        top.Controls.Add(head, 0, 0);
+        top.Controls.Add(_start, 1, 0);
+        layout.Controls.Add(top, 0, 0);
         layout.Controls.Add(pills, 0, 1);
         layout.Controls.Add(body, 0, 2);
         Controls.Add(layout);
@@ -136,6 +146,8 @@ internal sealed class HomeworkPage : UserControl
     public void ShowStatus(StatusInfo status)
     {
         _last = status;
+        _start.SetText(status.Mode == "HomeworkMode" ? "End now" : "Start now…");
+        _start.Enabled = status.Enabled;
         if (_dirty) ShowSummary();
         else ShowTimes(status.Homework ?? HomeworkTimes.Starter);
         Fill();
@@ -187,13 +199,13 @@ internal sealed class HomeworkPage : UserControl
         if (_view == View.Times) return;
 
         var term = _search.Box.Text.Trim();
-        var shown = all.Where(i => i.Works == (_view == View.Works) && (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)
+        var shown = all.Where(i => (i.Kind == HomeworkKind.Group ? _view == View.Works : i.Works == (_view == View.Works)) && (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)
             || (i.Kind == HomeworkKind.Site && i.Id.Contains(term, StringComparison.OrdinalIgnoreCase)))).ToList();
         // A website that isn't listed yet can be added by typing it.
         if (_view == View.Add && term.Contains('.') && SiteNames.ToAdd(term) is { } site && !all.Any(i => i.Kind == HomeworkKind.Site && i.Id == site))
             shown.Insert(0, new HomeworkItem(HomeworkKind.Site, site, site, false, "Not on your list yet"));
         _list.EmptyText = term.Length > 0 ? _view == View.Add ? "Nothing matches. To add a website, type its address, such as example.com." : "Nothing matches."
-            : _view == View.Add ? "Everything on your lists already works in homework mode." : "Nothing works in homework mode yet. Choose Add more.";
+            : _view == View.Add ? "Every app and website on your lists already works in homework mode." : "Nothing works in homework mode yet. Choose Add more.";
         _list.SetItems(shown);
 
         var open = new List<string>();
@@ -216,7 +228,7 @@ internal sealed class HomeworkPage : UserControl
     }
 }
 
-/// <summary>Rows with a name, what kind of thing it is, and a button to add it to homework mode or take it out.</summary>
+/// <summary>Rows with a name, what kind of thing it is, and a button to add it to homework mode or take it out. Groups have a tick instead, and stay on the list without it.</summary>
 internal sealed class HomeworkList : Control
 {
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right };
@@ -376,6 +388,18 @@ internal sealed class HomeworkList : Control
             TextRenderer.DrawText(g, $"{kind} · {item.Usual}", Theme.Hint, new Rectangle(x, row.Y + U(26), button.X - x - U(8), U(18)), Theme.TextSecondary, flags | TextFormatFlags.Top);
 
             g.SmoothingMode = SmoothingMode.AntiAlias;
+            if (item.Kind == HomeworkKind.Group)
+            {
+                var side = U(22);
+                using var box = Theme.Rounded(new Rectangle(button.X + (button.Width - side) / 2, button.Y + (button.Height - side) / 2, side, side), U(4));
+                using var inside = new SolidBrush(item.Works ? Theme.Accent : Color.White);
+                using var boxEdge = new Pen(item.Works ? Theme.Accent : Theme.TextSecondary);
+                g.FillPath(inside, box);
+                g.DrawPath(boxEdge, box);
+                g.SmoothingMode = SmoothingMode.None;
+                if (item.Works) TextRenderer.DrawText(g, Theme.Glyph.Check, icon, button, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                continue;
+            }
             using var shape = Theme.Rounded(button, U(6));
             using var fill = new SolidBrush(Adding ? Theme.Accent : Color.White);
             using var edge = new Pen(Adding ? Theme.Accent : Focused && i == _current ? Theme.TextSecondary : Theme.Border);
