@@ -109,6 +109,8 @@ public sealed class ProgramFolderGuard : BackgroundService
                     InheritanceFlags.ContainerInherit | InheritanceFlags.ObjectInherit, PropagationFlags.None, AccessControlType.Allow));
             security.SetOwner(System);
             // If someone took ownership and shut SYSTEM out, take ownership back first (SYSTEM may always do this).
+            // takeown makes Administrators the owner whatever the list says; then SYSTEM is made the owner.
+            RunTakeown(log, Folder);
             DataFolderSecurity.Icacls(log, Folder, "/setowner", "*S-1-5-18");
             new DirectoryInfo(Folder).SetAccessControl(security);
             DataFolderSecurity.Icacls(log, Path.Combine(Folder, "*"), "/setowner", "*S-1-5-18", "/T", "/C");
@@ -231,6 +233,18 @@ public sealed class ProgramFolderGuard : BackgroundService
         if (newExtras.Count > 0)
             _runtime.Alert("program-files-added", "FocusGuard's files",
                 $"Files were added to FocusGuard's program folder: {Names(newExtras)}. They aren't part of FocusGuard.", TimeSpan.FromMinutes(30));
+    }
+
+    private static void RunTakeown(ILogger log, string path)
+    {
+        try
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("takeown.exe", $"/F \"{path}\" /A")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });
+            p?.StandardOutput.ReadToEnd();
+            p?.WaitForExit(30_000);
+        }
+        catch (Exception ex) { log.LogDebug(ex, "takeown failed"); }
     }
 
     private static string Names(IEnumerable<string> paths)
