@@ -15,6 +15,7 @@ internal sealed class BrowserWatcher : IDisposable
     private static readonly TimeSpan BetweenTries = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan TabCheckInterval = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan TabRetryAfter = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan UnreadLimit = TimeSpan.FromSeconds(30), ReadCheckInterval = TimeSpan.FromSeconds(5);
     private const int MaxRemembered = 100;
 
     private sealed class WindowState
@@ -26,6 +27,10 @@ internal sealed class BrowserWatcher : IDisposable
         public bool Reloaded;     // It has been reloaded since then, so what shows now is the browser's own answer.
         public int Tries;
         public DateTime TriedAt;
+        public string? OpenTitle; // The title the page had while it was allowed.
+        public DateTime? UnreadSince;
+        public DateTime ReadCheckedAt;
+        public int ListTries;     // Reloads of a page whose ready-made group is allowed, while the browser catches up.
     }
 
     private readonly CancellationTokenSource _stop = new();
@@ -83,11 +88,14 @@ internal sealed class BrowserWatcher : IDisposable
         var now = DateTime.UtcNow;
         var windows = browsers.List();
         foreach (var gone in _states.Keys.Except(windows.Select(w => w.Handle)).ToList()) _states.Remove(gone);
-        foreach (var window in windows) ReadPage(browsers, window);
+        foreach (var window in windows) ReadPage(browsers, window, now);
+        FindPlaying(browsers, windows, now);
 
-        var showing = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Distinct().ToList();
+        // A video in a pop-out or a hidden tab is being watched or listened to, so it counts the same as one showing.
+        var showing = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_playing).Distinct().ToList();
         var background = windows.Where(w => w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_marks.Values.Select(m => m.Page)).Distinct().ToList();
-        var response = Ask(showing, background);
+        var unreadable = windows.Where(w => _states[w.Handle].UnreadSince is { } since && now - since >= UnreadLimit).Select(w => w.ProcessId).Distinct().ToList();
+        var response = Ask(showing, background, unreadable);
         if (!response.Ok) return true;
         if (response.Verdicts is null) return false;
 
@@ -106,25 +114,55 @@ internal sealed class BrowserWatcher : IDisposable
         return true;
     }
 
-    private static IpcResponse Ask(List<string> showing, List<string> background) =>
-        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background }).GetAwaiter().GetResult();
+    private static IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null) =>
+        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable }).GetAwaiter().GetResult();
 
-    private void ReadPage(BrowserWindows browsers, BrowserWindows.Window window)
+    private List<string> _playing = new();
+    private DateTime _playingCheckedAt;
+
+    /// <summary>Finds pages playing in tabs that aren't showing, by the sites remembered from when they were.</summary>
+    private void FindPlaying(BrowserWindows browsers, List<BrowserWindows.Window> windows, DateTime now)
+    {
+        if (now - _playingCheckedAt < TabCheckInterval && now >= _playingCheckedAt) return;
+        _playingCheckedAt = now;
+        var found = new List<string>();
+        foreach (var window in _marks.Count == 0 ? new() : windows)
+            foreach (var tab in browsers.Tabs(window.Handle).Where(t => (window.Minimised || !t.Selected) && PageTitles.IsPlaying(t.Name)))
+                if (tab.Selected && _states[window.Handle].Page is { } page) found.Add(page);
+                else if (_marks.FirstOrDefault(m => PageTitles.HasMark(tab.Name, m.Key)).Value.Page is { } remembered) found.Add(remembered);
+        _playing = found;
+    }
+
+    private void ReadPage(BrowserWindows browsers, BrowserWindows.Window window, DateTime now)
     {
         if (!_states.TryGetValue(window.Handle, out var state)) _states[window.Handle] = state = new WindowState();
         var address = browsers.Address(window.Handle);
         // If the address can't be read (e.g. full-screen video) but the page is the same, it's still the same site.
         var page = address is null && window.Title == state.Title ? state.Page : SiteNames.PageFromAddress(address);
-        if (HostOf(page) != HostOf(state.Page)) { state.Tries = 0; state.Blocked = false; }
+        if (HostOf(page) != HostOf(state.Page)) { state.Tries = 0; state.ListTries = 0; state.Blocked = false; state.OpenTitle = null; }
+        if (address is not null) state.UnreadSince = null;
+        else if (now - state.ReadCheckedAt >= ReadCheckInterval || now < state.ReadCheckedAt)
+        {
+            state.ReadCheckedAt = now;
+            state.UnreadSince = browsers.CanRead(window) ? null : state.UnreadSince ?? now;
+        }
         state.Page = page;
         state.Title = window.Title;
     }
 
     private static string? HostOf(string? page) => page is null ? null : SiteNames.HostOf(page);
 
-    private static bool IsBlockedPage(BrowserWindows browsers, BrowserWindows.Window window, string host) =>
-        browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected) is { } tab
-            && PageTitles.IsBlockedPage(tab.Name, host) || PageTitles.IsBlockedWindow(BrowserWindows.Title(window.Handle), host);
+    /// <param name="openTitle">The title the page had while it was allowed. If it hasn't changed, it takes the browser's own word for it.</param>
+    private static bool IsBlockedPage(BrowserWindows browsers, BrowserWindows.Window window, string host, string? openTitle = null)
+    {
+        var tab = browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected);
+        var title = BrowserWindows.Title(window.Handle);
+        if (!(tab is not null && PageTitles.IsBlockedPage(tab.Name, host)) && !PageTitles.IsBlockedWindow(title, host)) return false;
+        return openTitle is null || title != openTitle || (tab is not null && PageTitles.SaysFailed(tab.Name));
+    }
+
+    private static bool FailedToLoad(BrowserWindows browsers, BrowserWindows.Window window, string host) =>
+        browsers.Tabs(window.Handle).FirstOrDefault(t => t.Selected) is { } tab && PageTitles.SaysFailed(tab.Name) && PageTitles.IsBlockedPage(tab.Name, host);
 
     private void Act(BrowserWindows browsers, BrowserWindows.Window window, WindowState state, SiteVerdict verdict, DateTime now)
     {
@@ -134,7 +172,7 @@ internal sealed class BrowserWatcher : IDisposable
             if (!state.Blocked) { state.Blocked = true; state.Reloaded = false; state.Tries = 0; }
             if (!due) return;
             // A page can call itself anything, so its title only counts after a reload.
-            if (state.Reloaded && IsBlockedPage(browsers, window, SiteNames.HostOf(verdict.Page))) { state.Tries = 0; return; }
+            if (state.Reloaded && IsBlockedPage(browsers, window, SiteNames.HostOf(verdict.Page), state.OpenTitle)) { state.Tries = 0; return; }
             state.TriedAt = now;
             // Reload first; the browser can take several seconds to pick up a rule change. A page can also object
             // ("Leave site?"), so then close the tab, then the window, then the browser.
@@ -162,6 +200,16 @@ internal sealed class BrowserWatcher : IDisposable
         }
         state.Blocked = false;
         state.Tries = 0;
+        if (verdict.JustListed && state.ListTries < 6 && FailedToLoad(browsers, window, SiteNames.HostOf(verdict.Page)))
+        {
+            // The browser is only told about a site in a ready-made group once it has been opened, so it's blocked at first.
+            if (!due) return;
+            state.TriedAt = now;
+            state.ListTries++;
+            browsers.Reload(window.Handle);
+            return;
+        }
+        state.OpenTitle = window.Title;
         Remember(browsers, window, state, now);
     }
 

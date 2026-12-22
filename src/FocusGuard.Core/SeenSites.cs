@@ -16,6 +16,8 @@ public sealed record SiteSummary
     public string? GroupId { get; init; }
     public string? GroupName { get; init; }
     public bool AutoSorted { get; init; }
+    /// <summary>For a site no rule covers: the ready-made group it is in, e.g. "Online games".</summary>
+    public string? ListName { get; init; }
     public DateTimeOffset? LastSeen { get; init; }
     public int Visits { get; init; }
 }
@@ -55,9 +57,9 @@ public sealed class SeenSitesTracker
         _sites.Values.Where(s => now - s.LastSeen <= KeepFor).OrderByDescending(s => s.LastSeen).ToList();
 
     /// <summary>The parent's list: every website rule, then opened sites that no rule covers.</summary>
-    public List<SiteSummary> Summarise(LimiterConfig config, DateTimeOffset now)
+    public List<SiteSummary> Summarise(LimiterConfig config, DateTimeOffset now, SiteLists? lists = null)
     {
-        var engine = new RuleEngine(config, new LimiterState());
+        var engine = new RuleEngine(config, new LimiterState(), lists: lists);
         var seen = Snapshot(now).Select(s => (Seen: s, Rule: engine.MatchSite(s.Site))).ToList();
         var list = new List<SiteSummary>();
         foreach (var rule in config.Rules.Where(r => r.Kind == RuleKind.Site && r.Domains.Count > 0))
@@ -70,11 +72,18 @@ public sealed class SeenSitesTracker
                 LastSeen = visits.Count > 0 ? visits.Max(v => v.LastSeen) : null, Visits = visits.Sum(v => v.Visits),
             });
         }
-        list.AddRange(seen.Where(s => s.Rule is null).Select(s => new SiteSummary
+        foreach (var (site, _) in seen.Where(s => s.Rule is null))
         {
-            Site = s.Seen.Site, Name = SiteNames.Display(s.Seen.Site), Domains = new() { s.Seen.Site }, Group = config.SiteDefaultGroup,
-            LastSeen = s.Seen.LastSeen, Visits = s.Seen.Visits,
-        }));
+            var listed = engine.ListGroupOf(site.Site);
+            var choice = listed is null ? null : SiteListGroups.ChoiceFor(config, listed);
+            list.Add(new SiteSummary
+            {
+                Site = site.Site, Name = SiteNames.Display(site.Site), Domains = new() { site.Site }, ListName = listed?.Name,
+                Group = choice?.Group ?? config.SiteDefaultGroup, GroupId = choice?.GroupId,
+                GroupName = config.Groups.FirstOrDefault(g => g.Id == choice?.GroupId)?.Name,
+                LastSeen = site.LastSeen, Visits = site.Visits,
+            });
+        }
         return list;
     }
 }

@@ -28,6 +28,11 @@ public static class BrowserPolicies
                 try { changed |= SetList(browser, name, wanted, own => name == "URLBlocklist" ? own.Except(policy.Allowlist) : own.Take(0)); }
                 catch (Exception ex) { failed ??= ex; } // The other browsers still get theirs.
             }
+        foreach (var browser in Browsers.PolicyKeys)
+        {
+            try { changed |= Repaired(browser, "", () => SetValue(browser, "ProxySettings", policy.ProxySettings)); }
+            catch (Exception ex) { failed ??= ex; }
+        }
         if (changed)
         {
             log?.LogInformation("Website rules updated: {Blocked} blocked, {Allowed} allowed", policy.Blocklist.Count, policy.Allowlist.Count);
@@ -39,18 +44,53 @@ public static class BrowserPolicies
     /// <summary>Makes a list policy (values named 1, 2, 3...) match exactly. Returns true if it had to change anything.</summary>
     private static bool SetList(string browser, string name, IReadOnlyList<string> wanted, Func<string[], IEnumerable<string>> keep)
     {
-        var browserKey = $@"{PoliciesRoot}\{browser}";
-        var path = $@"{browserKey}\{name}";
+        return Repaired(browser, name, () => Replace($"{browser}|{name}", $@"{PoliciesRoot}\{browser}\{name}", wanted, keep));
+    }
+
+    /// <summary>Does the change, putting the permissions right first if they aren't the usual ones.</summary>
+    private static bool Repaired(string browser, string list, Func<bool> change)
+    {
         try
         {
-            return Replace($"{browser}|{name}", path, wanted, keep);
+            return change();
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
         {
-            // The permissions aren't the usual ones: put them right and try again.
-            RegistryAccess.Restore($@"{PoliciesRoot}\{browser.Split('\\')[0]}", browserKey, path);
-            return Replace($"{browser}|{name}", path, wanted, keep);
+            var browserKey = $@"{PoliciesRoot}\{browser}";
+            var keys = new List<string> { $@"{PoliciesRoot}\{browser.Split('\\')[0]}", browserKey };
+            if (list.Length > 0) keys.Add($@"{browserKey}\{list}");
+            RegistryAccess.Restore(keys.ToArray());
+            return change();
         }
+    }
+
+    /// <summary>Makes a single setting match, or with null puts back what the PC had there. Returns true if it changed anything.</summary>
+    private static bool SetValue(string browser, string name, string? wanted)
+    {
+        var note = $"{browser}|{name}";
+        var path = $@"{PoliciesRoot}\{browser}";
+        var before = Note(note);
+        if (wanted is null)
+        {
+            if (before is null) return false; // Not FocusGuard's.
+            using (var key = Registry.LocalMachine.CreateSubKey(path))
+                if (before.Length > 0) key.SetValue(name, before[0], RegistryValueKind.String);
+                else key.DeleteValue(name, throwOnMissingValue: false);
+            using (var notes = Registry.LocalMachine.OpenSubKey(NotesKey, writable: true)) notes?.DeleteValue(note, throwOnMissingValue: false);
+            Written.Remove(note);
+            return true;
+        }
+        using var settings = Registry.LocalMachine.CreateSubKey(path);
+        var now = settings.GetValue(name) as string;
+        if (before is null)
+        {
+            using var notes = Registry.LocalMachine.CreateSubKey(NotesKey);
+            notes.SetValue(note, now is null || Written.Contains(note) ? Array.Empty<string>() : new[] { now }, RegistryValueKind.MultiString);
+        }
+        Written.Add(note);
+        if (now == wanted && settings.GetValueKind(name) == RegistryValueKind.String) return false;
+        settings.SetValue(name, wanted, RegistryValueKind.String);
+        return true;
     }
 
     private static bool Replace(string note, string path, IReadOnlyList<string> wanted, Func<string[], IEnumerable<string>> keep)

@@ -235,7 +235,7 @@ foreach ($page in 'Apps', 'Websites', 'Schedule', 'Requests', 'Activity', 'Setti
     Start-Sleep 2
     Shot $page.ToLower() $panel
     if ($page -in 'Apps', 'Websites') {
-        foreach ($filter in 'Allowed', 'New') { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
+        foreach ($filter in @('Allowed', 'New') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }
 }
 Write-Host 'All pictures taken.'

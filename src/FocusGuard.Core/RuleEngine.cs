@@ -96,9 +96,12 @@ public sealed class RuleEngine
     private readonly LimiterConfig _config;
     private readonly LimiterState _state;
     private readonly TimeZoneInfo _zone;
+    private readonly SiteLists? _lists;
 
-    public RuleEngine(LimiterConfig config, LimiterState state, TimeZoneInfo? zone = null)
+    /// <param name="lists">The ready-made website groups, when they have been downloaded.</param>
+    public RuleEngine(LimiterConfig config, LimiterState state, TimeZoneInfo? zone = null, SiteLists? lists = null)
     {
+        _lists = lists;
         _config = config;
         _state = state;
         _zone = zone ?? TimeZoneInfo.Local;
@@ -169,10 +172,36 @@ public sealed class RuleEngine
         if (_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&
                 SiteNames.FromId(o.RuleId) is { } site && SiteNames.IsUnder(host, site)))
             return Decision.Allow("Unlocked by a parent", null);
+        if (ListRule(host) is var (listRule, listed)) return EvaluateListed(host, listRule, listed, at, from);
         var decision = Evaluate(null, at, from, null, _config.SiteDefaultGroup);
         if (decision.Allowed && ActiveMode(at)?.Kind != OverrideKind.FreeTime && SiteCatalog.WaysRound.Any(d => SiteNames.IsUnder(host, d)))
             return Decision.Block("It can be used to get round the rules", null);
         return decision;
+    }
+
+    private Decision EvaluateListed(string host, Rule rule, SiteListGroup listed, DateTimeOffset at, DateTimeOffset from)
+    {
+        // Pictures and videos kept at an address of their own go with the site they belong to.
+        foreach (var owner in SiteListGroups.OwnersOf(host))
+            if (EvaluateSite(owner, at, from) is { Allowed: true } allowed) return allowed;
+        if (listed.Serious && rule.Group == Group.Blocked) return Decision.Block($"{listed.Name} websites are blocked", rule);
+        return Evaluate(rule, at, from, null);
+    }
+
+    /// <summary>The ready-made group for a site that no rule covers, or null.</summary>
+    public SiteListGroup? ListGroupOf(string host) =>
+        _lists?.Find(NormalizeHost(host)) is { } listed && MatchSite(host) is null ? listed : null;
+
+    /// <summary>
+    /// A stand-in rule for a site in a ready-made group. It has the site's own id and name, so asking for it or
+    /// allowing it is about that one site and never the whole group.
+    /// </summary>
+    private (Rule Rule, SiteListGroup Listed)? ListRule(string host)
+    {
+        if (ListGroupOf(host) is not { } listed) return null;
+        var choice = SiteListGroups.ChoiceFor(_config, listed);
+        var site = SiteNames.MainSite(NormalizeHost(host));
+        return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId }, listed);
     }
 
     /// <summary>Evaluates websites on no list as a whole.</summary>
@@ -324,7 +353,7 @@ public sealed class RuleEngine
 
     /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan, string?)"/>, for a website.</summary>
     public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
-        AllowedUntil(MatchSite(host), now, horizon, at => EvaluateSite(host, at, now));
+        AllowedUntil(MatchSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now));
 
     private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate)
     {

@@ -118,6 +118,9 @@ public sealed record LimiterConfig
     /// <summary>What happens to websites on no list: Blocked (default) or Always. Separate from apps.</summary>
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
 
+    /// <summary>What a parent chose for the ready-made website groups (see <see cref="SiteListGroups"/>).</summary>
+    public List<SiteListChoice> SiteLists { get; init; } = new();
+
     /// <summary>True once the starter websites have been added, so ones the parent removes don't come back.</summary>
     public bool SitesStarted { get; init; }
 

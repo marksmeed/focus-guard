@@ -88,6 +88,17 @@ internal sealed class BrowserWindows
         }
     }
 
+    /// <summary>
+    /// False when a window gives nothing away at all, e.g. because the browser isn't answering. Windows that simply have no address, such as a pop-out video, do show their buttons.
+    /// </summary>
+    public bool CanRead(Window window)
+    {
+        var process = OpenProcess(ProcessTerminate, false, window.ProcessId);
+        if (process == IntPtr.Zero) return false;
+        CloseHandle(process);
+        return Try(() => Search(_uia.ElementFromHandle(window.Handle), e => e.CachedControlType is ButtonType or DocumentType or EditType or TabItemType, 1).Count > 0);
+    }
+
     /// <summary>The page's own address, for windows with no address bar (installed web apps, full screen).</summary>
     private string? PageAddress(IntPtr window) =>
         Find(window, e => e.CachedControlType == DocumentType) is { } page ? Value(page) : null;
@@ -190,5 +201,8 @@ internal sealed class BrowserWindows
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out int processId);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, StringBuilder text, int max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, StringBuilder text, int max);
+    private const uint ProcessTerminate = 0x0001;
+    [DllImport("kernel32.dll")] private static extern IntPtr OpenProcess(uint access, bool inherit, int processId);
+    [DllImport("kernel32.dll")] private static extern bool CloseHandle(IntPtr handle);
     [DllImport("user32.dll")] private static extern bool PostMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 }

@@ -40,6 +40,7 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<ProcessEnforcer>();
     builder.Services.AddHostedService<PipeServer>();
     builder.Services.AddHostedService<BrowserPolicyService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SiteListService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
     builder.Services.AddSingleton<UpdateService>();
