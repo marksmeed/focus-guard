@@ -158,8 +158,10 @@ internal sealed class BlockedDialog : ChromeForm
         _lines.Visible = Several;
         if (Several) { FillLines(choosing); _lines.Location = new Point(84, y); y = _lines.Bottom + 12; }
 
-        _countdown.Visible = _group.NextClose is not null && (!_asked || HasCountdown);
-        if (_countdown.Visible) { _countdown.Location = new Point(84, y); y = _countdown.Bottom + 14; }
+        // Not read back from Visible, which is false for everything until the window itself is showing.
+        var counting = _group.NextClose is not null && (!_asked || HasCountdown);
+        _countdown.Visible = counting;
+        if (counting) { _countdown.Location = new Point(84, y); y = _countdown.Bottom + 14; }
 
         _howLong.Visible = _minutes.Visible = choosing;
         if (choosing)
@@ -169,8 +171,9 @@ internal sealed class BlockedDialog : ChromeForm
             y = _minutes.Bottom + 12;
         }
 
-        _result.Visible = _result.Text.Length > 0;
-        if (_result.Visible) { _result.Location = new Point(84, y); y = _result.Bottom + 12; }
+        var answered = _result.Text.Length > 0;
+        _result.Visible = answered;
+        if (answered) { _result.Location = new Point(84, y); y = _result.Bottom + 12; }
 
         if (_asked)
         {
@@ -200,7 +203,7 @@ internal sealed class BlockedDialog : ChromeForm
         else
         {
             // During the countdown, OK means "fine, close it now" rather than waiting for the countdown to end.
-            var ok = AddButton(!HasCountdown ? "OK" : Several ? "OK, close them" : "OK, close it", FlatButton.Kind.Secondary);
+            var ok = AddButton(!HasCountdown ? "OK" : Several ? "Close them" : "OK, close it", FlatButton.Kind.Secondary);
             ok.Click += async (_, _) => { if (HasCountdown) await CloseNowAsync(); Close(); };
             var parent = AddButton("Parent is here", FlatButton.Kind.Secondary, Theme.Glyph.Lock);
             parent.Click += async (_, _) => await ParentAllowAsync();
