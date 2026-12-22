@@ -41,3 +41,8 @@ jobs:
         shell: pwsh
         timeout-minutes: 10
         run: ./tests/windows/update.ps1
+
+      - name: Windows check of a fresh install that skips learning (blocking on)
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./tests/windows/skip-learning.ps1

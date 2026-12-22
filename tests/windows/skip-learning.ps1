@@ -1,0 +1,71 @@
+# A fresh install that skips learning, as Setup does it: blocking starts once the running programs have been checked.
+# Run on its own, after the other Windows checks: blocking is on here, and if it closes one of GitHub's own programs
+# the runner can stop answering, which shows as this step never finishing rather than as a lost log for everything.
+$ErrorActionPreference = 'Stop'
+$failures = @()
+function Check([string] $name, [bool] $ok, [string] $detail = '') {
+    if ($ok) { Write-Host "PASS  $name" } else { Write-Host "FAIL  $name $detail"; $script:failures += $name }
+}
+
+function Send-FocusGuard([hashtable] $request) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 5))
+        # A reply that never comes fails here, with the command named, rather than holding the job until GitHub stops it.
+        $line = $reader.ReadLineAsync()
+        if (-not $line.Wait(180000)) { throw "No reply from FocusGuard to $($request.command) within 3 minutes" }
+        return $line.Result | ConvertFrom-Json
+    } finally { $pipe.Dispose() }
+}
+
+
+$out = Resolve-Path 'out/FocusGuard'
+$data = Join-Path $env:ProgramData 'FocusGuard'
+$scan = Join-Path $env:ProgramFiles 'FgScan'
+$shell = (Get-Process -Id $PID).Path
+
+New-Item -ItemType Directory -Force $scan | Out-Null
+foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
+$kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden
+'4821' | & "$out\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
+Check 'skipping learning: Setup writes the settings' ($LASTEXITCODE -eq 0) "exit $LASTEXITCODE"
+# This script's own PowerShell and GitHub's programs are allowed from the start: closing one would end the whole job.
+# Read through CIM, which also gives the file and folder of programs running as SYSTEM, such as GitHub's own agent.
+$running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -notin 'kept.exe', 'late.exe' })
+$needed = @($running | ForEach-Object { $_.Name }) + @(Get-Process | ForEach-Object { "$($_.Name).exe" } | Where-Object { $_ -notin 'kept.exe', 'late.exe' }) +
+    'Runner.Worker.exe', 'Runner.Listener.exe', 'node.exe', 'git.exe', 'bash.exe', 'cmd.exe', 'conhost.exe', (Split-Path $shell -Leaf) | Sort-Object -Unique
+# And every folder they run from, so a helper the test machine starts later from the same place stays open too.
+$folders = @($running | Where-Object ExecutablePath | ForEach-Object { Split-Path $_.ExecutablePath -Parent } | Where-Object { -not "$scan\".StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) | Sort-Object -Unique
+Write-Host "NOTE  left open for the test machine: $($needed -join ', ')"
+Write-Host "NOTE  and anything in: $($folders -join ', ')"
+$config = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
+$config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name = 'Test machine'; kind = 'App'; group = 'Always'; exeNames = @($needed) },
+    [pscustomobject]@{ id = 'test-machine-folders'; name = 'Test machine folders'; kind = 'App'; group = 'Always'; pathContains = @($folders | ForEach-Object { "$_\" }) }
+$config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
+Push-Location $out
+.\install.ps1 -Pin 4821
+Pop-Location
+$row = $null
+for ($i = 0; $i -lt 50 -and -not $row.unchecked; $i++) {
+    Start-Sleep -Seconds 5
+    try { $row = (Send-FocusGuard @{ command = 'whatWeFound'; pin = '4821' }).status.seenApps | Where-Object { $_.path -eq "$scan\kept.exe" } } catch { Write-Host "NOTE  $_" }
+}
+Check 'skipping learning: an unknown running program waits for a parent' ($row.unchecked -and -not $kept.HasExited) "after $($i * 5) s: $($row | ConvertTo-Json -Compress)"
+$late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
+Check 'skipping learning: one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
+Push-Location $out
+.\uninstall.ps1 -Pin 4821
+Pop-Location
+Check 'skipping learning: removed again' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue) -and -not (Test-Path $data))
+$kept, $late | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Seconds 1
+Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
+
+
+if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
+Write-Host 'Skipping-learning checks passed.'
+exit 0
