@@ -239,7 +239,7 @@ public sealed class ProgramFolderGuard : BackgroundService
     {
         try
         {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("takeown.exe", $"/F \"{path}\" /A")
+            using var p = global::System.Diagnostics.Process.Start(new global::System.Diagnostics.ProcessStartInfo("takeown.exe", $"/F \"{path}\" /A")
             { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true });
             p?.StandardOutput.ReadToEnd();
             p?.WaitForExit(30_000);
