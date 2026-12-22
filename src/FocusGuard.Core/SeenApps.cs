@@ -214,9 +214,10 @@ public static class RuleEditor
             index = rules.FindIndex(r => (r.WithHelpers || DefaultConfig.IsStarterApp(r)) && r.ExeNames.Contains(exe, StringComparer.OrdinalIgnoreCase) && AppFolders.Matches(r, exePath));
         if (index >= 0)
         {
+            groupId = TimedGroup(config, rules[index], group, groupId);
             rules[index] = rules[index] with
             {
-                Group = group, GroupId = TimedGroup(config, rules[index], group, groupId), AutoSorted = false, Unchecked = false, Sha256 = null,
+                Group = group, GroupId = groupId, AutoSorted = false, Unchecked = false, Sha256 = null,
                 // A program that was only left open for now, or a tool, was tied to its maker; a block covers every copy in the folder.
                 SignedBy = (rules[index].Unchecked || rules[index].WithHelpers) && !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.
@@ -251,7 +252,7 @@ public static class RuleEditor
     {
         if (group != Group.Scheduled) return null;
         if (groupId is not null) return groupId;
-        if (rule.GroupId is { } existing && config.Groups.Any(g => g.Id == existing)) return existing;
+        if (config.Groups.Any(g => g.Id == rule.GroupId && !g.AlwaysAllowed)) return rule.GroupId;
         return AppGroups.DefaultFor(config)?.Id ?? throw new ArgumentException("Choose a group.");
     }
 }

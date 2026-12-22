@@ -142,6 +142,19 @@ public class UtilitiesTests
     }
 
     [Fact]
+    public void SetTimesWithoutAGroupTakesAToolOutOfUtilities()
+    {
+        var config = Sorted(Fresh(), new AppToSort(WinRar, "WinRAR", Publisher: WinRarSigner));
+        config = RuleEditor.SetAppGroup(config, WinRar, Group.Scheduled);
+        Assert.Equal("games", config.Rules.Single(r => r.Name == "WinRAR").GroupId);
+        Assert.False(Decide(config, new AppInfo(WinRar)).Allowed);
+
+        config = SiteRules.Set(config, "example.com", Group.Scheduled, AppGroups.UtilitiesId);
+        config = SiteRules.Set(config, "example.com", Group.Scheduled, null);
+        Assert.Equal("games", new RuleEngine(config, new LimiterState()).MatchSite("example.com")?.GroupId);
+    }
+
+    [Fact]
     public void ToolsAreNotSortedIntoAGroupWithTimes()
     {
         var config = Fresh();
