@@ -32,7 +32,7 @@ internal static class Format
 
     public static string Status(StatusInfo s) => !s.Enabled ? "Blocking is off, so nothing is closed" : s.Mode switch
     {
-        "FreeTime" => $"Free time until {When(s.ModeUntil!.Value)}",
+        "FreeTime" => $"Everything allowed until {When(s.ModeUntil!.Value)}",
         "HomeworkMode" => $"Homework mode until {When(s.ModeUntil!.Value)}",
         _ when s.MaintenanceUntil is { } m => $"Paused for maintenance until {When(m)}",
         _ when s.Learning is { Finished: true } => "Finished learning about this PC",
