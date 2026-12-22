@@ -12,6 +12,9 @@ public class StarterAppsTests
     [Theory]
     [InlineData(Zoom, ZoomSigner)]
     [InlineData(@"C:\Program Files\Zoom\bin\Zoom.exe", "O=\"Zoom Video Communications, Inc.\"")]
+    [InlineData(@"C:\Users\kid\AppData\Roaming\Zoom\bin\ZoomHybridConf.exe", ZoomSigner)]
+    [InlineData(@"C:\Users\kid\AppData\Roaming\Zoom\bin\zUpdater.exe", ZoomSigner)]
+    [InlineData(@"C:\Users\kid\AppData\Roaming\Zoom\uninstall\Installer.exe", ZoomSigner)]
     [InlineData(@"C:\Program Files\Google\Drive File Stream\135.0.1.0\GoogleDriveFS.exe", Google)]
     [InlineData(@"C:\Program Files\WindowsApps\MSTeams_26334.1703.5459.7547_x64__8wekyb3d8bbwe\ms-teams.exe", Microsoft)]
     public void SchoolAppsAreAllowedFromTheStart(string path, string signer)

@@ -69,8 +69,14 @@ public static class DefaultConfig
         new()
         {
             Id = "zoom", Name = "Zoom", Group = Group.Always,
-            ExeNames = new() { "Zoom.exe", "CptHost.exe", "aomhost64.exe", "airhost.exe", "zWebview2Agent.exe", "Installer.exe" },
-            Folders = new() { @"\AppData\Roaming\Zoom\bin\", @"%ProgramFiles%\Zoom\bin\", @"%ProgramFiles(x86)%\Zoom\bin\" },
+            // Zoom.exe also runs the meeting itself; the rest share the screen, play sound, update Zoom and so on.
+            ExeNames = new()
+            {
+                "Zoom.exe", "Zoom_launcher.exe", "ZoomHybridConf.exe", "CptHost.exe", "CptControl.exe", "CptInstall.exe", "CptService.exe",
+                "aomhost64.exe", "airhost.exe", "zWebview2Agent.exe", "zcfagent.exe", "CefAgent.exe", "zTscoder.exe", "ZoomDocConverter.exe",
+                "ZoomOutlookIMPlugin.exe", "ZoomOutlookMAPI.exe", "ZoomOutlookMAPI64.exe", "zUpdater.exe", "Installer.exe", "zCrashReport.exe", "zCrashReport64.exe",
+            },
+            Folders = new() { @"\AppData\Roaming\Zoom\bin\", @"\AppData\Roaming\Zoom\uninstall\", @"%ProgramFiles%\Zoom\bin\", @"%ProgramFiles(x86)%\Zoom\bin\" },
             SignedBy = new() { "O=\"Zoom Communications, Inc.\"", "O=\"Zoom Video Communications, Inc.\"" },
         },
     };
