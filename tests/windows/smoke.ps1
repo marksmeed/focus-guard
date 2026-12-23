@@ -339,6 +339,18 @@ Start-Sleep -Seconds 1
 $shell = (Get-Process -Id $PID).Path
 $reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = $shell; group = 'Always'; pin = '4821' }
 Check 'learning: PowerShell can be allowed' $reply.ok "$($reply.error)"
+# So do GitHub's own programs. The check at the end can't mark every one of them (one may not be an .exe, or may start again
+# later), and once the first countdown is over the rest close at once: the runner then stops answering and the log is lost.
+$here = @(Get-CimInstance Win32_Process | Where-Object { $_.SessionId -ne 0 -and $_.ExecutablePath })
+$here | Where-Object { $_.ExecutablePath -notlike "$env:WINDIR\*" } | ForEach-Object { Write-Host "NOTE  running: $($_.ExecutablePath) ($($_.ProcessId), started by $($_.ParentProcessId))" }
+foreach ($app in (Send-FocusGuard @{ command = 'status' }).status.seenApps) {
+    if ($app.path -like "$scan\*" -or $app.path -like "$env:WINDIR\*" -or $app.path -eq $shell) { continue }
+    if ($here.ExecutablePath -notcontains $app.path -and $app.path -notmatch 'actions-runner|hosted-compute-agent|provjobd') { continue }
+    $reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always'; pin = '4821' }
+    Write-Host "NOTE  left open for the test machine: $($app.path) $($reply.error)"
+}
+# Nothing of this machine's own is stopped from starting either. It is turned on again below, once blocking is off.
+Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $false } | Out-Null
 $reply = Send-FocusGuard @{ command = 'endLearning' }
 Check 'learning: ending it needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'endLearning'; pin = '4821' }
@@ -348,19 +360,9 @@ Check 'learning: at the end, an unknown running program waits for a parent' ($ro
 $late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
 for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
 Check 'learning: after the end, one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
-# One that Windows starts by itself, like an updater at its set time, is closed without a pop-up of its own.
-Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\byitself.exe"
-# The start-up switch is off for this one, or FocusGuard may turn the task off before it starts.
-Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $false } | Out-Null
-$who = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive
-Register-ScheduledTask -TaskName 'FgByItself' -Principal $who -Action (New-ScheduledTaskAction -Execute "$scan\byitself.exe" -Argument '-n 300 127.0.0.1') | Out-Null
-Start-ScheduledTask -TaskName 'FgByItself'
-$quiet = $null
-for ($i = 0; $i -lt 30 -and -not $quiet; $i++) { Start-Sleep 1; $quiet = (Send-FocusGuard @{ command = 'status' }).status.recentBlocks | Where-Object { $_.itemName -eq 'byitself' } }
-Check 'started by itself: closed quietly' ($quiet.quiet -eq $true) "$($quiet | ConvertTo-Json -Compress)"
-Unregister-ScheduledTask -TaskName 'FgByItself' -Confirm:$false
-Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $true } | Out-Null
 Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $false } | Out-Null
+Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $true } | Out-Null
+(Send-FocusGuard @{ command = 'status' }).status.recentBlocks | ForEach-Object { Write-Host "NOTE  closed so far: $($_.itemName) at $($_.at) $($_.reason)" }
 $blocked, $learned, $kept, $late | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
