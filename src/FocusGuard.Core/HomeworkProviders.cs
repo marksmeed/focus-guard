@@ -135,7 +135,7 @@ public sealed record HomeworkProviders
         if (p.Id is not { Length: > 0 and <= 40 } || !p.Id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9')) return "bad id";
         if (!IsText(p.Name, 40)) return "bad name";
         if (p.Addresses is not { Count: > 0 and <= 10 } || p.SignIn is null) return "no address";
-        if (p.Addresses.FirstOrDefault(a => !IsOwnAddress(a)) is { } bad) return $"'{bad}' can't be a homework website";
+        if (p.Addresses.Any(a => !IsOwnAddress(a))) return $"can't be on {string.Join(", ", p.Addresses.Where(a => !IsOwnAddress(a)))}";
         if (p.SignIn.Any(a => a is null || !SignInAddresses.Contains(a))) return "not a sign-in address";
         if (!p.MayOpen(p.Start) || !p.Addresses.Contains(new Uri(p.Start).IdnHost)) return "bad start page";
         if (p.SignInPath is { } path && (path.Length is < 2 or > 100 || path[0] != '/' || new Uri(p.Start).AbsolutePath.StartsWith(path, StringComparison.OrdinalIgnoreCase))) return "bad sign-in path";

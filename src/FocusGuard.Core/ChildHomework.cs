@@ -19,10 +19,15 @@ public sealed record HomeworkSource
     /// that isn't in use, so a sign-in never outlives the parent's choice.
     /// </summary>
     public string Stamp { get; init; } = "";
+    /// <summary>"read" or "reminder", as it was when the parent agreed to it.</summary>
+    public string Kind { get; init; } = "";
     /// <summary>For a reminder: the day the homework is due.</summary>
     public DayOfWeek? Day { get; init; }
     /// <summary>The addresses the parent agreed to. When a newer list needs others, nothing opens until they agree again.</summary>
     public List<string> Addresses { get; init; } = new();
+
+    /// <summary>The website is used as the parent agreed to, or for less.</summary>
+    public bool Agrees(HomeworkProvider provider) => Kind == provider.Kind && !provider.AllAddresses().Except(Addresses).Any();
 }
 
 public sealed record HomeworkTask
@@ -86,7 +91,7 @@ public sealed record HomeworkSourceInfo
     public DayOfWeek? Day { get; init; }
     public DateTimeOffset? CheckedAt { get; init; }
     public HomeworkProblem? Problem { get; init; }
-    /// <summary>It moved to an address a parent hasn't agreed to, so nothing of it opens.</summary>
+    /// <summary>It has an address or a use that a parent hasn't agreed to, so nothing of it opens.</summary>
     public bool ParentNeeded { get; init; }
 }
 
@@ -103,6 +108,8 @@ public sealed record HomeworkCard
 public static class ChildHomework
 {
     public const int MaxSubject = 40, MaxTitle = 160, MostTyped = 60, MostRead = 100;
+    /// <summary>Ticked homework that is remembered. Older than these goes first.</summary>
+    private const int MostDone = 100;
     /// <summary>What the child ticked stays on the list, with a way back, until the day is over, and is remembered this long.</summary>
     private static readonly TimeSpan KeepDone = TimeSpan.FromDays(21);
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-GB");
@@ -123,7 +130,7 @@ public static class ChildHomework
         var before = list.Sources.FirstOrDefault(s => s.Id == id);
         var source = new HomeworkSource
         {
-            Id = provider.Id, Stamp = before?.Stamp ?? Guid.NewGuid().ToString("N"), Day = provider.IsRead ? null : day, Addresses = provider.AllAddresses(),
+            Id = provider.Id, Kind = provider.Kind, Stamp = before?.Stamp ?? Guid.NewGuid().ToString("N"), Day = provider.IsRead ? null : day, Addresses = provider.AllAddresses(),
         };
         return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s.Id != id).Append(source).ToList() } };
     }
@@ -134,9 +141,44 @@ public static class ChildHomework
         return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s.Id != id).ToList() } };
     }
 
-    /// <summary>A website is in use whose homework is read, so the tray may show web pages.</summary>
-    public static bool ReadsWebsites(LimiterConfig config, HomeworkProviders providers) =>
-        config.HomeworkList is { On: true } list && list.Sources.Any(s => providers.Find(s.Id) is { IsRead: true });
+    /// <summary>The stamps of the websites whose homework is read, for which the tray may show web pages.</summary>
+    public static List<string> ReadStamps(LimiterConfig config, HomeworkProviders providers) =>
+        config.HomeworkList is { On: true } list ? list.Sources.Where(s => providers.Find(s.Id) is { IsRead: true } p && s.Agrees(p)).Select(s => s.Stamp).ToList() : new();
+
+    /// <summary>
+    /// Whether a WebView2 was started the way the tray starts one: with a sign-in folder that is in use, and without
+    /// switches that would let it show something else.
+    /// </summary>
+    public static bool IsOwnBrowser(string? commandLine, IReadOnlyCollection<string> stamps)
+    {
+        var words = Words(commandLine ?? "");
+        const string folder = "--user-data-dir=";
+        if (words.Where(w => w.StartsWith(folder, StringComparison.OrdinalIgnoreCase)).ToList() is not [var data]) return false;
+        if (words.Any(w => NotOurs.Any(n => w.StartsWith(n, StringComparison.OrdinalIgnoreCase)))) return false;
+        var path = data[folder.Length..].Replace('/', '\\').TrimEnd('\\');
+        return !path.Contains("..") && stamps.Any(s => s.Length > 0 && path.EndsWith($@"\AppData\Local\FocusGuard\Homework\{s}\EBWebView", StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static readonly string[] NotOurs =
+    {
+        "--remote-debugging", "--load-extension", "--disable-extensions-except", "--proxy", "--host-resolver-rules", "--host-rules", "--disable-web-security",
+        "--browser-subprocess-path", "--renderer-cmd-prefix", "--utility-cmd-prefix", "--gpu-launcher",
+    };
+
+    /// <summary>The parts of a command line, without their quotes.</summary>
+    private static List<string> Words(string line)
+    {
+        var words = new List<string>();
+        var (word, quoted) = (new System.Text.StringBuilder(), false);
+        foreach (var c in line + " ")
+        {
+            if (c == '"') quoted = !quoted;
+            else if (char.IsWhiteSpace(c) && !quoted) { if (word.Length > 0) words.Add(word.ToString()); word.Clear(); }
+            else word.Append(c);
+        }
+        if (word.Length > 0) words.Add(word.ToString().Trim());
+        return words;
+    }
 
     /// <summary>Forgets what came from websites that aren't in use any more.</summary>
     public static HomeworkBook Keep(HomeworkBook book, LimiterConfig config)
@@ -163,7 +205,7 @@ public static class ChildHomework
         if (subject.Length > MaxSubject) throw new ArgumentException($"Use up to {MaxSubject} letters for the subject.");
         if (title.Length > MaxTitle) throw new ArgumentException($"Use up to {MaxTitle} letters for what to do.");
         if (typed.Due is { } due && (due < today || due > today.AddYears(1))) throw new ArgumentException("Choose a day from today to a year from now.");
-        if (book.Tasks.Count(t => t.Source is null) >= MostTyped) throw new ArgumentException("The list is full. Tick what is done first.");
+        if (book.Tasks.Count(t => t.Source is null && !book.Done.ContainsKey(t.Key)) >= MostTyped) throw new ArgumentException("The list is full. Tick what is done first.");
         return book with { Tasks = book.Tasks.Append(new HomeworkTask { Key = Guid.NewGuid().ToString("N")[..12], Subject = subject, Title = title, Due = typed.Due }).ToList() };
     }
 
@@ -192,7 +234,12 @@ public static class ChildHomework
             return book with { Problems = problems };
         }
         problems.Remove(source.Id);
-        var tasks = (found.Tasks ?? new()).Where(t => t is not null).Take(MostRead)
+        if (found.Tasks is not { Count: <= MostRead })
+        {
+            problems[source.Id] = HomeworkProblem.NotRead; // Part of a list would look like all of it.
+            return book with { Problems = problems };
+        }
+        var tasks = found.Tasks.Where(t => t is not null)
             .Select(t => new HomeworkTask { Key = Clean(t.Key, 40), Source = source.Id, Subject = Clean(t.Subject, MaxSubject), Title = Clean(t.Title, MaxTitle), Due = t.Due })
             .Where(t => t.Key.Length > 0 && t.Subject.Length + t.Title.Length > 0).DistinctBy(t => t.Key).ToList();
         return book with
@@ -214,7 +261,7 @@ public static class ChildHomework
             Provider = s.Provider!, Stamp = s.Source.Stamp, Day = s.Source.Day,
             CheckedAt = book.CheckedAt.TryGetValue(s.Source.Id, out var at) ? at : null,
             Problem = !s.Provider!.IsRead ? null : book.Problems.TryGetValue(s.Source.Id, out var problem) ? problem : book.CheckedAt.ContainsKey(s.Source.Id) ? null : HomeworkProblem.SignIn,
-            ParentNeeded = s.Provider.AllAddresses().Except(s.Source.Addresses).Any(),
+            ParentNeeded = !s.Source.Agrees(s.Provider),
         }).ToList();
 
         var rows = new List<(DateOnly? Due, HomeworkRow Row)>();
@@ -236,7 +283,7 @@ public static class ChildHomework
         }
         foreach (var source in sources)
         {
-            if (source.Provider.IsRead || source.Day is not { } day) continue;
+            if (source.Provider.IsRead || source.Day is not { } day || source.ParentNeeded) continue;
             // The next one that isn't in the holidays, as far as the longest holiday.
             var due = today.AddDays(((int)day - (int)today.DayOfWeek + 7) % 7);
             for (var week = 0; week < 11 && SpecialDays.On(config, due) is not null; week++) due = due.AddDays(7);
@@ -280,7 +327,7 @@ public static class ChildHomework
     public static string? ProblemText(HomeworkSourceInfo source)
     {
         var name = source.Provider.Name;
-        if (source.ParentNeeded) return $"{name} has a new address. A parent can allow it under Homework in the Parent panel.";
+        if (source.ParentNeeded) return $"{name} has changed. A parent can allow it again under Homework in the Parent panel.";
         return source switch
         {
             { Problem: HomeworkProblem.SignIn, CheckedAt: null } => $"Sign in to {name} to see your homework from there.",
@@ -311,7 +358,7 @@ public static class ChildHomework
 
     private static HomeworkBook Prune(HomeworkBook book, DateTimeOffset now)
     {
-        var old = book.Done.Where(d => d.Value < now - KeepDone).Select(d => d.Key).ToHashSet();
+        var old = book.Done.OrderByDescending(d => d.Value).Where((d, i) => i >= MostDone || d.Value < now - KeepDone).Select(d => d.Key).ToHashSet();
         return old.Count == 0 ? book : book with { Done = book.Done.Where(d => !old.Contains(d.Key)).ToDictionary(), Tasks = book.Tasks.Where(t => t.Source is not null || !old.Contains(t.Key)).ToList() };
     }
 

@@ -433,7 +433,7 @@ internal sealed class Installer
     }
 
     /// <summary>The sign-ins to homework websites, in each account's own folder. They go even when the settings are kept.</summary>
-    private static void DeleteHomeworkSignIns()
+    private void DeleteHomeworkSignIns()
     {
         try
         {
@@ -447,8 +447,14 @@ internal sealed class Installer
                 var folder = Path.Combine(own, "Homework");
                 // A link here could point anywhere, and this runs as an administrator.
                 if (!Directory.Exists(folder) || new[] { own, folder }.Any(f => (File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0)) continue;
-                try { Directory.Delete(folder, recursive: true); }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* in use, or not allowed */ }
+                // Its browser can take a few seconds to close after the tray has.
+                for (var tries = 0; tries < 10 && Directory.Exists(folder); tries++)
+                {
+                    if (tries > 0) Thread.Sleep(1000);
+                    try { Directory.Delete(folder, recursive: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* in use, or not allowed */ }
+                }
+                if (Directory.Exists(folder)) NotDeleted.Add(folder);
             }
         }
         catch (Exception) { /* Windows wouldn't say where the accounts are */ }

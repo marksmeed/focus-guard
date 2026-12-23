@@ -74,7 +74,7 @@ internal static class HomeworkWeb
         if (ChangedFromOutside()) throw new HomeworkRefused("WebView2’s settings on this PC were changed, so FocusGuard can’t open this page safely.");
         if (Environments.TryGetValue(stamp, out var known)) return known;
         // Windows' own account isn't used to sign in: only what the child types on the page.
-        var options = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = false, AreBrowserExtensionsEnabled = false };
+        var options = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = false, AreBrowserExtensionsEnabled = false, ExclusiveUserDataFolderAccess = true };
         return Environments[stamp] = await CoreWebView2Environment.CreateAsync(null, FolderFor(stamp), options);
     }
 
@@ -102,9 +102,16 @@ internal static class HomeworkWeb
         };
         web.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
         web.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.Handled = true; };
-        web.LaunchingExternalUriScheme += (_, e) => e.Cancel = true;
-        web.SaveAsUIShowing += (_, e) => e.Cancel = true;
-        web.BasicAuthenticationRequested += (_, e) => e.Cancel = true;
+        // An older WebView2 doesn't have all of these, nor what they turn off.
+        IfItCan(() => web.LaunchingExternalUriScheme += (_, e) => e.Cancel = true);
+        IfItCan(() => web.SaveAsUIShowing += (_, e) => e.Cancel = true);
+        IfItCan(() => web.BasicAuthenticationRequested += (_, e) => e.Cancel = true);
+    }
+
+    private static void IfItCan(Action action)
+    {
+        try { action(); }
+        catch (Exception ex) when (ex is NotImplementedException or InvalidCastException) { }
     }
 
     private sealed record PageRead
@@ -129,7 +136,7 @@ internal static class HomeworkWeb
             }
             if (!one(document, r.ready)) return { state: 'wait' };
             const rows = [];
-            for (const row of all(document, r.rows).slice(0, 200)) {
+            for (const row of all(document, r.rows)) {
               const key = one(row, r.key), title = one(row, r.title);
               if (!key && !title) {
                 if (row.children.length > 1) return { state: 'changed' };
@@ -190,7 +197,7 @@ internal static class HomeworkWeb
             }
             return found with { Problem = HomeworkProblem.NotRead };
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or JsonException or WebView2RuntimeNotFoundException or DllNotFoundException or ObjectDisposedException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             Environments.Remove(source.Stamp); // Its browser may have closed: start afresh next time.
             return found with { Problem = HomeworkProblem.NotRead };
@@ -198,7 +205,7 @@ internal static class HomeworkWeb
         finally
         {
             try { controller?.Close(); }
-            catch (Exception ex) when (ex is COMException or InvalidOperationException) { }
+            catch (Exception) { } // It had already gone.
         }
     }
 }
@@ -213,7 +220,7 @@ internal sealed class HomeworkRefused : InvalidOperationException
 internal sealed class HomeworkReader : IDisposable
 {
     private static readonly TimeSpan Often = TimeSpan.FromMinutes(60), AfterTrouble = TimeSpan.FromMinutes(15), WhenLookedAt = TimeSpan.FromMinutes(10);
-    private readonly Dictionary<string, (DateTime At, bool Worked)> _tried = new();
+    private readonly Dictionary<string, (DateTime At, HomeworkProblem? Problem)> _tried = new();
     private readonly CancellationTokenSource _stop = new();
     private string? _reading;
     private CancellationTokenSource? _current;
@@ -234,7 +241,8 @@ internal sealed class HomeworkReader : IDisposable
     private bool IsTime(HomeworkSourceInfo source, bool looking)
     {
         if (!_tried.TryGetValue(source.Stamp, out var last)) return true;
-        var gap = !last.Worked ? AfterTrouble : looking ? WhenLookedAt : Often;
+        // Signed out, only the child can change that, and then it is read at once.
+        var gap = last.Problem switch { HomeworkProblem.SignIn => Often, HomeworkProblem.NotRead => AfterTrouble, _ => looking ? WhenLookedAt : Often };
         return DateTime.UtcNow - last.At >= gap;
     }
 
@@ -251,11 +259,12 @@ internal sealed class HomeworkReader : IDisposable
     private async Task ReadAsync(HomeworkSourceInfo source)
     {
         _reading = source.Stamp;
+        _tried[source.Stamp] = (DateTime.UtcNow, HomeworkProblem.NotRead); // Until it has worked.
         using var current = _current = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
         try
         {
             var found = await HomeworkWeb.ReadAsync(source, current.Token);
-            _tried[source.Stamp] = (DateTime.UtcNow, found.Problem is null);
+            _tried[source.Stamp] = (DateTime.UtcNow, found.Problem);
             await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.HomeworkFound, HomeworkFound = found });
         }
         catch (OperationCanceledException) { }
@@ -324,11 +333,11 @@ internal sealed class HomeworkSignIn : ChromeForm
             };
             _web.CoreWebView2.Navigate(_source.Provider.Start);
         }
-        catch (Exception ex) when (!IsDisposed && ex is WebView2RuntimeNotFoundException or DllNotFoundException)
+        catch (Exception ex) when (ex is WebView2RuntimeNotFoundException or DllNotFoundException)
         {
-            Say("This PC needs Microsoft Edge WebView2 first. A parent can get it under Homework in the Parent panel.");
+            if (!IsDisposed) Say("This PC needs Microsoft Edge WebView2 first. A parent can get it under Homework in the Parent panel.");
         }
-        catch (Exception ex) when (ex is COMException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) // Nothing else would catch it here, and it would close the tray.
         {
             if (!IsDisposed) Say(ex is HomeworkRefused ? ex.Message : "This page can’t be opened right now. Close this window and try again.");
         }

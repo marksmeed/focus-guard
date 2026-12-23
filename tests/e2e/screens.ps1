@@ -436,6 +436,13 @@ Extra 'day-homework-list-sign-in' {
     $script:source = (Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } }).status.homeworkToDo.sources | Where-Object { $_.provider.id -eq 'go4schools' }
     Start-Sleep 5
 } $day
+# Only that the window opens, on the school website's own sign-in page. Nothing is typed.
+Extra 'homework-sign-in' {
+    Press $day 'Sign in to GO 4 Schools'
+    Start-Sleep 15
+    Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'FocusGuard' } | ForEach-Object { Write-Host "Web page: $($_.ProcessId) from $($_.ParentProcessId): $($_.CommandLine)" }
+} 'Sign in to GO 4 Schools'
+Press 'Sign in to GO 4 Schools' 'Close'
 Extra 'day-homework-list' {
     function On([int] $days) { (Get-Date).AddDays($days).ToString('yyyy-MM-dd') }
     Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; tasks = @(

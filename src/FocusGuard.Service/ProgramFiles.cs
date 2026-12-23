@@ -104,6 +104,14 @@ internal static class ProgramFiles
         Starter(processId, PcHelpers.IsWebView) is var (hostId, host) &&
         (PcHelpers.IsWindowsWebViewHost(host, Folders) ? !PlacedByPerson(host) : IsHelper(hostId, host) || isAllowed(host)) ? host : null;
 
+    /// <summary>The first of a program's parts: the one that the program itself started.</summary>
+    public static int FirstPart(int processId, Func<string, bool> isPart)
+    {
+        var parents = NativeMethods.ParentIds();
+        for (var depth = 0; depth < 10 && parents.TryGetValue(processId, out var parent) && NativeMethods.GetProcessPath(parent) is { } path && isPart(path); depth++) processId = parent;
+        return processId;
+    }
+
     /// <summary>The program that started this one, past any that are parts themselves. Null when it has gone or its file isn't its own.</summary>
     public static (int Id, string Path)? Starter(int processId, Func<string, bool> isPart)
     {

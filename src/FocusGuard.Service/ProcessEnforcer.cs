@@ -48,7 +48,7 @@ public sealed class ProcessEnforcer : BackgroundService
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
             // FocusGuard's own window for signing in to a homework website, which opens nothing else. Only while that is in use.
-            if (PcHelpers.IsOwnWebViewHost(host, ProgramFiles.Folders)) return ChildHomework.ReadsWebsites(config, HomeworkProviders.Current);
+            if (PcHelpers.IsOwnWebViewHost(host, ProgramFiles.Folders)) return ChildHomework.IsOwnBrowser(NativeMethods.CommandLine(ProgramFiles.FirstPart(processId, PcHelpers.IsWebView)), ChildHomework.ReadStamps(config, HomeworkProviders.Current));
             var app = ProgramFiles.AppFor(host, config);
             return engine.MatchApp(app) is not null ? engine.EvaluateApp(app, now).Allowed : config.Learning is not null && KnownToBeNeeded(host);
         }) is not null;

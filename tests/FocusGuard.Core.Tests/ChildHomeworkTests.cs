@@ -31,7 +31,7 @@ public class ChildHomeworkTests
     {
         Assert.Null(DefaultConfig.Create().HomeworkList);
         Assert.Null(Card(new LimiterConfig(), new() { Tasks = { Task("1", "French") } }));
-        Assert.False(ChildHomework.ReadsWebsites(new LimiterConfig(), Known));
+        Assert.Empty(ChildHomework.ReadStamps(new LimiterConfig(), Known));
         Assert.Empty(Card(On(), new())!.Rows);
     }
 
@@ -39,10 +39,10 @@ public class ChildHomeworkTests
     public void TurningItOffForgetsEverything()
     {
         var config = On(("go4schools", null), ("sparxmaths", DayOfWeek.Wednesday));
-        Assert.True(ChildHomework.ReadsWebsites(config, Known));
+        Assert.Single(ChildHomework.ReadStamps(config, Known));
         var off = ChildHomework.SetOn(config, false);
         Assert.Null(off.HomeworkList);
-        Assert.False(ChildHomework.ReadsWebsites(off, Known));
+        Assert.Empty(ChildHomework.ReadStamps(off, Known));
         Assert.Empty(ChildHomework.SetOn(off, true).HomeworkList!.Sources);
     }
 
@@ -200,7 +200,7 @@ public class ChildHomeworkTests
     public void WhatIsSentIsOnlyEverShortPlainText()
     {
         var config = On(("go4schools", null));
-        var book = ChildHomework.Take(new(), config, Known, Found(config, Enumerable.Range(0, 500).Select(i => Task($"{i}", "Sci\u202Eence\r\n\tnow", null, new string('x', 5000))).ToArray()), At(16));
+        var book = ChildHomework.Take(new(), config, Known, Found(config, Enumerable.Range(0, ChildHomework.MostRead).Select(i => Task($"{i}", "Sci\u202Eence\r\n\tnow", null, new string('x', 5000))).ToArray()), At(16));
         Assert.Equal(ChildHomework.MostRead, book.Tasks.Count);
         Assert.Equal("Science now", book.Tasks[0].Subject);
         Assert.Equal(ChildHomework.MaxTitle, book.Tasks[0].Title.Length);
@@ -222,6 +222,57 @@ public class ChildHomeworkTests
         Refused(Task("", "Art", new(2036, 1, 1)));
         var full = Enumerable.Range(0, ChildHomework.MostTyped).Aggregate(new HomeworkBook(), (b, i) => ChildHomework.Add(b, Task("", $"Art {i}"), At(16), Utc));
         Assert.Throws<ArgumentException>(() => ChildHomework.Add(full, Task("", "Art"), At(16), Utc));
+    }
+
+    [Fact]
+    public void MoreThanFitsIsNotPassedOffAsAllOfIt()
+    {
+        var config = On(("go4schools", null));
+        var book = ChildHomework.Take(new(), config, Known, Found(config, Task("old", "Art")), At(16));
+        book = ChildHomework.Take(book, config, Known, Found(config, Enumerable.Range(0, ChildHomework.MostRead + 1).Select(i => Task($"{i}", "Art")).ToArray()), At(17));
+        Assert.Equal("old", Assert.Single(book.Tasks).Key);
+        Assert.Equal(HomeworkProblem.NotRead, book.Problems["go4schools"]);
+    }
+
+    [Fact]
+    public void TickingMakesRoomForMore()
+    {
+        var (config, book) = (On(), new HomeworkBook());
+        for (var i = 0; i < 400; i++)
+        {
+            book = ChildHomework.Add(book, Task("", $"Art {i}"), At(9).AddMinutes(i), Utc);
+            book = ChildHomework.Tick(book, config, Known, book.Tasks[^1].Key, true, At(9).AddMinutes(i), Utc);
+        }
+        Assert.InRange(book.Tasks.Count, 1, 101);
+        Assert.InRange(book.Done.Count, 1, 101);
+    }
+
+    [Fact]
+    public void AReminderOnlyBecomesReadWhenAParentAgrees()
+    {
+        var config = On(("sparxmaths", DayOfWeek.Wednesday));
+        var sparx = Known.Find("sparxmaths")!;
+        var read = Known with { Providers = new() { sparx with { Kind = HomeworkProvider.Read, Reading = Go.Reading } } };
+        Assert.True(ChildHomework.Card(config, new(), read, At(16), Utc)!.Sources[0].ParentNeeded);
+        Assert.Empty(ChildHomework.ReadStamps(config, read));
+        Assert.Single(ChildHomework.ReadStamps(ChildHomework.AddSource(config, read, "sparxmaths", null), read));
+    }
+
+    private const string Stamp = "0123456789abcdef0123456789abcdef";
+
+    [Theory]
+    [InlineData(@"""C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1.2\msedgewebview2.exe"" --embedded-browser-webview=1 --webview-exe-name=FocusGuard.Tray.exe --user-data-dir=""C:\Users\Sam Lee\AppData\Local\FocusGuard\Homework\0123456789abcdef0123456789abcdef\EBWebView"" --lang=en-GB", true)]
+    [InlineData(@"msedgewebview2.exe ""--user-data-dir=C:\Users\Sam Lee\AppData\Local\FocusGuard\Homework\0123456789abcdef0123456789abcdef\EBWebView""", true)]
+    [InlineData(@"msedgewebview2.exe --user-data-dir=C:\Users\sam\AppData\Local\FocusGuard\Homework\ffffffffffffffffffffffffffffffff\EBWebView", false)]
+    [InlineData(@"msedgewebview2.exe --user-data-dir=C:\Users\sam\Other\EBWebView", false)]
+    [InlineData(@"msedgewebview2.exe", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void OnlyABrowserWithASignInFolderInUseIsOurs(string? line, bool ours)
+    {
+        Assert.Equal(ours, ChildHomework.IsOwnBrowser(line, new[] { Stamp }));
+        Assert.False(ChildHomework.IsOwnBrowser(line, Array.Empty<string>()));
+        if (ours) foreach (var extra in new[] { "--remote-debugging-port=9222", "\"--load-extension=C:\\a b\"", "--proxy-server=x", @"--user-data-dir=C:\x" }) Assert.False(ChildHomework.IsOwnBrowser($"{line} {extra}", new[] { Stamp }), extra);
     }
 
     // ---------- Reading a page ----------
@@ -265,7 +316,7 @@ public class ChildHomeworkTests
         var sparx = Known.Find("sparxmaths")!;
         Assert.False(sparx.IsRead);
         Assert.Null(sparx.Reading);
-        Assert.False(ChildHomework.ReadsWebsites(On(("sparxmaths", DayOfWeek.Monday)), Known));
+        Assert.Empty(ChildHomework.ReadStamps(On(("sparxmaths", DayOfWeek.Monday)), Known));
         var config = On(("sparxmaths", DayOfWeek.Monday));
         Assert.Throws<ArgumentException>(() => ChildHomework.Take(new(), config, Known, new() { Source = "sparxmaths", Stamp = config.HomeworkList!.Sources[0].Stamp }, At(16)));
     }
@@ -304,7 +355,7 @@ public class ChildHomeworkTests
         foreach (var json in new[]
                  {
                      List(good, 0), List(good, kind: "ai-sites"), List(""), List($"{good},{good}"), List("null"), List(Reminder("hw.example.com", "http://hw.example.com/")), List(Reminder("hw.example.com", "https://other.example.com/")),
-                     List(good.Replace("\"id\":\"a\"", "\"id\":\"../a\"")), List(good.Replace("\"subject\":\"Maths\",", "")), List(good.Replace("reminder", "read")), List(good.Replace("}", ",\"signIn\":[\"login.live.com\"]}")),
+                     List(good.Replace("\"id\":\"a\"", "\"id\":\"../a\"")), List(good.Replace("\"subject\":\"Maths\",", "")), List(good.Replace("reminder", "read")), List(good.Replace("[\"hw", "[null,\"www.youtube.com\",\"hw")), List(good.Replace("}", ",\"signIn\":[\"login.live.com\"]}")),
                      Json(Go with { SignIn = new() { "login.example.com" } }), Json(Go with { SignInPath = "/" }), Json(Go with { SignInPath = "/students" }), Json(Go with { Reading = Go.Reading! with { Rows = "" } }), Json(Go with { Reading = null }),
                  }) Assert.Throws<InvalidDataException>(() => Parse(json));
         Assert.NotNull(Parse(Json(Go)));

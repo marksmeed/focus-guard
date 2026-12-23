@@ -86,10 +86,17 @@ if (-not $KeepSettings) {
 }
 # The sign-ins to homework websites, in each account's own folder. A link there could point anywhere, so it is left alone.
 Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue | ForEach-Object {
-    $own = Join-Path $_.GetValue('ProfileImagePath') 'AppData\Local\FocusGuard'
+    $profileFolder = $_.GetValue('ProfileImagePath')
+    if (-not $profileFolder) { return }
+    $own = Join-Path $profileFolder 'AppData\Local\FocusGuard'
     $signIns = Join-Path $own 'Homework'
     if ((Test-Path $signIns) -and -not (@($own, $signIns) | Where-Object { (Get-Item $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint })) {
-        Remove-Item -Recurse -Force $signIns -ErrorAction SilentlyContinue
+        # Its browser can take a few seconds to close after the tray has.
+        for ($try = 0; $try -lt 10 -and (Test-Path $signIns); $try++) {
+            if ($try) { Start-Sleep -Seconds 1 }
+            try { [IO.Directory]::Delete($signIns, $true) } catch { }
+        }
+        if (Test-Path $signIns) { Write-Warning "Windows wouldn't delete $signIns. Restart the PC, then delete that folder yourself." }
     }
 }
 foreach ($mode in 'Minimal', 'Network') {

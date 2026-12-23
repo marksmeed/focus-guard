@@ -365,6 +365,32 @@ internal static class NativeMethods
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(IntPtr process, int kind, ref IntPtr value, int size, IntPtr returned);
 
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr value, int size, out int needed);
+
+    /// <summary>The command line a program was started with, or null when Windows doesn't say.</summary>
+    public static string? CommandLine(int processId)
+    {
+        const int commandLine = 60;
+        var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return null;
+        var buffer = IntPtr.Zero;
+        try
+        {
+            NtQueryInformationProcess(process, commandLine, IntPtr.Zero, 0, out var size);
+            if (size is <= 0 or > 1024 * 1024) return null;
+            buffer = Marshal.AllocHGlobal(size);
+            if (NtQueryInformationProcess(process, commandLine, buffer, size, out _) != 0) return null;
+            // A UNICODE_STRING: its length in bytes, then a pointer to the text, which follows in the same buffer.
+            return Marshal.ReadIntPtr(buffer, IntPtr.Size) is var text && text != IntPtr.Zero ? Marshal.PtrToStringUni(text, (ushort)Marshal.ReadInt16(buffer) / 2) : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            CloseHandle(process);
+        }
+    }
+
     /// <summary>
     /// Whether the file at this path is the one the process was started from. Windows can keep giving the old path after a
     /// folder is renamed, so the path alone doesn't say. Also yes for a program that has closed and for one that

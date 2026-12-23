@@ -8,7 +8,7 @@ internal sealed class HomeworkListPage : Card
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
     private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
-    private readonly Label _about = Theme.Label("Shows your child’s homework on their own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools. It stays on this PC.", Theme.Body, Theme.TextSecondary);
+    private readonly Label _about = Theme.Label("Shows your child’s homework on their own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools. It stays on this PC, and everyone who uses this PC sees the same list.", Theme.Body, Theme.TextSecondary);
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly Lazy<bool> _webView = new(HomeworkWeb.Installed);
     private string _shown = "?";
@@ -76,7 +76,7 @@ internal sealed class HomeworkListPage : Card
         text.Controls.Add(name);
         var missing = website.IsRead && !_webView.Value;
         text.Controls.Add(Theme.Label(
-            used?.ParentNeeded == true ? $"It now also uses {string.Join(" and ", website.AllAddresses())}. Nothing is read until you allow that."
+            used?.ParentNeeded == true ? $"This has changed since you added it. {(website.IsRead ? $"FocusGuard would read it, and open {string.Join(", ", website.AllAddresses())}" : "It would be a weekly reminder")}. Nothing happens until you allow that."
             : missing ? "This PC needs Microsoft Edge WebView2 to read this website. It is free, from Microsoft. Open this page again afterwards."
             : website.IsRead ? "FocusGuard reads the list about once an hour. Your child signs in once, from their own page, on the website itself. FocusGuard doesn’t keep the password, and it can’t change anything there."
             : "A reminder every week, on the day it is due. FocusGuard doesn’t look at this website.", Theme.Body, Theme.TextSecondary));
@@ -102,7 +102,7 @@ internal sealed class HomeworkListPage : Card
         if (used?.ParentNeeded == true)
         {
             var allow = new FlatButton("Allow", FlatButton.Kind.Primary);
-            allow.Click += async (_, _) => await AddAsync(website, used.Day, $"{website.Name}’s new address is allowed.");
+            allow.Click += async (_, _) => await AddAsync(website, used.Day ?? (days is null ? null : Week[days.SelectedIndex]), $"{website.Name} is allowed.");
             buttons.Controls.Add(allow);
         }
         if (used is null && !missing)
