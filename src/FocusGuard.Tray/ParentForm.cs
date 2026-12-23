@@ -1263,11 +1263,11 @@ internal sealed class ParentForm : ChromeForm
         listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         listGrid.Controls.Add(Theme.Label("Lists", Theme.CardTitle), 0, 0);
         listGrid.SetColumnSpan(listGrid.GetControlFromPosition(0, 0)!, 2);
-        _listNames.Margin = new Padding(0, 6, 12, 0);
-        _listVersions.Margin = new Padding(0, 6, 0, 0);
+        _listNames.Margin = new Padding(3, 6, 12, 0);
+        _listVersions.Margin = new Padding(0, 6, 3, 0);
         _listVersions.TextAlign = ContentAlignment.TopRight;
         _listVersions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
-        _listsNote.Margin = new Padding(0, 8, 0, 0);
+        _listsNote.Margin = new Padding(3, 8, 0, 0);
         listGrid.Controls.Add(_listNames, 0, 1);
         listGrid.Controls.Add(_listVersions, 1, 1);
         listGrid.Controls.Add(_listsNote, 0, 2);
