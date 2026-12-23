@@ -7,7 +7,7 @@ internal sealed class HolidaysPage : UserControl
 {
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
-    private readonly TextBox _name = new() { Width = 250, MaxLength = SpecialDays.MaxNameLength, Font = Theme.Body, AccessibleName = "Name", PlaceholderText = "Christmas holidays, birthday…" };
+    private readonly TextBox _name = new() { Width = 360, MaxLength = SpecialDays.MaxNameLength, Font = Theme.Body, AccessibleName = "Name", PlaceholderText = "Christmas holidays, birthday…" };
     private readonly DateTimePicker _from = Picker("First day"), _to = Picker("Last day");
     private readonly FlatButton _add = new("Add", FlatButton.Kind.Primary) { Margin = new Padding(0, 22, 0, 0) };
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
@@ -18,7 +18,7 @@ internal sealed class HolidaysPage : UserControl
 
     private static DateTimePicker Picker(string name) => new()
     {
-        Format = DateTimePickerFormat.Custom, CustomFormat = "ddd d MMM yyyy", Width = 160, Font = Theme.Body, AccessibleName = name, MinDate = DateTime.Today.AddDays(-1),
+        Format = DateTimePickerFormat.Custom, CustomFormat = "ddd d MMM yyyy", Width = 180, Font = Theme.Body, AccessibleName = name, MinDate = DateTime.Today.AddDays(-1),
     };
 
     public HolidaysPage(Func<IpcRequest, Task<IpcResponse>> ask, Action<bool, string?> say)
@@ -36,8 +36,12 @@ internal sealed class HolidaysPage : UserControl
         // The last day follows the first, so one day needs only one choice.
         _from.ValueChanged += (_, _) => { if (_to.Value.Date < _from.Value.Date) _to.Value = _from.Value; };
         _add.Click += async (_, _) => await AddAsync();
-        var row = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.CardBg };
-        row.Controls.AddRange(new Control[] { Field("Name", _name), Field("First day", _from), Field("Last day", _to), _add });
+        // Two fixed lines rather than one wrapping row: a wrapping row doesn't tell the card it got taller,
+        // so the second line was cut off at the panel's usual width.
+        var dates = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = new Padding(0, 8, 0, 0) };
+        dates.Controls.AddRange(new Control[] { Field("First day", _from), Field("Last day", _to), _add });
+        var row = new FlowLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg };
+        row.Controls.AddRange(new Control[] { Field("Name", _name), dates });
         var add = new Card { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         add.Controls.Add(row);
 

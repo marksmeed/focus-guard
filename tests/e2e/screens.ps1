@@ -387,7 +387,13 @@ function ShieldIcon {
     $ui::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
         Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
         ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
-        Where-Object { $_.Current.Name -like 'FocusGuard:*' -and -not $_.Current.IsOffscreen } | Select-Object -First 1
+        Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+}
+function TrayNames {
+    $ui::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
+        ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
+        Where-Object { $_.Current.Name } | ForEach-Object { "$($_.Current.ClassName) '$($_.Current.Name)' offscreen=$($_.Current.IsOffscreen)" }
 }
 function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
 Extra 'day-holiday' {
@@ -397,7 +403,7 @@ Extra 'day-holiday' {
             Where-Object { $_.Current.Name -match 'hidden icons|Notification Chevron' } | Select-Object -First 1
         if ($more) { ClickMiddle $more; $icon = ShieldIcon }
     }
-    if (-not $icon) { WholeScreen 'missing-shield-icon'; throw 'The shield icon is not by the clock' }
+    if (-not $icon) { WholeScreen 'missing-shield-icon'; Write-Host ('Near the clock: ' + ((TrayNames) -join ' | ')); throw 'The shield icon is not by the clock' }
     ClickMiddle $icon
 } $day
 Extra 'day-ask' { Press $day 'Ask for more time' } $day
