@@ -177,6 +177,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
+            case IpcCommands.LookInGroup:
             case IpcCommands.SetSiteDefault:
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
@@ -309,6 +310,9 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => SetSiteGroup(request, now, phone),
         IpcCommands.RemoveSite => RemoveSite(request, now, phone),
+        IpcCommands.LookInGroup => SiteListGroups.FromId(request.Site) is { } inside
+            ? IpcResponse.Success(null) with { Contents = SiteListLook.Look(_runtime.Config, _runtime.SiteLists, inside, request.ItemName) }
+            : IpcResponse.Fail("That group no longer exists."),
         IpcCommands.SetSiteDefault => SetSiteDefault(request, now, phone),
         IpcCommands.VerifyPin => ParentPanelOpened(now),
         IpcCommands.EndMaintenance => EndMaintenance(now),

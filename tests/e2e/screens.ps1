@@ -348,6 +348,25 @@ Press $panel 'All' $rowTick $firstRow
 Extra 'websites-add-menu' { Press $panel "Add$([char]0x2026)" -150; Keys 'example.com'; Press $panel "Add$([char]0x2026)" }
 Keys '{ESC}'
 
+# What is in a ready-made group. "See what's in it" follows the small line of the group's row, so it starts further left after
+# a shorter line.
+function OpenSiteGroup([string] $name, [int] $right) {
+    Press $panel 'Websites'
+    Press $panel 'Search websites'
+    Keys '^a'; Keys $name
+    Press $panel 'All' $right 101
+    Start-Sleep 1
+}
+Extra 'websites-group-row' { Press $panel 'Search websites'; Keys 'AI helpers' }
+Extra 'site-group-short' { OpenSiteGroup 'AI helpers' 260 }
+Extra 'site-group-short-menu' { Press $panel 'Search this group'; Keys 'chatgpt'; Press $panel 'Search this group' 330 90 }
+Keys '{ESC}'
+Extra 'site-group-long' { OpenSiteGroup 'Dating' 205 }
+Extra 'site-group-long-found' { Press $panel 'Type a website, e.g. example.com'; Keys 'tinder.com'; Press $panel 'Check' }
+Extra 'site-group-long-not' { Press $panel 'Type a website, e.g. example.com'; Keys '^a'; Keys 'chess.com'; Press $panel 'Check' }
+Press $panel 'Websites'
+Press $panel 'Search websites'; Keys '^a'; Keys '{DEL}'
+
 Press $panel 'Group times'
 Extra 'schedule-custom-limit' { Press $panel 'School days' 525 } 'FocusGuard'
 Extra 'schedule-unsaved' { Press $panel 'After school' }
