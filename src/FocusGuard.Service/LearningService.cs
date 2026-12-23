@@ -31,6 +31,7 @@ public sealed class LearningService : BackgroundService
     private readonly ILogger<LearningService> _log;
     private readonly long _started = Environment.TickCount64;
     private long _countedAt = long.MinValue / 2;
+    private bool _lookedAt;
     private long _sendAt;
     private DateTimeOffset? _nothingToSendSince;
     private (bool Soon, DateTimeOffset? From) _yes;
@@ -75,11 +76,12 @@ public sealed class LearningService : BackgroundService
     private void FollowLearning(DateTimeOffset now)
     {
         var tell = Learning.ShouldTell(_runtime.Config, _runtime.State.LearningToldAt, now, _runtime.State.LearningReadyAt);
-        if (!tell && Environment.TickCount64 - _countedAt < CountEvery.TotalMilliseconds) return;
-        _countedAt = Environment.TickCount64;
+        var looked = _runtime.AppsLookedAt;
+        if (!tell && looked == _lookedAt && Environment.TickCount64 - _countedAt < CountEvery.TotalMilliseconds) return;
+        (_countedAt, _lookedAt) = (Environment.TickCount64, looked);
         var found = _runtime.WhatWeFound(now);
         var config = _runtime.Config;
-        if (!Learning.IsEarly(config, _runtime.State.LearningReadyAt, now) && now < config.Learning?.Until && Learning.IsReady(config, found, now))
+        if (looked && !Learning.IsEarly(config, _runtime.State.LearningReadyAt, now) && now < config.Learning?.Until && Learning.IsReady(config, found, now))
         {
             _runtime.UpdateState(s => s with { LearningReadyAt = now });
             tell = Learning.ShouldTell(config, _runtime.State.LearningToldAt, now, now);

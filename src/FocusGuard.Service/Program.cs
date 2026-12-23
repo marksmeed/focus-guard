@@ -20,6 +20,8 @@ if (args.Length > 0 && args[0] == "configure")
     return CliCommands.Configure(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "verify-pin")
     return CliCommands.VerifyPin(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "watch-setup" && OperatingSystem.IsWindows())
+    return SetupWatch.Run(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "check-app" && OperatingSystem.IsWindows())
     return CliCommands.CheckApp(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "check-webview" && OperatingSystem.IsWindows())

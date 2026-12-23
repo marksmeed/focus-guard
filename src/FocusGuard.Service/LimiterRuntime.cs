@@ -1281,11 +1281,16 @@ public sealed class LimiterRuntime
         _todayAt = DateTimeOffset.MinValue;
     }
 
+    /// <summary>The installed programs have been listed and sorted since FocusGuard started.</summary>
+    public bool AppsLookedAt { get => _appsLookedAt; private set => _appsLookedAt = value; }
+    private volatile bool _appsLookedAt;
+
     /// <summary>
     /// Sorting the apps already on a new PC is part of setting it up, so none of that counts as a change to look at.
     /// </summary>
     public void FirstLookDone()
     {
+        AppsLookedAt = true;
         lock (_gate) if (_state.ChangesSeenUpTo is not null) return;
         UpdateState(s => s.ChangesSeenUpTo is null ? s with { ChangesSeenUpTo = TrustedClock.Now } : s);
         _todayAt = DateTimeOffset.MinValue;
@@ -1378,6 +1383,7 @@ public sealed class LimiterRuntime
         List<SeenApp> apps;
         LimiterConfig config;
         CategoryList categories;
+        var complete = AppsLookedAt;
         lock (_gate)
         {
             (config, categories) = (_config, _categories);
@@ -1441,7 +1447,7 @@ public sealed class LimiterRuntime
         }
         lock (_gate)
             (_suggestionsWaiting, _stillChecking, _stillUnknown) =
-                (ProgramGuide.Waiting(items, config.Groups), Learning.StillChecking(config, items), items.Count(i => i.StaysOpen));
+                (ProgramGuide.Waiting(items, config.Groups), complete ? Learning.StillChecking(config, items) : null, items.Count(i => i.StaysOpen));
         return items;
     }
 
@@ -1543,6 +1549,7 @@ public sealed class LimiterRuntime
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
+                AppsLookedAt = AppsLookedAt,
                 DefaultGroup = _config.DefaultGroup,
                 Learning = _config.Learning is { } plan ? new LearningInfo
                 {

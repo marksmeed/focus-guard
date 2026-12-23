@@ -426,13 +426,15 @@ function checkedText({ suggestions = 0, unknown = 0 }) {
     unknown === 0 ? '' : unknown === 1 ? ' That one stays open until you decide.' : ` Those ${unknown} stay open until you decide.`}`;
 }
 
-const startBlocking = busy(async () => {
+/** Always says first what will happen. It only makes the rules stricter, so it needs no PIN. */
+function startBlocking() {
+  const target = pc;
   const { learning, defaultGroup } = now();
   const waiting = learning.suggestions ? `${learning.suggestions === 1 ? '1 suggestion is' : `${learning.suggestions} suggestions are`} still waiting in the Parent panel on the PC. ` : '';
-  if (await sure('Start blocking now?', `${waiting}${pcName()} first checks what is running, and programs it doesn’t know stay open until you sort them. ${defaultGroup === 'Always'
-    ? 'Other programs on no list can still be opened, because that is your setting.' : 'After that, any other program on no list is closed when it’s opened.'}`, 'Start blocking', false))
-    await tell({ do: 'endLearning' }, 'Blocking has started.');
-});
+  sheet('Start blocking now?', [h('p', {}, `${waiting}${pcName()} first checks what is running, and programs it doesn’t know stay open until you sort them. ${defaultGroup === 'Always'
+    ? 'Other programs on no list can still be opened, because that is your setting.' : 'After that, any other program on no list is closed when it’s opened.'}`),
+    h('button', { class: 'primary', onclick: busy(async () => { closeSheet(); await tell({ do: 'endLearning' }, 'Blocking has started.', target); }) }, 'Start blocking')]);
+}
 
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {

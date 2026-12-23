@@ -69,11 +69,23 @@ internal sealed class BlockedDialog : ChromeForm
     private bool _asked;
     private bool _promptOpen;
 
-    public BlockedDialog()
+    /// <summary>Set for the example a parent can look at from Setup: its buttons only say what they would do.</summary>
+    private readonly bool _example;
+
+    /// <summary>"See it work" at the end of Setup: the message the child would get, about a program that isn't being closed.</summary>
+    public static BlockedDialog Example(StatusInfo? status)
     {
+        var dialog = new BlockedDialog($"Example: this is what {(status is null ? null : FirstLook.Child(status)) ?? "your child"} sees");
+        dialog.Add(new[] { FirstLook.Example(status) });
+        return dialog;
+    }
+
+    public BlockedDialog(string? example = null)
+    {
+        _example = example is not null;
         Text = "FocusGuard";
         Icon = SystemIcons.Shield;
-        _strip = new TitleBar(this, "FocusGuard", Theme.Warn);
+        _strip = new TitleBar(this, example ?? "FocusGuard", Theme.Warn);
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         BackColor = Color.White;
@@ -306,6 +318,11 @@ internal sealed class BlockedDialog : ChromeForm
 
     private async Task AskAsync()
     {
+        if (_example)
+        {
+            ShowExample("This would ask you for more time, on this PC and on your phone if you connect one. Nothing was sent, as this is only an example.");
+            return;
+        }
         var minutes = Minutes;
         var chosen = Chosen();
         if (chosen.Count == 0) { Say("Tick at least one first."); return; }
@@ -328,8 +345,20 @@ internal sealed class BlockedDialog : ChromeForm
         Rebuild();
     }
 
+    private void ShowExample(string text)
+    {
+        _result.ForeColor = Theme.Ok;
+        _result.Text = text;
+        Rebuild();
+    }
+
     private async Task ParentAllowAsync()
     {
+        if (_example)
+        {
+            ShowExample("You would type your PIN here to allow it for that long. Nothing was changed, as this is only an example.");
+            return;
+        }
         string? error = null;
         var minutes = Minutes;
         var chosen = Chosen();

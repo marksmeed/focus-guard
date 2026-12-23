@@ -344,6 +344,16 @@ internal static class Program
             SaveWindow("time-left-pc", bar);
             bar.Set(new(), null);
             if (bar.Visible) Fault("time-left: it stays after nothing is closing");
+            using (var example = BlockedDialog.Example(null))
+            {
+                example.Show();
+                SaveWindow("example-message", example);
+                foreach (var (name, action) in new[] { ("example-asked", "AskAsync"), ("example-parent", "ParentAllowAsync") })
+                {
+                    typeof(BlockedDialog).GetMethod(action, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(example, null);
+                    SaveWindow(name, example);
+                }
+            }
             using (var popUp = new BlockedDialog())
             {
                 popUp.Add(new[] { new NoticeItem("game", "Minecraft", NoticeKind.EndingSoon) { ClosesAt = DateTimeOffset.Now.AddMinutes(5) } });

@@ -412,6 +412,8 @@ internal sealed class ParentForm : ChromeForm
         _endLearning.Margin = new Padding(0, 0, 12, 0);
         _startNow.Margin = new Padding(0, 6, 0, 0);
         _keepLearning.Margin = new Padding(0, 6, 0, 0);
+        _keepLearning.AutoSize = true;
+        _keepLearning.Font = Theme.Body;
         _keepLearning.Visible = false;
         _toggle.Margin = new Padding(3, 6, 3, 3);
         statusGrid.Controls.Add(_statusBadge, 0, 0);
