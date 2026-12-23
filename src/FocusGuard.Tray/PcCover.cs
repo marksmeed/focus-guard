@@ -14,9 +14,11 @@ internal sealed class PcCover : Form
 {
     private enum View { Clock, Ask, Allow }
 
+    /// <summary>Text on a small screen stays at least this many pixels high.</summary>
+    private const float Smallest = 13f;
     private const int CardWide = 480;
     private const int Side = 32;
-    private const int Inside = CardWide - 2 * Side;
+    internal const int Inside = CardWide - 2 * Side;
 
     private readonly Countdown _countdown;
     private readonly DateTimeOffset? _opensAt;
@@ -69,6 +71,7 @@ internal sealed class PcCover : Form
         BackColor = Theme.AccentDark;
         Font = Theme.Body;
         StartPosition = FormStartPosition.Manual;
+        if (only is { } bigger) MaximumSize = bigger.Size; // Windows keeps a window to the size of the screens unless told otherwise.
         Bounds = Area;
 
         _date = new SkyText(this);
@@ -88,7 +91,9 @@ internal sealed class PcCover : Form
         _detail.Margin = new Padding(0, 4, 0, 18);
         _pinRow.Controls.AddRange(new Control[] { _pin, _allow });
         _card = new SkyCard(this) { Padding = new Padding(Side, 28, Side, 24), Visible = false };
-        _card.Controls.AddRange(new Control[] { _title, _detail, Theme.Label("For how long", Theme.BodyBold), _minutes, _pinLabel, _pinRow, _ask, _result, _back });
+        // Each in its own row: Windows can change the order of controls that are hidden and shown again.
+        var rows = new Control[] { _title, _detail, Theme.Label("For how long", Theme.BodyBold), _minutes, _pinLabel, _pinRow, _ask, _result, _back };
+        for (var i = 0; i < rows.Length; i++) _card.Controls.Add(rows[i], 0, i);
         foreach (Control c in _card.Controls) c.Margin = new Padding(0, c.Margin.Top, 0, c.Margin.Bottom);
         _card.SizeChanged += (_, _) => PlaceCard();
         Controls.AddRange(new Control[] { _date, _clock, _hello, _opens, _note, _askForMore, _parent, _card, _lock });
@@ -187,8 +192,9 @@ internal sealed class PcCover : Form
         SuspendLayout();
         void Line(SkyText text, float top, float tall, float size, string family, bool strong)
         {
-            text.SetFont(family, size * scale, strong);
-            text.Bounds = new Rectangle(main.X + Px(24), main.Y + Px(top), main.Width - 2 * Px(24), Px(tall));
+            var pixels = Math.Max(Smallest, size * scale);
+            text.SetFont(family, pixels, strong);
+            text.Bounds = new Rectangle(main.X + Px(24), main.Y + Px(top), main.Width - 2 * Px(24), Math.Max(Px(tall), (int)(Smallest * 1.4f)));
         }
         Line(_date, 66, 30, 22, SkyText.Plain, true);
         Line(_hello, 300, 44, 34, SkyText.Plain, true);
@@ -208,7 +214,7 @@ internal sealed class PcCover : Form
             _clock.Bounds = new Rectangle(main.X + Px(48), main.Y + Px(26), Px(180), Px(76));
         }
         var tall = Px(48);
-        foreach (var button in new[] { _askForMore, _parent }) button.SetSize(17 * scale, Px(26), tall);
+        foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest, 17 * scale), Px(26), tall);
         var gap = Px(14);
         var x = main.X + (main.Width - _askForMore.Width - gap - _parent.Width) / 2;
         var y = _lock.Top - Px(16) - tall;
@@ -499,15 +505,15 @@ internal sealed class SkyButton : Button
 }
 
 /// <summary>The white card on the sky, with round corners.</summary>
-internal sealed class SkyCard : FlowLayoutPanel
+internal sealed class SkyCard : TableLayoutPanel
 {
     private readonly PcCover _cover;
 
     public SkyCard(PcCover cover)
     {
         _cover = cover;
-        FlowDirection = FlowDirection.TopDown;
-        WrapContents = false;
+        ColumnCount = 1;
+        ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, PcCover.Inside));
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         BackColor = Color.White;
