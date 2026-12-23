@@ -27,6 +27,7 @@ internal static class Format
         NameStage.Due => "Its name is waiting its turn to be sent to us.",
         NameStage.Waiting => "Its name was sent to us and is waiting for an answer.",
         NameStage.Answered => "We looked this one up after its name was sent.",
+        NameStage.NotFound => "You can choose where it goes.",
         _ => "",
     };
 

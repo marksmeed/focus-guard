@@ -78,8 +78,8 @@ public class StarterAppsTests
         var folders = new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard");
         const string package = "Microsoft.ScreenSketch_10.2008.3001.0_x64__8wekyb3d8bbwe", path = @"C:\Program Files\WindowsApps\" + package + @"\ScreenSketch.exe";
         Assert.Equal(package, PcHelpers.PackageOf(path, folders));
-        Assert.True(PcHelpers.IsShown(path, folders));
-        Assert.False(PcHelpers.IsShown(@"C:\Program Files\WindowsApps\Microsoft.SecHealthUI_1.0.0.0_x64__8wekyb3d8bbwe\SecHealthUI.exe", folders));
+        Assert.True(PcHelpers.IsShown(path, folders, new ProgramLookup(_ => new ProgramFacts(null, ""), _ => null)));
+        Assert.False(PcHelpers.IsShown(@"C:\Program Files\WindowsApps\Microsoft.SecHealthUI_1.0.0.0_x64__8wekyb3d8bbwe\SecHealthUI.exe", folders, new ProgramLookup(_ => new ProgramFacts(null, ""), _ => null)));
         Assert.False(PcHelpers.IsHelper(path, folders, new ProgramLookup(_ => new ProgramFacts(null, ""), _ => null)));
     }
 
