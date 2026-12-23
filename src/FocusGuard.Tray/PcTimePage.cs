@@ -37,7 +37,7 @@ internal sealed class PcTimePage : UserControl
         _on.AccessibleName = onText.Text;
         _on.Toggled += (_, _) => { _on.Checked = !_on.Checked; Change(); };
         onRow.Controls.AddRange(new Control[] { _on, onText });
-        const string help = "At other times your child's account is locked. It isn't signed out, so nothing they had open is lost. Accounts FocusGuard doesn't limit aren't affected.";
+        const string help = "At other times your child's account is locked. It isn't signed out, so nothing they had open is lost. Accounts FocusCollie doesn't limit aren't affected.";
         var tip = new ToolTip();
         tip.SetToolTip(_on, help);
         tip.SetToolTip(onText, help);
@@ -128,7 +128,7 @@ internal sealed class PcTimePage : UserControl
         var response = await _ask(request);
         if (response.Confirm is { } question && !IsDisposed)
         {
-            if (MessageBox.Show(this, question, "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+            if (MessageBox.Show(this, question, "FocusCollie", MessageBoxButtons.YesNo, MessageBoxIcon.Warning, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
             response = await _ask(request with { Confirmed = true });
         }
         if (IsDisposed) return;

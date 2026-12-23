@@ -47,7 +47,7 @@ public sealed class ServiceHealth
         try
         {
             var safeMode = _role.IsEnforcer && InSafeMode();
-            if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
+            if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusCollie is still blocking.", TimeSpan.FromHours(1));
             if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
             if (_role.IsEnforcer) TellPutBack();
             var marker = MarkerPath(Me);
@@ -55,14 +55,14 @@ public sealed class ServiceHealth
             {
                 unclean = true;
                 if (_role.IsEnforcer)
-                    _runtime.Alert("unclean-stop", "FocusGuard",
-                        "FocusGuard stopped without closing properly, for example it was ended in Task Manager or the PC lost power.");
+                    _runtime.Alert("unclean-stop", "FocusCollie",
+                        "FocusCollie stopped without closing properly, for example it was ended in Task Manager or the PC lost power.");
             }
             File.WriteAllText(marker, DateTimeOffset.UtcNow.ToString("O"));
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Could not check how FocusGuard last stopped");
+            _log.LogWarning(ex, "Could not check how FocusCollie last stopped");
         }
         _lastAwake = NativeMethods.AwakeTime();
         StartRegistryWatch();
@@ -74,7 +74,7 @@ public sealed class ServiceHealth
     {
         var path = StartupCheck.NotePath(_runtime.DataDirectory);
         if (FocusGuard.Core.Recovery.Note.Load(path) is not { } note) return;
-        _runtime.Alert("put-back", "FocusGuard", note.Text(), TimeSpan.Zero);
+        _runtime.Alert("put-back", "FocusCollie", note.Text(), TimeSpan.Zero);
         File.Delete(path);
     }
 
@@ -94,7 +94,7 @@ public sealed class ServiceHealth
         {
             var gap = TimeSpan.FromTicks((long)(awake - _lastAwake));
             if (gap > TimeSpan.FromSeconds(60))
-                _runtime.Alert("paused-" + Me, "FocusGuard", $"FocusGuard was paused for {LimitedText(gap)}.");
+                _runtime.Alert("paused-" + Me, "FocusCollie", $"FocusCollie was paused for {LimitedText(gap)}.");
         }
         var wasPaused = _lastAwake != 0 && awake > _lastAwake && TimeSpan.FromTicks((long)(awake - _lastAwake)) > TimeSpan.FromSeconds(60);
         Beat(awake);
@@ -113,9 +113,9 @@ public sealed class ServiceHealth
             var first = _lastTaskCheck == DateTimeOffset.MinValue;
             _lastTaskCheck = now;
             if (HealthTask.Ensure(_log) is { } wrong && !first)
-                _runtime.Alert("health-task", "FocusGuard", wrong.Fixed
-                    ? $"FocusGuard's health check was {wrong.What}. It was put back."
-                    : $"FocusGuard's health check was {wrong.What}, and couldn't be put back.", TimeSpan.FromHours(1));
+                _runtime.Alert("health-task", "FocusCollie", wrong.Fixed
+                    ? $"FocusCollie's health check was {wrong.What}. It was put back."
+                    : $"FocusCollie's health check was {wrong.What}, and couldn't be put back.", TimeSpan.FromHours(1));
         }
     }
 
@@ -162,12 +162,12 @@ public sealed class ServiceHealth
                     string? path2 = null;
                     try { path2 = p.MainModule?.FileName; } catch { }
                     if (exe is not null && path2 is not null && !string.Equals(path2, exe, StringComparison.OrdinalIgnoreCase)) continue;
-                    _log.LogWarning("The other FocusGuard service isn't answering; restarting it");
+                    _log.LogWarning("The other FocusCollie service isn't answering; restarting it");
                     try { p.Kill(); } catch (Exception) { }
                 }
             }
             File.WriteAllText(path, awake.ToString(System.Globalization.CultureInfo.InvariantCulture)); // give it time to start again
-            _runtime.Alert("frozen", "FocusGuard", "Part of FocusGuard stopped answering (it may have been frozen), so it was restarted.");
+            _runtime.Alert("frozen", "FocusCollie", "Part of FocusCollie stopped answering (it may have been frozen), so it was restarted.");
         }
         catch (Exception ex)
         {
@@ -191,7 +191,7 @@ public sealed class ServiceHealth
             history.Save(path);
             if (tell.Count > 0)
                 _runtime.Alert("safe-mode-earlier", "Safe Mode",
-                    $"Windows was started in Safe Mode at {When(tell[^1])}. FocusGuard kept blocking.", TimeSpan.FromHours(1));
+                    $"Windows was started in Safe Mode at {When(tell[^1])}. FocusCollie kept blocking.", TimeSpan.FromHours(1));
         }
         catch (Exception ex)
         {
@@ -235,12 +235,12 @@ public sealed class ServiceHealth
             history.Save(path);
 
             if (missed.Count > 0)
-                _runtime.Alert("missed-starts", "FocusGuard", missed.Count == 1
-                    ? $"Windows was started at {When(missed[0])} without FocusGuard running."
-                    : $"Windows was started {missed.Count} times without FocusGuard running, the latest at {When(missed[^1])}.",
+                _runtime.Alert("missed-starts", "FocusCollie", missed.Count == 1
+                    ? $"Windows was started at {When(missed[0])} without FocusCollie running."
+                    : $"Windows was started {missed.Count} times without FocusCollie running, the latest at {When(missed[^1])}.",
                     TimeSpan.FromHours(1));
             if (cleared)
-                _runtime.Alert("log-cleared", "FocusGuard", "Someone cleared one of Windows' event logs.", TimeSpan.FromHours(1));
+                _runtime.Alert("log-cleared", "FocusCollie", "Someone cleared one of Windows' event logs.", TimeSpan.FromHours(1));
         }
         catch (Exception ex)
         {
@@ -341,7 +341,7 @@ public sealed class ServiceHealth
                 if (key is not null && key.GetValue("Start") is int start && start != 2)
                 {
                     key.SetValue("Start", 2, RegistryValueKind.DWord);
-                    _runtime.Alert("start-" + name, "FocusGuard", "Someone set part of FocusGuard not to start with Windows. It was put back.");
+                    _runtime.Alert("start-" + name, "FocusCollie", "Someone set part of FocusCollie not to start with Windows. It was put back.");
                 }
             }
             catch (Exception ex)
@@ -365,10 +365,10 @@ public sealed class ServiceHealth
             }
         }
         if (ClearDotNetSettings(_log) is { Count: > 0 } removed)
-            _runtime.Alert("dotnet-settings", "FocusGuard",
-                $"A Windows setting that can stop FocusGuard from starting was added ({string.Join(", ", removed.Take(3))}). It was removed.");
+            _runtime.Alert("dotnet-settings", "FocusCollie",
+                $"A Windows setting that can stop FocusCollie from starting was added ({string.Join(", ", removed.Take(3))}). It was removed.");
         foreach (var exe in ClearDebuggers(_log))
-            _runtime.Alert("debugger-" + exe, "FocusGuard", "Someone set Windows to stop FocusGuard's program from starting. It was put back.");
+            _runtime.Alert("debugger-" + exe, "FocusCollie", "Someone set Windows to stop FocusCollie's program from starting. It was put back.");
     }
 
     private const string EnvironmentPath = @"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";

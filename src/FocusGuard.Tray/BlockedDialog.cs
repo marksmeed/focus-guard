@@ -83,9 +83,9 @@ internal sealed class BlockedDialog : ChromeForm
     public BlockedDialog(string? example = null)
     {
         _example = example is not null;
-        Text = "FocusGuard";
-        Icon = SystemIcons.Shield;
-        _strip = new TitleBar(this, example ?? "FocusGuard", Theme.Warn);
+        Text = "FocusCollie";
+        Icon = Theme.AppIcon;
+        _strip = new TitleBar(this, example ?? "FocusCollie", Theme.Warn);
         StartPosition = FormStartPosition.CenterScreen;
         ShowInTaskbar = true;
         BackColor = Color.White;

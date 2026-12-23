@@ -12,7 +12,7 @@ namespace FocusGuard.Tray;
 internal sealed class TimeLeftWindow : Form
 {
     /// <summary>The Windows tests look for this.</summary>
-    public const string WindowTitle = "FocusGuard time left";
+    public const string WindowTitle = "FocusCollie time left";
     private const int WidestText = 640;
 
     private readonly TimeLeftBar _bar = new();

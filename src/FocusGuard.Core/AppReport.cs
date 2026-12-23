@@ -21,7 +21,7 @@ public static class AppReport
     public sealed record ClosedApp(SeenApp App, int Times, DateTimeOffset Last, bool Refused = false);
 
     /// <summary>What the history says about a program that Windows or the program itself didn't let FocusGuard close.</summary>
-    public const string CouldNotClose = "FocusGuard tried to close it, but it is protected, so it stayed open";
+    public const string CouldNotClose = "FocusCollie tried to close it, but it is protected, so it stayed open";
 
     /// <summary>The closed programs that belong in a report, most often closed first.</summary>
     public static List<ClosedApp> Closed(IEnumerable<SeenApp> apps, IEnumerable<ActivityEntry> activity)
@@ -47,9 +47,9 @@ public static class AppReport
         IReadOnlyList<SeenApp>? waiting = null)
     {
         var text = new StringBuilder();
-        text.AppendLine($"FocusGuard {version}, {windows}");
+        text.AppendLine($"FocusCollie {version}, {windows}");
         text.AppendLine($"Report made {Date(now)}");
-        text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.UnlistedGroup == Group.Always ? "allowed" : "blocked")}{(config.Learning is null ? "" : " while FocusGuard learns about this PC")}.");
+        text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.UnlistedGroup == Group.Always ? "allowed" : "blocked")}{(config.Learning is null ? "" : " while FocusCollie learns about this PC")}.");
         text.AppendLine();
         if (waiting is { Count: > 0 })
         {

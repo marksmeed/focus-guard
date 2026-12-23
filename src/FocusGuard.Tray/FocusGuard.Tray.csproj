@@ -11,6 +11,9 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FocusGuard.Tray</AssemblyName>
+    <ApplicationIcon>collie.ico</ApplicationIcon>
+    <!-- What Windows shows in Task Manager and on notifications. The file keeps its name, which installed PCs look for. -->
+    <AssemblyTitle>FocusCollie</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>
@@ -20,5 +23,10 @@
 
   <ItemGroup>
     <ProjectReference Include="..\FocusGuard.Core\FocusGuard.Core.csproj" />
+  </ItemGroup>
+  <!-- The FocusCollie logo: the window and tray icon, and the mark drawn in the teal header. -->
+  <ItemGroup>
+    <EmbeddedResource Include="collie.ico" LogicalName="collie.ico" />
+    <EmbeddedResource Include="collie-mark.png" LogicalName="collie-mark.png" />
   </ItemGroup>
 </Project>

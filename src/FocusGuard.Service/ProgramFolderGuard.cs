@@ -88,7 +88,7 @@ public sealed class ProgramFolderGuard : BackgroundService
             }
             catch (Exception ex)
             {
-                _log.LogWarning(ex, "Could not check FocusGuard's program files");
+                _log.LogWarning(ex, "Could not check FocusCollie's program files");
             }
             try { await Task.Delay(LockEvery, stoppingToken); } catch (OperationCanceledException) { break; }
         }
@@ -207,7 +207,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "The record of FocusGuard's program files couldn't be read; making a new one");
+            _log.LogWarning(ex, "The record of FocusCollie's program files couldn't be read; making a new one");
         }
 
         try
@@ -234,7 +234,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "Could not record FocusGuard's program files; will try again");
+            _log.LogWarning(ex, "Could not record FocusCollie's program files; will try again");
             return null;
         }
     }
@@ -247,8 +247,8 @@ public sealed class ProgramFolderGuard : BackgroundService
     {
         var made = RecoveryCopy.WasMade(_store.Directory);
         if (RecoveryCopy.Ensure(manifest, CopyPath, _log) && made)
-            _runtime.Alert("recovery-copy", "FocusGuard's files",
-                "Someone deleted or changed the second copy of FocusGuard that puts it back if it's removed. It was put right.", TimeSpan.FromMinutes(30));
+            _runtime.Alert("recovery-copy", "FocusCollie's files",
+                "Someone deleted or changed the second copy of FocusCollie that puts it back if it's removed. It was put right.", TimeSpan.FromMinutes(30));
 
         if (made && DateTime.UtcNow - _taskChecked < TimeSpan.FromMinutes(5)) return; // Checking it runs a program.
         var wrong = HealthTask.EnsureStartupCheck(_log);
@@ -256,7 +256,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         _taskChecked = DateTime.UtcNow;
         if (!made) RecoveryCopy.NoteMade(_store.Directory);
         else if (wrong is { } found)
-            _runtime.Alert("startup-check", "FocusGuard", $"FocusGuard's startup check was {found.What}. It was put back.", TimeSpan.FromHours(1));
+            _runtime.Alert("startup-check", "FocusCollie", $"FocusCollie's startup check was {found.What}. It was put back.", TimeSpan.FromHours(1));
     }
 
     private DateTime _taskChecked = DateTime.MinValue;
@@ -282,10 +282,10 @@ public sealed class ProgramFolderGuard : BackgroundService
         {
             Lock(_log, Folder);
             var putBack = PutBack(wrong);
-            _runtime.Alert("program-files", "FocusGuard's files",
+            _runtime.Alert("program-files", "FocusCollie's files",
             putBack == wrong.Count
-                ? $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). FocusGuard put them back."
-                : $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). Some couldn't be put back: run FocusGuard Setup again to repair it.",
+                ? $"Someone deleted or changed FocusCollie's program files ({Names(wrong.Select(f => f.Path))}). FocusCollie put them back."
+                : $"Someone deleted or changed FocusCollie's program files ({Names(wrong.Select(f => f.Path))}). Some couldn't be put back: run FocusCollie Setup again to repair it.",
             TimeSpan.FromMinutes(30));
         }
 
@@ -295,8 +295,8 @@ public sealed class ProgramFolderGuard : BackgroundService
         catch (Exception) { return; } // a folder inside can't be read yet; it is locked again next time
         var newExtras = found.Select(p => Path.GetRelativePath(Folder, p)).Where(p => !recorded.Contains(p)).Where(_extrasTold.Add).ToList();
         if (newExtras.Count > 0)
-            _runtime.Alert("program-files-added", "FocusGuard's files",
-                $"Files were added to FocusGuard's program folder: {Names(newExtras)}. They aren't part of FocusGuard.", TimeSpan.FromMinutes(30));
+            _runtime.Alert("program-files-added", "FocusCollie's files",
+                $"Files were added to FocusCollie's program folder: {Names(newExtras)}. They aren't part of FocusCollie.", TimeSpan.FromMinutes(30));
     }
 
     private static void RunTakeown(ILogger log, string path)
@@ -350,7 +350,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         Directory.CreateDirectory(Folder);
         Lock(_log, Folder);
         var putBack = PutBack(manifest.Files);
-        _runtime.Alert("program-files", "FocusGuard's files",
-            $"FocusGuard's program folder was removed or renamed. FocusGuard made it again ({putBack} of {manifest.Files.Count} files).", TimeSpan.FromMinutes(30));
+        _runtime.Alert("program-files", "FocusCollie's files",
+            $"FocusCollie's program folder was removed or renamed. FocusCollie made it again ({putBack} of {manifest.Files.Count} files).", TimeSpan.FromMinutes(30));
     }
 }

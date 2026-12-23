@@ -41,9 +41,9 @@ $record = ['at' => gmdate('c'), 'idea' => $idea, 'why' => $why, 'email' => $emai
 if (@file_put_contents($store . '/ideas.jsonl', json_encode($record, JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX) === false)
     reply(500, 'That didn’t save. Please try again.');
 
-$subject = 'FocusGuard idea: ' . mb_substr(preg_replace('/[\r\n]+/', ' ', $idea), 0, 80);
+$subject = 'FocusCollie idea: ' . mb_substr(preg_replace('/[\r\n]+/', ' ', $idea), 0, 80);
 $body = "Idea: $idea\r\n\r\nWhy: " . ($why === '' ? '(not given)' : $why) . "\r\n\r\nReply to: " . ($email === '' ? '(no email given)' : $email) . "\r\n";
-$headers = "From: FocusGuard website <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
+$headers = "From: FocusCollie website <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\n";
 if ($email !== '') $headers .= "Reply-To: $email\r\n";
 @mail('hello@focusguard.uk', '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $headers, '-fnoreply@focusguard.uk');
 reply(200);

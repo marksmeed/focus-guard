@@ -21,7 +21,7 @@ public static class MemorableWord
         if (plain.Length < MinLength) return $"Use at least {MinLength} characters. A few words together are fine.";
         if (plain.Length > MaxLength) return $"Use at most {MaxLength} characters.";
         if (plain.All(c => char.IsDigit(c) || char.IsPunctuation(c) || c == ' ')) return "Use letters as well as numbers, so it isn't a date or a phone number.";
-        if (plain.Distinct().Count() < 4 || plain is "password" or "password1" or "focusguard" or "memorable word") return "That's too easy to guess.";
+        if (plain.Distinct().Count() < 4 || plain is "password" or "password1" or "focusguard" or "focuscollie" or "memorable word") return "That's too easy to guess.";
         foreach (var name in names.Select(Tidy).Where(n => n.Length >= 3))
             if (plain.Contains(name) && plain.Length - name.Length < MinLength) return "That's too easy to guess, because it's mostly a name that shows on this PC.";
         return null;

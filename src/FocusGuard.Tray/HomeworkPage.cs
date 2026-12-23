@@ -215,7 +215,7 @@ internal sealed class HomeworkPage : UserControl
         _note.Text = _view == View.Add ? "Adding something here lets it work in homework mode. When it works at other times stays the same."
             : (open.Count > 0 ? $"New {string.Join(" and ", open)} that aren't on any list work too, because you allow those. Everything else closes."
                 : "Everything else closes while homework mode is on.")
-              + (status.Learning is null ? "" : " While FocusGuard is learning, programs it knows this PC needs stay open too.")
+              + (status.Learning is null ? "" : " While FocusCollie is learning, programs it knows this PC needs stay open too.")
               + (status.WebsitesOn ? "" : " Website rules are off, so every website opens.");
         _listCard.PerformLayout();
     }

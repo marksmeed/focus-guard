@@ -62,7 +62,7 @@ internal sealed class PcCover : Form
         _zoom = zoom ?? DeviceDpi / 96f;
         _now = now ?? (() => DateTimeOffset.Now);
         _words = PcCoverWords.For(_now(), _opensAt, _who);
-        Text = "FocusGuard account hours";
+        Text = "FocusCollie account hours";
         AutoScaleMode = AutoScaleMode.None; // It is laid out from the size of the screen instead.
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;

@@ -35,16 +35,16 @@ internal static class PipeClient
             await pipe.ConnectAsync(cts.Token);
             // The real FocusGuard runs as a Windows service, in session 0. Anything else answering on this name is an
             // impostor, so don't send it anything (it could be collecting the PIN).
-            if (!ServerIsService(pipe)) return IpcResponse.Fail("FocusGuard isn't running properly. Restart the PC.");
+            if (!ServerIsService(pipe)) return IpcResponse.Fail("FocusCollie isn't running properly. Restart the PC.");
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             await writer.WriteLineAsync(Ipc.Serialize(request));
             var line = await reader.ReadLineAsync(cts.Token);
-            return (line is null ? null : Ipc.Deserialize<IpcResponse>(line)) ?? IpcResponse.Fail("No reply from FocusGuard.");
+            return (line is null ? null : Ipc.Deserialize<IpcResponse>(line)) ?? IpcResponse.Fail("No reply from FocusCollie.");
         }
         catch (Exception)
         {
-            return IpcResponse.Fail("FocusGuard service is not running.");
+            return IpcResponse.Fail("FocusCollie service is not running.");
         }
     }
 }

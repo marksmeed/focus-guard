@@ -15,7 +15,7 @@
 
   const link = (rel, href) => document.head.append(Object.assign(document.createElement('link'), { rel, href }));
   const app = location.origin + location.pathname;
-  const name = look?.name ?? 'FocusGuard';
+  const name = look?.name ?? 'FocusCollie';
   link('apple-touch-icon', iconFile(look?.colour ?? 'teal'));
   link('manifest', iPhone && !installed && (code || look) ? 'data:application/manifest+json,' + encodeURIComponent(JSON.stringify({
     name, short_name: name, id: app, scope: app, start_url: app + code, display: 'standalone', background_color: '#FBFCFC', theme_color: '#FBFCFC',

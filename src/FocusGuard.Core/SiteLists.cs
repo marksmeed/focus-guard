@@ -202,7 +202,7 @@ public sealed class SiteLists
     /// <summary>Sites that are never taken from a list, because a mistake there would do too much harm.</summary>
     private static readonly HashSet<string> NeverListed = new()
     {
-        "focusguard.uk", "google.com", "google.co.uk", "googleapis.com", "gstatic.com", "microsoft.com", "microsoftonline.com", "office.com",
+        "focusguard.uk", "focuscollie.uk", "focuscollie.co.uk", "focuscollie.com", "google.com", "google.co.uk", "googleapis.com", "gstatic.com", "microsoft.com", "microsoftonline.com", "office.com",
         "live.com", "windows.com", "windowsupdate.com", "bbc.co.uk", "bbc.com", "gov.uk", "nhs.uk", "wikipedia.org", "apple.com",
         "cloudfront.net", "amazonaws.com", "cloudflare.com", "github.com",
     };

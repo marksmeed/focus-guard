@@ -108,7 +108,7 @@ public static class StartupCheck
 
     private static bool PutBack(Store store, ILogger log)
     {
-        log.LogWarning("FocusGuard isn't running and wasn't removed with the PIN; putting it back");
+        log.LogWarning("FocusCollie isn't running and wasn't removed with the PIN; putting it back");
         try { RegistryAccess.OwnWhatIsMade(); }
         catch (System.ComponentModel.Win32Exception ex) { log.LogWarning(ex, "Could not make SYSTEM the owner of new files"); }
         var files = PutFilesBack(log);
@@ -227,7 +227,7 @@ public static class StartupCheck
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException)
         {
-            log.LogWarning(ex, "Could not put back what starts FocusGuard");
+            log.LogWarning(ex, "Could not put back what starts FocusCollie");
         }
     }
 

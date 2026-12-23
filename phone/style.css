@@ -43,7 +43,7 @@ main.setup > .link:not(.back), .card > .link { display: block; margin: .5rem aut
 
 .top { display: flex; align-items: center; justify-content: space-between; min-height: 4rem; }
 .brand { display: flex; align-items: center; gap: .5rem; font-weight: 650; font-size: 1.125rem; }
-.brand .icon { width: 2rem; height: 2rem; color: var(--accent); }
+.brand .icon, .brand img { width: 2rem; height: 2rem; color: var(--accent); }
 .avatar { display: grid; place-items: center; width: 2.75rem; height: 2.75rem; border-radius: 50%; background: var(--accent-light); color: var(--accent-dark); font-weight: 700; }
 .avatar.asking { position: relative; }
 .avatar.asking::after { content: ''; position: absolute; top: 0; right: 0; width: .75rem; height: .75rem; border: 2px solid var(--card); border-radius: 50%; background: var(--stop); }

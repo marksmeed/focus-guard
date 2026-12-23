@@ -323,7 +323,7 @@ internal sealed class BrowserWatcher : IDisposable
     }
 
     /// <summary>For a debugger or a test to listen to. Windows passes it on and keeps nothing.</summary>
-    private static void Say(string what) => Trace.WriteLine("FocusGuard websites: " + what);
+    private static void Say(string what) => Trace.WriteLine("FocusCollie websites: " + what);
 
     private static void Kill(int processId)
     {

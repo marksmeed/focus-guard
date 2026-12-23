@@ -201,7 +201,7 @@ public static class UpdateApplier
         Thread.Sleep(TimeSpan.FromSeconds(10));
         using var enforcer = new ServiceController(ServiceRoles.EnforcerServiceName);
         if (enforcer.Status != ServiceControllerStatus.Running)
-            throw new InvalidOperationException("FocusGuard stopped soon after starting");
+            throw new InvalidOperationException("FocusCollie stopped soon after starting");
     }
 
     private static void TryStartServices()
@@ -228,13 +228,15 @@ public static class UpdateApplier
         }
     }
 
-    /// <summary>Keeps the version shown in Settings > Apps in step.</summary>
+    /// <summary>Keeps the name and version shown in Settings > Apps in step.</summary>
     private static void UpdateAppsListVersion()
     {
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard", writable: true);
             key?.SetValue("DisplayVersion", LimiterRuntime.AppVersion);
+            key?.SetValue("DisplayName", "FocusCollie");
+            key?.SetValue("Publisher", "FocusCollie");
         }
         catch (Exception ex)
         {

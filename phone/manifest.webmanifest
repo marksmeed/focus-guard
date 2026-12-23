@@ -1,6 +1,6 @@
 {
-  "name": "FocusGuard",
-  "short_name": "FocusGuard",
+  "name": "FocusCollie",
+  "short_name": "FocusCollie",
   "description": "Allow extra time and answer requests from your phone.",
   "id": "/app/",
   "start_url": "/app/",

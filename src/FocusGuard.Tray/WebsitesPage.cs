@@ -352,7 +352,7 @@ internal sealed class WebsitesPage : UserControl
             notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them under Rules for websites.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",
-                "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                "FocusCollie", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         await _send(new IpcRequest { Command = IpcCommands.SetWebsites, Enabled = on }, on ? "Website rules are on." : "Website rules are off.");
     }
 
@@ -360,7 +360,7 @@ internal sealed class WebsitesPage : UserControl
     {
         if (SiteNames.ToAdd(_add.Text) is not { } site)
         {
-            MessageBox.Show(this, "That doesn't look like a website. Try something like example.com.", "FocusGuard");
+            MessageBox.Show(this, "That doesn't look like a website. Try something like example.com.", "FocusCollie");
             _add.Focus();
             return;
         }

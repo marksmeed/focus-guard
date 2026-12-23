@@ -17,10 +17,14 @@ public static class SetupSignature
     private const string Purpose = "focusguard-setup:";
     private static readonly byte[] Mark = Encoding.ASCII.GetBytes("FGSETUP1");
 
-    /// <summary>True for a name Setup can have, such as "FocusGuard-Setup-0.7.2 (1).exe". Only these files are read.</summary>
+    /// <summary>
+    /// True for a name Setup can have, such as "FocusGuard-Setup-0.7.2 (1).exe" or "FocusCollie-Setup.exe". Only these files
+    /// are read. Older versions only know the first name, so the download keeps it until every PC knows both.
+    /// </summary>
     public static bool MayBeSetup(string path) =>
         path.Replace('/', '\\').Split('\\').Last() is var file &&
-        file.StartsWith("FocusGuard-Setup", StringComparison.OrdinalIgnoreCase) && file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
+        (file.StartsWith("FocusGuard-Setup", StringComparison.OrdinalIgnoreCase) || file.StartsWith("FocusCollie-Setup", StringComparison.OrdinalIgnoreCase)) &&
+        file.EndsWith(".exe", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// The Setups made before they were signed, by the SHA-256 of the whole file. They are only kept off the apps list: they

@@ -211,7 +211,7 @@ public sealed class UpdateService : BackgroundService
             return;
         }
 
-        _log.LogInformation("Downloading FocusGuard {Version}", manifest.Version);
+        _log.LogInformation("Downloading FocusCollie {Version}", manifest.Version);
         _runtime.UpdateStatus = $"Downloading version {manifest.Version}…";
         Directory.CreateDirectory(UpdatesDirectory);
         CleanOldDownloads();
@@ -268,8 +268,8 @@ public sealed class UpdateService : BackgroundService
         ServiceSecurity.Apply(ServiceSecurity.Default, _log);
 
         var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-        _log.LogWarning("Installing FocusGuard {Version}; the services will restart", manifest.Version);
-        _runtime.UpdateStatus = $"Installing version {manifest.Version}. FocusGuard will close and open again in about a minute.";
+        _log.LogWarning("Installing FocusCollie {Version}; the services will restart", manifest.Version);
+        _runtime.UpdateStatus = $"Installing version {manifest.Version}. FocusCollie will close and open again in about a minute.";
         _runtime.UpdatingTo = manifest.Version;
         // Give the tray a moment to see this and tell the parent what is about to happen.
         await Task.Delay(TimeSpan.FromSeconds(4), ct);

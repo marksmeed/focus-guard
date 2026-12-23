@@ -19,9 +19,9 @@ public static class FirstLook
         {
             var one = status.Phones.Count == 1;
             lines.Add(new("phone", one ? $"{status.Phones[0].Name} is connected" : $"{status.Phones.Count} phones are connected",
-                !status.Phones.Any(p => p.Alerts) ? "Turn on alerts in the app to hear when FocusGuard needs you."
+                !status.Phones.Any(p => p.Alerts) ? "Turn on alerts in the app to hear when FocusCollie needs you."
                     : status.Learning is null ? "You can answer requests and give extra time from anywhere."
-                    : $"We’ll send a message to {(one ? "it" : "them")} when FocusGuard is ready."));
+                    : $"We’ll send a message to {(one ? "it" : "them")} when FocusCollie is ready."));
         }
         return lines;
     }
@@ -53,14 +53,14 @@ public static class FirstLook
         }
         var blocked = status.SeenApps.Count(a => a is { RuleId: not null, Group: Group.Blocked, KeptOpen: false });
         if (blocked > 0) lines.Add(new("blocked", "Blocked all the time" + on, blocked == 1 ? "1 app." : $"{blocked} apps."));
-        if (lines.Count == 0) lines.Add(new("open", "No games or video apps found yet", "Any that FocusGuard recognises will only open at their set times."));
+        if (lines.Count == 0) lines.Add(new("open", "No games or video apps found yet", "Any that FocusCollie recognises will only open at their set times."));
     }
 
     private static void AddTheRest(List<Line> lines, StatusInfo status)
     {
         if (status.Learning is not { } learning)
         {
-            if (status.DefaultGroup == Group.Blocked) lines.Add(new("checking", "Apps FocusGuard doesn’t know", "The ones running now stay open until you sort them. Others are closed."));
+            if (status.DefaultGroup == Group.Blocked) lines.Add(new("checking", "Apps FocusCollie doesn’t know", "The ones running now stay open until you sort them. Others are closed."));
             return;
         }
         if (learning.Checking is not { } checking)

@@ -104,7 +104,7 @@ public sealed record FoundChoice(string Path, Group Group, string? GroupId = nul
 /// <summary>Says what a program does and what to do with it, for parents who don't know every program on a PC.</summary>
 public static class ProgramGuide
 {
-    public const string MissingText = "FocusGuard can’t find its file. It may have been removed, or its drive isn’t connected.";
+    public const string MissingText = "FocusCollie can’t find its file. It may have been removed, or its drive isn’t connected.";
     public const string NotFoundOutText = "We looked this one up, but couldn’t find out what it does.";
     public const string UnknownText = "We don’t know this one yet.";
 
@@ -126,7 +126,7 @@ public static class ProgramGuide
 
         // Browsers, games and the like come before anything the list says, so a mistake in it can't suggest leaving one open.
         if (Browsers.IsControlled(exe)) return new(name, "A web browser. Website rules work in it.", Advice.YouChoose);
-        if (Browsers.IsUncontrolled(exe) || program.Facts.HasBrowserEngine is true) return new(name, "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose);
+        if (Browsers.IsUncontrolled(exe) || program.Facts.HasBrowserEngine is true) return new(name, "A web browser. FocusCollie’s website rules don’t work in it.", Advice.YouChoose);
         if (AiSites.Current.AppFor(program.Path, own, program.Package) is { } ai)
             return new(entry?.Name ?? ai.Name, entry?.What ?? "An AI assistant. It answers questions and can write text.", Advice.YouChoose);
         if (AppCategories.Suggest(categories, new AppToSort(program.Path, own, program.StoreCategory, program.Facts.Publisher, program.Sha256)) is { } sorted)
@@ -137,7 +137,7 @@ public static class ProgramGuide
                     "games" => "A game, or an app that opens games.",
                     "videos" => "For watching films, programmes or videos.",
                     "social" => "For messages or social media.",
-                    _ => "On FocusGuard’s list of apps to sort.",
+                    _ => "On FocusCollie’s list of apps to sort.",
                 }, Advice.SetTimes, sorted.GroupId);
 
         if (entry is not null)
@@ -207,12 +207,12 @@ public static class ProgramGuide
     /// <summary>What "Not right?" sends, before the parent adds why.</summary>
     public static string Feedback(FoundItem item, string version, string windows) =>
         string.Join("\n",
-            $"FocusGuard {version}, {windows}",
+            $"FocusCollie {version}, {windows}",
             "Not right? A parent thinks a suggestion is wrong.",
             "",
             $"Program: {item.Name}",
             $"Signed by: {item.Company ?? "nobody, or not valid"}",
-            $"What FocusGuard said: {item.What}",
+            $"What FocusCollie said: {item.What}",
             $"What it suggested: {Text(item.Advice)}") + "\n";
 
     /// <summary>Where FocusGuard would put it. Null when that is up to the parent, also because its group was deleted.</summary>

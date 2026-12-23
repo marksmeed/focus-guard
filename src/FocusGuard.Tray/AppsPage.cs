@@ -392,7 +392,7 @@ internal sealed class AppsPage : UserControl
             return true;
         }
         if (!OnSuggestions) return false;
-        _next.Say("No suggestions left", "FocusGuard is still learning about this PC. It will tell you when it has finished.");
+        _next.Say("No suggestions left", "FocusCollie is still learning about this PC. It will tell you when it has finished.");
         _next.Buttons("End learning", FlatButton.Kind.Secondary, Start);
         return true;
 

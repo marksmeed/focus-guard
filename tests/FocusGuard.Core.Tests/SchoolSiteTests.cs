@@ -79,6 +79,18 @@ public class SchoolSiteTests
         Assert.Equal(Group.Blocked, new RuleEngine(blocked, new()).MatchSite("bing.com/videos/search")!.Group);
     }
 
+    [Fact]
+    public void The_new_address_is_allowed_on_pcs_that_already_have_a_list()
+    {
+        var before = Config();
+        before = before with { SitesEdition = 2, Rules = before.Rules.Where(r => !r.Domains.Any(d => d.StartsWith("focuscollie."))).ToList() };
+        var after = SiteRules.Ensure(before);
+        Assert.Equal(before.Rules.Count + 1, after.Rules.Count);
+        foreach (var site in new[] { "focuscollie.uk/help.html", "www.focuscollie.co.uk", "focuscollie.com", "focusguard.uk/updates" })
+            Assert.True(new RuleEngine(after, new()).MatchSite(site) is { Group: Group.Always }, site);
+        Assert.Same(after, SiteRules.Ensure(after));
+    }
+
     [Theory]
     [InlineData("https://sites.google.com/view/Year8-Science/home?a=1", "sites.google.com/view/Year8-Science")]
     [InlineData("sites.google.com/school.org/class8/links", "sites.google.com/school.org/class8")]

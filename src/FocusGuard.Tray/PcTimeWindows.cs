@@ -45,7 +45,7 @@ internal sealed class PcLocksSoonDialog : StyledDialog
     private readonly FlatButton _ask;
 
     public PcLocksSoonDialog(PcTimeLeft time)
-        : base("FocusGuard", "Your account locks soon", Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
+        : base("FocusCollie", "Your account locks soon", Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
     {
         StartPosition = FormStartPosition.CenterScreen;
         _countdown = new Countdown(time.SecondsLeft);

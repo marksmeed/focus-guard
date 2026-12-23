@@ -133,7 +133,7 @@ public sealed class PcHoursService : BackgroundService
         if (state is { Changed: true, TooMany: true } && tries < TriesBeforeSecondWay)
             _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.", TimeSpan.FromHours(1));
         if (tries == TriesBeforeClosing)
-            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusCollie lock {name}'s account, so apps that aren't always allowed are closed instead. FocusCollie keeps trying.", TimeSpan.FromHours(1));
         // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): lock it from
         // inside the session instead, which Windows doesn't undo.
         if (tries % TriesBeforeSecondWay == 0)

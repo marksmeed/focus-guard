@@ -41,6 +41,45 @@ internal static class Theme
     public static Font Nav { get; } = new(UiFamily, 11f);
     public static Font Icon(float size) => new(IconFamily, size);
 
+    private static Icon? _appIcon;
+    private static Image? _mark;
+
+    /// <summary>The FocusCollie logo for windows and the icon by the clock. Falls back to Windows' shield if it can't be read.</summary>
+    public static Icon AppIcon => _appIcon ??= Load(s => { using var decoded = new Icon(s); return (Icon)decoded.Clone(); }) ?? SystemIcons.Shield;
+
+    /// <summary>The logo as a picture, drawn in the teal header and title bars.</summary>
+    public static Image? Mark => _mark ??= Load(s => { using var decoded = new Bitmap(s); return (Image)new Bitmap(decoded); });
+
+    private static T? Load<T>(Func<System.IO.Stream, T> make) where T : class
+    {
+        try
+        {
+            var name = typeof(T) == typeof(Icon) ? "collie.ico" : "collie-mark.png";
+            using var stream = typeof(Theme).Assembly.GetManifestResourceStream(name);
+            if (stream is null) return null;
+            using var copy = new System.IO.MemoryStream();
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            return make(copy);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Draws the logo in a square, or the shield glyph if the picture is missing.</summary>
+    public static void DrawMark(Graphics g, Rectangle box, float glyphSize, string glyph)
+    {
+        if (Mark is { } mark)
+        {
+            var old = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(mark, box);
+            g.InterpolationMode = old;
+            return;
+        }
+        using var font = new Font(IconFamily, glyphSize);
+        TextRenderer.DrawText(g, glyph, font, box, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+
     /// <summary>Segoe MDL2 (Windows 10) and Fluent (Windows 11) icon glyphs. Those that aren't in both are chosen by the font.</summary>
     public static class Glyph
     {

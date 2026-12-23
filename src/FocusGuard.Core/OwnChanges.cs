@@ -28,8 +28,8 @@ public static class OwnChanges
     {
         SuggestionSource.GameFolder => "it's in a folder that games are installed in",
         SuggestionSource.StoreCategory => "of what the Microsoft Store says it is",
-        SuggestionSource.KnownTool => "FocusGuard's app list says it's an everyday tool",
-        _ => "it's on FocusGuard's app list",
+        SuggestionSource.KnownTool => "FocusCollie's app list says it's an everyday tool",
+        _ => "it's on FocusCollie's app list",
     };
 
     /// <summary>One change in a few words, e.g. "Roblox: put in Games".</summary>
@@ -42,7 +42,7 @@ public static class OwnChanges
 
     /// <summary>The one notification that covers several changes.</summary>
     public static (string Title, string Body) Notification(IReadOnlyList<ActivityEntry> changes, string pcName) =>
-        ($"FocusGuard made {(changes.Count == 1 ? "a change" : $"{changes.Count} changes")} on {pcName}",
+        ($"FocusCollie made {(changes.Count == 1 ? "a change" : $"{changes.Count} changes")} on {pcName}",
          string.Join(". ", changes.Take(3).Select(InShort)) + (changes.Count > 3 ? $". And {changes.Count - 3} more." : "."));
 
     /// <summary>
@@ -92,14 +92,14 @@ public static class OwnChanges
     {
         var several = names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() > 1;
         return new(now, ActivityType.Changed, $"{StartupApps.Names(names)} can stay open",
-            $"FocusGuard's list now says {(several ? "they're parts" : "it's a part")} the PC needs{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
+            $"FocusCollie's list now says {(several ? "they're parts" : "it's a part")} the PC needs{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
     }
 
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>
     public static ActivityEntry? NewVersion(string? before, string running, DateTimeOffset now) =>
         before == running ? null
         : new(now, ActivityType.Changed, Version.TryParse(before, out var old) && Version.TryParse(running, out var current) && current < old
-            ? $"FocusGuard went back to version {running}" : $"FocusGuard updated to version {running}", before is null ? null : $"It was version {before} before");
+            ? $"FocusCollie went back to version {running}" : $"FocusCollie updated to version {running}", before is null ? null : $"It was version {before} before");
 
     /// <summary>What a new version added to a parent's own lists. Null when it added nothing.</summary>
     public static ActivityEntry? NewInLists(LimiterConfig before, LimiterConfig after, DateTimeOffset now)

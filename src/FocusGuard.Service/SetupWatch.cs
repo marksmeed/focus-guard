@@ -66,7 +66,7 @@ internal static class SetupWatch
                     else if (!MayBeStarting() || response?.Error?.Contains("still starting", StringComparison.Ordinal) == false)
                     {
                         phone = false;
-                        Say("problem", response?.Error ?? "FocusGuard didn’t answer. You can connect a phone later, in the Parent panel.");
+                        Say("problem", response?.Error ?? "FocusCollie didn’t answer. You can connect a phone later, in the Parent panel.");
                     }
                 }
                 if (codeUntil < DateTimeOffset.Now)
@@ -78,7 +78,7 @@ internal static class SetupWatch
             else if (phone && !MayBeStarting())
             {
                 phone = false;
-                Say("problem", "FocusGuard didn’t answer. You can connect a phone later, in the Parent panel.");
+                Say("problem", "FocusCollie didn’t answer. You can connect a phone later, in the Parent panel.");
             }
             await Task.Delay(TimeSpan.FromSeconds(2), ct);
         }

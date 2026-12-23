@@ -54,7 +54,7 @@ internal sealed class ActivityList : UserControl
 
     /// <summary>What to say while there is nothing to show.</summary>
     private string _emptyTitle = "Nothing here yet", _emptyText = NoActivity;
-    public const string NoActivity = "When an app is closed, or your child asks for more time, it shows here. FocusGuard keeps 30 days.";
+    public const string NoActivity = "When an app is closed, or your child asks for more time, it shows here. FocusCollie keeps 30 days.";
 
     public void SetEntries(List<ActivityEntry> entries, string emptyTitle = "Nothing here yet", string emptyText = NoActivity)
     {

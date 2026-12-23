@@ -47,7 +47,7 @@ public static class CliCommands
     {
         if (!(File.Exists(store.ConfigPath) && store.TryLoad<LimiterConfig>(store.ConfigPath).Value is null) &&
             !(OperatingSystem.IsWindows() && ConfigVault.Unreadable())) return false;
-        Console.Error.WriteLine("FocusGuard already has settings here, and they can't be read.");
+        Console.Error.WriteLine("FocusCollie already has settings here, and they can't be read.");
         return true;
     }
 
@@ -85,7 +85,7 @@ public static class CliCommands
         if (store.TryLoad<LimiterConfig>(store.ConfigPath).Value?.ParentPin is not null ||
             (OperatingSystem.IsWindows() && ConfigVault.Load()?.ParentPin is not null))
         {
-            Console.Error.WriteLine("FocusGuard already has settings with a parent PIN. Use set-pin with the current PIN instead.");
+            Console.Error.WriteLine("FocusCollie already has settings with a parent PIN. Use set-pin with the current PIN instead.");
             return 3;
         }
         try
