@@ -51,13 +51,23 @@ public class SameAppTests
     {
         var config = Sorted((@"C:\Users\Sam\AppData\Local\AnthropicClaude\app-1.2.0\claude.exe", "Claude"), (@"C:\Users\Sam\AppData\Local\AnthropicClaude\app-1.2.0\resources\claude-helper.exe", "Claude"),
             (@"C:\Users\Sam\Downloads\claude.exe", "Claude"));
-        string? Signer(Rule r) => r.Folders.Any(f => f.Contains("AnthropicClaude")) ? "CN=Anthropic, PBC, O=Anthropic, PBC, L=San Francisco, S=California, C=US" : null;
+        string? Signer(Rule r) => r.Folders.Any(f => f.Contains("AnthropicClaude")) ? Signers.Organisation("CN=\"Anthropic, PBC\", O=\"Anthropic, PBC\", L=San Francisco, S=California, C=US") : null;
         var claude = SameApp.Lines(Summaries(config, Signer)).Where(l => l.Name == "Claude").ToList();
         Assert.Equal(2, claude.Count);
         Assert.Contains(claude, l => l.Ids.Count == 2);
         // The maker kept on a rule is the same maker.
         var installed = config.Rules.First(r => r.Folders.Any(f => f.Contains("AnthropicClaude")));
         Assert.Equal(SameApp.Key(new Rule { SignedBy = { "O=Anthropic, PBC" } }), SameApp.Key(installed, Signer(installed)));
+    }
+
+    [Fact]
+    public void AMakerHiddenInsideAnotherPartOfTheCertificateDoesntCount()
+    {
+        var maker = Signers.Organisation("CN=\"Bad Games, O=Blocky Studios\", O=Bad Games Ltd, C=GB");
+        Assert.Equal("Bad Games Ltd", maker);
+        var real = new Rule { Id = "real", Name = "Blocky", ExeNames = { "Blocky.exe" }, SignedBy = { "O=Blocky Studios" } };
+        var other = new Rule { Id = "other", Name = "Blocky", ExeNames = { "Blocky.exe" }, Folders = { @"C:\Users\Sam\Downloads\" } };
+        Assert.NotEqual(SameApp.Key(real), SameApp.Key(other, maker));
     }
 
     [Fact]

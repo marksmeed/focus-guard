@@ -1,5 +1,3 @@
-using System.Text.RegularExpressions;
-
 namespace FocusGuard.Core;
 
 /// <summary>
@@ -13,15 +11,15 @@ public static class SameApp
     /// FocusGuard's own AI helper rules already go together. Otherwise only things a program can't give itself count:
     /// Windows' protected Store folder, or the maker that signed it (from the rule, or from its copies on this PC).
     /// </summary>
-    /// <param name="signerOfCopies">Who signed every copy of the program this rule matched, when they all agree.</param>
-    public static string? Key(Rule rule, string? signerOfCopies = null)
+    /// <param name="makerOfCopies">The organisation that signed every copy of the program this rule matched, when they all agree.</param>
+    public static string? Key(Rule rule, string? makerOfCopies = null)
     {
         if (rule.Kind != RuleKind.App) return null;
         // An unsigned one is on that list by its file name, but it already follows the AI helpers' choice, so nothing is added.
         if (rule.FollowsAiHelpers) return "ai";
         if (StorePackage(rule) is { } package) return "store:" + package;
-        var signer = signerOfCopies ?? rule.SignedBy.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s));
-        return Maker(signer) is { } maker ? "signed:" + maker : null;
+        var maker = makerOfCopies ?? RuleMaker(rule.SignedBy.FirstOrDefault(s => !string.IsNullOrWhiteSpace(s)));
+        return string.IsNullOrWhiteSpace(maker) ? null : "signed:" + maker.Trim().ToLowerInvariant();
     }
 
     /// <summary>The name to show. A name that is only the file name of a ".Root" program, such as "WhatsApp.Root", loses that part.</summary>
@@ -60,14 +58,7 @@ public static class SameApp
         return null;
     }
 
-    // The organisation in a signer, as in "O=Anthropic, PBC" or "CN=Anthropic, PBC, O=Anthropic, PBC, L=San Francisco, C=US".
-    private static readonly Regex Organisation = new(@"(?:^|,\s*)O=(""[^""]*""|.*?)(?=,\s*[A-Z]{1,6}=|$)", RegexOptions.IgnoreCase);
-
-    private static string? Maker(string? signer)
-    {
-        if (string.IsNullOrWhiteSpace(signer)) return null;
-        var found = Organisation.Match(signer);
-        var maker = (found.Success ? found.Groups[1].Value : signer).Trim().Trim('"').Trim();
-        return maker.Length == 0 ? null : maker.ToLowerInvariant();
-    }
+    // A rule's own entry, as in "O=Anthropic, PBC": the part after "O=".
+    private static string? RuleMaker(string? entry) =>
+        entry is null ? null : entry.Trim().StartsWith("O=", StringComparison.OrdinalIgnoreCase) ? entry.Trim()[2..].Trim().Trim('"') : entry.Trim();
 }
