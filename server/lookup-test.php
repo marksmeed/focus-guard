@@ -26,6 +26,8 @@ function state(array $change): void { global $home; $f = "$home/fg-programs/look
 function name(string $name): array { return ['name' => $name, 'company' => 'Example Audio Ltd', 'version' => '2.1', 'folder' => 'Program Files', 'sha256' => str_repeat('a', 64)]; }
 
 check('without settings a name is taken and nothing is started', ask('programs.php', name('Sound Helper'))[0] === 200 && !fired() && !is_file("$home/fg-programs/lookup-state"));
+clearstatcache();
+check('only this account can open the folder', (fileperms("$home/fg-programs") & 0777) === 0700);
 check('without settings nobody gets in', ask('lookup.php', null, ['X-Lookup-Password: '])[0] === 403);
 
 $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
