@@ -600,7 +600,14 @@ internal sealed class ParentForm : ChromeForm
     private void FitNowPage()
     {
         if (_nowPage is null) return;
-        _nowPage.AutoScroll = true;
+        if (!_nowPage.AutoScroll)
+        {
+            // Up and down only: without this, the room the scroll bar takes makes Windows add a sideways one too.
+            _nowPage.HorizontalScroll.Maximum = 0;
+            _nowPage.HorizontalScroll.Enabled = false;
+            _nowPage.HorizontalScroll.Visible = false;
+            _nowPage.AutoScroll = true;
+        }
         _nowPage.AutoScrollMinSize = _hasRequests ? new Size(0, LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0)) : Size.Empty;
     }
 
