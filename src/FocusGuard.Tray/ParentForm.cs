@@ -1106,11 +1106,27 @@ internal sealed class ParentForm : ChromeForm
             (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         _handlingPage.AutoScroll = true;
         _handlingPage.AutoScrollMinSize = new Size(0, 660);
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0),
+        // The app choices are on their own page; Settings points to it so a parent looking here still finds them.
+        var appsCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var appsGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        appsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        appsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var appsText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        appsText.Controls.Add(Theme.Label("How apps are handled", Theme.CardTitle));
+        var appsHint = Theme.Label("Apps on no list, learning, sorting new apps and apps that start with the PC.", Theme.Body, Theme.TextSecondary);
+        appsHint.MaximumSize = new Size(460, 0);
+        appsText.Controls.Add(appsHint);
+        var openHandling = new FlatButton("Open…") { Anchor = AnchorStyles.Right };
+        openHandling.Click += (_, _) => ShowPage("handling");
+        appsGrid.Controls.Add(appsText, 0, 0);
+        appsGrid.Controls.Add(openHandling, 1, 0);
+        appsCard.Controls.Add(appsGrid);
+
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, 92),
             (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 640);
+        page.AutoScrollMinSize = new Size(0, 740);
         return page;
     }
 
