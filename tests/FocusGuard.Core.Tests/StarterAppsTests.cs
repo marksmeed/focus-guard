@@ -25,6 +25,22 @@ public class StarterAppsTests
         Assert.Null(GroupOf(DefaultConfig.Create(), @"C:\Games\" + path.Split('\\').Last(), signer));
     }
 
+    [Theory]
+    [InlineData(Zoom, ZoomSigner)]
+    [InlineData(@"C:\Program Files\Google\Drive File Stream\135.0.1.0\GoogleDriveFS.exe", Google)]
+    [InlineData(@"C:\Program Files\WindowsApps\MSTeams_26334.1703.5459.7547_x64__8wekyb3d8bbwe\ms-teams.exe", Microsoft)]
+    public void BlockedAndThenAllowedAgainItIsStillTiedToItsMaker(string path, string signer)
+    {
+        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => null, _ => signer);
+        var start = DefaultConfig.Create();
+        var blocked = Put(start, Group.Blocked);
+        Assert.Equal(Group.Blocked, GroupOf(blocked, path, null)); // Every copy, whoever made it.
+        var allowed = Put(blocked, Group.Always);
+        Assert.Equal(Group.Always, GroupOf(allowed, path, signer));
+        Assert.Null(GroupOf(allowed, path, null));
+        Assert.Equal(start.Rules.Count, allowed.Rules.Count);
+    }
+
     [Fact]
     public void AParentsChoiceStaysAndARemovedAppDoesNotComeBack()
     {

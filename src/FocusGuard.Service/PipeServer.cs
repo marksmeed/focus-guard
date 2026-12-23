@@ -633,7 +633,9 @@ public sealed class PipeServer : BackgroundService
         try
         {
             var displayName = _runtime.FindSeen(request.ExePath)?.DisplayName;
-            _runtime.UpdateConfig(c => RuleEditor.SetAppGroup(c, request.ExePath, group, displayName, request.GroupId));
+            // Read before the change, which holds the lock. One that is always allowed is tied to the company that signed it.
+            var publisher = ProgramFiles.Publisher(request.ExePath);
+            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher));
         }
         catch (ArgumentException ex)
         {

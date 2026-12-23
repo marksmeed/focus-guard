@@ -226,8 +226,9 @@ public static class RuleEditor
                 // Moving it is a new choice about when it works, so one made on the Homework page doesn't outlast it.
                 AllowInHomework = rules[index].Group == group && rules[index].GroupId == groupId ? rules[index].AllowInHomework : null,
                 Group = group, GroupId = groupId, AutoSorted = false, Replaced = null, Unchecked = false, Sha256 = null,
-                // One that is left open is tied to its maker; a block or set times cover every copy in the folder.
-                SignedBy = !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
+                // One that is left open is tied to its maker; a block or set times cover every copy in the folder. A starter app
+                // gets its makers back when it is allowed again.
+                SignedBy = !AppGroups.IsAlways(config, group, groupId) ? new() : DefaultConfig.StarterSigners(rules[index]) ?? rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.
                 Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
             };
