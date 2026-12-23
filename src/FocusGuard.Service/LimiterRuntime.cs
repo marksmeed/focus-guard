@@ -290,9 +290,12 @@ public sealed class LimiterRuntime
     public bool GuideLeavesOpen(string path, string? displayName)
     {
         CategoryList categories;
-        lock (_gate) categories = _categories;
-        return ProgramGuide.Explain(new ProgramToExplain(path, displayName, ProgramFiles.FactsFor(path), ProgramFiles.TrustedPackage(path), StoreAnswerFor(path), false, false,
-            AppCategories.MayBeTool(categories, path) ? ProgramFiles.Sha256(path) : null), categories, ProgramFiles.Folders).Advice == Advice.LeaveOpen;
+        LimiterConfig config;
+        lock (_gate) (categories, config) = (_categories, _config);
+        var known = ProgramGuide.Explain(new ProgramToExplain(path, displayName, ProgramFiles.FactsFor(path), ProgramFiles.TrustedPackage(path), StoreAnswerFor(path), false, false,
+            AppCategories.MayBeTool(categories, path) ? ProgramFiles.Sha256(path) : null), categories, ProgramFiles.Folders);
+        // An everyday tool such as 7-Zip goes by its group: the parent may have taken that out of homework mode.
+        return known.Advice == Advice.LeaveOpen && (known.GroupId is null || config.Groups.Any(g => g.Id == known.GroupId && g.InHomework));
     }
 
     private string? StoreCategoryFor(string path) =>
@@ -1506,6 +1509,7 @@ public sealed class LimiterRuntime
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
                 Homework = _config.Homework,
+                HomeworkChoices = HomeworkRules.HasChoices(_config),
                 HomeworkTimeUntil = engine.HomeworkUntil(now),
                 HomeworkStartsAt = engine.HomeworkStartsAt(now),
                 PcHours = _config.PcHours,

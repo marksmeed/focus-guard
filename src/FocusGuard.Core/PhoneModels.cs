@@ -126,7 +126,7 @@ public static class PhoneSnapshots
         // When homework mode runs by itself: until when it does now (also under free time), and when it next starts.
         homeworkTimes = s.Homework is { On: true } ? new { until = s.HomeworkTimeUntil, next = s.HomeworkStartsAt } : null,
         // Single apps, websites or website groups have a choice of their own for homework, so the groups don't say it all.
-        homeworkChoices = config.Rules.Any(r => r.AllowInHomework is not null) || config.SiteLists.Any(c => c.AllowInHomework is not null) ? true : (bool?)null,
+        homeworkChoices = HomeworkRules.HasChoices(config) ? true : (bool?)null,
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         seriousBlocked = s.SeriousBlocked ? true : (bool?)null,

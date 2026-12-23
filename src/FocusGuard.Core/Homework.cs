@@ -58,6 +58,10 @@ public static class HomeworkRules
         return SetRule(config, RuleEditor.OwnRule(config.Rules, exePath)?.Id, allow);
     }
 
+    /// <summary>A single app, website or ready-made website group has a choice of its own, so the groups don't say it all.</summary>
+    public static bool HasChoices(LimiterConfig config) =>
+        config.Rules.Any(r => r.AllowInHomework is not null) || config.SiteLists.Any(c => c.AllowInHomework is not null);
+
     /// <summary>Everything one rule covers.</summary>
     public static LimiterConfig SetRule(LimiterConfig config, string? ruleId, bool allow)
     {

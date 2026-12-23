@@ -259,6 +259,9 @@ public sealed record StatusInfo
 
     /// <summary>When homework mode runs by itself. Null when no parent has set it.</summary>
     public HomeworkTimes? Homework { get; init; }
+    /// <summary>A single app, website or ready-made website group has its own choice for homework mode.</summary>
+    public bool HomeworkChoices { get; init; }
+
     /// <summary>When the homework time running now ends, also while free time that a parent started is on instead. Null outside those times.</summary>
     public DateTimeOffset? HomeworkTimeUntil { get; init; }
     /// <summary>When homework mode next starts by itself. Null when it has no set times, or blocking is off.</summary>

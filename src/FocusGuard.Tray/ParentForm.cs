@@ -611,7 +611,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Book, Theme.Ok, Theme.OkBg);
             title = "Homework mode";
-            var single = s.Rules.Any(r => r.AllowInHomework is not null);
+            var single = s.HomeworkChoices;
             sub = $"{HomeworkLine(s.Groups, single)}.{(single ? " You’ve set some apps or websites separately on the Homework page." : "")}{(s.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open.")} {Format.EndsAt(s.ModeUntil!.Value)}";
         }
         else if (unlocks.Count > 0)
