@@ -155,7 +155,7 @@ internal sealed class PhonesPage : UserControl
     }
 
     /// <summary>A QR code with the white border scanners need, drawn on whole pixels so it stays sharp.</summary>
-    private sealed class QrBox : Control
+    internal sealed class QrBox : Control
     {
         private const int Border = 4;
         private List<System.Collections.BitArray>? _modules;

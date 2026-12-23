@@ -14,6 +14,11 @@ public static class PinHasher
     public static PinHash Create(string pin)
     {
         ValidatePin(pin);
+        return Hash(pin);
+    }
+
+    internal static PinHash Hash(string pin)
+    {
         var salt = RandomNumberGenerator.GetBytes(SaltBytes);
         var hash = Rfc2898DeriveBytes.Pbkdf2(pin, salt, DefaultIterations, HashAlgorithmName.SHA256, HashBytes);
         return new PinHash(Convert.ToBase64String(salt), Convert.ToBase64String(hash), DefaultIterations);
@@ -42,13 +47,14 @@ public sealed class PinAttemptLimiter
     private readonly int _maxFailures;
     private readonly TimeSpan _lockout;
     // Capped at an hour: anyone at the PC can type wrong PINs, and a longer lockout would shut the parent out too.
-    private static readonly TimeSpan MaxLockout = TimeSpan.FromHours(1);
+    private readonly TimeSpan _maxLockout;
     private PinAttempts _now;
 
-    public PinAttemptLimiter(int maxFailures = 5, TimeSpan? lockout = null, PinAttempts? saved = null)
+    public PinAttemptLimiter(int maxFailures = 5, TimeSpan? lockout = null, PinAttempts? saved = null, TimeSpan? maxLockout = null)
     {
         _maxFailures = maxFailures;
         _lockout = lockout ?? TimeSpan.FromMinutes(5);
+        _maxLockout = maxLockout ?? TimeSpan.FromHours(1);
         _now = saved ?? new PinAttempts();
     }
 
@@ -97,7 +103,7 @@ public sealed class PinAttemptLimiter
         else if (_now.Failures + 1 >= _maxFailures)
         {
             // Each lockout in a row is twice as long as the last: 5 minutes, 10, 20, 40, then an hour.
-            var length = TimeSpan.FromTicks(Math.Min(MaxLockout.Ticks, _lockout.Ticks << Math.Min(_now.Lockouts, 16)));
+            var length = TimeSpan.FromTicks(Math.Min(_maxLockout.Ticks, _lockout.Ticks << Math.Min(_now.Lockouts, 16)));
             _now = new PinAttempts { Failures = 0, Lockouts = _now.Lockouts + 1, LockedUntil = now + length };
         }
         else

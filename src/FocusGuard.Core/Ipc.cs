@@ -61,8 +61,22 @@ public static class IpcCommands
     public const string DeclineRequest = "declineRequest";
     /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
     public const string SetParentEmail = "setParentEmail";
-    /// <summary>Forgot PIN: email a one-time code to the parent email. No PIN.</summary>
+    /// <summary>Forgot PIN: email a one-time code to the parent email. WithoutPhone starts the wait instead. No PIN.</summary>
     public const string RequestPinReset = "requestPinReset";
+    /// <summary>Start setting up an authenticator app: gives a new secret to scan, which does nothing until SetAuthenticator. Needs the PIN.</summary>
+    public const string NewAuthenticator = "newAuthenticator";
+    /// <summary>Finish setting it up with a code from the app (AuthCode), or stop using one (Enabled = false). Needs the PIN.</summary>
+    public const string SetAuthenticator = "setAuthenticator";
+    /// <summary>Set the memorable word (Word), or remove it (empty). Needs the PIN.</summary>
+    public const string SetWord = "setWord";
+    /// <summary>Forgot PIN: set a new PIN (NewPin) with the memorable word (Word). No PIN.</summary>
+    public const string ResetPinWithWord = "resetPinWithWord";
+    /// <summary>Forgot PIN: a parent allows the new PIN typed at the PC (Code: its id). Only from a connected phone.</summary>
+    public const string AllowPinReset = "allowPinReset";
+    /// <summary>Forgot PIN: what a parent said about the new PIN (Code: its id). No PIN.</summary>
+    public const string PinResetAnswer = "pinResetAnswer";
+    /// <summary>Forgot PIN: stops everything: the wait, any emailed code and a new PIN waiting to be allowed. Needs the PIN, or a connected phone.</summary>
+    public const string CancelPinReset = "cancelPinReset";
     /// <summary>Add or change an app group (AppGroup; empty Id adds one). Needs the PIN.</summary>
     public const string SaveGroup = "saveGroup";
     /// <summary>Remove an app group (GroupId); its apps become Blocked. Needs the PIN.</summary>
@@ -77,7 +91,7 @@ public static class IpcCommands
     public const string UndoChange = "undoChange";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
     public const string CloseNow = "closeNow";
-    /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
+    /// <summary>Set a new PIN (NewPin) with the emailed code (Code). Where that isn't enough, AuthCode is checked as well, or it waits for AllowPinReset. No PIN.</summary>
     public const string ResetPin = "resetPin";
     /// <summary>Turn sorting new apps into groups on or off (Enabled). Needs the PIN.</summary>
     public const string SetAutoSort = "setAutoSort";
@@ -140,6 +154,12 @@ public sealed record IpcRequest
     public Group? Group { get; init; }
     public string? Email { get; init; }
     public string? Code { get; init; }
+    /// <summary>For SetWord and ResetPinWithWord.</summary>
+    public string? Word { get; init; }
+    /// <summary>For ResetPin and SetAuthenticator: the code showing in the parent's authenticator app.</summary>
+    public string? AuthCode { get; init; }
+    /// <summary>For RequestPinReset: the parent can't use a connected phone or authenticator app.</summary>
+    public bool WithoutPhone { get; init; }
     public string? ItemName { get; init; }
     /// <summary>For SetAppGroup with Group = Scheduled, and DeleteGroup: the app group's id.</summary>
     public string? GroupId { get; init; }
@@ -208,6 +228,15 @@ public sealed record IpcResponse
     public List<FoundItem>? Found { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
+    /// <summary>For RequestPinReset: a code was emailed. False when the wait was started instead.</summary>
+    public bool CodeSent { get; init; }
+    /// <summary>For NewAuthenticator: the secret, and the text for the QR code.</summary>
+    public string? Secret { get; init; }
+    public string? SecretLink { get; init; }
+    /// <summary>For ResetPin: the new PIN is waiting for a parent to allow it on a phone, under this id.</summary>
+    public string? PinAskId { get; init; }
+    /// <summary>For PinResetAnswer.</summary>
+    public PinAnswer? PinAnswer { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 
@@ -363,6 +392,21 @@ public sealed record StatusInfo
     public string? UpdatingTo { get; init; }
     /// <summary>The parent email, masked (e.g. "m*****@example.com"), or null if none is set.</summary>
     public string? ParentEmailMasked { get; init; }
+    /// <summary>
+    /// An emailed code isn't enough to change the PIN on this PC: it also needs a parent's OK on a connected phone,
+    /// a code from their authenticator app, or a 24 hour wait.
+    /// </summary>
+    public bool PinResetWaits { get; init; }
+    /// <summary>An authenticator app is set up for Forgot PIN.</summary>
+    public bool AuthenticatorOn { get; init; }
+    /// <summary>A memorable word is set for Forgot PIN.</summary>
+    public bool WordSet { get; init; }
+    /// <summary>When a code will be enough by itself, if that wait has been started.</summary>
+    public DateTimeOffset? PinResetAt { get; init; }
+    /// <summary>That time has come, by the service's clock (Windows' own may be wrong).</summary>
+    public bool PinResetReady { get; init; }
+    /// <summary>A new PIN typed at the PC with the right code, waiting for a parent to allow it on a phone.</summary>
+    public PinAsk? PinAsk { get; init; }
     /// <summary>Parents' phones that can control this PC.</summary>
     public List<PhoneSummary> Phones { get; init; } = new();
 }

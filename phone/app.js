@@ -175,6 +175,7 @@ const busy = work => async e => {
 const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minutes: lengthOf(mins), rule }, done);
 /** The minutes to ask for. Worked out when it starts, so that "All day" ends at midnight. Older PCs only take 12 hours. */
 const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
+const dayAndTime = d => `${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })} ${time(d)}`;
 const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
 // "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
@@ -441,6 +442,26 @@ const nextLine = s => !s.enabled || s.mode !== 'Normal' || s.unlocks.length || s
   : s.next && !s.next.homework ? `Next: ${s.next.name} times ${s.next.opens ? 'at' : 'end at'} ${endTime(s.next.at)}`
   : s.homeworkTimes?.next ? `Next: homework mode ${day(s.homeworkTimes.next) === 'Today' ? 'at ' : ''}${opensAt(s.homeworkTimes.next)}` : null;
 
+/** Someone at the PC pressed Forgot PIN: a new PIN waiting for a parent's OK, or the wait for a code without a phone. */
+function forgotPin(s) {
+  const target = pc;
+  const stop = busy(async () => {
+    if (!await tell({ do: 'cancelPinReset' }, 'Stopped. The PC PIN hasn’t changed.', target) || !s.pinAsk) return;
+    sheet('The PC PIN hasn’t changed', [h('p', {}, 'Whoever it was typed the code from your email, so they can probably read your email.'),
+      h('p', {}, 'Check whether it was left open on a computer, tablet or phone, and change its password if you’re not sure.'), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+  });
+  if (s.pinAsk) return h('section', { class: 'card warn' }, h('h2', {}, 'Allow a new PC PIN?'),
+    h('p', {}, `Someone at ${pcName()} typed the code from your email and chose a new PIN at ${time(s.pinAsk.at)}. Only allow it if that was you.`),
+    h('button', { class: 'primary', 'data-key': 'allow-pin', onclick: () => pinSheet('Allow the new PC PIN?', `Type your phone PIN, the one that opens this app, to allow the new PIN on ${pcName(target)}.`, null, 'Allow it', async () => {
+        closeSheet();
+        await tell({ do: 'allowPinReset', ask: s.pinAsk.id }, 'The PC PIN is changed.', target);
+      }) }, 'Allow it'),
+    h('button', { class: 'secondary', 'data-key': 'refuse-pin', onclick: stop }, 'It wasn’t me'));
+  return s.pinResetAt && h('section', { class: 'card warn' }, h('h2', {}, 'Someone pressed Forgot PIN'),
+    h('p', {}, `They said they can’t use a phone. They can change the PC PIN with a code from your email ${s.pinResetReady ? 'now' : `from ${dayAndTime(s.pinResetAt)}`}. If that wasn’t you, stop it.`),
+    h('button', { class: 'secondary', 'data-key': 'cancel-code', onclick: stop }, 'Stop it'));
+}
+
 function home() {
   const s = now();
   if (!s) return [title('Home'), h('div', { class: 'card skeleton', 'aria-label': 'Loading' })];
@@ -456,6 +477,7 @@ function home() {
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
+    forgotPin(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s))),
@@ -604,6 +626,7 @@ function requests() {
   return [
     title(list.length === 1 ? 'Request' : 'Requests'),
     elsewhere(),
+    s.pinAsk && forgotPin(s), // An alert opens this page.
     list.length === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(g => {
@@ -819,6 +842,7 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'invite', onclick: askInvite }, 'Add another parent’s phone')),
     h('section', { class: 'card' }, h('h2', {}, 'PINs'),
       h('p', { class: 'quiet' }, `The PC PIN opens the Parent panel on ${pcName()}. The phone PIN opens this app.`),
+      pinWays(),
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
@@ -933,7 +957,7 @@ const pinField = (name, label) => h('label', { class: 'field' }, label, h('input
 const pinProblem = (a, b) => !/^\d{4,12}$/.test(a) ? 'Use 4 to 12 digits.' : a !== b ? 'Those don’t match. Type the same PIN twice.' : null;
 
 /** A sheet that needs the phone PIN before it does anything, so finding the app open isn't enough. */
-function pinSheet(name, words, newLabel, button, act, onclose, stops = false) {
+function pinSheet(name, words, newLabel, button, act, onclose, stops = false, nowLabel = 'Phone PIN') {
   const error = h('p', { class: 'error', role: 'alert' });
   const go = h('button', { class: stops ? 'primary stop' : 'primary' }, button);
   sheet(name, h('form', { onsubmit: async e => {
@@ -947,7 +971,7 @@ function pinSheet(name, words, newLabel, button, act, onclose, stops = false) {
     go.disabled = false;
     if (problem) { error.textContent = problem; return; }
     await act(a);
-  } }, words && h('p', { class: 'quiet' }, words), pinField('now', newLabel ? 'Phone PIN now' : 'Phone PIN'), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go), onclose);
+  } }, words && h('p', { class: 'quiet' }, words), pinField('now', nowLabel), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go), onclose);
 }
 
 /** Asks for the phone PIN before a change that lets a lot through, unless it was typed in the last few minutes. False if they cancel. */
@@ -971,10 +995,10 @@ function askInvite() {
 
 function changePcPin() {
   const target = pc;
-  pinSheet('Change PC PIN', `This is the PIN for ${pcName(target)}. You don’t need the old one. 6 digits or more are harder to guess.`, 'New PC PIN (4 to 12 digits)', 'Save PC PIN', async pin => {
+  pinSheet('Change PC PIN', `This changes the PIN for ${pcName(target)}. You don’t need the old PC PIN, only the PIN that opens this app. 6 digits or more are harder to guess.`, 'New PC PIN (4 to 12 digits)', 'Save PC PIN', async pin => {
     closeSheet();
-    if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && target.data.now.phones.length > 1) checkPhones(target);
-  });
+    if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && (target.data.now.phones.length > 1 || target.data.now.pinWays?.word)) checkPhones(target);
+  }, undefined, false, 'Phone PIN (the one that opens this app)');
 }
 
 function changePhonePin() {
@@ -982,13 +1006,29 @@ function changePhonePin() {
     await setPhonePin(pin);
     closeSheet();
     toast('The phone PIN is changed.');
-  });
+  }, undefined, false, 'Phone PIN now');
 }
 
 /** Someone who knew the old PIN could have connected a phone, and changing the PIN doesn't disconnect it. */
 function checkPhones(target) {
-  sheet('The PC PIN is changed', [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
-    h('ul', { class: 'rows' }, target.data.now.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+  const { phones, pinWays } = target.data.now;
+  sheet('The PC PIN is changed', [phones.length > 1 && [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
+    h('ul', { class: 'rows' }, phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')))))],
+    pinWays?.word && [h('p', {}, 'A memorable word is set too, and it can change the PIN by itself. If you didn’t set it, remove it.'), h('button', { class: 'secondary', onclick: () => removeWord(target) }, 'Remove the memorable word')],
+    h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+}
+
+async function removeWord(target) {
+  if (await confirm('Remove the memorable word?', `It won’t be able to change the PIN on ${pcName(target)} any more. You can choose a new one in Settings on the PC.`, 'Remove it')) await tell({ do: 'setWord' }, 'The memorable word is removed.', target);
+}
+
+/** Every other way to change the PC PIN, so a parent notices one they didn't set up. */
+function pinWays() {
+  const ways = now().pinWays;
+  if (!ways) return null; // An older PC.
+  const list = [ways.email && `a code sent to ${ways.email}`, ways.authenticator && 'an authenticator app', ways.word && 'a memorable word'].filter(Boolean);
+  return [h('p', { class: 'quiet' }, list.length ? `Set up on the PC for a forgotten PIN: ${list.join(', ')}. If you didn’t set one of these up, change it in Settings on the PC.` : 'Nothing is set up on the PC for a forgotten PIN.'),
+    ways.word && h('button', { class: 'secondary', 'data-key': 'word', onclick: () => removeWord(pc) }, 'Remove the memorable word')];
 }
 
 // ---------- App lock ----------
@@ -1053,7 +1093,7 @@ function forgotten(cover, open) {
   const back = [...cover.childNodes];
   cover.replaceChildren(h('h1', { tabindex: '-1' }, 'Forgotten the phone PIN'),
     h('p', {}, 'Disconnect this phone, then connect it again with a new code from the PC. You’ll choose a new phone PIN then.'),
-    h('p', {}, 'You need the PC PIN for that. If you’ve forgotten that too, use Forgot PIN on the PC.'),
+    h('p', {}, 'You need the PC PIN for that. If you’ve forgotten that too, use Forgot PIN on the PC and choose “I can’t use my phone”, which takes a day.'),
     h('button', { class: 'primary stop', onclick: busy(async () => {
       for (const p of [...pcs]) {
         try { await leave(p); } catch { await forget(p); } // Without a connection the PC still lists this phone, but its keys are gone from here.

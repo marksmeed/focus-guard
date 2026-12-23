@@ -95,6 +95,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Woke, ScreenTurned, _log) : null;
+        NoteHadPhone(); // Connected before this was kept.
         await RunAsync(stoppingToken);
         // Only then: a parent should hear about FocusGuard being stopped any other way, or not coming back after an update.
         if ((OperatingSystem.IsWindows() && ShutdownAwareLifetime.ShuttingDown) ||
@@ -116,6 +117,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             try { told |= await _checkNow.WaitAsync(Tick, stoppingToken); }
             catch (OperationCanceledException) { break; }
 
+            _commands.RemindAboutPinReset(TrustedClock.Now);
             if (!_link.Active) { wasActive = told = false; _line.Close(); continue; }
             var round = Environment.TickCount64;
             // The PC has been asleep, so the line is probably dead without knowing it.
@@ -172,7 +174,17 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public Task<string> MakeReportAsync() => Task.Run(() => _runtime.MakeReport(TrustedClock.Now));
     public Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => _commands.SendReportAsync(report, note, email, phone, ct);
     void IPhoneHost.CheckNow() => CheckNow();
-    public void PhoneChanged(string phoneName, string what) => _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Phone, phoneName, what));
+    public void PhoneChanged(string phoneName, string what)
+    {
+        NoteHadPhone();
+        if (what == PhoneLink.LeftByItself && _link.Phones.Count == 0) _ = Task.Run(() => _commands.LastPhoneLeftAsync());
+        _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Phone, phoneName, what));
+    }
+
+    private void NoteHadPhone()
+    {
+        if (!_runtime.Config.HadPhone && _link.Phones.Count > 0) _runtime.UpdateConfig(c => c with { HadPhone = true });
+    }
 
     public PhoneLinkData LoadLink()
     {

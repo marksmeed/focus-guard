@@ -39,8 +39,12 @@ public sealed class PinReset
         _lastIssued = DateTimeOffset.MinValue;
     }
 
+    /// <summary>The code stops working. Another still can't be asked for straight away.</summary>
+    public void Forget() => _hash = null;
+
     /// <summary>Checks a code. A right code can be used once; too many wrong ones cancel it.</summary>
-    public string? Verify(string? code, DateTimeOffset now)
+    /// <param name="second">Another check needed as well, such as an authenticator app's code. A wrong one counts as a try.</param>
+    public string? Verify(string? code, DateTimeOffset now, Func<bool>? second = null)
     {
         if (_hash is null || now > _expires) return "That code has expired. Ask for a new one.";
         if (_tries >= MaxTries) return "Too many wrong codes. Ask for a new one.";
@@ -49,6 +53,11 @@ public sealed class PinReset
         {
             _tries++;
             return _tries >= MaxTries ? "Too many wrong codes. Ask for a new one." : "That code isn't right.";
+        }
+        if (second is not null && !second())
+        {
+            _tries++;
+            return _tries >= MaxTries ? "Too many wrong codes. Ask for a new one." : "The code from the authenticator app isn't right. It changes every 30 seconds, so try the one showing now.";
         }
         _hash = null;
         return null;

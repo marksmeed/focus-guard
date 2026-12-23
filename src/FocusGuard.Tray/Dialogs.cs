@@ -22,6 +22,9 @@ internal abstract class StyledDialog : ChromeForm
         Padding = new Padding(Side - 8, 12, Side - 8, 12),
     };
 
+    /// <summary>Makes the window as tall as what's in it. Call it after showing or hiding something.</summary>
+    protected readonly Action Fit;
+
     protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle, int width = DialogWidth)
     {
         Text = windowTitle;
@@ -56,11 +59,12 @@ internal abstract class StyledDialog : ChromeForm
         Controls.Add(titleBar);
         DragFrom(outer, head, heading);
         ClientSize = new Size(width, 240);
-        Load += (_, _) =>
+        Fit = () =>
         {
             outer.PerformLayout();
             ClientSize = new Size(width, titleBar.Height + outer.PreferredSize.Height + Buttons.Height + 2);
         };
+        Load += (_, _) => Fit();
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
     }
@@ -82,8 +86,10 @@ internal sealed class PinBox : Panel
         Width = 240, Location = new Point(10, 9),
     };
 
-    public PinBox()
+    /// <param name="text">For a word instead of a PIN: any characters, and longer.</param>
+    public PinBox(bool text = false)
     {
+        if (text) Box.MaxLength = MemorableWord.MaxLength;
         Size = new Size(292, 40);
         BackColor = Color.White;
         Margin = new Padding(0, 4, 0, 8);
@@ -92,9 +98,9 @@ internal sealed class PinBox : Panel
             Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(32, 36),
             Location = new Point(258, 2), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
         };
-        new ToolTip().SetToolTip(show, "Show or hide the PIN");
+        new ToolTip().SetToolTip(show, text ? "Show or hide the word" : "Show or hide the PIN");
         show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
-        Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
+        if (!text) Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
         Controls.Add(Box);
         Controls.Add(show);
         Paint += (_, e) =>
@@ -208,17 +214,31 @@ internal sealed class NewPinDialog : StyledDialog
 }
 
 /// <summary>
-/// Forgot PIN: emails a one-time code to the parent email, then sets a new PIN with it. The code goes to the parent,
-/// so a child pressing this gets nothing.
+/// Forgot PIN: emails a one-time code to the parent email, then sets a new PIN with it. Someone at the PC may be able to read
+/// that email, so with a phone connected a parent also allows it there, or types a code from their authenticator app. One who
+/// can do neither waits 24 hours.
 /// </summary>
 internal sealed class ForgotPinDialog : StyledDialog
 {
     private readonly Label _status = Theme.Label("Sending a code to the parent email…", Theme.Body, Theme.TextSecondary);
     private readonly TextBox _code = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 6 };
+    private readonly Label _authLabel = Theme.Label("Code from your authenticator app", Theme.BodyBold);
+    private readonly Label _authHint = Theme.Label("Or leave this empty and allow it on your phone.", Theme.Hint, Theme.TextSecondary);
+    private readonly TextBox _auth = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 7 };
+    private readonly FieldFrame _authFrame;
     private readonly PinBox _first = new();
     private readonly PinBox _second = new();
+    private readonly Label _wordLabel = Theme.Label("Memorable word", Theme.BodyBold);
+    private readonly PinBox _word = new(text: true);
+    private readonly Label _codeLabel = Theme.Label("Code from the email", Theme.BodyBold);
+    private readonly FieldFrame _codeFrame;
+    private readonly LinkLabel _again = Link("Send a new code");
+    private readonly LinkLabel _useWord = Link("Use my memorable word");
+    private readonly LinkLabel _cannot = Link("I can't use my phone");
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
     private readonly FlatButton _save;
+    /// <summary>The new PIN waiting to be allowed on a phone, or null.</summary>
+    private string? _asking;
 
     public string NewPin => _first.Text;
 
@@ -227,20 +247,31 @@ internal sealed class ForgotPinDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        _status.MaximumSize = new Size(DialogWidth - 48, 0);
+        _status.MaximumSize = _error.MaximumSize = _authHint.MaximumSize = new Size(DialogWidth - 48, 0);
         _status.Margin = new Padding(0, 0, 0, 10);
         Body.Controls.Add(_status);
-        Body.Controls.Add(Theme.Label("Code from the email", Theme.BodyBold));
-        _code.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
+        Body.Controls.Add(_wordLabel);
+        Body.Controls.Add(_word);
+        Body.Controls.Add(_codeLabel);
+        _code.KeyPress += DigitsOnly;
         _code.Margin = new Padding(0, 4, 0, 10);
-        Body.Controls.Add(new FieldFrame(_code, 160, 40));
+        _codeFrame = new FieldFrame(_code, 160, 40);
+        Body.Controls.Add(_codeFrame);
+        Body.Controls.Add(_authLabel);
+        Body.Controls.Add(_authHint);
+        _auth.KeyPress += DigitsOnly;
+        _authFrame = new FieldFrame(_auth, 160, 40);
+        Body.Controls.Add(_authFrame);
         Body.Controls.Add(Theme.Label("New PIN (4 to 12 digits)", Theme.BodyBold));
         Body.Controls.Add(_first);
         Body.Controls.Add(Theme.Label("Type it again", Theme.BodyBold));
         Body.Controls.Add(_second);
-        var again = new LinkLabel { Text = "Send a new code", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, BackColor = Color.White };
-        again.LinkClicked += async (_, _) => await SendCodeAsync();
-        Body.Controls.Add(again);
+        _again.LinkClicked += async (_, _) => await SendCodeAsync();
+        Body.Controls.Add(_again);
+        _cannot.LinkClicked += async (_, _) => await StartAsync(withoutPhone: true);
+        Body.Controls.Add(_cannot);
+        _useWord.LinkClicked += (_, _) => ShowWord();
+        Body.Controls.Add(_useWord);
         Body.Controls.Add(_error);
 
         _save = AddButton("Save new PIN", FlatButton.Kind.Primary);
@@ -248,36 +279,285 @@ internal sealed class ForgotPinDialog : StyledDialog
         AcceptButton = _save;
         CancelButton = cancel;
         _save.Click += async (_, _) => await SaveAsync();
-        Shown += async (_, _) => { _code.Focus(); await SendCodeAsync(); };
+        ShowOnly(_status);
+        Shown += async (_, _) => await StartAsync(withoutPhone: false);
+
+        static void DigitsOnly(object? sender, KeyPressEventArgs e) { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; }
     }
+
+    private static LinkLabel Link(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
+
+    private void ShowOnly(params Control[] shown)
+    {
+        _byWord = false;
+        foreach (Control c in Body.Controls) c.Visible = shown.Contains(c);
+        _useWord.Visible = _wordSet;
+        _save.Visible = false;
+        Fit();
+    }
+
+    /// <summary>The boxes for the code and the new PIN.</summary>
+    private void ShowEntry(StatusInfo? status)
+    {
+        var second = status is { PinResetWaits: true, PinResetReady: false };
+        var auth = second && status!.AuthenticatorOn;
+        var phone = status?.Phones.Count > 0;
+        _byWord = false;
+        foreach (Control c in Body.Controls) c.Visible = true;
+        _wordLabel.Visible = _word.Visible = false;
+        _useWord.Visible = _wordSet;
+        _authLabel.Visible = _authFrame.Visible = auth;
+        _authHint.Visible = auth && phone;
+        _cannot.Visible = second;
+        _cannot.Text = auth && phone ? "I can't use my phone or the app" : auth ? "I can't use my authenticator app" : "I can't use my phone";
+        _again.Text = "Send a new code";
+        _save.Visible = true;
+        Fit();
+        _code.Focus();
+    }
+
+    private bool _wordSet;
+    private bool _byWord;
+
+    /// <summary>The memorable word and the new PIN: nothing is emailed.</summary>
+    internal void ShowWord()
+    {
+        _asking = null;
+        _byWord = true;
+        _error.Text = " ";
+        _status.Text = "Type the memorable word you chose in Settings. Capitals don't matter. After three wrong tries you have to wait.";
+        _status.ForeColor = Theme.TextSecondary;
+        foreach (Control c in Body.Controls) c.Visible = true;
+        foreach (var c in new Control[] { _codeLabel, _codeFrame, _authLabel, _authHint, _authFrame, _again, _cannot, _useWord }) c.Visible = false;
+        _save.Visible = true;
+        Fit();
+        _word.Box.Focus();
+    }
+
+    private async Task StartAsync(bool withoutPhone)
+    {
+        var status = (await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.Status })).Status;
+        if (IsDisposed) return;
+        _wordSet = status?.WordSet == true;
+        // Without an email there is nothing to send, so the word is the only way.
+        if (_wordSet && status!.ParentEmailMasked is null) ShowWord();
+        else if (status?.PinResetWaits == true && (withoutPhone || status.PinResetReady || (status.Phones.Count == 0 && !status.AuthenticatorOn))) ShowWaiting(status);
+        else { ShowEntry(status); await SendCodeAsync(); }
+    }
+
+    /// <summary>For a parent without their phone or authenticator app. The wait only starts when they press the link.</summary>
+    internal void ShowWaiting(StatusInfo status)
+    {
+        _asking = null;
+        _error.Text = " ";
+        _status.ForeColor = Theme.TextSecondary;
+        _withoutPhone = !status.PinResetReady;
+        if (status.PinResetReady)
+        {
+            _status.Text = $"The wait is over. A code can be emailed to {status.ParentEmailMasked ?? "the parent email"} now, and it's all you need.";
+            _again.Text = "Email me a code";
+            ShowOnly(_status, _again, _error);
+        }
+        else if (status.PinResetAt is { } ready)
+        {
+            _status.Text = $"From {ready.ToLocalTime():dddd HH:mm}, a code from your email will be enough by itself. Open this again then.";
+            ShowOnly(_status, _error);
+        }
+        else if (status.ParentEmailMasked is null)
+        {
+            _status.Text = "No parent email is set, so a code can't be sent.";
+            ShowOnly(_status, _error);
+        }
+        else
+        {
+            _status.Text = "Without them you can still change the PIN with only the code from your email, but you have to wait 24 hours first. That's in case it's your child who can read your email. We'll tell you by email and on any connected phone, and you can stop it.";
+            _again.Text = "Start the 24 hour wait";
+            ShowOnly(_status, _again, _error);
+        }
+    }
+
+    private bool _withoutPhone;
 
     private async Task SendCodeAsync()
     {
-        _status.Text = "Sending a code to the parent email…";
+        _status.Text = _withoutPhone ? "Starting the wait…" : "Sending a code to the parent email…";
         _status.ForeColor = Theme.TextSecondary;
-        var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.RequestPinReset });
-        if (reply.Ok)
-        {
-            _status.Text = $"We've emailed a 6-digit code to {reply.Status?.ParentEmailMasked ?? "the parent email"}. It works for 15 minutes.";
-            _status.ForeColor = Theme.Ok;
-        }
+        var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.RequestPinReset, WithoutPhone = _withoutPhone });
+        if (IsDisposed || _byWord) return;
+        if (reply is { Ok: true, CodeSent: true, Status: not null }) ShowSent(reply.Status);
+        else if (reply is { Ok: true, Status: not null }) ShowWaiting(reply.Status);
         else
         {
             _status.Text = reply.Error ?? "The code couldn't be sent.";
             _status.ForeColor = Theme.Stop;
+            Fit();
         }
+    }
+
+    internal void ShowSent(StatusInfo status)
+    {
+        _status.Text = $"We've emailed a 6-digit code to {status.ParentEmailMasked ?? "the parent email"}. It works for 15 minutes.";
+        if (status is { PinResetWaits: true, PinResetReady: false, AuthenticatorOn: false }) _status.Text += " Afterwards you'll be asked to allow the new PIN on your phone.";
+        _status.ForeColor = Theme.Ok;
+        ShowEntry(status);
+    }
+
+    /// <summary>The code was right, and a parent has to allow the new PIN on a phone.</summary>
+    internal void ShowAsking()
+    {
+        _status.Text = "Now open FocusGuard on your phone and press Allow it. You'll need your phone PIN.\n\nKeep this open. It carries on by itself once you've allowed it, within 15 minutes.";
+        _status.ForeColor = Theme.TextSecondary;
+        _error.Text = " ";
+        _cannot.Text = "I can't use my phone";
+        ShowOnly(_status, _cannot);
     }
 
     private async Task SaveAsync()
     {
-        if (_first.Text != _second.Text) { _error.Text = "The two PINs don't match."; return; }
+        if (_first.Text != _second.Text) { Say("The two PINs don't match."); return; }
         try { PinHasher.ValidatePin(_first.Text); }
-        catch (ArgumentException ex) { _error.Text = ex.Message; return; }
+        catch (ArgumentException ex) { Say(ex.Message); return; }
         _save.SetBusy("Saving…");
-        var reply = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.ResetPin, Code = _code.Text.Trim(), NewPin = _first.Text });
+        var reply = await PipeClient.SendAsync(_byWord
+            ? new IpcRequest { Command = IpcCommands.ResetPinWithWord, Word = _word.Text, NewPin = _first.Text }
+            : new IpcRequest { Command = IpcCommands.ResetPin, Code = _code.Text.Trim(), AuthCode = _auth.Text.Trim(), NewPin = _first.Text });
+        if (IsDisposed) return;
         _save.SetBusy(null);
-        if (!reply.Ok) { _error.Text = reply.Error ?? "That didn't work."; return; }
-        DialogResult = DialogResult.OK;
+        if (!reply.Ok) { Say(reply.Error ?? "That didn't work."); return; }
+        if (reply.PinAskId is not { } id) { DialogResult = DialogResult.OK; return; }
+        _asking = id;
+        ShowAsking();
+        while (_asking == id)
+        {
+            await Task.Delay(2000);
+            if (IsDisposed || !Visible || _asking != id) return;
+            var answer = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.PinResetAnswer, Code = id });
+            if (IsDisposed || !Visible || _asking != id) return;
+            if (!answer.Ok || answer.PinAnswer is null or PinAnswer.Waiting) continue; // Or FocusGuard was too busy to say.
+            if (answer.PinAnswer == PinAnswer.Allowed) { DialogResult = DialogResult.OK; return; }
+            _asking = null;
+            _status.Text = answer.PinAnswer == PinAnswer.Refused ? "This was turned down, so the PIN hasn't changed." : "Nobody allowed it in time, so the PIN hasn't changed. Close this and try again.";
+            _status.ForeColor = Theme.Stop;
+            ShowOnly(_status);
+        }
+    }
+
+    private void Say(string error)
+    {
+        _error.Text = error;
+        Fit();
+    }
+}
+
+/// <summary>Asks for the memorable word twice. The service decides whether it is good enough.</summary>
+internal sealed class WordDialog : StyledDialog
+{
+    private readonly PinBox _first = new(text: true);
+    private readonly PinBox _second = new(text: true);
+    private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
+
+    public bool Removed { get; private set; }
+
+    /// <param name="save">Saves it, or removes it when empty. Returns what is wrong with it, or null.</param>
+    /// <param name="isSet">There is one already, so it can be removed.</param>
+    public WordDialog(Func<string, Task<string?>> save, bool isSet = false)
+        : base("FocusGuard", "Memorable word", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterParent;
+        var hint = Theme.Label("If you lose your phone and your email, this word sets a new PIN by itself. Choose something your child couldn't guess: not a pet, a place or a birthday. Three or four words that don't belong together are best.", Theme.Body, Theme.TextSecondary);
+        hint.MaximumSize = _error.MaximumSize = new Size(DialogWidth - 48, 0);
+        hint.Margin = new Padding(0, 0, 0, 10);
+        Body.Controls.Add(hint);
+        Body.Controls.Add(Theme.Label($"Word or phrase ({MemorableWord.MinLength} characters or more)", Theme.BodyBold));
+        Body.Controls.Add(_first);
+        Body.Controls.Add(Theme.Label("Type it again", Theme.BodyBold));
+        Body.Controls.Add(_second);
+        Body.Controls.Add(_error);
+        var ok = AddButton("Save", FlatButton.Kind.Primary);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        if (isSet)
+        {
+            var remove = new LinkLabel { Text = "Remove the memorable word", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
+            remove.LinkClicked += async (_, _) =>
+            {
+                remove.Enabled = false;
+                var error = await save("");
+                if (IsDisposed) return;
+                remove.Enabled = true;
+                Removed = error is null;
+                if (Removed) { DialogResult = DialogResult.OK; return; }
+                _error.Text = error;
+                Fit();
+            };
+            Body.Controls.Add(remove);
+        }
+        ok.Click += async (_, _) =>
+        {
+            var error = string.IsNullOrWhiteSpace(_first.Text) ? "Type a word first." : _first.Text != _second.Text ? "The two don't match." : null;
+            if (error is null)
+            {
+                ok.SetBusy("Saving…");
+                error = await save(_first.Text);
+                if (IsDisposed) return;
+                ok.SetBusy(null);
+            }
+            if (error is null) { DialogResult = DialogResult.OK; return; }
+            _error.Text = error;
+            Fit();
+        };
+        Shown += (_, _) => _first.Box.Focus();
+    }
+}
+
+/// <summary>Sets up an authenticator app such as Google Authenticator for Forgot PIN: scan the code, then type what the app shows.</summary>
+internal sealed class AuthenticatorDialog : StyledDialog
+{
+    private readonly TextBox _code = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 7 };
+    private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
+
+    /// <param name="save">Checks the code with the service. Returns what went wrong, or null.</param>
+    public AuthenticatorDialog(string secret, string link, Func<string, Task<string?>> save)
+        : base("FocusGuard", "Set up an authenticator app", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+    {
+        StartPosition = FormStartPosition.CenterParent;
+        Add("1. In Google Authenticator or a similar app, add an account and scan this.", 0);
+        var qr = new PhonesPage.QrBox { Width = 200, Height = 200, Margin = new Padding(0, 0, 0, 4), AccessibleName = "Code to scan with the authenticator app" };
+        qr.Show(link);
+        Body.Controls.Add(qr);
+        var letters = Theme.Label("Can't scan it? Type this key instead: " + string.Join(" ", secret.Chunk(4).Select(c => new string(c))), Theme.Hint, Theme.TextSecondary);
+        letters.MaximumSize = new Size(DialogWidth - 48, 0);
+        Body.Controls.Add(letters);
+        Add("2. Type the 6-digit code the app shows.", 10);
+        _code.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
+        Body.Controls.Add(new FieldFrame(_code, 160, 40) { Margin = new Padding(0, 4, 0, 8) });
+        Add("If your child knows your phone's passcode, they may be able to open that app. Turn on its own lock if it has one.", 0);
+        _error.MaximumSize = new Size(DialogWidth - 48, 0);
+        Body.Controls.Add(_error);
+        var ok = AddButton("Turn on", FlatButton.Kind.Primary);
+        var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+        AcceptButton = ok;
+        CancelButton = cancel;
+        ok.Click += async (_, _) =>
+        {
+            ok.SetBusy("Checking…");
+            var error = await save(_code.Text.Trim());
+            if (IsDisposed) return;
+            ok.SetBusy(null);
+            if (error is null) { DialogResult = DialogResult.OK; return; }
+            _error.Text = error;
+            Fit();
+        };
+        Shown += (_, _) => _code.Focus();
+
+        void Add(string text, int above)
+        {
+            var label = Theme.Label(text, Theme.Body, Theme.TextSecondary);
+            label.MaximumSize = new Size(DialogWidth - 48, 0);
+            label.Margin = new Padding(0, above, 0, 6);
+            Body.Controls.Add(label);
+        }
     }
 }
 

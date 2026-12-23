@@ -264,6 +264,21 @@ public sealed record LimiterConfig
 
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
+
+    /// <summary>
+    /// A parent's phone has been connected, so an emailed code isn't enough to change the PIN (<see cref="PinApproval"/>).
+    /// Stays true if the phone is disconnected, until the last one is removed at the PC with the PIN.
+    /// </summary>
+    public bool HadPhone { get; init; }
+
+    /// <summary>The secret shared with the parent's authenticator app (<see cref="Authenticator"/>). Null when none is set up.</summary>
+    public string? AuthenticatorSecret { get; init; }
+
+    /// <summary>Hash of the parent's <see cref="MemorableWord"/>, which can set a new PIN by itself. Null when there is none.</summary>
+    public PinHash? MemorableWord { get; init; }
+
+    /// <summary>A parent who can't use their phone pressed Forgot PIN, and this is the wait before a code is enough by itself. Null when there is none.</summary>
+    public WaitingPinReset? PinReset { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -326,6 +341,8 @@ public sealed record LimiterState
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }
+    /// <summary>The same for the memorable word.</summary>
+    public PinAttempts? WordAttempts { get; init; }
 
     /// <summary>How far Windows' clock is from the real time, in seconds, if someone changed it.</summary>
     public double ClockCorrectionSeconds { get; init; }

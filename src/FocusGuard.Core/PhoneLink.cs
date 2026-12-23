@@ -40,6 +40,9 @@ public sealed record PhoneOffer(string Link, DateTimeOffset Expires);
 /// </summary>
 public sealed class PhoneLink
 {
+    /// <summary>What Activity says when a phone was disconnected in the phone app, not at the PC.</summary>
+    public const string LeftByItself = "Disconnected on the phone";
+
     public static readonly TimeSpan OfferLifetime = TimeSpan.FromMinutes(15);
     public const int MaxPhones = 10;
     private const int MaxOffers = 4;
@@ -180,6 +183,9 @@ public sealed class PhoneLink
             }
         }
     }
+
+    /// <summary>Has the phones told straight away, instead of at the next check.</summary>
+    public void CheckNow() => _host.CheckNow();
 
     /// <summary>One round with the relay: collect messages, run them, then send alerts and changes. Returns the wait before the next.</summary>
     public async Task<TimeSpan> StepAsync(CancellationToken ct)
@@ -381,6 +387,9 @@ public sealed class PhoneLink
                 if (app is null) return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
                 return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = app.Path, Group = c.Group, GroupId = c.GroupId });
 
+            case IpcCommands.SetWord:
+                return Run(phone, c, new IpcRequest { Command = c.Do }); // Only ever to remove it.
+
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:
             case IpcCommands.DeclineRequest:
@@ -394,9 +403,11 @@ public sealed class PhoneLink
             case IpcCommands.SetSiteDefault:
             case IpcCommands.ChangesSeen:
             case IpcCommands.UndoChange:
+            case IpcCommands.CancelPinReset:
+            case IpcCommands.AllowPinReset:
                 return Run(phone, c, new IpcRequest
                 {
-                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin, SeenUpTo = c.SeenUpTo,
+                    Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin, Code = c.Ask, SeenUpTo = c.SeenUpTo,
                 });
 
             default:
@@ -638,7 +649,7 @@ public sealed class PhoneLink
             foreach (var p in missing) _views.Remove(p.Id);
             Save(_data with { Phones = _data.Phones.Except(missing).ToList() });
         }
-        foreach (var p in missing) _host.PhoneChanged(p.Name, "Disconnected on the phone");
+        foreach (var p in missing) _host.PhoneChanged(p.Name, LeftByItself);
     }
 
     private void Save(PhoneLinkData data)

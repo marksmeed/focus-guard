@@ -26,6 +26,7 @@ public sealed class LimiterRuntime
     private DateTimeOffset _seenSavedAt = DateTimeOffset.MinValue;
 
     public PinAttemptLimiter PinAttempts { get; private set; } = new();
+    public PinAttemptLimiter WordAttempts { get; private set; } = MemorableWord.Limiter(null);
 
     /// <summary>
     /// The settings and every copy of them were lost after FocusGuard had been set up, so there is no PIN. A new
@@ -65,6 +66,9 @@ public sealed class LimiterRuntime
 
     /// <summary>The program files of the same apps.</summary>
     public IReadOnlyList<string> StartupStoppedPrograms { get => _startupStoppedPrograms; set => _startupStoppedPrograms = value; }
+
+    /// <summary>A new PIN typed with an emailed code, until a parent allows it on a phone.</summary>
+    public PinApproval PinApproval { get; } = new();
 
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
@@ -180,6 +184,8 @@ public sealed class LimiterRuntime
         }
         // Compared once the clock is right, below.
         var (hadConfig, hadState) = (config, state is not null && config.ParentPin is not null);
+        WordAttempts = MemorableWord.Limiter(_state.WordAttempts);
+        WordAttempts.Changed = attempts => UpdateState(s => s with { WordAttempts = attempts });
         PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
         PinAttempts.Changed = attempts =>
         {
@@ -1559,6 +1565,12 @@ public sealed class LimiterRuntime
                 SiteListsProblem = _config.WebsitesOn ? SiteListsProblem : null,
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
+                PinResetWaits = WaitingPinReset.Needed(_config),
+                PinResetAt = WaitingPinReset.Current(_config, now)?.ReadyAt,
+                PinResetReady = WaitingPinReset.Current(_config, now)?.IsOver(now) == true,
+                WordSet = _config.MemorableWord is not null,
+                AuthenticatorOn = _config.AuthenticatorSecret is not null,
+                PinAsk = PinApproval.Current(now),
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 Lists = ListsInUse(),
                 ListsCheckedAt = ListsCheckedAt,

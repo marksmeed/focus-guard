@@ -50,20 +50,27 @@ public sealed class ClockSync : BackgroundService
 
     private async Task<bool> CheckServerAsync(CancellationToken ct)
     {
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-            http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
-            using var request = new HttpRequestMessage(HttpMethod.Head, FocusGuard.Core.Updates.FeedUrl + "?t=" + Environment.TickCount64);
-            using var response = await http.SendAsync(request, ct);
-            if (response.Headers.Date is not { } serverTime) return false;
-            TrustedClock.SetFromServer(serverTime);
-            return true;
-        }
+        using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
+        try { return await AskServerAsync(http, new Uri(FocusGuard.Core.Updates.FeedUrl), ct); }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
             _log.LogDebug(ex, "Could not get the time from the server");
             return false;
         }
+    }
+
+    /// <summary>Sets the trusted clock from a page on focusguard.uk. Any answer will do, because every one carries the time.</summary>
+    public static async Task<bool> AskServerAsync(HttpClient http, Uri page, CancellationToken ct)
+    {
+        try
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Head, page + "?t=" + Environment.TickCount64);
+            request.Headers.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+            using var response = await http.SendAsync(request, ct);
+            if (response.Headers.Date is not { } serverTime) return false;
+            TrustedClock.SetFromServer(serverTime);
+            return true;
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return false; }
     }
 }

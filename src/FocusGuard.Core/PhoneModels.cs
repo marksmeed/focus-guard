@@ -82,6 +82,8 @@ public sealed record PhoneCommand
     /// <summary>For "setSiteGroup": a website, or a ready-made group of them ("group:porn").</summary>
     public string? Site { get; init; }
     public string? NewPin { get; init; }
+    /// <summary>For "allowPinReset": which new PIN the parent is allowing.</summary>
+    public string? Ask { get; init; }
     /// <summary>For "sendReport": the report the parent was shown, by the id of the command that asked for it.</summary>
     public string? Report { get; init; }
     public string? Note { get; init; }
@@ -133,6 +135,11 @@ public static class PhoneSnapshots
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
         maxMinutes = Override.MaxMinutes,
+        pinResetAt = s.PinResetAt,
+        pinResetReady = s.PinResetReady,
+        // The other ways to change the PC PIN, so a parent notices one they didn't set up.
+        pinWays = new { email = s.ParentEmailMasked, word = s.WordSet, authenticator = s.AuthenticatorOn },
+        pinAsk = s.PinAsk is { } ask ? new { id = ask.Id, at = ask.At } : null,
         defaultGroup = s.DefaultGroup,
         // Only while learning, when apps on no list stay open whatever defaultGroup says.
         learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished } : null,
