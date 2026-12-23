@@ -41,7 +41,7 @@ public static class ModeLine
         return starts.Concat(groups.Where(g => !g.AlwaysAllowed && usedUp?.Invoke(g) != true).SelectMany(g => Changes(g, now, zone, homework))).OrderBy(c => c.At).FirstOrDefault();
     }
 
-    /// <summary>The rest of today in half hours, which match the Schedule page's grid; times painted there always fall on them.</summary>
+    /// <summary>The rest of today in half hours, which match the Group times page's grid; times painted there always fall on them.</summary>
     private static IEnumerable<DateTimeOffset> Steps(DateTimeOffset now, TimeZoneInfo zone)
     {
         var local = TimeZoneInfo.ConvertTime(now, zone);

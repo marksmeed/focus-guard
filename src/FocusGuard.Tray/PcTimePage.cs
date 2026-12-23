@@ -112,7 +112,8 @@ internal sealed class PcTimePage : UserControl
     private void ShowSummary()
     {
         var windows = _grid.GetWindows();
-        _save.Text = _dirty ? "Save changes" : "Saved";
+        _grid.Dimmed = !_on.Checked;
+        _save.SetText(_dirty ? "Save changes" : "Saved");
         _save.Enabled = _dirty;
         _summary.Text = windows.Count == 0 ? "Paint at least one time when the account can be used."
             : (_on.Checked ? "The account can be used: " : "Off, so the account can be used at any time. Times chosen: ") + string.Join(" · ", windows.Select(Format.Times));

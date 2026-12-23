@@ -695,7 +695,7 @@ internal sealed class Toast : Form
     }
 }
 
-/// <summary>Asks for a daily limit in hours and minutes, for a time not on the Schedule page's buttons.</summary>
+/// <summary>Asks for a daily limit in hours and minutes, for a time not on the Group times page's buttons.</summary>
 internal sealed class LimitDialog : StyledDialog
 {
     private readonly TextBox _hours = new() { Width = 60, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
