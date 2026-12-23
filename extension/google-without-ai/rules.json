@@ -59,7 +59,7 @@
     "id": 2,
     "priority": 2,
     "condition": {
-      "regexFilter": "^https?://(www\\.)?google\\.[a-z.]+/search\\?(.*&)?(udm=([0-9]|1[0-9]|2[0-9]|3[0-9]|4[0-9]|5[1-9])|tbm=[a-z]+)(&|#|$)",
+      "regexFilter": "^https?://(www\\.)?google\\.[a-z.]+/search\\?(.*&)?(udm=(2|7|12|14|28|36)|tbm=(isch|vid|nws|shop|bks))(&|#|$)",
       "requestDomains": [
         "google.com",
         "google.co.uk",

@@ -198,7 +198,7 @@ internal sealed class WebsitesPage : UserControl
         listArea.Controls.Add(gap);
         listArea.Controls.Add(_selectionBar);
 
-        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (addRow, SizeType.Absolute, 42),
+        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 60), (addRow, SizeType.Absolute, 42),
             (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100)));
 
         var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
