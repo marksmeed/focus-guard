@@ -8,7 +8,7 @@ internal sealed class HomeworkListPage : Card
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
     private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
-    private readonly Label _about = Theme.Label("Shows your child’s homework on their own page, the one that opens from the shield icon. They can add their own, and it can also come from the websites below. It stays on this PC.", Theme.Body, Theme.TextSecondary);
+    private readonly Label _about = Theme.Label("Shows your child’s homework on their own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools. It stays on this PC.", Theme.Body, Theme.TextSecondary);
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly Lazy<bool> _webView = new(HomeworkWeb.Installed);
     private string _shown = "?";
@@ -38,8 +38,13 @@ internal sealed class HomeworkListPage : Card
     {
         var wide = Math.Max(LogicalToDeviceUnits(200), _list.ClientSize.Width - LogicalToDeviceUnits(24));
         _about.MaximumSize = new Size(wide, 0);
-        foreach (var label in _list.Controls.OfType<TableLayoutPanel>().Select(r => r.GetControlFromPosition(0, 0)?.Controls.OfType<Label>().LastOrDefault()).OfType<Label>())
-            label.MaximumSize = new Size(wide - LogicalToDeviceUnits(330), 0);
+        // Every row's text is as wide as the next one's, so the buttons line up.
+        var text = wide - LogicalToDeviceUnits(262);
+        foreach (var words in _list.Controls.OfType<TableLayoutPanel>().Select(r => r.GetControlFromPosition(0, 0)).OfType<FlowLayoutPanel>())
+        {
+            words.MinimumSize = new Size(text, 0);
+            foreach (var label in words.Controls.OfType<Label>()) label.MaximumSize = new Size(text - LogicalToDeviceUnits(8), 0);
+        }
     }
 
     public void ShowStatus(StatusInfo status)

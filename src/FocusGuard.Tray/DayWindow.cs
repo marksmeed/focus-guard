@@ -160,8 +160,10 @@ internal sealed class DayWindow : ChromeForm
         var most = Screen.FromControl(this).WorkingArea;
         if (_homework.Shown)
         {
-            // It scrolls when there is more than the screen has room for.
-            _homework.Height = Math.Clamp(most.Height - height - _gap.Height, _homework.Least, _homework.Wanted);
+            // It scrolls when there is more than the screen has room for. On a small screen the cards below scroll first.
+            var room = most.Height - height - _gap.Height;
+            var least = Math.Min(_homework.Comfortable, Math.Max(_homework.Least, room + rows - LogicalToDeviceUnits(150)));
+            _homework.Height = Math.Clamp(room, least, _homework.Wanted);
             height += _homework.Height + _gap.Height;
         }
         ClientSize = new Size(ClientSize.Width, Math.Min(height, most.Height));

@@ -54,6 +54,9 @@ internal sealed class HomeworkCardView : Card
         Set(_card);
     }
 
+    /// <summary>Four lines, which is what it gets before the cards below it get all of theirs.</summary>
+    public int Comfortable => Around + S(RowHeight) * Math.Clamp(_card?.Rows.Count ?? 0, 1, 4);
+
     public void Set(HomeworkCard? card)
     {
         _card = card;
@@ -132,10 +135,11 @@ internal sealed class HomeworkCardView : Card
             const TextFormatFlags one = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             var g = e.Graphics;
             if (line) using (var pen = new Pen(Theme.NavBg)) g.DrawLine(pen, 0, 0, panel.Width, 0);
-            var (due, from) = (S(162), S(112));
+            var (due, from) = (S(150), S(112));
             var (fore, back) = row.Done ? (Theme.Ok, Theme.OkBg) : row.Soon ? (Theme.Warn, Theme.WarnBg) : (Theme.Neutral, Theme.NeutralBg);
             Theme.DrawPill(g, new Rectangle(0, 0, due, panel.Height), fore, back, row.Done ? "Done" : row.Due ?? "No date", Theme.Hint);
-            var right = buttons.Left - S(8);
+            // The same for every line, whichever buttons it has, so the columns line up.
+            var right = panel.Width - S(192);
             var text = Math.Max(S(60), right - due - from - S(8));
             var colour = row.Done ? Theme.TextSecondary : Theme.Text;
             if (row.Title.Length == 0) TextRenderer.DrawText(g, row.Subject, Theme.BodyBold, new Rectangle(due, 0, text, panel.Height), colour, one);
