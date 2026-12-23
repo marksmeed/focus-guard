@@ -18,7 +18,7 @@ internal sealed class HolidaysPage : UserControl
 
     private static DateTimePicker Picker(string name) => new()
     {
-        Format = DateTimePickerFormat.Custom, CustomFormat = "ddd d MMM yyyy", Width = 180, Font = Theme.Body, AccessibleName = name, MinDate = DateTime.Today.AddDays(-1),
+        Format = DateTimePickerFormat.Custom, CustomFormat = "ddd d MMM yyyy", Width = 170, Font = Theme.Body, AccessibleName = name, MinDate = DateTime.Today.AddDays(-1),
     };
 
     public HolidaysPage(Func<IpcRequest, Task<IpcResponse>> ask, Action<bool, string?> say)

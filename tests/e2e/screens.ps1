@@ -45,6 +45,8 @@ public static class Win {
       if (IsWindowVisible(h) && t.ToString().StartsWith(start)) { Console.WriteLine("Closing: " + t); Close(h); }
       return true; }, IntPtr.Zero); }
   public static void Hide(IntPtr h) { ShowWindow(h, 6); }
+  [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool paint);
+  public static void SetWidth(IntPtr h, int w) { var r = Rect(h); MoveWindow(h, r[0], r[1], w, r[3], true); }
   [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -360,6 +362,10 @@ Extra 'holidays' {
     Send @{ command = 'addSpecialDay'; specialDay = @{ name = 'Birthday'; from = (Get-Date).AddDays(40).ToString('yyyy-MM-dd'); to = (Get-Date).AddDays(40).ToString('yyyy-MM-dd') } } | Out-Null
     Start-Sleep 5
 }
+# The smallest the panel goes: the dates line must still fit.
+$wide = [Win]::Rect((Window $panel))[2]
+Extra 'holidays-smallest' { [Win]::SetWidth((Window $panel), 760); Start-Sleep 2 }
+[Win]::SetWidth((Window $panel), $wide); Start-Sleep 2
 Press $panel 'Now'
 Extra 'now-holiday' { Start-Sleep 4 }
 Extra 'phones' { Press $panel 'Phones' }

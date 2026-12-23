@@ -62,7 +62,13 @@ public sealed record DaySummary
         if (mode?.Kind == OverrideKind.HomeworkMode)
             return page with { Kind = "HomeworkMode", Title = $"Homework mode until {Time(mode.Until, now, zone)}", Detail = "Only what you need for homework works until then." };
         if (config.Learning is not null)
-            return page with { Kind = "Learning", Title = "Getting to know this PC", Detail = groups.Count == 0 ? "FocusGuard is new here and still learning." : "FocusGuard is new here and still learning. Your set times already count." };
+            return page with
+            {
+                Kind = "Learning", Title = "Getting to know this PC",
+                Detail = "FocusGuard is new here and still learning." + (holiday is not null
+                    ? $" Today: {holiday.Name}." + (groups.Count == 0 ? "" : " Your weekend times apply.")
+                    : groups.Count == 0 ? "" : " Your set times already count."),
+            };
         return holiday is null ? page with { Title = "Your usual times", Detail = usual }
             : page with { Title = holiday.Name, Detail = "Your weekend times apply today. " + usual };
 

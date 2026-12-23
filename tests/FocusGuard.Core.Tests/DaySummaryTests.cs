@@ -95,6 +95,20 @@ public class DaySummaryTests
     }
 
     [Fact]
+    public void LearningStillNamesTheHoliday()
+    {
+        var learning = new LearningPlan { StartedAt = At(9), Until = At(9, day: 30) };
+        var withGroups = WithHoliday(At(9).Day, At(9).Day + 2) with { Learning = learning };
+        var day = Day(At(16, 45), withGroups);
+        Assert.Equal("Getting to know this PC", day.Title);
+        Assert.Equal("FocusGuard is new here and still learning. Today: Christmas. Your weekend times apply.", day.Detail);
+
+        var noGroups = withGroups with { Groups = new() };
+        Assert.Equal("FocusGuard is new here and still learning. Today: Christmas.", Day(At(16, 45), noGroups).Detail);
+        Assert.Equal("FocusGuard is new here and still learning. Your set times already count.", Day(At(16, 45), Config() with { Learning = learning }).Detail);
+    }
+
+    [Fact]
     public void ExtraTimeForOneAppIsListed()
     {
         var day = Day(At(18, 30), state: Used(0, new Override { Kind = OverrideKind.UnlockItem, RuleId = "mine", Until = At(18, 50) }));
