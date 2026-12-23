@@ -118,8 +118,8 @@ public static class UnknownPrograms
         if (all.Length > 0 && all[0].Equals("Common Files", StringComparison.OrdinalIgnoreCase)) all = all[1..];
         var parts = PartsOf(people).Where(p => p.Length > 3).ToList();
         if (all.Length == 0 || !IsNamedAfter(all[0], maker) || all.Any(n => IsPersonal(n, people) || parts.Any(p => n.Contains(p, StringComparison.OrdinalIgnoreCase)))) return "";
-        // A long number can be a customer's or a PC's own.
-        var names = all.Select(n => Versions.Replace(n, " ")).TakeWhile(n => !Regex.IsMatch(n, @"\d{4}"))
+        // A long number can be a customer's or a PC's own. A year is a version, as in "Adobe Photoshop 2026".
+        var names = all.Select(n => Versions.Replace(n, " ")).TakeWhile(n => !Regex.IsMatch(n, @"(?!(?<!\d)20\d\d(?!\d))\d{4}"))
             .Select(n => OneLine(Regex.Replace(Codes.Replace(n, " "), @"[({\[]\s*[)}\]]", " ")).Trim(' ', '_', '-', '.')).Where(n => n.Length > 1).Take(4).ToList();
         while (string.Join(" / ", names).Length > MaxFolders) names.RemoveAt(names.Count - 1);
         return string.Join(" / ", names);

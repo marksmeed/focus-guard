@@ -165,6 +165,8 @@ public class UnknownProgramsTests
     [InlineData(@"C:\ProgramData\Thing\S-1-5-21-1111111111-2222222222-3333333333-1001\{12345678-ABCD-abcd-1234-1234567890ab}\a.exe", "Thing")]
     [InlineData(@"C:\Program Files\Thing\1.2.3\cache 20261223 9f8e7d6c5b4a\a.exe", "Thing")]
     [InlineData(@"C:\Program Files\Thing\Client (3f9a8b7c6d5e)\a.exe", "Thing / Client")]
+    [InlineData(@"C:\Program Files\Thing\Thing Studio 2026\a.exe", "Thing / Thing Studio 2026")]
+    [InlineData(@"C:\Program Files\Thing\Customer 120265\a.exe", "Thing")]
     [InlineData(@"C:\Program Files\Thing\Customer 48213\Net\a.exe", "Thing")]
     [InlineData(@"C:\Program Files\Emma maths tutor\a.exe", "")] // Not the maker's, so somebody may have typed it.
     [InlineData(@"C:\Program Files\Emma Thing\a.exe", "")]
