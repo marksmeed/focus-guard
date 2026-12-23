@@ -14,6 +14,8 @@ const ASK_AGAIN_AFTER = 30;     // Days, for a program nothing could be found ou
 function programsFolder(): string { return dirname(__DIR__, 2) . '/fg-programs'; }
 
 function lookupSettings(): array {
+    // Uploading by FTP leaves the folder open to other accounts on the same server, and the settings hold a key.
+    if (((int)@fileperms(programsFolder()) & 077) !== 0) @chmod(programsFolder(), 0700);
     $file = programsFolder() . '/lookup-settings.php';
     $settings = is_file($file) ? include $file : [];
     return is_array($settings) ? $settings : [];
