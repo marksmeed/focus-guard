@@ -855,8 +855,8 @@ internal sealed class ParentForm : ChromeForm
                 (learning.Finished ? "Start blocking now?" : "End learning now and start blocking?") + "\n\n" + need +
                 "FocusGuard first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +
                 (_last.DefaultGroup == Group.Always
-                    ? "Other programs on no list can still be opened, because that is your setting."
-                    : "After that, any other program on no list is closed when it’s opened."),
+                    ? "Other unsorted programs can still be opened, because that is your setting."
+                    : "After that, any other unsorted program is closed when it’s opened."),
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         _endLearning.SetBusy("Checking…");
         await SendAsync(new IpcRequest { Command = IpcCommands.EndLearning }, "Learning has ended and blocking is on.");
@@ -867,7 +867,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task StartLearningAsync()
     {
         if (MessageBox.Show(this,
-                $"Learn about this PC for {Learning.Days} days?\n\nPrograms on no list stay open until you end it, except in homework mode. Anything you’ve blocked or timed keeps its rules.",
+                $"Learn about this PC for {Learning.Days} days?\n\nUnsorted programs stay open until you end it, except in homework mode. Anything you’ve blocked or timed keeps its rules.",
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         await SendAsync(new IpcRequest { Command = IpcCommands.StartLearning }, $"FocusGuard is learning about this PC for {Learning.Days} days.");
     }
@@ -1437,7 +1437,7 @@ internal sealed class ParentForm : ChromeForm
         _websites.ShowStatus(status);
         foreach (var item in _nav) if (item.Key == "apps") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
         _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
-            : plan.Finished ? "FocusGuard has finished learning. Programs on no list stay open until you press Start blocking on the Now page."
+            : plan.Finished ? "FocusGuard has finished learning. Unsorted programs stay open until you press Start blocking on the Now page."
             : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
         _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");
         _sendUnknown.Checked = status.SendUnknown == true;

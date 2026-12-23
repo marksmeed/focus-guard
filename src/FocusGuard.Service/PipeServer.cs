@@ -746,7 +746,7 @@ public sealed class PipeServer : BackgroundService
         var again = _runtime.Config.Learning is not null;
         _runtime.UpdateConfig(c => Learning.Start(c, now));
         _runtime.UpdateState(s => s with { LearningToldAt = null });
-        NoteSetting("Learning mode", again ? "Started again" : "Started", $"FocusGuard is learning about the PC for {Learning.Days} days, so programs on no list stay open", now, phone);
+        NoteSetting("Learning mode", again ? "Started again" : "Started", $"FocusGuard is learning about the PC for {Learning.Days} days, so unsorted programs stay open", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -901,11 +901,11 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetDefaultGroup(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
-            return IpcResponse.Fail("Choose allow or block for apps on no list.");
+            return IpcResponse.Fail("Choose allow or block for unsorted apps.");
         var changed = _runtime.Config.DefaultGroup != group;
         var what = group == Group.Always ? "allowed" : "blocked";
         var leftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c with { DefaultGroup = group }, now);
-        if (changed) NoteSetting("Apps on no list", $"Now {what}", $"Apps on no list are now {what}", now, phone);
+        if (changed) NoteSetting("Unsorted apps", $"Now {what}", $"Unsorted apps are now {what}", now, phone);
         _log.LogWarning("Apps and sites on no list are now {Group}", group == Group.Always ? "allowed" : "blocked");
         return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
     }
@@ -975,7 +975,7 @@ public sealed class PipeServer : BackgroundService
         try { _runtime.UpdateConfig(c => { (c, undone) = OwnChanges.Undo(c, request.RuleId); return c; }); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         var closes = undone.ExeNames.Count == 0 ? _runtime.Config.DefaultGroup != Group.Always : _runtime.GroupOfUnlisted(undone.ExeNames[0]) != Group.Always;
-        var result = undone.Replaced is not null ? "It stays open until you sort it" : closes ? "It's on no list now, so it's blocked" : "It's on no list now, so it's allowed";
+        var result = undone.Replaced is not null ? "It stays open until you sort it" : closes ? "It's unsorted now, so it's blocked" : "It's unsorted now, so it's allowed";
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, undone.Name, $"Sorting undone {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}. {result}"));
         _log.LogInformation("Undid the sorting of {Name}", undone.Name);
         return IpcResponse.Success(_runtime.BuildStatus(now)) with { Said = $"{undone.Name}: undone. {result}. You can choose its place on the Apps page." };
@@ -1112,11 +1112,11 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetSiteDefault(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Group is not (Group.Always or Group.Blocked) || request.Group is not { } group)
-            return IpcResponse.Fail("Choose allow or block for websites on no list.");
+            return IpcResponse.Fail("Choose allow or block for unsorted websites.");
         var what = group == Group.Always ? "allowed" : "blocked";
         var changed = _runtime.Config.SiteDefaultGroup != group;
-        var response = ChangeSites(c => c with { SiteDefaultGroup = group }, $"Websites on no list are now {what}", now);
-        if (changed && response.Ok) NoteSetting("Websites on no list", $"Now {what}", $"Websites on no list are now {what}", now, phone);
+        var response = ChangeSites(c => c with { SiteDefaultGroup = group }, $"Unsorted websites are now {what}", now);
+        if (changed && response.Ok) NoteSetting("Unsorted websites", $"Now {what}", $"Unsorted websites are now {what}", now, phone);
         return response;
     }
 

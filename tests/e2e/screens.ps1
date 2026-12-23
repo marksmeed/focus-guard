@@ -279,13 +279,13 @@ Press $panel 'Apps'
 Start-Sleep 20 # It looks at every program the first time.
 Press $panel 'Unsorted'
 foreach ($tab in 'Suggestions', 'No suggestion') { Press $panel $tab; Shot "unsorted-$($tab.ToLower() -replace ' ', '-')" $panel }
-foreach ($page in 'Apps', 'Websites', 'Schedule', 'Account hours', 'Requests', 'Activity', 'Settings', 'About') {
+foreach ($page in 'Apps', 'Websites', 'Group times', 'Account hours', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
     Shot $page.ToLower().Replace(' ', '-') $panel
     if ($page -eq 'Activity') { Press $panel 'Websites visited'; Start-Sleep 2; Shot 'activity-websites' $panel; Press $panel 'What happened' }
     if ($page -in 'Apps', 'Websites') {
-        foreach ($filter in @('Allowed', 'Unsorted') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
+        foreach ($filter in 'Allowed', 'Unsorted') { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }
 }
 # The rest of the About page.

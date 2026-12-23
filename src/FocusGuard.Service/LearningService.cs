@@ -82,7 +82,7 @@ public sealed class LearningService : BackgroundService
         _runtime.UpdateState(s => s with { LearningToldAt = now });
         var text = Learning.FinishedText(ProgramGuide.Waiting(found, _runtime.Config.Groups));
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Learning mode", text));
-        _pipe.Phones?.Tell("Learning has finished", text + " Programs on no list stay open until you start blocking, in the Parent panel on the PC.");
+        _pipe.Phones?.Tell("Learning has finished", text + " Unsorted programs stay open until you start blocking, in the Parent panel on the PC.");
         _log.LogInformation("Learning has finished; told the parent");
     }
 
