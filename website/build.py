@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """Builds the static focusguard.uk site into dist/. Run: python3 build.py"""
-import json, pathlib, shutil
+import hashlib, json, pathlib, shutil
 
 SITE = "https://focusguard.uk"
-UPDATED = "2026-12-21"  # Change this when the wording changes; it goes in sitemap.xml.
+UPDATED = "2026-12-23"  # Change this when the wording changes; it goes in sitemap.xml.
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
+GA_ID = "G-CB1BY5JHX7"  # The website’s Google Analytics measurement ID (public). Empty means no visits are counted.
 STRIPE_LINK = "https://buy.stripe.com/8x228rdm9folayo0BK8g000"
 
 SHIELD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 6.5v8.3c0 7.4 5.1 13.6 12 15.2 6.9-1.6 12-7.8 12-15.2V6.5z" fill="#0F766E"/><path d="m10.5 16.2 3.8 3.8 7.4-7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -63,6 +64,9 @@ FACTS = json.dumps({
     "author": {"@type": "Person", "name": "Mark Smeed"},
 }, indent=1)
 
+# A changed file gets a new address, so returning visitors don't see new pages with the old styles their browser kept.
+def asset(name): return f"/assets/{name}?v={hashlib.sha256((ROOT / 'assets' / name).read_bytes()).hexdigest()[:8]}"
+
 def url(file): return SITE + "/" + ("" if file == "index.html" else file)
 
 def page(file, title, desc, body):
@@ -82,8 +86,9 @@ def page(file, title, desc, body):
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0F766E">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/assets/style.css">
-<script src="/assets/site.js" defer></script>
+<link rel="stylesheet" href="{asset('style.css')}">
+<script src="{asset('site.js')}" defer></script>
+<script src="{asset('analytics.js')}" data-id="{GA_ID}"></script>
 {facts}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -244,13 +249,18 @@ PARENT = '''
 </div></section>
 '''
 
-IDEAS = '''
+def ideas_list(status):
+    # The list lives in static/ideas.json: "progress" is being worked on, "done" is in the released version.
+    ideas = json.loads((ROOT / "static" / "ideas.json").read_text(encoding="utf-8"))
+    return "".join(f'<li>{TICK if status == "done" else I_CLOCK}<p><strong>{i["title"]}</strong><span>{i["note"]}</span></p></li>' for i in ideas if i["status"] == status)
+
+IDEAS = f'''
 <div class="page-head with-art"><div class="wrap"><div><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div><img class="head-art small-art" src="/assets/img/ideas-bulb.webp" width="360" height="364" alt=""></div></div>
 <section><div class="wrap cards two">
-  <div>
+  <div class="ideas-col">
     <h2>Share an idea</h2>
     <form id="idea-form" action="/api/idea.php" method="post">
-      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, different limits at weekends"></div>
+      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, a weekly summary by email"></div>
       <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000" placeholder="How would this help your family?"></textarea></div>
       <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">Only if you’d like a reply.</p></div>
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
@@ -258,9 +268,12 @@ IDEAS = '''
       <p class="form-msg" role="status"></p>
     </form>
   </div>
-  <div>
-    <h2>What is on the list so far?</h2>
-    <ul class="ideas-list" id="ideas-list"><li><span class="muted">Loading…</span></li></ul>
+  <div class="ideas-col">
+    <h2>What am I working on now?</h2>
+    <ul class="idea-notes">{ideas_list("progress")}</ul>
+    <h2>What has been added so far?</h2>
+    <p class="muted">All of these are in FocusGuard now. If yours isn’t here, please do send it to me.</p>
+    <ul class="idea-notes done">{ideas_list("done")}</ul>
   </div>
 </div></section>
 '''
@@ -310,7 +323,8 @@ PRIVACY = f'''
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
-    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. The company that hosts it keeps a log of visits and update checks, including internet addresses, for up to about two months. It also keeps monthly visitor statistics, which include internet addresses too and have no set end date. I use the log to count how many homes use FocusGuard and how often it is downloaded, and I count how many PCs have a phone connected. I only save the totals, so they don’t say who anyone is. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
+    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies, so there is no cookie message to click. The company that hosts it keeps a log of visits and update checks, including internet addresses, for up to about two months. It also keeps monthly visitor statistics, which include internet addresses too and have no set end date. I use the log to count how many homes use FocusGuard and how often it is downloaded, and I count how many PCs have a phone connected. I only save the totals, so they don’t say who anyone is. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
+    <div>{I_EYE}<dt>Counting visits</dt><dd><p>I use Google Analytics on this website to see how often each page is opened, which websites people come from, roughly where they are, what kind of device they use and how often FocusGuard is downloaded. This helps me see which pages are useful and which need more work.</p><p>I have set it up without cookies, so it can’t tell whether you have been here before, and it counts each page you open separately. Google receives your internet address to work out your rough area, but says that it doesn’t keep it. I have switched off the advert features, and Google’s use of the numbers for its own products. The separate records are deleted after two months, which leaves only the totals.</p><p>It is only on this website. It isn’t in FocusGuard on your PC or in the parent app. That said, if you would rather not be counted, please press the button below. Your browser will remember that, and nothing will be sent to Google from this website.</p><p><button class="btn btn-quiet" id="count-toggle" type="button" hidden>Don’t count my visits</button> <span id="count-note" role="status"></span></p></dd></div>
     <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. Disconnecting your phone removes its ID and its messages from the server.</dd></div>
     <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can send me a message on the <a href="/contact.html">contact page</a>.</dd></div>
   </dl>
@@ -359,7 +373,7 @@ PAGES = [
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
     ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
     ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app lets you answer requests for more time from an iPhone or Android phone. It is free and optional.", PARENT),
-    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
+    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what I am working on and what has been added so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
     ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),

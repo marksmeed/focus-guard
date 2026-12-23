@@ -1,4 +1,4 @@
-// FocusGuard website: menu, hero video, download version, ideas form. No cookies, no tracking.
+// FocusGuard website: menu, hero video, download version, ideas form. No cookies. Visit counting is in analytics.js.
 (function () {
   var toggle = document.querySelector('.nav-toggle');
   if (toggle) toggle.addEventListener('click', function () {
@@ -63,20 +63,6 @@
       if (res.ok) form.reset();
     }).catch(function () { msg.textContent = 'That didn\u2019t send. Please try again.'; });
   });
-
-  // Ideas list.
-  var list = document.getElementById('ideas-list');
-  if (list) fetch('/ideas.json', { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (ideas) {
-    var labels = { planned: ['Planned', 'neutral'], progress: ['In progress', 'warn'], done: ['Done', 'ok'] };
-    list.textContent = '';
-    ideas.forEach(function (i) {
-      var li = document.createElement('li');
-      var t = document.createElement('span'); t.textContent = i.title;
-      var l = labels[i.status] || ['Thinking about it', 'neutral'];
-      var p = document.createElement('span'); p.className = 'pill ' + l[1]; p.textContent = l[0];
-      li.appendChild(t); li.appendChild(p); list.appendChild(li);
-    });
-  }).catch(function () {});
 })();
 
 // Donate: the amount buttons set the wording of the Stripe button. The amount itself is chosen on Stripe's page.
