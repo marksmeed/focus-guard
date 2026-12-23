@@ -1,7 +1,10 @@
 # FocusGuard
 
 FocusGuard limits which apps and websites can be used on a Windows 10 or 11 PC, and when. A parent controls it
-with a PIN at the PC and, from stage 3, from a phone web app (iPhone or Android).
+with a PIN at the PC, or from a phone web app (iPhone or Android). It's free, and your family's data stays on your PC.
+
+**To install it, download it from [focusguard.uk](https://focusguard.uk/download.html).** The rest of this page is for
+people who want to know how it works or build it themselves.
 
 Every app and website is in one of three groups:
 
@@ -36,12 +39,8 @@ Parent overrides, all with an end time:
 
 ## Status
 
-| Stage | What | State |
-| --- | --- | --- |
-| 1 | PC blocker: closes blocked apps, schedules, PIN overrides, tray icon, two watchdog services | Built, needs testing on a real PC |
-| 2 | Website control through Chrome, Edge and Brave policies | Built, tested on Windows by the `Website rules on Windows` workflow |
-| 3 | Relay on cPanel hosting, phone web app, push alerts | Built, needs testing on real phones |
-| 4 | MSI installer and hardening (tray restart, tamper alerts, clock checks) | Not started |
+FocusGuard is new and being tested by families. Releases come from the `stage-1-pc-blocker` branch, and `main` holds
+the latest release.
 
 ## How it works
 
@@ -52,7 +51,7 @@ Parent overrides, all with an end time:
     if it stops, and re-creates it if it is deleted.
 - With `-Harden`, the services lock their own permissions so administrators can't stop or delete them from
   Services, Task Manager or `sc`. An administrator who takes ownership of the services can still get round
-  this; tamper alerts to the phone arrive in stage 4.
+  this, but the phone is told if the PC goes quiet.
 - `FocusGuard.Tray.exe` shows the current mode, pops up a message when something is closed, lets the child
   **Ask for more time**, and opens the **Parent** panel. Every parent action is checked against the PIN
   inside the service, with a 5 minute lockout after 5 wrong PINs.
@@ -117,12 +116,15 @@ A parent can set when the child's account can be used, on the Parent panel's **A
 - If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
 - Free time also opens the account. Unlocking one app doesn't.
 
-## Install (stage 1)
+## Install from a build
+
+Most people should use **FocusGuard-Setup.exe** from [focusguard.uk](https://focusguard.uk/download.html). To try a
+build instead:
 
 1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
 2. Double-click **Install.cmd** and say yes to the administrator prompt. It asks which Windows account to apply
    to and for a parent PIN, then installs. Blocking starts off, so nothing is closed yet.
-3. Let your son use the PC as normal for a day or two, then right-click the shield icon in the taskbar, open
+3. Let your child use the PC as normal for a day or two, then right-click the shield icon in the taskbar, open
    **Parent…**, sort the apps it has seen, and turn blocking on.
 
 Advanced: `install.ps1` can be run directly from an administrator PowerShell, e.g.
