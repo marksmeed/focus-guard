@@ -354,7 +354,7 @@ internal sealed class AppList : UserControl
     {
         if (!CanChoose(app)) return (Theme.Ok, Theme.OkBg, "Always open", false);
         if (Explain == NewKind.Suggested)
-            return AppsPage.Suggested(ItemFor(app), _groups) switch
+            return ProgramGuide.Suggested(ItemFor(app), _groups) switch
             {
                 (Group.Always, _) => (Theme.Ok, Theme.CardBg, "Suggested: Always allowed", true),
                 (Group.Blocked, _) => (Theme.Stop, Theme.CardBg, "Suggested: Blocked", true),

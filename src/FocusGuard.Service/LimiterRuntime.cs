@@ -1356,9 +1356,6 @@ public sealed class LimiterRuntime
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
 
-    /// <summary>What <see cref="WhatWeFound"/> said last, by path, for the apps list.</summary>
-    private volatile Dictionary<string, FoundItem> _foundLast = new();
-
     /// <summary>
     /// Every program found on this PC, with what it does and a suggestion. The first time, it reads the signature of each
     /// one, which can take a minute, so it isn't done while holding the lock.
@@ -1377,9 +1374,31 @@ public sealed class LimiterRuntime
         var (sent, people) = (SentPrograms, People());
         var afterLearning = WithoutLearning(config, new LimiterState());
         var items = new List<FoundItem>();
+        var shares = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
+        // Each network share is only tried once, because one that doesn't answer keeps us waiting.
+        bool CanRead(string path)
+        {
+            if (path.StartsWith(@"\\", StringComparison.Ordinal) && Path.GetPathRoot(path) is { Length: > 0 } share)
+            {
+                if (!shares.TryGetValue(share, out var there)) shares[share] = there = Directory.Exists(share);
+                if (!there) return false;
+            }
+            return File.Exists(path);
+        }
         foreach (var app in apps)
         {
-            if (ProgramFiles.IsGone(app.Path)) continue;
+            var decided = app.RuleId is not null && !app.Unchecked;
+            if (!CanRead(app.Path))
+            {
+                if (ProgramFiles.IsGone(app.Path) && !app.OpenedLately(now)) continue;
+                // Nothing is read: on a drive or PC that isn't there, each try can take long.
+                items.Add(new FoundItem
+                {
+                    Path = app.Path, Name = app.DisplayName, What = ProgramGuide.MissingText, Advice = Advice.YouChoose, Missing = true, Decided = decided, LeftOpen = app.Unchecked,
+                    Group = decided ? app.Group : null, InGroupId = app.GroupId, WouldClose = app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
+                });
+                continue;
+            }
             var facts = ProgramFiles.FactsFor(app.Path);
             var security = ProgramFiles.IsSecuritySoftware(app.Path);
             var helper = !security && ProgramFiles.IsHelper(app.Path);
@@ -1387,7 +1406,6 @@ public sealed class LimiterRuntime
             var store = StoreAnswerFor(app.Path);
             var known = ProgramGuide.Explain(new ProgramToExplain(app.Path, app.DisplayName, facts, package, store, helper, security,
                 AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders);
-            var decided = app.RuleId is not null && !app.Unchecked;
             // A Store app is only unknown once the Store has been asked whether it is a game.
             var looking = package is not null && store is null;
             var unknown = !known.Known && !decided && !looking;
@@ -1403,8 +1421,7 @@ public sealed class LimiterRuntime
             });
             if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
         }
-        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items);
-        _foundLast = items.DistinctBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToDictionary(i => i.Path, StringComparer.OrdinalIgnoreCase);
+        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items, config.Groups);
         return items;
     }
 
@@ -1461,15 +1478,12 @@ public sealed class LimiterRuntime
         foreach (var app in status.SeenApps)
         {
             if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !PcHelpers.IsShown(app.Path, ProgramFiles.Folders))) continue;
-            if ((app.RuleId is null || app.Unchecked) && ProgramFiles.IsGone(app.Path)) continue; // Nothing left to sort.
+            if ((app.RuleId is null || app.Unchecked) && !app.OpenedLately(now) && ProgramFiles.IsGone(app.Path)) continue; // Nothing left to sort.
             if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
             else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
         }
         if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
             apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();
-        var found = _foundLast;
-        apps = apps.Select(a => a.IsUnsorted && found.TryGetValue(a.Path, out var item) && UnknownPrograms.StageOf(item, status.SendUnknown, status.SendUnknownFrom) is { Stage: not NameStage.None } name
-            ? a with { Name = name } : a).ToList();
         return status with { SeenApps = apps };
     }
 

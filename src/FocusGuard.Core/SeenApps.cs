@@ -31,15 +31,14 @@ public sealed record SeenApp
     /// <summary>Waiting for a parent to sort it. These are under "Unsorted" on the Apps page.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public bool IsUnsorted => (RuleId is null && !KeptOpen) || Unchecked;
+    /// <summary>Running, or opened not long ago. Such a program is always shown to the parent, even when its file is gone now.</summary>
+    public bool OpenedLately(DateTimeOffset now) => Starts > 0 && now - LastSeen < TimeSpan.FromDays(7);
     /// <summary>Never closed when it was last looked at: antivirus, or something the PC needs. The Apps page shows these only when asked.</summary>
     public bool KeptOpen { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
     /// <summary>FocusGuard keeps it from starting with the PC. Worked out each time for the Parent panel, not saved.</summary>
     public bool StartupStopped { get; init; }
-    /// <summary>For one FocusGuard doesn't know: where its name has got to. Worked out each time for the Parent panel, not saved.</summary>
-    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
-    public NameStatus? Name { get; init; }
 }
 
 /// <summary>A program found in the Start menu or among Store apps.</summary>
@@ -227,8 +226,8 @@ public static class RuleEditor
                 // Moving it is a new choice about when it works, so one made on the Homework page doesn't outlast it.
                 AllowInHomework = rules[index].Group == group && rules[index].GroupId == groupId ? rules[index].AllowInHomework : null,
                 Group = group, GroupId = groupId, AutoSorted = false, Replaced = null, Unchecked = false, Sha256 = null,
-                // A program that was only left open for now, or a tool, was tied to its maker; a block covers every copy in the folder.
-                SignedBy = (rules[index].Unchecked || rules[index].WithHelpers) && !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
+                // One that is left open is tied to its maker; a block or set times cover every copy in the folder.
+                SignedBy = !AppGroups.IsAlways(config, group, groupId) ? new() : rules[index].SignedBy,
                 // An older rule for the file name only now stands for this copy of it alone.
                 Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
             };

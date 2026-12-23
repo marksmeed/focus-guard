@@ -65,8 +65,14 @@ internal static class ProgramFiles
     /// True for a program that was removed, or replaced by a newer version in another folder. One on a drive that isn't
     /// there now, such as a USB stick, or on another computer may come back.
     /// </summary>
-    public static bool IsGone(string path) =>
-        !path.StartsWith(@"\\", StringComparison.Ordinal) && !File.Exists(path) && Path.GetPathRoot(path) is { Length: > 0 } drive && Directory.Exists(drive);
+    public static bool IsGone(string path)
+    {
+        if (path.StartsWith(@"\\", StringComparison.Ordinal) || Path.GetPathRoot(path) is not { Length: > 0 } drive) return false;
+        // Not File.Exists: that also says no for a file FocusGuard isn't allowed to look at, which is still there.
+        try { File.GetAttributes(path); return false; }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException) { return Directory.Exists(drive); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
+    }
 
     public static string? FileVersion(string path) => VersionInfo(path)?.FileVersion;
 

@@ -735,7 +735,8 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>For the Apps page and the names that are sent: adds the PIN, and shows any change of settings on the other pages.</summary>
     private async Task<IpcResponse> SendFoundAsync(IpcRequest request)
     {
-        _idle.Reset();
+        // The Apps page also asks what was found by itself, which doesn't mean that anyone is there.
+        if (request.Command != IpcCommands.WhatWeFound) _idle.Reset();
         var response = await SendChecked(request with { Pin = _pin });
         if (response is { Ok: true, Status: { } status } && !IsDisposed) ShowStatus(status);
         return response;

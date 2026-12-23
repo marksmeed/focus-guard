@@ -102,7 +102,26 @@ public class LearningTests
     public void OnlySuggestionsWaitForAParent() => Assert.Equal(1, ProgramGuide.Waiting(new FoundItem[]
     {
         new() { Advice = Advice.LeaveOpen }, new() { Advice = Advice.LeaveOpen, Decided = true }, new() { Advice = Advice.LeaveOpen, AlwaysOpen = true }, new() { Advice = Advice.YouChoose },
-    }));
+        new() { Advice = Advice.SetTimes, GroupId = "deleted" }, // Its group is gone, so there is nothing to accept.
+    }, AppGroups.Ensure(new LimiterConfig()).Groups));
+
+    [Fact]
+    public void AProgramOpenedLatelyIsAlwaysShown()
+    {
+        Assert.True(new SeenApp { Starts = 1, LastSeen = Now.AddDays(-6) }.OpenedLately(Now));
+        Assert.False(new SeenApp { Starts = 1, LastSeen = Now.AddDays(-8) }.OpenedLately(Now));
+        Assert.False(new SeenApp { LastSeen = Now }.OpenedLately(Now)); // Installed, but never opened.
+    }
+
+    [Fact]
+    public void BlockingAfterAlwaysAllowingCoversEveryCopy()
+    {
+        var path = @"C:\Program Files\Acme\acme.exe";
+        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => "Acme", _ => "CN=Acme Ltd, O=Acme Ltd, C=GB");
+        var allowed = Put(new LimiterConfig(), Group.Always);
+        Assert.Equal(new[] { "O=Acme Ltd" }, allowed.Rules.Single(r => r.ExeNames.Contains("acme.exe")).SignedBy);
+        Assert.Empty(Put(allowed, Group.Blocked).Rules.Single(r => r.ExeNames.Contains("acme.exe")).SignedBy);
+    }
 
     [Fact]
     public void LearningSurvivesSavingAndOldSettingsHaveNone()

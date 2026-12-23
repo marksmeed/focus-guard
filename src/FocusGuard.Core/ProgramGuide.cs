@@ -92,6 +92,8 @@ public sealed record FoundItem
     public bool Answered { get; init; }
     /// <summary>The Store hasn't said yet whether it is a game, so it isn't decided whether its name can be sent.</summary>
     public bool StillLooking { get; init; }
+    /// <summary>Its file couldn't be found, so nothing is known about it, not even whether a company signed it.</summary>
+    public bool Missing { get; init; }
 }
 
 /// <summary>Where a parent wants one of the new programs.</summary>
@@ -100,6 +102,7 @@ public sealed record FoundChoice(string Path, Group Group, string? GroupId = nul
 /// <summary>Says what a program does and what to do with it, for parents who don't know every program on a PC.</summary>
 public static class ProgramGuide
 {
+    public const string MissingText = "FocusGuard can’t find its file. It may have been removed, or its drive isn’t connected.";
     public const string UnknownText = "We don’t know this one yet.";
 
     public static Explained Explain(ProgramToExplain program, CategoryList categories, SystemFolders folders)
@@ -201,8 +204,21 @@ public static class ProgramGuide
             $"What FocusGuard said: {item.What}",
             $"What it suggested: {Text(item.Advice)}") + "\n";
 
+    /// <summary>Where FocusGuard would put it. Null when that is up to the parent, also because its group was deleted.</summary>
+    public static (Group Group, string? GroupId)? Suggested(FoundItem? item, IReadOnlyList<AppGroup> groups)
+    {
+        var group = groups.FirstOrDefault(g => g.Id == item?.GroupId);
+        return item?.Advice switch
+        {
+            Advice.LeaveOpen => group is { AlwaysAllowed: true } ? (Group.Scheduled, group.Id) : (Group.Always, null),
+            Advice.SetTimes when group is not null => (Group.Scheduled, group.Id),
+            Advice.Block => (Group.Blocked, null),
+            _ => null,
+        };
+    }
+
     /// <summary>How many suggestions a parent hasn't accepted yet. Ones that are up to them don't count, as they can be left.</summary>
-    public static int Waiting(IEnumerable<FoundItem> items) => items.Count(i => !i.Decided && !i.AlwaysOpen && i.Advice != Advice.YouChoose);
+    public static int Waiting(IEnumerable<FoundItem> items, IReadOnlyList<AppGroup> groups) => items.Count(i => !i.Decided && !i.AlwaysOpen && Suggested(i, groups) is not null);
 
     public static string Text(Advice advice) => advice switch
     {

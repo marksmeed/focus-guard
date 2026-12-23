@@ -87,7 +87,7 @@ public static class UnknownPrograms
     public static NameStatus StageOf(FoundItem item, bool? sending, DateTimeOffset? from)
     {
         if (item.Answered) return new(NameStage.Answered);
-        if (item.Known || item.Decided || item.AlwaysOpen || item.StillLooking) return new(NameStage.None);
+        if (item.Known || item.Decided || item.AlwaysOpen || item.StillLooking || item.Missing) return new(NameStage.None);
         if (item.Send is null) return new(NameStage.Private);
         if (item.Sent) return new(NameStage.Waiting);
         if (item.LeftOut) return new(NameStage.LeftOut);

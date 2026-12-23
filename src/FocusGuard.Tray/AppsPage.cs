@@ -249,20 +249,7 @@ internal sealed class AppsPage : UserControl
     private bool IsUnsorted(SeenApp app) => app.IsUnsorted && ItemFor(app) is not { AlwaysOpen: true };
 
     /// <summary>FocusGuard doesn't know it or, as with a browser, the choice depends on the family.</summary>
-    private bool HasNoSuggestion(SeenApp app) => Suggested(ItemFor(app), _status?.Groups ?? new()) is null;
-
-    /// <summary>Where FocusGuard would put it. Null when that is up to the parent.</summary>
-    internal static (Group Group, string? GroupId)? Suggested(FoundItem? item, List<AppGroup> groups)
-    {
-        var group = groups.FirstOrDefault(g => g.Id == item?.GroupId);
-        return item?.Advice switch
-        {
-            Advice.LeaveOpen => group is { AlwaysAllowed: true } ? (Group.Scheduled, group.Id) : (Group.Always, null),
-            Advice.SetTimes when group is not null => (Group.Scheduled, group.Id),
-            Advice.Block => (Group.Blocked, null),
-            _ => null,
-        };
-    }
+    private bool HasNoSuggestion(SeenApp app) => ProgramGuide.Suggested(ItemFor(app), _status?.Groups ?? new()) is null;
 
     /// <summary>
     /// The kind of app for the list of groups: the group it is in or, for a blocked or always allowed one, the group it
@@ -448,7 +435,7 @@ internal sealed class AppsPage : UserControl
     private List<FoundChoice> ToAccept()
     {
         var groups = _status?.Groups ?? new();
-        return (OnSuggestions ? _list.Shown : _apps.Where(IsUnsorted)).Select(a => (App: a, Choice: Suggested(ItemFor(a), groups))).Where(x => x.Choice is not null)
+        return (OnSuggestions ? _list.Shown : _apps.Where(IsUnsorted)).Select(a => (App: a, Choice: ProgramGuide.Suggested(ItemFor(a), groups))).Where(x => x.Choice is not null)
             .Select(x => new FoundChoice(x.App.Path, x.Choice!.Value.Group, x.Choice.Value.GroupId)).ToList();
     }
 
@@ -469,12 +456,11 @@ internal sealed class AppsPage : UserControl
     private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group, string? groupId = null)
     {
         if (apps.Count == 0) return;
-        foreach (var app in apps)
-        {
-            var response = await _send(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, GroupId = groupId });
-            if (IsDisposed) return;
-            if (!response.Ok) { _say(false, response.Error); return; }
-        }
+        // The same request as for the suggestions, so one that is always allowed is tied to the company that signed it.
+        var response = await _send(new IpcRequest { Command = IpcCommands.AcceptFound, Choices = apps.Select(a => new FoundChoice(a.Path, group, groupId)).ToList() });
+        if (IsDisposed) return;
+        if (!response.Ok) { _say(false, response.Error); return; }
+        if (response.Found is { } found) SetFound(found);
         _list.ClearChecks();
         var what = apps.Count == 1 ? apps[0].DisplayName : $"{apps.Count} apps";
         _say(true, $"{what}: {(_status ?? new StatusInfo()).Choice(group, groupId)}.");
