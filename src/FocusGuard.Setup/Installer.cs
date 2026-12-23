@@ -138,6 +138,8 @@ internal sealed class Installer
         public string Name { get; set; } = "";
         public string? Email { get; set; }
         public string? Picture { get; set; }
+        /// <summary>The account running Setup, found by its SID rather than its folder name, as the two can differ.</summary>
+        public bool IsCurrent { get; set; }
     }
 
     /// <summary>
@@ -148,6 +150,7 @@ internal sealed class Installer
     {
         var found = new List<AccountInfo>();
         var folders = LocalAccounts();
+        var me = System.Security.Principal.WindowsIdentity.GetCurrent().User?.Value;
         try
         {
             using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
@@ -171,6 +174,7 @@ internal sealed class Installer
                     Name = DisplayName(context, sid) ?? match,
                     Email = email is { } e && e.Contains("@") ? e : null,
                     Picture = picture is { } p && File.Exists(p) ? p : null,
+                    IsCurrent = string.Equals(sid, me, StringComparison.OrdinalIgnoreCase),
                 });
             }
         }
@@ -179,14 +183,22 @@ internal sealed class Installer
             // Windows wouldn't say: the folder names below still work.
         }
         foreach (var folder in folders.Where(f => found.All(a => !string.Equals(a.Folder, f, StringComparison.OrdinalIgnoreCase))))
-            found.Add(new AccountInfo { Folder = folder, Name = folder });
+            found.Add(new AccountInfo { Folder = folder, Name = folder, IsCurrent = me is null && string.Equals(folder, Environment.UserName, StringComparison.OrdinalIgnoreCase) });
         return found.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
 
+    /// <summary>One value, or null if it's missing or Windows refuses it, so one refused key doesn't hide the rest.</summary>
     private static string? Read(RegistryKey root, string path, string name)
     {
-        using var key = root.OpenSubKey(path);
-        return key?.GetValue(name) as string;
+        try
+        {
+            using var key = root.OpenSubKey(path);
+            return key?.GetValue(name) as string;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private static System.DirectoryServices.AccountManagement.PrincipalContext? TryMachineContext()

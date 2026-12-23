@@ -544,9 +544,10 @@ internal sealed class ParentForm : ChromeForm
     /// </summary>
     private void ShowGettingStarted(StatusInfo s)
     {
-        var hidden = StartFlags.Has("hidden");
         var items = GettingStarted.For(s, StartFlags.Has("times-seen"));
-        var show = GettingStarted.Show(items, hidden);
+        // Once all four have been done it stays gone, even if a new app or a removed phone undoes a step later.
+        if (items.All(i => i.Done) && !StartFlags.Has("finished")) StartFlags.Add("finished");
+        var show = GettingStarted.Show(items, StartFlags.Has("hidden") || StartFlags.Has("finished"));
         var key = show ? string.Join("|", items.Select(i => i.Done)) : "";
         if (key == _gettingStartedKey) return;
         _gettingStartedKey = key;
@@ -554,8 +555,9 @@ internal sealed class ParentForm : ChromeForm
         if (_gettingStartedRow is not null) _gettingStartedRow.Height = show ? 72 : 0;
         if (!show) return;
         _gettingStartedSteps.SuspendLayout();
-        foreach (Control c in _gettingStartedSteps.Controls) c.Dispose();
+        var old = _gettingStartedSteps.Controls.Cast<Control>().ToList(); // A copy: disposing removes them from the list.
         _gettingStartedSteps.Controls.Clear();
+        foreach (var c in old) c.Dispose();
         foreach (var item in items)
         {
             var text = (item.Done ? "\u2713 " : "\u25CB ") + item.Text;
@@ -566,11 +568,12 @@ internal sealed class ParentForm : ChromeForm
             {
                 var link = new LinkLabel { Text = text, AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg };
                 var which = item.Step;
-                link.LinkClicked += (_, _) =>
+                // After the click has finished, as opening the times page rebuilds these links.
+                link.LinkClicked += (_, _) => BeginInvoke(() =>
                 {
                     if (which == GettingStarted.Step.SortApps) ShowUnsortedApps();
                     else ShowPage(which == GettingStarted.Step.AppTimes ? "schedule" : "phones");
-                };
+                });
                 step = link;
             }
             step.Margin = new Padding(0, 6, 20, 0);

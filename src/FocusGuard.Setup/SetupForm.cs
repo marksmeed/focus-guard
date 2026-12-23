@@ -408,17 +408,18 @@ internal sealed class SetupForm : Form
     private void BuildAccountCards()
     {
         var admins = Installer.LocalAdministrators();
-        var current = Environment.UserName;
+        var mine = new HashSet<ChoiceCard>();
         var accounts = Installer.Accounts();
         foreach (var account in accounts)
         {
             // As the sign-in screen shows it: the name, then the Microsoft email or the kind of account.
             var name = account.Folder;
             var sameName = accounts.Count(a => string.Equals(a.Name, account.Name, StringComparison.CurrentCultureIgnoreCase)) > 1;
-            var detail = string.Equals(name, current, StringComparison.OrdinalIgnoreCase) ? "You, signed in now"
-                : account.Email ?? (sameName ? name : admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user");
+            var kind = account.Email ?? (sameName ? name : admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user");
+            var detail = account.IsCurrent ? "Signed in now · " + kind : kind;
             var card = new ChoiceCard(account.Name, detail) { Tag2 = name, Picture = LoadPicture(account.Picture) };
             card.Click += (_, _) => SelectAccount(card, name);
+            if (account.IsCurrent) mine.Add(card);
             _accountCards.Add(card);
         }
         var everyone = new ChoiceCard("Everyone", "Everyone who signs in", "\uE716") { Tag2 = Everyone };
@@ -426,7 +427,7 @@ internal sealed class SetupForm : Form
         _accountCards.Add(everyone);
 
         // Pre-select the first account that isn't the person running Setup: most likely the child's.
-        var guess = _accountCards.FirstOrDefault(c => c.Tag2 is string n && n != Everyone && !string.Equals(n, current, StringComparison.OrdinalIgnoreCase));
+        var guess = _accountCards.FirstOrDefault(c => c.Tag2 is string n && n != Everyone && !mine.Contains(c));
         if (guess is not null) SelectAccount(guess, (string)guess.Tag2!);
     }
 
