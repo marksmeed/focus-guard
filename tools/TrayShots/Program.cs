@@ -383,6 +383,16 @@ internal static class Program
                 SaveWindow("cover-parent" + name, cover);
                 cover.Finish();
             }
+            // Windows' scaling at 150%, which makes the fonts bigger as well.
+            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), "Sam", () => day.AddHours(7.7), 1.5f))
+            {
+                void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
+                cover.Show();
+                Bigger(cover.Controls.OfType<SkyCard>().Single());
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                if (area.Width >= 1280) SaveWindow("cover-parent-150" + name, cover);
+                cover.Finish();
+            }
             using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
             using (var cover = Cover(14, 24 * 9 + 9, "Alexandrina-Maximiliana")) { SaveWindow("cover-long" + name, cover); cover.Finish(); }
         }

@@ -1040,7 +1040,7 @@ public sealed class PipeServer : BackgroundService
     {
         var config = _runtime.Config;
         if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
-        var accounts = Accounts.LocalProfiles();
+        var accounts = Accounts.People();
         if (Accounts.Limited(accounts, config).Count() < accounts.Count) return null;
         return $"FocusGuard limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
             "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn account hours on?";

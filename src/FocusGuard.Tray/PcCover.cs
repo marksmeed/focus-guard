@@ -45,17 +45,21 @@ internal sealed class PcCover : Form
 
     private PcCoverWords _words;
     private Bitmap? _sky;
-    private (Size Size, bool Night, bool Card)? _drawn;
+    private (string Screens, bool Night, bool Card)? _drawn;
+    private string _screens = Screens();
+    private readonly float _zoom;
     private View _view;
     private bool _done;
 
     /// <param name="who">Who to greet. Null for whoever is signed in.</param>
     /// <param name="now">Another clock, for pictures of the screen.</param>
-    public PcCover(PcTimeLeft time, string? who = null, Func<DateTimeOffset>? now = null)
+    /// <param name="zoom">Windows' display scaling, for pictures. Null for what it really is.</param>
+    public PcCover(PcTimeLeft time, string? who = null, Func<DateTimeOffset>? now = null, float? zoom = null)
     {
         _countdown = new Countdown(time.SecondsLeft);
         _opensAt = time.OpensAt;
         _who = who ?? SignedInName.Get();
+        _zoom = zoom ?? DeviceDpi / 96f;
         _now = now ?? (() => DateTimeOffset.Now);
         _words = PcCoverWords.For(_now(), _opensAt, _who);
         Text = "FocusGuard account hours";
@@ -91,6 +95,8 @@ internal sealed class PcCover : Form
         var rows = new Control[] { _title, _detail, Theme.Label("For how long", Theme.BodyBold), _minutes, _pinLabel, _pinRow, _ask, _result, _back };
         for (var i = 0; i < rows.Length; i++) _card.Controls.Add(rows[i], 0, i);
         foreach (Control c in _card.Controls) c.Margin = new Padding(0, c.Margin.Top, 0, c.Margin.Bottom);
+        // Windows' scaling makes its fonts bigger, so everything else in it has to grow as much.
+        if (_zoom != 1) _card.Scale(new SizeF(_zoom, _zoom));
         _card.SizeChanged += (_, _) => PlaceCard();
         Controls.AddRange(new Control[] { _date, _clock, _hello, _opens, _note, _askForMore, _parent, _card, _lock });
 
@@ -108,6 +114,8 @@ internal sealed class PcCover : Form
         FormClosed += (_, _) => { _tick.Dispose(); _sky?.Dispose(); };
     }
 
+    private static string Screens() => string.Join(" ", Screen.AllScreens.Select(s => $"{s.Bounds}{s.Primary}"));
+
     private static Rectangle Area => SystemInformation.VirtualScreen;
 
     public void SetLeft(int seconds) => _countdown.Set(seconds);
@@ -123,6 +131,13 @@ internal sealed class PcCover : Form
     private void Tick()
     {
         if (Bounds != Area) Bounds = Area;
+        if (_screens != Screens())
+        {
+            // Also when another screen of the same size becomes the main one.
+            _screens = Screens();
+            Arrange();
+            Invalidate(true);
+        }
         if (ActiveForm != this) BringToFront(); // A game or the taskbar may have come up in front.
         Say();
     }
@@ -188,9 +203,9 @@ internal sealed class PcCover : Form
         SuspendLayout();
         void Line(SkyText text, float top, float tall, float size, string family, bool strong)
         {
-            var pixels = Math.Max(Smallest, size * scale);
+            var pixels = Math.Max(Smallest * _zoom, size * scale);
             text.SetFont(family, pixels, strong);
-            text.Bounds = new Rectangle(main.X + Px(24), main.Y + Px(top), main.Width - 2 * Px(24), Math.Max(Px(tall), (int)(Smallest * 1.4f)));
+            text.Bounds = new Rectangle(main.X + Px(24), main.Y + Px(top), main.Width - 2 * Px(24), Math.Max(Px(tall), (int)(Smallest * _zoom * 1.4f)));
         }
         Line(_date, 66, 30, 22, SkyText.Plain, true);
         Line(_hello, 300, 44, 34, SkyText.Plain, true);
@@ -210,7 +225,7 @@ internal sealed class PcCover : Form
             _clock.Bounds = new Rectangle(main.X + Px(48), main.Y + Px(26), Px(180), Px(76));
         }
         var tall = Px(48);
-        foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest, 17 * scale), Px(26), tall);
+        foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(26), tall);
         var gap = Px(14);
         var x = main.X + (main.Width - _askForMore.Width - gap - _parent.Width) / 2;
         var y = _lock.Top - Px(16) - tall;
@@ -229,21 +244,47 @@ internal sealed class PcCover : Form
 
     // ---------- The sky ----------
 
-    private (Size, bool, bool) Wanted => (ClientSize, _words.Night, _view != View.Clock);
+    private (string, bool, bool) Wanted => ($"{ClientSize} {_screens}", _words.Night, _view != View.Clock);
 
     /// <summary>Draws the sky under a part of this window. The text and buttons use it too, so they have no edges.</summary>
     public void DrawSky(Graphics g, Rectangle part, Point to)
     {
         if (part.Width <= 0 || part.Height <= 0) return;
-        if (_sky is null || _drawn != Wanted)
+        if (_drawn != Wanted)
         {
-            _sky?.Dispose();
-            _sky = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), PixelFormat.Format32bppRgb);
-            using var on = Graphics.FromImage(_sky);
-            foreach (var s in Screen.AllScreens) Sky.Draw(on, new Rectangle(s.Bounds.X - Bounds.X, s.Bounds.Y - Bounds.Y, s.Bounds.Width, s.Bounds.Height), _words.Night, cornerClear: _view != View.Clock);
             _drawn = Wanted;
+            _sky?.Dispose();
+            _sky = null;
+            try { _sky = DrawnSky(); }
+            catch (Exception ex) when (ex is ArgumentException or OutOfMemoryException or System.Runtime.InteropServices.ExternalException) { } // Too little memory: a plain colour.
+        }
+        if (_sky is null)
+        {
+            using var plain = new SolidBrush(Sky.Plain(_words.Night));
+            g.FillRectangle(plain, new Rectangle(to, part.Size));
+            // The line at the bottom is white, so it needs something dark behind it.
+            using var ground = new SolidBrush(Theme.AccentDark);
+            var low = Rectangle.Intersect(part, Rectangle.FromLTRB(0, _lock.Top - 8, ClientSize.Width, ClientSize.Height));
+            if (!low.IsEmpty) g.FillRectangle(ground, low.X - part.X + to.X, low.Y - part.Y + to.Y, low.Width, low.Height);
+            return;
         }
         g.DrawImage(_sky, new Rectangle(to, part.Size), part, GraphicsUnit.Pixel);
+    }
+
+    private Bitmap DrawnSky()
+    {
+        var sky = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), PixelFormat.Format32bppRgb);
+        try
+        {
+            using var on = Graphics.FromImage(sky);
+            foreach (var s in Screen.AllScreens) Sky.Draw(on, new Rectangle(s.Bounds.X - Bounds.X, s.Bounds.Y - Bounds.Y, s.Bounds.Width, s.Bounds.Height), _words.Night, cornerClear: _view != View.Clock);
+            return sky;
+        }
+        catch
+        {
+            sky.Dispose();
+            throw;
+        }
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) => DrawSky(e.Graphics, e.ClipRectangle, e.ClipRectangle.Location);
@@ -289,6 +330,8 @@ internal sealed class PcCover : Form
 /// <summary>The sky and hills behind the cover's clock.</summary>
 internal static class Sky
 {
+    public static Color Plain(bool night) => C(night ? "#0B2B33" : "#CFEDE6");
+
     private static Color C(string html) => ColorTranslator.FromHtml(html);
 
     /// <param name="cornerClear">Leaves out the cloud on the left, where the small clock goes.</param>
@@ -302,7 +345,7 @@ internal static class Sky
         var wide = screen.Width / 1280f;
         var high = screen.Height / 720f;
         var size = Math.Min(wide, high);
-        using (var sky = new SolidBrush(C(night ? "#0B2B33" : "#CFEDE6"))) g.FillRectangle(sky, 0, 0, screen.Width, screen.Height);
+        using (var sky = new SolidBrush(Plain(night))) g.FillRectangle(sky, 0, 0, screen.Width, screen.Height);
 
         // Round things keep their shape on a screen of any shape, and only move with it.
         void At(float x, float y, Action draw)

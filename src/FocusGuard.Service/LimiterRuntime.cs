@@ -1490,7 +1490,7 @@ public sealed class LimiterRuntime
     {
         if (!OperatingSystem.IsWindows()) return new();
         if (_accountsHere is { } known && Environment.TickCount64 - known.Tick < 60_000) return known.List;
-        var list = Accounts.LocalProfiles();
+        var list = Accounts.People();
         _accountsHere = new AccountsAt(Environment.TickCount64, list);
         return list;
     }
