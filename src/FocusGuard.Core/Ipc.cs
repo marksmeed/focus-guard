@@ -35,6 +35,8 @@ public static class IpcCommands
     public const string StartLearning = "startLearning";
     /// <summary>End learning, now or after its days, and start blocking. Needs the PIN.</summary>
     public const string EndLearning = "endLearning";
+    /// <summary>Told early that blocking can start, the parent wants all of the days first. Needs the PIN.</summary>
+    public const string KeepLearning = "keepLearning";
     /// <summary>The programs found on this PC, with what each does and a suggestion (Found). Needs the PIN.</summary>
     public const string WhatWeFound = "whatWeFound";
     /// <summary>Put programs from that list where the parent chose (Choices). Needs the PIN.</summary>
@@ -306,6 +308,8 @@ public sealed record StatusInfo
     public PcHours? PcHours { get; init; }
     /// <summary>Names of the accounts on this PC that FocusGuard limits, and whether there are others.</summary>
     public List<string> LimitedAccounts { get; init; } = new();
+    /// <summary>The installed programs have been listed and sorted since FocusGuard started.</summary>
+    public bool AppsLookedAt { get; init; }
     public bool OtherAccounts { get; init; }
     /// <summary>The PC's hours allow it to be used now. Also true when no hours are set.</summary>
     public bool PcAllowed { get; init; } = true;

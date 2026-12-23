@@ -158,12 +158,25 @@ Press $wizard 'Next'
 Shot 'setup-6-ready' $wizard
 Press $wizard 'Install'
 Shot 'setup-7-installing' $wizard
-$until = (Get-Date).AddSeconds(90)
-while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Finish'))))) {
-    if ((Get-Date) -gt $until) { throw 'Setup did not finish' }
-    Start-Sleep 1
+function WaitFor([string] $name, [int] $seconds) {
+    $until = (Get-Date).AddSeconds($seconds)
+    while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name))))) {
+        if ((Get-Date) -gt $until) { throw "Setup never showed '$name'" }
+        Start-Sleep 1
+    }
 }
-Shot 'setup-8-done' $wizard
+WaitFor 'Not now' 90
+Shot 'setup-8-phone' $wizard
+Press $wizard 'Show the code'
+Start-Sleep 35 # The code, and the first look at the installed apps.
+Shot 'setup-8-phone-code' $wizard
+Press $wizard 'Not now'
+WaitFor 'See it work' 60 # Only there once the service has said what works.
+Shot 'setup-9-done' $wizard
+Press $wizard 'See it work'
+Shot 'setup-example' 'FocusGuard'
+[Win]::Close((Window 'FocusGuard'))
+Start-Sleep 1
 Press $wizard 'Finish'
 Start-Sleep 8 # The Parent panel opens by itself after Setup, and asks for the PIN.
 ClosePopUps

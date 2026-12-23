@@ -8,11 +8,7 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class RulesStrip : Card
 {
-    private readonly Label _summary = new()
-    {
-        AutoSize = false, Dock = DockStyle.Fill, AutoEllipsis = true, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false,
-        Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Margin = new Padding(0),
-    };
+    private readonly OneLine _summary = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private readonly ToolTip _tip = new();
 
     public FlatButton Change { get; } = new("Change", FlatButton.Kind.Secondary, Theme.Glyph.Settings) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
@@ -74,6 +70,28 @@ internal sealed class RulesStrip : Card
         _summary.Text = text;
         FitLater();
         _tip.SetToolTip(_summary, text); // The whole line, where a narrow window cuts it short.
+    }
+
+    /// <summary>Text on one line, cut short with "…" where it doesn't fit. A Label would wrap it onto a second line.</summary>
+    private sealed class OneLine : Control
+    {
+        public OneLine()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            Font = Theme.Body;
+            BackColor = Theme.CardBg;
+            TabStop = false; // Nothing to do here, so Tab skips it.
+            AccessibleRole = AccessibleRole.StaticText;
+        }
+
+        protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            e.Graphics.Clear(BackColor);
+            TextRenderer.DrawText(e.Graphics, Text, Font, ClientRectangle, Theme.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        }
     }
 
     /// <summary>What the strip says for apps.</summary>

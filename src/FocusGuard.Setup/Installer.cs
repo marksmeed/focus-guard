@@ -250,13 +250,18 @@ internal sealed class Installer
     /// Leaves a note for the tray app to open the Parent panel, so the parent can sort apps straight after Setup.
     /// The tray opens it once for any note newer than when it started (less two minutes).
     /// </summary>
-    public static void AskTrayToOpenParent()
+    public static void AskTrayToOpenParent() => LeaveNote("open-parent.flag");
+
+    /// <summary>The same for an example of what the child sees when an app is closed. Only the tray in this Windows session shows it.</summary>
+    public static void AskTrayToShowExample() => LeaveNote($"show-example-{Process.GetCurrentProcess().SessionId}.flag");
+
+    private static void LeaveNote(string name)
     {
         try
         {
             var tray = Path.Combine(DataDir, "tray");
             Directory.CreateDirectory(tray);
-            File.WriteAllText(Path.Combine(tray, "open-parent.flag"), DateTime.UtcNow.ToString("O"));
+            File.WriteAllText(Path.Combine(tray, name), DateTime.UtcNow.ToString("O"));
         }
         catch { /* not important enough to fail Setup over */ }
     }
