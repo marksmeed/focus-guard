@@ -325,6 +325,7 @@ internal sealed class AppList : UserControl
         if (!Websites && ItemFor(app) is { } item)
         {
             if (item.What.Length > 0) lines.Insert(0, item.What);
+            if (!item.Decided && UnknownPrograms.Clues(item.Send) is { } clues) lines.Insert(Math.Min(1, lines.Count), clues);
             if (item.Company is { } company) lines.Add($"Signed by {company}");
             if (!item.Decided && StageOf(item) is { Stage: not NameStage.None } name) lines.Add(Format.Of(name, item.Company is not null) + (name.CanWait ? " You don’t have to choose now." : ""));
             if (item is { WouldClose: true, Decided: false }) lines.Add(IsClosedForNow(app, BlockingOn) ? "It’s unsorted, so it is closed when it’s opened." : "Blocking would close this one.");

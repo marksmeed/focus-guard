@@ -13,10 +13,12 @@ public class UnknownProgramsTests
         UnknownPrograms.From(path, name, publisher, version, hash ?? Hash, Folders, People);
 
     [Fact]
-    public void OnlyFiveThingsAreSentAndNoPath()
+    public void OnlyTheseThingsAreSentAndNoPath()
     {
         Assert.Equal(new UnknownProgram("Thing", "Widget Ltd", "1.2.3.4", "AppData", Hash.ToLowerInvariant()), From());
-        Assert.Equal(5, typeof(UnknownProgram).GetProperties().Count(p => p.Name != "EqualityContract"));
+        var sent = System.Text.Json.JsonSerializer.SerializeToElement(From(), new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web));
+        // The website refuses anything else (server/api/programs.php).
+        Assert.Equal(new[] { "company", "folder", "folders", "name", "opener", "original", "product", "sha256", "version" }, sent.EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -146,5 +148,74 @@ public class UnknownProgramsTests
     {
         var items = Enumerable.Range(0, 20).Select(i => new FoundItem { Send = From(name: $"Thing {i}"), ListedAt = Listed, WouldClose = i == 13 }).ToList();
         Assert.All(Enumerable.Range(0, 10), seed => Assert.Equal("Thing 13", UnknownPrograms.Next(items, new HashSet<string>(), new Random(seed), Listed, soon: true)!.Name));
+    }
+
+    private static readonly SystemFolders Places = new(@"C:\Windows", @"C:\Program Files\FocusGuard", @"C:\Program Files", @"C:\ProgramData", @"C:\Program Files (x86)");
+
+    [Theory]
+    [InlineData(@"C:\ProgramData\HP\Telemetry\collectors\hp-telemetry-application-info-collector_ver_5.5.62420\hp-data-retriever.exe", "HP / Telemetry / collectors / hp-telemetry-application-info-collector")]
+    [InlineData(@"C:\Program Files (x86)\One\Two\Three\Four\Five\a.exe", "One / Two / Three / Four")]
+    [InlineData(@"C:\ProgramData\Thing\S-1-5-21-1111111111-2222222222-3333333333-1001\{12345678-ABCD-abcd-1234-1234567890ab}\a.exe", "Thing")]
+    [InlineData(@"C:\Program Files\Thing\1.2.3\cache 20261223 9f8e7d6c5b4a\a.exe", "Thing / cache")]
+    [InlineData(@"C:\Program Files\7-Zip\a.exe", "7-Zip")]
+    [InlineData(@"C:\Program Files\Sam\Thing\a.exe", "")] // A person's name.
+    [InlineData(@"C:\Program Files\a.exe", "")]
+    [InlineData(@"C:\Program Files\WindowsApps\Thing_1.0\a.exe", "")]
+    [InlineData(@"C:\Users\Sam\AppData\Local\Thing\a.exe", "")]
+    [InlineData(@"D:\Holiday\a.exe", "")]
+    public void OnlyTheMakersFolderNamesAreSent(string path, string names) => Assert.Equal(names, UnknownPrograms.FolderNames(path, Places, People));
+
+    [Fact]
+    public void LongFolderNamesAreLeftOffTheEnd()
+    {
+        var names = UnknownPrograms.FolderNames($@"C:\Program Files\{new string('a', 90)}\{new string('b', 90)}\{new string('c', 90)}\x.exe", Places, People);
+        Assert.Equal($"{new string('a', 90)} / {new string('b', 90)}", names);
+    }
+
+    private static UnknownProgram More(string? product = "Thing Suite", string? original = "thinghelp.exe", string? opener = "Thing Service") =>
+        UnknownPrograms.From(@"C:\Program Files\Widget\thing.exe", "Thing", Signed, "1", Hash, Places, People, new MoreFacts(product, original, opener))!;
+
+    [Fact]
+    public void AFactThatMayNameSomeoneIsLeftOutByItself()
+    {
+        Assert.Equal(("Thing Suite", "thinghelp.exe", "Widget", "Thing Service"), (More().Product, More().Original, More().Folders, More().Opener));
+        var some = More(product: "Sam's suite", original: @"C:\work\thing.exe", opener: "me@example.com");
+        Assert.Equal(("", "", "Widget", ""), (some.Product, some.Original, some.Folders, some.Opener));
+        Assert.Equal("", More(product: "THING").Product); // Says nothing the name doesn't.
+    }
+
+    [Fact]
+    public void OneNobodyCouldExplainIsSentOnceMoreWithTheRest()
+    {
+        var item = new FoundItem { Send = More(), Known = true, What = ProgramGuide.NotFoundOutText, Answered = true, Sent = true, ListedAt = Listed };
+        var sent = new HashSet<string> { UnknownPrograms.Key(More()) };
+        UnknownProgram? Next(FoundItem i) => UnknownPrograms.Next(new[] { i }, sent, new Random(1), Listed, soon: true);
+        Assert.Null(Next(item));
+        Assert.Null(Next(item with { Again = true, LeftOut = true }));
+        Assert.Equal(More(), Next(item with { Again = true }));
+        Assert.Equal(NameStage.NotFound, UnknownPrograms.StageOf(item with { Again = true }, true, Listed, true).Stage); // Learning doesn't wait for it.
+        sent.UnionWith(UnknownPrograms.KeysOf(More()));
+        Assert.Null(Next(item with { Again = true }));
+    }
+
+    [Fact]
+    public void WhatOpensItIsOnlyToldForCompaniesOnTheList()
+    {
+        string? Name(string path, string signer, string name) =>
+            UnknownPrograms.OpenerName(new ProgramToExplain(path, name, new ProgramFacts($"CN={signer}, O={signer}, C=US", name, false)), name, AppCategories.BuiltIn, Places);
+        Assert.Equal("Adobe Desktop Service", Name(@"C:\Program Files (x86)\Adobe\Adobe Desktop Common\ADS\Adobe Desktop Service.exe", "Adobe Inc.", "Adobe Desktop Service"));
+        Assert.Equal("HP One Agent Service", Name(@"C:\Program Files\HP\HP One Agent\agent.exe", "HP Inc.", "HP One Agent Service"));
+        Assert.Null(Name(@"C:\Program Files\Widget\a.exe", "Widget Ltd", "Widget"));
+        Assert.Null(Name(@"C:\Windows\explorer.exe", "Microsoft Corporation", "Windows Explorer"));
+        Assert.Null(Name(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "Microsoft Corporation", "Microsoft Edge"));
+        Assert.Null(Name(@"C:\Program Files (x86)\Steam\steam.exe", "Valve Corp.", "Steam"));
+    }
+
+    [Fact]
+    public void TheParentIsToldWhatTheFileSays()
+    {
+        Assert.Equal("Its file says it’s part of Thing Suite. It’s in the folder Widget. Thing Service opens it.", UnknownPrograms.Clues(More()));
+        Assert.Null(UnknownPrograms.Clues(From()));
+        Assert.Null(UnknownPrograms.Clues(null));
     }
 }

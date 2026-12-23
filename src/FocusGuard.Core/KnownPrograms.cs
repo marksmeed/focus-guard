@@ -67,6 +67,10 @@ public sealed record KnownPrograms
     /// <summary>What programs do, for parents (see <see cref="ProgramGuide"/>). Added in version 4, so an older list has none.</summary>
     [JsonPropertyName("guide")] public List<GuideEntry> Guide { get; init; } = new();
 
+    /// <summary>Whether a program was signed by a company this list says something about.</summary>
+    public bool KnowsCompany(string publisher) =>
+        Guide.SelectMany(e => e.Companies).Concat(Makers.Concat(Apps).SelectMany(m => m.Companies)).Any(c => Signers.IsBy(publisher, c));
+
     private static readonly Lazy<KnownPrograms> LazyBuiltIn = new(LoadBuiltIn);
     private static volatile KnownPrograms? _current;
 

@@ -1370,7 +1370,7 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _sentPrograms = Sent().Append(UnknownPrograms.Key(program)).Distinct().TakeLast(5000).ToList();
+            _sentPrograms = Sent().Concat(UnknownPrograms.KeysOf(program)).Distinct().TakeLast(5000).ToList();
             try { _store.SaveSentPrograms(_sentPrograms); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which programs were sent"); }
         }
@@ -1440,7 +1440,8 @@ public sealed class LimiterRuntime
                 AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders, ProgramAnswers.Current.For(key));
             // A Store app is only unknown once the Store has been asked whether it is a game.
             var looking = package is not null && store is null;
-            var unknown = !known.Known && !decided && !looking;
+            // One nobody could explain is kept here too: it may be sent once more, and its details tell the parent something.
+            var unknown = (!known.Known || known.What == ProgramGuide.NotFoundOutText) && !decided && !looking;
             items.Add(new FoundItem
             {
                 Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
@@ -1448,13 +1449,15 @@ public sealed class LimiterRuntime
                 Answered = known.Known && key is not null && sent.Contains(key),
                 Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
                 WouldClose = !known.AlwaysOpen && app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
-                Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
+                Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people,
+                    ProgramFiles.MoreFacts(app.Path, categories)) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
             // The same test as for the programs that are running when blocking starts, so what a parent is told is what happens.
             if (!decided && !known.AlwaysOpen && (!known.Known || known.What == ProgramGuide.NotFoundOutText) &&
                 RunningScan.MayLeaveOpen(app.Path, app.DisplayName, facts, ProgramFiles.Folders, categories, store)) items[^1] = items[^1] with { StaysOpen = true };
-            if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
+            if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine)))
+                items[^1] = items[^1] with { Sent = true, Again = known.Known && mine.HasMore && !sent.Contains(UnknownPrograms.MoreKey(mine)) };
         }
         lock (_gate)
             (_suggestionsWaiting, _stillChecking, _stillUnknown, _toChoose) =

@@ -272,6 +272,21 @@ public sealed class ProcessEnforcer : BackgroundService
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
+        NoteOpeners(running, parents);
+    }
+
+    private readonly HashSet<int> _openerNoted = new();
+
+    /// <summary>Looks once at what started each program, services too. A few at a time, so that closing apps never waits for it.</summary>
+    private void NoteOpeners(HashSet<int> running, Lazy<Dictionary<int, int>> parents)
+    {
+        _openerNoted.IntersectWith(running);
+        foreach (var id in running.Where(id => !_openerNoted.Contains(id)).Take(20).ToList())
+        {
+            _openerNoted.Add(id);
+            try { ProgramFiles.NoteOpener(id, parents.Value); }
+            catch (Exception ex) { _log.LogDebug(ex, "Could not see what started a program"); }
+        }
     }
 
     public override Task StopAsync(CancellationToken cancellationToken)

@@ -5,7 +5,19 @@ namespace FocusGuard.Core;
 
 /// <summary>Everything FocusGuard is told about a program it doesn't know, when a parent has said yes to sending.</summary>
 /// <param name="Folder">The kind of folder it is in, e.g. "Program Files", never the folder itself.</param>
-public sealed record UnknownProgram(string Name, string Company, string Version, string Folder, string Sha256);
+/// <param name="Product">The product its file says it belongs to. Empty when that says nothing new, as with the next three.</param>
+/// <param name="Original">The name its maker gave the file.</param>
+/// <param name="Folders">Up to four folder names below Program Files or ProgramData, e.g. "HP / Telemetry".</param>
+/// <param name="Opener">The program that opens it, when a company on FocusGuard's list signed that one.</param>
+public sealed record UnknownProgram(string Name, string Company, string Version, string Folder, string Sha256,
+    string Product = "", string Original = "", string Folders = "", string Opener = "")
+{
+    /// <summary>Whether there is more to go by than versions before 0.9.2 sent.</summary>
+    [JsonIgnore] public bool HasMore => (Product + Original + Folders + Opener).Length > 0;
+}
+
+/// <summary>What else a program's file says, and the name of the one that opens it (see <see cref="UnknownPrograms.OpenerName"/>).</summary>
+public sealed record MoreFacts(string? Product = null, string? Original = null, string? Opener = null);
 
 /// <summary>Where the name of a program FocusGuard doesn't know has got to.</summary>
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -45,15 +57,24 @@ public static class UnknownPrograms
     /// <summary>How long each name waits for a parent who said yes before version 0.8.0, when that was a day.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromDays(1);
     public const int MaxText = 120;
+    private const int MaxFolders = 200;
 
     /// <param name="people">The names of the Windows accounts, their folders and the PC.</param>
-    public static UnknownProgram? From(string path, string? displayName, string? publisher, string? version, string? sha256, SystemFolders folders, IEnumerable<string> people)
+    public static UnknownProgram? From(string path, string? displayName, string? publisher, string? version, string? sha256, SystemFolders folders, IEnumerable<string> people, MoreFacts? more = null)
     {
         if (Signers.Organisation(publisher) is not { Length: > 1 } company || sha256 is not { Length: 64 }) return null;
         var exe = path.Replace('/', '\\').Split('\\').Last();
         var name = NameOf(path, displayName);
         var program = new UnknownProgram(name, OneLine(company), VersionOnly(version), FolderKind(path, folders), sha256.ToLowerInvariant());
-        // The file's own name isn't sent, but one with a person's name in it is most likely their own project.
+        // A fact that may name a person is left out by itself.
+        string Fact(string? s) => OneLine(s ?? "") is { Length: > 1 } t && t.IndexOfAny(new[] { '\\', '/' }) < 0 && !IsPersonal(t, people) ? t : "";
+        var product = Fact(more?.Product);
+        program = program with
+        {
+            Product = string.Equals(product, name, StringComparison.OrdinalIgnoreCase) ? "" : product,
+            Original = Fact(more?.Original), Folders = FolderNames(path, folders, people), Opener = Fact(more?.Opener),
+        };
+        // The file's name on this PC isn't sent, but one with a person's name in it is most likely their own project.
         return IsPersonal(program.Name, people) || IsPersonal(program.Company, people) || IsPersonal(exe, people) || name.IndexOfAny(new[] { '\\', '/' }) >= 0
             ? null : program;
     }
@@ -74,8 +95,60 @@ public static class UnknownPrograms
         return Regex.IsMatch(path, @"^[a-z]:\\Users\\[^\\]+\\AppData\\", RegexOptions.IgnoreCase) ? "AppData" : "Another folder";
     }
 
+    /// <summary>
+    /// The folders below Program Files or ProgramData that it is in, without version numbers, long numbers and codes. Empty
+    /// for any other place, and when one of them may name a person.
+    /// </summary>
+    internal static string FolderNames(string path, SystemFolders folders, IEnumerable<string> people)
+    {
+        if (FolderKind(path, folders) is not ("Program Files" or "ProgramData")) return "";
+        path = path.Replace('/', '\\');
+        var root = new[] { folders.ProgramFiles, folders.ProgramFilesX86, folders.ProgramData }.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.TrimEnd('\\') + "\\")
+            .First(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase));
+        var all = path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries)[..^1];
+        if (all.Any(n => IsPersonal(n, people))) return "";
+        var names = all.Select(n => OneLine(Codes.Replace(n, " ")).Trim(' ', '_', '-', '.')).Where(n => n.Length > 1).Take(4).ToList();
+        while (string.Join(" / ", names).Length > MaxFolders) names.RemoveAt(names.Count - 1);
+        return string.Join(" / ", names);
+    }
+
+    /// <summary>Accounts' numbers, GUIDs, version numbers, and other long numbers or codes, which could be one PC's own.</summary>
+    private static readonly Regex Codes = new(
+        @"S-1-\d[\d-]*|\{?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}?|[\s_.-]*(?:(?<![a-z])v(?:er(?:sion)?)?)?[\s_.-]*\d{1,9}(?:\.\d{1,9})+|(?<![a-z0-9])(?=[a-z]*\d)[0-9a-z]{16,}(?![a-z0-9])|(?<![a-z0-9])(?=[a-f]*\d)[0-9a-f]{8,}(?![a-z0-9])|\d{6,}",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// The name of the program that opens another, when it may be told: signed by a company on FocusGuard's list, and not a
+    /// part of Windows, a browser, or a game, video or social app. Null otherwise.
+    /// </summary>
+    public static string? OpenerName(ProgramToExplain opener, string? ownName, CategoryList categories, SystemFolders folders)
+    {
+        if (string.IsNullOrWhiteSpace(ownName) || opener.Facts.Publisher is not { } publisher || !KnownPrograms.Current.KnowsCompany(publisher)) return null;
+        var exe = opener.Path.Replace('/', '\\').Split('\\').Last();
+        if (FolderKind(opener.Path, folders) == "Windows" || Browsers.IsControlled(exe) || Browsers.IsUncontrolled(exe) || opener.Facts.HasBrowserEngine is true) return null;
+        return ProgramGuide.Explain(opener, categories, folders).Advice == Advice.SetTimes ? null : ownName;
+    }
+
+    /// <summary>What its file and folder say about a program nobody could explain, for the parent on this PC. Null when that is nothing.</summary>
+    public static string? Clues(UnknownProgram? program)
+    {
+        if (program is not { HasMore: true }) return null;
+        var clues = new List<string>();
+        if (program.Product.Length > 0) clues.Add($"Its file says it’s part of {program.Product}.");
+        else if (program.Folders.Length == 0 && program.Original.Length > 0) clues.Add($"Its maker named the file {program.Original}.");
+        if (program.Folders.Length > 0) clues.Add($"It’s in the folder {program.Folders.Replace(" / ", ", ")}.");
+        if (program.Opener.Length > 0) clues.Add($"{program.Opener} opens it.");
+        return string.Join(" ", clues);
+    }
+
     /// <summary>What a program is remembered by once it has been sent, so each goes once from a PC.</summary>
     public static string Key(UnknownProgram program) => Key(program.Name, program.Company);
+
+    /// <summary>What it is remembered by once everything a newer version sends has gone too, so one nobody could explain is sent once more.</summary>
+    public static string MoreKey(UnknownProgram program) => Key(program) + "|more";
+
+    /// <summary>What to remember after sending it.</summary>
+    public static IEnumerable<string> KeysOf(UnknownProgram program) => program.HasMore ? new[] { Key(program), MoreKey(program) } : new[] { Key(program) };
 
     /// <summary>The same for a program that is known by now, so there is nothing to send. Null when no company signed it.</summary>
     public static string? KeyOf(string path, string? displayName, string? publisher) =>
@@ -112,8 +185,8 @@ public static class UnknownPrograms
     /// what is sent doesn't say that they came from the same PC. The times in the hosting's own log could, which the privacy page says.
     /// </summary>
     public static UnknownProgram? Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random, DateTimeOffset now, bool soon) =>
-        items.Where(i => i is { Send: not null, LeftOut: false, Known: false, ListedAt: { } listed } && (soon || now - listed >= Wait)).OrderByDescending(i => i.WouldClose).ThenBy(_ => random.Next()).Select(i => i.Send!).DistinctBy(Key).Where(p => !sent.Contains(Key(p)))
-            .FirstOrDefault();
+        items.Where(i => i is { Send: not null, LeftOut: false, ListedAt: { } listed } && (!i.Known || i.Again) && (soon || now - listed >= Wait)).OrderByDescending(i => i.WouldClose).ThenBy(_ => random.Next())
+            .Where(i => !sent.Contains(i.Again ? MoreKey(i.Send!) : Key(i.Send!))).Select(i => i.Send!).FirstOrDefault();
 
     private static string OneLine(string s)
     {

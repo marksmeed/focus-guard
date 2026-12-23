@@ -49,7 +49,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     noteFetched();
     $names = [];
     foreach (array_map(fn($key) => [$key, $left[$key]], $some) as [$key, $p])
-        $names[] = ['key' => $key, 'name' => $p['name'], 'company' => $p['company'], 'folders' => $p['folders'], 'versions' => $p['versions'], 'sha256' => $p['sha256']];
+        $names[] = ['key' => $key, 'name' => $p['name'], 'company' => $p['company'], 'folders' => $p['folders'], 'versions' => $p['versions'], 'sha256' => $p['sha256']] + ($p['more'] ?? []);
     reply(200, ['names' => $names, 'waiting' => count($left)]);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') reply(405, ['error' => 'GET or POST']);
@@ -109,7 +109,8 @@ foreach ($given as $a) {
     if (!isset($left[$a['key']])) continue; // Perhaps another look-up was just before this one.
     unset($left[$a['key']]);
     $saved++;
-    $answers[$a['key']] = ['what' => $a['what'] ?? '', 'suggest' => $a['suggest'], 'group' => $a['group'] ?? '', 'source' => $a['source'] ?? '', 'day' => gmdate('Y-m-d')];
+    $answers[$a['key']] = ['what' => $a['what'] ?? '', 'suggest' => $a['suggest'], 'group' => $a['group'] ?? '', 'source' => $a['source'] ?? '', 'day' => gmdate('Y-m-d')] +
+        (empty($programs[$a['key']]['more']) ? [] : ['more' => true]); // Looked up with all that was sent, so once is enough.
 }
 if ($saved === 0) reply(200, ['saved' => 0, 'waiting' => count($left)]);
 
