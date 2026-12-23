@@ -358,6 +358,40 @@ internal static class Program
                 if (looks.Contains('b')) Fault($"{name}: the game covers it");
             }
         }
+        using (var word = new WordDialog(_ => Task.FromResult<string?>(null)))
+        {
+            word.Show();
+            SaveWindow("memorable-word", word);
+        }
+        using (var auth = new AuthenticatorDialog("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", Authenticator.Link("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "SAM-PC"), _ => Task.FromResult<string?>(null)))
+        {
+            auth.Show();
+            SaveWindow("authenticator", auth);
+        }
+        foreach (var (name, at) in new[] { ("forgot-pin-phone", (DateTimeOffset?)null), ("forgot-pin-waiting", DateTimeOffset.Now.AddHours(20)), ("forgot-pin-ready", DateTimeOffset.Now.AddHours(-1)) })
+        {
+            using var forgot = new ForgotPinDialog();
+            forgot.Show();
+            forgot.ShowWaiting(status with { ParentEmailMasked = "m*****@example.com", PinResetWaits = true, PinResetAt = at, PinResetReady = at < DateTimeOffset.Now });
+            SaveWindow(name, forgot);
+        }
+        using (var forgot = new ForgotPinDialog())
+        {
+            forgot.Show();
+            var sent = status with { ParentEmailMasked = "m*****@example.com", PinResetWaits = true, Phones = new() { new PhoneSummary("p", "Mum's iPhone", DateTimeOffset.Now, true) } };
+            forgot.ShowSent(sent);
+            SaveWindow("forgot-pin-code-and-phone", forgot);
+            forgot.ShowSent(sent with { AuthenticatorOn = true });
+            SaveWindow("forgot-pin-code-and-app", forgot);
+            forgot.ShowWord();
+            SaveWindow("forgot-pin-word", forgot);
+            forgot.ShowAsking();
+            SaveWindow("forgot-pin-allow", forgot);
+        }
+        form.ShowStatus(status with { ParentEmailMasked = "m*****@example.com", PinResetWaits = true, PinResetAt = DateTimeOffset.Now.AddHours(20) });
+        showPage.Invoke(form, new object[] { "settings" });
+        SaveWindow("settings-code-waiting", form);
+        form.ShowStatus(status);
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with
         {

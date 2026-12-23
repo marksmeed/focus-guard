@@ -961,12 +961,39 @@ internal sealed class ParentForm : ChromeForm
         emailGrid.Controls.Add(_emailButton, 1, 0);
         emailCard.Controls.Add(emailGrid);
 
+        var authCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var authGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        authGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        authGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var authText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        authText.Controls.Add(Theme.Label("Authenticator app", Theme.CardTitle));
+        _authStatus.MaximumSize = new Size(460, 0);
+        authText.Controls.Add(_authStatus);
+        _authButton.Anchor = AnchorStyles.Right;
+        _authButton.Click += async (_, _) => await ChangeAuthenticatorAsync();
+        authGrid.Controls.Add(authText, 0, 0);
+        authGrid.Controls.Add(_authButton, 1, 0);
+        authCard.Controls.Add(authGrid);
+
+        var wordCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var wordGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        wordGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        wordGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var wordText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        wordText.Controls.Add(Theme.Label("Memorable word", Theme.CardTitle));
+        _wordStatus.MaximumSize = new Size(460, 0);
+        wordText.Controls.Add(_wordStatus);
+        _wordButton.Anchor = AnchorStyles.Right;
+        _wordButton.Click += async (_, _) => await ChangeWordAsync();
+        wordGrid.Controls.Add(wordText, 0, 0);
+        wordGrid.Controls.Add(_wordButton, 1, 0);
+        wordCard.Controls.Add(wordGrid);
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
-            (learnCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (learnCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 936);
+        page.AutoScrollMinSize = new Size(0, 1144);
         return page;
     }
 
@@ -1126,17 +1153,72 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlatButton _emailButton = new("Add email…");
     private bool _emailNudged;
 
+    private bool _codeWaiting;
+
     private async Task ChangeEmailAsync()
     {
+        if (_codeWaiting)
+        {
+            await SendAsync(new IpcRequest { Command = IpcCommands.CancelPinReset }, "Forgot PIN is cancelled.");
+            return;
+        }
         using var dialog = new EmailDialog();
         if (dialog.ShowDialog(this) != DialogResult.OK) return;
         await SendAsync(new IpcRequest { Command = IpcCommands.SetParentEmail, Email = dialog.Email },
             dialog.Email.Length > 0 ? "Parent email saved." : "Parent email removed.");
     }
 
+    private readonly Label _wordStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _wordButton = new("Set…");
+
+    private async Task ChangeWordAsync()
+    {
+        using var dialog = new WordDialog(async word =>
+        {
+            var reply = await SendChecked(new IpcRequest { Command = IpcCommands.SetWord, Word = word, Pin = _pin });
+            if (reply.Ok && reply.Status is not null) ShowStatus(reply.Status);
+            return reply.Ok ? null : reply.Error ?? "That didn't work.";
+        });
+        if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "Memorable word saved.");
+    }
+
+    private readonly Label _authStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _authButton = new("Set up…");
+
+    private async Task ChangeAuthenticatorAsync()
+    {
+        if (_last?.AuthenticatorOn == true)
+        {
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetAuthenticator, Enabled = false }, "Removed. You can delete FocusGuard from the authenticator app too.");
+            return;
+        }
+        var made = await SendChecked(new IpcRequest { Command = IpcCommands.NewAuthenticator, Pin = _pin });
+        if (made is not { Ok: true, Secret: { } secret, SecretLink: { } link }) { ShowMessage(false, made.Error); return; }
+        using var dialog = new AuthenticatorDialog(secret, link, async code =>
+        {
+            var reply = await SendChecked(new IpcRequest { Command = IpcCommands.SetAuthenticator, AuthCode = code, Pin = _pin });
+            if (reply.Ok && reply.Status is not null) ShowStatus(reply.Status);
+            return reply.Ok ? null : reply.Error ?? "That didn't work.";
+        });
+        if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "The authenticator app is set up.");
+    }
+
     private void ShowEmail(StatusInfo s)
     {
-        if (s.ParentEmailMasked is { } masked)
+        _wordStatus.Text = s.WordSet ? "Set. It can change the PIN by itself, even if you lose your phone and your email."
+            : "Not set yet. It's your way back in if you ever lose your phone and your email as well as the PIN.";
+        _wordButton.Text = s.WordSet ? "Change…" : "Set…";
+        _authStatus.Text = s.AuthenticatorOn ? "Set up. If you forget the PIN, you can use a code from the app as well as the one from your email."
+            : "Not needed if you use the FocusGuard phone app. Without it, this stops someone who can read your email from resetting the PIN.";
+        _authButton.Text = s.AuthenticatorOn ? "Remove" : "Set up…";
+        _codeWaiting = s.PinResetAt is not null;
+        if (s.PinResetAt is { } ready)
+        {
+            _emailStatus.Text = $"Forgot PIN was pressed. An emailed code works {(s.PinResetReady ? "now" : $"from {ready.ToLocalTime():dddd HH:mm}")}.";
+            _emailStatus.ForeColor = Theme.Stop;
+            _emailButton.Text = "Cancel it";
+        }
+        else if (s.ParentEmailMasked is { } masked)
         {
             _emailStatus.Text = $"PIN reset codes go to {masked}. It's kept only on this PC.";
             _emailStatus.ForeColor = Theme.TextSecondary;

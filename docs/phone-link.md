@@ -134,6 +134,24 @@ FocusGuard doesn't sort that app again. The app asks for the phone PIN first, be
 Requests made in one go carry exactly the same time (`at`). The app shows them as one card with a tick for each, and answers them with
 one message (`rules`, and `notRules` for the ones left out). Older PCs never send two with the same time, so they aren't affected.
 
+### Forgot PIN
+
+On a PC with neither a phone nor an authenticator app, the 6-digit code emailed to the parent is enough to set a new PIN. Someone at home may be able to
+open that email, so otherwise a second step is needed as well. Any one of these will do:
+
+- **Allow it on a phone.** After the right code, the new PIN waits, as a hash in memory, for up to 15 minutes. The snapshot has it as `pinAsk`, and the phones
+  are alerted. `allowPinReset` carries that id in `ask`, so it can't allow a different PIN. The app always asks for the phone PIN first, even if it was typed a moment ago.
+  `cancelPinReset` turns it down. Only a phone can allow it: the PC's own command isn't accepted.
+- **A code from an authenticator app** (RFC 6238), if one was set up in Settings. A wrong one counts as one of the five tries for that emailed code.
+- **A 24 hour wait**, for a parent who can use neither. The parent is emailed and the phones are told when it starts, halfway and when it ends. Then, for
+  48 hours, an emailed code is enough by itself. The wait goes by the website's clock, not Windows' own. Any phone (`cancelPinReset`) or the Parent panel can stop it.
+
+This stays in force if a phone disconnects itself, and ends when the last phone is removed at the PC with the PIN and no authenticator app is set up. When the
+last phone disconnects itself, the parent is told by email, because no phone is left to alert.
+
+The **memorable word**, if a parent sets one, changes the PIN by itself, for someone who has lost both their phone and their email. Only its hash is kept.
+Three wrong tries lock it for an hour, then two, up to a day, and each wrong try goes to the phones. There is no way for FocusGuard's makers to reset a PIN.
+
 ## The phone app's own lock
 
 Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app
