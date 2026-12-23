@@ -29,8 +29,22 @@ public static class IpcCommands
     public const string SetPin = "setPin";
     /// <summary>Pause the watchdogs and enforcement so FocusGuard can be updated or removed. Needs the PIN.</summary>
     public const string Maintenance = "maintenance";
-    /// <summary>Turn blocking on, or off (setup mode). Needs the PIN.</summary>
+    /// <summary>Turn blocking on or off. Needs the PIN.</summary>
     public const string SetEnabled = "setEnabled";
+    /// <summary>Start learning about this PC, or start again from now. Needs the PIN.</summary>
+    public const string StartLearning = "startLearning";
+    /// <summary>End learning, now or after its days, and start blocking. Needs the PIN.</summary>
+    public const string EndLearning = "endLearning";
+    /// <summary>The programs found on this PC, with what each does and a suggestion (Found). Needs the PIN.</summary>
+    public const string WhatWeFound = "whatWeFound";
+    /// <summary>Put programs from that list where the parent chose (Choices). Needs the PIN.</summary>
+    public const string AcceptFound = "acceptFound";
+    /// <summary>Send the names of unknown programs, or not (Enabled). Confirmed: without waiting a day. Needs the PIN.</summary>
+    public const string SetSendUnknown = "setSendUnknown";
+    /// <summary>Never send one program (ExePath), or allow it again (Enabled). Needs the PIN.</summary>
+    public const string SetSendProgram = "setSendProgram";
+    /// <summary>Make the message for "Not right?" about one program (ExePath), for the parent to read. SendReport sends it. Needs the PIN.</summary>
+    public const string MakeFeedback = "makeFeedback";
     /// <summary>Check the running programs and leave the unknown ones open until they are sorted. Needs the PIN.</summary>
     public const string CheckPrograms = "checkPrograms";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
@@ -57,6 +71,10 @@ public static class IpcCommands
     public const string Activity = "activity";
     /// <summary>A parent has seen the things to check up to SeenUpTo, so the Now page stops counting them. Needs the PIN.</summary>
     public const string AlertsSeen = "alertsSeen";
+    /// <summary>A parent has seen what FocusGuard changed by itself up to SeenUpTo. Needs the PIN.</summary>
+    public const string ChangesSeen = "changesSeen";
+    /// <summary>Take an app out of the group FocusGuard put it in (RuleId, from the Activity entry). Needs the PIN.</summary>
+    public const string UndoChange = "undoChange";
     /// <summary>The child pressed OK on a closing countdown: close that app now (RuleId, ItemName). No PIN.</summary>
     public const string CloseNow = "closeNow";
     /// <summary>Set a new PIN (NewPin) with the emailed code (Code). No PIN.</summary>
@@ -99,6 +117,10 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
+    public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Let one app (ExePath or RuleId), website (Site) or app group (GroupId) work in homework mode, or not (Enabled). Needs the PIN.</summary>
+    public const string SetHomeworkItem = "setHomeworkItem";
 }
 
 public sealed record IpcRequest
@@ -137,11 +159,15 @@ public sealed record IpcRequest
     public Dictionary<string, string>? Extensions { get; init; }
     /// <summary>For SitesOpen: browsers (process ids) with a window whose address couldn't be read for half a minute.</summary>
     public List<int>? Unreadable { get; init; }
+    /// <summary>For AcceptFound.</summary>
+    public List<FoundChoice>? Choices { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
     /// <summary>For SetPcHours.</summary>
     public PcHours? PcHours { get; init; }
-    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>.</summary>
+    /// <summary>For SetHomeworkTimes.</summary>
+    public HomeworkTimes? HomeworkTimes { get; init; }
+    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so it needn't wait.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
     public bool CoverUp { get; init; }
@@ -149,13 +175,17 @@ public sealed record IpcRequest
     public string? PhoneId { get; init; }
     /// <summary>For SendReport: what the parent wants to add.</summary>
     public string? Note { get; init; }
-    /// <summary>For <see cref="IpcCommands.AlertsSeen"/>: the time of the newest thing to check the parent saw.</summary>
+    /// <summary>For <see cref="IpcCommands.AlertsSeen"/> and <see cref="IpcCommands.ChangesSeen"/>: the time of the newest one the parent saw.</summary>
     public DateTimeOffset? SeenUpTo { get; init; }
 
     /// <summary>The items it is about: RuleIds, or else RuleId. Empty when neither is given.</summary>
     public List<string> Targets() =>
         (RuleIds ?? (RuleId is null ? new() : new() { RuleId })).Where(id => !string.IsNullOrWhiteSpace(id)).Distinct().Take(Asks.MaxItems).ToList();
 }
+
+/// <summary>One list in use, such as the known programs.</summary>
+/// <param name="UpdatedAt">When this version was downloaded. Null when it came with FocusGuard itself.</param>
+public sealed record ListInUse(string Name, int Version, DateTimeOffset? UpdatedAt);
 
 public sealed record IpcResponse
 {
@@ -170,10 +200,16 @@ public sealed record IpcResponse
     public PhoneOffer? PhoneOffer { get; init; }
     /// <summary>How many unknown programs were just left open, when the running programs were checked (see <see cref="RunningScan"/>).</summary>
     public int? LeftOpen { get; init; }
+    /// <summary>For CheckPrograms: whether anyone FocusGuard limits was signed in. If not, only the programs that start with the PC could be checked.</summary>
+    public bool? ChildSignedIn { get; init; }
     /// <summary>A question to ask the parent first. Nothing was changed. Send it again with Confirmed for yes.</summary>
     public string? Confirm { get; init; }
-    /// <summary>For MakeReport: exactly the text that SendReport would send.</summary>
+    /// <summary>For WhatWeFound.</summary>
+    public List<FoundItem>? Found { get; init; }
+    /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
+    /// <summary>For UndoChange: what happened, for the parent.</summary>
+    public string? Said { get; init; }
 
     /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
     public List<SiteVerdict>? Verdicts { get; init; }
@@ -182,7 +218,7 @@ public sealed record IpcResponse
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
 }
 
-/// <param name="RuleId">The rule that blocked it, or the unlisted id; null for setup-mode notices.</param>
+/// <param name="RuleId">The rule that blocked it, or the unlisted id; null for notices while blocking is off.</param>
 /// <param name="Site">True for a website, which is blocked in the browser rather than closed.</param>
 public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null, bool Site = false);
 
@@ -194,7 +230,11 @@ public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset 
 /// <param name="At">When the child asked. Items asked for in one go share exactly the same time (see <see cref="Asks"/>).</param>
 public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
 
-public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null);
+public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null)
+{
+    /// <summary>What the parent chose for this one thing on the Homework page. Null when it goes by its group.</summary>
+    public bool? AllowInHomework { get; init; }
+}
 
 public sealed record StatusInfo
 {
@@ -209,8 +249,20 @@ public sealed record StatusInfo
     public DateTimeOffset? MaintenanceUntil { get; init; }
     public bool Enabled { get; init; }
     public Group DefaultGroup { get; init; } = Group.Blocked;
+    /// <summary>Set while FocusGuard is learning, and after that until a parent starts blocking.</summary>
+    public LearningInfo? Learning { get; init; }
+    /// <summary>Whether the names of unknown programs are sent. Null when a parent hasn't been asked.</summary>
+    public bool? SendUnknown { get; init; }
+    public DateTimeOffset? SendUnknownFrom { get; init; }
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
+
+    /// <summary>When homework mode runs by itself. Null when no parent has set it.</summary>
+    public HomeworkTimes? Homework { get; init; }
+    /// <summary>When the homework time running now ends, also while free time that a parent started is on instead. Null outside those times.</summary>
+    public DateTimeOffset? HomeworkTimeUntil { get; init; }
+    /// <summary>When homework mode next starts by itself. Null when it has no set times, or blocking is off.</summary>
+    public DateTimeOffset? HomeworkStartsAt { get; init; }
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }
@@ -218,6 +270,12 @@ public sealed record StatusInfo
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>
     public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>App groups on set times that are closed now, and when they open again today.</summary>
+    public List<ClosedGroup> ClosedNow { get; init; } = new();
+    /// <summary>The next time today that a group's times open or close.</summary>
+    public NextChange? Next { get; init; }
+    /// <summary>Website rules are on and a group such as gambling is blocked, which stays blocked when everything is allowed.</summary>
+    public bool SeriousBlocked { get; init; }
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
 
@@ -228,6 +286,8 @@ public sealed record StatusInfo
     public bool BrowserGamesOff { get; init; }
     /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
     public bool OtherBrowsersBlocked { get; init; } = true;
+    /// <summary>Settings from before the switch: other browsers follow the website rules switch, so turning rules on blocks them.</summary>
+    public bool OtherBrowsersFollowWebsites { get; init; }
     /// <summary>Every website rule, plus opened sites on no list.</summary>
     public List<SiteSummary> Sites { get; init; } = new();
     /// <summary>The ready-made website groups (porn, social media, games and so on).</summary>
@@ -252,6 +312,13 @@ public sealed record StatusInfo
     public bool IsAlways(Group group, string? groupId) =>
         group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed));
 
+    /// <summary>True for something that is never closed, homework mode included, so there's nothing to ask for or unlock.</summary>
+    public bool NeverCloses(Group group, string? groupId) =>
+        group == Group.Always || (group == Group.Scheduled && Groups.Any(g => g.Id == groupId && g.AlwaysAllowed && g.InHomework));
+
+    /// <summary>The same for one rule, which a parent may have taken out of homework mode by itself.</summary>
+    public bool NeverCloses(RuleSummary rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
+
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch
     {
@@ -263,15 +330,24 @@ public sealed record StatusInfo
 
     /// <summary>Seconds each app group (by id) has been used today, for daily limits.</summary>
     public Dictionary<string, int> UsedToday { get; init; } = new();
+    /// <summary>Today's limit in minutes for each limited app group (by id): the school-day or the weekend one.</summary>
+    public Dictionary<string, int> LimitToday { get; init; } = new();
     /// <summary>Today so far: apps closed, requests for more time, and "check this" alerts.</summary>
     public int ClosedToday { get; init; }
     public int AskedToday { get; init; }
     public int AlertsToday { get; init; }
+    /// <summary>How many things FocusGuard changed by itself that no parent has looked at yet, and when the newest was.</summary>
+    public int ChangesUnseen { get; init; }
+    public DateTimeOffset? ChangesUpTo { get; init; }
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
     /// <summary>The FocusGuard version running, e.g. "0.2.0".</summary>
     public string AppVersion { get; init; } = "";
     /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
     public string UpdateStatus { get; init; } = "";
+    /// <summary>The lists that are updated separately from the program itself, for the About page.</summary>
+    public List<ListInUse> Lists { get; init; } = new();
+    /// <summary>When FocusGuard last looked for newer ones. Null when it hasn't since it started.</summary>
+    public DateTimeOffset? ListsCheckedAt { get; init; }
     /// <summary>How much of an update has downloaded (0 to 100), or null when nothing is downloading.</summary>
     public int? UpdatePercent { get; init; }
     /// <summary>The version being installed right now: FocusGuard is about to close and open again. Null otherwise.</summary>

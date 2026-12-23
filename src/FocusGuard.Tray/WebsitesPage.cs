@@ -50,9 +50,11 @@ internal sealed class WebsitesPage : UserControl
 
         var addRow = Columns(Theme.WindowBg);
         var addBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Left };
-        _add.Margin = new Padding(0, 1, 8, 0);
+        _add.Margin = new Padding(0, 0, 8, 0);
+        var addFrame = new FieldFrame(_add, 260);
         _addButton.Margin = Padding.Empty;
-        addBox.Controls.AddRange(new Control[] { new FieldFrame(_add, 260), _addButton });
+        _addButton.Height = addFrame.Height; // Level with the text box, top and bottom.
+        addBox.Controls.AddRange(new Control[] { addFrame, _addButton });
         var unlistedBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Right };
         unlistedBox.Controls.Add(new Label { Text = "Sites on no list:", AutoSize = true, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         _unlisted.Margin = Padding.Empty;
@@ -219,10 +221,13 @@ internal sealed class WebsitesPage : UserControl
         Fill();
     }
 
+    /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>
+    private static bool UnlistedBlocked(StatusInfo status) => status.DefaultGroup == Group.Blocked && status.Learning is null;
+
     /// <summary>What applies to browsers the rules don't reach. One allowed on the Apps page wins over the switch.</summary>
     private static string Others(StatusInfo status) =>
         Browsers.AllowedOthers(status.SeenApps) is { Count: > 0 } allowed ? $"You've allowed {string.Join(" and ", allowed)} on the Apps page, where the rules don't work."
-        : status.OtherBrowsersBlocked || status.DefaultGroup == Group.Blocked ? "Other browsers are blocked unless you allow them on the Apps page."
+        : status.OtherBrowsersBlocked || UnlistedBlocked(status) ? "Other browsers are blocked unless you allow them on the Apps page."
         : "Other browsers are allowed, and the rules don't work in them.";
 
     private void Fill()
@@ -254,12 +259,12 @@ internal sealed class WebsitesPage : UserControl
     {
         Path = s.Site, DisplayName = s.Name, ExeName = s.ListName is { } list ? $"In the group {list}" : SiteNames.IsInExtension(s.Site) ? "Pages inside a browser extension" : string.Join(", ", s.Domains),
         RuleId = s.RuleId ?? (s.ListName is null ? null : InList), RuleName = s.Name,
-        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
+        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, InHomework = s.InHomework, Starts = s.Visits, LastSeen = s.LastSeen ?? DateTimeOffset.MinValue,
     };
 
     private SeenApp AsRow(SiteListSummary l) => new()
     {
-        Path = l.Id, DisplayName = l.Name, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
+        Path = l.Id, DisplayName = l.Name, InHomework = l.InHomework, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
         ExeName = l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
     };
 
@@ -289,7 +294,7 @@ internal sealed class WebsitesPage : UserControl
         var others = Browsers.AllowedOthers(status.SeenApps);
         if (others.Count > 0)
             notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
-        else if (!status.OtherBrowsersBlocked && status.DefaultGroup != Group.Blocked)
+        else if (!status.OtherBrowsersBlocked && !status.OtherBrowsersFollowWebsites && !UnlistedBlocked(status))
             notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them on this page.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",

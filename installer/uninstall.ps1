@@ -59,7 +59,13 @@ if (Test-Path $service) { & $service remove-website-rules }
 Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
 Remove-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run' -Name 'FocusGuard' -ErrorAction SilentlyContinue
 schtasks.exe /Delete /TN 'FocusGuard Health Check' /F 2>$null | Out-Null
+# What puts FocusGuard back when it is removed without the PIN: a scheduled task, and the second copy it runs from.
+schtasks.exe /End /TN 'FocusGuard Startup Check' 2>$null | Out-Null
+schtasks.exe /Delete /TN 'FocusGuard Startup Check' /F 2>$null | Out-Null
 Start-Sleep -Seconds 2
+$recovery = Join-Path $env:ProgramFiles 'FocusGuard Recovery'
+if (Test-Path $recovery) { takeown /F $recovery /R /A /D Y | Out-Null; icacls $recovery /reset /T /C /Q | Out-Null }
+Remove-Item -Recurse -Force $recovery -ErrorAction SilentlyContinue
 # FocusGuard locks its program folder; take it back first (it is locked again when FocusGuard starts).
 if (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')) { takeown /F (Join-Path $env:ProgramFiles 'FocusGuard') /R /A /D Y | Out-Null; icacls (Join-Path $env:ProgramFiles 'FocusGuard') /reset /T /C /Q | Out-Null }
 Remove-Item -Recurse -Force (Join-Path $env:ProgramFiles 'FocusGuard') -ErrorAction SilentlyContinue

@@ -17,15 +17,31 @@ internal static class Format
         return local.ToString("ddd HH:mm");
     }
 
-    public static string Status(StatusInfo s) => !s.Enabled ? "Setup mode: blocking is off, so nothing is closed yet" : s.Mode switch
+    /// <summary>"Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."</summary>
+    public static string EndsAt(DateTimeOffset at)
     {
-        "FreeTime" => $"Free time until {When(s.ModeUntil!.Value)}",
+        var local = at.ToLocalTime();
+        if (local.TimeOfDay == TimeSpan.Zero && local.Date == DateTime.Today.AddDays(1)) return "Ends at midnight.";
+        if (local.Date == DateTime.Today) return $"Ends at {local:HH:mm}.";
+        if (local.Date == DateTime.Today.AddDays(1)) return $"Ends tomorrow at {local:HH:mm}.";
+        return $"Ends on {local:dddd} at {local:HH:mm}.";
+    }
+
+    /// <summary>"until 16:00" for a time today, as in "closed until 16:00".</summary>
+    public static string Until(DateTimeOffset at) => at.ToLocalTime() is var l && l.TimeOfDay == TimeSpan.Zero ? "until midnight" : $"until {l:HH:mm}";
+
+    public static string Status(StatusInfo s) => !s.Enabled ? "Blocking is off, so nothing is closed" : s.Mode switch
+    {
+        "FreeTime" => $"Everything allowed until {When(s.ModeUntil!.Value)}",
         "HomeworkMode" => $"Homework mode until {When(s.ModeUntil!.Value)}",
-        _ => s.MaintenanceUntil is { } m ? $"Paused for maintenance until {When(m)}" : "Normal rules",
+        _ when s.MaintenanceUntil is { } m => $"Paused for maintenance until {When(m)}",
+        _ when s.Learning is { Finished: true } => "Finished learning about this PC",
+        _ when s.Learning is not null => "Learning about this PC",
+        _ => "Normal rules",
     };
 
     public static string Block(BlockEvent e) =>
-        e.Reason.StartsWith("Setup mode", StringComparison.Ordinal) ? $"{e.ItemName} is blocked. {e.Reason}." :
+        e.Reason.StartsWith("Blocking is off", StringComparison.Ordinal) ? $"{e.ItemName} is blocked. {e.Reason}." :
         e.NextAllowedAt is { } next
             ? $"{e.ItemName} was closed. {e.Reason}. Allowed again {When(next)}."
             : $"{e.ItemName} was closed. {e.Reason}.";

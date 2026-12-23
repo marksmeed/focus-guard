@@ -126,7 +126,9 @@ public class UtilitiesTests
         Assert.False(Decide(config, new AppInfo(SevenZip)).Allowed);
 
         // After an update to another version on the list, the old rule makes way.
+        config = config with { Rules = config.Rules.Select(r => r.ExeNames.Contains("7zFM.exe") ? r with { AllowInHomework = false } : r).ToList() };
         config = Sorted(config, new AppToSort(SevenZip, "7-Zip File Manager", Sha256: SevenZipEntry.Sha256[1]));
+        Assert.False(config.Rules.Single(r => r.ExeNames.Contains("7zFM.exe")).AllowInHomework); // The parent's choice stays.
         Assert.Equal(SevenZipEntry.Sha256[1], config.Rules.Single(r => r.ExeNames.Contains("7zFM.exe")).Sha256);
     }
 

@@ -14,7 +14,7 @@ public static class RunningScan
     public const int MaxPrograms = 300;
 
     /// <summary>True while apps on no list are being closed.</summary>
-    public static bool ClosesUnlisted(LimiterConfig config) => config.Enabled && config.DefaultGroup != Group.Always;
+    public static bool ClosesUnlisted(LimiterConfig config) => config.Enabled && config.UnlistedGroup != Group.Always;
 
     /// <summary>True when this change starts closing apps on no list on a PC that hasn't been checked yet.</summary>
     public static bool IsDue(LimiterConfig before, LimiterConfig after) => !after.ProgramsChecked && !ClosesUnlisted(before) && ClosesUnlisted(after);
@@ -52,7 +52,7 @@ public static class RunningScan
         new(@"^[a-z]:\\Users\\[^\\]+\\", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 
     /// <summary>"python" from "python3.12.exe".</summary>
-    private static string Stem(string exe)
+    internal static string Stem(string exe)
     {
         var name = exe[..^4];
         var stem = name.TrimEnd('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', '.', '-', '_');
@@ -84,6 +84,20 @@ public static class RunningScan
             names.Add(name);
         }
         return (config with { Rules = rules, ProgramsChecked = true }, names);
+    }
+
+    /// <summary>What to tell a parent who asked for the check.</summary>
+    /// <param name="found">How many programs it has just left open.</param>
+    /// <param name="waiting">How many are waiting to be sorted now, those included.</param>
+    /// <param name="childSignedIn">False when only the programs that start with the PC could be checked.</param>
+    public static string Answer(int found, int waiting, bool childSignedIn)
+    {
+        static string Need(int n) => n == 1 ? "1 program that needs sorting. It stays open until you choose." : $"{n} programs that need sorting. They stay open until you choose.";
+        var answer = found > 0 ? $"Found {Need(found)}"
+            : waiting > 0 ? $"Nothing new. {(waiting == 1 ? "1 program from before still needs" : $"{waiting} programs from before still need")} sorting."
+            : childSignedIn ? "Nothing new. Every program that is running is already sorted."
+            : "Nothing new.";
+        return childSignedIn ? answer : answer + " Your child isn't signed in, so sign in to their account and check again.";
     }
 
     /// <summary>The rule that leaves this program open until it is checked, if there is one.</summary>

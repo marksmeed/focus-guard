@@ -84,6 +84,18 @@ const day = d => {
   return new Date(d).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 };
 const long = m => m === ALL_DAY ? 'the rest of today' : m < 60 ? `${m} minutes` : [`${Math.floor(m / 60)} hour${m < 120 ? '' : 's'}`, m % 60 && `${m % 60} minutes`].filter(Boolean).join(' ');
+// What works in homework mode: always-allowed apps, plus groups the parent allows for homework (same words as the PC).
+const homeworkLine = ({ groups = [], homeworkChoices }) => {
+  const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  const allowed = groups.filter(g => g.homework).map(g => g.name);
+  const closed = groups.filter(g => g.closedInHomework).map(g => g.name);
+  const single = homeworkChoices ? ' You’ve set some apps or websites separately on the PC.' : '';
+  if (allowed.length === 0 && closed.length === 0) return single ? `Always-allowed apps work.${single}` : 'Only always-allowed apps work.';
+  const line = allowed.length === 0 ? 'Always-allowed apps work' : `Always-allowed apps and ${list(allowed)} work`;
+  return (closed.length === 0 ? `${line}.` : `${line}, but not ${list(closed)}.`) + single;
+};
+// Apps on no list are closed: not while learning, when they stay open whatever the setting says.
+const unlistedBlocked = () => now()?.defaultGroup === 'Blocked' && !now()?.learning;
 const short = m => m < 60 ? `${m} min` : m % 60 ? `${Math.floor(m / 60)}h ${m % 60}m` : `${m / 60}h`;
 
 const now = () => pc?.data.now;
@@ -165,6 +177,13 @@ const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minu
 const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
 const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
+// "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
+const endsAt = d => {
+  const day = new Date(d), tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  if (day.toDateString() === new Date().toDateString() || (time(d) === '00:00' && day.toDateString() === tomorrow.toDateString())) return `Ends at ${endTime(d)}.`;
+  return day.toDateString() === tomorrow.toDateString() ? `Ends tomorrow at ${time(d)}.` : `Ends on ${day.toLocaleDateString('en-GB', { weekday: 'long' })} at ${time(d)}.`;
+};
 
 // ---------- Keeping up to date ----------
 
@@ -395,15 +414,32 @@ const opensAt = d => {
   return `${time(d)} ${new Date(d).toDateString() === tomorrow.toDateString() ? 'tomorrow' : `on ${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })}`}`;
 };
 
+// The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
-  if (!s.enabled) return ['amber', 'shield', 'Blocking is off', 'Setup mode: every app works.'];
+  if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
-  if (s.mode === 'FreeTime') return ['amber', 'unlock', `Everything is allowed until ${endTime(s.until)}`, null];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', `Homework mode until ${endTime(s.until)}`, 'Only always-allowed apps work.'];
+  if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
-  return ['green', 'shield', 'Blocking is on', 'Normal rules.'];
+  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
+  if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
+  return ['teal', 'shield', 'Normal rules', s.closedNow ? normalLine(s.closedNow) : 'Your rules are in force.'];
 }
+
+// "The Games group is closed until 16:00. Always-allowed apps still work."
+function normalLine(closed) {
+  if (closed.length === 0) return 'All groups are open at the moment. Blocked apps stay closed.';
+  const list = n => n.length === 1 ? n[0] : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+  const opens = closed.map(c => c.opens).filter(Boolean).sort()[0];
+  const when = opens && closed.every(c => c.opens === opens) ? ` until ${endTime(opens)}` : closed.every(c => !c.opens) ? ' for the rest of today' : ' for now';
+  return `The ${list(closed.map(c => c.name))} ${closed.length === 1 ? 'group is' : 'groups are'} closed${when}. Always-allowed apps still work.`;
+}
+
+// "Next: Games times at 16:00", only under normal rules. Homework mode's next start can be on another day.
+const nextLine = s => !s.enabled || s.mode !== 'Normal' || s.unlocks.length || s.learning || pcLocked(s) ? null
+  : s.next && !s.next.homework ? `Next: ${s.next.name} times ${s.next.opens ? 'at' : 'end at'} ${endTime(s.next.at)}`
+  : s.homeworkTimes?.next ? `Next: homework mode ${day(s.homeworkTimes.next) === 'Today' ? 'at ' : ''}${opensAt(s.homeworkTimes.next)}` : null;
 
 function home() {
   const s = now();
@@ -420,12 +456,14 @@ function home() {
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
     elsewhere(),
-    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('h2', {}, head), sub && h('p', {}, sub)),
+    s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
+      h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
+    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s))),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
-      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, 'Back to normal rules.')) }, 'End now')),
+      : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
-        if (await sure('Allow everything?', `Every app and website will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
+        if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
       })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
       action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
@@ -433,7 +471,7 @@ function home() {
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
       usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
-    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => show('activity') }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
+    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
   ];
 }
 
@@ -449,6 +487,7 @@ const WHAT = {
   Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
   Locked: ['lock', i => `${i.name} locked`],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
+  Changed: ['settings', i => i.name],
 };
 /** Whether what was asked for is still waiting for an answer. */
 const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
@@ -458,17 +497,50 @@ function timeline(items, empty, review) {
   return h('ol', { class: 'timeline' }, items.map(i => {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
     return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
-      review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end'))));
+      review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end')),
+      review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, 'Undo')));
   }));
 }
 
+// ---------- What FocusGuard changed by itself ----------
+
+let changesOnly = false; // the Activity screen shows only those
+const isChange = i => i.kind === 'Sorted' || i.kind === 'Changed';
+const seenSent = new Map(); // PC id -> the newest change it was told that a parent has seen
+
+function showChanges() {
+  changesOnly = true;
+  show('activity');
+}
+
+/** Once the changes are on screen, tells the PC, so that it stops counting them. */
+function noteSeen(items) {
+  const target = pc;
+  const upTo = now()?.changes?.upTo;
+  if (!upTo || document.hidden || locked || seenSent.get(target.id) === upTo || !items.some(i => isChange(i) && new Date(i.at) >= new Date(upTo))) return;
+  seenSent.set(target.id, upTo);
+  tell({ do: 'changesSeen', seenUpTo: upTo }, null, target, () => {}).then(ok => { if (!ok && seenSent.get(target.id) === upTo) setTimeout(() => seenSent.delete(target.id), 60_000); });
+}
+
+/** Undoing can let an app work that was limited, so it needs the PIN. */
+async function undo(item) {
+  if (await sure(`Undo this for ${item.name}?`, `${item.name} leaves the group FocusGuard put it in, and won’t be put back. You can choose its place on the Apps page.`, 'Undo', false))
+    await tell({ do: 'undoChange', rule: item.undo }, `Undone. ${item.name} is on the Apps page if you want to move it.`);
+}
+
 function activity() {
-  const items = pc.data.activity?.items;
+  const all = pc.data.activity?.items;
+  const canFilter = !!now()?.changes; // An older PC doesn't say.
+  const only = changesOnly && canFilter;
+  const items = only ? all?.filter(isChange) : all;
+  if (only && items) noteSeen(items);
+  const choice = (key, label, on) => h('button', { class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), 'data-key': key, onclick: () => { changesOnly = key === 'only-changes'; refresh(); } }, label);
   const days = Map.groupBy ? Map.groupBy(items ?? [], i => day(i.at)) : (items ?? []).reduce((m, i) => m.set(day(i.at), [...(m.get(day(i.at)) ?? []), i]), new Map());
   return [
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
-    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
+    canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
+    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
     reportCard(),
   ];
@@ -613,7 +685,7 @@ function chooseGroup(item, command, more) {
     await tell({ ...command, group, groupId }, `${item.name}: ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
   sheet(item.name, [h('ul', { class: 'pick' },
-    option('Always allowed', 'Works at any time, even in homework mode.', sorted && item.group === 'Always', 'Always'),
+    option('Always allowed', 'Works at any time, and in homework mode unless you change that on the PC.', sorted && item.group === 'Always', 'Always'),
     (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
     option('Blocked', 'Only works when you allow it.', sorted && item.group === 'Blocked', 'Blocked')), more]);
 }
@@ -674,7 +746,7 @@ function siteRules(data) {
   const blocked = data.defaultGroup === 'Blocked';
   const listed = data.otherBrowsers.join(' and ');
   const canBlock = data.otherBrowsersBlocked !== undefined; // PCs before 0.7.8 always block other browsers while the rules are on.
-  const othersOpen = data.otherBrowsersBlocked === false && now()?.defaultGroup !== 'Blocked';
+  const othersOpen = data.otherBrowsersBlocked === false && !unlistedBlocked();
   const others = canBlock ? '' : listed ? ` You’ve allowed ${listed}, where the rules don’t work.` : ' Other browsers are blocked.';
   const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in Chrome, Edge and Brave.${others}`;
   return h('section', { class: 'card' },
@@ -691,8 +763,8 @@ function siteRules(data) {
         : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because apps on no list are.',
       listed && !othersOpen && `You’ve allowed ${listed}.`].filter(Boolean).join(' '), data.otherBrowsersBlocked, busy(async () => {
       const off = data.otherBrowsersBlocked;
-      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${now()?.defaultGroup === 'Blocked' ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
-      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : now()?.defaultGroup === 'Blocked' ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
+      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
+      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
       h('span', { class: 'grow' }, h('b', {}, 'Websites on no list')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
@@ -733,7 +805,11 @@ function settings() {
           else if (await sure('Turn alerts off?', 'This phone won’t be told about requests, or if something happens to FocusGuard on the PC.', 'Turn alerts off')) await turnOffAlerts();
           refresh();
         }))
-        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.')))),
+        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.'))),
+      alertsOn() && mine?.alerts && mine.changes !== undefined && toggle('change-alerts', 'Tell me what FocusGuard changes', 'At most one a day, when it sorts an app or updates by itself.', mine.changes, busy(async () => {
+        if (mine.changes && !await sure('Turn these off?', 'You can still see what changed in Activity.', 'Turn off')) return;
+        await tell({ do: 'setChangeAlerts', on: !mine.changes }, mine.changes ? 'You won’t be told about changes.' : 'You’ll be told about changes, at most once a day.');
+      }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
       h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
@@ -1245,7 +1321,9 @@ function askInstall() {
 // ---------- Start ----------
 
 function go(hash) {
-  const [name, id] = hash.replace(/^#/, '').split('/');
+  let [name, id] = hash.replace(/^#/, '').split('/');
+  changesOnly = name === 'changes'; // from the daily notification
+  if (changesOnly) name = 'activity';
   const target = pcs.find(p => p.id === id);
   if (target) pick(target);
   if (pc) show(SCREENS[name] ? name : 'home', false);

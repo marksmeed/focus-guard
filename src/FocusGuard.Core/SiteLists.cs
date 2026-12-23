@@ -14,12 +14,20 @@ public sealed record SiteListGroup(string Id, string Name, string[] Sources, str
 }
 
 /// <summary>What a parent chose for a ready-made group. One that isn't here is still as it started.</summary>
-public sealed record SiteListChoice(string Id, Group Group, string? GroupId = null);
+public sealed record SiteListChoice(string Id, Group Group, string? GroupId = null)
+{
+    /// <summary>See <see cref="Rule.AllowInHomework"/>.</summary>
+    public bool? AllowInHomework { get; init; }
+}
 
 /// <summary>A ready-made group in the parent's list of websites.</summary>
 /// <param name="Id">What to send back as the site when its setting changes, e.g. "group:porn".</param>
 /// <param name="Count">How many websites are in it, or 0 before the first download.</param>
-public sealed record SiteListSummary(string Id, string Name, Group Group, string? GroupId, string? GroupName, int Count);
+public sealed record SiteListSummary(string Id, string Name, Group Group, string? GroupId, string? GroupName, int Count)
+{
+    /// <summary>It works in homework mode (see <see cref="HomeworkRules"/>).</summary>
+    public bool InHomework { get; init; }
+}
 
 /// <summary>
 /// The ready-made groups. The lists are from the IPFire Domain Blocklist project (https://www.ipfire.org/dbl/,
@@ -106,10 +114,12 @@ public static class SiteListGroups
             groupId ??= listGroup.GroupId ?? AppGroups.DefaultFor(config)?.Id;
             if (config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");
         }
+        groupId = group == Group.Scheduled ? groupId : null;
+        var was = ChoiceFor(config, listGroup);
         return config with
         {
             SiteLists = config.SiteLists.Where(c => c.Id != listGroup.Id)
-                .Append(new SiteListChoice(listGroup.Id, group, group == Group.Scheduled ? groupId : null)).ToList(),
+                .Append(new SiteListChoice(listGroup.Id, group, groupId) { AllowInHomework = was.Group == group && was.GroupId == groupId ? was.AllowInHomework : null }).ToList(),
         };
     }
 
@@ -117,7 +127,7 @@ public static class SiteListGroups
     {
         var choice = ChoiceFor(config, g);
         return new SiteListSummary(IdFor(g), g.Name, choice.Group, choice.GroupId,
-            config.Groups.FirstOrDefault(a => a.Id == choice.GroupId)?.Name, g == School ? SchoolSites.Current.Sites.Count : lists?.CountOf(g) ?? 0);
+            config.Groups.FirstOrDefault(a => a.Id == choice.GroupId)?.Name, g == School ? SchoolSites.Current.Sites.Count : lists?.CountOf(g) ?? 0) { InHomework = HomeworkRules.Works(config, choice.AllowInHomework, choice.Group, choice.GroupId) };
     }).ToList();
 }
 

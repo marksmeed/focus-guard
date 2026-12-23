@@ -196,7 +196,7 @@ public class InstalledAppsTests
         var t = new SeenAppsTracker();
         var changed = t.AddInstalled(
             new[] { new InstalledApp(@"C:\Program Files\WindowsApps\OpenAI.ChatGPT\app\ChatGPT.exe", "ChatGPT") },
-            _ => (Chat, Group.Blocked));
+            _ => (Chat, Group.Blocked), DateTimeOffset.Now);
         Assert.True(changed);
         var app = Assert.Single(t.Snapshot());
         Assert.Equal("ChatGPT", app.DisplayName);
@@ -204,7 +204,8 @@ public class InstalledAppsTests
         Assert.True(app.Installed);
         Assert.Equal(Group.Blocked, app.Group);
 
-        Assert.False(t.AddInstalled(new[] { new InstalledApp(app.Path, "ChatGPT") }, _ => (Chat, Group.Blocked)));
+        Assert.False(t.AddInstalled(new[] { new InstalledApp(app.Path, "ChatGPT") }, _ => (Chat, Group.Blocked), DateTimeOffset.Now.AddDays(1)));
+        Assert.NotNull(app.ListedAt); // From when a parent could see it, though it hasn't run.
     }
 
     [Fact]
@@ -212,7 +213,7 @@ public class InstalledAppsTests
     {
         var t = new SeenAppsTracker();
         t.Observe(1, @"C:\Games\game.exe", null, Group.Blocked, DateTimeOffset.Now);
-        t.AddInstalled(new[] { new InstalledApp(@"C:\Games\game.exe", "Space Game") }, _ => (null, Group.Blocked));
+        t.AddInstalled(new[] { new InstalledApp(@"C:\Games\game.exe", "Space Game") }, _ => (null, Group.Blocked), DateTimeOffset.Now);
         var app = Assert.Single(t.Snapshot());
         Assert.Equal("Space Game", app.DisplayName);
         Assert.Equal(1, app.Starts);

@@ -61,6 +61,11 @@ public sealed class LimiterRuntime
     /// <summary>Names of the apps kept from starting with the PC, set by <see cref="StartupAppsService"/>.</summary>
     public IReadOnlyList<string> StartupStopped { get => _startupStopped; set => _startupStopped = value; }
 
+    private volatile IReadOnlyList<string> _startupStoppedPrograms = Array.Empty<string>();
+
+    /// <summary>The program files of the same apps.</summary>
+    public IReadOnlyList<string> StartupStoppedPrograms { get => _startupStoppedPrograms; set => _startupStoppedPrograms = value; }
+
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
@@ -170,9 +175,11 @@ public sealed class LimiterRuntime
             hash != ConfigVault.StateHash(state))
         {
             // state.json was changed while FocusGuard wasn't running: don't trust its free time, unlocks or maintenance.
-            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null };
+            _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null, HomeworkEndedUntil = null };
             stateChangedWhileStopped = true;
         }
+        // Compared once the clock is right, below.
+        var (hadConfig, hadState) = (config, state is not null && config.ParentPin is not null);
         PinAttempts = new PinAttemptLimiter(saved: _state.PinAttempts);
         PinAttempts.Changed = attempts =>
         {
@@ -194,8 +201,10 @@ public sealed class LimiterRuntime
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
         // At every start, so a copy from an older version gets the newer lock.
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null) ConfigVault.Save(_config, log);
+        if (_owner && OperatingSystem.IsWindows()) RecoveryCopy.EndRemoval(); // As the registry's mark is, when the settings are saved.
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
+        if (_owner) NoteUpdate(hadConfig, hadState);
         if (_owner && stateChangedWhileStopped)
         {
             SaveStateNow();
@@ -215,6 +224,21 @@ public sealed class LimiterRuntime
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
         catch (Exception ex) { log.LogWarning(ex, "Could not read the Store categories; starting again"); _storeCategories = new(); }
+    }
+
+    /// <summary>Notes that a new version is running, and what it added to the parent's lists.</summary>
+    /// <param name="inUse">FocusGuard was already set up and running before this start.</param>
+    private void NoteUpdate(LimiterConfig before, bool inUse)
+    {
+        var last = _state.RanVersion;
+        if (last == AppVersion) return;
+        var now = TrustedClock.Now;
+        // Nothing was counted before this was noted, so what happened until now isn't news.
+        _state = _state with { RanVersion = AppVersion, ChangesSeenUpTo = _state.ChangesSeenUpTo ?? (inUse ? now.AddSeconds(-1) : null) };
+        SaveStateNow();
+        if (!inUse) return;
+        if (OwnChanges.NewVersion(last, AppVersion, now) is { } version) RecordActivity(version);
+        if (OwnChanges.NewInLists(before, _config, now) is { } added) RecordActivity(added);
     }
 
     // ---------- Sorting new apps into groups ----------
@@ -246,7 +270,9 @@ public sealed class LimiterRuntime
     /// <summary>Uses a newer app list from the update feed, then sorts any apps it now knows.</summary>
     public void SetCategories(CategoryList list)
     {
-        lock (_gate) _categories = AppCategories.Newest(list);
+        CategoryList before;
+        lock (_gate) (before, _categories) = (_categories, AppCategories.Newest(list));
+        RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         AutoSortKnownApps();
     }
 
@@ -254,6 +280,19 @@ public sealed class LimiterRuntime
     private string? StoreAnswerFor(string path)
     {
         lock (_gate) return AppCategories.StorePackage(path) is { } package && _storeCategories.TryGetValue(package, out var c) ? c : null;
+    }
+
+    /// <summary>
+    /// Homework mode while learning: a program on no list that the guide knows and would leave open, such as the sound
+    /// or laptop maker's own, isn't closed. The guide goes by the maker's signature or Store package, not by the name alone.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public bool GuideLeavesOpen(string path, string? displayName)
+    {
+        CategoryList categories;
+        lock (_gate) categories = _categories;
+        return ProgramGuide.Explain(new ProgramToExplain(path, displayName, ProgramFiles.FactsFor(path), ProgramFiles.TrustedPackage(path), StoreAnswerFor(path), false, false,
+            AppCategories.MayBeTool(categories, path) ? ProgramFiles.Sha256(path) : null), categories, ProgramFiles.Folders).Advice == Advice.LeaveOpen;
     }
 
     private string? StoreCategoryFor(string path) =>
@@ -274,6 +313,20 @@ public sealed class LimiterRuntime
         return AutoSort(new[] { (path, displayName) }, now);
     }
 
+    /// <summary>When the lists were last looked for on focusguard.uk.</summary>
+    public DateTimeOffset? ListsCheckedAt { get; set; }
+
+    private List<ListInUse> ListsInUse()
+    {
+        DateTimeOffset? Downloaded(bool inUse, string path) => inUse && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
+        return new()
+        {
+            new("Known programs", KnownPrograms.Current.Version, Downloaded(KnownPrograms.Current.Version > KnownPrograms.BuiltIn.Version, _store.KnownProgramsPath)),
+            new("App groups", _categories.Version, Downloaded(_categories.Version > AppCategories.BuiltIn.Version, _store.CategoriesPath)),
+            new("School websites", SchoolSites.Current.Version, Downloaded(SchoolSites.Current.Version > SchoolSites.BuiltIn.Version, _store.SchoolSitesPath)),
+        };
+    }
+
     /// <summary>Sorts every app on the list (running before, or installed) that no rule covers yet.</summary>
     public bool AutoSortKnownApps()
     {
@@ -288,7 +341,7 @@ public sealed class LimiterRuntime
 
     private bool AutoSort(IEnumerable<(string Path, string? Name)> apps, DateTimeOffset now)
     {
-        List<(string Name, string GroupName)> sorted;
+        List<SortedApp> sorted;
         CategoryList list;
         lock (_gate) list = _categories;
         // Outside the lock, because the first look at a program reads its whole file.
@@ -304,10 +357,10 @@ public sealed class LimiterRuntime
             _configStamp = Stamp(_store.ConfigPath);
             sorted = done;
         }
-        foreach (var (name, groupName) in sorted)
+        foreach (var app in sorted)
         {
-            _log.LogInformation("Sorted {Name} into {Group}", name, groupName);
-            RecordActivity(new ActivityEntry(now, ActivityType.Sorted, name, $"Put in {groupName} automatically"));
+            _log.LogInformation("Sorted {Name} into {Group}", app.Name, app.GroupName);
+            RecordActivity(new ActivityEntry(now, ActivityType.Sorted, app.Name, OwnChanges.WhySorted(app.GroupName, app.Source)) { RuleId = app.RuleId });
         }
         return true;
     }
@@ -419,11 +472,19 @@ public sealed class LimiterRuntime
 
     public bool CannotLock(int session) => _cannotLock.Contains(session);
 
-    /// <summary>The rules as they are in homework mode, without anything a parent has unlocked.</summary>
+    /// <summary>
+    /// The rules as they are in homework mode, without anything a parent has unlocked or allowed for homework:
+    /// only always-allowed apps.
+    /// </summary>
     public RuleEngine CreateStrictEngine(DateTimeOffset now)
     {
         lock (_gate)
-            return new RuleEngine(_config, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
+            return new RuleEngine(_config with
+            {
+                Homework = null,
+                Groups = _config.Groups.Select(g => g with { AllowInHomework = g.AlwaysAllowed }).ToList(),
+                Rules = _config.Rules.Select(r => r.AllowInHomework is null ? r : r with { AllowInHomework = null }).ToList(),
+            }, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = now.AddMinutes(1) } } }, RulesZone(_config));
     }
 
     public PcTimeLeft? PcTimeFor(int? session) => session is { } id ? _pcTime.GetValueOrDefault(id) : null;
@@ -553,10 +614,10 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
-    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName)
+    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName, bool keptOpen = false)
     {
         if (OperatingSystem.IsWindows() && ProgramFiles.IsAnyOwnSetup(path)) return;
-        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName);
+        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName, keptOpen);
     }
 
     private List<ClosingSoon> _closingSoon = new();
@@ -573,7 +634,7 @@ public sealed class LimiterRuntime
         {
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var config = _config;
-            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }))
+            if (!_seen.AddInstalled(installed, path => { var r = engine.MatchApp(AppForPath(path, config)); return (r, r?.Group ?? config.DefaultGroup); }, TrustedClock.Now))
                 return;
             _seenDirty = true;
             SaveSeenNow();
@@ -638,6 +699,7 @@ public sealed class LimiterRuntime
     public void UnlockSettings()
     {
         ConfigVault.AllowRemoval(_log);
+        RecoveryCopy.AllowRemoval(_log);
         DataFolderSecurity.Unlock(_store, _log);
     }
 
@@ -646,6 +708,7 @@ public sealed class LimiterRuntime
     public void LockSettings()
     {
         if (ConfigVault.EndRemoval(_log)) DataFolderSecurity.Apply(_store, _log);
+        RecoveryCopy.EndRemoval();
     }
 
     /// <summary>Puts back a protected settings copy if someone removed or changed it (checked every 30 seconds).</summary>
@@ -656,6 +719,8 @@ public sealed class LimiterRuntime
         {
             if (!_owner || SettingsLost || _config.ParentPin is null || InMaintenance(TrustedClock.Now)) return;
             LockSettings(); // The pause ran out without FocusGuard being removed.
+            // An end left in the saved state would count again if the PC's clock were turned back.
+            if (_state.MaintenanceUntil is not null) UpdateState(s => s with { MaintenanceUntil = null });
             if (ConfigVault.Holds(_config)) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);
@@ -730,11 +795,19 @@ public sealed class LimiterRuntime
         var rule = engine.MatchApp(AppForPath(app.Path, _config));
         if (rule is null && app.RuleId is { } id && _config.Rules.FirstOrDefault(r => r.Id == id) is { } was && was.Publishers.Count > 0)
             return null; // Matched on its publisher while running; can't re-check that from the path alone.
-        return (rule, rule?.Group ?? _config.DefaultGroup);
+        // While learning, apps on no list are left open, but the Apps page still shows them as new and unsorted.
+        if (rule is null && _config.UnlistedGroup != _config.DefaultGroup) engine = WithoutLearning(_config, _state);
+        return (rule, engine.GroupForPath(rule, app.Path));
     }
+
+    /// <summary>The rules as they will be once learning ends: what blocking would close.</summary>
+    private RuleEngine WithoutLearning(LimiterConfig config, LimiterState state) =>
+        new(config with { Learning = null, CheckFirst = false }, state, RulesZone(config));
 
     private SeenApp WithGroup(SeenApp app)
     {
+        var own = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
+        app = app with { InHomework = own is null ? app.Group == Group.Always : HomeworkRules.Works(_config, own) };
         app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
             return app is { GroupId: null, AutoSorted: false, GroupAlways: false } ? app : app with { GroupId = null, GroupName = null, GroupAlways = false, AutoSorted = false };
@@ -894,6 +967,20 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>Lets one app, website or group work in homework mode, or not.</summary>
+    public void SetHomeworkItem(IpcRequest request, bool allow) => UpdateConfig(c =>
+    {
+        if (request.GroupId is { } group) return HomeworkRules.SetGroup(c, group, allow);
+        if (request.RuleId is { } rule) return HomeworkRules.SetRule(c, rule, allow);
+        if (request.Site is { } site) return HomeworkRules.SetSite(c, site, allow, _siteLists);
+        if (string.IsNullOrWhiteSpace(request.ExePath)) throw new ArgumentException("Choose an app, a website or a group.");
+        var current = new RuleEngine(c, _state, RulesZone(c)).MatchApp(AppForPath(request.ExePath, c));
+        // While learning, an app on no list has to be known by its maker or its file.
+        var file = current is null && c.UnlistedGroup != c.DefaultGroup && OperatingSystem.IsWindows()
+            ? new AppInfo(request.ExePath, ProgramFiles.FactsFor(request.ExePath).Publisher, ProgramFiles.Sha256(request.ExePath)) : null;
+        return HomeworkRules.SetApp(c, request.ExePath, current, allow, _seen.Find(request.ExePath)?.DisplayName, file);
+    });
+
     private int _checks;
 
     /// <summary>True while the running programs are being checked, before their "not checked yet" marks are saved.</summary>
@@ -956,7 +1043,32 @@ public sealed class LimiterRuntime
         List<string> waiting;
         lock (_gate) waiting = _seen.Snapshot().Where(a => RunningScan.RuleFor(_config, a.Path) is not null).Select(a => a.Path).ToList();
         var known = waiting.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToList();
-        if (known.Count > 0) UpdateConfig(c => RunningScan.Settle(c, known));
+        if (known.Count == 0) return;
+        UpdateConfig(c => RunningScan.Settle(c, known));
+        RecordActivity(OwnChanges.NowKnown(known.Select(NameOf).ToList(), wereWaiting: true, TrustedClock.Now));
+    }
+
+    private string NameOf(string path) => FindSeen(path)?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(path);
+
+    /// <summary>Programs on no parent's list that stay open because FocusGuard's own list knows them.</summary>
+    public HashSet<string> OpenByOurList()
+    {
+        List<string> unlisted;
+        lock (_gate)
+        {
+            if (!RunningScan.ClosesUnlisted(_config)) return new();
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            unlisted = _seen.Snapshot(a => Classify(engine, a)).Where(a => a.RuleId is null).Select(a => a.Path).ToList();
+        }
+        // Outside the lock, because the first look at a program reads its signature.
+        return unlisted.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>After a new list: notes the programs that were being closed and now aren't.</summary>
+    public void NoteNowOpen(HashSet<string> before)
+    {
+        var names = OpenByOurList().Except(before, StringComparer.OrdinalIgnoreCase).Select(NameOf).ToList();
+        if (names.Count > 0) RecordActivity(OwnChanges.NowKnown(names, wereWaiting: false, TrustedClock.Now));
     }
 
     /// <summary>Logs a protected change, and adds it to Activity at most every 10 minutes so it can't flood the list.</summary>
@@ -1029,10 +1141,11 @@ public sealed class LimiterRuntime
     /// </summary>
     public void AddUsage(IReadOnlyCollection<string> groupIds, int seconds, DateTimeOffset now)
     {
-        var reached = new List<AppGroup>();
+        var reached = new List<(AppGroup Group, int Limit)>();
         lock (_gate)
         {
-            var day = new RuleEngine(_config, _state, RulesZone(_config)).DayKey(now);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            var day = engine.DayKey(now);
             var newDay = _state.Usage.Day != day;
             if (groupIds.Count == 0 && !newDay) return;
             var map = newDay ? new Dictionary<string, int>() : new Dictionary<string, int>(_state.Usage.Seconds);
@@ -1040,16 +1153,16 @@ public sealed class LimiterRuntime
             {
                 var before = map.GetValueOrDefault(id);
                 map[id] = before + seconds;
-                if (_config.Groups.FirstOrDefault(g => g.Id == id) is { DailyLimitMinutes: > 0 } g &&
-                    before < g.DailyLimitMinutes.Value * 60 && map[id] >= g.DailyLimitMinutes.Value * 60)
-                    reached.Add(g);
+                if (_config.Groups.FirstOrDefault(g => g.Id == id) is { } g && engine.LimitToday(g, now) is { } limit &&
+                    before < limit * 60 && map[id] >= limit * 60)
+                    reached.Add((g, limit));
             }
             _state = _state with { Usage = new GroupUsage { Day = day, Seconds = map } };
             if (newDay || reached.Count > 0 || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
         }
-        foreach (var g in reached)
+        foreach (var (g, limit) in reached)
             RecordActivity(new ActivityEntry(now, ActivityType.LimitReached, g.Name,
-                $"Used today's {ActivityLog.Duration(g.DailyLimitMinutes!.Value)}"));
+                $"Used today's {ActivityLog.Duration(limit)}"));
     }
 
     /// <summary>Writes today's usage now, e.g. when the service stops.</summary>
@@ -1116,6 +1229,7 @@ public sealed class LimiterRuntime
     public void RecordActivity(ActivityEntry entry) => _activity.Add(entry);
 
     private (int Closed, int Asked, int Alerts) _today;
+    private List<ActivityEntry> _unseenChanges = new();
     private DateTimeOffset _todayAt = DateTimeOffset.MinValue;
 
     /// <summary>Counts for the Now page's "Today" strip, from the activity log, worked out at most every 20 seconds.</summary>
@@ -1126,6 +1240,7 @@ public sealed class LimiterRuntime
         try
         {
             var start = new DateTimeOffset(now.Date, now.Offset);
+            _unseenChanges = OwnChanges.Unseen(_activity.Recent(_state.ChangesSeenUpTo ?? DateTimeOffset.MinValue, 5000), _state.ChangesSeenUpTo);
             var entries = _activity.Recent(start, 5000);
             _today = (entries.Count(e => e.Kind == ActivityType.Blocked), entries.Where(e => e.Kind == ActivityType.Asked).DistinctBy(e => e.At).Count(),
                 entries.Count(e => e.Kind is ActivityType.Alert or ActivityType.Protected && !(e.At <= _state.AlertsSeenUpTo)));
@@ -1143,6 +1258,40 @@ public sealed class LimiterRuntime
         if (upTo > now) upTo = now; // Never hide what hasn't happened yet.
         UpdateState(s => s.AlertsSeenUpTo >= upTo ? s : s with { AlertsSeenUpTo = upTo });
         _todayAt = DateTimeOffset.MinValue; // Count again at once.
+    }
+
+    /// <summary>A parent has seen what FocusGuard changed by itself up to this time.</summary>
+    public void MarkChangesSeen(DateTimeOffset upTo, DateTimeOffset now)
+    {
+        if (upTo > now) upTo = now;
+        UpdateState(s => s.ChangesSeenUpTo >= upTo ? s : s with { ChangesSeenUpTo = upTo });
+        _todayAt = DateTimeOffset.MinValue;
+    }
+
+    /// <summary>
+    /// Sorting the apps already on a new PC is part of setting it up, so none of that counts as a change to look at.
+    /// </summary>
+    public void FirstLookDone()
+    {
+        lock (_gate) if (_state.ChangesSeenUpTo is not null) return;
+        UpdateState(s => s.ChangesSeenUpTo is null ? s with { ChangesSeenUpTo = TrustedClock.Now } : s);
+        _todayAt = DateTimeOffset.MinValue;
+    }
+
+    /// <summary>The group a program with this file name is in when it's on no list.</summary>
+    public Group GroupOfUnlisted(string exeName)
+    {
+        lock (_gate) return new RuleEngine(_config, _state, RulesZone(_config)).GroupFor(null, RuleEngine.UnlistedAppId(exeName));
+    }
+
+    /// <summary>What FocusGuard changed by itself that no parent has looked at yet, newest first.</summary>
+    public List<ActivityEntry> UnseenChanges(DateTimeOffset now)
+    {
+        lock (_gate)
+        {
+            TodayCounts(now);
+            return _unseenChanges;
+        }
     }
 
     /// <summary>The report of closed programs a parent can send to FocusGuard (see <see cref="AppReport"/>).</summary>
@@ -1164,7 +1313,108 @@ public sealed class LimiterRuntime
             apps.Where(p => p.Unchecked).ToList());
     }
 
-    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => _activity.Recent(since, max);
+    // ---------- What we found ----------
+
+    private int? _suggestionsWaiting;
+
+    private List<string>? _sentPrograms;
+
+    /// <summary>The unknown programs already sent from this PC.</summary>
+    public IReadOnlySet<string> SentPrograms
+    {
+        get { lock (_gate) return Sent().ToHashSet(); }
+    }
+
+    /// <summary>A damaged list only means a program may be sent again.</summary>
+    private List<string> Sent()
+    {
+        if (_sentPrograms is not null) return _sentPrograms;
+        try { return _sentPrograms = _store.LoadSentPrograms(); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Text.Json.JsonException)
+        {
+            _log.LogWarning(ex, "Could not read which programs were sent");
+            return _sentPrograms = new();
+        }
+    }
+
+    public void NoteSent(UnknownProgram program)
+    {
+        lock (_gate)
+        {
+            _sentPrograms = Sent().Append(UnknownPrograms.Key(program)).Distinct().TakeLast(5000).ToList();
+            try { _store.SaveSentPrograms(_sentPrograms); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which programs were sent"); }
+        }
+    }
+
+    /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
+    private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
+
+    public string HidePeople(string text) => AppReport.HidePeople(text, People());
+
+    /// <summary>
+    /// Every program found on this PC, with what it does and a suggestion. The first time, it reads the signature of each
+    /// one, which can take a minute, so it isn't done while holding the lock.
+    /// </summary>
+    public List<FoundItem> WhatWeFound(DateTimeOffset now)
+    {
+        List<SeenApp> apps;
+        LimiterConfig config;
+        CategoryList categories;
+        lock (_gate)
+        {
+            (config, categories) = (_config, _categories);
+            var engine = new RuleEngine(_config, _state, RulesZone(_config));
+            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).ToList();
+        }
+        var (sent, people) = (SentPrograms, People());
+        var afterLearning = WithoutLearning(config, new LimiterState());
+        var items = new List<FoundItem>();
+        foreach (var app in apps)
+        {
+            if (!File.Exists(app.Path)) continue;
+            var facts = ProgramFiles.FactsFor(app.Path);
+            var security = ProgramFiles.IsSecuritySoftware(app.Path);
+            var helper = !security && ProgramFiles.IsHelper(app.Path);
+            var package = ProgramFiles.TrustedPackage(app.Path);
+            var store = StoreAnswerFor(app.Path);
+            var known = ProgramGuide.Explain(new ProgramToExplain(app.Path, app.DisplayName, facts, package, store, helper, security,
+                AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders);
+            var decided = app.RuleId is not null && !app.Unchecked;
+            // A Store app is only unknown once the Store has been asked whether it is a game.
+            var unknown = !known.Known && !decided && (package is null || store is not null);
+            items.Add(new FoundItem
+            {
+                Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
+                WouldClose = !known.AlwaysOpen && app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
+                Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
+                ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
+            });
+            if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
+        }
+        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items);
+        return items;
+    }
+
+    /// <summary>
+    /// A fresh install that skips learning checks the running programs first. It waits until the Store has been asked about
+    /// the Store apps, but no longer than <paramref name="tooLong"/>. True once there is nothing left to do.
+    /// </summary>
+    public bool CheckFirstNow(DateTimeOffset now, bool tooLong)
+    {
+        if (!Config.CheckFirst) return true;
+        if (!StoreAsked && !tooLong) return false;
+        // The last thing that keeps apps on no list open goes in the same change that marks the unknown ones.
+        UpdateConfigAndCheckPrograms(c => c with { CheckFirst = false }, now);
+        return true;
+    }
+
+    /// <summary>The installed Store apps have been looked up since FocusGuard started.</summary>
+    public bool StoreAsked { get; set; }
+
+    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
     public string NameForRule(string? ruleId)
@@ -1200,10 +1450,12 @@ public sealed class LimiterRuntime
         var apps = new List<SeenApp>();
         foreach (var app in status.SeenApps)
         {
-            if (ProgramFiles.IsKnownSecuritySoftware(app.Path)) continue;
+            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !PcHelpers.IsShown(app.Path, ProgramFiles.Folders))) continue;
             if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
             else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always });
         }
+        if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
+            apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();
         return status with { SeenApps = apps };
     }
 
@@ -1215,6 +1467,7 @@ public sealed class LimiterRuntime
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var mode = engine.ActiveMode(now);
             var today = TodayCounts(now);
+            bool UsedUp(AppGroup g) => engine.LimitToday(g, now) is { } limit && engine.UsedSeconds(g.Id, now) >= limit * 60;
             return new StatusInfo
             {
                 Mode = mode?.Kind.ToString() ?? "Normal",
@@ -1222,11 +1475,18 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId)).ToList(),
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework }).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
                 DefaultGroup = _config.DefaultGroup,
+                Learning = _config.Learning is { } plan ? new LearningInfo
+                {
+                    StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until,
+                    NeedYou = _suggestionsWaiting, ToldAt = _state.LearningToldAt,
+                } : null,
+                SendUnknown = _config.SendUnknown,
+                SendUnknownFrom = _config.SendUnknownFrom,
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,
@@ -1234,17 +1494,26 @@ public sealed class LimiterRuntime
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
+                OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
+                LimitToday = _config.Groups.Where(g => engine.LimitToday(g, now) is not null).ToDictionary(g => g.Id, g => engine.LimitToday(g, now)!.Value),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,
+                ChangesUnseen = _unseenChanges.Count, ChangesUpTo = _unseenChanges.FirstOrDefault()?.At,
                 ClosingSoon = _config.Enabled
                     ? _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new()).Where(c => c.At > now).ToList()
                     : new List<ClosingSoon>(),
+                Homework = _config.Homework,
+                HomeworkTimeUntil = engine.HomeworkUntil(now),
+                HomeworkStartsAt = engine.HomeworkStartsAt(now),
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
+                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                SeriousBlocked = _config.WebsitesOn && SiteListGroups.All.Any(g => g.Serious && SiteListGroups.ChoiceFor(_config, g).Group == Group.Blocked),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
                 Sites = _seenSites.Summarise(_config, now, _siteLists),
@@ -1254,6 +1523,8 @@ public sealed class LimiterRuntime
                 AppVersion = AppVersion,
                 ParentEmailMasked = _config.ParentEmail is { Length: > 0 } email ? ParentEmail.Mask(email) : null,
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
+                Lists = ListsInUse(),
+                ListsCheckedAt = ListsCheckedAt,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
                 UpdatePercent = UpdatePercent,
                 UpdatingTo = UpdatingTo,

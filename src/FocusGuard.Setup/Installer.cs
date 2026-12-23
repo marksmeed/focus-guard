@@ -26,8 +26,9 @@ internal enum PcState
 
 internal sealed class InstallOptions
 {
-    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null)
+    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null, bool sendUnknown = false)
     {
+        SendUnknown = sendUnknown;
         ParentEmail = parentEmail;
         Pin = pin;
         ChildAccount = childAccount;
@@ -37,7 +38,10 @@ internal sealed class InstallOptions
 
     public string Pin { get; }
     public string? ChildAccount { get; }
+    /// <summary>Skip learning, and start blocking once the running programs have been checked.</summary>
     public bool StartBlocking { get; }
+    /// <summary>The parent said yes to sending the names of unknown programs.</summary>
+    public bool SendUnknown { get; }
     public bool Harden { get; }
     public string? ParentEmail { get; }
 }
@@ -63,6 +67,8 @@ internal sealed class Installer
 
     public static string InstallDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FocusGuard");
     public static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard");
+    private static string RecoveryDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "FocusGuard Recovery");
+    private const string StartupCheckName = "FocusGuard Startup Check";
     private static string ServiceExe => Path.Combine(InstallDir, "FocusGuard.Service.exe");
     private static string TrayExe => Path.Combine(InstallDir, "FocusGuard.Tray.exe");
     private static string ConfigPath => Path.Combine(DataDir, "config.json");
@@ -206,7 +212,8 @@ internal sealed class Installer
             var args = "configure --pin -";
             if (options.ChildAccount is { Length: > 0 } child) args += $" --user \"{child.Replace("\"", "")}\"";
             if (options.ParentEmail is { Length: > 0 } email) args += $" --email \"{email.Replace("\"", "")}\"";
-            if (options.StartBlocking) args += " --enabled";
+            args += options.StartBlocking ? " --enabled" : " --learn";
+            args += options.SendUnknown ? " --send-unknown yes" : " --send-unknown no";
             if (options.Harden) args += " --harden";
             if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }
@@ -216,6 +223,12 @@ internal sealed class Installer
         CreateService(GuardName, "guard", "FocusGuard Guard", "Keeps the FocusGuard service running.");
         StartService(EnforcerName);
         StartService(GuardName);
+        if (keepExistingSettings)
+        {
+            // Removing FocusGuard paused it, and that is in the settings kept: end it now rather than when it runs out.
+            Thread.Sleep(2000);
+            if (!Send("endMaintenance", options.Pin).Ok) Step("Note: maintenance mode ends by itself within 30 minutes.");
+        }
 
         Step("Starting the tray icon for every user at sign-in…");
         using (var run = Registry.LocalMachine.CreateSubKey(RunKey)) run.SetValue("FocusGuard", $"\"{TrayExe}\"");
@@ -269,6 +282,7 @@ internal sealed class Installer
         }
         using (var run = Registry.LocalMachine.OpenSubKey(RunKey, writable: true)) run?.DeleteValue("FocusGuard", throwOnMissingValue: false);
         Run("schtasks.exe", "/Delete /TN \"FocusGuard Health Check\" /F");
+        RemoveStartupCheck();
         // Take FocusGuard's website rules out of the browsers, and put back any lists this PC had before.
         var service = Path.Combine(InstallDir, "FocusGuard.Service.exe");
         if (File.Exists(service)) Run(service, "remove-website-rules");
@@ -277,12 +291,12 @@ internal sealed class Installer
 
         Step("Deleting the program files…");
         UnlockProgramDir();
-        TryDelete(InstallDir);
+        DeleteOrNote(InstallDir);
         if (!keepSettings)
         {
             Step("Deleting your settings and apps list…");
             UnlockDataDir();
-            TryDelete(DataDir);
+            DeleteOrNote(DataDir);
             // The service's protected copies of the settings, so a fresh install really starts fresh.
             foreach (var path in new[] { @"SOFTWARE\FocusGuard", SpareKey })
             {
@@ -316,7 +330,22 @@ internal sealed class Installer
             }
         }
         catch (Exception) { /* not there, or not allowed */ }
-        Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+        if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
+        else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+    }
+
+    /// <summary>
+    /// Removes what puts FocusGuard back when it is removed without the PIN: a scheduled task, and the second copy of the
+    /// program that it runs from.
+    /// </summary>
+    private void RemoveStartupCheck()
+    {
+        Run("schtasks.exe", $"/End /TN \"{StartupCheckName}\"");
+        Run("schtasks.exe", $"/Delete /TN \"{StartupCheckName}\" /F");
+        if (!Directory.Exists(RecoveryDir)) return;
+        Run("takeown", $"/F \"{RecoveryDir}\" /R /A /D Y");
+        Run("icacls", $"\"{RecoveryDir}\" /reset /T /C /Q");
+        DeleteOrNote(RecoveryDir);
     }
 
     /// <summary>
@@ -537,6 +566,15 @@ internal sealed class Installer
         using var p = Process.Start(new ProcessStartInfo(file, arguments) { CreateNoWindow = true, UseShellExecute = false })!;
         p.WaitForExit(30_000);
         if (mustSucceed && p.ExitCode != 0) throw new InvalidOperationException($"{file} {arguments} failed (exit {p.ExitCode}).");
+    }
+
+    /// <summary>Folders that Windows wouldn't delete while removing FocusGuard.</summary>
+    public List<string> NotDeleted { get; } = new();
+
+    private void DeleteOrNote(string dir)
+    {
+        TryDelete(dir);
+        if (Directory.Exists(dir)) NotDeleted.Add(dir);
     }
 
     private static void TryDelete(string dir)

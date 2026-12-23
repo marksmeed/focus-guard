@@ -46,10 +46,7 @@ public static class SiteRules
         if (groupId is not null && config.Groups.All(g => g.Id != groupId)) throw new ArgumentException("That group no longer exists.");
 
         var rules = config.Rules.ToList();
-        // The list sends back a rule's own entry, which can be part of a site ("bbc.co.uk/iplayer").
-        int Listing(string key) => rules.FindIndex(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == key));
-        var index = Listing(SiteNames.Key(address!));
-        if (index < 0) index = Listing(SiteNames.Key(host));
+        var index = Find(config, address) is { } listed ? rules.IndexOf(listed) : -1;
         if (index < 0)
         {
             var taken = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();
@@ -62,8 +59,18 @@ public static class SiteRules
         var rule = rules[index];
         var timedId = group != Group.Scheduled ? null
             : groupId ?? (config.Groups.Any(g => g.Id == rule.GroupId && !g.AlwaysAllowed) ? rule.GroupId : AppGroups.DefaultFor(config)?.Id ?? throw new ArgumentException("Choose a group."));
-        rules[index] = rule with { Group = group, GroupId = timedId, AutoSorted = false };
+        rules[index] = rule with { Group = group, GroupId = timedId, AutoSorted = false,
+            AllowInHomework = rule.Group == group && rule.GroupId == timedId ? rule.AllowInHomework : null };
         return config with { Rules = rules };
+    }
+
+    /// <summary>The rule that lists this address, or null.</summary>
+    public static Rule? Find(LimiterConfig config, string? address)
+    {
+        if (SiteNames.ToAdd(address) is not { } host) return null;
+        // The list sends back a rule's own entry, which can be part of a site ("bbc.co.uk/iplayer").
+        Rule? Listing(string key) => config.Rules.FirstOrDefault(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == key));
+        return Listing(SiteNames.Key(address!)) ?? Listing(SiteNames.Key(host));
     }
 
     /// <summary>Takes a website off the list, so it follows the setting for unlisted sites.</summary>

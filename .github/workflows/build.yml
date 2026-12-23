@@ -8,6 +8,7 @@ on:
 jobs:
   build:
     runs-on: windows-latest
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
 
@@ -32,8 +33,16 @@ jobs:
 
       - name: Windows checks (install, permissions, signatures, uninstall)
         shell: pwsh
+        # A step that runs out of time keeps its log; a job that does keeps nothing.
+        timeout-minutes: 40
         run: ./tests/windows/smoke.ps1
 
       - name: Windows update check (live release, then this build)
         shell: pwsh
+        timeout-minutes: 10
         run: ./tests/windows/update.ps1
+
+      - name: Windows check of a fresh install that skips learning (blocking on)
+        shell: pwsh
+        timeout-minutes: 15
+        run: ./tests/windows/skip-learning.ps1

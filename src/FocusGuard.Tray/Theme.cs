@@ -23,6 +23,9 @@ internal static class Theme
     public static readonly Color Stop = ColorTranslator.FromHtml("#BE123C");
     public static readonly Color StopBg = ColorTranslator.FromHtml("#FFE4E6");
     public static readonly Color Neutral = ColorTranslator.FromHtml("#475569");
+    /// <summary>Homework times on the week charts.</summary>
+    public static readonly Color Homework = ColorTranslator.FromHtml("#6366F1");
+    public static readonly Color HomeworkLight = ColorTranslator.FromHtml("#C7D2FE");
     public static readonly Color NeutralBg = ColorTranslator.FromHtml("#E2E8F0");
 
     private static readonly string UiFamily = Installed("Segoe UI Variable Text") ? "Segoe UI Variable Text" : "Segoe UI";
@@ -160,6 +163,7 @@ internal sealed class FlatButton : Button
         Height = 34;
         Cursor = Cursors.Hand;
         AutoSize = false;
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         var textWidth = TextRenderer.MeasureText(text, Theme.Body).Width;
         Width = Math.Max(84, textWidth + 32 + (glyph is null ? 0 : 24));
         ApplyStyle();
@@ -179,6 +183,15 @@ internal sealed class FlatButton : Button
         else Width = Math.Max(Width, TextRenderer.MeasureText(what, Font).Width + 32);
         Enabled = what is null;
         Update(); // Draw it now, before the work starts.
+    }
+
+    /// <summary>Changes what the button says and makes it as wide as that needs.</summary>
+    public void SetText(string text)
+    {
+        if (_idleText is not null) { _idleText = text; return; } // Busy: it is shown afterwards.
+        if (Text == text) return;
+        Text = text;
+        Width = Math.Max(84, TextRenderer.MeasureText(text, Font).Width + 32 + (Glyph is null ? 0 : 24));
     }
 
     public void SetKind(Kind kind)
@@ -212,9 +225,17 @@ internal sealed class FlatButton : Button
             : _down ? FlatAppearance.MouseDownBackColor
             : _hover ? FlatAppearance.MouseOverBackColor
             : BackColor;
-        g.Clear(back);
-        if (Style != Kind.Primary || !Enabled)
-            using (var pen = new Pen(Theme.Border)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        // Rounded like the text boxes (FieldFrame), on whatever the button sits on.
+        g.Clear(Parent?.BackColor is { A: 255 } under ? under : Theme.CardBg);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6))
+        using (var fill = new SolidBrush(back))
+        {
+            g.FillPath(fill, path);
+            if (Style != Kind.Primary || !Enabled)
+                using (var pen = new Pen(Theme.Border)) g.DrawPath(pen, path);
+        }
+        g.SmoothingMode = SmoothingMode.Default;
         var fore = Enabled ? ForeColor : Theme.TextSecondary;
         const TextFormatFlags centre = TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPadding;
         if (Glyph is null)
@@ -305,6 +326,8 @@ internal sealed class Segmented : Control
     }
 
     public event EventHandler? SelectionChanged;
+    /// <summary>Raised on every click, before the selection changes. Return true to keep the selection as it is.</summary>
+    public Func<int, bool>? ItemClicking;
 
     public void SetItems(IEnumerable<(string Label, object Value)> items, int selected)
     {
@@ -321,14 +344,37 @@ internal sealed class Segmented : Control
         Invalidate();
     }
 
+    /// <summary>Wider parts for longer words, instead of all the same.</summary>
+    public bool FitWords { get; init; }
+
+    /// <summary>Where one of the choices is drawn.</summary>
+    private Rectangle Cell(int index)
+    {
+        if (!FitWords)
+        {
+            var w = (float)Width / _items.Count;
+            return new Rectangle((int)(index * w), 0, (int)w, Height - 1);
+        }
+        var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
+        var spare = (Width - words.Sum()) / (float)_items.Count;
+        var left = words.Take(index).Sum() + index * spare;
+        return new Rectangle((int)left, 0, (int)(words[index] + spare), Height - 1);
+    }
+
+    /// <summary>The narrowest this can be with room round every word.</summary>
+    public int NeededWidth => _items.Sum(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width + 12);
+
     public object? SelectedValue => _items.Count == 0 ? null : _items[_selected].Value;
+    public int SelectedIndex => _selected;
+    public int Count => _items.Count;
     public string SelectedLabel => _items.Count == 0 ? "" : _items[_selected].Label;
 
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
         if (_items.Count == 0) return;
-        var i = Math.Clamp(e.X * _items.Count / Math.Max(1, Width), 0, _items.Count - 1);
+        var i = Enumerable.Range(0, _items.Count).FirstOrDefault(n => e.X < Cell(n).Right, _items.Count - 1);
+        if (ItemClicking?.Invoke(i) == true) return;
         if (i == _selected) return;
         _selected = i;
         Invalidate();
@@ -349,10 +395,9 @@ internal sealed class Segmented : Control
             g.FillPath(white, path);
             g.DrawPath(pen, path);
         }
-        var w = (float)Width / _items.Count;
         for (var i = 0; i < _items.Count; i++)
         {
-            var cell = new Rectangle((int)(i * w), 0, (int)w, Height - 1);
+            var cell = Cell(i);
             if (i == _selected)
             {
                 using var sel = new SolidBrush(Theme.Accent);

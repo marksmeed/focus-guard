@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- Bump this for every release: the auto-updater only installs a version higher than the one running. -->
-    <Version>0.7.8</Version>
+    <Version>0.7.9</Version>
   </PropertyGroup>
 </Project>

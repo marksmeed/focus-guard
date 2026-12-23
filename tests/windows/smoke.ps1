@@ -1,6 +1,6 @@
 # Installs FocusGuard on a throwaway Windows machine (the CI runner) and checks the parts that can only be
 # checked on real Windows: services start, the data folder and settings copy are locked down, signatures are
-# read, Chrome is recognised, and uninstall cleans up. Blocking stays off (setup mode), so nothing is closed.
+# read, Chrome is recognised, and uninstall cleans up. Blocking stays off for most of it, so nothing is closed.
 $ErrorActionPreference = 'Stop'
 $failures = @()
 function Check([string] $name, [bool] $ok, [string] $detail = '') {
@@ -13,8 +13,11 @@ function Send-FocusGuard([hashtable] $request) {
     try {
         $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
         $reader = New-Object System.IO.StreamReader($pipe)
-        $writer.WriteLine(($request | ConvertTo-Json -Compress))
-        return $reader.ReadLine() | ConvertFrom-Json
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 5))
+        # A reply that never comes fails here, with the command named, rather than holding the job until GitHub stops it.
+        $line = $reader.ReadLineAsync()
+        if (-not $line.Wait(180000)) { throw "No reply from FocusGuard to $($request.command) within 3 minutes" }
+        return $line.Result | ConvertFrom-Json
     } finally { $pipe.Dispose() }
 }
 
@@ -280,6 +283,9 @@ Check 'checking programs needs the PIN' (-not $reply.ok)
 $took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'checkPrograms'; pin = '4821' } }
 $row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
 Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
+Check 'the check says how many it found and that the child is signed in' ($reply.leftOpen -ge 1 -and $reply.childSignedIn -eq $true) "$($reply.leftOpen) $($reply.childSignedIn)"
+$lists = @($reply.status.lists | ForEach-Object { "$($_.name) $($_.version)" })
+Check 'the About page has the three lists' ($lists.Count -eq 3 -and -not ($lists -match ' 0$')) ($lists -join ', ')
 Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
 $reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
 $before = & $service check-app "$scan\unknown.exe"
@@ -295,6 +301,55 @@ $reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = "$scan\unknown.ex
 $row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
 Check 'a parent can then block it' ($reply.ok -and -not $row.unchecked -and $row.group -eq 'Blocked') "$($reply.error) $($row | ConvertTo-Json -Compress)"
 Stop-Process -Id $running.Id -Force -ErrorAction SilentlyContinue
+
+# Learning mode: a blocked program is closed, one on no list stays open, and only a parent ends it.
+$reply = Send-FocusGuard @{ command = 'startLearning' }
+Check 'learning: starting it needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'startLearning'; pin = '4821' }
+Check 'learning: started for 7 days' ($reply.ok -and [math]::Round((([datetime]$reply.status.learning.until) - ([datetime]$reply.status.learning.startedAt)).TotalDays) -eq 7) "$($reply.error) $($reply.status.learning | ConvertTo-Json -Compress)"
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\learned.exe"
+Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $true } | Out-Null
+$blocked = Start-Process "$scan\unknown.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
+$learned = Start-Process "$scan\learned.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 60 -and -not $blocked.HasExited; $i++) { Start-Sleep 1 }
+Check 'learning: a blocked program is closed' $blocked.HasExited
+Check 'learning: a program on no list stays open' (-not $learned.HasExited)
+$reply = Send-FocusGuard @{ command = 'whatWeFound' }
+Check 'learning: what was found needs the PIN' (-not $reply.ok -and -not $reply.found)
+$took = Measure-Command { $script:reply = Send-FocusGuard @{ command = 'whatWeFound'; pin = '4821' } }
+Write-Host "NOTE  what we found: $(@($reply.found).Count) programs in $([int]$took.TotalSeconds) s"
+$reply.found | ForEach-Object { Write-Host "FOUND $($_.advice) known=$($_.known) open=$($_.alwaysOpen) decided=$($_.decided) send=$([bool]$_.send) | $($_.name) | $($_.company) | $($_.what)" }
+$item = $reply.found | Where-Object { $_.path -eq "$scan\learned.exe" }
+Check 'learning: an unknown program is said to be unknown' ($item -and -not $item.known -and $item.advice -eq 'YouChoose' -and $item.wouldClose) ($item | ConvertTo-Json -Compress)
+$people = @($env:USERNAME, $env:COMPUTERNAME)
+$named = $reply.found | Where-Object { $_.send } | Where-Object { $text = $_.send | ConvertTo-Json -Compress; $people | Where-Object { $text -match "\b$([regex]::Escape($_))\b" } }
+Check 'learning: nothing to send has the account or PC name in it' (-not $named) ($named | ConvertTo-Json -Compress)
+Check 'learning: nothing unsigned is on the list to send' (-not ($reply.found | Where-Object { $_.send -and -not $_.company }))
+Check 'learning: nothing is sent unless a parent says yes' ($null -eq $reply.status.sendUnknown -and -not (Test-Path (Join-Path $env:ProgramData 'FocusGuard\sent-programs.json')))
+$reply = Send-FocusGuard @{ command = 'makeFeedback'; pin = '4821'; exePath = "$scan\learned.exe" }
+Check 'learning: Not right? makes a message without the folder' ($reply.ok -and $reply.report -like 'FocusGuard *' -and $reply.report -notlike '*FgScan*') "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'acceptFound'; pin = '4821'; choices = @(@{ path = "$scan\learned.exe"; group = 'Blocked' }) }
+for ($i = 0; $i -lt 60 -and -not $learned.HasExited; $i++) { Start-Sleep 1 }
+Check 'learning: a choice from the page is applied' ($reply.ok -and $learned.HasExited) "$($reply.error)"
+# The end: what is running is checked first, so an unknown program stays open and one started later is closed.
+foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
+$kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep -Seconds 1
+# PowerShell runs scripts, so the check doesn't leave it open by itself. This script needs it.
+$shell = (Get-Process -Id $PID).Path
+$reply = Send-FocusGuard @{ command = 'setAppGroup'; exePath = $shell; group = 'Always'; pin = '4821' }
+Check 'learning: PowerShell can be allowed' $reply.ok "$($reply.error)"
+$reply = Send-FocusGuard @{ command = 'endLearning' }
+Check 'learning: ending it needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'endLearning'; pin = '4821' }
+Check 'learning: ended, with blocking on' ($reply.ok -and $null -eq $reply.status.learning -and $reply.status.enabled) "$($reply.error)"
+$row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\kept.exe" }
+Check 'learning: at the end, an unknown running program waits for a parent' ($row.unchecked -and $row.group -eq 'Always') "$($row | ConvertTo-Json -Compress)"
+$late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
+Check 'learning: after the end, one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
+Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $false } | Out-Null
+$blocked, $learned, $kept, $late | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Seconds 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
@@ -474,6 +529,8 @@ Check 'start-up: FocusGuard left alone' ((Get-Startup $sharedApproved 'FocusGuar
 Check 'start-up: entry itself kept' ((Get-ItemProperty $run).'fg game' -eq "$startApps\game.exe --silent")
 $names = (Send-FocusGuard @{ command = 'status' }).status.startupStopped
 Check 'start-up: panel is told which' (@($names).Count -ge 1) "$names"
+$notesNow = Get-ItemProperty 'HKLM:\SOFTWARE\FocusGuard\StartupApps'
+Check 'start-up: the note says which program' (@($notesNow.PSObject.Properties | Where-Object { $_.Name -like '*|fg game' -and $_.Value -like "*|$startApps\game.exe" }).Count -eq 1)
 Write-Host "NOTE  stopped from starting with the PC: $($names -join ', ')"
 $reply = Send-FocusGuard @{ command = 'setStartup'; enabled = $false }
 Check 'start-up: turning it off needs the PIN' (-not $reply.ok)
@@ -555,7 +612,12 @@ Check 'services removed' (-not (Get-Service FocusGuard -ErrorAction SilentlyCont
 Check 'program folder removed' (-not (Test-Path (Join-Path $env:ProgramFiles 'FocusGuard')))
 Check 'settings copies removed' (-not (Test-Path 'HKLM:\SOFTWARE\FocusGuard') -and -not (Test-Path 'HKLM:\SOFTWARE\FocusGuardRecovery'))
 Check 'data folder removed' (-not (Test-Path $data))
+schtasks.exe /Query /TN 'FocusGuard Health Check' 2>$null | Out-Null
+Check 'health check task removed' ($LASTEXITCODE -ne 0)
 Check 'Safe Mode entries removed' (-not (Test-Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\Minimal\FocusGuard'))
+
+Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'All Windows checks passed.'
+exit 0 # The last command's own exit code (schtasks says 1 when the task is gone) isn't the result.

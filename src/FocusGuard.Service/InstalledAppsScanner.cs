@@ -40,11 +40,14 @@ public sealed class InstalledAppsScanner : BackgroundService
                 _runtime.AddInstalledApps(apps);
                 await Task.Run(_runtime.TidySeenApps, stoppingToken);
                 _log.LogInformation("Found {Count} installed programs", apps.Count);
+                if (!_runtime.Config.AutoSortApps) _runtime.StoreAsked = true;
                 if (_runtime.Config.AutoSortApps)
                 {
                     await LookUpStoreCategoriesAsync(apps, stoppingToken);
                     _runtime.AutoSortKnownApps();
+                    _runtime.StoreAsked = true;
                 }
+                _runtime.FirstLookDone();
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

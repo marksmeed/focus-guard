@@ -70,6 +70,30 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
+    private static readonly string LearningToldFile = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard", "learning-told.txt");
+    private string? _learningTold;
+
+    /// <summary>Says once, each time the service does, that learning has finished. Remembered, so signing in again doesn't repeat it.</summary>
+    private void TellAboutLearning(LearningInfo? learning)
+    {
+        if (learning is not { Finished: true, ToldAt: { } at }) return;
+        var stamp = at.ToUnixTimeSeconds().ToString();
+        try
+        {
+            _learningTold ??= File.Exists(LearningToldFile) ? File.ReadAllText(LearningToldFile).Trim() : "";
+            if (_learningTold == stamp) return;
+            _learningTold = stamp;
+            Directory.CreateDirectory(Path.GetDirectoryName(LearningToldFile)!);
+            File.WriteAllText(LearningToldFile, stamp);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _learningTold = stamp; // Then it may be said again after signing in.
+        }
+        _icon.ShowBalloonTip(10000, "FocusGuard", Learning.FinishedText(learning.NeedYou ?? 0) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
+    }
+
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2);
     private static readonly string OpenParentFlag = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard", "tray", "open-parent.flag");
@@ -114,8 +138,9 @@ internal sealed class TrayContext : ApplicationContext
         {
             _lastSeenBlock = fresh[^1].At;
             if (fresh.LastOrDefault(b => b.RuleId is null) is { } setup)
-                _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // setup-mode notice
+                _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // blocking is off
         }
+        TellAboutLearning(_status.Learning);
         ShowPcTime(_status.PcTime);
         _timeLeft.Set(_status.ClosingSoon, _status.PcTime is { SignedInOutside: false } pc ? pc.SecondsLeft : null);
         ShowNotices(fresh.Where(b => b.RuleId is not null).Select(NoticeItem.From).ToList(), _status.ClosingSoon);
@@ -132,7 +157,7 @@ internal sealed class TrayContext : ApplicationContext
     private void BuildAskMenu()
     {
         _askItem.DropDownItems.Clear();
-        var rules = _status?.Rules.Where(r => !_status.IsAlways(r.Group, r.GroupId)).ToList() ?? new();
+        var rules = _status?.Rules.Where(r => !_status.NeverCloses(r)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
         foreach (var rule in rules)
         {

@@ -17,6 +17,10 @@ public sealed record PairedPhone
     /// <summary>The highest message number accepted, so no message works twice.</summary>
     public long LastNumber { get; init; }
     public PushSubscription? Push { get; init; }
+    /// <summary>Don't send this phone the daily notification about what FocusGuard changed by itself.</summary>
+    public bool NoChangeAlerts { get; init; }
+    /// <summary>When it was last sent one. Kept, so a restart doesn't send it again.</summary>
+    public DateTimeOffset? ChangesToldAt { get; init; }
     /// <summary>Hash of the phone's password at the relay, so the PC can put the phone back if the relay loses its data.</summary>
     public string TokenHash { get; init; } = "";
 }
@@ -52,7 +56,7 @@ public sealed record PhoneLinkData
 }
 
 /// <summary>A paired phone, as shown in the Parent panel.</summary>
-public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts);
+public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true);
 
 /// <summary>A message from a phone, once opened.</summary>
 public sealed record PhoneCommand
@@ -61,7 +65,7 @@ public sealed record PhoneCommand
     public long N { get; init; }
     /// <summary>Lets the phone match the result to what it asked.</summary>
     public string Id { get; init; } = "";
-    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "invite" or "removePhone".</summary>
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "invite" or "removePhone".</summary>
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
@@ -84,6 +88,8 @@ public sealed record PhoneCommand
     public string? Email { get; init; }
     public string? Phone { get; init; }
     public PushSubscription? Push { get; init; }
+    /// <summary>For "changesSeen": the time of the newest change the parent saw.</summary>
+    public DateTimeOffset? SeenUpTo { get; init; }
 }
 
 /// <param name="Link">For "invite": the text for the QR code.</param>
@@ -116,13 +122,24 @@ public static class PhoneSnapshots
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
             .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
-        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : g.DailyLimitMinutes, always = g.AlwaysAllowed ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        // When homework mode runs by itself: until when it does now (also under free time), and when it next starts.
+        homeworkTimes = s.Homework is { On: true } ? new { until = s.HomeworkTimeUntil, next = s.HomeworkStartsAt } : null,
+        // Single apps, websites or website groups have a choice of their own for homework, so the groups don't say it all.
+        homeworkChoices = config.Rules.Any(r => r.AllowInHomework is not null) || config.SiteLists.Any(c => c.AllowInHomework is not null) ? true : (bool?)null,
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
+        seriousBlocked = s.SeriousBlocked ? true : (bool?)null,
+        closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
+        next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
         maxMinutes = Override.MaxMinutes,
         defaultGroup = s.DefaultGroup,
+        // Only while learning, when apps on no list stay open whatever defaultGroup says.
+        learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished } : null,
         version = s.AppVersion,
-        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts }).ToList(),
+        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts }).ToList(),
+        // What FocusGuard changed by itself and nobody has looked at yet.
+        changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },
         results = results.ToList(),
     };
 
@@ -137,7 +154,7 @@ public static class PhoneSnapshots
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
         }).ToList(),
-        rules = s.Rules.Where(r => !s.IsAlways(r.Group, r.GroupId) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
+        rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
     };
 
     /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>
@@ -170,7 +187,7 @@ public static class PhoneSnapshots
 
     public static object Activity(IEnumerable<ActivityEntry> entries) => new
     {
-        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail }).ToList(),
+        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail, undo = e.CanUndo ? e.RuleId : null }).ToList(),
     };
 
     private static string RuleName(StatusInfo s, string? ruleId)

@@ -44,10 +44,23 @@ public sealed record AppGroup
     public string Name { get; init; } = "";
     /// <summary>When the group's apps are allowed.</summary>
     public List<ScheduleWindow> Schedule { get; init; } = new();
-    /// <summary>Optional cap on minutes a day (for later). Null means no limit.</summary>
+    /// <summary>Cap on minutes a day on school days (Monday to Friday), and at weekends too unless <see cref="WeekendLimitMinutes"/> is set. Null means no limit.</summary>
     public int? DailyLimitMinutes { get; init; }
+    /// <summary>Cap on minutes a day on Saturday and Sunday. Null means the same as <see cref="DailyLimitMinutes"/>; 0 means no limit at weekends.</summary>
+    public int? WeekendLimitMinutes { get; init; }
+
+    /// <summary>The limit in minutes on that day of the week, or null for none.</summary>
+    public int? LimitOn(DayOfWeek day)
+    {
+        var minutes = day is DayOfWeek.Saturday or DayOfWeek.Sunday && WeekendLimitMinutes is { } weekend ? weekend : DailyLimitMinutes;
+        return minutes > 0 ? minutes : null;
+    }
     /// <summary>Allowed at any time, in homework mode too. The times and the daily limit are kept, but don't count while this is on.</summary>
     public bool AlwaysAllowed { get; init; }
+
+    /// <summary>Whether the group's apps and websites work in homework mode too, e.g. Videos for learning. Null (groups saved before this) means the same as <see cref="AlwaysAllowed"/>.</summary>
+    public bool? AllowInHomework { get; init; }
+    [JsonIgnore] public bool InHomework => AllowInHomework ?? AlwaysAllowed;
 
     /// <summary>What an app in this group is shown as: "Games times", or just "Utilities" when it is always allowed.</summary>
     [JsonIgnore] public string Label => AlwaysAllowed ? Name : $"{Name} times";
@@ -100,8 +113,18 @@ public sealed record Rule
     /// <summary>For "At set times": the app group (e.g. "games") whose times apply.</summary>
     public string? GroupId { get; init; }
 
+    /// <summary>
+    /// Whether it works in homework mode, chosen on the Homework page. Null, the usual, goes by its group: always allowed,
+    /// or in an app group that is allowed for homework. True can be for something that is blocked at other times.
+    /// </summary>
+    public bool? AllowInHomework { get; init; }
+
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
+
+    /// <summary>For an app FocusGuard sorted: the "not checked yet" rule this took the place of, to put back if a parent undoes it.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Rule? Replaced { get; init; }
 
     /// <summary>True when this one rule covers an app with its helpers, so moving any of them moves them all.</summary>
     public bool WithHelpers { get; init; }
@@ -118,13 +141,34 @@ public sealed record LimiterConfig
     public int Version { get; init; } = 1;
 
     /// <summary>
-    /// False is setup mode: nothing is closed, FocusGuard only notes which apps run so the parent can sort them.
-    /// A fresh install starts in setup mode.
+    /// False closes nothing: FocusGuard only notes which apps run so the parent can sort them. A fresh install turns this
+    /// on and starts <see cref="Learning"/>.
     /// </summary>
     public bool Enabled { get; init; }
 
     /// <summary>The group used for apps and sites that match no rule. Blocked by default.</summary>
     public Group DefaultGroup { get; init; } = Group.Blocked;
+
+    /// <summary>Set while FocusGuard is learning about this PC. Apps on no list stay open until a parent ends it.</summary>
+    public LearningPlan? Learning { get; init; }
+
+    /// <summary>
+    /// Set by a fresh install that skips learning: the running programs are checked as soon as FocusGuard is ready, and
+    /// until then apps on no list stay open.
+    /// </summary>
+    public bool CheckFirst { get; init; }
+
+    /// <summary>What happens to apps on no list now, which isn't always the parent's setting for them (<see cref="DefaultGroup"/>).</summary>
+    [JsonIgnore] public Group UnlistedGroup => Learning is not null || CheckFirst ? Group.Always : DefaultGroup;
+
+    /// <summary>Send FocusGuard the names of programs it doesn't know (see <see cref="UnknownPrograms"/>). Null until a parent has said yes or no.</summary>
+    public bool? SendUnknown { get; init; }
+
+    /// <summary>Nothing is sent before this, so the parent can read the list first.</summary>
+    public DateTimeOffset? SendUnknownFrom { get; init; }
+
+    /// <summary>Paths of programs the parent has taken off the list to send.</summary>
+    public List<string> SendLeaveOut { get; init; } = new();
 
     /// <summary>Apply the website rules in Chrome and Edge. Off until a parent has looked through the list and turns it on.</summary>
     public bool WebsitesOn { get; init; }
@@ -174,6 +218,9 @@ public sealed record LimiterConfig
     /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
     public PcHours? PcHours { get; init; }
 
+    /// <summary>When homework mode starts and ends by itself. Null until a parent sets it: then it only runs when started by hand.</summary>
+    public HomeworkTimes? Homework { get; init; }
+
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
@@ -182,6 +229,9 @@ public sealed record LimiterConfig
 
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
+
+    /// <summary>Sorts a parent undid, so those apps aren't put back into the group (see <see cref="OwnChanges.Undo"/>).</summary>
+    public List<Rule> UndoneSorts { get; init; } = new();
 
     /// <summary>Keep a list of the websites visited (names only, on this PC, for 30 days). On by default.</summary>
     public bool SiteHistoryOn { get; init; } = true;
@@ -241,6 +291,9 @@ public sealed record LimiterState
 {
     public List<Override> Overrides { get; init; } = new();
 
+    /// <summary>A parent ended homework mode during one of its set times: it stays off until then, when that time is over.</summary>
+    public DateTimeOffset? HomeworkEndedUntil { get; init; }
+
     /// <summary>"Ask for time" requests waiting for a parent.</summary>
     public List<TimeRequest> PendingRequests { get; init; } = new();
 
@@ -250,11 +303,20 @@ public sealed record LimiterState
     /// <summary>Things to check up to this time have been seen by a parent in the Parent panel (they stay in Activity).</summary>
     public DateTimeOffset? AlertsSeenUpTo { get; init; }
 
+    /// <summary>Changes FocusGuard made by itself up to this time have been seen by a parent, on the PC or a phone.</summary>
+    public DateTimeOffset? ChangesSeenUpTo { get; init; }
+
+    /// <summary>The version that ran last, to notice an update.</summary>
+    public string? RanVersion { get; init; }
+
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
 
     /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
     public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
+
+    /// <summary>When a parent was last told that learning has finished.</summary>
+    public DateTimeOffset? LearningToldAt { get; init; }
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }
