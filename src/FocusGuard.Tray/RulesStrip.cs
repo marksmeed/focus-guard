@@ -56,6 +56,8 @@ internal sealed class RulesStrip : Card
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
             Font = Theme.Body;
             BackColor = Theme.CardBg;
+            TabStop = false; // Nothing to do here, so Tab skips it.
+            AccessibleRole = AccessibleRole.StaticText;
         }
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Invalidate(); }
