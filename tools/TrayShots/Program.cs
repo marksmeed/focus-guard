@@ -301,7 +301,7 @@ internal static class Program
             popUp.Show();
             SaveWindow("many-closed", popUp, check: false); // Its list scrolls.
         }
-        using (var pin = new PinPromptDialog(about: "This allows 12 things for 15 minutes: " + string.Join(", ", Enumerable.Range(1, 12).Select(i => $"A program with quite a long name no. {i}")) + "."))
+        using (var pin = new PinPromptDialog("This allows 12 things for 15 minutes: " + string.Join(", ", Enumerable.Range(1, 12).Select(i => $"A program with quite a long name no. {i}")) + "."))
         {
             pin.Show();
             SaveWindow("pin-several", pin);

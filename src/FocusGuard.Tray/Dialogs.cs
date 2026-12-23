@@ -77,13 +77,13 @@ internal abstract class StyledDialog : ChromeForm
     }
 }
 
-/// <summary>A PIN box with a "show" eye button.</summary>
+/// <summary>A box for a PIN or the memorable word. What is typed is always hidden, because a child may be watching.</summary>
 internal sealed class PinBox : Panel
 {
     public readonly TextBox Box = new()
     {
         UseSystemPasswordChar = true, MaxLength = 12, Font = new Font(Theme.Body.FontFamily, 13f), BorderStyle = BorderStyle.None,
-        Width = 240, Location = new Point(10, 9),
+        Width = 272, Location = new Point(10, 9),
     };
 
     /// <param name="text">For a word instead of a PIN: any characters, and longer.</param>
@@ -93,16 +93,9 @@ internal sealed class PinBox : Panel
         Size = new Size(292, 40);
         BackColor = Color.White;
         Margin = new Padding(0, 4, 0, 8);
-        var show = new Label
-        {
-            Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(30, 32), // Inside the frame, not over it.
-            Location = new Point(257, 4), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
-        };
-        new ToolTip().SetToolTip(show, text ? "Show or hide the word" : "Show or hide the PIN");
-        show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
         if (!text) Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
         Controls.Add(Box);
-        Controls.Add(show);
+        Click += (_, _) => Box.Focus();
         Paint += (_, e) =>
         {
             e.Graphics.Clear(Parent?.BackColor ?? Color.White);
@@ -118,26 +111,31 @@ internal sealed class PinBox : Panel
     }
 
     public override string Text { get => Box.Text; set => Box.Text = value; }
+
+    /// <summary>Says so when typing would go to another window or box instead of this one.</summary>
+    public PinBox SayWhenNotReady()
+    {
+        Box.PlaceholderText = "Click here to type";
+        return this;
+    }
 }
 
 /// <summary>Asks for the parent PIN, e.g. before the Parent panel opens.</summary>
 internal sealed class PinPromptDialog : StyledDialog
 {
-    private readonly PinBox _pin = new();
+    private readonly PinBox _pin = new PinBox().SayWhenNotReady();
 
     public string Pin => _pin.Text;
 
-    public PinPromptDialog(string? error = null, string title = "Parent PIN", string? about = null)
-        : base("FocusGuard", title, Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
+    /// <param name="about">What the PIN allows, so a parent knows before typing it.</param>
+    public PinPromptDialog(string about, string? error = null)
+        : base("FocusGuard", "Parent PIN", Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        if (about is not null)
-        {
-            var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
-            what.MaximumSize = new Size(DialogWidth - 48, 0);
-            Body.Controls.Add(what);
-        }
+        var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
+        what.MaximumSize = new Size(DialogWidth - 48, 0);
+        Body.Controls.Add(what);
         Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
         Body.Controls.Add(_pin);
         if (!string.IsNullOrEmpty(error))
@@ -229,7 +227,7 @@ internal sealed class ForgotPinDialog : StyledDialog
     private readonly PinBox _first = new();
     private readonly PinBox _second = new();
     private readonly Label _wordLabel = Theme.Label("Memorable word", Theme.BodyBold);
-    private readonly PinBox _word = new(text: true);
+    private readonly PinBox _word = new PinBox(text: true).SayWhenNotReady();
     private readonly Label _codeLabel = Theme.Label("Code from the email", Theme.BodyBold);
     private readonly FieldFrame _codeFrame;
     private readonly LinkLabel _again = Link("Send a new code");

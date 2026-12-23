@@ -34,7 +34,6 @@ internal static class Ui
 
     public const string GlyphShield = "\uEA18";
     public const string GlyphCheck = "\uE73E";
-    public const string GlyphEye = "\uE7B3";
     public const string GlyphError = "\uE783";
 
     private static bool Installed(string family)
@@ -113,7 +112,7 @@ internal sealed class FlatButton : Button
     }
 }
 
-/// <summary>A PIN box with a "show" eye button and a teal focus border.</summary>
+/// <summary>A PIN box with a teal focus border. A PIN is always hidden, because a child may be watching.</summary>
 internal sealed class PinBox : Panel
 {
     public readonly TextBox Box = new()
@@ -127,19 +126,11 @@ internal sealed class PinBox : Panel
         Size = new Size(width, 40);
         BackColor = Color.White;
         Margin = new Padding(0, 4, 0, 10);
-        Box.Width = width - 60;
+        Box.Width = width - 20;
         Controls.Add(Box);
         if (digitsOnly)
         {
-            var show = new Label
-            {
-                Text = Ui.GlyphEye, Font = Ui.Icon(12f), ForeColor = Ui.TextSecondary, AutoSize = false, Size = new Size(32, 36),
-                Location = new Point(width - 34, 2), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
-            };
-            new ToolTip().SetToolTip(show, "Show or hide the PIN");
-            show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
             Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && (e.KeyChar < '0' || e.KeyChar > '9')) e.Handled = true; };
-            Controls.Add(show);
         }
         else
         {
@@ -147,7 +138,6 @@ internal sealed class PinBox : Panel
             Box.MaxLength = 254;
             Box.Font = Ui.Body;
             Box.Location = new Point(10, 11);
-            Box.Width = width - 20;
         }
         Box.GotFocus += (_, _) => Invalidate();
         Box.LostFocus += (_, _) => Invalidate();
