@@ -183,6 +183,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetPcHours:
             case IpcCommands.SetHomeworkTimes:
             case IpcCommands.SetHomeworkItem:
+            case IpcCommands.AddSpecialDay:
+            case IpcCommands.RemoveSpecialDay:
             case IpcCommands.CancelPinReset:
             case IpcCommands.SetWord:
             case IpcCommands.NewAuthenticator:
@@ -335,6 +337,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetPcHours => SetPcHours(request, now, phone),
         IpcCommands.SetHomeworkTimes => SetHomeworkTimes(request, now, phone),
         IpcCommands.SetHomeworkItem => SetHomeworkItem(request, now, phone),
+        IpcCommands.AddSpecialDay or IpcCommands.RemoveSpecialDay => ChangeSpecialDays(request, now, phone),
         _ => IpcResponse.Fail("Unknown command"),
     };
 
@@ -1086,6 +1089,25 @@ public sealed class PipeServer : BackgroundService
             var what = !times.On ? "turned off" : before?.On == true ? "changed" : "turned on";
             NoteSetting("Homework times", char.ToUpperInvariant(what[0]) + what[1..], $"The homework times were {what}", now, phone);
         }
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ChangeSpecialDays(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.SpecialDay is not { } day) return IpcResponse.Fail("Choose the days.");
+        var adding = request.Command == IpcCommands.AddSpecialDay;
+        SpecialDay? changed = null;
+        try
+        {
+            _runtime.UpdateConfig(c =>
+            {
+                var after = adding ? SpecialDays.Add(c, day, now, _runtime.RulesZone(c)) : SpecialDays.Remove(c, day.Id);
+                changed = adding ? after.SpecialDays.Except(c.SpecialDays).Single() : c.SpecialDays.First(d => d.Id == day.Id);
+                return after;
+            });
+        }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        NoteSetting("Holidays", adding ? "Added" : "Removed", $"{changed!.Name}, {SpecialDays.Dates(changed)}, was {(adding ? "added to" : "removed from")} the holidays", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

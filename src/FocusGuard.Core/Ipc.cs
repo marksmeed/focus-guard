@@ -135,6 +135,10 @@ public static class IpcCommands
     public const string SetPcHours = "setPcHours";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
+    public const string AddSpecialDay = "addSpecialDay";
+    /// <summary>Remove one, by the Id in SpecialDay. Needs the PIN.</summary>
+    public const string RemoveSpecialDay = "removeSpecialDay";
     /// <summary>Let one app (ExePath or RuleId), website (Site) or app group (GroupId) work in homework mode, or not (Enabled). Needs the PIN.</summary>
     public const string SetHomeworkItem = "setHomeworkItem";
 }
@@ -189,6 +193,8 @@ public sealed record IpcRequest
     public PcHours? PcHours { get; init; }
     /// <summary>For SetHomeworkTimes.</summary>
     public HomeworkTimes? HomeworkTimes { get; init; }
+    /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
+    public SpecialDay? SpecialDay { get; init; }
     /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so sending starts at once.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
@@ -303,6 +309,11 @@ public sealed record StatusInfo
     public DateTimeOffset? HomeworkTimeUntil { get; init; }
     /// <summary>When homework mode next starts by itself. Null when it has no set times, or blocking is off.</summary>
     public DateTimeOffset? HomeworkStartsAt { get; init; }
+
+    /// <summary>What the child's own page shows. It opens without the PIN, so it only holds what a child may see.</summary>
+    public DaySummary? Day { get; init; }
+    /// <summary>Holidays and one-off days that aren't over yet, soonest first.</summary>
+    public List<SpecialDay> SpecialDays { get; init; } = new();
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }

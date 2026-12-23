@@ -701,7 +701,7 @@ public sealed class LimiterRuntime
     /// The time zone the rules go by: the one saved when FocusGuard was set up, so changing Windows' time zone
     /// doesn't move the allowed times. A change is noted.
     /// </summary>
-    private TimeZoneInfo RulesZone(LimiterConfig config)
+    internal TimeZoneInfo RulesZone(LimiterConfig config)
     {
         if (config.TimeZoneId is not { } id) return TimeZoneInfo.Local;
         if (id != TimeZoneInfo.Local.Id)
@@ -1593,11 +1593,13 @@ public sealed class LimiterRuntime
                 HomeworkChoices = HomeworkRules.HasChoices(_config),
                 HomeworkTimeUntil = engine.HomeworkUntil(now),
                 HomeworkStartsAt = engine.HomeworkStartsAt(now),
+                Day = DaySummary.For(_config, _state, now, RulesZone(_config)),
+                SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
-                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
-                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
+                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
                 SeriousBlocked = _config.WebsitesOn && SiteListGroups.All.Any(g => g.Serious && SiteListGroups.ChoiceFor(_config, g).Group == Group.Blocked),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,

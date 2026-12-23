@@ -117,6 +117,14 @@ A parent can set when the child's account can be used, on the Parent panel's **A
 - If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
 - Free time also opens the account. Unlocking one app doesn't.
 
+## The child's day and holidays
+
+Clicking the shield icon opens a page with the child's day: the mode, the time left in each group, what changes next, and what a parent can see.
+It needs no PIN, so it never names blocked or unsorted apps. **Ask for more time** and **Parent sign-in** are on it.
+
+On the Parent panel's **Holidays** page a parent can add school holidays or a single day off. On those days Saturday's times and limits
+apply, and homework mode doesn't start by itself. Blocked apps and websites stay blocked, and the usual rules come back afterwards.
+
 ## Install from a build
 
 Most people should use **FocusGuard-Setup.exe** from [focusguard.uk](https://focusguard.uk/download.html). To try a
@@ -125,8 +133,8 @@ build instead:
 1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
 2. Double-click **Install.cmd** and say yes to the administrator prompt. It asks which Windows account to apply
    to and for a parent PIN, then installs. Blocking starts off, so nothing is closed yet.
-3. Let your child use the PC as normal for a day or two, then right-click the shield icon in the taskbar, open
-   **Parent…**, sort the apps it has seen, and turn blocking on.
+3. Let your child use the PC as normal for a day or two, then click the shield icon in the taskbar, press
+   **Parent sign-in**, sort the apps it has seen, and turn blocking on.
 
 Advanced: `install.ps1` can be run directly from an administrator PowerShell, e.g.
 `.\install.ps1 -Pin 4821 -EnforceUser Sam -StartEnabled -Harden`. `-Harden` stops even administrators from
