@@ -84,6 +84,8 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly RunningFiles _files = new();
     private readonly GraceTracker _grace = new();
+    private readonly QuietStart _quiet = new();
+    private static readonly string Desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
     public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
@@ -119,6 +121,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
         var sessionLimited = new Dictionary<int, bool>();
+        var signedInAt = new Dictionary<int, DateTime?>();
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
@@ -202,6 +205,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
                 if (!config.Enabled)
                 {
+                    _quiet.NoteOpen(process.Id);
                     // While blocking is off nothing closes. For apps the parent has listed, say what would happen, so it is
                     // clear why a blocked app still opens. Unlisted apps stay quiet or this would never stop.
                     if (!decision.Allowed && rule is not null) NoteWouldBlock(rule, decision, now);
@@ -211,8 +215,19 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (rule is null && ownFile && !outsideHours && config.Learning is not null && KnownToBeNeeded(path)) continue;
                 if (decision.Allowed)
                 {
+                    _quiet.NoteOpen(process.Id);
                     if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);
                     NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
+                    continue;
+                }
+
+                // Programs that start by themselves after signing in are closed without a countdown or a pop-up each.
+                if (!signedInAt.TryGetValue(process.SessionId, out var signedIn))
+                    signedInAt[process.SessionId] = signedIn = NativeMethods.GetSignInTime(process.SessionId);
+                if (_quiet.Applies(process.Id, path, rule is not null, signedIn, NativeMethods.GetProcessStart(process.Id), DateTime.UtcNow,
+                        () => OpenedByPerson(process.Id, path)))
+                {
+                    Close(process, app, decision, now, quiet: true);
                     continue;
                 }
 
@@ -238,6 +253,7 @@ public sealed class ProcessEnforcer : BackgroundService
         if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
         _grace.EndScan(now);
         _files.KeepOnly(running);
+        _quiet.KeepOnly(running);
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
@@ -278,7 +294,14 @@ public sealed class ProcessEnforcer : BackgroundService
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
     }
 
-    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now)
+    /// <summary>
+    /// Opened from the desktop, the Start menu or the taskbar. Windows itself starts Store apps, so one of those may have been.
+    /// </summary>
+    private static bool OpenedByPerson(int processId, string path) =>
+        path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) ||
+        (ProgramFiles.Starter(processId, _ => false) is var (_, starter) && string.Equals(starter, Desktop, StringComparison.OrdinalIgnoreCase));
+
+    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false)
     {
         try
         {
@@ -299,7 +322,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _lastLogged[name] = now;
 
         _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt,
-            decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath)));
+            decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath)) { Quiet = quiet });
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason));
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }

@@ -15,6 +15,8 @@ internal sealed class TrayContext : ApplicationContext
     private readonly System.Windows.Forms.Timer _poll = new() { Interval = 3000 };
     private StatusInfo? _status;
     private DateTimeOffset _lastSeenBlock = DateTimeOffset.Now;
+    private DateTimeOffset _lastSeenQuiet = DateTimeOffset.Now - QuietStart.Window; // Some may have been closed before this icon was here.
+    private readonly QuietMessage _quiet = new();
     private readonly BrowserWatcher _browsers = new();
     private ParentForm? _parentForm;
     private BlockedDialog? _blockedDialog;
@@ -133,13 +135,16 @@ internal sealed class TrayContext : ApplicationContext
         _statusItem.Text = text;
         _icon.Text = Truncate("FocusGuard: " + text, 63);
 
-        var fresh = _status.RecentBlocks.Where(b => b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
+        var fresh = _status.RecentBlocks.Where(b => !b.Quiet && b.At > _lastSeenBlock).OrderBy(b => b.At).ToList();
         if (fresh.Count > 0)
         {
             _lastSeenBlock = fresh[^1].At;
             if (fresh.LastOrDefault(b => b.RuleId is null) is { } setup)
                 _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // blocking is off
         }
+        var quiet = _status.RecentBlocks.Where(b => b.Quiet && b.At > _lastSeenQuiet).ToList();
+        if (quiet.Count > 0) _lastSeenQuiet = quiet.Max(b => b.At);
+        if (_quiet.Next(quiet, DateTimeOffset.Now) is { } message) _icon.ShowBalloonTip(5000, "FocusGuard", message, ToolTipIcon.Info);
         TellAboutLearning(_status.Learning);
         ShowPcTime(_status.PcTime);
         _timeLeft.Set(_status.ClosingSoon, _status.PcTime is { SignedInOutside: false } pc ? pc.SecondsLeft : null);

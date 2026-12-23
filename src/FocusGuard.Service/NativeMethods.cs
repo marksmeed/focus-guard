@@ -227,6 +227,37 @@ internal static class NativeMethods
         }
     }
 
+    // ---------- When someone signed in ----------
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct SessionTimes // WTSINFOW
+    {
+        public int State;
+        public int SessionId;
+        public uint IncomingBytes, OutgoingBytes, IncomingFrames, OutgoingFrames, IncomingCompressedBytes, OutgoingCompressedBytes;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string StationName;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 17)] public string Domain;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string UserName;
+        public long Connected, Disconnected, LastInput, SignedIn, Current;
+    }
+
+    /// <summary>When the person in a session signed in. Unlocking or waking the PC doesn't change it. Null when Windows doesn't say.</summary>
+    public static DateTime? GetSignInTime(int sessionId)
+    {
+        const int sessionInfo = 24; // WTSSessionInfo
+        if (!WTSQuerySessionInformation(WtsCurrentServer, sessionId, sessionInfo, out var buffer, out var bytes)) return null;
+        try
+        {
+            if (bytes < Marshal.SizeOf<SessionTimes>()) return null;
+            var signedIn = Marshal.PtrToStructure<SessionTimes>(buffer).SignedIn;
+            return signedIn > 0 ? DateTime.FromFileTimeUtc(signedIn) : null;
+        }
+        finally
+        {
+            WTSFreeMemory(buffer);
+        }
+    }
+
     // ---------- Protected antivirus ----------
 
     [DllImport("kernel32.dll", SetLastError = true)]

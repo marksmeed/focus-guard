@@ -220,7 +220,11 @@ public sealed record IpcResponse
 
 /// <param name="RuleId">The rule that blocked it, or the unlisted id; null for notices while blocking is off.</param>
 /// <param name="Site">True for a website, which is blocked in the browser rather than closed.</param>
-public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null, bool Site = false);
+public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null, bool Site = false)
+{
+    /// <summary>It started by itself after signing in, so it gets no pop-up of its own (see <see cref="QuietStart"/>).</summary>
+    public bool Quiet { get; init; }
+}
 
 /// <summary>A running app that will be closed soon, so the child can save first.</summary>
 /// <param name="Reason">Set when the app is already outside its allowed time and is in its short grace period.</param>
