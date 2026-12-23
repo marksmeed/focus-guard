@@ -24,7 +24,6 @@ internal sealed class PcCover : Form
     private readonly DateTimeOffset? _opensAt;
     private readonly string _who;
     private readonly Func<DateTimeOffset> _now;
-    private readonly Rectangle? _only;
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
 
     private readonly SkyText _date, _clock, _hello, _opens, _note, _lock;
@@ -52,14 +51,12 @@ internal sealed class PcCover : Form
 
     /// <param name="who">Who to greet. Null for whoever is signed in.</param>
     /// <param name="now">Another clock, for pictures of the screen.</param>
-    /// <param name="only">Covers just this, for pictures. Null for every screen.</param>
-    public PcCover(PcTimeLeft time, string? who = null, Func<DateTimeOffset>? now = null, Rectangle? only = null)
+    public PcCover(PcTimeLeft time, string? who = null, Func<DateTimeOffset>? now = null)
     {
         _countdown = new Countdown(time.SecondsLeft);
         _opensAt = time.OpensAt;
         _who = who ?? SignedInName.Get();
         _now = now ?? (() => DateTimeOffset.Now);
-        _only = only;
         _words = PcCoverWords.For(_now(), _opensAt, _who);
         Text = "FocusGuard account hours";
         AutoScaleMode = AutoScaleMode.None; // It is laid out from the size of the screen instead.
@@ -71,7 +68,6 @@ internal sealed class PcCover : Form
         BackColor = Theme.AccentDark;
         Font = Theme.Body;
         StartPosition = FormStartPosition.Manual;
-        if (only is { } bigger) MaximumSize = bigger.Size; // Windows keeps a window to the size of the screens unless told otherwise.
         Bounds = Area;
 
         _date = new SkyText(this);
@@ -112,7 +108,7 @@ internal sealed class PcCover : Form
         FormClosed += (_, _) => { _tick.Dispose(); _sky?.Dispose(); };
     }
 
-    private Rectangle Area => _only ?? SystemInformation.VirtualScreen;
+    private static Rectangle Area => SystemInformation.VirtualScreen;
 
     public void SetLeft(int seconds) => _countdown.Set(seconds);
 
@@ -178,7 +174,7 @@ internal sealed class PcCover : Form
     {
         get
         {
-            var main = _only ?? Screen.PrimaryScreen?.Bounds ?? Bounds;
+            var main = Screen.PrimaryScreen?.Bounds ?? Bounds;
             return new Rectangle(main.X - Bounds.X, main.Y - Bounds.Y, main.Width, main.Height);
         }
     }
@@ -244,8 +240,7 @@ internal sealed class PcCover : Form
             _sky?.Dispose();
             _sky = new Bitmap(Math.Max(1, ClientSize.Width), Math.Max(1, ClientSize.Height), PixelFormat.Format32bppRgb);
             using var on = Graphics.FromImage(_sky);
-            var screens = _only is null ? Screen.AllScreens.Select(s => new Rectangle(s.Bounds.X - Bounds.X, s.Bounds.Y - Bounds.Y, s.Bounds.Width, s.Bounds.Height)) : new[] { ClientRectangle };
-            foreach (var screen in screens) Sky.Draw(on, screen, _words.Night, cornerClear: _view != View.Clock);
+            foreach (var s in Screen.AllScreens) Sky.Draw(on, new Rectangle(s.Bounds.X - Bounds.X, s.Bounds.Y - Bounds.Y, s.Bounds.Width, s.Bounds.Height), _words.Night, cornerClear: _view != View.Clock);
             _drawn = Wanted;
         }
         g.DrawImage(_sky, new Rectangle(to, part.Size), part, GraphicsUnit.Pixel);

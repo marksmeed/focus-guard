@@ -358,12 +358,15 @@ internal static class Program
                 if (looks.Contains('b')) Fault($"{name}: the game covers it");
             }
         }
-        // The screen outside the account hours: in the morning, at night and with a long wait, at three sizes, and its two cards.
+        // The screen outside the account hours: in the morning, at night and with a long wait, and its two cards, on screens of three sizes.
+        var usual = Screen.PrimaryScreen!.Bounds.Size;
         foreach (var (name, area) in new[] { ("", new Size(1280, 720)), ("-small", new Size(800, 600)), ("-large", new Size(1920, 1080)) })
         {
+            if (!SetScreen(area)) { Console.WriteLine($"cover{name}: this machine can't show {area}"); continue; }
+            Wait(500);
             var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
             var go = typeof(PcCover).GetMethod("Go", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            PcCover Cover(double hour, double opens, string who) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), who, () => day.AddHours(hour), new Rectangle(Point.Empty, area)); c.Show(); return c; }
+            PcCover Cover(double hour, double opens, string who) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), who, () => day.AddHours(hour)); c.Show(); return c; }
             using (var cover = Cover(7.7, 9, "Sam"))
             {
                 if (cover.ClientSize != area) Fault($"cover{name}: it is {cover.ClientSize}, not {area}");
@@ -378,6 +381,8 @@ internal static class Program
             using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
             using (var cover = Cover(14, 24 * 9 + 9, "Alexandrina-Maximiliana")) { SaveWindow("cover-long" + name, cover); cover.Finish(); }
         }
+        SetScreen(usual);
+        Wait(500);
         using (var word = new WordDialog(_ => Task.FromResult<string?>(null), isSet: true))
         {
             word.Show();
@@ -424,6 +429,12 @@ internal static class Program
         return faults == 0 ? 0 : 1;
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
+
+        static bool SetScreen(Size size)
+        {
+            var mode = new DisplayMode { Size = (short)System.Runtime.InteropServices.Marshal.SizeOf<DisplayMode>(), Fields = 0x80000 | 0x100000, Width = size.Width, Height = size.Height }; // DM_PELSWIDTH and DM_PELSHEIGHT
+            return Screen.PrimaryScreen!.Bounds.Size == size || ChangeDisplaySettings(ref mode, 0) == 0;
+        }
 
         static void Wait(int milliseconds)
         {
@@ -498,4 +509,17 @@ internal static class Program
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr parent);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern int ChangeDisplaySettings(ref DisplayMode mode, uint flags);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct DisplayMode // DEVMODEW
+    {
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+        public short SpecVersion, DriverVersion, Size, DriverExtra;
+        public int Fields, X, Y, Orientation, FixedOutput;
+        public short Color, Duplex, YResolution, TrueType, Collate;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public string Form;
+        public short LogPixels;
+        public int BitsPerPixel, Width, Height, Flags, Frequency, IcmMethod, IcmIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+    }
 }
