@@ -36,29 +36,6 @@ internal sealed class RulesStrip : Card
         }
         grid.Controls.Add(Change, 3, 0);
         Controls.Add(grid);
-        _summary.SizeChanged += (_, _) => FitLater();
-    }
-
-    protected override void OnHandleCreated(EventArgs e)
-    {
-        base.OnHandleCreated(e);
-        FitLater();
-    }
-
-    /// <summary>After the layout that is under way, because the page is laid out again.</summary>
-    private void FitLater()
-    {
-        if (IsHandleCreated) BeginInvoke(Fit);
-    }
-
-    /// <summary>Makes its row on the page as high as the choices need, which is up to three lines in a narrow window.</summary>
-    private void Fit()
-    {
-        if (IsDisposed || _summary.Width < 50 || Parent is not TableLayoutPanel page) return;
-        var text = _summary.GetPreferredSize(new Size(_summary.Width, 0)).Height;
-        var height = Math.Max(LogicalToDeviceUnits(56), text + Padding.Vertical + Margin.Vertical + 2);
-        var row = page.RowStyles[page.GetRow(this)];
-        if (Math.Abs(row.Height - height) > 0.5f) row.Height = height;
     }
 
     /// <summary>Shows the choices in force. Only changes what's on screen when they've changed.</summary>
@@ -68,7 +45,6 @@ internal sealed class RulesStrip : Card
         if (text.Length > 0) text = char.ToUpper(text[0]) + text[1..];
         if (_summary.Text == text) return;
         _summary.Text = text;
-        FitLater();
         _tip.SetToolTip(_summary, text); // The whole line, where a narrow window cuts it short.
     }
 
