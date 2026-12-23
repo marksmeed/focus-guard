@@ -86,6 +86,18 @@ internal static class Program
             SaveWindow(name, form, check: false);
             Check(name, found);
         }
+        // Sending is on: what the box at the bottom and the list of names say then.
+        form.ShowStatus(learning with { SendUnknown = true });
+        SaveWindow("found-sending", form, check: false);
+        Check("found-sending", found);
+        found.ShowNames();
+        SaveWindow("found-names-sending", form, check: false);
+        Check("found-names-sending", found);
+        form.Size = form.MinimumSize;
+        SaveWindow("found-names-narrow", form, check: false);
+        Check("found-names-narrow", found);
+        form.Size = size;
+        form.ShowStatus(learning);
         // Everything accepted: the page says what to do next, while learning and once it has finished.
         var items = (List<FoundItem>)typeof(FoundPage).GetField("_items", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(found)!;
         found.SetFound(items.Select(i => i.Advice == Advice.YouChoose ? i : i with { Decided = true, Group = Group.Always }).ToList());

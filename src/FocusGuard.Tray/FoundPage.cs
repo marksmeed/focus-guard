@@ -16,14 +16,20 @@ internal sealed class FoundPage : UserControl
     private readonly Action<bool, string?> _say;
     private readonly Label _title = new() { Text = "What we found", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
     private readonly Label _summary = Theme.Label("", Theme.Body, Theme.TextSecondary);
-    private readonly LinkLabel _names = new() { AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Anchor = AnchorStyles.Right, BackColor = Theme.WindowBg, Margin = Padding.Empty };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FoundList _list = new() { Dock = DockStyle.Fill };
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _accept = new("Accept all", FlatButton.Kind.Primary);
     private readonly FlatButton _start = new("Start blocking", FlatButton.Kind.Primary) { Visible = false, Anchor = AnchorStyles.Right };
-    private readonly ToggleSwitch _sending = new();
+    private readonly FlatButton _sending = new("Start sending", FlatButton.Kind.Primary) { Visible = false, Anchor = AnchorStyles.Right };
+    /// <summary>Asks for help with the programs FocusGuard doesn't know, below everything else.</summary>
+    private readonly Card _help = new() { Padding = new Padding(16, 8, 12, 8), Margin = new Padding(0, 10, 0, 0), Fill = Theme.AccentLight, Outline = Theme.AccentLight };
+    private readonly Label _helpTitle = Theme.Label("", Theme.CardTitle);
+    private readonly Label _helpText = Theme.Label("", Theme.Hint, Theme.TextSecondary);
+    private readonly FlatButton _review = new("Review names", FlatButton.Kind.Secondary) { Anchor = AnchorStyles.Right };
+    private readonly TableLayoutPanel _rows = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
+    private const int HelpHeight = 74;
     private View _view = View.Suggestions;
     private bool _chosenView;
     private bool _loading, _loadAgain;
@@ -60,14 +66,6 @@ internal sealed class FoundPage : UserControl
         _summary.AutoEllipsis = true;
         _summary.TextAlign = ContentAlignment.MiddleLeft;
 
-        _names.LinkClicked += (_, _) => ShowNames();
-        var summaryRow = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
-        summaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        summaryRow.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        summaryRow.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _summary.Dock = DockStyle.Fill;
-        summaryRow.Controls.Add(_summary, 0, 0);
-        summaryRow.Controls.Add(_names, 1, 0);
 
         var pills = new FlowLayoutPanel { BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0), Margin = Padding.Empty };
         foreach (var view in new[] { View.LeftOpen, View.Suggestions, View.YouChoose, View.Sorted })
@@ -94,10 +92,9 @@ internal sealed class FoundPage : UserControl
         _hint.AutoSize = false;
         _hint.Dock = DockStyle.Fill;
         _hint.TextAlign = ContentAlignment.MiddleLeft;
-        _accept.Anchor = _sending.Anchor = AnchorStyles.Right;
-        _sending.AccessibleName = "Send the names of unknown programs";
+        _accept.Anchor = AnchorStyles.Right;
         _accept.Click += async (_, _) => await AcceptAsync();
-        _sending.Toggled += async (_, _) => await ToggleSendingAsync();
+        _sending.Click += async (_, _) => await ToggleSendingAsync();
         grid.Controls.Add(_hint, 0, 0);
         grid.Controls.Add(_sending, 1, 0);
         grid.Controls.Add(_accept, 3, 0);
@@ -105,18 +102,37 @@ internal sealed class FoundPage : UserControl
         grid.Controls.Add(_start, 2, 0);
         bar.Controls.Add(grid);
 
-        var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
-        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var help = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, BackColor = Theme.AccentLight, Margin = Padding.Empty };
+        help.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        help.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        help.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        help.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        foreach (var label in new[] { _helpTitle, _helpText })
+        {
+            label.AutoSize = false;
+            label.Dock = DockStyle.Fill;
+            label.Margin = Padding.Empty;
+            label.BackColor = Theme.AccentLight;
+        }
+        _helpText.AutoEllipsis = true;
+        _review.Click += (_, _) => ShowNames();
+        help.Controls.Add(_helpTitle, 0, 0);
+        help.Controls.Add(_helpText, 0, 1);
+        help.Controls.Add(_review, 1, 0);
+        help.SetRowSpan(_review, 2);
+        _help.Controls.Add(help);
+
+        _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (summaryRow, SizeType.Absolute, 26), (pills, SizeType.Absolute, 46), (listCard, SizeType.Percent, 100), (bar, SizeType.Absolute, 64),
+                     (header, SizeType.Absolute, 50), (_summary, SizeType.Absolute, 26), (pills, SizeType.Absolute, 46), (listCard, SizeType.Percent, 100), (bar, SizeType.Absolute, 64), (_help, SizeType.Absolute, 0),
                  })
         {
-            rows.RowStyles.Add(new RowStyle(type, size));
+            _rows.RowStyles.Add(new RowStyle(type, size));
             control.Dock = DockStyle.Fill;
-            rows.Controls.Add(control);
+            _rows.Controls.Add(control);
         }
-        Controls.Add(rows);
+        Controls.Add(_rows);
         Fill();
     }
 
@@ -132,7 +148,6 @@ internal sealed class FoundPage : UserControl
     {
         _status = status;
         _list.Groups = status.Groups;
-        _sending.Checked = status.SendUnknown == true;
         Fill();
     }
 
@@ -241,12 +256,11 @@ internal sealed class FoundPage : UserControl
             pill.Text = n > 0 ? $"{NameOf(view)} ({n})" : NameOf(view);
             pill.Visible = n > 0 || (view == _view && !(_loading && _items.Count == 0));
         }
-        var names = _items.Count(i => i.Send is not null);
-        _names.Text = $"Names to send ({names})";
-        _names.Visible = names > 0;
+        ShowHelp();
         var ready = _items.Count(i => ViewOf(i) == View.Suggestions);
         var open = _items.Count(i => ViewOf(i) == View.YouChoose);
-        _summary.Text = _loading && _items.Count == 0 ? "Looking at the programs on this PC. The first time can take a minute."
+        _summary.Text = _view == View.ToSend ? "This is everything that is sent about each program. Nothing says whose PC it is."
+            : _loading && _items.Count == 0 ? "Looking at the programs on this PC. The first time can take a minute."
             : _items.Count == 0 ? "" :
             (ready == 0 ? "There is nothing to accept." : ready == 1 ? "1 suggestion is ready to accept." : $"{ready} suggestions are ready to accept.") +
             (open == 0 ? "" : $" {open} more {(open == 1 ? "is" : "are")} up to you.");
@@ -268,11 +282,14 @@ internal sealed class FoundPage : UserControl
         _sending.Visible = _view == View.ToSend;
         if (_view == View.ToSend)
         {
+            var on = _status?.SendUnknown == true;
+            _sending.SetText(on ? "Stop sending" : "Start sending");
+            _sending.SetKind(on ? FlatButton.Kind.Secondary : FlatButton.Kind.Primary);
             _hint.Text = _status switch
             {
-                { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}. Take off anything you’d rather keep to yourself.",
-                { SendUnknown: true } => "Sending is on. Names go a few at a time over the day, with nothing that says whose PC it is.",
-                _ => "Sending is off. Read the list, take off anything private, then turn it on to help us find out what these are.",
+                { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
+                { SendUnknown: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names wait a day first, so you can take them off.",
+                _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New names are sent later too, until you stop it.",
             };
             return;
         }
@@ -296,6 +313,24 @@ internal sealed class FoundPage : UserControl
             _ when finished => "Not sure? Press Accept all first. You can change any of them later.",
             _ => "Not sure? Press Accept all. Change any you don’t agree with first, or later on the Apps page.",
         };
+    }
+
+    /// <summary>Says what the names are for and whether they are being sent. Gone once there is nothing left to send.</summary>
+    private void ShowHelp()
+    {
+        var left = _items.Count(i => i is { Send: not null, Sent: false, LeftOut: false });
+        var show = left > 0 && _view != View.ToSend;
+        _helpTitle.Text = left == 1 ? "1 program FocusGuard doesn’t recognise yet" : $"{left} programs FocusGuard doesn’t recognise yet";
+        var names = left == 1 ? "Its name" : "Their names";
+        _helpText.Text = _status switch
+        {
+            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"{names} will be sent to us from {Format.When(from)}. You can take off any you’d rather keep before then.",
+            { SendUnknown: true } => $"{names} {(left == 1 ? "is" : "are")} being sent to us, {(left == 1 ? "" : "one at a time, ")}so we can teach FocusGuard what {(left == 1 ? "it is" : "they are")}.",
+            _ => $"Send us {names.ToLowerInvariant()} and we’ll teach FocusGuard what {(left == 1 ? "it is" : "they are")}. Nothing is sent until you say so.",
+        };
+        _help.Visible = show;
+        _rows.RowStyles[5].Height = show ? HelpHeight : 0;
+        _rows.RowStyles[4].Height = _view == View.ToSend ? 84 : 64; // What it says there needs a third line in a small window.
     }
 
     private async Task AcceptAsync()

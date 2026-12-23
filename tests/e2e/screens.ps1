@@ -278,7 +278,7 @@ Write-Host 'Parent panel edges resize'
 Press $panel 'What we found'
 Start-Sleep 20 # It looks at every program the first time.
 Shot 'found' $panel
-foreach ($filter in 'You choose', 'Sorted', 'Names to send') { try { Press $panel $filter; Shot "found-$($filter.ToLower() -replace ' ', '-')" $panel } catch { Write-Host "NOTE $_" } }
+foreach ($filter in 'You choose', 'Sorted', 'Review names') { try { Press $panel $filter; Shot "found-$($filter.ToLower() -replace ' ', '-')" $panel } catch { Write-Host "NOTE $_" } }
 foreach ($page in 'Apps', 'Websites', 'Schedule', 'PC time', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
