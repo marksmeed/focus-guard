@@ -70,19 +70,22 @@ internal sealed class AppsPage : UserControl
 
         // The search box shares the title's row, so the filters below have the full width.
         var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
-        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
-        _search.Location = new Point(10, 4);
         _search.Box.PlaceholderText = "Search apps";
         _search.Box.TextChanged += (_, _) => Fill();
-        searchHolder.Controls.Add(_search);
         var handling = new LinkLabel { Text = "How apps are handled", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg };
         handling.LinkClicked += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
-        var handlingHolder = new Panel { Dock = DockStyle.Right, Width = 170, BackColor = Theme.WindowBg };
-        handlingHolder.Controls.Add(handling);
-        handlingHolder.Resize += (_, _) => handling.Location = new Point(handlingHolder.ClientSize.Width - handling.Width, 12);
         header.Controls.Add(_title);
-        header.Controls.Add(handlingHolder);
-        header.Controls.Add(searchHolder);
+        header.Controls.Add(handling);
+        header.Controls.Add(_search);
+        // Title on the left, then the link, then the search box, which gives up width first in a narrow window.
+        header.Resize += (_, _) =>
+        {
+            var gap = 16 * DeviceDpi / 96;
+            var width = header.ClientSize.Width;
+            _search.Width = Math.Clamp(width - _title.Right - handling.Width - 2 * gap, 120 * DeviceDpi / 96, 260 * DeviceDpi / 96);
+            _search.Location = new Point(width - _search.Width, 4);
+            handling.Location = new Point(_search.Left - gap - handling.Width, 12);
+        };
 
         var filters = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foreach (var view in Enum.GetValues<View>())
