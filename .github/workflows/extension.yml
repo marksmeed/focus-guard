@@ -1,6 +1,6 @@
 name: Google without AI answers
 
-# Checks the browser extension with stand-in pages, then takes pictures of what Google itself shows with it.
+# Checks the browser extension in Chromium with stand-in pages. Google shows test machines a robot check instead of results.
 on:
   pull_request:
     paths: ['extension/**', 'tests/extension/**', '.github/workflows/extension.yml']
@@ -25,6 +25,3 @@ jobs:
           npx playwright install --with-deps chromium
       - name: Check the extension
         run: node tests/extension/check.js
-      - name: Pictures from Google
-        continue-on-error: true
-        run: node tests/extension/check.js real
