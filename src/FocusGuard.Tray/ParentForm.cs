@@ -516,12 +516,11 @@ internal sealed class ParentForm : ChromeForm
 
         // One quiet line for parents; the child never sees the Parent panel.
         var donateRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(2, 4, 0, 0) };
-        // Mark wanted this to stand out more: body-size words and a proper button.
-        var free = Theme.Label("FocusGuard is free. If it helps your family, please consider a donation.", Theme.Body, Theme.Text);
-        free.Anchor = AnchorStyles.Left;
-        free.Margin = new Padding(0, 0, LogicalToDeviceUnits(12), 0);
-        var donate = new FlatButton("Donate", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Left, Margin = Padding.Empty };
-        donate.Click += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        // Mark wanted this to stand out more: body-size words and a bold link, on one line so the requests keep their room.
+        var free = Theme.Label("FocusGuard is free. If it helps your family, please", Theme.Body, Theme.Text);
+        free.Margin = Padding.Empty;
+        var donate = new LinkLabel { Text = "make a donation", AutoSize = true, Font = Theme.BodyBold, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = Padding.Empty };
+        donate.LinkClicked += (_, _) => OpenLink("https://focusguard.uk/donate.html");
         donateRow.Controls.Add(free);
         donateRow.Controls.Add(donate);
 
