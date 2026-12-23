@@ -17,10 +17,11 @@ internal sealed class AppsPage : UserControl
     private readonly Label _title = new() { Text = "Apps on this PC", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
-    private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, Margin = Padding.Empty };
+    private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
     private readonly GroupPicker _groups = new() { Width = 150 };
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
     private readonly LineTab _unknown = new("Not recognised yet");
+    private readonly FlowLayoutPanel _tabs = new() { BackColor = Theme.WindowBg, WrapContents = false, Margin = Padding.Empty, Visible = false };
     private readonly AppList _list = new() { Dock = DockStyle.Fill, NewFirst = true };
     private readonly SelectAllHeader _selectAll;
     /// <summary>Under the All list: the programs that are never closed are only shown when asked for.</summary>
@@ -31,6 +32,7 @@ internal sealed class AppsPage : UserControl
     private readonly StepBar _next = new() { Visible = false };
     /// <summary>Above the programs FocusGuard doesn't recognise: whether their names are sent.</summary>
     private readonly StepBar _names = new() { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
+    private readonly Panel _bars = new() { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 10, 0, 0), Visible = false };
     private readonly TableLayoutPanel _rows = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
     private const int PillsRow = 1, TabsRow = 2, NamesRow = 3, BarRow = 5;
 
@@ -86,11 +88,10 @@ internal sealed class AppsPage : UserControl
         filters.Resize += (_, _) => PlaceFilters();
         _pillFlow.SizeChanged += (_, _) => PlaceFilters();
 
-        var tabs = new FlowLayoutPanel { BackColor = Theme.WindowBg, WrapContents = false, Margin = Padding.Empty };
         _suggested.Click += (_, _) => ShowTab(unknown: false);
         _unknown.Click += (_, _) => ShowTab(unknown: true);
-        tabs.Controls.Add(_suggested);
-        tabs.Controls.Add(_unknown);
+        _tabs.Controls.Add(_suggested);
+        _tabs.Controls.Add(_unknown);
 
         var listCard = new Card { Padding = new Padding(1), Margin = Padding.Empty };
         _needed.AutoSize = false;
@@ -112,20 +113,19 @@ internal sealed class AppsPage : UserControl
         BuildSelectionBar();
         _next.LinkClicked += (_, _) => ShowUnsorted();
         _names.LinkClicked += (_, _) => SeeNames?.Invoke(this, EventArgs.Empty);
-        var bars = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 10, 0, 0) };
         _next.Dock = _selectionBar.Dock = DockStyle.Fill;
-        bars.Controls.Add(_next);
-        bars.Controls.Add(_selectionBar);
+        _bars.Controls.Add(_next);
+        _bars.Controls.Add(_selectionBar);
 
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (filters, SizeType.Absolute, 48), (tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (bars, SizeType.Absolute, 0),
+                     (header, SizeType.Absolute, 50), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
                  })
         {
             _rows.RowStyles.Add(new RowStyle(type, size));
             control.Dock = DockStyle.Fill;
-            _rows.Controls.Add(control);
+            _rows.Controls.Add(control, 0, _rows.RowStyles.Count - 1); // Named, because a hidden control would let the next one take its row.
         }
         Controls.Add(_rows);
         Resize += (_, _) => ShowBars();
@@ -328,6 +328,7 @@ internal sealed class AppsPage : UserControl
         _list.EmptyText = EmptyText(term);
         _list.SetApps(shown, fixedApps.Select(a => a.Path));
         _selectAll.Invalidate();
+        _tabs.Visible = unsorted;
         SetRow(TabsRow, unsorted ? 42 : 0);
         ShowBars();
     }
@@ -358,6 +359,7 @@ internal sealed class AppsPage : UserControl
         var next = ticked == 0 && NextStep();
         _selectionBar.Visible = ticked > 0;
         _next.Visible = next;
+        _bars.Visible = ticked > 0 || next;
         SetRow(BarRow, ticked > 0 ? 70 : next ? 10 + _next.HeightFor(Width) : 0);
         var names = _view == View.Unsorted && _showUnknown && AboutNames();
         _names.Visible = names;
