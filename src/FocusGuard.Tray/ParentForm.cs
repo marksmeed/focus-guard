@@ -79,6 +79,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly LinkLabel _gettingStartedHide = new() { Text = "Hide", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.TextSecondary, ActiveLinkColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Top | AnchorStyles.Right };
     private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.CardBg };
     private RowStyle? _gettingStartedRow;
+    private TableLayoutPanel? _nowPage;
     private readonly Panel _gettingStartedHeader = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private string _gettingStartedKey = "";
     private readonly FlowLayoutPanel _nowRequestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
@@ -538,6 +539,8 @@ internal sealed class ParentForm : ChromeForm
         var page = Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 104), (_gettingStarted, SizeType.Absolute, 0),
             (today, SizeType.Absolute, 52), (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
         _gettingStartedRow = page.RowStyles[2];
+        _nowPage = page;
+        FitNowPage();
         return page;
     }
 
@@ -555,7 +558,7 @@ internal sealed class ParentForm : ChromeForm
         if (key == _gettingStartedKey) return;
         _gettingStartedKey = key;
         _gettingStarted.Visible = show;
-        if (!show) { if (_gettingStartedRow is not null) _gettingStartedRow.Height = 0; return; }
+        if (!show) { if (_gettingStartedRow is not null) _gettingStartedRow.Height = 0; FitNowPage(); return; }
         _gettingStartedSteps.SuspendLayout();
         var old = _gettingStartedSteps.Controls.Cast<Control>().ToList(); // A copy: disposing removes them from the list.
         _gettingStartedSteps.Controls.Clear();
@@ -585,7 +588,19 @@ internal sealed class ParentForm : ChromeForm
         var stepHeight = _gettingStartedSteps.Controls.Cast<Control>().Max(c => c.PreferredSize.Height + c.Margin.Vertical);
         if (_gettingStartedRow is not null)
             _gettingStartedRow.Height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + stepHeight + LogicalToDeviceUnits(6) + _gettingStarted.Margin.Vertical;
+        FitNowPage();
         _gettingStartedSteps.ResumeLayout();
+    }
+
+    /// <summary>
+    /// Now scrolls rather than squashing the requests card to nothing when the Getting started card is showing in a
+    /// short window: the cards above it keep their height and the requests keep room for two.
+    /// </summary>
+    private void FitNowPage()
+    {
+        if (_nowPage is null) return;
+        _nowPage.AutoScroll = true;
+        _nowPage.AutoScrollMinSize = _nowRequests.Visible ? new Size(0, LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0)) : Size.Empty;
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
@@ -787,6 +802,7 @@ internal sealed class ParentForm : ChromeForm
 
         var asks = Asks.From(s.PendingRequests);
         _nowRequests.Visible = asks.Count > 0;
+        FitNowPage();
         _nowRequestsTitle.Text = $"Requests ({asks.Count})";
         FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
     }
