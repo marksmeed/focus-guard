@@ -73,7 +73,8 @@ function Browser {
     $tray = (Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue).Id
     Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.ParentProcessId -in $tray } | Select-Object -ExpandProperty ProcessId
 }
-function ClosedPages { @((Send @{ command = 'status' }).status.recentBlocks | Where-Object { "$($_ | ConvertTo-Json -Compress)" -match 'webview' }) }
+$since = [DateTimeOffset]::MinValue
+function ClosedPages { @((Send @{ command = 'status' }).status.recentBlocks | Where-Object { [DateTimeOffset] $_.at -gt $since -and "$($_ | ConvertTo-Json -Compress)" -match 'webview' }) }
 function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
 function ShieldIcon {
     $ui::RootElement.FindAll('Children', $all) | Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
@@ -168,6 +169,9 @@ foreach ($alone in $false, $true) {
     $said = Other $folder $alone
     Check "another program can't open the sign-in folder (alone: $alone)" ($said.step -eq 'page' -and -not $said.opened) "$($said | ConvertTo-Json -Compress)"
 }
+# The page it had in its own folder is closed once it has gone. That one isn't FocusGuard's.
+Start-Sleep 5
+$since = [DateTimeOffset]::Now
 Check 'the sign-in window is still open after that' ([Win]::Find($signIn) -ne [IntPtr]::Zero -and "$(@(Browser))" -eq "$first") "browser $(@(Browser)) was $first"
 
 # ---------- Looking at the website, without a window ----------
