@@ -1415,6 +1415,7 @@ public sealed class LimiterRuntime
             }
             return File.Exists(path);
         }
+        bool MayTell(string path) => afterLearning.MatchApp(ProgramFiles.AppFor(path, config)) is not { } rule || AppGroups.IsAlways(config, rule.Group, rule.GroupId);
         foreach (var app in apps)
         {
             var decided = app.RuleId is not null && !app.Unchecked;
@@ -1450,7 +1451,7 @@ public sealed class LimiterRuntime
                 Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
                 WouldClose = !known.AlwaysOpen && app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people,
-                    ProgramFiles.MoreFacts(app.Path, categories)) is { } send ? send : null,
+                    ProgramFiles.MoreFacts(app.Path, categories, StoreAnswerFor, MayTell)) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
             // The same test as for the programs that are running when blocking starts, so what a parent is told is what happens.

@@ -71,10 +71,13 @@ internal static class ProgramFiles
         ? !string.IsNullOrWhiteSpace(v.FileDescription) ? v.FileDescription : string.IsNullOrWhiteSpace(v.ProductName) ? null : v.ProductName : null;
 
     /// <summary>What else is sent about a program nobody knows (see <see cref="UnknownPrograms"/>).</summary>
-    public static MoreFacts MoreFacts(string path, CategoryList categories)
+    /// <param name="storeAnswer">What the Store calls an app.</param>
+    /// <param name="mayTell">False for a program the parent blocked or gave times, which isn't named as what opens another.</param>
+    public static MoreFacts MoreFacts(string path, CategoryList categories, Func<string, string?> storeAnswer, Func<string, bool> mayTell)
     {
         var v = VersionInfo(path);
-        var opener = Openers.TryGetValue(path, out var by) ? UnknownPrograms.OpenerName(new ProgramToExplain(by, OwnName(by), FactsFor(by)), OwnName(by), categories, Folders) : null;
+        var opener = Openers.TryGetValue(path, out var by) && mayTell(by)
+            ? UnknownPrograms.OpenerName(new ProgramToExplain(by, OwnName(by), FactsFor(by), StoreCategory: storeAnswer(by)), OwnName(by), categories, Folders) : null;
         return new(v?.ProductName, v?.OriginalFilename is { } o && o.EndsWith(".mui", StringComparison.OrdinalIgnoreCase) ? o[..^4] : v?.OriginalFilename, opener);
     }
 

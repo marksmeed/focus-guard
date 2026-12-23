@@ -41,6 +41,13 @@ public class UnknownProgramsTests
     }
 
     [Fact]
+    public void WindowsOwnWordInAPcsNameIsNotPersonal()
+    {
+        Assert.False(UnknownPrograms.IsPersonal("Creative Cloud Desktop", new[] { "DESKTOP-4F7K2Q1" }));
+        Assert.True(UnknownPrograms.IsPersonal("Tool on desktop-4f7k2q1", new[] { "DESKTOP-4F7K2Q1" }));
+    }
+
+    [Fact]
     public void AWordThatOnlyContainsANameIsFine() => Assert.NotNull(From(name: "Samsung Magician"));
 
     [Theory]
@@ -154,21 +161,28 @@ public class UnknownProgramsTests
 
     [Theory]
     [InlineData(@"C:\ProgramData\HP\Telemetry\collectors\hp-telemetry-application-info-collector_ver_5.5.62420\hp-data-retriever.exe", "HP / Telemetry / collectors / hp-telemetry-application-info-collector")]
-    [InlineData(@"C:\Program Files (x86)\One\Two\Three\Four\Five\a.exe", "One / Two / Three / Four")]
+    [InlineData(@"C:\Program Files (x86)\Common Files\Thing\Two\Three\Four\Five\a.exe", "Thing / Two / Three / Four")]
     [InlineData(@"C:\ProgramData\Thing\S-1-5-21-1111111111-2222222222-3333333333-1001\{12345678-ABCD-abcd-1234-1234567890ab}\a.exe", "Thing")]
-    [InlineData(@"C:\Program Files\Thing\1.2.3\cache 20261223 9f8e7d6c5b4a\a.exe", "Thing / cache")]
+    [InlineData(@"C:\Program Files\Thing\1.2.3\cache 20261223 9f8e7d6c5b4a\a.exe", "Thing")]
+    [InlineData(@"C:\Program Files\Thing\Client (3f9a8b7c6d5e)\a.exe", "Thing / Client")]
+    [InlineData(@"C:\Program Files\Thing\Customer 48213\Net\a.exe", "Thing")]
+    [InlineData(@"C:\Program Files\Emma maths tutor\a.exe", "")] // Not the maker's, so somebody may have typed it.
+    [InlineData(@"C:\Program Files\Emma Thing\a.exe", "")]
+    [InlineData(@"C:\Program Files\Oakwood Academy\Net\a.exe", "")]
+    [InlineData(@"C:\Program Files\Thing\Example2\a.exe", "")] // An account's name inside a word.
+    [InlineData(@"C:\Program Files\ThingSuite\a.exe", "ThingSuite")]
     [InlineData(@"C:\Program Files\7-Zip\a.exe", "7-Zip")]
     [InlineData(@"C:\Program Files\Sam\Thing\a.exe", "")] // A person's name.
     [InlineData(@"C:\Program Files\a.exe", "")]
     [InlineData(@"C:\Program Files\WindowsApps\Thing_1.0\a.exe", "")]
     [InlineData(@"C:\Users\Sam\AppData\Local\Thing\a.exe", "")]
     [InlineData(@"D:\Holiday\a.exe", "")]
-    public void OnlyTheMakersFolderNamesAreSent(string path, string names) => Assert.Equal(names, UnknownPrograms.FolderNames(path, Places, People));
+    public void OnlyTheMakersFolderNamesAreSent(string path, string names) => Assert.Equal(names, UnknownPrograms.FolderNames(path, Places, People, "HP Inc.", "Thing", "Thing Suite Pro", "7-Zip File Manager"));
 
     [Fact]
     public void LongFolderNamesAreLeftOffTheEnd()
     {
-        var names = UnknownPrograms.FolderNames($@"C:\Program Files\{new string('a', 90)}\{new string('b', 90)}\{new string('c', 90)}\x.exe", Places, People);
+        var names = UnknownPrograms.FolderNames($@"C:\Program Files\{new string('a', 90)}\{new string('b', 90)}\{new string('c', 90)}\x.exe", Places, People, new string('a', 90));
         Assert.Equal($"{new string('a', 90)} / {new string('b', 90)}", names);
     }
 
@@ -208,6 +222,9 @@ public class UnknownProgramsTests
         Assert.Null(Name(@"C:\Program Files\Widget\a.exe", "Widget Ltd", "Widget"));
         Assert.Null(Name(@"C:\Windows\explorer.exe", "Microsoft Corporation", "Windows Explorer"));
         Assert.Null(Name(@"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe", "Microsoft Corporation", "Microsoft Edge"));
+        string? Store(string? answer) => UnknownPrograms.OpenerName(new ProgramToExplain(@"C:\Program Files\WindowsApps\Some_1.0.0.0_x64__8wekyb3d8bbwe\some.exe", "Some App",
+            new ProgramFacts("CN=Microsoft Corporation, O=Microsoft Corporation, C=US", "", false), StoreCategory: answer), "Some App", AppCategories.BuiltIn, Places);
+        Assert.Equal(new[] { null, null, null, "Some App" }, new[] { Store(null), Store(""), Store("Games"), Store("Productivity") });
         Assert.Null(Name(@"C:\Program Files (x86)\Steam\steam.exe", "Valve Corp.", "Steam"));
     }
 

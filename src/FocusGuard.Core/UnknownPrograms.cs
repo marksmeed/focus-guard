@@ -72,7 +72,7 @@ public static class UnknownPrograms
         program = program with
         {
             Product = string.Equals(product, name, StringComparison.OrdinalIgnoreCase) ? "" : product,
-            Original = Fact(more?.Original), Folders = FolderNames(path, folders, people), Opener = Fact(more?.Opener),
+            Original = Fact(more?.Original), Folders = FolderNames(path, folders, people, company, name, product, Fact(more?.Original)), Opener = Fact(more?.Opener),
         };
         // The file's name on this PC isn't sent, but one with a person's name in it is most likely their own project.
         return IsPersonal(program.Name, people) || IsPersonal(program.Company, people) || IsPersonal(exe, people) || name.IndexOfAny(new[] { '\\', '/' }) >= 0
@@ -81,8 +81,15 @@ public static class UnknownPrograms
 
     /// <summary>True for text with an email address in it, or the name of a person or the PC, or one word of it such as a surname.</summary>
     public static bool IsPersonal(string text, IEnumerable<string> people) =>
-        text.Contains('@') || people.Select(p => p.Trim()).SelectMany(p => Regex.Split(p, @"[^\p{L}\p{N}]+").Where(w => w.Length > 2).Append(p)).Where(p => p.Length > 1).Distinct()
-            .Any(p => Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(p)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+        text.Contains('@') || PartsOf(people).Any(p => Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(p)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
+
+    /// <summary>
+    /// The names, and each longer word of them. Windows calls most PCs "DESKTOP-" or "LAPTOP-" and a code, and those two words
+    /// say nothing about anyone.
+    /// </summary>
+    private static IEnumerable<string> PartsOf(IEnumerable<string> people) => people.Select(p => p.Trim())
+        .SelectMany(p => Regex.Split(p, @"[^\p{L}\p{N}]+").Where(w => w.Length > 2 && !w.Equals("desktop", StringComparison.OrdinalIgnoreCase) && !w.Equals("laptop", StringComparison.OrdinalIgnoreCase)).Append(p))
+        .Where(p => p.Length > 1).Distinct();
 
     public static string FolderKind(string path, SystemFolders folders)
     {
@@ -96,36 +103,55 @@ public static class UnknownPrograms
     }
 
     /// <summary>
-    /// The folders below Program Files or ProgramData that it is in, without version numbers, long numbers and codes. Empty
-    /// for any other place, and when one of them may name a person.
+    /// The folders below Program Files or ProgramData that it is in, without version numbers and codes. Empty for any other
+    /// place, when one of them may name a person, and when the first isn't named after <paramref name="maker"/>, as somebody
+    /// may have typed it. A folder typed below the maker's own can't be told apart, but few programs that a company signed are in one.
     /// </summary>
-    internal static string FolderNames(string path, SystemFolders folders, IEnumerable<string> people)
+    /// <param name="maker">The company, product and names the program gives itself.</param>
+    internal static string FolderNames(string path, SystemFolders folders, IEnumerable<string> people, params string[] maker)
     {
         if (FolderKind(path, folders) is not ("Program Files" or "ProgramData")) return "";
         path = path.Replace('/', '\\');
         var root = new[] { folders.ProgramFiles, folders.ProgramFilesX86, folders.ProgramData }.Where(r => !string.IsNullOrWhiteSpace(r)).Select(r => r.TrimEnd('\\') + "\\")
             .First(r => path.StartsWith(r, StringComparison.OrdinalIgnoreCase));
         var all = path[root.Length..].Split('\\', StringSplitOptions.RemoveEmptyEntries)[..^1];
-        if (all.Any(n => IsPersonal(n, people))) return "";
-        var names = all.Select(n => OneLine(Codes.Replace(n, " ")).Trim(' ', '_', '-', '.')).Where(n => n.Length > 1).Take(4).ToList();
+        if (all.Length > 0 && all[0].Equals("Common Files", StringComparison.OrdinalIgnoreCase)) all = all[1..];
+        var parts = PartsOf(people).Where(p => p.Length > 3).ToList();
+        if (all.Length == 0 || !IsNamedAfter(all[0], maker) || all.Any(n => IsPersonal(n, people) || parts.Any(p => n.Contains(p, StringComparison.OrdinalIgnoreCase)))) return "";
+        // A long number can be a customer's or a PC's own.
+        var names = all.Select(n => Versions.Replace(n, " ")).TakeWhile(n => !Regex.IsMatch(n, @"\d{4}"))
+            .Select(n => OneLine(Regex.Replace(Codes.Replace(n, " "), @"[({\[]\s*[)}\]]", " ")).Trim(' ', '_', '-', '.')).Where(n => n.Length > 1).Take(4).ToList();
         while (string.Join(" / ", names).Length > MaxFolders) names.RemoveAt(names.Count - 1);
         return string.Join(" / ", names);
     }
 
-    /// <summary>Accounts' numbers, GUIDs, version numbers, and other long numbers or codes, which could be one PC's own.</summary>
+    /// <summary>True when every word of a folder's name is one the program uses for itself, or a program's name starts with it.</summary>
+    private static bool IsNamedAfter(string folder, string[] maker)
+    {
+        static List<string> Words(string s) => Regex.Split(s, @"[^\p{L}\p{N}]+").Where(w => w.Length > 0).ToList();
+        var (words, theirs) = (Words(Versions.Replace(folder, " ")), maker.SelectMany(Words).ToHashSet(StringComparer.OrdinalIgnoreCase));
+        var whole = string.Concat(words);
+        return whole.Length > 1 && (words.All(theirs.Contains) || (whole.Length > 3 && maker.Any(m => string.Concat(Words(m)).StartsWith(whole, StringComparison.OrdinalIgnoreCase))));
+    }
+
+    private static readonly Regex Versions = new(@"[\s_.-]*(?:(?<![a-z])v(?:er(?:sion)?)?)?[\s_.-]*\d{1,9}(?:\.\d{1,9})+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+
+    /// <summary>GUIDs and other codes, which could be one PC's own.</summary>
     private static readonly Regex Codes = new(
-        @"S-1-\d[\d-]*|\{?[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\}?|[\s_.-]*(?:(?<![a-z])v(?:er(?:sion)?)?)?[\s_.-]*\d{1,9}(?:\.\d{1,9})+|(?<![a-z0-9])(?=[a-z]*\d)[0-9a-z]{16,}(?![a-z0-9])|(?<![a-z0-9])(?=[a-f]*\d)[0-9a-f]{8,}(?![a-z0-9])|\d{6,}",
+        @"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?<![a-z0-9])(?=[a-z]*\d)[0-9a-z]{16,}(?![a-z0-9])|(?<![a-z0-9])(?=[a-f]*\d)[0-9a-f]{8,}(?![a-z0-9])",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>
     /// The name of the program that opens another, when it may be told: signed by a company on FocusGuard's list, and not a
-    /// part of Windows, a browser, or a game, video or social app. Null otherwise.
+    /// part of Windows, a browser, or a game, video or social app. A Store app counts only once the Store has said what it is.
+    /// Null otherwise.
     /// </summary>
     public static string? OpenerName(ProgramToExplain opener, string? ownName, CategoryList categories, SystemFolders folders)
     {
         if (string.IsNullOrWhiteSpace(ownName) || opener.Facts.Publisher is not { } publisher || !KnownPrograms.Current.KnowsCompany(publisher)) return null;
         var exe = opener.Path.Replace('/', '\\').Split('\\').Last();
         if (FolderKind(opener.Path, folders) == "Windows" || Browsers.IsControlled(exe) || Browsers.IsUncontrolled(exe) || opener.Facts.HasBrowserEngine is true) return null;
+        if (FolderKind(opener.Path, folders) == "Microsoft Store" && string.IsNullOrEmpty(opener.StoreCategory)) return null;
         return ProgramGuide.Explain(opener, categories, folders).Advice == Advice.SetTimes ? null : ownName;
     }
 
