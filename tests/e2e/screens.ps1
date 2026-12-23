@@ -205,10 +205,13 @@ Send @{ command = 'setAppGroup'; exePath = $apps['Word'][0]; group = 'Always' } 
 Send @{ command = 'setAppGroup'; exePath = $apps['Minecraft'][0]; group = 'Scheduled'; groupId = 'games' } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $apps['Roblox'][0]; group = 'Blocked' } | Out-Null
 foreach ($name in 'Steam', 'Steam Client WebHelper', 'Racing Game') { Send @{ command = 'setAppGroup'; exePath = $apps[$name][0]; group = 'Blocked' } | Out-Null }
-# Only made-up apps are left as new.
-foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
-    if (-not $app.ruleId -and $app.path -notmatch '^C:\\(Games|Apps)\\') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
+# Only made-up apps are left as new. This machine starts more of its own programs later, so it's done again before the panel opens.
+function SortOwnApps {
+    foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
+        if (-not $app.ruleId -and $app.path -notmatch '^C:\\(Games|Apps)\\') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
+    }
 }
+SortOwnApps
 [array] $times = @(@{ days = $days; start = '17:00:00'; end = '19:00:00' }, @{ days = @(0, 6); start = '10:00:00'; end = '12:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $times; dailyLimitMinutes = 60 } } | Out-Null
 Send @{ command = 'setSiteGroup'; site = 'mathswebsite.example'; group = 'Always' } | Out-Null
@@ -276,6 +279,7 @@ foreach ($edge in $edges) {
     if ($got -ne $edge[3]) { throw "The Parent panel's $($edge[0]) edge answers $got, not $($edge[3]), so it can't be resized there" }
 }
 Write-Host 'Parent panel edges resize'
+SortOwnApps
 Press $panel 'Apps'
 Start-Sleep 20 # It looks at every program the first time.
 Press $panel 'Unsorted'
@@ -302,27 +306,28 @@ function Extra([string] $name, [scriptblock] $open, [string] $title = $panel) {
     catch { Write-Host "MISSED ${name}: $_"; $script:missed += $name }
     ClosePopUps
 }
-# A list's first row: its menu at the right end, and its tick box at the left.
-$rowMenu = 295; $rowTick = -300; $firstRow = 44
+# A list has no names for its parts. From the middle of the "All" filter above it, this far to the first row's coloured
+# label, which opens its menu, and to its tick box.
+$rowMenu = 430; $rowTick = -2; $firstRow = 90
 
 Press $panel 'Now'
 Extra 'now-unlock-one-thing' { Press $panel 'Unlock one thing' }
 Keys '{ESC}'
 Press $panel 'Apps'
 foreach ($filter in 'All', 'Blocked') { Extra "apps-$($filter.ToLower())" { Press $panel $filter } }
-Extra 'apps-app-menu' { Press $panel 'Select all' $rowMenu $firstRow }
+Extra 'apps-app-menu' { Press $panel 'All' $rowMenu $firstRow }
 Keys '{ESC}'
-Extra 'apps-selected' { Press $panel 'Select all' $rowTick $firstRow }
-Press $panel 'Select all' $rowTick $firstRow
+Extra 'apps-selected' { Press $panel 'All' $rowTick $firstRow }
+Press $panel 'All' $rowTick $firstRow
 Extra 'apps-how-handled' { Press $panel 'How apps are handled' }
 Extra 'apps-how-handled-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
 
 Press $panel 'Websites'
 Press $panel 'All'
-Extra 'websites-site-menu' { Press $panel 'Select all' $rowMenu $firstRow }
+Extra 'websites-site-menu' { Press $panel 'All' $rowMenu $firstRow }
 Keys '{ESC}'
-Extra 'websites-selected' { Press $panel 'Select all' $rowTick $firstRow }
-Press $panel 'Select all' $rowTick $firstRow
+Extra 'websites-selected' { Press $panel 'All' $rowTick $firstRow }
+Press $panel 'All' $rowTick $firstRow
 Extra 'websites-add-menu' { Press $panel "Add$([char]0x2026)" -150; Keys 'example.com'; Press $panel "Add$([char]0x2026)" }
 Keys '{ESC}'
 
