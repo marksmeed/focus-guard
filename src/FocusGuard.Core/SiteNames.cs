@@ -67,8 +67,17 @@ public static class SiteNames
         }
         if (FromAddress(SitePart.Match(text).Value) is not { } host) return null; // The path may have spaces in it.
         var path = PathOf(text);
+        if (IsGoogleAiMode(host, path, text)) return AiSites.GoogleAiMode;
         return path.Length > 200 ? host + path[..200] : host + path;
     }
+
+    /// <summary>
+    /// Google's AI Mode has the address of a search with "udm=50" in it, in every country. That one number is all that is
+    /// looked at here, and never the words searched for.
+    /// </summary>
+    private static bool IsGoogleAiMode(string host, string path, string address) => SearchWords.IsGoogle(host) &&
+        (path == "/ai" || path.StartsWith("/ai/", StringComparison.Ordinal) ||
+         (path == "/search" && address.Split('#')[0].Split('?', 2) is [_, var question] && question.Split('&').Any(p => Uri.UnescapeDataString(p) == "udm=50")));
 
     /// <summary>
     /// True for text that <see cref="PageFromAddress"/> could have given. The path is already decoded, so it must not be
@@ -95,6 +104,8 @@ public static class SiteNames
     public static string? ToAdd(string? address)
     {
         if (GoogleSite.Match(address?.Trim() ?? "") is { Success: true } site) return Key("sites.google.com/" + site.Groups[3].Value);
+        // A part of a site that is an AI helper, such as Google's AI Mode, isn't the whole site either.
+        if (PageFromAddress(address) is { } page && AiSites.Current.Find(page) is var (_, entry) && entry.Contains('/')) return entry;
         var host = FromAddress(address);
         return host == "sites.google.com" && PathOf(address!).Length > 0 ? null : host;
     }
@@ -152,6 +163,7 @@ public static class SiteNames
         SavedPages => "Web pages saved on this PC",
         ExtensionPages => "Pages inside browser extensions",
         LocalPages => "Pages with no website (on this PC)",
+        _ when site.Contains('/') && AiSites.Current.Find(site) is var (helper, entry) && entry == site => helper.Name,
         _ when ExtensionId(site) is { } id => BrowserExtensions.NameOf(id) is { } name ? $"{name} (browser extension)" : $"Browser extension {id[..6]}…",
         _ => site,
     };
@@ -182,6 +194,6 @@ public static class SiteNames
 
     /// <summary>The site in such an id, or null for any other id.</summary>
     public static string? FromId(string? id) =>
-        id is not null && id.StartsWith(Prefix, StringComparison.Ordinal) && FromAddress(id[Prefix.Length..]) is { } site
-        && id == Prefix + site ? site : null;
+        id is not null && id.StartsWith(Prefix, StringComparison.Ordinal) && id[Prefix.Length..] is var site
+        && (FromAddress(site) == site || AiSites.Current.Sites.Contains(site)) ? site : null;
 }

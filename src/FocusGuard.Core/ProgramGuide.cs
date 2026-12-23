@@ -125,6 +125,8 @@ public static class ProgramGuide
         // Browsers, games and the like come before anything the list says, so a mistake in it can't suggest leaving one open.
         if (Browsers.IsControlled(exe)) return new(name, "A web browser. Website rules work in it.", Advice.YouChoose);
         if (Browsers.IsUncontrolled(exe) || program.Facts.HasBrowserEngine is true) return new(name, "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose);
+        if (AiSites.Current.AppFor(program.Path, own) is { } ai)
+            return new(entry?.Name ?? ai.Name, entry?.What ?? "An AI assistant. It answers questions and can write text.", Advice.YouChoose);
         if (AppCategories.Suggest(categories, new AppToSort(program.Path, own, program.StoreCategory, program.Facts.Publisher, program.Sha256)) is { } sorted)
             return sorted.Source == SuggestionSource.KnownTool
                 ? new(tool?.Name ?? own, tool?.What ?? "An everyday tool.", Advice.LeaveOpen, sorted.GroupId)

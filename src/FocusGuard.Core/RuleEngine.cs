@@ -133,7 +133,12 @@ public sealed class RuleEngine
     /// Finds the rule for a website or a page on it. The most specific entry wins, the same as in the browsers' own
     /// lists: "music.youtube.com" beats "youtube.com", and "bbc.co.uk/iplayer" beats "bbc.co.uk".
     /// </summary>
-    public Rule? MatchSite(string page)
+    public Rule? MatchSite(string page) => BestSiteRule(page).Rule;
+
+    /// <summary>How exact an entry is, for finding the one that wins: first by the length of its site, then of its path.</summary>
+    internal static int Exactness(string entry) => SiteNames.HostOf(entry).Length * 1000 + entry.Length;
+
+    private (Rule? Rule, int Exactness) BestSiteRule(string page)
     {
         page = SiteNames.Key(page);
         var host = SiteNames.HostOf(page);
@@ -150,7 +155,7 @@ public sealed class RuleEngine
                 if (domain.Length == 0) continue;
                 var matches = host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);
                 if (!matches || !IsPathUnder(path, entry[domain.Length..])) continue;
-                var length = domain.Length * 1000 + entry.Length;
+                var length = Exactness(entry);
                 if (length > bestLength)
                 {
                     best = rule;
@@ -158,11 +163,33 @@ public sealed class RuleEngine
                 }
             }
         }
-        return best;
+        return (best, bestLength);
+    }
+
+    /// <summary>
+    /// The AI helper a page belongs to, or null. A rule for something bigger, such as all of google.com, doesn't settle what
+    /// applies to an AI helper on it. A parent's rule for the helper itself does.
+    /// </summary>
+    private AiHelper? AiHelperOf(string page)
+    {
+        page = SiteNames.Key(page);
+        return AiSites.Current.Find(page) is var (helper, entry) && BestSiteRule(page).Exactness < Exactness(entry) ? helper : null;
+    }
+
+    /// <summary>The rule a website goes by, or null for one that goes by a ready-made group or is on no list.</summary>
+    public Rule? RuleForSite(string page) => AiHelperOf(page) is null ? MatchSite(page) : null;
+
+    /// <summary>Whether the AI helpers as a whole are allowed now, for the AI buttons built into the browsers.</summary>
+    public bool AiHelpersAllowed(DateTimeOffset now) => Evaluate(AiRule(AiSites.Current.Helpers[0]) with { Id = "" }, now, now, null).Allowed;
+
+    private Rule AiRule(AiHelper helper)
+    {
+        var choice = SiteListGroups.ChoiceFor(_config, SiteListGroups.Ai);
+        return new Rule { Id = SiteNames.IdFor(helper.Sites[0]), Name = helper.Name, Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId, AllowInHomework = choice.AllowInHomework };
     }
 
     /// <summary>"/iplayer" covers "/iplayer/live" but not "/iplayer-other", which can be someone else's page.</summary>
-    private static bool IsPathUnder(string path, string part) =>
+    internal static bool IsPathUnder(string path, string part) =>
         path.StartsWith(part, StringComparison.OrdinalIgnoreCase) && (path.Length == part.Length || path[part.Length] == '/');
 
     public Decision EvaluateApp(AppInfo app, DateTimeOffset now)
@@ -176,6 +203,13 @@ public sealed class RuleEngine
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
         if (SchoolSites.Current.IsSignIn(SiteNames.HostOf(host)) && !HasOwnRule(SiteNames.HostOf(host))) return Decision.Allow("Needed to sign in", null);
+        if (AiHelperOf(host) is { } helper)
+        {
+            var answer = Evaluate(AiRule(helper), at, from, null);
+            // Allowing AI helpers doesn't open one on a site that is itself blocked now, such as Grok on X.
+            var unlocked = _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == answer.Rule?.Id);
+            return answer.Allowed && !unlocked && MatchSite(host) is { } site && Evaluate(site, at, from, null) is { Allowed: false } closed ? closed : answer;
+        }
         if (MatchSite(host) is { } rule)
         {
             var own = Evaluate(rule, at, from, null);
@@ -210,6 +244,7 @@ public sealed class RuleEngine
     /// <summary>The ready-made group for a site that no rule covers, or null.</summary>
     public SiteListGroup? ListGroupOf(string host)
     {
+        if (AiHelperOf(host) is not null) return SiteListGroups.Ai;
         if (MatchSite(host) is not null) return null;
         host = NormalizeHost(host);
         var listed = _lists?.Find(host);
@@ -226,6 +261,7 @@ public sealed class RuleEngine
     /// </summary>
     private (Rule Rule, SiteListGroup Listed)? ListRule(string host)
     {
+        if (AiHelperOf(host) is { } helper) return (AiRule(helper), SiteListGroups.Ai);
         if (ListGroupOf(host) is not { } listed) return null;
         var choice = SiteListGroups.ChoiceFor(_config, listed);
         var site = SiteLists.NameFor(NormalizeHost(host), _lists);
@@ -482,7 +518,7 @@ public sealed class RuleEngine
 
     /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan, string?)"/>, for a website.</summary>
     public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
-        AllowedUntil(MatchSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now));
+        AllowedUntil(RuleForSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now));
 
     private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate)
     {

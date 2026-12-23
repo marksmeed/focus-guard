@@ -13,6 +13,8 @@ public static class SearchWords
 {
     private const int MaxLength = 200;
 
+    internal static bool IsGoogle(string host) => Google.IsMatch(host);
+
     private static readonly Regex Google = new(@"^google\.(com|[a-z]{2}|(co|com)\.[a-z]{2})$", RegexOptions.CultureInvariant);
 
     public static SiteSearch? FromAddress(string? address)

@@ -21,6 +21,12 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// </summary>
     public bool GamesOff { get; init; }
 
+    /// <summary>
+    /// Turn off the AI helpers built into the browsers, such as the Gemini button in Chrome. Chrome and Edge notice a change
+    /// while they are open; Brave when it next starts.
+    /// </summary>
+    public bool AiOff { get; init; }
+
     /// <summary>How many opened sites from the ready-made groups go in the browsers' own lists.</summary>
     private const int MostListed = 100;
 
@@ -32,6 +38,16 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
 
     /// <summary>The games built into Edge and Chrome.</summary>
     private static readonly string[] BrowserGames = { "edge://surf", "chrome://dino", "brave://dino" };
+
+    /// <summary>The AI helper built into Brave. Those in Chrome and Edge have no page of their own.</summary>
+    private static readonly string[] BrowserAi = { "brave://leo-ai", "chrome://leo-ai" };
+
+    /// <summary>Where Google answers from. The first two are in the starter list of allowed sites. In any other country the tray still notices.</summary>
+    private static readonly string[] GoogleSites =
+        { "google.com", "google.co.uk", "google.ie", "google.de", "google.fr", "google.es", "google.it", "google.nl", "google.pl", "google.pt", "google.ca", "google.com.au", "google.co.nz", "google.co.in", "google.co.za" };
+
+    /// <summary>AI Mode as the browsers know it: "udm=50" anywhere in the question part of a search.</summary>
+    private static IEnumerable<string> AiModeAddresses(IEnumerable<string> sites) => sites.SelectMany(s => new[] { $"{s}/ai", $"{s}/search?udm=50" });
 
     /// <summary>No website is restricted. The browsers' own games can still be off.</summary>
     public bool IsNone => Blocklist.Count == 0 && !ChecksLists;
@@ -52,7 +68,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         if (!config.Enabled || !config.WebsitesOn) return None;
         var engine = new RuleEngine(config, state, zone, lists);
         var listed = lists is null ? new List<string>()
-            : (opened ?? Array.Empty<string>()).Where(s => engine.ListGroupOf(s) is { } g && g != SiteListGroups.School).Take(MostListed).ToList();
+            : (opened ?? Array.Empty<string>()).Where(s => engine.ListGroupOf(s) is { } g && g != SiteListGroups.School && g != SiteListGroups.Ai).Take(MostListed).ToList();
         if (engine.ActiveMode(now)?.Kind == OverrideKind.FreeTime)
         {
             if (lists is null || lists.IsEmpty) return None;
@@ -65,7 +81,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         var allow = new SortedSet<string>(StringComparer.Ordinal);
         var domains = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key)
             .Concat(state.Overrides.Where(o => o.Until > now && o.Kind == OverrideKind.UnlockItem).Select(o => SiteNames.FromId(o.RuleId) ?? ""))
-            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn).Concat(SiteCatalog.WaysRound).Concat(listed)
+            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn).Concat(AiSites.Current.Sites).Concat(SiteCatalog.WaysRound).Concat(listed)
             .Where(d => d.Length > 0).Distinct();
         foreach (var domain in domains)
             (engine.EvaluateSite(domain, now).Allowed ? allow : block).Add(domain);
@@ -76,7 +92,11 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         if (block.Count == 0 && !checks) return None;
         foreach (var page in BrowserPages) allow.Add(page);
         foreach (var game in BrowserGames) block.Add(game);
+        var aiOff = !engine.AiHelpersAllowed(now);
+        if (aiOff) foreach (var page in BrowserAi) block.Add(page);
+        if (block.Contains(AiSites.GoogleAiMode)) block.UnionWith(AiModeAddresses(GoogleSites));
+        if (allow.Contains(AiSites.GoogleAiMode)) allow.UnionWith(AiModeAddresses(GoogleSites.Take(2)));
         if (engine.EvaluateSite(SiteNames.LocalPages, now).Allowed) { allow.Add("localhost"); allow.Add("data:*"); }
-        return new SitePolicy(block.ToList(), allow.ToList()) { ChecksLists = checks };
+        return new SitePolicy(block.ToList(), allow.ToList()) { ChecksLists = checks, AiOff = aiOff };
     }
 }

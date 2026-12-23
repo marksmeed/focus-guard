@@ -122,6 +122,9 @@ public sealed record Rule
     /// <summary>True when FocusGuard sorted this app into its group, not a parent.</summary>
     public bool AutoSorted { get; init; }
 
+    /// <summary>For an AI helper's own program, such as ChatGPT: it goes by the ready-made website group "AI helpers" (see <see cref="AiApps"/>) until a parent moves it.</summary>
+    public bool FollowsAiHelpers { get; init; }
+
     /// <summary>For an app FocusGuard sorted: the "not checked yet" rule this took the place of, to put back if a parent undoes it.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public Rule? Replaced { get; init; }
@@ -196,6 +199,9 @@ public sealed record LimiterConfig
 
     /// <summary>True once the Utilities group (see <see cref="AppGroups.AddUtilities"/>) has been added, so it doesn't come back when the parent deletes it.</summary>
     public bool UtilitiesStarted { get; init; }
+
+    /// <summary>True once the AI helpers group has been mentioned on the Activity page of a PC that already had FocusGuard.</summary>
+    public bool AiHelpersStarted { get; init; }
 
     /// <summary>True once the running programs have been checked (see <see cref="RunningScan"/>), which happens by itself only once.</summary>
     public bool ProgramsChecked { get; init; }

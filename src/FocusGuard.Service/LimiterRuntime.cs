@@ -226,6 +226,7 @@ public sealed class LimiterRuntime
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
+        AiSites.Use(store.LoadDownloadedAiSites());
         ProgramAnswers.Use(store.LoadProgramAnswers());
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
@@ -336,6 +337,7 @@ public sealed class LimiterRuntime
             new("Known programs", KnownPrograms.Current.Version, Downloaded(KnownPrograms.Current.Version > KnownPrograms.BuiltIn.Version, _store.KnownProgramsPath)),
             new("App groups", _categories.Version, Downloaded(_categories.Version > AppCategories.BuiltIn.Version, _store.CategoriesPath)),
             new("School websites", SchoolSites.Current.Version, Downloaded(SchoolSites.Current.Version > SchoolSites.BuiltIn.Version, _store.SchoolSitesPath)),
+            new("AI helpers", AiSites.Current.Version, Downloaded(AiSites.Current.Version > AiSites.BuiltIn.Version, _store.AiSitesPath)),
         };
     }
 
@@ -515,8 +517,8 @@ public sealed class LimiterRuntime
             var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
                 _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
             if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
-            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.School != SchoolSites.Current.Version)
-                _scriptFor = (lists, _config.Rules, SchoolSites.Current.Version, $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
+            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.Own != (SchoolSites.Current.Version, AiSites.Current.Version))
+                _scriptFor = (lists, _config.Rules, (SchoolSites.Current.Version, AiSites.Current.Version), $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
             return policy with
             {
                 // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
@@ -552,7 +554,7 @@ public sealed class LimiterRuntime
 
     private SiteLists? _siteLists;
     private SiteChecker? _checker;
-    private (SiteLists? Lists, List<Rule>? Rules, int School, string Version) _scriptFor = (null, null, 0, "");
+    private (SiteLists? Lists, List<Rule>? Rules, (int School, int Ai) Own, string Version) _scriptFor = (null, null, (0, 0), "");
 
     public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
 
@@ -579,7 +581,7 @@ public sealed class LimiterRuntime
     /// <summary>Whole sites a rule covers. A rule for part of a site ("bbc.co.uk/iplayer") doesn't cover the site.</summary>
     private IEnumerable<string> RuledSites() =>
         _config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).Where(d => !d.Contains('/'))
-            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn);
+            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn).Concat(AiSites.Current.Sites.Where(s => !s.Contains('/')));
 
     /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
     public string? SiteScript(int port)
@@ -973,7 +975,7 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _config = change(_config);
+            _config = AiApps.Follow(change(_config));
             SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
         }

@@ -192,6 +192,14 @@ public static class AppCategories
             // One that was only left open for now is sorted as soon as the list knows it.
             var waiting = RunningScan.RuleFor(config, app.Path);
             if (engine.MatchApp(new AppInfo(app.Path, app.Publisher, app.Sha256)) is { } rule && rule.Id != waiting?.Id) continue;
+            if (AiApps.RuleFor(config, app) is { } helper)
+            {
+                if (OwnChanges.WasUndone(config, app)) continue;
+                if (waiting is not null) config = config with { Rules = config.Rules.Where(r => r.Id != waiting.Id).ToList() };
+                config = Append(config, ByFile(helper with { Replaced = waiting }, app.Path.Replace('/', '\\')));
+                sorted.Add(new SortedApp(Name(app), SiteListGroups.Ai.Name, SuggestionSource.KnownApp, config.Rules[^1].Id));
+                continue;
+            }
             if (Suggest(list, app) is not { } suggestion || OwnChanges.WasUndone(config, app)) continue;
             if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
             // A parent's own group with that name can have times, where a tool would close.
@@ -244,9 +252,18 @@ public static class AppCategories
             SuggestionSource.KnownTool when ToolFor(list, app) is { } tool => ToolRule(rule, tool, app, exe),
             SuggestionSource.GameFolder when GameFolder(list, path) is { } folder => rule with { PathContains = new() { folder } },
             SuggestionSource.StoreCategory when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
-            _ when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
-            _ => rule with { ExeNames = new() { exe }, Folders = AppFolders.Of(path) is { Length: > 0 } f ? new() { f } : new() },
+            _ => ByFile(rule, path),
         };
+        return Append(config, rule);
+    }
+
+    /// <summary>The Store package if it's in one, or else the file name in its folder.</summary>
+    private static Rule ByFile(Rule rule, string path) => StorePackage(path) is { } package
+        ? rule with { PathContains = new() { package } }
+        : rule with { ExeNames = new() { path.Split('\\').Last() }, Folders = AppFolders.Of(path) is { Length: > 0 } f ? new() { f } : new() };
+
+    private static LimiterConfig Append(LimiterConfig config, Rule rule)
+    {
         var baseId = new string(rule.Name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
         if (baseId.Length == 0) baseId = "app";
         var id = baseId;
