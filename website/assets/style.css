@@ -31,6 +31,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,textarea:focus-visible{
 .btn-primary{background:var(--accent);color:#fff}.btn-primary:hover{background:var(--accent-dark)}
 .btn-white{background:#fff;color:var(--text)}.btn-white:hover{background:var(--accent-light)}
 .btn-ghost{border-color:#fff;color:#fff;background:transparent}.btn-ghost:hover{background:rgba(255,255,255,.12)}
+.btn-quiet{background:#fff;color:var(--accent);border-color:var(--accent)}.btn-quiet:hover{background:var(--accent-light)}
 .btn-big{font-size:1.4rem;padding:18px 40px;border-radius:12px}
 .btn svg{width:22px;height:22px;flex:none}
 /* hero */

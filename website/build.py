@@ -3,10 +3,11 @@
 import json, pathlib, shutil
 
 SITE = "https://focusguard.uk"
-UPDATED = "2026-12-21"  # Change this when the wording changes; it goes in sitemap.xml.
+UPDATED = "2026-12-23"  # Change this when the wording changes; it goes in sitemap.xml.
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
+GA_ID = "G-CB1BY5JHX7"  # The website’s Google Analytics measurement ID (public). Empty means no visits are counted.
 STRIPE_LINK = "https://buy.stripe.com/8x228rdm9folayo0BK8g000"
 
 SHIELD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 6.5v8.3c0 7.4 5.1 13.6 12 15.2 6.9-1.6 12-7.8 12-15.2V6.5z" fill="#0F766E"/><path d="m10.5 16.2 3.8 3.8 7.4-7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -84,6 +85,7 @@ def page(file, title, desc, body):
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/assets/style.css">
 <script src="/assets/site.js" defer></script>
+<script src="/assets/analytics.js" data-id="{GA_ID}"></script>
 {facts}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -309,7 +311,8 @@ PRIVACY = f'''
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
-    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. The company that hosts it keeps a log of visits and update checks, including internet addresses, for up to about two months. It also keeps monthly visitor statistics, which include internet addresses too and have no set end date. I use the log to count how many homes use FocusGuard and how often it is downloaded, and I count how many PCs have a phone connected. I only save the totals, so they don’t say who anyone is. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
+    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies, so there is no cookie message to click. The company that hosts it keeps a log of visits and update checks, including internet addresses, for up to about two months. It also keeps monthly visitor statistics, which include internet addresses too and have no set end date. I use the log to count how many homes use FocusGuard and how often it is downloaded, and I count how many PCs have a phone connected. I only save the totals, so they don’t say who anyone is. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
+    <div>{I_EYE}<dt>Counting visits</dt><dd><p>I use Google Analytics on this website to see how often each page is opened, which websites people come from, roughly where they are, what kind of device they use and how often FocusGuard is downloaded. This helps me see which pages are useful and which need more work.</p><p>I have set it up without cookies, so it can’t tell whether you have been here before, and it counts each page you open separately. Google receives your internet address to work out your rough area, but says that it doesn’t keep it. I have switched off the advert features, and Google’s use of the numbers for its own products. The separate records are deleted after two months, which leaves only the totals.</p><p>It is only on this website. It isn’t in FocusGuard on your PC or in the parent app. That said, if you would rather not be counted, please press the button below. Your browser will remember that, and nothing will be sent to Google from this website.</p><p><button class="btn btn-quiet" id="count-toggle" type="button" hidden>Don’t count my visits</button> <span id="count-note" role="status"></span></p></dd></div>
     <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. Disconnecting your phone removes its ID and its messages from the server.</dd></div>
     <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can send me a message on the <a href="/contact.html">contact page</a>.</dd></div>
   </dl>

@@ -1,4 +1,4 @@
-// FocusGuard website: menu, hero video, download version, ideas form. No cookies, no tracking.
+// FocusGuard website: menu, hero video, download version, ideas form. No cookies. Visit counting is in analytics.js.
 (function () {
   var toggle = document.querySelector('.nav-toggle');
   if (toggle) toggle.addEventListener('click', function () {
