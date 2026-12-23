@@ -10,7 +10,6 @@
     {"folder": "Common Files\\microsoft shared\\ink\\", "companies": ["Microsoft Corporation"], "details": ["TabTip", "InputPersonalization"]},
     {"folder": "Microsoft Office\\root\\", "companies": ["Microsoft Corporation"], "details": ["Office SDX Helper", "Office Push Notifications Utility", "Office Actions Server"]},
     {"folder": "Microsoft Office\\", "companies": ["Microsoft Corporation"], "details": ["Send to OneNote", "Artificial Intelligence (AI)"]},
-    {"folder": "Microsoft Office\\", "companies": ["Microsoft Corporation"], "details": ["Microsoft Access", "Microsoft Publisher", "Microsoft Visio", "Microsoft Project"], "show": true},
     {"folder": "NVIDIA Corporation\\", "companies": ["NVIDIA Corporation"]},
     {"folder": "Realtek\\", "companies": ["Realtek Semiconductor Corp", "Realtek Semiconductor Corporation"]},
     {"folder": "Synaptics\\", "companies": ["Synaptics Incorporated", "Synaptics Inc"]},
@@ -35,6 +34,9 @@
     {"folder": "Corsair\\", "companies": ["Corsair Memory, Inc."], "details": ["iCUE"]},
     {"folder": "Razer\\", "companies": ["Razer USA Ltd"], "details": ["Razer Synapse", "Razer Central"]},
     {"folder": "SteelSeries\\", "companies": ["SteelSeries ApS"], "details": ["SteelSeries Engine", "SteelSeries GG"]}
+  ],
+  "apps": [
+    {"folder": "Microsoft Office\\", "companies": ["Microsoft Corporation"], "details": ["Microsoft Access", "Microsoft Publisher", "Microsoft Visio", "Microsoft Project"]}
   ],
   "packages": [
     {"name": "MicrosoftWindows.", "publisherId": "cw5n1h2txyewy"},
@@ -201,11 +203,11 @@
     {"name": "ChatGPT", "what": "An AI assistant. It answers questions and can write text.", "suggest": "choose", "packages": ["OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0"], "source": "https://apps.microsoft.com/detail/9nt1r1c2hh7j"},
     {"name": "Ubuntu", "what": "Runs Linux, another operating system, inside Windows. Other programs can run in it.", "suggest": "choose", "packages": ["CanonicalGroupLimited.Ubuntu_79rhkp1fndgsc"], "source": "https://apps.microsoft.com/detail/9pdxgncfsczv"},
     {"name": "VLC media player", "what": "Plays the videos and music saved on this PC. It can play from the internet too.", "suggest": "choose", "companies": ["VideoLAN"], "details": ["VLC"], "source": "https://videolan.org/vlc/"},
-    {"name": "Microsoft Access", "what": "Makes and opens databases, which keep lists of information. It comes with Microsoft Office.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Access", "MSACCESS"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
-    {"name": "Microsoft Publisher", "what": "Makes leaflets, cards and posters. It comes with Microsoft Office.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Publisher", "MSPUB"], "source": "https://support.microsoft.com/en-gb/publisher"},
+    {"name": "Microsoft Access", "what": "Makes and opens databases, which keep lists of information. It comes with Microsoft Office.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Access", "MSACCESS"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
+    {"name": "Microsoft Publisher", "what": "Makes leaflets, cards and posters. It comes with Microsoft Office.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Publisher", "MSPUB"], "source": "https://support.microsoft.com/en-gb/publisher"},
     {"name": "Microsoft Outlook", "what": "Email and calendar from Microsoft.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Outlook"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
-    {"name": "Microsoft Project", "what": "Plans the steps, dates and people of a big piece of work.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Project", "WINPROJ"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
-    {"name": "Microsoft Visio", "what": "Draws diagrams, such as flow charts and floor plans.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Visio", "VISIO.EXE"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
+    {"name": "Microsoft Project", "what": "Plans the steps, dates and people of a big piece of work.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Project", "WINPROJ"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
+    {"name": "Microsoft Visio", "what": "Draws diagrams, such as flow charts and floor plans.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Microsoft Visio", "VISIO.EXE"], "source": "https://support.microsoft.com/en-us/topic/a898e0bc-c4dd-4d24-b9bb-f9e1b9b35a54"},
     {"name": "Skype for Business", "what": "Messages, calls and online meetings, mostly for work.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Skype for Business"], "source": "https://support.microsoft.com/en-us/office/communicate-with-skype-for-business-6fc83e3e-9577-4d28-9a28-7032b1e4d5f3"},
     {"name": "Send to OneNote", "what": "A background part of Microsoft OneNote. It puts pages and pictures of the screen into notes.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Send to OneNote"], "source": "https://support.microsoft.com/en-gb/topic/ms16-099-description-of-the-security-update-for-onenote-2016-august-9-2016-8ab65334-222e-cd48-e11c-9e4d46d0cc80"},
     {"name": "Office AI helper", "what": "A background part of Microsoft Office. It runs the smart features inside Word, Excel and the other Office apps.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Artificial Intelligence (AI)"], "source": "https://learn.microsoft.com/en-us/answers/questions/5161178/office16-ai-exe"},

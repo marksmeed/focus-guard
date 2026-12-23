@@ -20,6 +20,12 @@ internal static class ProgramFiles
     /// <summary>True for a background program Windows or the hardware needs (see <see cref="PcHelpers"/>).</summary>
     public static bool IsHelper(string path) => PcHelpers.IsHelper(path, Folders, Lookup);
 
+    /// <summary>True for one that is left open though no parent chose that: a helper, or an app on FocusGuard's list.</summary>
+    public static bool StaysOpen(string path) => IsHelper(path) || PcHelpers.IsOpenApp(path, Folders, Lookup);
+
+    /// <summary>The same for a running program (see <see cref="IsHelper(int, string)"/>).</summary>
+    public static bool StaysOpen(int processId, string path) => IsHelper(processId, path) || PcHelpers.IsOpenApp(path, Folders, Lookup);
+
     /// <summary>True for one of those that people open themselves, so it stays on the apps list.</summary>
     public static bool IsShown(string path) => PcHelpers.IsShown(path, Folders, Lookup);
 
@@ -101,7 +107,7 @@ internal static class ProgramFiles
 
     /// <summary>
     /// The program a running WebView2 belongs to, when that is one whose web content may be shown: one of Windows' own, a
-    /// helper, or an app that <paramref name="isAllowed"/> says the rules allow now. Null otherwise.
+    /// helper (not an app that only stays open), or an app that <paramref name="isAllowed"/> says the rules allow now. Null otherwise.
     /// </summary>
     public static string? AllowedWebViewHost(int processId, Func<string, bool> isAllowed) =>
         Starter(processId, PcHelpers.IsWebView) is var (hostId, host) &&

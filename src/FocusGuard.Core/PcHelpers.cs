@@ -43,20 +43,25 @@ public static class PcHelpers
             return lookup.PackageFolder(package) is { } folder &&
                    fullPath.Replace('/', '\\').StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
-        return MakersOf(fullPath, folders, lookup).Count > 0;
+        return IsBy(KnownPrograms.Current.Makers, fullPath, folders, lookup);
     }
 
-    /// <summary>The entries for a program in its maker's own folder. None when it isn't what the list means.</summary>
-    private static List<KnownMaker> MakersOf(string fullPath, SystemFolders folders, ProgramLookup lookup)
+    /// <summary>
+    /// True for an app on FocusGuard's list that may stay open though the PC doesn't need it. Unlike a helper, the web pages
+    /// it shows are only left open when a parent's own rule allows it.
+    /// </summary>
+    public static bool IsOpenApp(string fullPath, SystemFolders folders, ProgramLookup lookup) => IsBy(KnownPrograms.Current.Apps, fullPath, folders, lookup);
+
+    private static bool IsBy(List<KnownMaker> list, string fullPath, SystemFolders folders, ProgramLookup lookup)
     {
-        if (BelowProgramFiles(fullPath, folders) is not { } below) return new();
-        var makers = KnownPrograms.Current.Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (makers.Count == 0) return makers;
+        if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
+        var makers = list.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        if (makers.Count == 0) return false;
         var (publisher, details, isBrowser) = lookup.Facts(fullPath);
-        if (publisher is null || isBrowser is not false) return new();
+        if (publisher is null || isBrowser is not false) return false;
         var file = below[(below.LastIndexOf('\\') + 1)..];
-        if (OrdinaryApps.Any(a => IsIn(details, a) || IsIn(file, a))) return new();
-        return makers.Where(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d)))).ToList();
+        if (OrdinaryApps.Any(a => IsIn(details, a) || IsIn(file, a))) return false;
+        return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
     }
 
     /// <summary>
@@ -87,9 +92,9 @@ public static class PcHelpers
         (p.Name.EndsWith('.') ? name.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)
                               : string.Equals(name, p.Name, StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>True for a helper that people open themselves, such as Snipping Tool and Microsoft Access. Those stay on the apps list.</summary>
+    /// <summary>True for one left open that people open themselves, such as Snipping Tool or Microsoft Access. Those stay on the apps list.</summary>
     public static bool IsShown(string fullPath, SystemFolders folders, ProgramLookup lookup) =>
-        PackageOf(fullPath, folders)?.Split('_') is { } parts ? Listed(parts[0], parts[4])?.Show == true : MakersOf(fullPath, folders, lookup).Any(m => m.Show);
+        PackageOf(fullPath, folders)?.Split('_') is { } parts ? Listed(parts[0], parts[4])?.Show == true : IsOpenApp(fullPath, folders, lookup);
 
     // ---------- WebView2 ----------
 
