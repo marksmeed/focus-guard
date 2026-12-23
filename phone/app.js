@@ -423,7 +423,7 @@ function statusOf(s) {
   if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
-  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
+  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Unsorted programs are still open. Press Start blocking in the Parent panel on the PC.'];
   if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
   return ['teal', 'shield', 'Normal rules', s.closedNow ? normalLine(s.closedNow) : 'Your rules are in force.'];
 }
@@ -711,7 +711,7 @@ function chooseGroup(item, command, more) {
   }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
   sheet(item.name, [h('ul', { class: 'pick' },
     option('Always allowed', 'Works at any time, and in homework mode unless you change that on the PC.', sorted && item.group === 'Always', 'Always'),
-    (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
+    (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed in Group times.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
     option('Blocked', 'Only works when you allow it.', sorted && item.group === 'Blocked', 'Blocked')), more]);
 }
 
@@ -785,23 +785,23 @@ function siteRules(data) {
     })),
     canBlock && toggle('other-browsers', 'Block other browsers', [data.otherBrowsersBlocked ? 'On.' : 'Off.',
       !now()?.enabled ? 'Blocking is off, so they open for now.' : othersOpen ? 'Firefox, Opera and others open, and website rules don’t work in them.'
-        : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because apps on no list are.',
+        : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because unsorted apps are.',
       listed && !othersOpen && `You’ve allowed ${listed}.`].filter(Boolean).join(' '), data.otherBrowsersBlocked, busy(async () => {
       const off = data.otherBrowsersBlocked;
-      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
-      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
+      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while unsorted apps are.' : ''}`, 'Stop blocking them')) return;
+      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because unsorted apps are.' : 'Other browsers now open.');
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
-      h('span', { class: 'grow' }, h('b', {}, 'Websites on no list')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
+      h('span', { class: 'grow' }, h('b', {}, 'Unsorted websites')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
 }
 
 function chooseSiteDefault(data) {
   const option = (group, label, hint) => h('li', {}, h('button', { class: data.defaultGroup === group ? 'on' : '', 'aria-pressed': String(data.defaultGroup === group), onclick: busy(async () => {
     closeSheet();
-    if (group === 'Always' && data.defaultGroup !== group && !await sure('Allow websites on no list?', 'Every website you haven’t blocked or set times for will work.', 'Allow them')) return;
-    await tell({ do: 'setSiteDefault', group }, `Websites on no list are now ${label.toLowerCase()}.`);
+    if (group === 'Always' && data.defaultGroup !== group && !await sure('Allow unsorted websites?', 'Every website you haven’t blocked or set times for will work.', 'Allow them')) return;
+    await tell({ do: 'setSiteDefault', group }, `Unsorted websites are now ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), data.defaultGroup === group && icon('check', 'end')));
-  sheet('Websites on no list', h('ul', { class: 'pick' },
+  sheet('Unsorted websites', h('ul', { class: 'pick' },
     option('Blocked', 'Stricter. Only websites on the list work.'), option('Always', 'Allowed', 'Only websites and groups you block or set times for are limited.')));
 }
 

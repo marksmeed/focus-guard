@@ -205,6 +205,9 @@ internal sealed class ParentForm : ChromeForm
         _pages["names"] = _names;
         _websites = new WebsitesPage(SendAsync);
         _pages["websites"] = _websites;
+        _pages["webrules"] = _websites.RulesPage;
+        _websites.OpenRules += (_, _) => ShowPage("webrules");
+        _websites.Back += (_, _) => ShowPage("websites");
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
@@ -270,16 +273,17 @@ internal sealed class ParentForm : ChromeForm
             TextRenderer.DrawText(e.Graphics, "Parent", Theme.Hint, new Point(48, 36), Theme.AccentLight);
         };
         var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.Accent };
-        // Three short headings: what a parent checks each day (Mark's order), the rules, and things set once.
+        // Short headings: what a parent checks each day (Mark's order), what can be used, when, and things set once.
         var headings = new List<Label>();
         foreach (var (key, glyph, text) in new[]
                  {
                      ("", "", "Today"),
                      ("now", Theme.Glyph.Home, "Now"), ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
-                     ("", "", "Rules"),
+                     ("", "", "Apps and websites"),
                      ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
-                     ("schedule", Theme.Glyph.Calendar, "Schedule"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("", "", "Times"),
+                     ("schedule", Theme.Glyph.Calendar, GroupTimes), ("pctime", Theme.Glyph.Clock, PcHours.Name),
                      ("homework", Theme.Glyph.Book, "Homework"),
                      ("", "", "Set up"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
@@ -342,6 +346,9 @@ internal sealed class ParentForm : ChromeForm
         _content.BringToFront();
     }
 
+    /// <summary>The page of each group's times, which hold websites as well as apps.</summary>
+    internal const string GroupTimes = "Group times";
+
     private void ShowPage(string key)
     {
         _idle.Reset();
@@ -349,7 +356,7 @@ internal sealed class ParentForm : ChromeForm
         _page = key;
         if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
         ShowNotInForce();
-        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key);
+        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key == "webrules" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
         if (key == "handling") _checkHint.Text = CheckHint;
@@ -818,7 +825,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowNotInForce()
     {
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "handling" or "websites" or "schedule" or "homework" or "pctime";
+        var rulesPage = _page is "apps" or "handling" or "websites" or "webrules" or "schedule" or "homework" or "pctime";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -964,7 +971,7 @@ internal sealed class ParentForm : ChromeForm
     private Control BuildSettingsPage()
     {
         var unlisted = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
-        var unlistedTitle = Theme.Label("Apps that aren't on any list are", Theme.CardTitle);
+        var unlistedTitle = Theme.Label("Unsorted apps are", Theme.CardTitle);
         unlistedTitle.Dock = DockStyle.Top;
         var radios = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
@@ -1125,31 +1132,35 @@ internal sealed class ParentForm : ChromeForm
         // The choices about apps live on their own page, opened from Apps; Settings keeps the PIN, email and privacy.
         var back = new LinkLabel { Text = "Back to apps", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => ShowPage("apps");
-        _handlingPage = Rows((PageTitle("How apps are handled"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
+        _handlingPage = Rows((PageTitle("Rules for apps"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
             (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         _handlingPage.AutoScroll = true;
         _handlingPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(660));
-        // The app choices are on their own page; Settings points to it so a parent looking here still finds them.
+        // The rules for apps and websites are on their own pages, next to their lists; Settings points to both.
         var appsCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
-        var appsGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        var appsGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
         appsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         appsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        appsGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var appsText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
-        appsText.Controls.Add(Theme.Label("How apps are handled", Theme.CardTitle));
-        var appsHint = Theme.Label("Apps on no list, learning, sorting new apps and apps that start with the PC.", Theme.Body, Theme.TextSecondary);
-        appsHint.MaximumSize = new Size(460, 0);
+        appsText.Controls.Add(Theme.Label("Rules for apps and websites", Theme.CardTitle));
+        var appsHint = Theme.Label("Unsorted apps and websites, learning, apps that start with the PC, and other browsers.", Theme.Body, Theme.TextSecondary);
+        appsHint.MaximumSize = new Size(360, 0);
         appsText.Controls.Add(appsHint);
-        var openHandling = new FlatButton("Open…") { Anchor = AnchorStyles.Right };
+        var openHandling = new FlatButton("Apps", FlatButton.Kind.Secondary, Theme.Glyph.Settings) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
         openHandling.Click += (_, _) => ShowPage("handling");
+        var openWebRules = new FlatButton("Websites", FlatButton.Kind.Secondary, Theme.Glyph.Settings) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
+        openWebRules.Click += (_, _) => ShowPage("webrules");
         appsGrid.Controls.Add(appsText, 0, 0);
         appsGrid.Controls.Add(openHandling, 1, 0);
+        appsGrid.Controls.Add(openWebRules, 2, 0);
         appsCard.Controls.Add(appsGrid);
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, 92),
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, 116),
             (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(740));
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(764));
         return page;
     }
 
@@ -1302,7 +1313,7 @@ internal sealed class ParentForm : ChromeForm
         if (_last?.DefaultGroup == group) return;
         if (group == Group.Blocked) ShowMessage(true, "Checking what is running first. This can take a minute.");
         await SendAsync(new IpcRequest { Command = IpcCommands.SetDefaultGroup, Group = group },
-            group == Group.Always ? "Apps on no list are now allowed." : "Apps on no list are now blocked.");
+            group == Group.Always ? "Unsorted apps are now allowed." : "Unsorted apps are now blocked.");
     }
 
     private readonly Label _emailStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -1493,7 +1504,7 @@ internal sealed class ParentForm : ChromeForm
     private FlowLayoutPanel? _groupInfo;
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
-    private readonly FlatButton _saveGroup = new("Save", FlatButton.Kind.Primary);
+    private readonly FlatButton _saveGroup = new("Save changes", FlatButton.Kind.Primary);
     private readonly Segmented _limit = new() { Width = 490 };
     private readonly ToolTip _limitTip = new();
     private readonly Segmented _weekendLimit = new() { Width = 490 };
@@ -1517,7 +1528,7 @@ internal sealed class ParentForm : ChromeForm
     private Control BuildSchedulePage()
     {
         var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg };
-        var title = PageTitle("Schedule");
+        var title = PageTitle(GroupTimes);
         title.Margin = new Padding(0, 0, 0, 2);
         head.Controls.Add(title);
         head.Controls.Add(Theme.Label("Choose a group, then paint when it is allowed.", Theme.Body, Theme.TextSecondary));
@@ -1535,7 +1546,8 @@ internal sealed class ParentForm : ChromeForm
         var nameRow = new FlowLayoutPanel { AutoSize = true, Margin = Padding.Empty, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         nameRow.Controls.Add(new Label { Text = "Name", AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
         nameRow.Controls.Add(new FieldFrame(_groupName, 220) { Margin = new Padding(0, 2, 0, 0) });
-        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, WrapContents = false, BackColor = Theme.CardBg };
+        // Ready-made times at the top right, as on Account hours and Homework.
+        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = Theme.CardBg };
         var allDay = new FlatButton("All day");
         var afterSchool = new FlatButton("After school");
         var weekends = new FlatButton("Weekends");
@@ -1548,8 +1560,7 @@ internal sealed class ParentForm : ChromeForm
         new ToolTip().SetToolTip(weekends, "Adds Saturday and Sunday, 09:00 to 20:00");
         allDay.Click += (_, _) => _grid.Fill(WeekGrid.AllWeek.Days, TimeOnly.MinValue, TimeOnly.MinValue);
         new ToolTip().SetToolTip(allDay, "Fills the whole week. With no daily limit, the group is always allowed");
-        presets.Controls.AddRange(new Control[] { afterSchool, weekends, allDay, clear });
-        foreach (Control button in presets.Controls) button.Margin = new Padding(0, 3, 8, 3);
+        presets.Controls.AddRange(new Control[] { clear, allDay, weekends, afterSchool });
         top.Controls.Add(nameRow, 0, 0);
 
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
@@ -1678,7 +1689,7 @@ internal sealed class ParentForm : ChromeForm
     private void UpdateGroupSummary()
     {
         var windows = _grid.GetWindows();
-        _saveGroup.Text = _groupDirty ? "Save changes" : "Saved";
+        _saveGroup.SetText(_groupDirty ? "Save changes" : "Saved");
         _saveGroup.Enabled = _groupDirty;
         _grid.ShowHomework(_last?.Homework is { On: true } homework ? homework.Schedule : null, InHomework);
         _groupSummary.Text = (AllDayNoLimit ? "Allowed all day, every day, with no daily limit."
@@ -2196,7 +2207,7 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    private sealed class RadioCard : Control
+    internal sealed class RadioCard : Control
     {
         private bool _checked;
 

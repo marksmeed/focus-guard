@@ -208,6 +208,9 @@ internal static class Program
         Check("handling", pages["handling"]);
         ((ScrollableControl)pages["handling"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("handling-bottom", form, check: false);
+        showPage.Invoke(form, new object[] { "webrules" });
+        Save("webrules");
+        Check("webrules", pages["webrules"]);
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
         Check("settings", pages["settings"]);

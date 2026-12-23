@@ -342,7 +342,7 @@ internal sealed class AppList : UserControl
         if (app.StartupStopped)
         {
             if (app.AutoSorted) lines.Add($"Put in {app.GroupName ?? "its group"} automatically");
-            lines.Add("Won't start with the PC. You can change this under How apps are handled.");
+            lines.Add("Won't start with the PC. You can change this under Rules for apps.");
         }
         if (SiteListGroups.FromId(app.Path) is not null)
             return "Checked on this PC against a list that is updated every day.\nA website you add yourself always goes by your own choice.";
