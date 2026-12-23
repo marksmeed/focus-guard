@@ -218,6 +218,8 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
 
 1. Bump `<Version>` in `Directory.Build.props`.
 2. `tools/make-release.sh <signing-key.pem> "What changed"` builds `out/release/` with the zip, `latest.json` and `latest.json.sig`.
+   To sign it for Windows as well, use its `--step` option and run `tools/sign-windows.ps1` on the PC with the certificate
+   between the steps. The top of `make-release.sh` says how. FocusGuard's own signature on Setup is always made first.
 3. Upload those three files to `public_html/updates/` on the focusguard.uk hosting.
 
 The private signing key is not in this repository. Anyone holding it can push software to the PCs, so keep it private.

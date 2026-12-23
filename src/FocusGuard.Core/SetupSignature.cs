@@ -8,6 +8,8 @@ namespace FocusGuard.Core;
 /// file: the signature, its length (2 bytes, low byte first) and <see cref="Mark"/>. What is signed is
 /// "focusguard-setup:" and the SHA-256 of everything before it, with the same key as updates.
 /// Setup asks for the parent PIN itself.
+/// A Windows (Authenticode) signature is added afterwards and goes after all this. It also fills in two fields of the
+/// file's header, which are read here as the zeros they were when FocusGuard's own signature was made.
 /// </summary>
 public static class SetupSignature
 {
@@ -58,12 +60,19 @@ public static class SetupSignature
     {
         var tail = Mark.Length + 2;
         if (file.Length <= tail || file.Length > MaxBytes) return false;
-        var end = new byte[tail];
-        file.Position = file.Length - tail;
-        file.ReadExactly(end);
-        if (!end.AsSpan(2).SequenceEqual(Mark)) return false;
+        var windows = WindowsSignature(file);
+        var fileEnd = windows?.Start ?? file.Length;
+        // Windows' signature starts at a multiple of 8 bytes, so up to 7 zeros can come before it.
+        var last = new byte[Math.Min(tail + (windows is null ? 0 : 7), fileEnd)];
+        file.Position = fileEnd - last.Length;
+        file.ReadExactly(last);
+        var used = last.Length;
+        if (windows is not null) while (used > tail && last[used - 1] == 0) used--;
+        if (used < tail) return false;
+        var end = last.AsSpan(used - tail, tail);
+        if (!end[2..].SequenceEqual(Mark)) return false;
         var size = end[0] | end[1] << 8;
-        var program = file.Length - tail - size;
+        var program = fileEnd - (last.Length - used) - tail - size;
         if (size is < 8 or > 200 || program <= 0) return false;
         var signature = new byte[size];
         file.Position = program;
@@ -76,10 +85,40 @@ public static class SetupSignature
         {
             var read = file.Read(buffer, 0, (int)Math.Min(buffer.Length, left));
             if (read == 0) return false;
+            if (windows is not null)
+            {
+                Blank(buffer, read, program - left, windows.Value.Checksum, 4);
+                Blank(buffer, read, program - left, windows.Value.Directory, 8);
+            }
             hash.AppendData(buffer, 0, read);
             left -= read;
         }
         var signed = Encoding.ASCII.GetBytes(Purpose + Convert.ToHexString(hash.GetHashAndReset()).ToLowerInvariant());
         return Updates.VerifySignature(signed, signature, publicKey);
+    }
+
+    /// <summary>
+    /// Where Windows' signature starts, and the two header fields that signing fills in: the checksum, and where the
+    /// signature is. Null when there isn't one that runs exactly to the end of the file.
+    /// </summary>
+    private static (long Start, long Checksum, long Directory)? WindowsSignature(Stream file)
+    {
+        var head = new byte[4096];
+        file.Position = 0;
+        var read = file.ReadAtLeast(head, head.Length, throwOnEndOfStream: false);
+        if (read < 0x40 || head[0] != 'M' || head[1] != 'Z') return null;
+        var pe = BitConverter.ToInt32(head, 0x3C);
+        if (pe < 0x40 || pe > read - 24 - 240 || BitConverter.ToUInt32(head, pe) != 0x4550) return null;
+        var optional = pe + 24;
+        var directories = BitConverter.ToUInt16(head, optional) switch { 0x10B => optional + 96, 0x20B => optional + 112, _ => 0 };
+        if (directories == 0 || BitConverter.ToUInt32(head, directories - 4) <= 4) return null;
+        var directory = directories + 4 * 8;
+        long start = BitConverter.ToUInt32(head, directory), length = BitConverter.ToUInt32(head, directory + 4);
+        return start > directory && length > 0 && start + length == file.Length ? (start, optional + 64, directory) : null;
+    }
+
+    private static void Blank(byte[] buffer, int read, long offset, long field, int length)
+    {
+        for (var i = Math.Max(field, offset); i < Math.Min(field + length, offset + read); i++) buffer[i - offset] = 0;
     }
 }

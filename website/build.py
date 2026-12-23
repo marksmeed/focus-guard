@@ -246,13 +246,18 @@ PARENT = '''
 </div></section>
 '''
 
-IDEAS = '''
+def ideas_list(status):
+    # The list lives in static/ideas.json: "progress" is being worked on, "done" is in the released version.
+    ideas = json.loads((ROOT / "static" / "ideas.json").read_text(encoding="utf-8"))
+    return "".join(f'<li>{TICK if status == "done" else I_CLOCK}<p><strong>{i["title"]}</strong><span>{i["note"]}</span></p></li>' for i in ideas if i["status"] == status)
+
+IDEAS = f'''
 <div class="page-head with-art"><div class="wrap"><div><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div><img class="head-art small-art" src="/assets/img/ideas-bulb.webp" width="360" height="364" alt=""></div></div>
 <section><div class="wrap cards two">
-  <div>
+  <div class="ideas-col">
     <h2>Share an idea</h2>
     <form id="idea-form" action="/api/idea.php" method="post">
-      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, different limits at weekends"></div>
+      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, a weekly summary by email"></div>
       <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000" placeholder="How would this help your family?"></textarea></div>
       <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">Only if you’d like a reply.</p></div>
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
@@ -260,9 +265,12 @@ IDEAS = '''
       <p class="form-msg" role="status"></p>
     </form>
   </div>
-  <div>
-    <h2>What is on the list so far?</h2>
-    <ul class="ideas-list" id="ideas-list"><li><span class="muted">Loading…</span></li></ul>
+  <div class="ideas-col">
+    <h2>What am I working on now?</h2>
+    <ul class="idea-notes">{ideas_list("progress")}</ul>
+    <h2>What has been added so far?</h2>
+    <p class="muted">All of these are in FocusGuard now. If yours isn’t here, please do send it to me.</p>
+    <ul class="idea-notes done">{ideas_list("done")}</ul>
   </div>
 </div></section>
 '''
@@ -308,6 +316,7 @@ PRIVACY = f'''
     <div>{I_GLOBE}<dt>Finding out what unknown programs do</dt><dd><p>Setup asks whether you would like to send me the names of programs FocusGuard doesn’t know, so I can find out what they are. Nothing is sent unless you say yes. After that, names are sent within a few minutes, so that you can have an answer soon. You can read the list and take off any name that hasn’t gone yet. If you said yes in a version before 0.8.0, each name still waits a day unless you turn sending off and on again. For each program it sends the name, the company that made it, the version, the kind of folder it is in (such as Program Files) and the file’s fingerprint, which is usually the same on every PC. It never sends full folder names, websites, games it recognises, documents, account names, or what your child did and when. Programs that no company has signed are left out, and so is anything with an account name, the PC’s name or an email address in it.</p><p>When FocusGuard finds a program it doesn’t recognise, it sends me the details of that program, but nothing about you, your child or your PC. They go into one list for everyone, which also shows how many times each program has been sent and the day it first appeared.</p><p>That being said, like any website, my hosting keeps a log of internet addresses and times. As a PC sends its programs about a minute apart, someone with that log could work out that a group of them came from the same address. I do not do this.</p><p>I use Claude, an AI assistant made by Anthropic, to look up each program and write the description you see. If it suggests that a program should be left open or blocked on every PC, I check that myself first.</p><p>How long the hosting’s log is kept is under “This website” below. As the list doesn’t say whose PC a name came from, I can’t find or remove yours afterwards. You can turn it off at any time in Settings.</p></dd></div>
     <div>{I_MAIL}<dt>Telling me a suggestion isn’t right</dt><dd>If you press <strong>Not right?</strong> beside a program, FocusGuard shows you a short message with the program’s name, who made it and what FocusGuard said about it. It is only sent if you press Send, along with your note and email address if you add them, and it is kept in the same place as reports.</dd></div>
     <div>{I_GLOBE}<dt>Telling the PC to check</dt><dd>If you use the parent app, your PC keeps a connection open to Cloudflare, which tells it straight away when a message is waiting on the FocusGuard server. Cloudflare sees your PC’s internet address, but none of the messages.</dd></div>
+    <div>{I_GLOBE}<dt>The browser extension</dt><dd>No AI Answers for Google Search is a separate, optional extension. It asks Google for its plain list of websites, and does all of this in your browser. It doesn’t read, keep or send your searches or the websites you open. The only thing it saves is whether you have switched it on or off.</dd></div>
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
@@ -361,7 +370,7 @@ PAGES = [
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
     ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
     ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app lets you answer requests for more time from an iPhone or Android phone. It is free and optional.", PARENT),
-    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
+    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what I am working on and what has been added so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
     ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),
