@@ -815,7 +815,7 @@ function settings() {
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
   const mine = s.phones.find(p => p.you);
   const radio = (value, label, hint) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'unlisted', value, checked: s.defaultGroup === value, 'data-key': `d-${value}`,
-    onchange: async () => { if ((value === 'Always' && !await sure('Allow apps on no list?', 'Every app you haven’t blocked or set times for will work.', 'Allow them')) || !await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
+    onchange: async () => { if ((value === 'Always' && !await sure('Allow unsorted apps?', 'Every app you haven’t blocked or set times for will work.', 'Allow them')) || !await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unsorted apps are now allowed.' : 'Unsorted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
 
   return [
     title('Settings'),
@@ -982,7 +982,7 @@ const sure = (name, words, yes, stops = true) => pinJustTyped() ? Promise.resolv
   pinSheet(name, words, null, yes, () => { answer = true; closeSheet(); }, () => resolve(answer), stops);
 });
 /** Everything on no list is nearly everything, so that needs the PIN as well. */
-const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every app and website on no list will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
+const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every unsorted app and website will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
 /** The same as sure, but with a question even when the PIN isn't needed. */
 const certain = (name, words, yes) => pinJustTyped() ? confirm(name, words, yes) : sure(name, words, yes);
 
