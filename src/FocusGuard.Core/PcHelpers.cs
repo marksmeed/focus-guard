@@ -153,7 +153,7 @@ public static class PcHelpers
 
     private static bool Has(string text, string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>A short name only as a word of its own, so "OMEN" isn't found inside "ChromeNative"; longer ones anywhere.</summary>
+    /// <summary>A short name only where a word starts, so "OMEN" isn't found inside "ChromeNative" but is in "OMENCommandCenter"; longer ones anywhere.</summary>
     private static bool IsIn(string text, string part) => part.Length > 5 ? Has(text, part) :
-        System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<![A-Za-z]){System.Text.RegularExpressions.Regex.Escape(part)}(?![A-Za-z])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<![A-Za-z]){System.Text.RegularExpressions.Regex.Escape(part)}", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 }

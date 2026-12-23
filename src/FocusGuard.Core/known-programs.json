@@ -26,7 +26,6 @@
     {"folder": "ASUS\\", "companies": ["ASUSTeK COMPUTER INC."], "details": ["ASUS Optimization", "Armoury Crate"]},
     {"folder": "ASUS\\AI Suite III\\", "companies": ["ASUSTeK COMPUTER INC."]},
     {"folder": "Adobe\\Acrobat DC\\Acrobat\\Browser\\WCChromeExtn\\", "companies": ["Adobe Inc."], "details": ["Create PDF"]},
-    {"folder": "Adobe\\Adobe Creative Cloud Experience\\", "companies": ["Adobe Inc."], "details": ["Creative Cloud Content Manager"]},
     {"folder": "Common Files\\Adobe\\Adobe Desktop Common\\IPCBox\\", "companies": ["Adobe Inc."], "details": ["Creative Cloud Interprocess Service"]},
     {"folder": "Acer\\", "companies": ["Acer Incorporated"], "details": ["Quick Access", "Care Center"]},
     {"folder": "Logitech\\", "companies": ["Logitech Inc", "Logitech"], "details": ["SetPoint", "Logitech Options"]},
