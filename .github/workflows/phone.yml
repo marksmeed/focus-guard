@@ -39,6 +39,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Check programs.php
         run: php server/programs-test.php
+      - name: Check how look-ups are started and answered
+        run: php server/lookup-test.php
 
   line:
     runs-on: ubuntu-latest

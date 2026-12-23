@@ -3,7 +3,7 @@
 
 $home = sys_get_temp_dir() . '/fg-programs-test-' . bin2hex(random_bytes(4));
 mkdir("$home/public_html/api", 0700, true);
-copy(__DIR__ . '/api/programs.php', "$home/public_html/api/programs.php");
+foreach (['programs', 'lookups'] as $file) copy(__DIR__ . "/api/$file.php", "$home/public_html/api/$file.php");
 $port = random_int(20000, 40000);
 $server = proc_open([PHP_BINARY, '-S', "127.0.0.1:$port", '-t', "$home/public_html"], [1 => ['file', '/dev/null', 'w'], 2 => ['file', '/dev/null', 'w']], $pipes);
 for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) usleep(100000);

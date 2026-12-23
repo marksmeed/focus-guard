@@ -220,6 +220,7 @@ public sealed class LimiterRuntime
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
+        ProgramAnswers.Use(store.LoadProgramAnswers());
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
@@ -1406,8 +1407,9 @@ public sealed class LimiterRuntime
             var helper = !security && ProgramFiles.IsHelper(app.Path);
             var package = ProgramFiles.TrustedPackage(app.Path);
             var store = StoreAnswerFor(app.Path);
+            var key = UnknownPrograms.KeyOf(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher);
             var known = ProgramGuide.Explain(new ProgramToExplain(app.Path, app.DisplayName, facts, package, store, helper, security,
-                AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders);
+                AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders, ProgramAnswers.Current.For(key));
             // A Store app is only unknown once the Store has been asked whether it is a game.
             var looking = package is not null && store is null;
             var unknown = !known.Known && !decided && !looking;
@@ -1415,7 +1417,7 @@ public sealed class LimiterRuntime
             {
                 Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 StillLooking = looking,
-                Answered = known.Known && sent.Count > 0 && UnknownPrograms.KeyOf(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher) is { } key && sent.Contains(key),
+                Answered = known.Known && key is not null && sent.Contains(key),
                 Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
                 WouldClose = !known.AlwaysOpen && app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
@@ -1517,6 +1519,7 @@ public sealed class LimiterRuntime
                 } : null,
                 SendUnknown = _config.SendUnknown,
                 SendUnknownFrom = _config.SendUnknownFrom,
+                SendSoon = _config.SendSoon,
                 SeenApps = _seen.Snapshot(a => Classify(engine, a)).Select(a => WithGroup(a)).ToList(),
                 Groups = _config.Groups.ToList(),
                 AutoSortApps = _config.AutoSortApps,

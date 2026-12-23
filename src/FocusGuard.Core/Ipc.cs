@@ -167,7 +167,7 @@ public sealed record IpcRequest
     public PcHours? PcHours { get; init; }
     /// <summary>For SetHomeworkTimes.</summary>
     public HomeworkTimes? HomeworkTimes { get; init; }
-    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so it needn't wait.</summary>
+    /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so sending starts at once.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
     public bool CoverUp { get; init; }
@@ -258,6 +258,8 @@ public sealed record StatusInfo
     /// <summary>Whether the names of unknown programs are sent. Null when a parent hasn't been asked.</summary>
     public bool? SendUnknown { get; init; }
     public DateTimeOffset? SendUnknownFrom { get; init; }
+    /// <summary>Each name goes within minutes. False for a parent who said yes when a name still waited a day.</summary>
+    public bool SendSoon { get; init; }
     public List<SeenApp> SeenApps { get; init; } = new();
     public List<AppGroup> Groups { get; init; } = new();
 

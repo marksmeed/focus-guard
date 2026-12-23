@@ -38,7 +38,9 @@ public sealed record NameStatus(NameStage Stage, DateTimeOffset? Due = null)
 /// </summary>
 public static class UnknownPrograms
 {
-    /// <summary>After a parent says yes, they have this long to read the list and change their mind. The same for a program found later.</summary>
+    /// <summary>After a parent says yes, they have this long to change their mind or take names off the list.</summary>
+    public static readonly TimeSpan Grace = TimeSpan.FromMinutes(5);
+    /// <summary>How long each name waits for a parent who said yes before version 0.8.0, when that was a day.</summary>
     public static readonly TimeSpan Wait = TimeSpan.FromDays(1);
     public const int MaxText = 120;
 
@@ -84,7 +86,7 @@ public static class UnknownPrograms
 
     /// <summary>Where a program's name has got to, worked out on this PC from what it has sent and the list it downloads.</summary>
     /// <param name="sending">Whether the parent said yes to sending, and <paramref name="from"/> when it may start.</param>
-    public static NameStatus StageOf(FoundItem item, bool? sending, DateTimeOffset? from)
+    public static NameStatus StageOf(FoundItem item, bool? sending, DateTimeOffset? from, bool soon)
     {
         if (item.Answered) return new(NameStage.Answered);
         if (item.Known || item.Decided || item.AlwaysOpen || item.StillLooking || item.Missing) return new(NameStage.None);
@@ -92,14 +94,17 @@ public static class UnknownPrograms
         if (item.Sent) return new(NameStage.Waiting);
         if (item.LeftOut) return new(NameStage.LeftOut);
         if (sending != true) return new(NameStage.Off);
-        var listed = item.ListedAt + Wait;
+        var listed = item.ListedAt + (soon ? TimeSpan.Zero : Wait);
         return new(NameStage.Due, listed > from || from is null ? listed : from);
     }
 
-    /// <summary>The next one to send, picked at random. One at a time, so what a PC has doesn't arrive together.</summary>
-    public static UnknownProgram? Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random, DateTimeOffset now) =>
-        items.Where(i => i is { Send: not null, LeftOut: false, Known: false, ListedAt: { } listed } && now - listed >= Wait).Select(i => i.Send!).DistinctBy(Key).Where(p => !sent.Contains(Key(p)))
-            .OrderBy(_ => random.Next()).FirstOrDefault();
+    /// <summary>
+    /// The next one to send: first those that are closed until they are sorted, and otherwise at random. One at a time, so
+    /// nothing says that they came from the same PC.
+    /// </summary>
+    public static UnknownProgram? Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random, DateTimeOffset now, bool soon) =>
+        items.Where(i => i is { Send: not null, LeftOut: false, Known: false, ListedAt: { } listed } && (soon || now - listed >= Wait)).OrderByDescending(i => i.WouldClose).ThenBy(_ => random.Next()).Select(i => i.Send!).DistinctBy(Key).Where(p => !sent.Contains(Key(p)))
+            .FirstOrDefault();
 
     private static string OneLine(string s)
     {

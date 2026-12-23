@@ -50,7 +50,7 @@ internal sealed class SetupForm : Form
     private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = BodyWidth };
 
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
-    private readonly ChoiceCard _sendYes = new("Yes, send them", "Nothing goes for a day", "\uE73E");
+    private readonly ChoiceCard _sendYes = new("Yes, send them", "So we can answer quickly", "\uE73E");
     private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
 
     // Ready
@@ -316,7 +316,7 @@ internal sealed class SetupForm : Form
                 Title("Send us the names of programs we don’t know, so we can find out what they do?");
                 Para("This helps us tell you, and other parents, what they are. For example:");
                 stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
-                Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. You can read the list first and take names off it.");
+                Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
                 var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
                 choice.Controls.AddRange(new Control[] { _sendYes, _sendNo });
                 stack.Controls.Add(choice);
@@ -329,7 +329,7 @@ internal sealed class SetupForm : Form
                 stack.Controls.Add(Summary("\uE77B", "Looks after", _child == Everyone ? "Everyone who signs in to this PC" : _child ?? ""));
                 stack.Controls.Add(Summary("\uE72E", "Parent PIN", email.Length > 0 ? $"Set. A reset code would go to {email}" : "Set. No email for a reset code"));
                 stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for 7 days"));
-                stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us, starting in a day" : "Not sent"));
+                stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us within minutes" : "Not sent"));
                 stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
                 stack.Controls.Add(_harden);
                 Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 20);

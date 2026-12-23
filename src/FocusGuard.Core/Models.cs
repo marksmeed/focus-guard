@@ -167,6 +167,12 @@ public sealed record LimiterConfig
     /// <summary>Nothing is sent before this, so the parent can read the list first.</summary>
     public DateTimeOffset? SendUnknownFrom { get; init; }
 
+    /// <summary>
+    /// The parent said yes to names going within minutes. A yes from before that was possible keeps to what it said then:
+    /// each name waits a day (see <see cref="UnknownPrograms.Wait"/>).
+    /// </summary>
+    public bool SendSoon { get; init; }
+
     /// <summary>Paths of programs the parent has taken off the list to send.</summary>
     public List<string> SendLeaveOut { get; init; } = new();
 

@@ -22,8 +22,11 @@ them every 3 days. A parent can skip learning in Setup, or end it at any time wi
 programs are checked first, and ones FocusGuard doesn't know stay open until they are sorted.
 
 **Unknown programs.** If the parent says yes in Setup, the PC sends the names of programs it doesn't know to
-`server/api/programs.php`, from a day later: name, maker, version, kind of folder and file fingerprint, one program at a
-time, with nothing that says whose PC it is.
+`server/api/programs.php` within minutes: name, maker, version, kind of folder and file fingerprint, one program at a
+time, with nothing that says whose PC it is. A name nobody has looked up starts a Claude scheduled task (`server/api/lookups.php`,
+with limits), which finds out what the program does and hands its answers to `server/api/lookup.php`. PCs collect them from
+`server/api/answers.php`. They are signed with a key that is only good for descriptions, and never leave a program open.
+`php server/lookup-test.php` checks this. Without a settings file on the server nothing is looked up by itself.
 
 Parent overrides, all with an end time:
 

@@ -74,7 +74,7 @@ internal sealed class AppList : UserControl
     /// <summary>What FocusGuard knows about each program, by path. Null before it has looked.</summary>
     public IReadOnlyDictionary<string, FoundItem>? Found { get; set; }
     /// <summary>Whether names are sent, and from when.</summary>
-    public (bool? On, DateTimeOffset? From) NamesSent { get; set; }
+    public (bool? On, DateTimeOffset? From, bool Soon) NamesSent { get; set; }
     public bool BlockingOn { get; set; }
 
     /// <summary>The parent says what FocusGuard thinks of a program isn't right.</summary>
@@ -83,7 +83,7 @@ internal sealed class AppList : UserControl
     public event EventHandler<FoundItem>? SendChanged;
 
     private FoundItem? ItemFor(SeenApp app) => Found is { } found && found.TryGetValue(app.Path, out var item) ? item : null;
-    private NameStatus StageOf(FoundItem item) => UnknownPrograms.StageOf(item, NamesSent.On, NamesSent.From);
+    private NameStatus StageOf(FoundItem item) => UnknownPrograms.StageOf(item, NamesSent.On, NamesSent.From, NamesSent.Soon);
     private string NameOf(SeenApp app) => Explain != NewKind.None && ItemFor(app) is { Name.Length: > 0 } item ? item.Name : app.DisplayName;
 
     /// <summary>On no list, with nothing keeping it open: FocusGuard closes it when it is opened.</summary>

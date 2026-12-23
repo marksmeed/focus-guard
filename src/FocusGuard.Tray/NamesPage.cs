@@ -72,7 +72,7 @@ internal sealed class NamesPage : UserControl
     public void ShowStatus(StatusInfo status)
     {
         _status = status;
-        _list.SendingNames = (status.SendUnknown, status.SendUnknownFrom);
+        _list.SendingNames = (status.SendUnknown, status.SendUnknownFrom, status.SendSoon);
         Fill();
     }
 
@@ -87,15 +87,16 @@ internal sealed class NamesPage : UserControl
         _hint.Text = _status switch
         {
             { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
-            { SendUnknown: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names wait a day first, so you can take them off.",
-            _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New names are sent later too, until you stop it.",
+            { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names are sent within a few minutes.",
+            { SendUnknown: true } => "Sending is on, and each name waits a day first. We can answer sooner now: to send names within minutes, press Stop sending, then Start sending.",
+            _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
     }
 
     private async Task ToggleSendingAsync()
     {
         var on = _status?.SendUnknown != true;
-        // The parent has the list in front of them here, so there is no need to wait a day.
+        // The parent has the list in front of them here, so there is no need to wait.
         var response = await _send(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = on, Confirmed = on });
         if (IsDisposed) return;
         _say(response.Ok, response.Ok ? on ? "Names of unknown programs will be sent. Thank you." : "No names will be sent." : response.Error);
@@ -124,7 +125,7 @@ internal sealed class NamesList : Control
 
     public string EmptyText { get; set; } = "";
     /// <summary>Whether names are sent, and from when.</summary>
-    public (bool? On, DateTimeOffset? From) SendingNames { get; set; }
+    public (bool? On, DateTimeOffset? From, bool Soon) SendingNames { get; set; }
 
     public event EventHandler<FoundItem>? SendChanged;
 
@@ -192,7 +193,7 @@ internal sealed class NamesList : Control
         if (i >= 0 && e.Button == MouseButtons.Left && CanTakeOff(_rows[i]) && TakeOffBounds(RowBounds(i)).Contains(e.Location)) SendChanged?.Invoke(this, _rows[i]);
     }
 
-    private (Color Fore, Color Back, string Text) Pill(FoundItem item) => UnknownPrograms.StageOf(item, SendingNames.On, SendingNames.From) switch
+    private (Color Fore, Color Back, string Text) Pill(FoundItem item) => UnknownPrograms.StageOf(item, SendingNames.On, SendingNames.From, SendingNames.Soon) switch
     {
         { Stage: NameStage.Answered } => (Theme.Ok, Theme.OkBg, "Answered"),
         { Stage: NameStage.Waiting } => (Theme.Warn, Theme.WarnBg, "Waiting for an answer"),
