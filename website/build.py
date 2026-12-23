@@ -54,7 +54,7 @@ FACTS = json.dumps({
     "@type": "SoftwareApplication",
     "name": "FocusGuard",
     "url": SITE + "/",
-    "description": "A free Windows app that lets parents choose which apps their child can use on a PC, and when, so that homework gets done before games.",
+    "description": "A free parental control app for Windows that lets parents choose which apps their child can use on a PC, and when, so that homework gets done before games.",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Windows 10, Windows 11",
     "downloadUrl": SITE + "/download.html",
@@ -113,7 +113,7 @@ HOME = f'''
     <div>
       <p class="made-pill">{HEART_O}Made by a parent in the UK</p>
       <h1>Homework first.<br><span class="soft">Games later.</span></h1>
-      <p class="lead">FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.</p>
+      <p class="lead">FocusGuard is a free parental control app for Windows that keeps games closed while your child does their homework. You choose which apps they can use, and when.</p>
       <div class="ctas">{DL_BTN}<a class="text-link" href="#how">How it works {ARROW_D}</a></div>
       <ul class="ticks"><li>{TICK}Windows 10 &amp; 11</li><li>{TICK}Free forever</li><li>{TICK}No adverts</li></ul>
     </div>
@@ -355,7 +355,7 @@ CONTACT = '''
 '''
 
 PAGES = [
-    ("index.html", "FocusGuard: free Windows app to block games during homework", "FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
+    ("index.html", "FocusGuard UK: free parental control app for Windows", "FocusGuard is a free parental control app for Windows that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
     ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
     ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app lets you answer requests for more time from an iPhone or Android phone. It is free and optional.", PARENT),
