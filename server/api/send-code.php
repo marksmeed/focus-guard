@@ -20,10 +20,11 @@ $email = trim((string)($_POST['email'] ?? ''));
 $code = trim((string)($_POST['code'] ?? ''));
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) reply(400, 'Bad email address');
 $about = (string)($_POST['about'] ?? ''); // One of the other fixed messages below, with no code in it.
-if (!in_array($about, ['', 'wait', 'phone'], true)) reply(400, 'Bad request');
+if (!in_array($about, ['', 'wait', 'phone', 'email'], true)) reply(400, 'Bad request');
 if ($about === '' && !preg_match('/^[0-9]{6}$/', $code)) reply(400, 'Bad code');
 
-// Rate limits: 3 an hour per email address, 10 an hour per connection.
+// Rate limits: 3 an hour per email address, 10 an hour per connection. The two alerts are counted apart from codes, so
+// pressing Forgot PIN again and again can't use up their share.
 $dir = dirname(__DIR__, 2) . '/fg-rate';
 if (!is_dir($dir)) @mkdir($dir, 0700, true);
 function allowed(string $dir, string $key, int $max): bool {
@@ -44,15 +45,19 @@ function allowed(string $dir, string $key, int $max): bool {
 foreach (glob($dir . '/*') ?: [] as $old) {
     if (@filemtime($old) < time() - 86400) @unlink($old);
 }
-if (!allowed($dir, 'ip:' . ($_SERVER['REMOTE_ADDR'] ?? ''), 10)) reply(429, 'Too many requests');
-if (!allowed($dir, 'email:' . strtolower($email), 3)) reply(429, 'Too many requests');
+$kind = in_array($about, ['phone', 'email'], true) ? "$about-" : '';
+if (!allowed($dir, "{$kind}ip:" . ($_SERVER['REMOTE_ADDR'] ?? ''), 10)) reply(429, 'Too many requests');
+if (!allowed($dir, "{$kind}email:" . strtolower($email), 3)) reply(429, 'Too many requests');
 
 [$subject, $body] = match ($about) {
     // On a PC that has had a phone connected, a code isn't enough by itself until a day after this.
     'wait' => ['Someone pressed Forgot PIN on the PC',
         "Someone pressed \"Forgot PIN?\" in FocusGuard on the PC and said they can't use a connected phone.\r\n\r\n"
         . "If it was you: in 24 hours, press \"Forgot PIN?\" again and a code will be emailed to you. There is a quicker way. Open FocusGuard on your phone, go to Settings and press Change PC PIN.\r\n\r\n"
-        . "If it wasn't you: open FocusGuard on your phone and cancel it. Your PIN hasn't changed.\r\n"],
+        . "If it wasn't you: open FocusGuard on your phone and stop it, or open the Parent panel on the PC, go to Settings and press Cancel it. Your PIN hasn't changed.\r\n"],
+    'email' => ['Your email was removed from FocusGuard',
+        "Someone with the parent PIN changed or removed the parent email in FocusGuard on the PC. Codes for a forgotten PIN won't come to this address any more.\r\n\r\n"
+        . "If it wasn't you, change the parent PIN, then put your email back in Settings in the Parent panel. Check the Phones page and the memorable word there too.\r\n"],
     'phone' => ['Your phone was disconnected from FocusGuard',
         "The last phone connected to FocusGuard on the PC was disconnected, using the phone app.\r\n\r\n"
         . "Until you connect a phone again, FocusGuard can't send you alerts. To connect one, open the Parent panel on the PC, go to Phones and scan the code.\r\n\r\n"

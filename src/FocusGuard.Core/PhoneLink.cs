@@ -387,6 +387,9 @@ public sealed class PhoneLink
                 if (app is null) return new PhoneResult(c.Id, false, "That app isn't on the PC's list any more.");
                 return Run(phone, c, new IpcRequest { Command = c.Do, ExePath = app.Path, Group = c.Group, GroupId = c.GroupId });
 
+            case IpcCommands.SetWord:
+                return Run(phone, c, new IpcRequest { Command = c.Do }); // Only ever to remove it.
+
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:
             case IpcCommands.DeclineRequest:

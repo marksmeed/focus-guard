@@ -358,7 +358,7 @@ internal static class Program
                 if (looks.Contains('b')) Fault($"{name}: the game covers it");
             }
         }
-        using (var word = new WordDialog(_ => Task.FromResult<string?>(null)))
+        using (var word = new WordDialog(_ => Task.FromResult<string?>(null), isSet: true))
         {
             word.Show();
             SaveWindow("memorable-word", word);

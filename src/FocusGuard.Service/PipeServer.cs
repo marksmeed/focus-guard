@@ -324,7 +324,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.CancelPinReset => CancelPinReset(now, phone),
-        IpcCommands.SetWord when phone is null => SetWord(request, now),
+        IpcCommands.SetWord => SetWord(request, now, phone),
         IpcCommands.NewAuthenticator when phone is null => NewAuthenticator(),
         IpcCommands.SetAuthenticator when phone is null => SetAuthenticator(request, now),
         IpcCommands.AllowPinReset when phone is not null => AllowPinReset(request, now, phone),
@@ -534,9 +534,19 @@ public sealed class PipeServer : BackgroundService
     }
 
     /// <summary>With no phone left to alert, the parent hears by email.</summary>
-    public async Task LastPhoneLeftAsync(CancellationToken ct)
+    public async Task LastPhoneLeftAsync()
     {
-        if (_runtime.Config.ParentEmail is { Length: > 0 } email) await EmailNoticeAsync(email, "phone", ct);
+        if (_runtime.Config.ParentEmail is { Length: > 0 } email) await EmailUntilSentAsync(email, "phone", () => !PhoneConnected);
+    }
+
+    /// <summary>Tries again for a few hours, because nobody at the PC is waiting to see that it failed.</summary>
+    private async Task EmailUntilSentAsync(string email, string about, Func<bool> stillTrue)
+    {
+        foreach (var wait in new[] { 0, 1, 5, 20, 60, 120 })
+        {
+            await Task.Delay(TimeSpan.FromMinutes(wait));
+            if (!stillTrue() || await EmailNoticeAsync(email, about, CancellationToken.None)) return;
+        }
     }
 
 #if DEBUG
@@ -579,7 +589,8 @@ public sealed class PipeServer : BackgroundService
         bool enough;
         lock (_reset)
         {
-            enough = _codeIsEnough;
+            // Looked at again, because a phone or authenticator app may have been added since the code was sent.
+            enough = _codeIsEnough && (!WaitingPinReset.Needed(_runtime.Config) || WaitingPinReset.Current(_runtime.Config, now)?.IsOver(now) == true);
             var secret = _runtime.Config.AuthenticatorSecret;
             var typed = !enough && secret is not null && !string.IsNullOrWhiteSpace(request.AuthCode);
             // Said before the emailed code is used up.
@@ -647,9 +658,10 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
-    private IpcResponse SetWord(IpcRequest request, DateTimeOffset now)
+    /// <summary>A phone can only remove it: a word is chosen at the PC.</summary>
+    private IpcResponse SetWord(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
-        var remove = string.IsNullOrWhiteSpace(request.Word);
+        var remove = phone is not null || string.IsNullOrWhiteSpace(request.Word);
         if (!remove)
         {
             var c = _runtime.Config;
@@ -658,7 +670,8 @@ public sealed class PipeServer : BackgroundService
         }
         var hash = remove ? null : MemorableWord.Create(request.Word!);
         _runtime.UpdateConfig(c => c with { MemorableWord = hash });
-        NoteSetting("Memorable word", remove ? "Removed" : "Set", $"The memorable word was {(remove ? "removed" : "changed")}", now, null);
+        _runtime.WordAttempts.RecordResult(true, now); // Wrong tries at the old one don't count against the new one.
+        NoteSetting("Memorable word", remove ? "Removed" : "Set", $"The memorable word was {(remove ? "removed" : "changed")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -704,7 +717,16 @@ public sealed class PipeServer : BackgroundService
     {
         var email = request.Email?.Trim() ?? "";
         if (email.Length > 0 && !ParentEmail.LooksValid(email)) return IpcResponse.Fail("That email address doesn't look right.");
+        var old = _runtime.Config.ParentEmail;
         _runtime.UpdateConfig(c => c with { ParentEmail = email.Length > 0 ? email : null });
+        if (!string.Equals(old ?? "", email, StringComparison.OrdinalIgnoreCase))
+        {
+            lock (_reset) _reset.Forget(); // Sent to the old one.
+            // Codes for a forgotten PIN go there, so a parent should hear if it wasn't them.
+            var what = email.Length > 0 ? $"to {ParentEmail.Mask(email)}" : null;
+            NoteSetting("Parent email", what is null ? "Removed" : $"Changed {what}", what is null ? "The parent email was removed" : $"The parent email was changed {what}", now, null);
+            if (old is { Length: > 0 }) _ = Task.Run(() => EmailUntilSentAsync(old, "email", () => true));
+        }
         _log.LogInformation("Parent email {Action}", email.Length > 0 ? "set" : "removed");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

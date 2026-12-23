@@ -177,7 +177,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public void PhoneChanged(string phoneName, string what)
     {
         NoteHadPhone();
-        if (what == PhoneLink.LeftByItself && _link.Phones.Count == 0) _ = Task.Run(() => _commands.LastPhoneLeftAsync(CancellationToken.None));
+        if (what == PhoneLink.LeftByItself && _link.Phones.Count == 0) _ = Task.Run(() => _commands.LastPhoneLeftAsync());
         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Phone, phoneName, what));
     }
 

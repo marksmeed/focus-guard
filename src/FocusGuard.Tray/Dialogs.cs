@@ -456,8 +456,11 @@ internal sealed class WordDialog : StyledDialog
     private readonly PinBox _second = new(text: true);
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
-    /// <param name="save">Saves it. Returns what is wrong with it, or null.</param>
-    public WordDialog(Func<string, Task<string?>> save)
+    public bool Removed { get; private set; }
+
+    /// <param name="save">Saves it, or removes it when empty. Returns what is wrong with it, or null.</param>
+    /// <param name="isSet">There is one already, so it can be removed.</param>
+    public WordDialog(Func<string, Task<string?>> save, bool isSet = false)
         : base("FocusGuard", "Memorable word", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
@@ -474,6 +477,22 @@ internal sealed class WordDialog : StyledDialog
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
         AcceptButton = ok;
         CancelButton = cancel;
+        if (isSet)
+        {
+            var remove = new LinkLabel { Text = "Remove the memorable word", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
+            remove.LinkClicked += async (_, _) =>
+            {
+                remove.Enabled = false;
+                var error = await save("");
+                if (IsDisposed) return;
+                remove.Enabled = true;
+                Removed = error is null;
+                if (Removed) { DialogResult = DialogResult.OK; return; }
+                _error.Text = error;
+                Fit();
+            };
+            Body.Controls.Add(remove);
+        }
         ok.Click += async (_, _) =>
         {
             var error = string.IsNullOrWhiteSpace(_first.Text) ? "Type a word first." : _first.Text != _second.Text ? "The two don't match." : null;

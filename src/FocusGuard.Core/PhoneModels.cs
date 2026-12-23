@@ -137,6 +137,8 @@ public static class PhoneSnapshots
         maxMinutes = Override.MaxMinutes,
         pinResetAt = s.PinResetAt,
         pinResetReady = s.PinResetReady,
+        // The other ways to change the PC PIN, so a parent notices one they didn't set up.
+        pinWays = new { email = s.ParentEmailMasked, word = s.WordSet, authenticator = s.AuthenticatorOn },
         pinAsk = s.PinAsk is { } ask ? new { id = ask.Id, at = ask.At } : null,
         defaultGroup = s.DefaultGroup,
         // Only while learning, when apps on no list stay open whatever defaultGroup says.

@@ -842,6 +842,7 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'invite', onclick: askInvite }, 'Add another parent’s phone')),
     h('section', { class: 'card' }, h('h2', {}, 'PINs'),
       h('p', { class: 'quiet' }, `The PC PIN opens the Parent panel on ${pcName()}. The phone PIN opens this app.`),
+      pinWays(),
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
@@ -996,7 +997,7 @@ function changePcPin() {
   const target = pc;
   pinSheet('Change PC PIN', `This changes the PIN for ${pcName(target)}. You don’t need the old PC PIN, only the PIN that opens this app. 6 digits or more are harder to guess.`, 'New PC PIN (4 to 12 digits)', 'Save PC PIN', async pin => {
     closeSheet();
-    if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && target.data.now.phones.length > 1) checkPhones(target);
+    if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && (target.data.now.phones.length > 1 || target.data.now.pinWays?.word)) checkPhones(target);
   }, undefined, false, 'Phone PIN (the one that opens this app)');
 }
 
@@ -1010,8 +1011,24 @@ function changePhonePin() {
 
 /** Someone who knew the old PIN could have connected a phone, and changing the PIN doesn't disconnect it. */
 function checkPhones(target) {
-  sheet('The PC PIN is changed', [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
-    h('ul', { class: 'rows' }, target.data.now.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone'))))), h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+  const { phones, pinWays } = target.data.now;
+  sheet('The PC PIN is changed', [phones.length > 1 && [h('p', {}, `These phones can still control ${pcName(target)}. Remove any you don’t recognise in Settings.`),
+    h('ul', { class: 'rows' }, phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')))))],
+    pinWays?.word && [h('p', {}, 'A memorable word is set too, and it can change the PIN by itself. If you didn’t set it, remove it.'), h('button', { class: 'secondary', onclick: () => removeWord(target) }, 'Remove the memorable word')],
+    h('button', { class: 'primary', onclick: closeSheet }, 'Done')]);
+}
+
+async function removeWord(target) {
+  if (await confirm('Remove the memorable word?', `It won’t be able to change the PIN on ${pcName(target)} any more. You can choose a new one in Settings on the PC.`, 'Remove it')) await tell({ do: 'setWord' }, 'The memorable word is removed.', target);
+}
+
+/** Every other way to change the PC PIN, so a parent notices one they didn't set up. */
+function pinWays() {
+  const ways = now().pinWays;
+  if (!ways) return null; // An older PC.
+  const list = [ways.email && `a code sent to ${ways.email}`, ways.authenticator && 'an authenticator app', ways.word && 'a memorable word'].filter(Boolean);
+  return [h('p', { class: 'quiet' }, list.length ? `Set up on the PC for a forgotten PIN: ${list.join(', ')}. If you didn’t set one of these up, change it in Settings on the PC.` : 'Nothing is set up on the PC for a forgotten PIN.'),
+    ways.word && h('button', { class: 'secondary', 'data-key': 'word', onclick: () => removeWord(pc) }, 'Remove the memorable word')];
 }
 
 // ---------- App lock ----------

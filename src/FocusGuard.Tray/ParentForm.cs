@@ -1178,8 +1178,8 @@ internal sealed class ParentForm : ChromeForm
             var reply = await SendChecked(new IpcRequest { Command = IpcCommands.SetWord, Word = word, Pin = _pin });
             if (reply.Ok && reply.Status is not null) ShowStatus(reply.Status);
             return reply.Ok ? null : reply.Error ?? "That didn't work.";
-        });
-        if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "Memorable word saved.");
+        }, _last?.WordSet == true);
+        if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, dialog.Removed ? "Memorable word removed." : "Memorable word saved.");
     }
 
     private readonly Label _authStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -1244,11 +1244,13 @@ internal sealed class ParentForm : ChromeForm
         if (await SendAsync(new IpcRequest { Command = IpcCommands.SetPin, NewPin = dialog.NewPin }, "PIN changed."))
         {
             _pin = dialog.NewPin;
+            const string word = "A memorable word is set too. If you didn't set it, remove it in Settings.";
+            if (_last is { WordSet: true, Phones.Count: 0 }) ShowMessage(true, "PIN changed. " + word, seconds: 12);
             if (_last?.Phones.Count > 0)
             {
                 // Someone who knew the old PIN could have connected a phone, and a new PIN doesn't disconnect it.
                 ShowPage("phones");
-                ShowMessage(true, "PIN changed. These phones can still control the PC, so remove any you don't recognise.");
+                ShowMessage(true, "PIN changed. These phones can still control the PC, so remove any you don't recognise." + (_last.WordSet ? " " + word : ""), seconds: 12);
             }
         }
     }

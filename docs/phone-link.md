@@ -150,7 +150,8 @@ This stays in force if a phone disconnects itself, and ends when the last phone 
 last phone disconnects itself, the parent is told by email, because no phone is left to alert.
 
 The **memorable word**, if a parent sets one, changes the PIN by itself, for someone who has lost both their phone and their email. Only its hash is kept.
-Three wrong tries lock it for an hour, then two, up to a day, and each wrong try goes to the phones. There is no way for FocusGuard's makers to reset a PIN.
+The snapshot's `pinWays` says whether there is one, along with the masked email and whether an authenticator app is set up, and a phone can remove the word (`setWord`)
+but not choose one. Changing the parent email is told to the phones and emailed to the old address. Three wrong tries lock it for an hour, then two, up to a day, and each wrong try goes to the phones. There is no way for FocusGuard's makers to reset a PIN.
 
 ## The phone app's own lock
 
