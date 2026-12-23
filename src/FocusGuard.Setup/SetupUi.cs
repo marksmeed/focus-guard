@@ -34,7 +34,6 @@ internal static class Ui
 
     public const string GlyphShield = "\uEA18";
     public const string GlyphCheck = "\uE73E";
-    public const string GlyphEye = "\uE7B3";
     public const string GlyphError = "\uE783";
 
     private static bool Installed(string family)
@@ -113,7 +112,7 @@ internal sealed class FlatButton : Button
     }
 }
 
-/// <summary>A PIN box with a "show" eye button and a teal focus border.</summary>
+/// <summary>A PIN box with a teal focus border. A PIN is always hidden, because a child may be watching.</summary>
 internal sealed class PinBox : Panel
 {
     public readonly TextBox Box = new()
@@ -127,19 +126,11 @@ internal sealed class PinBox : Panel
         Size = new Size(width, 40);
         BackColor = Color.White;
         Margin = new Padding(0, 4, 0, 10);
-        Box.Width = width - 60;
+        Box.Width = width - 20;
         Controls.Add(Box);
         if (digitsOnly)
         {
-            var show = new Label
-            {
-                Text = Ui.GlyphEye, Font = Ui.Icon(12f), ForeColor = Ui.TextSecondary, AutoSize = false, Size = new Size(32, 36),
-                Location = new Point(width - 34, 2), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
-            };
-            new ToolTip().SetToolTip(show, "Show or hide the PIN");
-            show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };
             Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && (e.KeyChar < '0' || e.KeyChar > '9')) e.Handled = true; };
-            Controls.Add(show);
         }
         else
         {
@@ -147,7 +138,6 @@ internal sealed class PinBox : Panel
             Box.MaxLength = 254;
             Box.Font = Ui.Body;
             Box.Location = new Point(10, 11);
-            Box.Width = width - 20;
         }
         Box.GotFocus += (_, _) => Invalidate();
         Box.LostFocus += (_, _) => Invalidate();
@@ -289,6 +279,7 @@ internal sealed class StepPanel : Control
         TextRenderer.DrawText(g, "Setup", Ui.Hint, new Point(74, 62), Ui.AccentLight);
 
         var y = 120;
+        var pitch = _steps.Count > 8 ? 36 : 40; // The version below it needs its room.
         for (var i = 0; i < _steps.Count; i++)
         {
             var row = new Rectangle(16, y, Width - 32, 34);
@@ -315,7 +306,7 @@ internal sealed class StepPanel : Control
             }
             TextRenderer.DrawText(g, _steps[i], i == _current ? Ui.BodyBold : Ui.Body, new Rectangle(row.X + 36, row.Y, row.Width - 40, row.Height),
                 i > _current ? Ui.AccentLight : Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
-            y += 40;
+            y += pitch;
         }
         TextRenderer.DrawText(g, "Version " + Version, Ui.Hint, new Rectangle(24, Height - 36, Width - 40, 20), Ui.AccentLight, TextFormatFlags.Left);
     }
@@ -367,5 +358,82 @@ internal sealed class CheckRow : Control
         }
         TextRenderer.DrawText(g, Text, _state == State.Running ? Ui.BodyBold : Ui.Body, new Rectangle(30, 0, Width - 30, Height),
             _state == State.Waiting ? Ui.TextSecondary : Ui.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
+    }
+}
+
+/// <summary>A QR code with the white border scanners need, drawn on whole pixels so it stays sharp.</summary>
+internal sealed class QrBox : Control
+{
+    private const int Border = 4;
+    private string[]? _rows;
+    private bool _waiting;
+
+    public QrBox()
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        BackColor = Color.White;
+        AccessibleRole = AccessibleRole.Graphic;
+        AccessibleName = "Code to scan with the phone";
+    }
+
+    /// <param name="rows">Rows of 0 and 1, or null while there is no code.</param>
+    public void Show(string[]? rows, bool waiting = false)
+    {
+        (_rows, _waiting) = (rows, waiting);
+        Invalidate();
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Color.White);
+        using (var pen = new Pen(Ui.Border)) g.DrawRectangle(pen, 0, 0, Width - 1, Height - 1);
+        if (_rows is not { Length: > 0 } rows)
+        {
+            if (_waiting) TextRenderer.DrawText(g, "One moment…", Ui.Hint, ClientRectangle, Ui.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            return;
+        }
+        var size = Math.Max(1, Math.Min(Width, Height) / (rows.Length + 2 * Border));
+        var left = (Width - size * rows.Length) / 2;
+        var top = (Height - size * rows.Length) / 2;
+        for (var y = 0; y < rows.Length; y++)
+            for (var x = 0; x < rows[y].Length; x++)
+                if (rows[y][x] == '1') g.FillRectangle(Brushes.Black, left + x * size, top + y * size, size, size);
+    }
+}
+
+/// <summary>One thing FocusGuard is doing now: a picture, a bold line and a smaller one that wraps.</summary>
+internal sealed class InfoRow : Control
+{
+    private const int Left0 = 50;
+    private readonly string _glyph, _detail;
+
+    public InfoRow(string glyph, string title, string detail, int width)
+    {
+        SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
+        (_glyph, _detail) = (glyph, detail);
+        Text = title;
+        AccessibleName = title;
+        AccessibleDescription = detail;
+        AccessibleRole = AccessibleRole.StaticText;
+        Margin = new Padding(0, 0, 0, 8);
+        Size = new Size(width, 10 + Ui.BodyBold.Height + DetailHeight(width) + 10);
+    }
+
+    private const TextFormatFlags Wrapped = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
+    private int DetailHeight(int width) => TextRenderer.MeasureText(_detail, Ui.Hint, new Size(width - Left0 - 12, 0), Wrapped).Height;
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        var g = e.Graphics;
+        g.Clear(Color.White);
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        using (var path = Ui.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+        using (var fill = new SolidBrush(Ui.WindowBg))
+            g.FillPath(fill, path);
+        using var icon = Ui.Icon(13f);
+        TextRenderer.DrawText(g, _glyph, icon, new Rectangle(10, 0, 32, Height), Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Text, Ui.BodyBold, new Rectangle(Left0, 9, Width - Left0 - 12, Ui.BodyBold.Height + 2), Ui.Text, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, _detail, Ui.Hint, new Rectangle(Left0, 10 + Ui.BodyBold.Height, Width - Left0 - 12, Height - Ui.BodyBold.Height - 12), Ui.TextSecondary, Wrapped);
     }
 }

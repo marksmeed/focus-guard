@@ -17,11 +17,12 @@ Every app and website is in one of three groups:
 Apps and sites that aren't on any list are **blocked by default**. The Parent panel can switch this to
 **allow everything except what I block** (`defaultGroup` in the settings).
 
-**Learning mode.** A fresh install learns about the PC for 7 days (`learning` in the settings). Apps the parent has
+**Learning mode.** A fresh install learns about the PC for up to 7 days (`learning` in the settings). Apps the parent has
 blocked or timed follow their rules, and apps on no list stay open. The **Apps** page, under **Unsorted**, says what each program
 does (the `guide` part of `known-programs.json`) and suggests what to do with it; nothing changes until the parent
-accepts. Blocking of apps on no list never starts by itself: after the 7 days FocusGuard tells the parent, then reminds
-them every 3 days. A parent can skip learning in Setup, or end it at any time with the PIN. Either way the running
+accepts. Blocking of unsorted apps never starts by itself. Once every unknown program has an answer, or after the 7 days,
+FocusGuard tells the parent on the PC and on their phone that it is **ready to start blocking**, and reminds them every 3
+days. They can also let the days run. Programs nobody could say anything about stay open until a parent decides. A parent can skip learning in Setup, or end it at any time with the PIN. Either way the running
 programs are checked first, and ones FocusGuard doesn't know stay open until they are sorted.
 
 **Unknown programs.** If the parent says yes in Setup, the PC sends the names of programs it doesn't know to
@@ -217,6 +218,8 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
 
 1. Bump `<Version>` in `Directory.Build.props`.
 2. `tools/make-release.sh <signing-key.pem> "What changed"` builds `out/release/` with the zip, `latest.json` and `latest.json.sig`.
+   To sign it for Windows as well, use its `--step` option and run `tools/sign-windows.ps1` on the PC with the certificate
+   between the steps. The top of `make-release.sh` says how. FocusGuard's own signature on Setup is always made first.
 3. Upload those three files to `public_html/updates/` on the focusguard.uk hosting.
 
 The private signing key is not in this repository. Anyone holding it can push software to the PCs, so keep it private.

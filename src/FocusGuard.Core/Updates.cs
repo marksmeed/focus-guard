@@ -22,6 +22,9 @@ public static class Updates
     /// <summary>The signed list of websites schools use (see <see cref="SchoolSites"/>).</summary>
     public const string SchoolSitesUrl = "https://focusguard.uk/updates/school-sites.json";
 
+    /// <summary>The signed list of AI helpers (see <see cref="AiSites"/>).</summary>
+    public const string AiSitesUrl = "https://focusguard.uk/updates/ai-sites.json";
+
     /// <summary>SubjectPublicKeyInfo (DER, base64) of the release signing key.</summary>
     public const string PublicKey =
         "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAECl5C8ndJsacbG0TXyyLCmXb4TZIjIQiUq+xPhdzKjfgWvtoAJMPodEphblk3J72XnmBf6NK42yKYdPZ59m9kzQ==";

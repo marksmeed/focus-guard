@@ -95,7 +95,8 @@ function Picture([string] $name, [int[]] $r) {
 function Shot([string] $name, [string] $title) { Picture $name ([Win]::Rect((Window $title))) }
 function WholeScreen([string] $name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Picture $name @($b.X, $b.Y, $b.Width, $b.Height) }
 
-function Press([string] $title, [string] $name) {
+# $right and $down click that far from the middle of it, for parts that are drawn and have no name of their own.
+function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 0) {
     $root = $ui::FromHandle((Window $title))
     $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
     # A filter with a count, such as "New (5)".
@@ -106,7 +107,7 @@ function Press([string] $title, [string] $name) {
         throw "'$name' isn't in '$title'. It has: $($all -join ' | ')"
     }
     $b = $found.Current.BoundingRectangle
-    [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+    [Win]::Click([int]($b.X + $b.Width / 2 + $right), [int]($b.Y + $b.Height / 2 + $down))
     Start-Sleep -Milliseconds 900
 }
 # Closes whatever pop-ups are showing.
@@ -157,12 +158,25 @@ Press $wizard 'Next'
 Shot 'setup-6-ready' $wizard
 Press $wizard 'Install'
 Shot 'setup-7-installing' $wizard
-$until = (Get-Date).AddSeconds(90)
-while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Finish'))))) {
-    if ((Get-Date) -gt $until) { throw 'Setup did not finish' }
-    Start-Sleep 1
+function WaitFor([string] $name, [int] $seconds) {
+    $until = (Get-Date).AddSeconds($seconds)
+    while (-not ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name))))) {
+        if ((Get-Date) -gt $until) { throw "Setup never showed '$name'" }
+        Start-Sleep 1
+    }
 }
-Shot 'setup-8-done' $wizard
+WaitFor 'Not now' 90
+Shot 'setup-8-phone' $wizard
+Press $wizard 'Show the code'
+Start-Sleep 35 # The code, and the first look at the installed apps.
+Shot 'setup-8-phone-code' $wizard
+Press $wizard 'Not now'
+WaitFor 'See it work' 60 # Only there once the service has said what works.
+Shot 'setup-9-done' $wizard
+Press $wizard 'See it work'
+Shot 'setup-example' 'FocusGuard'
+[Win]::Close((Window 'FocusGuard'))
+Start-Sleep 1
 Press $wizard 'Finish'
 Start-Sleep 8 # The Parent panel opens by itself after Setup, and asks for the PIN.
 ClosePopUps
@@ -204,10 +218,13 @@ Send @{ command = 'setAppGroup'; exePath = $apps['Word'][0]; group = 'Always' } 
 Send @{ command = 'setAppGroup'; exePath = $apps['Minecraft'][0]; group = 'Scheduled'; groupId = 'games' } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $apps['Roblox'][0]; group = 'Blocked' } | Out-Null
 foreach ($name in 'Steam', 'Steam Client WebHelper', 'Racing Game') { Send @{ command = 'setAppGroup'; exePath = $apps[$name][0]; group = 'Blocked' } | Out-Null }
-# Only made-up apps are left as new.
-foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
-    if (-not $app.ruleId -and $app.path -notmatch '^C:\\(Games|Apps)\\') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
+# Only made-up apps are left as new. This machine starts more of its own programs later, so it's done again before the panel opens.
+function SortOwnApps {
+    foreach ($app in (Send @{ command = 'status' }).status.seenApps) {
+        if (-not $app.ruleId -and $app.path -notmatch '^C:\\(Games|Apps)\\') { try { Send @{ command = 'setAppGroup'; exePath = $app.path; group = 'Always' } | Out-Null } catch { Write-Host $_ } }
+    }
 }
+SortOwnApps
 [array] $times = @(@{ days = $days; start = '17:00:00'; end = '19:00:00' }, @{ days = @(0, 6); start = '10:00:00'; end = '12:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $times; dailyLimitMinutes = 60 } } | Out-Null
 Send @{ command = 'setSiteGroup'; site = 'mathswebsite.example'; group = 'Always' } | Out-Null
@@ -275,17 +292,18 @@ foreach ($edge in $edges) {
     if ($got -ne $edge[3]) { throw "The Parent panel's $($edge[0]) edge answers $got, not $($edge[3]), so it can't be resized there" }
 }
 Write-Host 'Parent panel edges resize'
+SortOwnApps
 Press $panel 'Apps'
 Start-Sleep 20 # It looks at every program the first time.
 Press $panel 'Unsorted'
 foreach ($tab in 'Suggestions', 'No suggestion') { Press $panel $tab; Shot "unsorted-$($tab.ToLower() -replace ' ', '-')" $panel }
-foreach ($page in 'Apps', 'Websites', 'Schedule', 'Account hours', 'Requests', 'Activity', 'Settings', 'About') {
+foreach ($page in 'Apps', 'Websites', 'Group times', 'Account hours', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
     Shot $page.ToLower().Replace(' ', '-') $panel
     if ($page -eq 'Activity') { Press $panel 'Websites visited'; Start-Sleep 2; Shot 'activity-websites' $panel; Press $panel 'What happened' }
     if ($page -in 'Apps', 'Websites') {
-        foreach ($filter in @('Allowed', 'Unsorted') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
+        foreach ($filter in 'Allowed', 'Unsorted') { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }
 }
 # The rest of the About page.
@@ -293,4 +311,65 @@ $r = [Win]::Rect((Window $panel))
 [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200)
 Start-Sleep 1
 Shot 'about-bottom' $panel
+
+# ---- The pages and windows behind the menu's pages. One that can't be opened doesn't stop the rest.
+$missed = @()
+function Extra([string] $name, [scriptblock] $open, [string] $title = $panel) {
+    try { & $open; Start-Sleep 1; Shot $name $title }
+    catch { Write-Host "MISSED ${name}: $_"; $script:missed += $name }
+    ClosePopUps
+}
+# A list has no names for its parts. From the middle of the "All" filter above it, this far to the first row's coloured
+# label, which opens its menu, and to its tick box.
+$rowMenu = 430; $rowTick = -2; $firstRow = 90
+
+Press $panel 'Now'
+Extra 'now-unlock-one-thing' { Press $panel 'Unlock one thing' }
+Keys '{ESC}'
+Press $panel 'Apps'
+foreach ($filter in 'All', 'Blocked') { Extra "apps-$($filter.ToLower())" { Press $panel $filter } }
+Extra 'apps-app-menu' { Press $panel 'All' $rowMenu $firstRow }
+Keys '{ESC}'
+Extra 'apps-selected' { Press $panel 'All' $rowTick $firstRow }
+Press $panel 'All' $rowTick $firstRow
+Extra 'apps-rules' { Press $panel 'Change' }
+Extra 'apps-rules-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
+
+Press $panel 'Websites'
+Extra 'websites-rules' { Press $panel 'Change' }
+Press $panel 'Websites'
+Press $panel 'All'
+Extra 'websites-site-menu' { Press $panel 'All' $rowMenu $firstRow }
+Keys '{ESC}'
+Extra 'websites-selected' { Press $panel 'All' $rowTick $firstRow }
+Press $panel 'All' $rowTick $firstRow
+Extra 'websites-add-menu' { Press $panel "Add$([char]0x2026)" -150; Keys 'example.com'; Press $panel "Add$([char]0x2026)" }
+Keys '{ESC}'
+
+Press $panel 'Group times'
+Extra 'schedule-custom-limit' { Press $panel 'School days' 525 } 'FocusGuard'
+Extra 'schedule-unsaved' { Press $panel 'After school' }
+Press $panel 'Homework'
+Extra 'homework' { Press $panel 'Times' }
+Extra 'homework-what-works' { Press $panel 'What works' }
+Extra 'homework-add-more' { Press $panel 'Add more' }
+Extra 'phones' { Press $panel 'Phones' }
+Press $panel 'Activity'
+Extra 'activity-report' { Press $panel "Send a report$([char]0x2026)"; Window 'FocusGuard' 120 | Out-Null } 'FocusGuard'
+
+Press $panel 'Settings'
+Extra 'settings-change-pin' { Press $panel "Change PIN$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusGuard'
+Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
+Extra 'settings-see-the-names' { Press $panel 'See the names' }
+
+# Forgot PIN, from the box that asks for it. No email is set, so nothing is sent.
+Press $panel 'Close parent panel'
+Start-Sleep 2
+Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
+Start-Sleep 7
+Extra 'forgot-pin' { Press 'FocusGuard' 'Forgot PIN?'; Start-Sleep 3 } 'FocusGuard'
+if ($missed) { throw "Pictures missing: $($missed -join ', ')" }
 Write-Host 'All pictures taken.'

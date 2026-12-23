@@ -21,6 +21,18 @@ public static class Browsers
     /// <summary>The setting that turns off a browser's own game: Edge has a surfing game, the others Chrome's dinosaur.</summary>
     public static string GameSetting(string policyKey) => policyKey == @"Microsoft\Edge" ? "AllowSurfGame" : "AllowDinosaurEasterEgg";
 
+    /// <summary>The settings that turn off the AI helpers built into a browser, with the value that means off.</summary>
+    public static IReadOnlyList<(string Name, int Off)> AiSettings(string policyKey) => policyKey switch
+    {
+        @"Microsoft\Edge" => EdgeAi,
+        @"BraveSoftware\Brave" => BraveAi,
+        _ => ChromeAi,
+    };
+
+    private static readonly (string, int)[] ChromeAi = { ("GeminiSettings", 1), ("AIModeSettings", 1), ("SearchContentSharingSettings", 1), ("ThirdPartyAiChatSettings", 1), ("HelpMeWriteSettings", 2) };
+    private static readonly (string, int)[] EdgeAi = { ("HubsSidebarEnabled", 0) };
+    private static readonly (string, int)[] BraveAi = { ("BraveAIChatEnabled", 0) };
+
     private static readonly HashSet<string> Others = new(StringComparer.OrdinalIgnoreCase)
     {
         "firefox.exe", "opera.exe", "vivaldi.exe", "chromium.exe", "librewolf.exe", "waterfox.exe", "floorp.exe", "zen.exe", "palemoon.exe",

@@ -38,10 +38,17 @@ public static class SiteListGroups
     /// <summary>Allowed to begin with, and not from the public lists but from FocusGuard's own (<see cref="SchoolSites"/>).</summary>
     public static readonly SiteListGroup School = new("school", "School and homework", Array.Empty<string>()) { StartsAs = Group.Always };
 
+    /// <summary>
+    /// ChatGPT, Gemini and the like, from FocusGuard's own list (<see cref="AiSites"/>). Off in homework mode until a parent
+    /// allows it. At other times it starts as websites on no list do, so it never opens anything by itself.
+    /// </summary>
+    public static readonly SiteListGroup Ai = new("ai", "AI helpers", Array.Empty<string>());
+
     /// <summary>In this order, so a site on two lists belongs to the first.</summary>
     public static IReadOnlyList<SiteListGroup> All { get; } = new[]
     {
         School,
+        Ai,
         new SiteListGroup("porn", "Porn", new[] { "porn" }, Serious: true),
         new SiteListGroup("gambling", "Gambling", new[] { "gambling" }, Serious: true),
         new SiteListGroup("dating", "Dating", new[] { "dating" }, Serious: true),
@@ -101,7 +108,8 @@ public static class SiteListGroups
     public static SiteListChoice ChoiceFor(LimiterConfig config, SiteListGroup group)
     {
         var choice = config.SiteLists.FirstOrDefault(c => c.Id == group.Id)
-            ?? new SiteListChoice(group.Id, group.StartsAs, group.GroupId);
+            ?? (group == Ai && config.SiteDefaultGroup == Group.Always ? new SiteListChoice(Ai.Id, Group.Always) { AllowInHomework = false }
+                : new SiteListChoice(group.Id, group.StartsAs, group.GroupId));
         return choice.Group == Group.Scheduled && config.Groups.All(g => g.Id != choice.GroupId)
             ? new SiteListChoice(group.Id, Group.Blocked) : choice;
     }
@@ -116,10 +124,13 @@ public static class SiteListGroups
         }
         groupId = group == Group.Scheduled ? groupId : null;
         var was = ChoiceFor(config, listGroup);
+        var homework = was.Group == group && was.GroupId == groupId ? was.AllowInHomework : null;
+        // The point of this group is homework: allowing it at other times doesn't let it into homework mode as well.
+        if (listGroup == Ai && group != Group.Blocked) homework = HomeworkRules.Works(config, was.AllowInHomework, was.Group, was.GroupId);
         return config with
         {
             SiteLists = config.SiteLists.Where(c => c.Id != listGroup.Id)
-                .Append(new SiteListChoice(listGroup.Id, group, groupId) { AllowInHomework = was.Group == group && was.GroupId == groupId ? was.AllowInHomework : null }).ToList(),
+                .Append(new SiteListChoice(listGroup.Id, group, groupId) { AllowInHomework = homework }).ToList(),
         };
     }
 
@@ -127,7 +138,7 @@ public static class SiteListGroups
     {
         var choice = ChoiceFor(config, g);
         return new SiteListSummary(IdFor(g), g.Name, choice.Group, choice.GroupId,
-            config.Groups.FirstOrDefault(a => a.Id == choice.GroupId)?.Name, g == School ? SchoolSites.Current.Sites.Count : lists?.CountOf(g) ?? 0) { InHomework = HomeworkRules.Works(config, choice.AllowInHomework, choice.Group, choice.GroupId) };
+            config.Groups.FirstOrDefault(a => a.Id == choice.GroupId)?.Name, g == School ? SchoolSites.Current.Sites.Count : g == Ai ? AiSites.Current.Sites.Count() : lists?.CountOf(g) ?? 0) { InHomework = HomeworkRules.Works(config, choice.AllowInHomework, choice.Group, choice.GroupId) };
     }).ToList();
 }
 
@@ -172,6 +183,7 @@ public sealed class SiteLists
     public static string NameFor(string host, SiteLists? lists)
     {
         var main = SiteNames.MainSite(host);
+        if (AiSites.Current.Find(host) is var (_, entry)) return SiteNames.HostOf(entry).Length > main.Length ? entry : main;
         if (SchoolSites.Current.EntryFor(host) is { } school) return school.Length > main.Length ? school : main;
         return lists?.SiteFor(host) ?? main;
     }

@@ -83,6 +83,9 @@ public static class OwnChanges
     public static ActivityEntry NewList(SchoolSites before, SchoolSites after, DateTimeOffset now) =>
         new(now, ActivityType.Changed, $"School websites updated to version {after.Version}", Added(before.Sites, after.Sites) ?? Corrections);
 
+    public static ActivityEntry NewList(AiSites before, AiSites after, DateTimeOffset now) =>
+        new(now, ActivityType.Changed, $"AI helpers updated to version {after.Version}", Added(before.Helpers.Select(h => h.Name), after.Helpers.Select(h => h.Name)) ?? Corrections);
+
     /// <summary>For programs that stay open because a newer list knows them.</summary>
     /// <param name="wereWaiting">They were marked "Open for now". Otherwise they were being closed.</param>
     public static ActivityEntry NowKnown(IReadOnlyCollection<string> names, bool wereWaiting, DateTimeOffset now)
@@ -104,6 +107,8 @@ public static class OwnChanges
         var rules = before.Rules.Select(r => r.Id).ToHashSet();
         var groups = before.Groups.Select(g => g.Id).ToHashSet();
         var added = after.Groups.Where(g => !groups.Contains(g.Id)).Select(g => $"the {g.Name} group").Concat(after.Rules.Where(r => !rules.Contains(r.Id)).Select(r => r.Name)).ToList();
+        if (after.AiHelpersStarted && !before.AiHelpersStarted) added.Insert(0, after.WebsitesOn && SiteListGroups.ChoiceFor(after, SiteListGroups.Ai).Group == Group.Blocked
+            ? "the AI helpers group (ChatGPT, Gemini and others, blocked until you allow them)" : "the AI helpers group (ChatGPT, Gemini and others, off in homework mode)");
         return added.Count == 0 ? null : new(now, ActivityType.Changed, "New in your lists", $"Added: {StartupApps.Names(added, 4)}. You can move them on the Apps and Websites pages");
     }
 

@@ -7,3 +7,4 @@ TestResults/
 .wrangler/
 .dev.vars
 __pycache__/
+_metadata/

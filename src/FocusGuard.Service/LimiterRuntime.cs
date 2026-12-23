@@ -226,6 +226,7 @@ public sealed class LimiterRuntime
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
+        AiSites.Use(store.LoadDownloadedAiSites());
         ProgramAnswers.Use(store.LoadProgramAnswers());
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
@@ -336,6 +337,7 @@ public sealed class LimiterRuntime
             new("Known programs", KnownPrograms.Current.Version, Downloaded(KnownPrograms.Current.Version > KnownPrograms.BuiltIn.Version, _store.KnownProgramsPath)),
             new("App groups", _categories.Version, Downloaded(_categories.Version > AppCategories.BuiltIn.Version, _store.CategoriesPath)),
             new("School websites", SchoolSites.Current.Version, Downloaded(SchoolSites.Current.Version > SchoolSites.BuiltIn.Version, _store.SchoolSitesPath)),
+            new("AI helpers", AiSites.Current.Version, Downloaded(AiSites.Current.Version > AiSites.BuiltIn.Version, _store.AiSitesPath)),
         };
     }
 
@@ -357,12 +359,18 @@ public sealed class LimiterRuntime
         CategoryList list;
         lock (_gate) list = _categories;
         // Outside the lock, because the first look at a program reads its whole file.
-        var facts = apps.Select(a => OperatingSystem.IsWindows() && AppCategories.MayBeTool(list, a.Path)
-            ? (a.Path, a.Name, Publisher: ProgramFiles.Publisher(a.Path), Print: ProgramFiles.Sha256(a.Path)) : (a.Path, a.Name, null, null)).ToList();
+        var ai = AiSites.Current;
+        var toSort = apps.Select(a =>
+        {
+            var app = new AppToSort(a.Path, a.Name ?? "");
+            if (!OperatingSystem.IsWindows()) return app;
+            if (AppCategories.MayBeTool(list, a.Path)) return app with { Publisher = ProgramFiles.Publisher(a.Path), Sha256 = ProgramFiles.Sha256(a.Path) };
+            var package = ProgramFiles.TrustedPackage(a.Path);
+            return ai.AppFor(a.Path, a.Name, package) is not null ? app with { Package = package, Publisher = package is null ? ProgramFiles.Publisher(a.Path) : null } : app;
+        }).ToList();
         lock (_gate)
         {
-            var toSort = facts.Select(a => new AppToSort(a.Path, a.Name ?? "", StoreCategoryFor(a.Path), a.Publisher, a.Print)).ToList();
-            var (next, done) = AppCategories.AutoSort(_config, toSort, list);
+            var (next, done) = AppCategories.AutoSort(_config, toSort.Select(a => a with { StoreCategory = StoreCategoryFor(a.Path) }), list);
             if (done.Count == 0) return false;
             _config = next;
             SaveConfigNow();
@@ -515,8 +523,8 @@ public sealed class LimiterRuntime
             var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
                 _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
             if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
-            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.School != SchoolSites.Current.Version)
-                _scriptFor = (lists, _config.Rules, SchoolSites.Current.Version, $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
+            if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.Own != (SchoolSites.Current.Version, AiSites.Current.Version))
+                _scriptFor = (lists, _config.Rules, (SchoolSites.Current.Version, AiSites.Current.Version), $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
             return policy with
             {
                 // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
@@ -552,7 +560,7 @@ public sealed class LimiterRuntime
 
     private SiteLists? _siteLists;
     private SiteChecker? _checker;
-    private (SiteLists? Lists, List<Rule>? Rules, int School, string Version) _scriptFor = (null, null, 0, "");
+    private (SiteLists? Lists, List<Rule>? Rules, (int School, int Ai) Own, string Version) _scriptFor = (null, null, (0, 0), "");
 
     public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
 
@@ -579,7 +587,7 @@ public sealed class LimiterRuntime
     /// <summary>Whole sites a rule covers. A rule for part of a site ("bbc.co.uk/iplayer") doesn't cover the site.</summary>
     private IEnumerable<string> RuledSites() =>
         _config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).Where(d => !d.Contains('/'))
-            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn);
+            .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn).Concat(AiSites.Current.Sites.Where(s => !s.Contains('/')));
 
     /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
     public string? SiteScript(int port)
@@ -973,7 +981,10 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _config = change(_config);
+            var before = _config;
+            _config = AiApps.Follow(change(_config));
+            // A new choice for the AI helpers can be about programs that there was nothing to add to until now.
+            if (!ReferenceEquals(before.SiteLists, _config.SiteLists) || before.DefaultGroup != _config.DefaultGroup) _sortTried.Clear();
             SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
         }
@@ -1002,7 +1013,8 @@ public sealed class LimiterRuntime
     /// Makes a change, first checking the running programs if it is the one that starts closing apps on no list (or
     /// <paramref name="check"/> asks for it). Returns how many unknown programs were left open, or null when it didn't check.
     /// </summary>
-    public int? UpdateConfigAndCheckPrograms(Func<LimiterConfig, LimiterConfig> change, DateTimeOffset now, bool check = false)
+    /// <param name="unknown">Programs nobody could say anything about, which are left open as well, running or not.</param>
+    public int? UpdateConfigAndCheckPrograms(Func<LimiterConfig, LimiterConfig> change, DateTimeOffset now, bool check = false, IReadOnlyList<string>? unknown = null)
     {
         LimiterConfig before;
         CategoryList categories;
@@ -1019,7 +1031,7 @@ public sealed class LimiterRuntime
         {
             // Reads many files, so not while holding the lock.
             // The pretend PC used to test the phone app (tools/FakePc) has none to look at.
-            found = OperatingSystem.IsWindows() ? RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor) : new();
+            found = OperatingSystem.IsWindows() ? RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor, unknown) : new();
             UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
         }
         finally
@@ -1280,11 +1292,16 @@ public sealed class LimiterRuntime
         _todayAt = DateTimeOffset.MinValue;
     }
 
+    /// <summary>The installed programs have been listed and sorted since FocusGuard started.</summary>
+    public bool AppsLookedAt { get => _appsLookedAt; private set => _appsLookedAt = value; }
+    private volatile bool _appsLookedAt;
+
     /// <summary>
     /// Sorting the apps already on a new PC is part of setting it up, so none of that counts as a change to look at.
     /// </summary>
     public void FirstLookDone()
     {
+        AppsLookedAt = true;
         lock (_gate) if (_state.ChangesSeenUpTo is not null) return;
         UpdateState(s => s.ChangesSeenUpTo is null ? s with { ChangesSeenUpTo = TrustedClock.Now } : s);
         _todayAt = DateTimeOffset.MinValue;
@@ -1327,7 +1344,7 @@ public sealed class LimiterRuntime
 
     // ---------- What we found ----------
 
-    private int? _suggestionsWaiting;
+    private int? _suggestionsWaiting, _stillChecking, _stillUnknown, _toChoose;
 
     private List<string>? _sentPrograms;
 
@@ -1377,6 +1394,7 @@ public sealed class LimiterRuntime
         List<SeenApp> apps;
         LimiterConfig config;
         CategoryList categories;
+        var complete = AppsLookedAt;
         lock (_gate)
         {
             (config, categories) = (_config, _categories);
@@ -1413,7 +1431,8 @@ public sealed class LimiterRuntime
             }
             var facts = ProgramFiles.FactsFor(app.Path);
             var security = ProgramFiles.IsSecuritySoftware(app.Path);
-            var helper = !security && ProgramFiles.IsHelper(app.Path);
+            // One that is never closed, such as OneDrive's helpers, can still be on the list from an older version that did close it.
+            var helper = !security && (ProgramFiles.IsHelper(app.Path) || Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive));
             var package = ProgramFiles.TrustedPackage(app.Path);
             var store = StoreAnswerFor(app.Path);
             var key = UnknownPrograms.KeyOf(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher);
@@ -1432,9 +1451,14 @@ public sealed class LimiterRuntime
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
+            // The same test as for the programs that are running when blocking starts, so what a parent is told is what happens.
+            if (!decided && !known.AlwaysOpen && (!known.Known || known.What == ProgramGuide.NotFoundOutText) &&
+                RunningScan.MayLeaveOpen(app.Path, app.DisplayName, facts, ProgramFiles.Folders, categories, store)) items[^1] = items[^1] with { StaysOpen = true };
             if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
         }
-        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items, config.Groups);
+        lock (_gate)
+            (_suggestionsWaiting, _stillChecking, _stillUnknown, _toChoose) =
+                (ProgramGuide.Waiting(items, config.Groups), complete ? Learning.StillChecking(config, items) : null, items.Count(i => i.StaysOpen), ProgramGuide.ToChoose(items, config.Groups));
         return items;
     }
 
@@ -1536,10 +1560,12 @@ public sealed class LimiterRuntime
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
+                AppsLookedAt = AppsLookedAt,
                 DefaultGroup = _config.DefaultGroup,
                 Learning = _config.Learning is { } plan ? new LearningInfo
                 {
-                    StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until,
+                    StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until || Learning.IsEarly(_config, _state.LearningReadyAt, now),
+                    Early = Learning.IsEarly(_config, _state.LearningReadyAt, now), Checking = _stillChecking, Unknown = _stillUnknown, Choose = _toChoose,
                     NeedYou = _suggestionsWaiting, ToldAt = _state.LearningToldAt,
                 } : null,
                 SendUnknown = _config.SendUnknown,

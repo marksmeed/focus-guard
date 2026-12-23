@@ -483,6 +483,64 @@ Restart-Service FocusGuard -Force -ErrorAction SilentlyContinue
 Start-Sleep 8
 Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | Where-Object count -eq 0) }
 
+# AI helpers, with everything else allowed: open until homework mode starts, and none of them in it. These are the real sites.
+Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
+$aiSettings = @{ GeminiSettings = 1; AIModeSettings = 1; SearchContentSharingSettings = 1; HelpMeWriteSettings = 2 }
+function AiButtonsOff { $key = Get-Item $chromeKey; -not ($aiSettings.Keys | Where-Object { $key.GetValue($_) -ne $aiSettings[$_] }) }
+function InPage([string] $url, [string] $script) {
+    $tab = Tabs | Where-Object { $_.url -like $url } | Select-Object -First 1
+    if (-not $tab) { Write-Host "      no tab at $url"; return }
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $none = [Threading.CancellationToken]::None
+        $socket.ConnectAsync($tab.webSocketDebuggerUrl, $none).Wait(5000) | Out-Null
+        $bytes = [Text.Encoding]::UTF8.GetBytes((@{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5))
+        $socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $none).Wait(5000) | Out-Null
+        $answer = New-Object byte[] 65536
+        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($answer), $none)
+        if ($got.Wait(5000)) { Write-Host "      $([Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count))" }
+    }
+    finally { $socket.Dispose() }
+}
+function AiModeShowing { [bool](Tabs | Where-Object { $_.url -match 'google\.com/search\?.*udm=50' -and $_.title -notmatch '^(www\.)?google\.com' }) }
+Start-Sleep 8
+Check 'AI: the browser''s own AI buttons are left alone at other times' 10 { $null -eq (Get-Item $chromeKey).GetValue('GeminiSettings') }
+Open 'https://gemini.google.com/app'
+Check 'AI: Gemini opens at other times' 40 { Tabs | Where-Object { $_.url -match '^https://(gemini|accounts)\.google\.com/' -and $_.title -and $_.title -notmatch '^gemini\.google\.com' } }
+# An AI helper's own program goes with the websites.
+$claude = Join-Path $env:LOCALAPPDATA 'AnthropicClaude\claude.exe'
+New-Item -ItemType Directory -Force (Split-Path $claude) | Out-Null
+Copy-Item "$env:windir\System32\ping.exe" $claude
+Start-Process $claude -ArgumentList '-n 600 127.0.0.1' -WindowStyle Hidden
+Start-Sleep 8
+Check 'AI: a helper''s own program runs at other times' 5 { Get-Process claude -ErrorAction SilentlyContinue }
+Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 20 } | Out-Null
+Check 'AI: homework mode turns off the browser''s own AI buttons' 10 { AiButtonsOff }
+Check 'AI: homework mode closes a helper''s own program' 90 { -not (Get-Process claude -ErrorAction SilentlyContinue) }
+Check 'AI: Gemini is closed when homework mode starts' 90 { BlockedPage 'gemini.google.com' }
+foreach ($site in 'chatgpt.com', 'claude.ai', 'copilot.microsoft.com') {
+    Open "https://$site/"
+    Check "AI: $site is blocked in homework mode" 30 { BlockedPage $site }
+}
+Open 'https://www.google.com/search?q=volcano&udm=50'
+Check 'AI: Google''s AI Mode is blocked in homework mode' 30 { (Tabs | Where-Object { $_.url -match 'udm=50' }) -and -not (AiModeShowing) }
+Shot 'ai-mode-blocked'
+Open 'https://www.google.com/'
+Check 'AI: Google itself still opens' 40 { HasTab 'Google' }
+# Google changes the address of the page that is open, without loading a new one.
+InPage 'https://www.google.com/' "history.pushState(null, '', '/search?q=glacier&udm=50'); document.title = 'glacier - AI'"
+Check 'AI: AI Mode started inside a page is closed' 60 { -not (HasTab 'glacier - AI') }
+OpenTabs
+Open 'chrome://policy'
+Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?chrome://policy" | Out-Null
+Start-Sleep 4
+Shot 'ai-policies'
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'AI: the browser''s own AI buttons are back after homework mode' 20 { $null -eq (Get-Item $chromeKey).GetValue('GeminiSettings') }
+Start-Sleep 10 # Until the browser has read its new rules. A page it blocked before that stays on screen.
+Open 'https://chatgpt.com/'
+Check 'AI: chatgpt.com is back after homework mode' 40 { Tabs | Where-Object { $_.url -match '^https://chatgpt\.com/' -and $_.title -and $_.title -notmatch '^chatgpt\.com' } }
+
 # With sites on no list blocked, a school site opens by itself. This one is on the public list of games as well.
 Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null
 Start-Sleep 8

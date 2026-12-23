@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Signs one of the lists that PCs download between releases. PCs only take a list with a higher "version" than theirs.
-# Usage: tools/sign-list.sh <signing-key.pem> app-categories|known-programs|school-sites
+# Usage: tools/sign-list.sh <signing-key.pem> app-categories|known-programs|school-sites|ai-sites
 # Output in out/release/: <list>.json and <list>.json.sig. Upload both to public_html/updates/, the .sig first.
 set -euo pipefail
 key="${1:?signing key .pem}"
-list="${2:?app-categories, known-programs or school-sites}"
+list="${2:?app-categories, known-programs, school-sites or ai-sites}"
 cd "$(dirname "$0")/.."
 out=out/release
 mkdir -p "$out"
