@@ -268,11 +268,12 @@ internal sealed class ParentForm : ChromeForm
         var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.Accent };
         foreach (var (key, glyph, text) in new[]
                  {
-                     ("now", Theme.Glyph.Home, "Now"), ("found", Theme.Glyph.Search, "What we found"), ("apps", Theme.Glyph.Apps, "Apps"),
-                     ("websites", Theme.Glyph.Globe, "Websites"),
+                     // What a parent checks most comes first: Now, Requests, Activity, then the rules (Mark's order).
+                     ("now", Theme.Glyph.Home, "Now"), ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
+                     ("apps", Theme.Glyph.Apps, "Apps"),
+                     ("found", Theme.Glyph.Search, "What we found"), ("websites", Theme.Glyph.Globe, "Websites"),
                      ("schedule", Theme.Glyph.Calendar, "Schedule"), ("homework", Theme.Glyph.Book, "Homework"),
                      ("pctime", Theme.Glyph.Clock, PcHours.Name),
-                     ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
                      ("about", Theme.Glyph.Info, "About"),
