@@ -66,7 +66,7 @@ public static class HomeworkRules
     public static LimiterConfig SetRule(LimiterConfig config, string? ruleId, bool allow)
     {
         if (config.Rules.All(r => r.Id != ruleId)) throw new ArgumentException("That is no longer on the list.");
-        return config with { Rules = config.Rules.Select(r => r.Id == ruleId ? r with { AllowInHomework = Choice(config, allow, r.Group, r.GroupId) } : r).ToList() };
+        return config with { Rules = config.Rules.Select(r => r.Id == ruleId ? r with { AllowInHomework = Choice(config, allow, r.Group, r.GroupId), FollowsAiHelpers = false } : r).ToList() };
     }
 
     /// <summary>A website, or a ready-made group of them ("group:school"). A website on no list gets a rule, in the group it was in.</summary>

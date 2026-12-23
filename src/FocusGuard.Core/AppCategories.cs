@@ -46,7 +46,11 @@ public sealed record Suggestion(string GroupId, SuggestionSource Source);
 
 /// <summary>An app to think about sorting: its path, its name, and its Microsoft Store category if it has one.</summary>
 /// <param name="Publisher">Who signed it. This and the fingerprint are only needed when <see cref="AppCategories.MayBeTool"/>.</param>
-public sealed record AppToSort(string Path, string DisplayName, string? StoreCategory = null, string? Publisher = null, string? Sha256 = null);
+public sealed record AppToSort(string Path, string DisplayName, string? StoreCategory = null, string? Publisher = null, string? Sha256 = null)
+{
+    /// <summary>The full name of the Store package it is in, only when Windows itself says so.</summary>
+    public string? Package { get; init; }
+}
 
 /// <summary>An app FocusGuard put in a group, why, and the rule it made for it.</summary>
 public sealed record SortedApp(string Name, string GroupName, SuggestionSource Source, string RuleId);
@@ -192,6 +196,14 @@ public static class AppCategories
             // One that was only left open for now is sorted as soon as the list knows it.
             var waiting = RunningScan.RuleFor(config, app.Path);
             if (engine.MatchApp(new AppInfo(app.Path, app.Publisher, app.Sha256)) is { } rule && rule.Id != waiting?.Id) continue;
+            if (AiApps.RuleFor(config, app, list) is { } helper)
+            {
+                if (OwnChanges.WasUndone(config, app)) continue;
+                if (waiting is not null) config = config with { Rules = config.Rules.Where(r => r.Id != waiting.Id).ToList() };
+                config = Append(config, helper with { Replaced = waiting });
+                sorted.Add(new SortedApp(Name(app), SiteListGroups.Ai.Name, SuggestionSource.KnownApp, config.Rules[^1].Id));
+                continue;
+            }
             if (Suggest(list, app) is not { } suggestion || OwnChanges.WasUndone(config, app)) continue;
             if (config.Groups.FirstOrDefault(g => g.Id == suggestion.GroupId) is not { } group) continue;
             // A parent's own group with that name can have times, where a tool would close.
@@ -247,6 +259,11 @@ public static class AppCategories
             _ when StorePackage(path) is { } package => rule with { PathContains = new() { package } },
             _ => rule with { ExeNames = new() { exe }, Folders = AppFolders.Of(path) is { Length: > 0 } f ? new() { f } : new() },
         };
+        return Append(config, rule);
+    }
+
+    private static LimiterConfig Append(LimiterConfig config, Rule rule)
+    {
         var baseId = new string(rule.Name.ToLowerInvariant().Select(c => char.IsAsciiLetterOrDigit(c) ? c : '-').ToArray()).Trim('-');
         if (baseId.Length == 0) baseId = "app";
         var id = baseId;

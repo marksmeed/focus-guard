@@ -13,7 +13,8 @@ internal static class RunningPrograms
     };
 
     /// <summary>The ones FocusGuard doesn't know and may leave open (see <see cref="RunningScan"/>).</summary>
-    public static List<FoundProgram> Unknown(Func<int, bool> isLimited, CategoryList categories, Func<string, string?> storeCategory)
+    /// <param name="also">Programs to look at even when they aren't running.</param>
+    public static List<FoundProgram> Unknown(Func<int, bool> isLimited, CategoryList categories, Func<string, string?> storeCategory, IReadOnlyList<string>? also = null)
     {
         var found = new Dictionary<string, FoundProgram>(StringComparer.OrdinalIgnoreCase);
         void Look(string path, Func<bool> isHelper)
@@ -41,7 +42,7 @@ internal static class RunningPrograms
                 // What was read only counts if the program's own file was there the whole time.
                 if (NativeMethods.RunsFrom(id, path) != OwnFile.Yes || ProgramFiles.KeyFor(path) != stamp) found.Remove(path);
             }
-        foreach (var path in StartingWithWindows()) Look(path, () => ProgramFiles.IsHelper(path));
+        foreach (var path in StartingWithWindows().Concat((also ?? Array.Empty<string>()).Where(File.Exists))) Look(path, () => ProgramFiles.IsHelper(path));
         return found.Values.ToList();
     }
 

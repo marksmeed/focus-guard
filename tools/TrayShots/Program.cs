@@ -49,6 +49,15 @@ internal static class Program
         SaveWindow("now-learning", form, check: false);
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
         SaveWindow("now-learning-finished", form, check: false);
+        // Everything was checked before the days were over: with suggestions, in a small window, and with nothing left to do.
+        var ready = learning with { Learning = learning.Learning! with { Finished = true, Early = true, NeedYou = 14, Unknown = 2, Choose = 3 } };
+        form.ShowStatus(ready);
+        SaveWindow("now-ready", form, check: false);
+        form.Size = form.MinimumSize;
+        SaveWindow("now-ready-narrow", form, check: false);
+        form.Size = size;
+        form.ShowStatus(ready with { Learning = ready.Learning! with { NeedYou = 0, Unknown = 0, Choose = 0 } });
+        SaveWindow("now-ready-nothing-left", form, check: false);
         form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
         SaveWindow("now-learning-homework", form, check: false);
         var apps = (AppsPage)typeof(ParentForm).GetField("_apps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
@@ -208,6 +217,9 @@ internal static class Program
         Check("handling", pages["handling"]);
         ((ScrollableControl)pages["handling"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("handling-bottom", form, check: false);
+        showPage.Invoke(form, new object[] { "webrules" });
+        Save("webrules");
+        Check("webrules", pages["webrules"]);
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
         Check("settings", pages["settings"]);
@@ -301,7 +313,7 @@ internal static class Program
             popUp.Show();
             SaveWindow("many-closed", popUp, check: false); // Its list scrolls.
         }
-        using (var pin = new PinPromptDialog(about: "This allows 12 things for 15 minutes: " + string.Join(", ", Enumerable.Range(1, 12).Select(i => $"A program with quite a long name no. {i}")) + "."))
+        using (var pin = new PinPromptDialog("This allows 12 things for 15 minutes: " + string.Join(", ", Enumerable.Range(1, 12).Select(i => $"A program with quite a long name no. {i}")) + "."))
         {
             pin.Show();
             SaveWindow("pin-several", pin);
@@ -335,6 +347,16 @@ internal static class Program
             SaveWindow("time-left-pc", bar);
             bar.Set(new(), null);
             if (bar.Visible) Fault("time-left: it stays after nothing is closing");
+            using (var example = BlockedDialog.Example(null))
+            {
+                example.Show();
+                SaveWindow("example-message", example);
+                foreach (var (name, action) in new[] { ("example-asked", "AskAsync"), ("example-parent", "ParentAllowAsync") })
+                {
+                    typeof(BlockedDialog).GetMethod(action, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(example, null);
+                    SaveWindow(name, example);
+                }
+            }
             using (var popUp = new BlockedDialog())
             {
                 popUp.Add(new[] { new NoticeItem("game", "Minecraft", NoticeKind.EndingSoon) { ClosesAt = DateTimeOffset.Now.AddMinutes(5) } });

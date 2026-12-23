@@ -83,6 +83,14 @@ public sealed class UpdateService : BackgroundService
             }
             try
             {
+                await RefreshAiSitesAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogWarning(ex, "Could not refresh the list of AI helpers; keeping the last good one");
+            }
+            try
+            {
                 await CheckAndInstallAsync(stoppingToken, reopenParent);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -151,6 +159,24 @@ public sealed class UpdateService : BackgroundService
         SchoolSites.Use(list);
         _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of school sites", list.Version);
+    }
+
+    /// <summary>Downloads a newer signed list of AI helpers, if there is one.</summary>
+    private async Task RefreshAiSitesAsync(CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = AiSites.MaxBytes };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+        var signed = await FetchSignedAsync(http, Updates.AiSitesUrl, Updates.AiSitesUrl + ".sig", "list of AI helpers", ct);
+        if (signed is null) return;
+        _runtime.ListsCheckedAt = TrustedClock.Now;
+        var (data, sig, _) = signed.Value;
+        var list = AiSites.Parse(data);
+        if (list.Version <= AiSites.Current.Version) return;
+        _store.SaveDownloadedAiSites(data, sig);
+        var before = AiSites.Current;
+        AiSites.Use(list);
+        _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
+        _log.LogInformation("Using version {Version} of the list of AI helpers", list.Version);
     }
 
     private async Task CheckAndInstallAsync(CancellationToken ct, bool reopenParent)

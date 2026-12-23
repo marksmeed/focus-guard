@@ -46,7 +46,8 @@ public static class DefaultConfig
             changed = true;
             return updated;
         }).ToList();
-        return AppGroups.AddUtilities(AddStarterApps(changed ? config with { Rules = rules } : config));
+        config = AppGroups.AddUtilities(AddStarterApps(changed ? config with { Rules = rules } : config));
+        return config.AiHelpersStarted ? config : config with { AiHelpersStarted = true };
     }
 
     /// <summary>

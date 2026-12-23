@@ -31,6 +31,7 @@ public sealed class LearningService : BackgroundService
     private readonly ILogger<LearningService> _log;
     private readonly long _started = Environment.TickCount64;
     private long _countedAt = long.MinValue / 2;
+    private bool _lookedAt;
     private long _sendAt;
     private DateTimeOffset? _nothingToSendSince;
     private (bool Soon, DateTimeOffset? From) _yes;
@@ -74,16 +75,25 @@ public sealed class LearningService : BackgroundService
 
     private void FollowLearning(DateTimeOffset now)
     {
-        var tell = Learning.ShouldTell(_runtime.Config, _runtime.State.LearningToldAt, now);
-        if (!tell && Environment.TickCount64 - _countedAt < CountEvery.TotalMilliseconds) return;
-        _countedAt = Environment.TickCount64;
+        var tell = Learning.ShouldTell(_runtime.Config, _runtime.State.LearningToldAt, now, _runtime.State.LearningReadyAt);
+        var looked = _runtime.AppsLookedAt;
+        if (!tell && looked == _lookedAt && Environment.TickCount64 - _countedAt < CountEvery.TotalMilliseconds) return;
+        (_countedAt, _lookedAt) = (Environment.TickCount64, looked);
         var found = _runtime.WhatWeFound(now);
+        var config = _runtime.Config;
+        if (looked && !Learning.IsEarly(config, _runtime.State.LearningReadyAt, now) && now < config.Learning?.Until && Learning.IsReady(config, found, now))
+        {
+            _runtime.UpdateState(s => s with { LearningReadyAt = now });
+            tell = Learning.ShouldTell(config, _runtime.State.LearningToldAt, now, now);
+        }
         if (!tell) return;
+        var early = Learning.IsEarly(config, _runtime.State.LearningReadyAt, now);
         _runtime.UpdateState(s => s with { LearningToldAt = now });
-        var text = Learning.FinishedText(ProgramGuide.Waiting(found, _runtime.Config.Groups));
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Learning mode", text));
-        _pipe.Phones?.Tell("Learning has finished", text + " Programs on no list stay open until you start blocking, in the Parent panel on the PC.");
-        _log.LogInformation("Learning has finished; told the parent");
+        var (waiting, unknown, choose) = (ProgramGuide.Waiting(found, config.Groups), found.Count(i => i.StaysOpen), ProgramGuide.ToChoose(found, config.Groups));
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Learning mode", early ? Learning.ReadyText(waiting, unknown, choose) : Learning.FinishedText(waiting, choose)));
+        if (early) _pipe.Phones?.Tell(Learning.ReadyTitle, Learning.ReadyText(waiting, unknown, choose, Environment.MachineName) + (waiting + unknown + choose > 0 ? " Open FocusGuard to start." : ""));
+        else _pipe.Phones?.Tell("Learning has finished", Learning.FinishedText(waiting, choose) + " Unsorted programs stay open until you start blocking.");
+        _log.LogInformation("Blocking can start; told the parent");
     }
 
     /// <summary>
@@ -145,6 +155,7 @@ public sealed class LearningService : BackgroundService
         _store.SaveProgramAnswers(file);
         _log.LogInformation("Collected answers about {Count} programs", answers.Answers.Count);
         await Task.Run(() => _runtime.WhatWeFound(now), ct); // Counts the suggestions again.
+        _countedAt = long.MinValue / 2; // These may be the last ones learning was waiting for.
     }
 
     private bool MaySend(DateTimeOffset now) => _runtime.Config is { SendUnknown: true, SendUnknownFrom: { } from } && now >= from;

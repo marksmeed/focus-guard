@@ -54,8 +54,9 @@ public sealed class SeenSitesTracker
     /// <param name="open">False for a site only known to be in a tab that isn't showing, which is noted once and isn't a visit.</param>
     public bool Observe(string host, DateTimeOffset now, SiteLists? lists = null, bool open = true)
     {
-        host = SiteNames.HostOf(host);
-        var site = SiteLists.NameFor(host, lists);
+        // An AI helper can be a part of a site: Google's AI Mode isn't the same as Google.
+        var part = AiSites.Current.Find(host) is var (_, entry) && entry.Contains('/') ? entry : null;
+        var site = part ?? SiteLists.NameFor(SiteNames.HostOf(host), lists);
         if (_sites.TryGetValue(site, out var seen))
         {
             if (!open) return false;
@@ -77,7 +78,7 @@ public sealed class SeenSitesTracker
     public List<SiteSummary> Summarise(LimiterConfig config, DateTimeOffset now, SiteLists? lists = null)
     {
         var engine = new RuleEngine(config, new LimiterState(), lists: lists);
-        var seen = Snapshot(now).Select(s => (Seen: s, Rule: engine.MatchSite(s.Site))).ToList();
+        var seen = Snapshot(now).Select(s => (Seen: s, Rule: engine.RuleForSite(s.Site))).ToList();
         var list = new List<SiteSummary>();
         foreach (var rule in config.Rules.Where(r => r.Kind == RuleKind.Site && r.Domains.Count > 0))
         {

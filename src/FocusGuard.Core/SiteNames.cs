@@ -67,7 +67,20 @@ public static class SiteNames
         }
         if (FromAddress(SitePart.Match(text).Value) is not { } host) return null; // The path may have spaces in it.
         var path = PathOf(text);
+        if (AiSearch(host, path, text) is { } helper) return helper;
         return path.Length > 200 ? host + path[..200] : host + path;
+    }
+
+    /// <summary>
+    /// The AI helper that a search page is, or null. Google's AI Mode is a search with "udm=50" in its address, in every country,
+    /// and DuckDuckGo's chat one with "ia=chat". That is all that is looked at here, and never the words searched for.
+    /// </summary>
+    private static string? AiSearch(string host, string path, string address)
+    {
+        bool Asks(string setting) => address.Split('#')[0].Split('?', 2) is [_, var question] && question.Split('&').Any(p => Uri.UnescapeDataString(p) == setting);
+        bool At(string part) => RuleEngine.IsPathUnder(path, part);
+        if (SearchWords.IsGoogle(host) ? At("/ai") || Asks("udm=50") : SearchWords.IsUnderGoogle(host) && Asks("udm=50")) return AiSites.GoogleAiMode;
+        return IsUnder(host, "duckduckgo.com") && (At("/chat") || At("/aichat") || Asks("ia=chat")) ? AiSites.DuckAi : null;
     }
 
     /// <summary>
@@ -95,6 +108,8 @@ public static class SiteNames
     public static string? ToAdd(string? address)
     {
         if (GoogleSite.Match(address?.Trim() ?? "") is { Success: true } site) return Key("sites.google.com/" + site.Groups[3].Value);
+        // A part of a site that is an AI helper, such as Google's AI Mode, isn't the whole site either.
+        if (PageFromAddress(address) is { } page && AiSites.Current.Find(page) is var (_, entry) && entry.Contains('/')) return entry;
         var host = FromAddress(address);
         return host == "sites.google.com" && PathOf(address!).Length > 0 ? null : host;
     }
@@ -152,6 +167,7 @@ public static class SiteNames
         SavedPages => "Web pages saved on this PC",
         ExtensionPages => "Pages inside browser extensions",
         LocalPages => "Pages with no website (on this PC)",
+        _ when site.Contains('/') && AiSites.Current.Find(site) is var (helper, entry) && entry == site => helper.Name,
         _ when ExtensionId(site) is { } id => BrowserExtensions.NameOf(id) is { } name ? $"{name} (browser extension)" : $"Browser extension {id[..6]}…",
         _ => site,
     };
@@ -182,6 +198,6 @@ public static class SiteNames
 
     /// <summary>The site in such an id, or null for any other id.</summary>
     public static string? FromId(string? id) =>
-        id is not null && id.StartsWith(Prefix, StringComparison.Ordinal) && FromAddress(id[Prefix.Length..]) is { } site
-        && id == Prefix + site ? site : null;
+        id is not null && id.StartsWith(Prefix, StringComparison.Ordinal) && id[Prefix.Length..] is var site
+        && (FromAddress(site) == site || AiSites.Current.Sites.Contains(site)) ? site : null;
 }

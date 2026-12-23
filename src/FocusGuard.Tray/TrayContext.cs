@@ -91,28 +91,48 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, "FocusGuard", Learning.FinishedText(learning.NeedYou ?? 0) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
+        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
     }
 
-    private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2);
-    private static readonly string OpenParentFlag = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard", "tray", "open-parent.flag");
+    private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2), _exampleHandled = DateTime.UtcNow.AddMinutes(-2);
+    private static readonly string TrayNotes = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FocusGuard", "tray");
+    private static readonly string OpenParentFlag = Path.Combine(TrayNotes, "open-parent.flag");
+    // For this session only: the child may be signed in as well.
+    private static readonly string ExampleFlag = Path.Combine(TrayNotes, $"show-example-{System.Diagnostics.Process.GetCurrentProcess().SessionId}.flag");
+    private BlockedDialog? _example;
+
+    /// <summary>True once for each note newer than the last one seen.</summary>
+    private static bool IsNew(string flag, ref DateTime handled)
+    {
+        try
+        {
+            if (!File.Exists(flag)) return false;
+            var written = File.GetLastWriteTimeUtc(flag);
+            if (written <= handled) return false;
+            handled = written;
+            return true;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// "See it work" in Setup. Anyone can leave this note, so it only ever shows an example, with nothing in it from the
+    /// note itself, and the example can't ask for or allow anything.
+    /// </summary>
+    private void ShowExampleIfSetupAsked()
+    {
+        if (!IsNew(ExampleFlag, ref _exampleHandled)) return;
+        if (_example is not { IsDisposed: false }) (_example = BlockedDialog.Example(_status)).Show();
+        QuietTop.Raise(_example);
+    }
 
     /// <summary>Setup leaves a note when it finishes, so the Parent panel opens straight away to sort the apps.</summary>
     private async Task OpenParentIfSetupAskedAsync()
     {
-        try
-        {
-            if (!File.Exists(OpenParentFlag)) return;
-            var written = File.GetLastWriteTimeUtc(OpenParentFlag);
-            if (written <= _openParentHandled) return;
-            _openParentHandled = written;
-        }
-        catch
-        {
-            return;
-        }
-        await OpenParentAsync();
+        if (IsNew(OpenParentFlag, ref _openParentHandled)) await OpenParentAsync();
     }
 
     private async Task RefreshAsync()
@@ -151,6 +171,7 @@ internal sealed class TrayContext : ApplicationContext
                 $"Installing version {version}. FocusGuard will close and open again in about a minute.", ToolTipIcon.Info);
         }
         _parentForm?.ShowStatus(_status);
+        ShowExampleIfSetupAsked();
         await OpenParentIfSetupAskedAsync();
     }
 
@@ -307,7 +328,7 @@ internal sealed class TrayContext : ApplicationContext
         string? error = null;
         while (true)
         {
-            using var prompt = new PinPromptDialog(error);
+            using var prompt = new PinPromptDialog("This opens the Parent panel, where every rule can be changed.", error);
             if (prompt.ShowDialog() != DialogResult.OK) return null;
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.VerifyPin, Pin = prompt.Pin });
             if (response.Ok) return prompt.Pin;

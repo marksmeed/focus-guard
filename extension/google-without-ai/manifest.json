@@ -1,0 +1,57 @@
+{
+  "manifest_version": 3,
+  "name": "Google without AI answers",
+  "version": "1.0",
+  "description": "Shows Google's plain web results, without AI answers, while FocusGuard asks for it.",
+  "minimum_chrome_version": "111",
+  "permissions": [
+    "declarativeNetRequest",
+    "storage"
+  ],
+  "host_permissions": [
+    "*://*.google.com/*",
+    "*://*.google.co.uk/*",
+    "*://*.google.ie/*",
+    "*://*.google.de/*",
+    "*://*.google.fr/*",
+    "*://*.google.es/*",
+    "*://*.google.it/*",
+    "*://*.google.nl/*",
+    "*://*.google.pl/*",
+    "*://*.google.pt/*",
+    "*://*.google.be/*",
+    "*://*.google.at/*",
+    "*://*.google.ch/*",
+    "*://*.google.dk/*",
+    "*://*.google.se/*",
+    "*://*.google.no/*",
+    "*://*.google.fi/*",
+    "*://*.google.cz/*",
+    "*://*.google.gr/*",
+    "*://*.google.hu/*",
+    "*://*.google.ro/*",
+    "*://*.google.ca/*",
+    "*://*.google.com.au/*",
+    "*://*.google.co.nz/*",
+    "*://*.google.co.in/*",
+    "*://*.google.co.za/*",
+    "*://*.google.com.br/*",
+    "*://*.google.com.mx/*",
+    "*://*.google.co.jp/*"
+  ],
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "storage": {
+    "managed_schema": "settings.json"
+  },
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "web-results",
+        "enabled": false,
+        "path": "rules.json"
+      }
+    ]
+  }
+}

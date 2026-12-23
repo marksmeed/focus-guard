@@ -51,9 +51,11 @@ public static class SiteRules
         {
             var taken = rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key).ToHashSet();
             var known = SiteCatalog.Find(host);
-            var domains = (known?.Domains ?? new[] { host }).Where(d => !taken.Contains(d)).ToArray();
+            // A parent's choice for ChatGPT is for every address it has.
+            var helper = known is null ? AiSites.Current.Helpers.FirstOrDefault(h => h.Sites.Contains(host)) : null;
+            var domains = (known?.Domains ?? helper?.Sites.ToArray() ?? new[] { host }).Where(d => !taken.Contains(d)).ToArray();
             if (taken.Count + domains.Length > MaxDomains) throw new ArgumentException($"The list is full ({MaxDomains} websites). Remove some first.");
-            rules.Insert(0, NewRule(rules, known?.Name ?? SiteNames.Display(host), domains));
+            rules.Insert(0, NewRule(rules, known?.Name ?? helper?.Name ?? SiteNames.Display(host), domains));
             index = 0;
         }
         var rule = rules[index];

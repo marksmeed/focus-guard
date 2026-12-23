@@ -24,6 +24,7 @@ public sealed class Store
     public string CategoriesPath => Path.Combine(Directory, "app-categories.json");
 
     public string SchoolSitesPath => Path.Combine(Directory, "school-sites.json");
+    public string AiSitesPath => Path.Combine(Directory, "ai-sites.json");
     public string KnownProgramsPath => Path.Combine(Directory, "known-programs.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
@@ -145,6 +146,8 @@ public sealed class Store
 
     public SchoolSites? LoadDownloadedSchoolSites() => LoadSigned(SchoolSitesPath, SchoolSites.Parse);
 
+    public AiSites? LoadDownloadedAiSites() => LoadSigned(AiSitesPath, AiSites.Parse);
+
     /// <summary>The downloaded answers about programs, if there are any and their signature is still valid.</summary>
     public ProgramAnswers? LoadProgramAnswers(string publicKey = ProgramAnswers.PublicKey)
     {
@@ -177,6 +180,8 @@ public sealed class Store
     public void SaveDownloadedKnownPrograms(byte[] data, byte[] signature) => SaveSigned(KnownProgramsPath, data, signature);
 
     public void SaveDownloadedSchoolSites(byte[] data, byte[] signature) => SaveSigned(SchoolSitesPath, data, signature);
+
+    public void SaveDownloadedAiSites(byte[] data, byte[] signature) => SaveSigned(AiSitesPath, data, signature);
 
     private void SaveSigned(string path, byte[] data, byte[] signature)
     {

@@ -394,6 +394,7 @@ public sealed class PhoneLink
             case IpcCommands.ClearOverrides:
             case IpcCommands.DeclineRequest:
             case IpcCommands.SetEnabled:
+            case IpcCommands.EndLearning:
             case IpcCommands.SetDefaultGroup:
             case IpcCommands.SetPin:
             case IpcCommands.SetWebsites:

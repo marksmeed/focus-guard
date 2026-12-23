@@ -6,6 +6,11 @@ on:
   pull_request:
     paths: ['src/FocusGuard.Tray/**', 'src/FocusGuard.Setup/**', 'tests/e2e/screens.ps1', '.github/workflows/screens.yml']
   workflow_dispatch:
+    inputs:
+      show:
+        description: Pictures to print into the log, by name, separated by commas
+        required: false
+        default: ''
 
 # A newer push makes an unfinished run pointless.
 concurrency:
@@ -32,6 +37,16 @@ jobs:
       - name: Take the pictures
         shell: pwsh
         run: tests/e2e/screens.ps1 -Setup out/setup/FocusGuard-Setup.exe -Out out/shots
+      # On a run started by hand, the pictures named in the run's input also go into the log, for reading where
+      # artifacts can't be downloaded.
+      - name: Pictures in the log
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.show != ''
+        shell: pwsh
+        run: |
+          foreach ($name in '${{ inputs.show }}'.Split(',')) {
+            $file = Join-Path out/shots "$($name.Trim()).png"
+            if (Test-Path $file) { "PICTURE $($name.Trim()) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))" }
+          }
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -4,7 +4,8 @@ namespace FocusGuard.Tray;
 
 /// <summary>
 /// The Parent panel's Websites page: turn website rules on, add a site, and sort sites into always allowed, a group's
-/// times or blocked. Sites that were opened and are on no list show as new, the same as apps.
+/// times or blocked. Sites that were opened and are on no list show as new, the same as apps. The choices about how
+/// websites are handled are on <see cref="RulesPage"/>, opened from the strip's Change button, as for apps.
 /// </summary>
 internal sealed class WebsitesPage : UserControl
 {
@@ -12,11 +13,15 @@ internal sealed class WebsitesPage : UserControl
     private readonly Func<IpcRequest, string, Task<bool>> _send;
 
     private readonly ToggleSwitch _on = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _stripOn = new();
+    private readonly RulesStrip _rules;
+    private readonly ParentForm.RadioCard _blockSites = new("Blocked (stricter)", "Any website not on a list is blocked. Best once you've sorted the websites.");
+    private readonly ParentForm.RadioCard _allowSites = new("Allowed, except websites I block", "Any website not on a list can be opened.");
+    private readonly GroupPicker _groups = new() { Width = 150 };
     private readonly Label _state = Theme.Label("", Theme.CardTitle);
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
-    private readonly Segmented _unlisted = new() { Width = 190 };
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
     private readonly SearchBox _search = new() { Width = 260 };
@@ -27,9 +32,20 @@ internal sealed class WebsitesPage : UserControl
     private int _filter;
     private StatusInfo? _status;
 
+    /// <summary>"Rules for websites": the switch, unsorted websites and the browser switches.</summary>
+    public Control RulesPage { get; }
+    /// <summary>The strip's Change button was pressed.</summary>
+    public event EventHandler? OpenRules;
+    /// <summary>"Back to websites" on the rules page.</summary>
+    public event EventHandler? Back;
+
     public WebsitesPage(Func<IpcRequest, string, Task<bool>> send)
     {
         _send = send;
+        _rules = new RulesStrip("Rules for websites", _stripOn);
+        _rules.Change.Click += (_, _) => OpenRules?.Invoke(this, EventArgs.Empty);
+        _stripOn.AccessibleName = "Website rules";
+        _stripOn.Toggled += async (_, _) => await ToggleAsync();
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
@@ -55,21 +71,24 @@ internal sealed class WebsitesPage : UserControl
         _addButton.Margin = Padding.Empty;
         _addButton.Height = addFrame.Height; // Level with the text box, top and bottom.
         addBox.Controls.AddRange(new Control[] { addFrame, _addButton });
-        var unlistedBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Right };
-        unlistedBox.Controls.Add(new Label { Text = "Sites on no list:", AutoSize = true, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 8, 8, 0) });
-        _unlisted.Margin = Padding.Empty;
-        unlistedBox.Controls.Add(_unlisted);
         addRow.Controls.Add(addBox, 0, 0);
-        addRow.Controls.Add(unlistedBox, 1, 0);
         _addButton.Click += (_, _) => ShowAddMenu();
         _add.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowAddMenu(); } };
-        _unlisted.SelectionChanged += async (_, _) =>
-        {
-            var group = (Group)_unlisted.SelectedValue!;
-            if (group == _status?.SiteDefaultGroup) return;
-            if (!await _send(new IpcRequest { Command = IpcCommands.SetSiteDefault, Group = group },
-                    group == Group.Always ? "Websites on no list are now allowed." : "Websites on no list are now blocked.")) ShowStatus(_status);
-        };
+
+        // The same first choice, drawn the same way, as on Rules for apps.
+        var unlisted = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var unlistedTitle = Theme.Label("Unsorted websites are", Theme.CardTitle);
+        unlistedTitle.Dock = DockStyle.Top;
+        var radios = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+        _blockSites.Dock = _allowSites.Dock = DockStyle.Fill;
+        radios.Controls.Add(_blockSites, 0, 0);
+        radios.Controls.Add(_allowSites, 1, 0);
+        _blockSites.Click += async (_, _) => await SetUnsortedAsync(Group.Blocked);
+        _allowSites.Click += async (_, _) => await SetUnsortedAsync(Group.Always);
+        unlisted.Controls.Add(radios);
+        unlisted.Controls.Add(unlistedTitle);
 
         // Two cards side by side, in the style of the website rules card above them.
         var browserCards = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -97,7 +116,7 @@ internal sealed class WebsitesPage : UserControl
             var block = !status.OtherBrowsersBlocked;
             if (!await _send(new IpcRequest { Command = IpcCommands.SetOtherBrowsers, Enabled = block },
                     block ? "Browsers that website rules can't reach are blocked, unless you allow one on the Apps page."
-                    : status.DefaultGroup == Group.Blocked ? "Turned off. Other browsers are still blocked for now, because apps on no list are."
+                    : status.DefaultGroup == Group.Blocked ? "Turned off. Other browsers are still blocked for now, because unsorted apps are."
                     : "Other browsers now open, and website rules don't work in them.")) ShowStatus(_status);
         };
         _gamesOff.AccessibleName = "Block the browsers' own games";
@@ -119,7 +138,14 @@ internal sealed class WebsitesPage : UserControl
         pillRow.Controls.Add(pills);
         header.Controls.Add(title);
         header.Controls.Add(searchHolder);
-        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Timed"), (3, "Blocked"), (4, "Unsorted"), (5, "Groups") })
+        // The same filters as Apps, in the same order, with the groups at the right.
+        _groups.Dock = DockStyle.Right;
+        _groups.Margin = Padding.Empty;
+        _groups.Chosen += (_, _) => Fill();
+        var groupsHolder = new Panel { Dock = DockStyle.Right, Width = 150, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
+        groupsHolder.Controls.Add(_groups);
+        pillRow.Controls.Add(groupsHolder);
+        foreach (var (i, text) in new[] { (0, "All"), (1, "Unsorted"), (2, "Allowed"), (3, "Blocked") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = i == 0 };
             pill.Click += (_, _) =>
@@ -158,6 +184,9 @@ internal sealed class WebsitesPage : UserControl
             menu.Show(times, new Point(0, times.Height));
         };
         buttons.Controls.AddRange(new Control[] { allow, times, block, remove });
+        // No space above or below the buttons, or the bar's padding cuts off their bottom edge.
+        buttons.Margin = Padding.Empty;
+        foreach (Control b in buttons.Controls) b.Margin = new Padding(8, 0, 0, 0);
         selection.Controls.Add(_selectionText, 0, 0);
         selection.Controls.Add(buttons, 1, 0);
         _selectionBar.Controls.Add(selection);
@@ -169,19 +198,37 @@ internal sealed class WebsitesPage : UserControl
         listArea.Controls.Add(gap);
         listArea.Controls.Add(_selectionBar);
 
-        var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
-        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var (control, type, size) in new (Control, SizeType, float)[]
-                 {
-                     (header, SizeType.Absolute, 50), (switchCard, SizeType.Absolute, 102), (browserCards, SizeType.Absolute, 74), (addRow, SizeType.Absolute, 42),
-                     (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100),
-                 })
+        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (addRow, SizeType.Absolute, 42),
+            (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100)));
+
+        var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
+        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
+        back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
+        var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 144), (switchCard, SizeType.Absolute, 102),
+            (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        rulesPage.AutoScroll = true;
+        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(460));
+        RulesPage = rulesPage;
+    }
+
+    private static TableLayoutPanel Stack(params (Control Control, SizeType Type, float Size)[] rows)
+    {
+        var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
+        t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        for (var i = 0; i < rows.Length; i++)
         {
-            rows.RowStyles.Add(new RowStyle(type, size));
-            control.Dock = DockStyle.Fill;
-            rows.Controls.Add(control);
+            t.RowStyles.Add(new RowStyle(rows[i].Type, rows[i].Size));
+            rows[i].Control.Dock = DockStyle.Fill;
+            t.Controls.Add(rows[i].Control, 0, i);
         }
-        Controls.Add(rows);
+        return t;
+    }
+
+    private async Task SetUnsortedAsync(Group group)
+    {
+        if (group == _status?.SiteDefaultGroup) return;
+        if (!await _send(new IpcRequest { Command = IpcCommands.SetSiteDefault, Group = group },
+                group == Group.Always ? "Unsorted websites are now allowed." : "Unsorted websites are now blocked.")) ShowStatus(_status);
     }
 
     private static TableLayoutPanel Columns(Color back)
@@ -204,7 +251,10 @@ internal sealed class WebsitesPage : UserControl
     {
         if (status is null) return;
         _status = status;
-        _on.Checked = status.WebsitesOn;
+        _on.Checked = _stripOn.Checked = status.WebsitesOn;
+        _rules.Say(RulesStrip.ForWebsites(status));
+        _blockSites.Checked = status.SiteDefaultGroup != Group.Always;
+        _allowSites.Checked = status.SiteDefaultGroup == Group.Always;
         _gamesOff.Checked = status.BrowserGamesOff;
         _othersBlocked.Checked = status.OtherBrowsersBlocked;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
@@ -215,7 +265,6 @@ internal sealed class WebsitesPage : UserControl
             : !status.Enabled
                 ? "Blocking is off, so nothing is blocked yet. Turn blocking on from the Now page."
                 : "Working in Chrome, Edge and Brave. " + Others(status);
-        _unlisted.SetItems(new[] { ("Blocked", (object)Group.Blocked), ("Allowed", (object)Group.Always) }, status.SiteDefaultGroup == Group.Always ? 1 : 0);
         _list.SetGroups(status.Groups);
         _list.NewFirst = _filter == 0;
         Fill();
@@ -234,23 +283,28 @@ internal sealed class WebsitesPage : UserControl
     {
         var all = _status?.Sites ?? new List<SiteSummary>();
         var fresh = all.Count(IsNew);
-        _filters[4].Text = fresh > 0 ? $"Unsorted ({fresh})" : "Unsorted";
+        _filters[1].Text = fresh > 0 ? $"Unsorted ({fresh})" : "Unsorted";
         var term = _search.Box.Text.Trim();
-        _list.SetApps(all.Where(s =>
-                (term.Length == 0 || s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || s.Domains.Any(d => d.Contains(term, StringComparison.OrdinalIgnoreCase))) &&
-                _filter switch
-                {
-                    1 => _status!.IsAlways(s.Group, s.GroupId),
-                    2 => s.Group == Group.Scheduled && !s.GroupAlways,
-                    3 => s.Group == Group.Blocked && !IsNew(s),
-                    4 => IsNew(s),
-                    5 => false,
-                    _ => true,
-                })
-            .Select(AsRow).Concat((_status?.SiteLists ?? new())
-                .Where(l => (term.Length == 0 || l.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) &&
-                    (_filter is 0 or 5 || (_filter == 1 && _status!.IsAlways(l.Group, l.GroupId)) || (_filter == 2 && l.Group == Group.Scheduled && !_status!.IsAlways(l.Group, l.GroupId)) || (_filter == 3 && l.Group == Group.Blocked)))
-                .Select(AsRow)).ToList());
+        var lists = _status?.SiteLists ?? new();
+        var sites = all.Where(s => term.Length == 0 || s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || s.Domains.Any(d => d.Contains(term, StringComparison.OrdinalIgnoreCase)))
+            .Where(s => _filter switch
+            {
+                1 => IsNew(s),
+                2 => !IsNew(s) && _status!.IsAlways(s.Group, s.GroupId),
+                3 => s.Group == Group.Blocked && !IsNew(s),
+                _ => true,
+            }).ToList();
+        var readyMade = lists.Where(l => term.Length == 0 || l.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase))
+            .Where(l => _filter == 0 || (_filter == 2 && _status!.IsAlways(l.Group, l.GroupId)) || (_filter == 3 && l.Group == Group.Blocked)).ToList();
+        // The groups box counts what the filter and search leave, as on Apps.
+        _groups.SetGroups(_status?.Groups ?? new(), sites.Count + readyMade.Count,
+            id => sites.Count(s => s.Group == Group.Scheduled && s.GroupId == id) + readyMade.Count(l => l.Group == Group.Scheduled && l.GroupId == id));
+        if (_groups.Selected is { } groupId)
+        {
+            sites = sites.Where(s => s.Group == Group.Scheduled && s.GroupId == groupId).ToList();
+            readyMade = readyMade.Where(l => l.Group == Group.Scheduled && l.GroupId == groupId).ToList();
+        }
+        _list.SetApps(sites.Select(AsRow).Concat(readyMade.Select(AsRow)).ToList());
         UpdateSelectionBar();
     }
 
@@ -265,7 +319,7 @@ internal sealed class WebsitesPage : UserControl
     private SeenApp AsRow(SiteListSummary l) => new()
     {
         Path = l.Id, DisplayName = l.Name, InHomework = l.InHomework, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
-        ExeName = l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
+        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"Ready-made group · {l.Count:N0} websites and their apps" : l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
     };
 
     /// <summary>Marks a row that goes by a ready-made group and not by a rule of its own.</summary>
@@ -295,7 +349,7 @@ internal sealed class WebsitesPage : UserControl
         if (others.Count > 0)
             notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
         else if (!status.OtherBrowsersBlocked && !status.OtherBrowsersFollowWebsites && !UnlistedBlocked(status))
-            notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them on this page.");
+            notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them under Rules for websites.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;

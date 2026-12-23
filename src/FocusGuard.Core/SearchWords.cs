@@ -13,6 +13,11 @@ public static class SearchWords
 {
     private const int MaxLength = 200;
 
+    internal static bool IsGoogle(string host) => Google.IsMatch(host);
+
+    /// <summary>A part of Google with a name of its own, such as images.google.com.</summary>
+    internal static bool IsUnderGoogle(string host) => host.IndexOf(".google.", StringComparison.Ordinal) is >= 0 and var at && IsGoogle(host[(at + 1)..]);
+
     private static readonly Regex Google = new(@"^google\.(com|[a-z]{2}|(co|com)\.[a-z]{2})$", RegexOptions.CultureInvariant);
 
     public static SiteSearch? FromAddress(string? address)

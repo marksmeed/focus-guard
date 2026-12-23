@@ -327,7 +327,7 @@ internal sealed class AppList : UserControl
             if (item.What.Length > 0) lines.Insert(0, item.What);
             if (item.Company is { } company) lines.Add($"Signed by {company}");
             if (!item.Decided && StageOf(item) is { Stage: not NameStage.None } name) lines.Add(Format.Of(name, item.Company is not null) + (name.CanWait ? " You don’t have to choose now." : ""));
-            if (item is { WouldClose: true, Decided: false }) lines.Add(IsClosedForNow(app, BlockingOn) ? "It’s on no list, so it is closed when it’s opened." : "Blocking would close this one.");
+            if (item is { WouldClose: true, Decided: false }) lines.Add(IsClosedForNow(app, BlockingOn) ? "It’s unsorted, so it is closed when it’s opened." : "Blocking would close this one.");
         }
         if (!CanChoose(app)) return string.Join(Environment.NewLine, lines);
         if (app.Starts > 0)
@@ -342,7 +342,7 @@ internal sealed class AppList : UserControl
         if (app.StartupStopped)
         {
             if (app.AutoSorted) lines.Add($"Put in {app.GroupName ?? "its group"} automatically");
-            lines.Add("Won't start with the PC. You can change this under How apps are handled.");
+            lines.Add("Won't start with the PC. You can change this under Rules for apps.");
         }
         if (SiteListGroups.FromId(app.Path) is not null)
             return "Checked on this PC against a list that is updated every day.\nA website you add yourself always goes by your own choice.";

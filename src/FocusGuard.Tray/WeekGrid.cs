@@ -33,6 +33,17 @@ internal sealed class WeekGrid : Control
     /// <summary>The colour of the painted times. The Homework page uses its own.</summary>
     public Color PaintColour { get; init; } = Theme.Accent;
 
+    private bool _dimmed;
+
+    /// <summary>Paints the times pale, for a page whose switch is off, so they don't look as if they're in use.</summary>
+    public bool Dimmed
+    {
+        get => _dimmed;
+        set { if (_dimmed == value) return; _dimmed = value; Invalidate(); }
+    }
+
+    private Color Painted => _dimmed ? Color.FromArgb((PaintColour.R + 2 * 255) / 3, (PaintColour.G + 2 * 255) / 3, (PaintColour.B + 2 * 255) / 3) : PaintColour;
+
     private readonly bool[,] _homework = new bool[7, Slots];
     private bool _hasHomework;
     private bool _worksInHomework;
@@ -191,7 +202,7 @@ internal sealed class WeekGrid : Control
             TextRenderer.DrawText(g, label, Theme.Hint, new Point((int)x - 2, 2), Theme.TextSecondary);
         }
 
-        using var on = new SolidBrush(PaintColour);
+        using var on = new SolidBrush(Painted);
         using var homework = new SolidBrush(HomeworkColour);
         using var off = new SolidBrush(Color.FromArgb(241, 245, 245));
         using var hover = new SolidBrush(Theme.AccentLight);
@@ -226,7 +237,7 @@ internal sealed class WeekGrid : Control
         var x = LabelWidth;
         var box = LogicalToDeviceUnits(12);
         var y = top + LogicalToDeviceUnits(8);
-        foreach (var (colour, text) in new[] { (PaintColour, "Allowed"), (HomeworkColour, _worksInHomework ? "Homework mode: this group works" : "Homework mode: this group is closed") })
+        foreach (var (colour, text) in new[] { (Painted, "Allowed"), (HomeworkColour, _worksInHomework ? "Homework mode: this group works" : "Homework mode: this group is closed") })
         {
             using var fill = new SolidBrush(colour);
             g.FillRectangle(fill, x, y, box, box);

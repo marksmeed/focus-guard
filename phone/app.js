@@ -415,6 +415,31 @@ const opensAt = d => {
   return `${time(d)} ${new Date(d).toDateString() === tomorrow.toDateString() ? 'tomorrow' : `on ${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })}`}`;
 };
 
+/** Learning is over and nothing else is going on, on a PC new enough to be told from here (it then says "early"). */
+const canStart = s => s.enabled && s.learning?.finished && 'early' in s.learning && s.mode === 'Normal' && !s.unlocks.length && !pcLocked(s);
+
+// The same words as Learning.MayClose and Learning.ReadyText on the PC.
+const mayClose = (choose, others) => !choose ? '' : choose === 1 ? ` 1 ${others ? 'other' : 'app'} may close until you choose what to do with it.`
+  : ` ${choose} ${others ? 'others' : 'apps'} may close until you choose what to do with them.`;
+
+function checkedText({ suggestions = 0, unknown = 0, choose = 0 }) {
+  const parts = [suggestions && (suggestions === 1 ? '1 suggestion is ready for you to accept' : `${suggestions} suggestions are ready for you to accept`),
+    unknown && (unknown === 1 ? '1 app is still unknown' : `${unknown} apps are still unknown`)].filter(Boolean);
+  return `We’ve checked the apps on ${pcName()}. ${parts.length ? `${parts.join(', and ')}.` : 'You can start blocking when you’re ready.'}${
+    unknown === 0 ? '' : unknown === 1 ? ' That one stays open until you decide.' : ` Those ${unknown} stay open until you decide.`}${mayClose(choose, suggestions + unknown > 0)}`;
+}
+
+/** Always says first what will happen. It only makes the rules stricter, so it needs no PIN. */
+function startBlocking() {
+  const target = pc;
+  const { learning, defaultGroup } = now();
+  const waiting = learning.suggestions ? `${learning.suggestions === 1 ? '1 suggestion is' : `${learning.suggestions} suggestions are`} still waiting in the Parent panel on the PC. ` : '';
+  const closing = learning.choose ? `${mayClose(learning.choose, !!learning.suggestions).trim()} ` : '';
+  sheet('Start blocking now?', [h('p', {}, `${waiting}${closing}${pcName()} first checks what is running, and programs it doesn’t know stay open until you sort them. ${defaultGroup === 'Always'
+    ? 'Other unsorted programs can still be opened, because that is your setting.' : 'After that, any other unsorted program is closed when it’s opened.'}`),
+    h('button', { class: 'primary', onclick: busy(async () => { closeSheet(); await tell({ do: 'endLearning' }, 'Blocking has started.', target); }) }, 'Start blocking')]);
+}
+
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
@@ -423,7 +448,8 @@ function statusOf(s) {
   if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
-  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
+  if (s.learning?.early) return ['amber', 'shield', 'Ready to start blocking', checkedText(s.learning)];
+  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', canStart(s) ? 'Unsorted programs are still open, until you start blocking.' : 'Unsorted programs are still open. Press Start blocking in the Parent panel on the PC.'];
   if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
   return ['teal', 'shield', 'Normal rules', s.closedNow ? normalLine(s.closedNow) : 'Your rules are in force.'];
 }
@@ -480,7 +506,9 @@ function home() {
     forgotPin(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
-    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s))),
+    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
+        canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
+          h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
@@ -711,7 +739,7 @@ function chooseGroup(item, command, more) {
   }) }, h('span', {}, label, h('small', {}, hint)), on && icon('check', 'end')));
   sheet(item.name, [h('ul', { class: 'pick' },
     option('Always allowed', 'Works at any time, and in homework mode unless you change that on the PC.', sorted && item.group === 'Always', 'Always'),
-    (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed on the schedule.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
+    (now()?.groups ?? []).map(g => option(g.always ? g.name : `${g.name} times`, g.always ? 'Works at any time, like the rest of this group.' : `Works when ${g.name} is allowed in Group times.`, sorted && item.group === 'Scheduled' && item.groupId === g.id, 'Scheduled', g.id)),
     option('Blocked', 'Only works when you allow it.', sorted && item.group === 'Blocked', 'Blocked')), more]);
 }
 
@@ -785,23 +813,23 @@ function siteRules(data) {
     })),
     canBlock && toggle('other-browsers', 'Block other browsers', [data.otherBrowsersBlocked ? 'On.' : 'Off.',
       !now()?.enabled ? 'Blocking is off, so they open for now.' : othersOpen ? 'Firefox, Opera and others open, and website rules don’t work in them.'
-        : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because apps on no list are.',
+        : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because unsorted apps are.',
       listed && !othersOpen && `You’ve allowed ${listed}.`].filter(Boolean).join(' '), data.otherBrowsersBlocked, busy(async () => {
       const off = data.otherBrowsersBlocked;
-      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while apps on no list are.' : ''}`, 'Stop blocking them')) return;
-      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because apps on no list are.' : 'Other browsers now open.');
+      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while unsorted apps are.' : ''}`, 'Stop blocking them')) return;
+      await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because unsorted apps are.' : 'Other browsers now open.');
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },
-      h('span', { class: 'grow' }, h('b', {}, 'Websites on no list')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
+      h('span', { class: 'grow' }, h('b', {}, 'Unsorted websites')), h('span', { class: 'quiet' }, blocked ? 'Blocked' : 'Allowed'), icon('chevron', 'end')));
 }
 
 function chooseSiteDefault(data) {
   const option = (group, label, hint) => h('li', {}, h('button', { class: data.defaultGroup === group ? 'on' : '', 'aria-pressed': String(data.defaultGroup === group), onclick: busy(async () => {
     closeSheet();
-    if (group === 'Always' && data.defaultGroup !== group && !await sure('Allow websites on no list?', 'Every website you haven’t blocked or set times for will work.', 'Allow them')) return;
-    await tell({ do: 'setSiteDefault', group }, `Websites on no list are now ${label.toLowerCase()}.`);
+    if (group === 'Always' && data.defaultGroup !== group && !await sure('Allow unsorted websites?', 'Every website you haven’t blocked or set times for will work.', 'Allow them')) return;
+    await tell({ do: 'setSiteDefault', group }, `Unsorted websites are now ${label.toLowerCase()}.`);
   }) }, h('span', {}, label, h('small', {}, hint)), data.defaultGroup === group && icon('check', 'end')));
-  sheet('Websites on no list', h('ul', { class: 'pick' },
+  sheet('Unsorted websites', h('ul', { class: 'pick' },
     option('Blocked', 'Stricter. Only websites on the list work.'), option('Always', 'Allowed', 'Only websites and groups you block or set times for are limited.')));
 }
 
@@ -815,7 +843,7 @@ function settings() {
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
   const mine = s.phones.find(p => p.you);
   const radio = (value, label, hint) => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'unlisted', value, checked: s.defaultGroup === value, 'data-key': `d-${value}`,
-    onchange: async () => { if ((value === 'Always' && !await sure('Allow apps on no list?', 'Every app you haven’t blocked or set times for will work.', 'Allow them')) || !await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unlisted apps are now allowed.' : 'Unlisted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
+    onchange: async () => { if ((value === 'Always' && !await sure('Allow unsorted apps?', 'Every app you haven’t blocked or set times for will work.', 'Allow them')) || !await tell({ do: 'setDefaultGroup', group: value }, value === 'Always' ? 'Unsorted apps are now allowed.' : 'Unsorted apps are now blocked.')) refresh(); } }), h('span', {}, h('b', {}, label), h('small', {}, hint)));
 
   return [
     title('Settings'),
@@ -982,7 +1010,7 @@ const sure = (name, words, yes, stops = true) => pinJustTyped() ? Promise.resolv
   pinSheet(name, words, null, yes, () => { answer = true; closeSheet(); }, () => resolve(answer), stops);
 });
 /** Everything on no list is nearly everything, so that needs the PIN as well. */
-const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every app and website on no list will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
+const sureOf = async (rules, mins) => !rules.includes(UNLISTED) || sure('Allow anything not on a list?', `Every unsorted app and website will work on ${pcName()} until ${until(mins)}.`, 'Allow', false);
 /** The same as sure, but with a question even when the PIN isn't needed. */
 const certain = (name, words, yes) => pinJustTyped() ? confirm(name, words, yes) : sure(name, words, yes);
 
