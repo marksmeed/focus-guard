@@ -328,7 +328,7 @@ public sealed class RuleEngine
         foreach (var o in _state.Overrides) yield return o.Until;
         if (HomeworkTimes is { } homework)
         {
-            if (NextWindowStart(homework, at) is { } start) yield return start;
+            if (NextWindowStart(homework, at, homework: true) is { } start) yield return start;
             if (HomeworkUntil(at) is { } over) yield return over;
         }
         if (ScheduleOf(rule) is { Count: > 0 } windows && NextWindowStart(windows, at) is { } opens) yield return opens;
@@ -420,7 +420,7 @@ public sealed class RuleEngine
         _config.BlocksOtherBrowsers && unlistedAppId is not null && Browsers.IsUncontrolled(unlistedAppId[(UnlistedRuleId.Length + 1)..]);
 
     /// <summary>The group's limit in minutes for the local day it is now (school day or weekend), or null for none.</summary>
-    public int? LimitToday(AppGroup group, DateTimeOffset now) => group.LimitOn(TimeZoneInfo.ConvertTime(now, _zone).DayOfWeek);
+    public int? LimitToday(AppGroup group, DateTimeOffset now) => group.LimitOn(RuleDay(TimeZoneInfo.ConvertTime(now, _zone).Date));
 
     /// <summary>The local day key used for daily limits, e.g. "2026-12-21".</summary>
     public string DayKey(DateTimeOffset now) =>
@@ -476,34 +476,40 @@ public sealed class RuleEngine
     /// <summary>When the homework time running now ends. Null outside those times, or when a parent has ended this one early.</summary>
     public DateTimeOffset? HomeworkUntil(DateTimeOffset now)
     {
-        if (HomeworkTimes is not { } times || (_state.HomeworkEndedUntil is { } ended && ended > now && ended < now.AddDays(8)) || !IsInSchedule(times, now)) return null;
+        if (HomeworkTimes is not { } times || (_state.HomeworkEndedUntil is { } ended && ended > now && ended < now.AddDays(8)) || !IsInSchedule(times, now, homework: true)) return null;
         // One time can lead straight into another, as at midnight, so carry on from each end to the next.
         var at = now;
-        while (at < now.AddDays(7) && WindowEnds(times, at).Cast<DateTimeOffset?>().Max() is { } end && end > at) at = end;
+        while (at < now.AddDays(7) && WindowEnds(times, at, homework: true).Cast<DateTimeOffset?>().Max() is { } end && end > at) at = end;
         return at;
     }
 
     /// <summary>When homework mode next starts by itself, or null when it has no set times.</summary>
-    public DateTimeOffset? HomeworkStartsAt(DateTimeOffset now) => HomeworkTimes is { } times ? NextWindowStart(times, now) : null;
+    public DateTimeOffset? HomeworkStartsAt(DateTimeOffset now) => HomeworkTimes is { } times ? NextWindowStart(times, now, homework: true) : null;
 
-    public bool IsInSchedule(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
+    /// <summary>The day whose times and limits apply on this date: a weekday in a holiday goes by Saturday's.</summary>
+    private DayOfWeek RuleDay(DateTime date) =>
+        date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || !SpecialDays.Includes(_config, date) ? date.DayOfWeek : DayOfWeek.Saturday;
+
+    /// <summary>Whether a window starts on this date. The set homework times (<paramref name="homework"/>) never start in a holiday.</summary>
+    private bool StartsOn(ScheduleWindow window, DateTime date, bool homework) =>
+        window.Days.Contains(RuleDay(date)) && !(homework && SpecialDays.Includes(_config, date));
+
+    public bool IsInSchedule(IEnumerable<ScheduleWindow> windows, DateTimeOffset now, bool homework = false)
     {
         var local = TimeZoneInfo.ConvertTime(now, _zone);
-        var today = local.DayOfWeek;
-        var yesterday = local.AddDays(-1).DayOfWeek;
         var time = TimeOnly.FromDateTime(local.DateTime);
 
         foreach (var w in windows)
         {
             var overnight = w.End <= w.Start;
-            if (w.Days.Contains(today) && time >= w.Start && (overnight || time < w.End)) return true;
-            if (overnight && w.Days.Contains(yesterday) && time < w.End) return true;
+            if (StartsOn(w, local.Date, homework) && time >= w.Start && (overnight || time < w.End)) return true;
+            if (overnight && StartsOn(w, local.Date.AddDays(-1), homework) && time < w.End) return true;
         }
         return false;
     }
 
     /// <summary>When the next schedule window opens, looking up to a week ahead. Null if there are no windows.</summary>
-    public DateTimeOffset? NextWindowStart(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
+    public DateTimeOffset? NextWindowStart(IEnumerable<ScheduleWindow> windows, DateTimeOffset now, bool homework = false)
     {
         var local = TimeZoneInfo.ConvertTime(now, _zone);
         DateTimeOffset? best = null;
@@ -512,7 +518,7 @@ public sealed class RuleEngine
             var date = local.Date.AddDays(offset);
             foreach (var w in windows)
             {
-                if (!w.Days.Contains(date.DayOfWeek)) continue;
+                if (!StartsOn(w, date, homework)) continue;
                 var startLocal = date + w.Start.ToTimeSpan();
                 var start = new DateTimeOffset(startLocal, _zone.GetUtcOffset(startLocal));
                 if (start > now && (best is null || start < best)) best = start;
@@ -583,12 +589,12 @@ public sealed class RuleEngine
     public DateTimeOffset? PcOpensAt(DateTimeOffset now) => NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
 
     /// <summary>End times of the schedule windows that contain <paramref name="now"/>.</summary>
-    private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now)
+    private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now, bool homework = false)
     {
         var local = TimeZoneInfo.ConvertTime(now, _zone);
         foreach (var w in windows)
         {
-            if (!IsInSchedule(new[] { w }, now)) continue;
+            if (!IsInSchedule(new[] { w }, now, homework)) continue;
             var overnight = w.End <= w.Start;
             var endDate = overnight && TimeOnly.FromDateTime(local.DateTime) >= w.Start ? local.Date.AddDays(1) : local.Date;
             var endLocal = endDate + w.End.ToTimeSpan();

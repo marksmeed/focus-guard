@@ -30,7 +30,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_askItem);
         menu.Items.Add(_historyItem);
         menu.Items.Add("Parent…", null, async (_, _) => await OpenParentAsync());
-        menu.Opening += (_, _) => BuildAskMenu();
+        menu.Opening += (_, _) => FillAskMenu(_askItem.DropDownItems);
         MenuRenderer.Apply(menu);
         menu.ShowImageMargin = false;
 
@@ -41,7 +41,8 @@ internal sealed class TrayContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += async (_, _) => await OpenParentAsync();
+        // A double-click starts with a click, so both open the same window.
+        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowDay(); };
 
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
@@ -91,7 +92,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
+        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Click the FocusGuard icon and then Parent sign-in to look.", ToolTipIcon.Info);
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2), _exampleHandled = DateTime.UtcNow.AddMinutes(-2);
@@ -142,11 +143,13 @@ internal sealed class TrayContext : ApplicationContext
         {
             _statusItem.Text = response.Error ?? "FocusGuard is not responding";
             _icon.Text = "FocusGuard: not running";
+            _day?.ShowStatus(null);
             _timeLeft.Set(new(), null); // Nothing closes while it isn't running.
             return;
         }
 
         _status = response.Status;
+        _day?.ShowStatus(_status);
         _historyItem.Visible = _status.SiteHistoryOn;
         _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
@@ -175,9 +178,43 @@ internal sealed class TrayContext : ApplicationContext
         await OpenParentIfSetupAskedAsync();
     }
 
-    private void BuildAskMenu()
+    private DayWindow? _day;
+
+    /// <summary>The child's day, which needs no PIN. A parent signs in from it.</summary>
+    private void ShowDay()
     {
-        _askItem.DropDownItems.Clear();
+        if (_day is { IsDisposed: false } open)
+        {
+            if (open.WindowState == FormWindowState.Minimized) open.WindowState = FormWindowState.Normal;
+            open.BringToForeground();
+            return;
+        }
+        var day = _day = new DayWindow(SignInFromDayAsync, AskFromDay);
+        day.FormClosed += (_, _) => { if (_day == day) _day = null; };
+        day.ShowStatus(_status);
+        day.Show();
+    }
+
+    private async Task SignInFromDayAsync()
+    {
+        await OpenParentAsync();
+        if (_parentForm is { IsDisposed: false, IsLocked: false }) _day?.Close();
+    }
+
+    private ContextMenuStrip? _dayAsk;
+
+    private void AskFromDay(Control button)
+    {
+        _dayAsk?.Dispose();
+        _dayAsk = new ContextMenuStrip { ShowImageMargin = false };
+        FillAskMenu(_dayAsk.Items);
+        MenuRenderer.Apply(_dayAsk);
+        _dayAsk.Show(button, new Point(0, button.Height));
+    }
+
+    private void FillAskMenu(ToolStripItemCollection items)
+    {
+        items.Clear();
         var rules = _status?.Rules.Where(r => !_status.NeverCloses(r)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
         foreach (var rule in rules)
@@ -186,19 +223,19 @@ internal sealed class TrayContext : ApplicationContext
             var item = new ToolStripMenuItem(rule.Name);
             foreach (var minutes in new[] { 15, 30, 60 })
                 item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes));
-            (rule.Kind == RuleKind.Site ? websites : _askItem).DropDownItems.Add(item);
+            (rule.Kind == RuleKind.Site ? websites.DropDownItems : items).Add(item);
         }
-        if (websites.DropDownItems.Count > 0) _askItem.DropDownItems.Add(websites);
+        if (websites.DropDownItems.Count > 0) items.Add(websites);
         var other = new ToolStripMenuItem("Something else");
         foreach (var minutes in new[] { 15, 30, 60 })
             other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
-        _askItem.DropDownItems.Add(other);
+        items.Add(other);
         if (_status is { Enabled: true, PcHours.On: true })
         {
             var pc = new ToolStripMenuItem(PcHours.MoreTime);
             foreach (var minutes in new[] { 30, 60, 120 })
                 pc.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, "time on the account", minutes));
-            _askItem.DropDownItems.Add(pc);
+            items.Add(pc);
         }
     }
 
@@ -328,7 +365,7 @@ internal sealed class TrayContext : ApplicationContext
         string? error = null;
         while (true)
         {
-            using var prompt = new PinPromptDialog("This opens the Parent panel, where every rule can be changed.", error);
+            using var prompt = new PinPromptDialog(null, error);
             if (prompt.ShowDialog() != DialogResult.OK) return null;
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.VerifyPin, Pin = prompt.Pin });
             if (response.Ok) return prompt.Pin;
@@ -341,7 +378,7 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            $"{why} Double-click the FocusGuard icon and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }
@@ -354,6 +391,8 @@ internal sealed class TrayContext : ApplicationContext
         {
             _poll.Dispose();
             _browsers.Dispose();
+            _day?.Dispose();
+            _dayAsk?.Dispose();
             _icon.Visible = false;
             _icon.Dispose();
         }

@@ -46,6 +46,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $some = array_slice($keys, 0, intdiv($most + 1, 2));
     $some = array_slice(array_values(array_unique(array_merge($some, $newest))), 0, $most);
     handedOut(count($some));
+    noteFetched();
     $names = [];
     foreach (array_map(fn($key) => [$key, $left[$key]], $some) as [$key, $p])
         $names[] = ['key' => $key, 'name' => $p['name'], 'company' => $p['company'], 'folders' => $p['folders'], 'versions' => $p['versions'], 'sha256' => $p['sha256']];

@@ -146,7 +146,7 @@ public sealed class StartupAppsService : BackgroundService
         // The rules for programs waiting to be checked go by the file's fingerprint. They are saved together with the change
         // that starts closing apps on no list, so there is never a moment with that on and those rules missing.
         var app = ProgramFiles.AppFor(program, config);
-        return StartupApps.ShouldStop(engine, app) && (engine.MatchApp(app) is not null || !ProgramFiles.IsHelper(program));
+        return StartupApps.ShouldStop(engine, app) && (engine.MatchApp(app) is not null || !ProgramFiles.StaysOpen(program));
     }
 
     /// <summary>The name on the Apps page, or the one the program gives itself.</summary>

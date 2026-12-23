@@ -128,15 +128,21 @@ internal sealed class PinPromptDialog : StyledDialog
     public string Pin => _pin.Text;
 
     /// <param name="about">What the PIN allows, so a parent knows before typing it.</param>
-    public PinPromptDialog(string about, string? error = null)
+    /// <remarks>With no <paramref name="about"/>, one line asks for the PIN to change the rules (the Parent panel).</remarks>
+    public PinPromptDialog(string? about, string? error = null)
         : base("FocusGuard", "Parent PIN", Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
-        what.MaximumSize = new Size(DialogWidth - 48, 0);
-        Body.Controls.Add(what);
-        Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
+        if (about is null)
+            Body.Controls.Add(Theme.Label("Type your parent PIN to change the rules.", Theme.Body));
+        else
+        {
+            var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
+            what.MaximumSize = new Size(DialogWidth - 48, 0);
+            Body.Controls.Add(what);
+            Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
+        }
         Body.Controls.Add(_pin);
         if (!string.IsNullOrEmpty(error))
         {

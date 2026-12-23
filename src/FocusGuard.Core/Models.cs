@@ -233,6 +233,9 @@ public sealed record LimiterConfig
     /// <summary>When homework mode starts and ends by itself. Null until a parent sets it: then it only runs when started by hand.</summary>
     public HomeworkTimes? Homework { get; init; }
 
+    /// <summary>School holidays and one-off days, when weekend times apply and homework mode doesn't start by itself.</summary>
+    public List<SpecialDay> SpecialDays { get; init; } = new();
+
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 

@@ -66,6 +66,27 @@ public class PcHelpersTests
         Assert.False(IsHelper(path, "O=Valve Corp.", details)); // someone else's program put in the folder
     }
 
+    [Theory]
+    [InlineData("root\\Office16\\MSACCESS.EXE", "Microsoft Access | Microsoft Office | MSACCESS.EXE", false, true)]
+    [InlineData("Office16\\MSPUB.EXE", "Microsoft Publisher | Microsoft Publisher | MSPUB.EXE", false, true)]
+    [InlineData("root\\Office16\\VISIO.EXE", "Microsoft Visio | Microsoft Office | VISIO.EXE", false, true)]
+    [InlineData("root\\Office16\\WINPROJ.EXE", "Microsoft Project | Microsoft Office | WINPROJ.EXE", false, true)]
+    [InlineData("root\\Office16\\ONENOTEM.EXE", "Send to OneNote Tool | Microsoft OneNote | OneNoteM.exe", true, false)]
+    [InlineData("root\\vfs\\ProgramFilesCommonX64\\Microsoft Shared\\OFFICE16\\ai.exe", "Artificial Intelligence (AI) Host for the Microsoft® Windows® Operating System and Platform x64. | Microsoft Office | ai.exe", true, false)]
+    [InlineData("root\\Office16\\OUTLOOK.EXE", "Microsoft Outlook | Microsoft Outlook | Outlook.exe", false, false)] // Up to each parent.
+    [InlineData("root\\Office16\\lync.exe", "Skype for Business | Microsoft Office | Lync.exe", false, false)]
+    public void OfficePartsAreHelpersAndSomeAppsOnlyStayOpen(string file, string details, bool helper, bool app)
+    {
+        const string microsoft = "CN=Microsoft Corporation, O=Microsoft Corporation";
+        bool IsOpenApp(string path, string publisher) => PcHelpers.IsOpenApp(path, Folders, new ProgramLookup(_ => new ProgramFacts(publisher, details), _ => null));
+        var path = @"C:\Program Files\Microsoft Office\" + file;
+        Assert.Equal(helper, IsHelper(path, microsoft, details)); // Only a helper's web pages are left open with it.
+        Assert.Equal(app, IsOpenApp(path, microsoft));
+        Assert.Equal(app, PcHelpers.IsShown(path, Folders, new ProgramLookup(_ => new ProgramFacts(microsoft, details), _ => null)));
+        foreach (var (other, publisher) in new[] { (path, "O=Valve Corp."), (path.Replace("Program Files", "Games"), microsoft) })
+            Assert.False(IsHelper(other, publisher, details) || IsOpenApp(other, publisher));
+    }
+
     [Fact]
     public void AShortNameAtTheStartOfAWordStillCounts() =>
         Assert.False(IsHelper(@"C:\Program Files\HP\OMENCommandCenter.exe", "CN=HP Inc., O=HP Inc.", "HP System Event"));

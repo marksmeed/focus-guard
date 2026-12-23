@@ -1,0 +1,277 @@
+using System.Drawing.Drawing2D;
+using FocusGuard.Core;
+
+namespace FocusGuard.Tray;
+
+/// <summary>
+/// What clicking the shield icon opens: the child's day, with a way in for a parent. It needs no PIN, so it only shows
+/// <see cref="StatusInfo.Day"/>, never the rest of the status.
+/// </summary>
+internal sealed class DayWindow : ChromeForm
+{
+    private readonly Label _name = new() { AutoSize = true, Font = Theme.DialogTitle, ForeColor = Color.White, BackColor = Theme.Accent, UseMnemonic = false };
+    private readonly Label _date = new() { AutoSize = true, Font = Theme.Hint, ForeColor = Color.White, BackColor = Theme.Accent };
+    private readonly GlyphBadge _badge = new(54) { BackColor = Theme.CardBg };
+    private readonly Label _title = Theme.Label("", Theme.DialogTitle);
+    private readonly Label _detail = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly GroupRows _groups = new() { Dock = DockStyle.Top };
+    private readonly ComingRows _coming = new() { Dock = DockStyle.Top };
+    private readonly Label _sees = new() { AutoSize = false, Dock = DockStyle.Fill, Font = Theme.Hint, ForeColor = Theme.TextSecondary, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+    private readonly Panel _header, _footer, _page;
+    private readonly Card _mode, _left, _right;
+    private readonly FlatButton _ask = new("Ask for more time", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
+    private string _shown = "";
+
+    /// <param name="signIn">Opens the parent PIN box, then the Parent panel.</param>
+    /// <param name="ask">Shows what more time can be asked for, below the button.</param>
+    public DayWindow(Func<Task> signIn, Action<Control> ask)
+    {
+        Text = "FocusGuard – Your day";
+        Icon = SystemIcons.Shield;
+        Font = Theme.Body;
+        AutoScaleMode = AutoScaleMode.Dpi;
+        StartPosition = FormStartPosition.CenterScreen;
+        BackColor = Theme.WindowBg;
+        KeyPreview = true;
+        KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
+
+        _header = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Theme.Accent };
+        var shield = new Label { Text = Theme.Glyph.Shield, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = new Size(44, 62), Location = new Point(14, 0), TextAlign = ContentAlignment.MiddleCenter };
+        _name.Location = new Point(60, 9);
+        _date.Location = new Point(62, 35);
+        var close = new CaptionButton(CaptionButton.Close, Theme.Accent, Color.White);
+        var minimise = new CaptionButton(CaptionButton.Minimise, Theme.Accent, Color.White);
+        close.Click += (_, _) => Close();
+        minimise.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        var parent = new FlatButton("Parent sign-in", FlatButton.Kind.Secondary, Theme.Glyph.Lock) { Margin = new Padding(0, 14, 10, 0) };
+        parent.Click += async (_, _) => await signIn();
+        var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Accent };
+        right.Controls.AddRange(new Control[] { parent, minimise, close });
+        _header.Controls.AddRange(new Control[] { right, shield, _name, _date });
+
+        _mode = new Card { Dock = DockStyle.Top, Height = 92 };
+        _badge.Location = new Point(18, 19);
+        var now = Theme.Label("Right now", Theme.Hint, Theme.TextSecondary);
+        now.Location = new Point(86, 12);
+        _title.Location = new Point(86, 29);
+        _detail.Location = new Point(86, 57);
+        _title.UseMnemonic = _detail.UseMnemonic = false;
+        _mode.Controls.AddRange(new Control[] { _badge, now, _title, _detail });
+
+        _left = CardOf("Time left today", _groups);
+        _right = CardOf("Coming up", _coming);
+        var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg };
+        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
+        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
+        columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _left.Margin = new Padding(0, 12, 12, 0);
+        _right.Margin = new Padding(0, 12, 0, 0);
+        columns.Controls.Add(_left, 0, 0);
+        columns.Controls.Add(_right, 1, 0);
+
+        _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(20, 20, 20, 16) };
+        _page.Controls.Add(columns);
+        _page.Controls.Add(_mode);
+
+        _footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = Theme.NavBg, Padding = new Padding(20, 12, 20, 12) };
+        var ends = new Panel { Dock = DockStyle.Right, Width = _ask.Width, BackColor = Theme.NavBg };
+        _ask.Dock = DockStyle.Fill;
+        _ask.Click += (_, _) => ask(_ask);
+        ends.Controls.Add(_ask);
+        _footer.Controls.Add(_sees);
+        _footer.Controls.Add(ends);
+
+        Controls.Add(_page);
+        Controls.Add(_footer);
+        Controls.Add(_header);
+        ClientSize = new Size(780, 520);
+        DragFrom(_header, shield, _name, _date, _page, _mode);
+        Load += (_, _) => Fit();
+    }
+
+    private static Card CardOf(string title, Control rows)
+    {
+        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(18, 14, 18, 10) };
+        // Scrolls on its own when a family has many groups, or the screen is small.
+        var room = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
+        room.Controls.Add(rows);
+        card.Controls.Add(room);
+        card.Controls.Add(new Label { Text = title, Dock = DockStyle.Top, Height = 28, Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg });
+        return card;
+    }
+
+    /// <summary>Shows how things stand. Null when FocusGuard isn't answering.</summary>
+    public void ShowStatus(StatusInfo? status)
+    {
+        var day = status?.Day ?? new DaySummary { Kind = "Off", Title = "Your day can’t be shown right now", Detail = "Try again in a minute." };
+        var child = status is null ? null : FirstLook.Child(status);
+        var name = child is null ? "Today" : $"{FirstLook.Whose(child)} day";
+        var date = DateTime.Now.ToString("dddd d MMMM, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
+        if (_date.Text != date) _date.Text = date;
+        // The status comes every few seconds: only redraw what has changed.
+        var shown = name + Ipc.Serialize(day);
+        if (_shown == shown) return;
+        _shown = shown;
+        _name.Text = name;
+        var (glyph, tint, circle) = day.Kind switch
+        {
+            "HomeworkMode" => (Theme.Glyph.Book, Theme.Accent, Theme.AccentLight),
+            "FreeTime" => (Theme.Glyph.Party, Theme.Accent, Theme.AccentLight),
+            "Learning" => (Theme.Glyph.Search, Theme.Accent, Theme.AccentLight),
+            _ => (Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight),
+        };
+        _badge.Set(glyph, tint, circle);
+        _title.Text = day.Title;
+        _detail.Text = day.Detail;
+        _groups.Set(day.Groups, day.Note);
+        _coming.Set(day.Coming);
+        _sees.Text = day.ParentSees;
+        _ask.Enabled = status?.Enabled == true;
+        if (IsHandleCreated) Fit();
+    }
+
+    /// <summary>As tall as what is in it, as far as the screen has room.</summary>
+    private void Fit()
+    {
+        PerformLayout();
+        var wide = _mode.ClientSize.Width - _detail.Left - LogicalToDeviceUnits(16);
+        _detail.MaximumSize = _title.MaximumSize = new Size(Math.Max(100, wide), 0);
+        _detail.Top = _title.Bottom + LogicalToDeviceUnits(2);
+        _mode.Height = Math.Max(LogicalToDeviceUnits(92), _detail.Bottom + LogicalToDeviceUnits(14));
+        var rows = Math.Max(LogicalToDeviceUnits(150), Math.Max(_groups.Height, _coming.Height));
+        var chrome = LogicalToDeviceUnits(28) + _left.Padding.Vertical + _left.Margin.Vertical + LogicalToDeviceUnits(4);
+        var height = _header.Height + _footer.Height + _page.Padding.Vertical + _mode.Height + chrome + rows;
+        var most = Screen.FromControl(this).WorkingArea;
+        ClientSize = new Size(ClientSize.Width, Math.Min(height, most.Height));
+        if (Bottom > most.Bottom) Top = Math.Max(most.Top, most.Bottom - Height);
+    }
+
+    /// <summary>Rows drawn as one control, so they don't flicker. It is as tall as its rows.</summary>
+    private abstract class Rows : Control
+    {
+        protected Rows()
+        {
+            SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+            BackColor = Theme.CardBg;
+            Font = Theme.Body;
+            TabStop = false;
+            AccessibleRole = AccessibleRole.StaticText;
+        }
+
+        protected int S(int size) => LogicalToDeviceUnits(size);
+        protected const TextFormatFlags Line = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
+        protected const TextFormatFlags Wrap = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
+
+        protected abstract int Needed();
+
+        protected void Changed()
+        {
+            Resized();
+            Invalidate();
+        }
+
+        private void Resized()
+        {
+            var needed = Needed();
+            if (Height != needed) Height = needed;
+        }
+
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); Resized(); }
+        protected override void OnDpiChangedAfterParent(EventArgs e) { base.OnDpiChangedAfterParent(e); Changed(); }
+
+        protected void Separator(Graphics g, int y)
+        {
+            using var pen = new Pen(Theme.NavBg);
+            g.DrawLine(pen, 0, y, Width, y);
+        }
+    }
+
+    private sealed class GroupRows : Rows
+    {
+        private List<DayGroup> _list = new();
+        private string? _note;
+
+        public void Set(List<DayGroup> groups, string? note)
+        {
+            (_list, _note) = (groups, note);
+            AccessibleName = groups.Count == 0 ? "No app groups have set times"
+                : string.Join(". ", groups.Select(g => $"{g.Name}: {g.When}, {TimeLeft(g)}").Append(note).OfType<string>());
+            Changed();
+        }
+
+        private static string TimeLeft(DayGroup g) => g is { LeftMinutes: { } left, LimitMinutes: { } limit } ? $"{Format.Minutes(left)} left of {Format.Minutes(limit)}" : "No daily limit";
+
+        protected override int Needed() => S(64) * Math.Max(1, _list.Count) + (_note is null ? 0 : S(30));
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            if (_list.Count == 0)
+            {
+                TextRenderer.DrawText(g, "No app groups have set times.", Font, new Rectangle(0, S(8), Width, S(40)), Theme.TextSecondary, Wrap);
+                return;
+            }
+            var bar = Math.Min(S(150), Width * 2 / 5);
+            for (var i = 0; i < _list.Count; i++)
+            {
+                var (group, y) = (_list[i], i * S(64));
+                if (i > 0) Separator(g, y);
+                var text = Width - bar - S(12);
+                TextRenderer.DrawText(g, group.Name, Theme.BodyBold, new Rectangle(0, y + S(8), text, S(22)), Theme.Text, Line);
+                var (fore, back) = group.Open ? (Theme.Ok, Theme.OkBg) : (Theme.Warn, Theme.WarnBg);
+                Theme.DrawPill(g, new Rectangle(0, y + S(30), text, S(28)), fore, back, group.When, Theme.Hint);
+                var x = Width - bar;
+                if (group is { LeftMinutes: { } left, LimitMinutes: > 0 and var limit })
+                {
+                    g.SmoothingMode = SmoothingMode.AntiAlias;
+                    Bar(g, new Rectangle(x, y + S(18), bar - 1, S(8)), Theme.Border);
+                    var part = (int)Math.Round((bar - 1) * Math.Min(1, left / (double)limit));
+                    if (part > 0) Bar(g, new Rectangle(x, y + S(18), Math.Max(part, S(8)), S(8)), Theme.Accent);
+                    g.SmoothingMode = SmoothingMode.Default;
+                }
+                TextRenderer.DrawText(g, TimeLeft(group), Theme.Hint, new Rectangle(x, y + S(32), bar, S(22)), Theme.TextSecondary, Line);
+            }
+            if (_note is { } note) TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(0, _list.Count * S(64) + S(6), Width, S(22)), Theme.TextSecondary, Line);
+        }
+
+        private static void Bar(Graphics g, Rectangle r, Color colour)
+        {
+            using var path = Theme.Rounded(r, r.Height / 2);
+            using var fill = new SolidBrush(colour);
+            g.FillPath(fill, path);
+        }
+    }
+
+    private sealed class ComingRows : Rows
+    {
+        private List<DayChange> _list = new();
+
+        public void Set(List<DayChange> list)
+        {
+            _list = list;
+            AccessibleName = list.Count == 0 ? "Nothing else changes today" : string.Join(". ", list.Select(c => $"{c.At}: {c.Text}"));
+            Changed();
+        }
+
+        private int TextHeight(string text) => TextRenderer.MeasureText(text, Font, new Size(Math.Max(40, Width - S(56)), 0), Wrap).Height;
+
+        protected override int Needed() => _list.Count == 0 ? S(50) : _list.Sum(c => TextHeight(c.Text) + S(17));
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            if (_list.Count == 0) TextRenderer.DrawText(g, "Nothing else changes today.", Font, new Rectangle(0, S(8), Width, S(40)), Theme.TextSecondary, Wrap);
+            var y = 0;
+            foreach (var change in _list)
+            {
+                if (y > 0) Separator(g, y);
+                var height = TextHeight(change.Text);
+                TextRenderer.DrawText(g, change.At, Theme.BodyBold, new Rectangle(0, y + S(8), S(52), height), Theme.Accent, Line);
+                TextRenderer.DrawText(g, change.Text, Font, new Rectangle(S(56), y + S(8), Width - S(56), height), Theme.Text, Wrap);
+                y += height + S(17);
+            }
+        }
+    }
+}

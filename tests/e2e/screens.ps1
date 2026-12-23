@@ -45,6 +45,8 @@ public static class Win {
       if (IsWindowVisible(h) && t.ToString().StartsWith(start)) { Console.WriteLine("Closing: " + t); Close(h); }
       return true; }, IntPtr.Zero); }
   public static void Hide(IntPtr h) { ShowWindow(h, 6); }
+  [DllImport("user32.dll")] static extern bool MoveWindow(IntPtr h, int x, int y, int w, int ht, bool paint);
+  public static void SetWidth(IntPtr h, int w) { var r = Rect(h); MoveWindow(h, r[0], r[1], w, r[3], true); }
   [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
@@ -353,6 +355,19 @@ Press $panel 'Homework'
 Extra 'homework' { Press $panel 'Times' }
 Extra 'homework-what-works' { Press $panel 'What works' }
 Extra 'homework-add-more' { Press $panel 'Add more' }
+Extra 'holidays-empty' { Press $panel 'Holidays' }
+$today = (Get-Date).ToString('yyyy-MM-dd')
+Extra 'holidays' {
+    Send @{ command = 'addSpecialDay'; specialDay = @{ name = 'Christmas holidays'; from = $today; to = (Get-Date).AddDays(12).ToString('yyyy-MM-dd') } } | Out-Null
+    Send @{ command = 'addSpecialDay'; specialDay = @{ name = 'Birthday'; from = (Get-Date).AddDays(40).ToString('yyyy-MM-dd'); to = (Get-Date).AddDays(40).ToString('yyyy-MM-dd') } } | Out-Null
+    Start-Sleep 5
+}
+# The smallest the panel goes: the dates line must still fit.
+$wide = [Win]::Rect((Window $panel))[2]
+Extra 'holidays-smallest' { [Win]::SetWidth((Window $panel), 760); Start-Sleep 2 }
+[Win]::SetWidth((Window $panel), $wide); Start-Sleep 2
+Press $panel 'Now'
+Extra 'now-holiday' { Start-Sleep 4 }
 Extra 'phones' { Press $panel 'Phones' }
 Press $panel 'Activity'
 Extra 'activity-report' { Press $panel "Send a report$([char]0x2026)"; Window 'FocusGuard' 120 | Out-Null } 'FocusGuard'
@@ -363,7 +378,7 @@ Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusGuard'
 Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusGuard'
 Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusGuard'
 Extra 'settings-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
-Extra 'settings-see-the-names' { Press $panel 'See the names' }
+Extra 'settings-see-the-names' { Press $panel "See what$([char]0x2019)s sent" }
 
 # Forgot PIN, from the box that asks for it. No email is set, so nothing is sent.
 Press $panel 'Close parent panel'
@@ -371,5 +386,39 @@ Start-Sleep 2
 Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
 Start-Sleep 7
 Extra 'forgot-pin' { Press 'FocusGuard' 'Forgot PIN?'; Start-Sleep 3 } 'FocusGuard'
+
+# The child's day, opened the way a child does: a click on the shield icon.
+$day = "FocusGuard $([char]0x2013) Your day"
+function ShieldIcon {
+    $ui::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
+        ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
+        Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+}
+function TrayNames {
+    $ui::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
+        Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
+        ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
+        Where-Object { $_.Current.Name } | ForEach-Object { "$($_.Current.ClassName) '$($_.Current.Name)' offscreen=$($_.Current.IsOffscreen)" }
+}
+function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
+Extra 'day-holiday' {
+    $icon = ShieldIcon
+    if (-not $icon) {
+        $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+            Where-Object { $_.Current.Name -match 'hidden icons|Notification Chevron' } | Select-Object -First 1
+        if ($more) { ClickMiddle $more; $icon = ShieldIcon }
+    }
+    if (-not $icon) { WholeScreen 'missing-shield-icon'; Write-Host ('Near the clock: ' + ((TrayNames) -join ' | ')); throw 'The shield icon is not by the clock' }
+    ClickMiddle $icon
+} $day
+Extra 'day-ask' { Press $day 'Ask for more time' } $day
+Keys '{ESC}'
+Extra 'day-parent-sign-in' { Press $day 'Parent sign-in' } 'FocusGuard'
+Extra 'day' {
+    foreach ($d in (Send @{ command = 'status' }).status.specialDays) { Send @{ command = 'removeSpecialDay'; specialDay = $d } | Out-Null }
+    Start-Sleep 5
+} $day
+Extra 'day-homework' { Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 60 } | Out-Null; Start-Sleep 5 } $day
 if ($missed) { throw "Pictures missing: $($missed -join ', ')" }
 Write-Host 'All pictures taken.'

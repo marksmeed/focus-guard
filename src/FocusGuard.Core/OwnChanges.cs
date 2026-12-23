@@ -92,7 +92,7 @@ public static class OwnChanges
     {
         var several = names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() > 1;
         return new(now, ActivityType.Changed, $"{StartupApps.Names(names)} can stay open",
-            $"FocusGuard's list now says {(several ? "they're parts" : "it's a part")} the PC needs{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
+            $"FocusGuard's list now leaves {(several ? "them" : "it")} open{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
     }
 
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>
