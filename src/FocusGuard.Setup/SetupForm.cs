@@ -330,7 +330,7 @@ internal sealed class SetupForm : Form
                 break;
 
             case Page.Names:
-                Title("Send us the names of programs we don’t know, so we can find out what they do?");
+                Title("Help identify unknown programs?");
                 Para("This helps us tell you, and other parents, what they are. For example:");
                 stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
                 Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
