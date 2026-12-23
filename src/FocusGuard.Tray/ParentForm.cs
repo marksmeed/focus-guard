@@ -79,6 +79,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly LinkLabel _gettingStartedHide = new() { Text = "Hide", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.TextSecondary, ActiveLinkColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Top | AnchorStyles.Right };
     private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.CardBg };
     private RowStyle? _gettingStartedRow;
+    private readonly Panel _gettingStartedHeader = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private string _gettingStartedKey = "";
     private readonly FlowLayoutPanel _nowRequestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
     private readonly Label _nowRequestsTitle = Theme.Label("Requests", Theme.CardTitle);
@@ -515,16 +516,19 @@ internal sealed class ParentForm : ChromeForm
 
         // One quiet line for parents; the child never sees the Parent panel.
         var donateRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(2, 4, 0, 0) };
-        var free = Theme.Label("FocusGuard is free. If it helps your family, you can", Theme.Hint, Theme.TextSecondary);
-        free.Margin = new Padding(0);
-        var donate = new LinkLabel { Text = "donate", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0) };
-        donate.LinkClicked += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        // Mark wanted this to stand out more: body-size words and a proper button.
+        var free = Theme.Label("FocusGuard is free. If it helps your family, please consider a donation.", Theme.Body, Theme.Text);
+        free.Anchor = AnchorStyles.Left;
+        free.Margin = new Padding(0, 0, LogicalToDeviceUnits(12), 0);
+        var donate = new FlatButton("Donate", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Left, Margin = Padding.Empty };
+        donate.Click += (_, _) => OpenLink("https://focusguard.uk/donate.html");
         donateRow.Controls.Add(free);
         donateRow.Controls.Add(donate);
 
         // Title and Hide on the first line, the four steps on the second, so it fits the smallest window.
-        var gsHeader = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Theme.CardBg };
+        var gsHeader = _gettingStartedHeader;
         var gsTitle = Theme.Label("Getting started", Theme.CardTitle);
+        gsHeader.Height = gsTitle.PreferredHeight + LogicalToDeviceUnits(2);
         gsTitle.Location = new Point(0, 0);
         gsHeader.Controls.AddRange(new Control[] { gsTitle, _gettingStartedHide });
         gsHeader.Resize += (_, _) => _gettingStartedHide.Location = new Point(gsHeader.ClientSize.Width - _gettingStartedHide.Width, 3);
@@ -552,8 +556,7 @@ internal sealed class ParentForm : ChromeForm
         if (key == _gettingStartedKey) return;
         _gettingStartedKey = key;
         _gettingStarted.Visible = show;
-        if (_gettingStartedRow is not null) _gettingStartedRow.Height = show ? 72 : 0;
-        if (!show) return;
+        if (!show) { if (_gettingStartedRow is not null) _gettingStartedRow.Height = 0; return; }
         _gettingStartedSteps.SuspendLayout();
         var old = _gettingStartedSteps.Controls.Cast<Control>().ToList(); // A copy: disposing removes them from the list.
         _gettingStartedSteps.Controls.Clear();
@@ -576,9 +579,13 @@ internal sealed class ParentForm : ChromeForm
                 });
                 step = link;
             }
-            step.Margin = new Padding(0, 6, 20, 0);
+            step.Margin = new Padding(0, LogicalToDeviceUnits(6), LogicalToDeviceUnits(20), 0);
             _gettingStartedSteps.Controls.Add(step);
         }
+        // As tall as its words at any display scaling: the row is set here, after Windows Forms has scaled the page.
+        var stepHeight = _gettingStartedSteps.Controls.Cast<Control>().Max(c => c.PreferredSize.Height + c.Margin.Vertical);
+        if (_gettingStartedRow is not null)
+            _gettingStartedRow.Height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + stepHeight + LogicalToDeviceUnits(6) + _gettingStarted.Margin.Vertical;
         _gettingStartedSteps.ResumeLayout();
     }
 

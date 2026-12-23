@@ -328,7 +328,7 @@ internal sealed class AppsPage : UserControl
         _list.SetApps(shown, fixedApps.Select(a => a.Path));
         _selectAll.Invalidate();
         _tabs.Visible = unsorted;
-        SetRow(TabsRow, unsorted ? 42 : 0);
+        SetRow(TabsRow, unsorted ? LogicalToDeviceUnits(42) : 0);
         ShowBars();
     }
 
@@ -359,10 +359,10 @@ internal sealed class AppsPage : UserControl
         _selectionBar.Visible = ticked > 0;
         _next.Visible = next;
         _bars.Visible = ticked > 0 || next;
-        SetRow(BarRow, ticked > 0 ? 70 : next ? 10 + _next.HeightFor(Width) : 0);
+        SetRow(BarRow, ticked > 0 ? LogicalToDeviceUnits(70) : next ? LogicalToDeviceUnits(10) + _next.HeightFor(Width) : 0);
         var names = _view == View.Unsorted && _showOthers && AboutNames();
         _names.Visible = names;
-        SetRow(NamesRow, names ? 10 + _names.HeightFor(Width) : 0);
+        SetRow(NamesRow, names ? LogicalToDeviceUnits(10) + _names.HeightFor(Width) : 0);
     }
 
     private bool OnSuggestions => _view == View.Unsorted && !_showOthers;
@@ -435,7 +435,7 @@ internal sealed class AppsPage : UserControl
         _pillFlow.Location = new Point(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
         _groups.Location = fits ? new Point(Width - _groups.Width, 6) : new Point(0, 46);
-        SetRow(PillsRow, fits ? 48 : 88);
+        SetRow(PillsRow, LogicalToDeviceUnits(fits ? 48 : 88)); // Set after start-up, so not scaled for the display by Windows Forms.
     }
 
     // ---------- Changes ----------
