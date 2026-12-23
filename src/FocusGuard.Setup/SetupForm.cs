@@ -263,7 +263,7 @@ internal sealed class SetupForm : Form
                 };
                 cards.Controls.AddRange(_accountCards.ToArray<Control>());
                 stack.Controls.Add(cards);
-                Hint("If the account signs in with a Microsoft email, pick the name of its folder in C:\\Users. Other accounts, like yours, aren't limited.");
+                Hint("Pick the account your child signs in with. Other accounts, like yours, aren't limited.");
                 var typeLink = new LinkLabel { Text = "Type a user name instead", AutoSize = true, Font = Ui.Body, LinkColor = Ui.Accent, ActiveLinkColor = Ui.AccentDark, Margin = new Padding(0, 0, 0, 4) };
                 typeLink.LinkClicked += (_, _) =>
                 {
@@ -409,11 +409,15 @@ internal sealed class SetupForm : Form
     {
         var admins = Installer.LocalAdministrators();
         var current = Environment.UserName;
-        foreach (var name in Installer.LocalAccounts())
+        var accounts = Installer.Accounts();
+        foreach (var account in accounts)
         {
-            var detail = admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user";
-            if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase)) detail += " (you)";
-            var card = new ChoiceCard(name, detail) { Tag2 = name };
+            // As the sign-in screen shows it: the name, then the Microsoft email or the kind of account.
+            var name = account.Folder;
+            var sameName = accounts.Count(a => string.Equals(a.Name, account.Name, StringComparison.CurrentCultureIgnoreCase)) > 1;
+            var detail = string.Equals(name, current, StringComparison.OrdinalIgnoreCase) ? "You, signed in now"
+                : account.Email ?? (sameName ? name : admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user");
+            var card = new ChoiceCard(account.Name, detail) { Tag2 = name, Picture = LoadPicture(account.Picture) };
             card.Click += (_, _) => SelectAccount(card, name);
             _accountCards.Add(card);
         }
@@ -424,6 +428,21 @@ internal sealed class SetupForm : Form
         // Pre-select the first account that isn't the person running Setup: most likely the child's.
         var guess = _accountCards.FirstOrDefault(c => c.Tag2 is string n && n != Everyone && !string.Equals(n, current, StringComparison.OrdinalIgnoreCase));
         if (guess is not null) SelectAccount(guess, (string)guess.Tag2!);
+    }
+
+    private static Image? LoadPicture(string? path)
+    {
+        if (path is null) return null;
+        try
+        {
+            // A copy, so the file isn't held open.
+            using var file = Image.FromFile(path);
+            return new Bitmap(file);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private void SelectAccount(ChoiceCard? card, string name)

@@ -130,6 +130,86 @@ internal sealed class Installer
         }
     }
 
+    /// <summary>A Windows account as the sign-in screen shows it: its name, Microsoft email and picture where there are some.</summary>
+    public sealed class AccountInfo
+    {
+        /// <summary>The account's folder in C:\Users, which is what FocusGuard is told.</summary>
+        public string Folder { get; set; } = "";
+        public string Name { get; set; } = "";
+        public string? Email { get; set; }
+        public string? Picture { get; set; }
+    }
+
+    /// <summary>
+    /// The accounts people sign in with, named as on the sign-in screen. Built from Windows' list of profiles; any
+    /// folder in C:\Users that isn't on it still shows by its folder name, as before.
+    /// </summary>
+    public static List<AccountInfo> Accounts()
+    {
+        var found = new List<AccountInfo>();
+        var folders = LocalAccounts();
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var profiles = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+            using var context = TryMachineContext();
+            foreach (var sid in profiles?.GetSubKeyNames() ?? Array.Empty<string>())
+            {
+                // People's accounts: local and Microsoft accounts (S-1-5-21-…) and work or school ones (S-1-12-1-…).
+                if (!sid.StartsWith("S-1-5-21-") && !sid.StartsWith("S-1-12-1-")) continue;
+                using var profile = profiles!.OpenSubKey(sid);
+                var path = profile?.GetValue("ProfileImagePath") as string;
+                if (string.IsNullOrEmpty(path)) continue;
+                var folder = Path.GetFileName(Environment.ExpandEnvironmentVariables(path!).TrimEnd('\\'));
+                var match = folders.FirstOrDefault(f => string.Equals(f, folder, StringComparison.OrdinalIgnoreCase));
+                if (match is null || found.Any(a => a.Folder == match)) continue;
+                var email = Read(hklm, $@"SOFTWARE\Microsoft\IdentityStore\Cache\{sid}\IdentityCache\{sid}", "UserName");
+                var picture = Read(hklm, $@"SOFTWARE\Microsoft\Windows\CurrentVersion\AccountPicture\Users\{sid}", "Image96");
+                found.Add(new AccountInfo
+                {
+                    Folder = match,
+                    Name = DisplayName(context, sid) ?? match,
+                    Email = email is { } e && e.Contains("@") ? e : null,
+                    Picture = picture is { } p && File.Exists(p) ? p : null,
+                });
+            }
+        }
+        catch (Exception)
+        {
+            // Windows wouldn't say: the folder names below still work.
+        }
+        foreach (var folder in folders.Where(f => found.All(a => !string.Equals(a.Folder, f, StringComparison.OrdinalIgnoreCase))))
+            found.Add(new AccountInfo { Folder = folder, Name = folder });
+        return found.OrderBy(a => a.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+
+    private static string? Read(RegistryKey root, string path, string name)
+    {
+        using var key = root.OpenSubKey(path);
+        return key?.GetValue(name) as string;
+    }
+
+    private static System.DirectoryServices.AccountManagement.PrincipalContext? TryMachineContext()
+    {
+        try { return new System.DirectoryServices.AccountManagement.PrincipalContext(System.DirectoryServices.AccountManagement.ContextType.Machine); }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>The full name the sign-in screen shows for a local or Microsoft account, if it has one.</summary>
+    private static string? DisplayName(System.DirectoryServices.AccountManagement.PrincipalContext? context, string sid)
+    {
+        if (context is null) return null;
+        try
+        {
+            using var user = System.DirectoryServices.AccountManagement.UserPrincipal.FindByIdentity(context, System.DirectoryServices.AccountManagement.IdentityType.Sid, sid);
+            return user?.DisplayName is { Length: > 0 } name ? name : null;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
     /// <summary>
     /// Names of the members of the local Administrators group (found by its well-known SID, so it works in any language),
     /// or null if Windows wouldn't say.
