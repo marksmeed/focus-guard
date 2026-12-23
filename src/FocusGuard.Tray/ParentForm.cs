@@ -80,6 +80,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.CardBg };
     private RowStyle? _gettingStartedRow;
     private TableLayoutPanel? _nowPage;
+    private bool _hasRequests;
     private readonly Panel _gettingStartedHeader = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private string _gettingStartedKey = "";
     private readonly FlowLayoutPanel _nowRequestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
@@ -600,7 +601,7 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_nowPage is null) return;
         _nowPage.AutoScroll = true;
-        _nowPage.AutoScrollMinSize = _nowRequests.Visible ? new Size(0, LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0)) : Size.Empty;
+        _nowPage.AutoScrollMinSize = _hasRequests ? new Size(0, LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0)) : Size.Empty;
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
@@ -801,7 +802,7 @@ internal sealed class ParentForm : ChromeForm
         _endLearning.SetKind(s.Learning is { Finished: true } ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary);
 
         var asks = Asks.From(s.PendingRequests);
-        _nowRequests.Visible = asks.Count > 0;
+        _nowRequests.Visible = _hasRequests = asks.Count > 0; // Kept apart: Visible reads false while the page is hidden.
         FitNowPage();
         _nowRequestsTitle.Text = $"Requests ({asks.Count})";
         FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
@@ -1120,7 +1121,7 @@ internal sealed class ParentForm : ChromeForm
         _handlingPage = Rows((PageTitle("How apps are handled"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
             (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         _handlingPage.AutoScroll = true;
-        _handlingPage.AutoScrollMinSize = new Size(0, 660);
+        _handlingPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(660));
         // The app choices are on their own page; Settings points to it so a parent looking here still finds them.
         var appsCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var appsGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
@@ -1141,7 +1142,7 @@ internal sealed class ParentForm : ChromeForm
             (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 740);
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(740));
         return page;
     }
 
@@ -1237,7 +1238,7 @@ internal sealed class ParentForm : ChromeForm
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 1054);
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(1054));
         return page;
     }
 

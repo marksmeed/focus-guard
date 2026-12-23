@@ -434,7 +434,7 @@ internal sealed class AppsPage : UserControl
         if (Width < 50) return;
         _pillFlow.Location = new Point(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
-        _groups.Location = fits ? new Point(Width - _groups.Width, 6) : new Point(0, 46);
+        _groups.Location = fits ? new Point(Width - _groups.Width, LogicalToDeviceUnits(6)) : new Point(0, LogicalToDeviceUnits(46));
         SetRow(PillsRow, LogicalToDeviceUnits(fits ? 48 : 88)); // Set after start-up, so not scaled for the display by Windows Forms.
     }
 
