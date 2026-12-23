@@ -1485,7 +1485,7 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return SameApp.Name(rule);
             if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
@@ -1556,7 +1556,7 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework }).ToList(),
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, SameApp.Name(r), r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework, Same = SameApp.Key(r) }).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,

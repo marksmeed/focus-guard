@@ -531,7 +531,7 @@ internal sealed class ParentForm : ChromeForm
         _start.Height = 36;
         startRow.Controls.Add(_start);
         startRow.Resize += (_, _) => _start.Location = new Point(startRow.ClientSize.Width - _start.Width - 2, 10);
-        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleId, _choice.Name, _duration.SelectedValue);
+        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleIds, _choice.Name, _duration.SelectedValue);
         extra.Controls.Add(startRow);
         extra.Controls.Add(durationRow);
         extra.Controls.Add(tiles);
@@ -692,11 +692,13 @@ internal sealed class ParentForm : ChromeForm
 
     private readonly List<Tile> _tiles = new();
     private readonly FlatButton _start = new("Start", FlatButton.Kind.Primary);
-    private (OverrideKind Kind, string? RuleId, string? Name) _choice = (OverrideKind.FreeTime, null, null);
+    private (OverrideKind Kind, List<string>? RuleIds, string? Name) _choice = (OverrideKind.FreeTime, null, null);
 
-    private void Choose(Tile tile, OverrideKind kind, string? ruleId, string? name)
+    private void Choose(Tile tile, OverrideKind kind, string? ruleId, string? name) => ChooseItems(tile, kind, ruleId is null ? null : new List<string> { ruleId }, name);
+
+    private void ChooseItems(Tile tile, OverrideKind kind, List<string>? ruleIds, string? name)
     {
-        _choice = (kind, ruleId, name);
+        _choice = (kind, ruleIds, name);
         foreach (var t in _tiles) t.Selected = t == tile;
         if (kind == OverrideKind.UnlockItem) tile.Hint = $"Chosen: {name}";
         else _tiles[2].Hint = "Pick an app or website";
@@ -725,7 +727,9 @@ internal sealed class ParentForm : ChromeForm
         var rules = _last?.Rules.Where(r => !_last.NeverCloses(r)).OrderBy(r => r.Name).ToList() ?? new();
         void Add(ToolStripItemCollection to, string id, string name) =>
             to.Add(name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, id, name));
-        foreach (var rule in rules.Where(r => r.Kind == RuleKind.App)) Add(menu.Items, rule.Id, rule.Name);
+        // One line per app, which unlocks all its copies and helpers.
+        foreach (var (name, ids) in SameApp.Lines(rules.Where(r => r.Kind == RuleKind.App)))
+            menu.Items.Add(name, null, (_, _) => ChooseItems((Tile)anchor, OverrideKind.UnlockItem, ids, name));
         var sites = (_last?.Sites ?? new List<SiteSummary>()).Where(s => s.Group != Group.Always && !s.GroupAlways).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         if (_last is { WebsitesOn: true } && sites.Count > 0)
         {
@@ -739,7 +743,7 @@ internal sealed class ParentForm : ChromeForm
         menu.Show(anchor, new Point(0, anchor.Height));
     }
 
-    private async Task StartOverrideAsync(OverrideKind kind, string? ruleId, string? name, object? time)
+    private async Task StartOverrideAsync(OverrideKind kind, List<string>? ruleIds, string? name, object? time)
     {
         var done = kind switch
         {
@@ -747,7 +751,7 @@ internal sealed class ParentForm : ChromeForm
             OverrideKind.HomeworkMode => $"Homework mode is on for {DurationOf(time)}." + (_last?.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open."),
             _ => $"{name} is allowed for {DurationOf(time)}.",
         };
-        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = MinutesOf(time) }, done);
+        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleIds?.FirstOrDefault(), RuleIds = ruleIds is { Count: > 1 } ? ruleIds : null, Minutes = MinutesOf(time) }, done);
     }
 
     private Task EndNowAsync() => SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
@@ -798,7 +802,8 @@ internal sealed class ParentForm : ChromeForm
                 : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
-            sub = unlocks.Count > 1 ? $"And {unlocks.Count - 1} more unlocked. Normal rules for everything else." : "Normal rules for everything else.";
+            var others = unlocks.Select(u => s.Rules.FirstOrDefault(r => r.Id == u.RuleId)?.Name ?? u.RuleId).Distinct().Count() - 1;
+            sub = others > 0 ? $"And {others} more unlocked. Normal rules for everything else." : "Normal rules for everything else.";
         }
         else if (!s.Enabled)
         {

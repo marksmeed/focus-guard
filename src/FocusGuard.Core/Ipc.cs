@@ -275,6 +275,8 @@ public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Gr
 {
     /// <summary>What the parent chose for this one thing on the Homework page. Null when it goes by its group.</summary>
     public bool? AllowInHomework { get; init; }
+    /// <summary>Rules with the same name and this are one app to a parent (<see cref="SameApp"/>). Null when only this rule is.</summary>
+    public string? Same { get; init; }
 }
 
 public sealed record StatusInfo

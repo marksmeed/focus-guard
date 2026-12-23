@@ -421,7 +421,7 @@ public sealed class PipeServer : BackgroundService
                 ? new List<TimeRequest>()
                 : s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList(),
         });
-        var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)) : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
+        var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)).Distinct() : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
         foreach (var what in names) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
         _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, string.Join(", ", ruleIds), request.Minutes);
         if (unlock && request.DeclineRuleIds is { Count: > 0 } not) Decline(not.Except(ruleIds).ToList(), now, phone);
