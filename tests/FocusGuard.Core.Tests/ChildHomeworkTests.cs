@@ -120,7 +120,7 @@ public class ChildHomeworkTests
         var book = ChildHomework.Take(typed, config, Known, Found(config, Task("1", "Science", Dec(29)), Task("2", "History", Dec(22)), Task("3", "Maths", Dec(24)), Task("4", "Music", Dec(15))), At(16));
         var card = Card(config, book)!;
         // First what can still be in on time.
-        Assert.Equal(new[] { "Due tomorrow: Maths, GO 4 Schools", "Late: due 16 Dec: Art, Added by you", "Late: due yesterday: History, GO 4 Schools", "Due Tuesday: Science, GO 4 Schools" }, Lines(card));
+        Assert.Equal(new[] { "Due tomorrow: Maths, GO 4 Schools", "Late: due 16 Dec: Art, Added by you", "Late: due yesterday: History, Not ticked on GO 4 Schools", "Due Tuesday: Science, GO 4 Schools" }, Lines(card));
         Assert.Equal(new[] { false, true, true, false }, card.Rows.Select(r => r.Late));
         Assert.Equal(new[] { true, false, false, false }, card.Rows.Select(r => r.Soon));
         // Ticked, it goes like any other. Too old, it is forgotten.

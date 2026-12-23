@@ -112,6 +112,13 @@ function WholeScreen([string] $name) {
 }
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; WholeScreen 'stopped'; exit 1 }
 
+# These checks need that website. When it is down, they say nothing about FocusGuard.
+$up = Until 60 { try { (Invoke-WebRequest 'https://www.go4schools.com/students/' -TimeoutSec 20).StatusCode -eq 200 } catch { Write-Host "NOTE  $_"; $false } }
+if (-not $up) {
+    Write-Host "::error title=GO 4 Schools' website is down::The homework checks can't run without it. This isn't a fault in FocusGuard: run this job again later."
+    exit 1
+}
+
 # ---------- Install, with blocking on ----------
 New-Item -ItemType Directory -Force $scan | Out-Null
 foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }

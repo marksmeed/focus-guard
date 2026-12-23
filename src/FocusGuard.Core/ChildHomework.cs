@@ -277,7 +277,8 @@ public static class ChildHomework
         {
             if (task.Source is null) AddRow(task.Key, task.Subject, task.Title, task.Due, "Added by you", null, true);
             else if (sources.FirstOrDefault(s => s.Provider.Id == task.Source) is { } from)
-                AddRow($"{task.Source}|{task.Key}", task.Subject, task.Title, task.Due, from.Provider.Name, from.ParentNeeded ? null : task.Source, false);
+                // Late there can also mean handed in but never ticked, so it says which it is known to be.
+                AddRow($"{task.Source}|{task.Key}", task.Subject, task.Title, task.Due, task.Due < today ? $"Not ticked on {from.Provider.Name}" : from.Provider.Name, from.ParentNeeded ? null : task.Source, false);
         }
         foreach (var source in sources)
         {

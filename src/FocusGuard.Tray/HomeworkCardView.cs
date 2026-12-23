@@ -148,7 +148,10 @@ internal sealed class HomeworkCardView : Card
                 TextRenderer.DrawText(g, row.Subject, Theme.BodyBold, new Rectangle(due, S(6), text, S(21)), colour, one);
                 TextRenderer.DrawText(g, row.Title, Theme.Body, new Rectangle(due, S(27), text, S(21)), Theme.TextSecondary, one);
             }
-            TextRenderer.DrawText(g, row.From, Theme.Hint, new Rectangle(due + text + S(8), 0, from, panel.Height), Theme.TextSecondary, one);
+            // On two lines when it doesn't fit on one.
+            const TextFormatFlags two = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
+            var tall = Math.Min(panel.Height, TextRenderer.MeasureText(g, row.From, Theme.Hint, new Size(from, 0), two).Height);
+            TextRenderer.DrawText(g, row.From, Theme.Hint, new Rectangle(due + text + S(8), (panel.Height - tall) / 2, from, tall), Theme.TextSecondary, two | TextFormatFlags.EndEllipsis);
         };
         // The whole of a long one.
         if (row.Title.Length > 30) new ToolTip().SetToolTip(panel, row.Title);
