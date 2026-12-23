@@ -174,9 +174,9 @@ internal sealed class TrayContext : ApplicationContext
         _askItem.DropDownItems.Add(other);
         if (_status is { Enabled: true, PcHours.On: true })
         {
-            var pc = new ToolStripMenuItem(PcHours.Name);
+            var pc = new ToolStripMenuItem(PcHours.MoreTime);
             foreach (var minutes in new[] { 30, 60, 120 })
-                pc.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, PcHours.Name, minutes));
+                pc.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, "time on the account", minutes));
             _askItem.DropDownItems.Add(pc);
         }
     }
@@ -226,7 +226,7 @@ internal sealed class TrayContext : ApplicationContext
     private PcLocksSoonDialog? _pcSoon;
     private int _pcStage;
 
-    /// <summary>Warns 10 minutes and again 1 minute before the PC locks, or covers the screen after signing in outside its hours.</summary>
+    /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
     private void ShowPcTime(PcTimeLeft? time)
     {
         if (time is not { SignedInOutside: true })

@@ -9,7 +9,7 @@ namespace FocusGuard.Service;
 [SupportedOSPlatform("windows")]
 public static class Accounts
 {
-    public sealed record Profile(string Sid, string Name, string Folder);
+    public sealed record Profile(string Sid, string Name, string Folder, bool Exists = true);
 
     public static List<Profile> LocalProfiles()
     {
@@ -21,12 +21,26 @@ public static class Accounts
             using var key = list.OpenSubKey(sid);
             var folder = Path.GetFileName((key?.GetValue("ProfileImagePath") as string ?? "").TrimEnd('\\'));
             string name;
+            var exists = true;
             try { name = new SecurityIdentifier(sid).Translate(typeof(NTAccount)).Value.Split('\\').Last(); }
-            catch (Exception) { name = folder; }
-            result.Add(new Profile(sid, name, folder));
+            catch (Exception) { (name, exists) = (folder, false); }
+            result.Add(new Profile(sid, name, folder, exists));
         }
         return result;
     }
+
+    private static readonly HashSet<string> WindowsOwn = new(StringComparer.OrdinalIgnoreCase) { "defaultuser0", "WDAGUtilityAccount" };
+
+    /// <summary>
+    /// The accounts someone can sign in with. Leaves out Windows' own and what a deleted account left behind. Only for telling
+    /// a parent about them: who is exempt is worked out from <see cref="LocalProfiles"/>.
+    /// </summary>
+    public static List<Profile> People() => LocalProfiles().Where(p => p.Exists && !WindowsOwn.Contains(p.Name)).ToList();
+
+    /// <summary>The ones FocusGuard limits.</summary>
+    public static IEnumerable<Profile> Limited(IEnumerable<Profile> profiles, LimiterConfig config) =>
+        profiles.Where(p => config.ExemptUserSids is { } exempt ? !exempt.Contains(p.Sid)
+            : config.EnforcedUsers.Count == 0 || config.EnforcedUsers.Contains(p.Name, StringComparer.OrdinalIgnoreCase));
 
     /// <summary>
     /// Older settings list the child's account by name. Turns that into a list of exempt accounts by SID: every

@@ -101,21 +101,21 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 Known limits: browsers built into other apps (such as Steam's), and what an allowed page shows inside itself without
 opening a new page. An administrator who removes FocusGuard's services by force also stops the website rules.
 
-## PC time
+## Account hours
 
-A parent can set when the PC itself can be used, on the Parent panel's **PC time** page. It is off until then, and works only while blocking is on.
+A parent can set when the child's account can be used, on the Parent panel's **Account hours** page. It is off until then, and works only while blocking is on.
 
 - Outside those times, the session of every account FocusGuard limits is disconnected, which shows Windows' sign-in screen. Nobody is
   signed out, so open programs and unsaved work stay as they were. Parents' own accounts aren't affected and can sign in as usual.
 - The child is warned 10 minutes and 1 minute before, and can ask for more time. As with apps, the time left also shows in a bar
   in the bottom right corner, over a full-screen game. A game that has the screen to itself can hide it, so then it is spoken too. If the time ends without notice (a parent ends free
   time early, say), there is a minute to save first.
-- After signing in outside the hours, the screen is covered for a minute and then locks again. A parent can type the PIN there to allow
-  more time, or allow it from a phone. After three of these in half an hour parents' phones are told, and it locks at once except for
+- After signing in outside the hours, a screen with a clock and the next opening time covers everything for a minute, then it locks
+  again. A parent can press **Parent is here** there and type the PIN to allow more time, or allow it from a phone. After three of these in half an hour parents' phones are told, and it locks at once except for
   half a minute every five minutes, so a parent can still get in.
-- If every account on the PC is limited, the Parent panel says so and asks before PC time is turned on.
+- If every account on the PC is limited, the Parent panel says so and asks before account hours are turned on.
 - If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
-- Free time counts as PC time. Unlocking one app doesn't.
+- Free time also opens the account. Unlocking one app doesn't.
 
 ## Install (stage 1)
 

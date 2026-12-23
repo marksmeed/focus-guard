@@ -79,7 +79,7 @@ $soon = (Get-Date).AddHours(2)
 [array] $later = @(@{ days = 0..6; start = $soon.ToString('HH:00:00'); end = $soon.AddHours(1).ToString('HH:00:00') })
 Check 'Setting the hours needs the PIN' 1 { -not (Send @{ command = 'setPcHours'; pin = ''; pcHours = @{ on = $true; schedule = $later } }).ok }
 Check 'Hours without any time are refused' 1 { -not (Send @{ command = 'setPcHours'; pcHours = @{ on = $true; schedule = @() } }).ok }
-Check 'Asking for PC time needs hours to be on' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30 }).ok }
+Check 'Asking for time on the account needs hours to be on' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30 }).ok }
 Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
 Start-Sleep 3
 Check 'Hours that are off do nothing' 1 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
@@ -95,7 +95,7 @@ Start-Sleep 4
 Picture 'warning'
 Check 'The time left shows in the corner of the screen' 3 { [FgWindow]::Showing('FocusGuard time left') }
 Check 'The child can ask for more time' 1 { (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
-Check 'The parent sees the request' 3 { (Status).pendingRequests | Where-Object { $_.ruleId -eq '*pc*' -and $_.itemName -eq 'PC time' } }
+Check 'The parent sees the request' 3 { (Status).pendingRequests | Where-Object { $_.ruleId -eq '*pc*' -and $_.itemName -eq 'Time on the account' } }
 Check 'The screen locks when the minute is up' 75 { (SessionState) -notin 'Active', 'gone' }
 Write-Host "NOTE  the session is now $(SessionState)"
 Check 'Programs keep running' 1 { -not $work.HasExited }

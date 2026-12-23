@@ -509,7 +509,7 @@ public sealed class RuleEngine
     }
 
     /// <summary>
-    /// Whether a limited account can use the PC at this moment. Free time and a parent's extra PC time count;
+    /// Whether a limited account can use the PC at this moment. Free time and a parent's extra time count;
     /// unlocking one app doesn't.
     /// </summary>
     public bool PcAllowed(DateTimeOffset at) =>

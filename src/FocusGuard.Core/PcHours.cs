@@ -8,7 +8,9 @@ public sealed record PcHours
 {
     /// <summary>The id used to ask for, or allow, more time on the PC, in place of an app's rule id.</summary>
     public const string RuleId = "*pc*";
-    public const string Name = "PC time";
+    public const string Name = "Account hours";
+    /// <summary>What a child asks for and a parent allows: "Time on the account is allowed for 30 minutes".</summary>
+    public const string MoreTime = "Time on the account";
 
     /// <summary>Off until a parent has set the times.</summary>
     public bool On { get; init; }
@@ -18,11 +20,26 @@ public sealed record PcHours
     /// <summary>What the parent sees before choosing their own: every day, 9 in the morning to 9 at night, off.</summary>
     public static PcHours Starter => new() { Schedule = new() { new() { Days = Enum.GetValues<DayOfWeek>().ToList(), Start = new(9, 0), End = new(21, 0) } } };
 
+    /// <summary>The line under the page's title, with the names of the accounts it is about, e.g. "When Sam's account can be used. Yours isn't affected."</summary>
+    /// <param name="limited">Accounts on this PC that FocusGuard limits.</param>
+    /// <param name="others">Whether the PC has accounts it doesn't limit.</param>
+    public static string About(IReadOnlyList<string> limited, bool others)
+    {
+        var whose = limited.Count switch
+        {
+            0 => "your child's account",
+            1 => $"{limited[0]}'s account",
+            2 => $"{limited[0]}'s and {limited[1]}'s accounts",
+            _ => "your children's accounts",
+        };
+        return $"When {whose} can be used.{(others ? " Yours isn't affected." : "")}";
+    }
+
     /// <summary>Puts new hours in the settings. Hours with no time at all can't be turned on: the PC would never open.</summary>
     public static LimiterConfig Save(LimiterConfig config, PcHours hours)
     {
         if (hours.On && hours.Schedule.All(w => w.Days.Count == 0))
-            throw new ArgumentException("Paint at least one time when the PC can be used.");
+            throw new ArgumentException("Paint at least one time when the account can be used.");
         return config with { PcHours = hours };
     }
 }
