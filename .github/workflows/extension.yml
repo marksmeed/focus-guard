@@ -1,0 +1,27 @@
+name: Google without AI answers
+
+# Checks the browser extension in Chromium with stand-in pages. Google shows test machines a robot check instead of results.
+on:
+  pull_request:
+    paths: ['extension/**', 'tests/extension/**', '.github/workflows/extension.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: extension-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  extension:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Get the browser
+        run: |
+          npm install --no-save playwright
+          npx playwright install --with-deps chromium
+      - name: Check the extension
+        run: node tests/extension/check.js
