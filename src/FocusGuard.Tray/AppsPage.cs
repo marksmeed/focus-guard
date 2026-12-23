@@ -377,12 +377,12 @@ internal sealed class AppsPage : UserControl
         var ready = ToAccept().Count;
         var learning = status.Learning;
         _offersSending = false;
-        // Its answers bring more suggestions, and it is only offered once. Starting to block goes before it.
-        if (learning is not { Finished: true } && !(_view == View.Unsorted && _showOthers) && WaitingADay is > 0 and var waiting)
+        // Its answers bring more suggestions. On their own page the ones that are ready come first, and starting to block always does.
+        if (learning is not { Finished: true } && !(OnSuggestions && ready > 0) && !(_view == View.Unsorted && _showOthers) && WaitingADay is > 0 and var waiting)
         {
             _offersSending = true;
-            _next.Say(waiting == 1 ? "1 app is waiting to be looked up" : $"{waiting} apps are waiting to be looked up", "Their names wait a day before they’re sent to us. You can send them now instead.", "See what’s sent");
-            _next.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync);
+            _next.Say(waiting == 1 ? "1 app is waiting to be looked up" : $"{waiting} apps are waiting to be looked up", "Their names wait a day before they’re sent to us. You can send them now instead, and new ones within minutes.", "See what’s sent");
+            _next.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync, ready == 0 ? null : ready == 1 ? "Accept 1 suggestion" : $"Accept all {ready}", AcceptAsync);
             return true;
         }
         if (ready > 0)
@@ -444,7 +444,7 @@ internal sealed class AppsPage : UserControl
             _names.Say(alert ?? "You don’t need to do anything here", text + (alert is null ? "" : " Choose for any you need now."), link);
             if (WaitingADay > 0)
             {
-                _names.Say(alert ?? "Their names wait a day before they’re sent", "You can send them now, so that we can look them up sooner.", link);
+                _names.Say(alert ?? "Their names wait a day before they’re sent", "You can send them now, and new ones within minutes, so that we can look them up sooner.", link);
                 _names.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync, "Stop sending", () => SetSendingAsync(false));
             }
             else _names.Buttons("Stop sending", FlatButton.Kind.Secondary, () => SetSendingAsync(false));
