@@ -25,6 +25,8 @@ public sealed record LearningInfo
     public int? Checking { get; init; }
     /// <summary>Programs nobody could say anything about, which stay open when blocking starts, until a parent decides.</summary>
     public int? Unknown { get; init; }
+    /// <summary>Programs with no suggestion that may close when blocking starts (see <see cref="ProgramGuide.ToChoose"/>).</summary>
+    public int? Choose { get; init; }
     /// <summary>Suggestions waiting for a parent to accept them. Null until they have been counted.</summary>
     public int? NeedYou { get; init; }
     /// <summary>When the parent was last told that learning has finished.</summary>
@@ -92,24 +94,29 @@ public static class Learning
     }
 
     /// <summary>"FocusGuard has finished learning. 3 suggestions are ready to accept, then you can start blocking."</summary>
-    public static string FinishedText(int suggestions) => "FocusGuard has finished learning. " +
+    public static string FinishedText(int suggestions, int choose = 0) => "FocusGuard has finished learning. " +
         (suggestions == 0 ? "You can start blocking when you’re ready."
-            : $"{(suggestions == 1 ? "1 suggestion is" : $"{suggestions} suggestions are")} ready to accept, then you can start blocking.");
+            : $"{(suggestions == 1 ? "1 suggestion is" : $"{suggestions} suggestions are")} ready to accept, then you can start blocking.") + MayClose(choose, others: suggestions > 0);
+
+    /// <summary>" 3 others may close until you choose what to do with them." Nothing when there are none.</summary>
+    public static string MayClose(int choose, bool others) => choose == 0 ? ""
+        : choose == 1 ? $" 1 {(others ? "other" : "app")} may close until you choose what to do with it."
+        : $" {choose} {(others ? "others" : "apps")} may close until you choose what to do with them.";
 
     public const string ReadyTitle = "Ready to start blocking";
 
     /// <summary>"We’ve checked the apps on this PC. 14 suggestions are ready for you to accept, and 2 apps are still unknown. Those 2 stay open until you decide."</summary>
-    public static string ReadyText(int suggestions, int unknown, string pc = "this PC")
+    public static string ReadyText(int suggestions, int unknown, int choose = 0, string pc = "this PC")
     {
         var accept = suggestions == 0 ? null : suggestions == 1 ? "1 suggestion is ready for you to accept" : $"{suggestions} suggestions are ready for you to accept";
         var left = unknown == 0 ? null : unknown == 1 ? "1 app is still unknown" : $"{unknown} apps are still unknown";
         var stays = unknown == 0 ? "" : unknown == 1 ? " That one stays open until you decide." : $" Those {unknown} stay open until you decide.";
         return $"We’ve checked the apps on {pc}. " +
-            (accept is null && left is null ? "You can start blocking when you’re ready." : string.Join(", and ", new[] { accept, left }.OfType<string>()) + "." + stays);
+            (accept is null && left is null ? "You can start blocking when you’re ready." : string.Join(", and ", new[] { accept, left }.OfType<string>()) + "." + stays) + MayClose(choose, others: suggestions + unknown > 0);
     }
 
     /// <summary>What a parent is told, whichever way learning came to its end.</summary>
-    public static string Text(LearningInfo info) => info.Early ? ReadyText(info.NeedYou ?? 0, info.Unknown ?? 0) : FinishedText(info.NeedYou ?? 0);
+    public static string Text(LearningInfo info) => info.Early ? ReadyText(info.NeedYou ?? 0, info.Unknown ?? 0, info.Choose ?? 0) : FinishedText(info.NeedYou ?? 0, info.Choose ?? 0);
 
     /// <summary>The time left, e.g. "6 days left" or "ends today".</summary>
     public static string LeftText(DateTimeOffset until, DateTimeOffset now)

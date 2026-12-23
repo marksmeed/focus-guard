@@ -1333,7 +1333,7 @@ public sealed class LimiterRuntime
 
     // ---------- What we found ----------
 
-    private int? _suggestionsWaiting, _stillChecking, _stillUnknown;
+    private int? _suggestionsWaiting, _stillChecking, _stillUnknown, _toChoose;
 
     private List<string>? _sentPrograms;
 
@@ -1446,8 +1446,8 @@ public sealed class LimiterRuntime
             if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
         }
         lock (_gate)
-            (_suggestionsWaiting, _stillChecking, _stillUnknown) =
-                (ProgramGuide.Waiting(items, config.Groups), complete ? Learning.StillChecking(config, items) : null, items.Count(i => i.StaysOpen));
+            (_suggestionsWaiting, _stillChecking, _stillUnknown, _toChoose) =
+                (ProgramGuide.Waiting(items, config.Groups), complete ? Learning.StillChecking(config, items) : null, items.Count(i => i.StaysOpen), ProgramGuide.ToChoose(items, config.Groups));
         return items;
     }
 
@@ -1554,7 +1554,7 @@ public sealed class LimiterRuntime
                 Learning = _config.Learning is { } plan ? new LearningInfo
                 {
                     StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until || Learning.IsEarly(_config, _state.LearningReadyAt, now),
-                    Early = Learning.IsEarly(_config, _state.LearningReadyAt, now), Checking = _stillChecking, Unknown = _stillUnknown,
+                    Early = Learning.IsEarly(_config, _state.LearningReadyAt, now), Checking = _stillChecking, Unknown = _stillUnknown, Choose = _toChoose,
                     NeedYou = _suggestionsWaiting, ToldAt = _state.LearningToldAt,
                 } : null,
                 SendUnknown = _config.SendUnknown,

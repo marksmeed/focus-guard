@@ -32,9 +32,10 @@ internal sealed class Watcher : IDisposable
     private List<Line> _lines = new();
 
     /// <summary>False when it can't be started. Setup then says less, but everything is installed.</summary>
-    public bool Start(string pin, bool phone)
+    /// <param name="pin">Only for a code to connect a phone. Null when only listening.</param>
+    public bool Start(string? pin)
     {
-        _process.StartInfo = new ProcessStartInfo(Path.Combine(Installer.InstallDir, "FocusGuard.Service.exe"), "watch-setup --pin -" + (phone ? " --phone" : ""))
+        _process.StartInfo = new ProcessStartInfo(Path.Combine(Installer.InstallDir, "FocusGuard.Service.exe"), "watch-setup" + (pin is null ? "" : " --phone --pin -"))
         {
             CreateNoWindow = true, UseShellExecute = false, RedirectStandardInput = true, RedirectStandardOutput = true, StandardOutputEncoding = Encoding.UTF8,
         };
@@ -42,7 +43,7 @@ internal sealed class Watcher : IDisposable
         try
         {
             _process.Start();
-            _process.StandardInput.WriteLine(pin); // Never on the command line. Closing this end later stops it.
+            if (pin is not null) _process.StandardInput.WriteLine(pin); // Never on the command line. Closing this end later stops it.
             _process.StandardInput.Flush();
             _process.BeginOutputReadLine();
             return true;

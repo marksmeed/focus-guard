@@ -68,6 +68,8 @@ internal sealed class SetupForm : Form
     // Pressed first, not shown at once: nothing about this PC goes to the website for a parent who doesn't want a phone.
     private readonly FlatButton _showCode = new("Show the code", true);
     private string? _phoneName;
+    // The PIN isn't kept while Setup waits: anyone at the PC could connect a phone of their own.
+    private readonly Timer _pinLimit = new() { Interval = 5 * 60 * 1000 };
     private List<Watcher.Line>? _working;
 
     private string _resultText = "";
@@ -117,7 +119,8 @@ internal sealed class SetupForm : Form
 
         _showCode.Click += (_, _) => Watch(phone: true);
         _qr.Controls.Add(_showCode);
-        FormClosed += (_, _) => _watcher?.Dispose();
+        _pinLimit.Tick += (_, _) => { ForgetPin(); if (_page == Page.Phone && _phoneName is null) ShowPage(Page.Phone); };
+        FormClosed += (_, _) => { _pinLimit.Dispose(); _watcher?.Dispose(); };
 
         _back.Click += (_, _) => GoBack();
         _next.Click += async (_, _) => await GoNextAsync();
@@ -369,6 +372,12 @@ internal sealed class SetupForm : Form
                     break;
                 }
                 Title("Connect your phone");
+                if (_pin.Text.Length == 0)
+                {
+                    Para("This page was left open for a while, so Setup no longer has your PIN. That stops anyone else connecting a phone here.");
+                    Para("You can still connect yours in the Parent panel.");
+                    break;
+                }
                 Para("Answer requests and give extra time, wherever you are.");
                 var side = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Color.White, Margin = Padding.Empty };
                 foreach (var step in new[] { "1.  Press Show the code, then point the phone’s camera at it.", "2.  Tap the focusguard.uk link.", "3.  Follow the steps on the phone. It tells you when FocusGuard is ready to start blocking." })
@@ -467,14 +476,30 @@ internal sealed class SetupForm : Form
             _showCode.Location = new Point((_qr.Width - _showCode.Width) / 2, (_qr.Height - _showCode.Height) / 2);
             _showCode.Visible = visible;
         }
+        var pin = phone ? _pin.Text.Trim() : null;
+        if (phone)
+        {
+            _pinLimit.Stop();
+            _pinLimit.Start();
+        }
         _qr.Show(null, waiting: phone);
         _codeNote.Text = "";
-        PlaceButton(!phone);
+        PlaceButton(!phone && _pin.Text.Length > 0);
         watcher.Code += (until, rows) => Later(() => { _qr.Show(rows); _codeNote.Text = $"The code works once, until {until}. Whoever scans it can control FocusGuard on this PC."; });
         watcher.Problem += why => Later(() => { if (_phoneName is null) NoCode(why); });
-        watcher.PhoneConnected += name => Later(() => { _phoneName = name; if (_page == Page.Phone) ShowPage(Page.Phone); });
+        watcher.PhoneConnected += name => Later(() => { _phoneName = name; ForgetPin(); if (_page == Page.Phone) ShowPage(Page.Phone); });
         watcher.Working += lines => Later(() => { _working = lines; if (_page == Page.Finished) ShowPage(Page.Finished); });
-        if (!watcher.Start(_pin.Text.Trim(), phone) && phone) NoCode("There is no code at the moment. You can connect a phone later, in the Parent panel.");
+        if (!watcher.Start(pin) && phone) NoCode("There is no code at the moment. You can connect a phone later, in the Parent panel.");
+    }
+
+    /// <summary>After this, only the Parent panel connects a phone, as it asks for the PIN.</summary>
+    private void ForgetPin()
+    {
+        _pinLimit.Stop();
+        if (_pin.Text.Length == 0) return;
+        _pin.Text = _pin2.Text = "";
+        // The one that was given the PIN goes too, and its code is no longer shown. This one only listens.
+        Watch(phone: false);
     }
 
     private static Control Summary(string glyph, string label, string value)
@@ -607,6 +632,7 @@ internal sealed class SetupForm : Form
                 await RunAsync();
                 break;
             case Page.Phone:
+                ForgetPin();
                 ShowPage(Page.Finished);
                 break;
             case Page.Finished:
@@ -737,7 +763,10 @@ internal sealed class SetupForm : Form
             _resultText = ex.Message;
             _log.Add("Error: " + ex);
         }
+        var phone = !_failed && _state == PcState.Fresh;
+        if (!phone) _pin.Text = _pin2.Text = "";
         if (!_failed && _state != PcState.Installed) Watch(phone: false);
-        ShowPage(!_failed && _state == PcState.Fresh ? Page.Phone : Page.Finished);
+        if (phone) _pinLimit.Start();
+        ShowPage(phone ? Page.Phone : Page.Finished);
     }
 }

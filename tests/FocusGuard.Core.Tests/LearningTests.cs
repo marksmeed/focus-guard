@@ -211,9 +211,23 @@ public class LearningTests
     }
 
     [Theory]
-    [InlineData(14, 2, "We’ve checked the apps on this PC. 14 suggestions are ready for you to accept, and 2 apps are still unknown. Those 2 stay open until you decide.")]
-    [InlineData(1, 0, "We’ve checked the apps on this PC. 1 suggestion is ready for you to accept.")]
-    [InlineData(0, 1, "We’ve checked the apps on this PC. 1 app is still unknown. That one stays open until you decide.")]
-    [InlineData(0, 0, "We’ve checked the apps on this PC. You can start blocking when you’re ready.")]
-    public void TheReadyMessageCounts(int suggestions, int unknown, string text) => Assert.Equal(text, Learning.ReadyText(suggestions, unknown));
+    [InlineData(14, 2, 3, "We’ve checked the apps on this PC. 14 suggestions are ready for you to accept, and 2 apps are still unknown. Those 2 stay open until you decide. 3 others may close until you choose what to do with them.")]
+    [InlineData(1, 0, 0, "We’ve checked the apps on this PC. 1 suggestion is ready for you to accept.")]
+    [InlineData(0, 1, 1, "We’ve checked the apps on this PC. 1 app is still unknown. That one stays open until you decide. 1 other may close until you choose what to do with it.")]
+    [InlineData(0, 0, 3, "We’ve checked the apps on this PC. You can start blocking when you’re ready. 3 apps may close until you choose what to do with them.")]
+    [InlineData(0, 0, 0, "We’ve checked the apps on this PC. You can start blocking when you’re ready.")]
+    public void TheReadyMessageCounts(int suggestions, int unknown, int choose, string text) => Assert.Equal(text, Learning.ReadyText(suggestions, unknown, choose));
+
+    [Fact]
+    public void AppsThatMayCloseWithoutASuggestionAreCounted()
+    {
+        var item = new FoundItem { Path = @"C:\Program Files\Chat\chat.exe", Name = "Chat", What = "", Advice = Advice.YouChoose, WouldClose = true };
+        var items = new[]
+        {
+            item, item with { StaysOpen = true }, item with { Decided = true }, item with { AlwaysOpen = true, WouldClose = false },
+            item with { WouldClose = false }, item with { Advice = Advice.Block }, item with { Advice = Advice.SetTimes, GroupId = "deleted" },
+        };
+        Assert.Equal(2, ProgramGuide.ToChoose(items, Array.Empty<AppGroup>()));
+        Assert.Equal(1, ProgramGuide.Waiting(items, Array.Empty<AppGroup>()));
+    }
 }

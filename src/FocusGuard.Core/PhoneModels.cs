@@ -142,7 +142,7 @@ public static class PhoneSnapshots
         pinAsk = s.PinAsk is { } ask ? new { id = ask.Id, at = ask.At } : null,
         defaultGroup = s.DefaultGroup,
         // Only while learning, when apps on no list stay open whatever defaultGroup says. A phone may end it on a PC that says "early".
-        learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown } : null,
+        learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown, choose = l.Choose } : null,
         version = s.AppVersion,
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.

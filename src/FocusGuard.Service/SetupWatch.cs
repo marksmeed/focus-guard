@@ -7,7 +7,7 @@ using QRCoder;
 namespace FocusGuard.Service;
 
 /// <summary>
-/// watch-setup --pin - [--phone]: what the last pages of Setup show, from the service that was just started. Setup is one small
+/// watch-setup [--phone --pin -]: what the last pages of Setup show, from the service that was just started. Setup is one small
 /// program without the parts to talk to the service or draw a QR code, so it starts this and reads a line at a time:
 ///   code TAB until TAB rows of 0 and 1 with / between them     a code for connecting a phone (with --phone)
 ///   problem TAB text                                           there is no code, and why
@@ -22,22 +22,24 @@ internal static class SetupWatch
     public static int Run(string[] args)
     {
         Console.OutputEncoding = new UTF8Encoding(false);
-        var pin = Array.IndexOf(args, "--pin") is var i and >= 0 && i + 1 < args.Length && args[i + 1] == "-" ? Console.In.ReadLine()?.Trim() : null;
-        if (pin is null)
+        var phone = args.Contains("--phone");
+        var pin = phone && Array.IndexOf(args, "--pin") is var i and >= 0 && i + 1 < args.Length && args[i + 1] == "-" ? Console.In.ReadLine()?.Trim() : null;
+        if (phone && pin is null)
         {
-            Console.Error.WriteLine("Usage: FocusGuard.Service.exe watch-setup --pin - [--phone], with the PIN on standard input");
+            Console.Error.WriteLine("Usage: FocusGuard.Service.exe watch-setup [--phone --pin -], with the PIN on standard input");
             return 2;
         }
         // Setup keeps its end of the input open. When that closes, Setup has gone.
         var gone = new CancellationTokenSource(Lifetime);
         new Thread(() => { while (Console.In.ReadLine() is not null) { } gone.Cancel(); }) { IsBackground = true }.Start();
-        try { RunAsync(pin, args.Contains("--phone"), gone.Token).GetAwaiter().GetResult(); }
+        try { RunAsync(pin, gone.Token).GetAwaiter().GetResult(); }
         catch (Exception ex) when (ex is OperationCanceledException or IOException) { }
         return 0;
     }
 
-    private static async Task RunAsync(string pin, bool phone, CancellationToken ct)
+    private static async Task RunAsync(string? pin, CancellationToken ct)
     {
+        var phone = pin is not null;
         var started = Environment.TickCount64;
         bool MayBeStarting() => Environment.TickCount64 - started < StartsWithin.TotalMilliseconds;
         DateTimeOffset? codeUntil = null;

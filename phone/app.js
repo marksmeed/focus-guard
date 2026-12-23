@@ -418,12 +418,15 @@ const opensAt = d => {
 /** Learning is over and nothing else is going on, on a PC new enough to be told from here (it then says "early"). */
 const canStart = s => s.enabled && s.learning?.finished && 'early' in s.learning && s.mode === 'Normal' && !s.unlocks.length && !pcLocked(s);
 
-// The same words as Learning.ReadyText on the PC.
-function checkedText({ suggestions = 0, unknown = 0 }) {
+// The same words as Learning.MayClose and Learning.ReadyText on the PC.
+const mayClose = (choose, others) => !choose ? '' : choose === 1 ? ` 1 ${others ? 'other' : 'app'} may close until you choose what to do with it.`
+  : ` ${choose} ${others ? 'others' : 'apps'} may close until you choose what to do with them.`;
+
+function checkedText({ suggestions = 0, unknown = 0, choose = 0 }) {
   const parts = [suggestions && (suggestions === 1 ? '1 suggestion is ready for you to accept' : `${suggestions} suggestions are ready for you to accept`),
     unknown && (unknown === 1 ? '1 app is still unknown' : `${unknown} apps are still unknown`)].filter(Boolean);
   return `We’ve checked the apps on ${pcName()}. ${parts.length ? `${parts.join(', and ')}.` : 'You can start blocking when you’re ready.'}${
-    unknown === 0 ? '' : unknown === 1 ? ' That one stays open until you decide.' : ` Those ${unknown} stay open until you decide.`}`;
+    unknown === 0 ? '' : unknown === 1 ? ' That one stays open until you decide.' : ` Those ${unknown} stay open until you decide.`}${mayClose(choose, suggestions + unknown > 0)}`;
 }
 
 /** Always says first what will happen. It only makes the rules stricter, so it needs no PIN. */
@@ -431,7 +434,8 @@ function startBlocking() {
   const target = pc;
   const { learning, defaultGroup } = now();
   const waiting = learning.suggestions ? `${learning.suggestions === 1 ? '1 suggestion is' : `${learning.suggestions} suggestions are`} still waiting in the Parent panel on the PC. ` : '';
-  sheet('Start blocking now?', [h('p', {}, `${waiting}${pcName()} first checks what is running, and programs it doesn’t know stay open until you sort them. ${defaultGroup === 'Always'
+  const closing = learning.choose ? `${mayClose(learning.choose, !!learning.suggestions).trim()} ` : '';
+  sheet('Start blocking now?', [h('p', {}, `${waiting}${closing}${pcName()} first checks what is running, and programs it doesn’t know stay open until you sort them. ${defaultGroup === 'Always'
     ? 'Other unsorted programs can still be opened, because that is your setting.' : 'After that, any other unsorted program is closed when it’s opened.'}`),
     h('button', { class: 'primary', onclick: busy(async () => { closeSheet(); await tell({ do: 'endLearning' }, 'Blocking has started.', target); }) }, 'Start blocking')]);
 }

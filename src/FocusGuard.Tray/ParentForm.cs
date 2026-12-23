@@ -795,13 +795,14 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
             title = Learning.ReadyTitle;
-            sub = Learning.ReadyText(ready.NeedYou ?? 0, ready.Unknown ?? 0);
+            sub = Learning.ReadyText(ready.NeedYou ?? 0, ready.Unknown ?? 0, ready.Choose ?? 0);
         }
         else if (s.Learning is { Finished: true } done)
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
             title = "Learning has finished";
             sub = done.NeedYou is { } need and > 0 ? $"{need} {(need == 1 ? "suggestion" : "suggestions")} to accept first." : "Press Start blocking when you’re ready.";
+            sub += Learning.MayClose(done.Choose ?? 0, others: done.NeedYou > 0);
         }
         else if (s.Learning is { } learning)
         {
@@ -887,6 +888,7 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_last?.Learning is not { } learning) return;
         var need = learning.NeedYou is { } n and > 0 ? $"{n} {(n == 1 ? "suggestion is" : "suggestions are")} still waiting under Unsorted on the Apps page. " : "";
+        if (learning.Choose is { } choose and > 0) need += Learning.MayClose(choose, others: need.Length > 0).TrimStart() + (need.Length > 0 ? " " : $" You’ll find {(choose == 1 ? "it" : "them")} under Unsorted on the Apps page. ");
         if (MessageBox.Show(this,
                 (learning.Finished ? "Start blocking now?" : "End learning now and start blocking?") + "\n\n" + need +
                 "FocusGuard first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +

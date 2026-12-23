@@ -50,13 +50,13 @@ internal static class Program
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
         SaveWindow("now-learning-finished", form, check: false);
         // Everything was checked before the days were over: with suggestions, in a small window, and with nothing left to do.
-        var ready = learning with { Learning = learning.Learning! with { Finished = true, Early = true, NeedYou = 14, Unknown = 2 } };
+        var ready = learning with { Learning = learning.Learning! with { Finished = true, Early = true, NeedYou = 14, Unknown = 2, Choose = 3 } };
         form.ShowStatus(ready);
         SaveWindow("now-ready", form, check: false);
         form.Size = form.MinimumSize;
         SaveWindow("now-ready-narrow", form, check: false);
         form.Size = size;
-        form.ShowStatus(ready with { Learning = ready.Learning! with { NeedYou = 0, Unknown = 0 } });
+        form.ShowStatus(ready with { Learning = ready.Learning! with { NeedYou = 0, Unknown = 0, Choose = 0 } });
         SaveWindow("now-ready-nothing-left", form, check: false);
         form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
         SaveWindow("now-learning-homework", form, check: false);

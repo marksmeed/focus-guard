@@ -229,6 +229,13 @@ public static class ProgramGuide
     /// <summary>How many suggestions a parent hasn't accepted yet. Ones that are up to them don't count, as they can be left.</summary>
     public static int Waiting(IEnumerable<FoundItem> items, IReadOnlyList<AppGroup> groups) => items.Count(i => !i.Decided && !i.AlwaysOpen && Suggested(i, groups) is not null);
 
+    /// <summary>
+    /// How many have no suggestion and don't stay open for being unknown, so blocking apps on no list closes them. Any that are
+    /// running when it starts can still be left open, so a parent is told that they may close.
+    /// </summary>
+    public static int ToChoose(IEnumerable<FoundItem> items, IReadOnlyList<AppGroup> groups) =>
+        items.Count(i => i is { Decided: false, AlwaysOpen: false, StaysOpen: false, WouldClose: true } && Suggested(i, groups) is null);
+
     public static string Text(Advice advice) => advice switch
     {
         Advice.LeaveOpen => "Leave open",
