@@ -217,7 +217,9 @@ internal sealed class TrayContext : ApplicationContext
         items.Clear();
         var rules = _status?.Rules.Where(r => !_status.NeverCloses(r)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
-        foreach (var rule in rules)
+        // One line per app: a parent's yes for it opens every copy of it.
+        var copies = SameApp.Lines(rules.Where(r => r.Kind == RuleKind.App)).SelectMany(l => l.Ids.Skip(1)).ToHashSet();
+        foreach (var rule in rules.Where(r => !copies.Contains(r.Id)))
         {
             if (rule.Kind == RuleKind.Site && _status is { WebsitesOn: false }) continue; // Nothing to ask for.
             var item = new ToolStripMenuItem(rule.Name);

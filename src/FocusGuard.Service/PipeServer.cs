@@ -408,6 +408,8 @@ public sealed class PipeServer : BackgroundService
         var unlock = kind == OverrideKind.UnlockItem;
         var ruleIds = unlock ? request.Targets() : new List<string>();
         if (unlock && ruleIds.Count == 0) return IpcResponse.Fail("Choose an app or website.");
+        // A yes for one copy of an app is a yes for the app, whichever copy the child starts.
+        if (unlock) ruleIds = _runtime.WithSameApp(ruleIds);
 
         var entry = new Override { Kind = kind, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
         var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id }) : new[] { entry };

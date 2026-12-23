@@ -802,7 +802,7 @@ internal sealed class ParentForm : ChromeForm
                 : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
-            var others = unlocks.Select(u => s.Rules.FirstOrDefault(r => r.Id == u.RuleId)?.Name ?? u.RuleId).Distinct().Count() - 1;
+            var others = unlocks.Select(u => s.Rules.FirstOrDefault(r => r.Id == u.RuleId) is { } r ? $"{r.Name.ToLowerInvariant()}\n{r.Same ?? r.Id}" : u.RuleId).Distinct().Count() - 1;
             sub = others > 0 ? $"And {others} more unlocked. Normal rules for everything else." : "Normal rules for everything else.";
         }
         else if (!s.Enabled)

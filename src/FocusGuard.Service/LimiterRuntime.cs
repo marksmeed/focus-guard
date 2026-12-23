@@ -1481,6 +1481,39 @@ public sealed class LimiterRuntime
     public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
+    /// <summary>
+    /// Each app rule's <see cref="SameApp.Key"/>. For rules that share a name with another, the maker comes from the copies of the
+    /// program seen on this PC as well, since a parent's choice keeps no maker on the rule. Call with the lock held.
+    /// </summary>
+    private Dictionary<string, string?> SameAppKeys()
+    {
+        var apps = _config.Rules.Where(r => r.Kind == RuleKind.App).ToList();
+        var shared = apps.GroupBy(r => SameApp.Name(r), StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1).SelectMany(g => g).Select(r => r.Id).ToHashSet();
+        var seen = shared.Count == 0 ? new List<SeenApp>() : _seen.Snapshot();
+        string? Signer(Rule r)
+        {
+            var makers = seen.Where(a => a.RuleId == r.Id).Select(a => ProgramFiles.Publisher(a.Path)).Distinct().ToList();
+            return makers is [{ } one] ? one : null;
+        }
+        var keys = new Dictionary<string, string?>();
+        foreach (var r in apps) keys.TryAdd(r.Id, SameApp.Key(r, shared.Contains(r.Id) ? Signer(r) : null));
+        return keys;
+    }
+
+    /// <summary>These rules and the other copies of the same apps, so unlocking one opens the app whichever copy starts.</summary>
+    public List<string> WithSameApp(List<string> ids)
+    {
+        lock (_gate)
+        {
+            var keys = SameAppKeys();
+            var names = _config.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => SameApp.Name(g.First()));
+            var more = ids.Where(id => keys.GetValueOrDefault(id) is not null).SelectMany(id => keys
+                .Where(k => k.Value == keys[id] && string.Equals(names.GetValueOrDefault(k.Key), names.GetValueOrDefault(id), StringComparison.OrdinalIgnoreCase))
+                .Select(k => k.Key));
+            return ids.Concat(more).Distinct().Take(Asks.MaxItems).ToList();
+        }
+    }
+
     public string NameForRule(string? ruleId)
     {
         lock (_gate)
@@ -1556,7 +1589,7 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, SameApp.Name(r), r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework, Same = SameApp.Key(r) }).ToList(),
+                Rules = SameAppKeys() is var same ? _config.Rules.Select(r => new RuleSummary(r.Id, SameApp.Name(r), r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework, Same = same.GetValueOrDefault(r.Id) }).ToList() : new(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
