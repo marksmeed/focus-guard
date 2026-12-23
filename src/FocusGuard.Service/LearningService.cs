@@ -92,7 +92,7 @@ public sealed class LearningService : BackgroundService
         var (waiting, unknown) = (ProgramGuide.Waiting(found, config.Groups), found.Count(i => i.StaysOpen));
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Learning mode", early ? Learning.ReadyText(waiting, unknown) : Learning.FinishedText(waiting)));
         if (early) _pipe.Phones?.Tell(Learning.ReadyTitle, Learning.ReadyText(waiting, unknown, Environment.MachineName) + (waiting + unknown > 0 ? " Open FocusGuard to start." : ""));
-        else _pipe.Phones?.Tell("Learning has finished", Learning.FinishedText(waiting) + " Programs on no list stay open until you start blocking.");
+        else _pipe.Phones?.Tell("Learning has finished", Learning.FinishedText(waiting) + " Unsorted programs stay open until you start blocking.");
         _log.LogInformation("Blocking can start; told the parent");
     }
 

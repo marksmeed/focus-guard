@@ -172,7 +172,8 @@ internal sealed class HomeworkPage : UserControl
     {
         var windows = _grid.GetWindows();
         var times = string.Join(" · ", windows.Select(Format.Times));
-        _save.Text = _dirty ? "Save changes" : "Saved";
+        _grid.Dimmed = !_on.Checked;
+        _save.SetText(_dirty ? "Save changes" : "Saved");
         _save.Enabled = _dirty;
         _summary.Text = windows.Count == 0 ? "No homework times yet. Paint some on the chart."
             : _on.Checked ? $"Homework mode runs: {times}" : $"Off, so homework mode only runs when you start it. Times chosen: {times}";
@@ -271,7 +272,7 @@ internal sealed class HomeworkList : Control
 
     private static (string Glyph, string Text) KindOf(HomeworkItem i) => i.Kind switch
     {
-        HomeworkKind.Group => (Theme.Glyph.Calendar, "Group from Schedule"),
+        HomeworkKind.Group => (Theme.Glyph.Calendar, "Group"),
         HomeworkKind.SiteList => (Theme.Glyph.Globe, "Ready-made website group"),
         HomeworkKind.Site => (Theme.Glyph.Globe, "Website"),
         _ => (Theme.Glyph.Apps, "App"),

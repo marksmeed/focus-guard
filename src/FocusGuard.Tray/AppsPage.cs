@@ -19,6 +19,7 @@ internal sealed class AppsPage : UserControl
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
     private readonly GroupPicker _groups = new() { Width = 150 };
+    private readonly RulesStrip _rules = new("Rules for apps");
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
     private readonly LineTab _noSuggestion = new("No suggestion");
     private readonly FlowLayoutPanel _tabs = new() { BackColor = Theme.WindowBg, WrapContents = false, Margin = Padding.Empty, Visible = false };
@@ -34,7 +35,7 @@ internal sealed class AppsPage : UserControl
     private readonly StepBar _names = new() { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
     private readonly Panel _bars = new() { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 10, 0, 0), Visible = false };
     private readonly TableLayoutPanel _rows = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
-    private const int PillsRow = 1, TabsRow = 2, NamesRow = 3, BarRow = 5;
+    private const int PillsRow = 2, TabsRow = 3, NamesRow = 4, BarRow = 6;
 
     private View _view = View.All;
     private bool _showOthers;
@@ -54,7 +55,7 @@ internal sealed class AppsPage : UserControl
     /// <summary>The parent wants to read exactly what is sent about the programs FocusGuard doesn't know.</summary>
     public event EventHandler? SeeNames;
 
-    /// <summary>"How apps are handled": the choices about apps that used to be in Settings.</summary>
+    /// <summary>"Rules for apps": the page with all the choices about apps, opened from the strip's Change button.</summary>
     public event EventHandler? Handling;
     /// <summary>What FocusGuard knows about the programs has changed.</summary>
     public event EventHandler? FoundChanged;
@@ -72,20 +73,17 @@ internal sealed class AppsPage : UserControl
         var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         _search.Box.PlaceholderText = "Search apps";
         _search.Box.TextChanged += (_, _) => Fill();
-        var handling = new LinkLabel { Text = "How apps are handled", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg };
-        handling.LinkClicked += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
         header.Controls.Add(_title);
-        header.Controls.Add(handling);
         header.Controls.Add(_search);
-        // Title on the left, then the link, then the search box, which gives up width first in a narrow window.
+        // Title on the left, then the search box, which gives up width first in a narrow window.
         header.Resize += (_, _) =>
         {
             var gap = 16 * DeviceDpi / 96;
             var width = header.ClientSize.Width;
-            _search.Width = Math.Clamp(width - _title.Right - handling.Width - 2 * gap, 120 * DeviceDpi / 96, 260 * DeviceDpi / 96);
+            _search.Width = Math.Clamp(width - _title.Right - gap, 120 * DeviceDpi / 96, 260 * DeviceDpi / 96);
             _search.Location = new Point(width - _search.Width, 4);
-            handling.Location = new Point(_search.Left - gap - handling.Width, 12);
         };
+        _rules.Change.Click += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
 
         var filters = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foreach (var view in Enum.GetValues<View>())
@@ -132,7 +130,7 @@ internal sealed class AppsPage : UserControl
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
+                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
                  })
         {
             _rows.RowStyles.Add(new RowStyle(type, size));
@@ -177,6 +175,9 @@ internal sealed class AppsPage : UserControl
         block.Click += async (_, _) => await SetGroupAsync(_list.CheckedApps, Group.Blocked);
         new ToolTip().SetToolTip(times, "Puts them in a group, such as Games, and its times apply.");
         buttons.Controls.AddRange(new Control[] { allow, times, block });
+        // No space above or below the buttons, or the bar's padding cuts off their bottom edge.
+        buttons.Margin = Padding.Empty;
+        foreach (Control b in buttons.Controls) b.Margin = new Padding(8, 0, 0, 0);
         grid.Controls.Add(_selectionText, 0, 0);
         grid.Controls.Add(buttons, 1, 0);
         _selectionBar.Controls.Add(grid);
@@ -190,6 +191,7 @@ internal sealed class AppsPage : UserControl
     {
         _status = status;
         _apps = status.SeenApps;
+        _rules.Say(RulesStrip.ForApps(status));
         _list.SetGroups(status.Groups);
         _list.NamesSent = (status.SendUnknown, status.SendUnknownFrom, status.SendSoon);
         Fill();
