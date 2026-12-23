@@ -50,7 +50,7 @@ internal sealed class SetupForm : Form
     private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = BodyWidth };
 
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
-    private readonly ChoiceCard _sendYes = new("Yes, send them", "Nothing goes for a day", "\uE73E");
+    private readonly ChoiceCard _sendYes = new("Yes, send them", "So we can answer quickly", "\uE73E");
     private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
 
     // Ready
@@ -263,7 +263,7 @@ internal sealed class SetupForm : Form
                 };
                 cards.Controls.AddRange(_accountCards.ToArray<Control>());
                 stack.Controls.Add(cards);
-                Hint("If the account signs in with a Microsoft email, pick the name of its folder in C:\\Users. Other accounts, like yours, aren't limited.");
+                Hint("Pick the account your child signs in with. Other accounts, like yours, aren't limited.");
                 var typeLink = new LinkLabel { Text = "Type a user name instead", AutoSize = true, Font = Ui.Body, LinkColor = Ui.Accent, ActiveLinkColor = Ui.AccentDark, Margin = new Padding(0, 0, 0, 4) };
                 typeLink.LinkClicked += (_, _) =>
                 {
@@ -307,7 +307,7 @@ internal sealed class SetupForm : Form
             case Page.Learn:
                 Title("How should FocusGuard start?");
                 stack.Controls.Add(_learn);
-                Hint("FocusGuard will spend 7 days learning about this PC. It won’t close anything you haven’t blocked. Games it recognises go in the Games group and open at the Games times, which you can change. Afterwards it tells you what each program does and what to do with it.", 4);
+                Hint("FocusGuard will spend 7 days learning about this PC. Games, video and social apps it recognises open only at their set times, which you can change, and browsers whose websites it can’t check, such as Firefox and Opera, are closed. Nothing else is closed unless you block it. Afterwards it tells you what each program does and what to do with it.", 4);
                 stack.Controls.Add(_skip);
                 Hint("FocusGuard checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
                 break;
@@ -316,7 +316,7 @@ internal sealed class SetupForm : Form
                 Title("Send us the names of programs we don’t know, so we can find out what they do?");
                 Para("This helps us tell you, and other parents, what they are. For example:");
                 stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
-                Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. You can read the list first and take names off it.");
+                Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
                 var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
                 choice.Controls.AddRange(new Control[] { _sendYes, _sendNo });
                 stack.Controls.Add(choice);
@@ -329,7 +329,7 @@ internal sealed class SetupForm : Form
                 stack.Controls.Add(Summary("\uE77B", "Looks after", _child == Everyone ? "Everyone who signs in to this PC" : _child ?? ""));
                 stack.Controls.Add(Summary("\uE72E", "Parent PIN", email.Length > 0 ? $"Set. A reset code would go to {email}" : "Set. No email for a reset code"));
                 stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for 7 days"));
-                stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us, starting in a day" : "Not sent"));
+                stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us within minutes" : "Not sent"));
                 stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
                 stack.Controls.Add(_harden);
                 Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 20);
@@ -408,13 +408,18 @@ internal sealed class SetupForm : Form
     private void BuildAccountCards()
     {
         var admins = Installer.LocalAdministrators();
-        var current = Environment.UserName;
-        foreach (var name in Installer.LocalAccounts())
+        var mine = new HashSet<ChoiceCard>();
+        var accounts = Installer.Accounts();
+        foreach (var account in accounts)
         {
-            var detail = admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user";
-            if (string.Equals(name, current, StringComparison.OrdinalIgnoreCase)) detail += " (you)";
-            var card = new ChoiceCard(name, detail) { Tag2 = name };
+            // As the sign-in screen shows it: the name, then the Microsoft email or the kind of account.
+            var name = account.Folder;
+            var sameName = accounts.Count(a => string.Equals(a.Name, account.Name, StringComparison.CurrentCultureIgnoreCase)) > 1;
+            var kind = account.Email ?? (sameName ? name : admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user");
+            var detail = account.IsCurrent ? "Signed in now · " + kind : kind;
+            var card = new ChoiceCard(account.Name, detail) { Tag2 = name, Picture = LoadPicture(account.Picture) };
             card.Click += (_, _) => SelectAccount(card, name);
+            if (account.IsCurrent) mine.Add(card);
             _accountCards.Add(card);
         }
         var everyone = new ChoiceCard("Everyone", "Everyone who signs in", "\uE716") { Tag2 = Everyone };
@@ -422,8 +427,23 @@ internal sealed class SetupForm : Form
         _accountCards.Add(everyone);
 
         // Pre-select the first account that isn't the person running Setup: most likely the child's.
-        var guess = _accountCards.FirstOrDefault(c => c.Tag2 is string n && n != Everyone && !string.Equals(n, current, StringComparison.OrdinalIgnoreCase));
+        var guess = _accountCards.FirstOrDefault(c => c.Tag2 is string n && n != Everyone && !mine.Contains(c));
         if (guess is not null) SelectAccount(guess, (string)guess.Tag2!);
+    }
+
+    private static Image? LoadPicture(string? path)
+    {
+        if (path is null) return null;
+        try
+        {
+            // A copy, so the file isn't held open.
+            using var file = Image.FromFile(path);
+            return new Bitmap(file);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private void SelectAccount(ChoiceCard? card, string name)
@@ -613,7 +633,7 @@ internal sealed class SetupForm : Form
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
                 : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."
-                : "FocusGuard is installed and will spend 7 days learning about this PC. It won’t close anything you haven’t blocked.";
+                : "FocusGuard is installed and will spend 7 days learning about this PC. Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.";
             await Task.Delay(600);
         }
         catch (Exception ex)

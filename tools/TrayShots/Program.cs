@@ -118,13 +118,13 @@ internal static class Program
         AppsTab(others: true);
         form.ShowStatus(learning);
         Page("apps-unknown-off");
-        form.ShowStatus(learning with { SendUnknown = true });
+        form.ShowStatus(learning with { SendUnknown = true, SendSoon = true });
         Page("apps-unknown");
-        form.ShowStatus(learning with { SendUnknown = true, Learning = null, SeenApps = learning.SeenApps.Select(a => a.IsUnsorted ? a with { Group = Group.Blocked } : a).ToList() });
+        form.ShowStatus(learning with { SendUnknown = true, SendSoon = true, Learning = null, SeenApps = learning.SeenApps.Select(a => a.IsUnsorted ? a with { Group = Group.Blocked } : a).ToList() });
         Page("apps-unknown-closed");
         form.Size = form.MinimumSize;
         Page("apps-unknown-narrow");
-        form.ShowStatus(learning with { SendUnknown = true });
+        form.ShowStatus(learning with { SendUnknown = true, SendSoon = true });
         showPage.Invoke(form, new object[] { "names" });
         Page("names-narrow", "names");
         form.Size = size;
@@ -141,15 +141,15 @@ internal static class Program
         // After "Check running programs": what is waiting, and what it says when nothing is.
         void AfterCheck(string name, int count, bool signedIn, string page)
         {
-            showPage.Invoke(form, new object[] { "settings" });
+            showPage.Invoke(form, new object[] { "handling" });
             form.ShowStatus(status with { Groups = all, SeenApps = items.Where(i => !i.AlwaysOpen).Take(count).Select(i => Unsorted(i) with { RuleId = i.Name, Unchecked = true }).ToList() });
             typeof(ParentForm).GetMethod("ShowChecked", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { new IpcResponse { Ok = true, LeftOpen = count, ChildSignedIn = signedIn } });
             SaveWindow(name, form, check: false);
             Check(name, pages[page]);
         }
         AfterCheck("checked-found", 6, true, "apps");
-        AfterCheck("checked-nothing", 0, true, "settings");
-        AfterCheck("checked-not-signed-in", 0, false, "settings");
+        AfterCheck("checked-nothing", 0, true, "handling");
+        AfterCheck("checked-not-signed-in", 0, false, "handling");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
         showPage.Invoke(form, new object[] { "about" });
         SaveWindow("about-lists", form, check: false);
@@ -203,6 +203,11 @@ internal static class Program
         form.Size = size;
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
+        showPage.Invoke(form, new object[] { "handling" });
+        Save("handling");
+        Check("handling", pages["handling"]);
+        ((ScrollableControl)pages["handling"]).AutoScrollPosition = new Point(0, 2000);
+        SaveWindow("handling-bottom", form, check: false);
         showPage.Invoke(form, new object[] { "settings" });
         Save("settings");
         Check("settings", pages["settings"]);

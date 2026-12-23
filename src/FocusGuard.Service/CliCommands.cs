@@ -100,7 +100,8 @@ public static class CliCommands
                 Enabled = args.Contains("--enabled"),
                 CheckFirst = args.Contains("--enabled"),
                 SendUnknown = Value("--send-unknown") switch { "yes" => true, "no" => false, _ => null },
-                SendUnknownFrom = Value("--send-unknown") == "yes" ? DateTimeOffset.Now + UnknownPrograms.Wait : null,
+                SendUnknownFrom = Value("--send-unknown") == "yes" ? DateTimeOffset.Now + UnknownPrograms.Grace : null,
+                SendSoon = Value("--send-unknown") == "yes",
                 HardenServices = args.Contains("--harden"),
                 ParentEmail = string.IsNullOrEmpty(email) ? null : email,
             };

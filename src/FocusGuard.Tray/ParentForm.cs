@@ -75,11 +75,17 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlatButton _endLearning = new("End learning", FlatButton.Kind.Secondary) { Visible = false };
     private readonly Segmented _duration = new() { Width = 520 };
     private readonly Card _nowRequests = new();
+    private readonly Card _gettingStarted = new() { Padding = new Padding(16, 8, 16, 6), Margin = new Padding(0, 0, 0, 12) };
+    private readonly LinkLabel _gettingStartedHide = new() { Text = "Hide", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.TextSecondary, ActiveLinkColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Top | AnchorStyles.Right };
+    private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.CardBg };
+    private RowStyle? _gettingStartedRow;
+    private string _gettingStartedKey = "";
     private readonly FlowLayoutPanel _nowRequestRows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
     private readonly Label _nowRequestsTitle = Theme.Label("Requests", Theme.CardTitle);
 
     // Apps
     private readonly AppsPage _apps;
+    private TableLayoutPanel _handlingPage = null!;
     private readonly NamesPage _names;
     private readonly WebsitesPage _websites;
     private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
@@ -189,6 +195,7 @@ internal sealed class ParentForm : ChromeForm
         _apps.NotRight += async (_, item) => await NotRightAsync(item);
         _apps.StartBlocking += async (_, _) => await EndLearningAsync();
         _apps.SeeNames += (_, _) => ShowPage("names");
+        _apps.Handling += (_, _) => ShowPage("handling");
         _pages["apps"] = _apps;
         _names = new NamesPage(SendFoundAsync, ShowMessage, _apps);
         _names.Back += (_, _) => ShowUnsortedApps();
@@ -206,6 +213,7 @@ internal sealed class ParentForm : ChromeForm
         _phones = new PhonesPage(request => SendChecked(request with { Pin = _pin }), ShowMessage);
         _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
+        _pages["handling"] = _handlingPage;
         _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
         _content.Controls.Add(_toast);
@@ -336,11 +344,12 @@ internal sealed class ParentForm : ChromeForm
         _idle.Reset();
         foreach (var (k, page) in _pages) page.Visible = k == key;
         _page = key;
+        if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
         ShowNotInForce();
-        foreach (var item in _nav) item.Selected = item.Key == (key == "names" ? "apps" : key);
+        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "settings") _checkHint.Text = CheckHint;
+        if (key == "handling") _checkHint.Text = CheckHint;
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -513,8 +522,88 @@ internal sealed class ParentForm : ChromeForm
         donateRow.Controls.Add(free);
         donateRow.Controls.Add(donate);
 
-        return Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 104), (today, SizeType.Absolute, 52),
-            (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
+        // Title and Hide on the first line, the four steps on the second, so it fits the smallest window.
+        var gsHeader = new Panel { Dock = DockStyle.Top, Height = 26, BackColor = Theme.CardBg };
+        var gsTitle = Theme.Label("Getting started", Theme.CardTitle);
+        gsTitle.Location = new Point(0, 0);
+        gsHeader.Controls.AddRange(new Control[] { gsTitle, _gettingStartedHide });
+        gsHeader.Resize += (_, _) => _gettingStartedHide.Location = new Point(gsHeader.ClientSize.Width - _gettingStartedHide.Width, 3);
+        _gettingStartedHide.LinkClicked += (_, _) => { StartFlags.Add("hidden"); if (_last is not null) ShowGettingStarted(_last); };
+        _gettingStarted.Controls.Add(_gettingStartedSteps);
+        _gettingStarted.Controls.Add(gsHeader);
+        _gettingStarted.Visible = false;
+        var page = Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 104), (_gettingStarted, SizeType.Absolute, 0),
+            (today, SizeType.Absolute, 52), (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
+        _gettingStartedRow = page.RowStyles[2];
+        return page;
+    }
+
+    /// <summary>
+    /// "Getting started" on Now: the four first steps, each ticked when done and opening its page, until they're all
+    /// done or the parent hides it. Rebuilt only when a step changes.
+    /// </summary>
+    private void ShowGettingStarted(StatusInfo s)
+    {
+        var items = GettingStarted.For(s, StartFlags.Has("times-seen"));
+        // Once all four have been done it stays gone, even if a new app or a removed phone undoes a step later.
+        if (items.All(i => i.Done) && !StartFlags.Has("finished")) StartFlags.Add("finished");
+        var show = GettingStarted.Show(items, StartFlags.Has("hidden") || StartFlags.Has("finished"));
+        var key = show ? string.Join("|", items.Select(i => i.Done)) : "";
+        if (key == _gettingStartedKey) return;
+        _gettingStartedKey = key;
+        _gettingStarted.Visible = show;
+        if (_gettingStartedRow is not null) _gettingStartedRow.Height = show ? 72 : 0;
+        if (!show) return;
+        _gettingStartedSteps.SuspendLayout();
+        var old = _gettingStartedSteps.Controls.Cast<Control>().ToList(); // A copy: disposing removes them from the list.
+        _gettingStartedSteps.Controls.Clear();
+        foreach (var c in old) c.Dispose();
+        foreach (var item in items)
+        {
+            var text = (item.Done ? "\u2713 " : "\u25CB ") + item.Text;
+            Control step;
+            if (item.Done || item.Step == GettingStarted.Step.StartBlocking)
+                step = Theme.Label(text, Theme.Body, item.Done ? Theme.Ok : Theme.Text); // Started with the switch above.
+            else
+            {
+                var link = new LinkLabel { Text = text, AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg };
+                var which = item.Step;
+                // After the click has finished, as opening the times page rebuilds these links.
+                link.LinkClicked += (_, _) => BeginInvoke(() =>
+                {
+                    if (which == GettingStarted.Step.SortApps) ShowUnsortedApps();
+                    else ShowPage(which == GettingStarted.Step.AppTimes ? "schedule" : "phones");
+                });
+                step = link;
+            }
+            step.Margin = new Padding(0, 6, 20, 0);
+            _gettingStartedSteps.Controls.Add(step);
+        }
+        _gettingStartedSteps.ResumeLayout();
+    }
+
+    /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
+    private static class StartFlags
+    {
+        private static string File => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard", "getting-started.txt");
+
+        public static bool Has(string flag)
+        {
+            try { return System.IO.File.Exists(File) && System.IO.File.ReadAllLines(File).Contains(flag); }
+            catch (IOException) { return false; }
+            catch (UnauthorizedAccessException) { return false; }
+        }
+
+        public static void Add(string flag)
+        {
+            try
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(File)!);
+                System.IO.File.AppendAllLines(File, new[] { flag });
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
     }
 
     private int Minutes => MinutesOf(_duration.SelectedValue);
@@ -699,7 +788,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowNotInForce()
     {
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime";
+        var rulesPage = _page is "apps" or "handling" or "websites" or "schedule" or "homework" or "pctime";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -903,7 +992,7 @@ internal sealed class ParentForm : ChromeForm
             if (_last is null) return;
             var on = _last.SendUnknown != true;
             await SendAsync(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = on },
-                on ? "Turned on. Nothing is sent for a day, so you can look at the names first." : "No names will be sent.");
+                on ? "Turned on. Sending starts in 5 minutes, so you can look at the names first." : "No names will be sent.");
         };
         sendGrid.Controls.Add(sendText, 0, 0);
         sendGrid.Controls.Add(_sendUnknown, 1, 0);
@@ -1003,11 +1092,18 @@ internal sealed class ParentForm : ChromeForm
         wordGrid.Controls.Add(_wordButton, 1, 0);
         wordCard.Controls.Add(wordGrid);
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
-            (learnCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        // The choices about apps live on their own page, opened from Apps; Settings keeps the PIN, email and privacy.
+        var back = new LinkLabel { Text = "Back to apps", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
+        back.LinkClicked += (_, _) => ShowPage("apps");
+        _handlingPage = Rows((PageTitle("How apps are handled"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
+            (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        _handlingPage.AutoScroll = true;
+        _handlingPage.AutoScrollMinSize = new Size(0, 660);
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0),
+            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 1144);
+        page.AutoScrollMinSize = new Size(0, 640);
         return page;
     }
 
@@ -1276,6 +1372,7 @@ internal sealed class ParentForm : ChromeForm
         _last = status;
         _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
+        ShowGettingStarted(status);
         ShowEmail(status);
         _allSeen = status.SeenApps;
         _apps.ShowStatus(status);

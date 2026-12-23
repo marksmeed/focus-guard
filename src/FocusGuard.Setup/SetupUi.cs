@@ -190,6 +190,8 @@ internal sealed class ChoiceCard : Control
     public string Detail { get; }
     public string? Glyph { get; }
     public object? Tag2 { get; set; }
+    /// <summary>The account's own picture, drawn in the circle instead of its first letter.</summary>
+    public Image? Picture { get; set; }
 
     public bool Selected
     {
@@ -224,7 +226,18 @@ internal sealed class ChoiceCard : Control
         var avatar = new Rectangle(12, (Height - 38) / 2, 38, 38);
         using (var b = new SolidBrush(_selected ? Ui.Accent : Ui.AccentLight)) g.FillEllipse(b, avatar);
         var fore = _selected ? Color.White : Ui.Accent;
-        if (Glyph is not null)
+        if (Picture is not null)
+        {
+            using var clip = new GraphicsPath();
+            clip.AddEllipse(avatar);
+            var state = g.Save();
+            g.SetClip(clip);
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(Picture, avatar);
+            g.Restore(state);
+            if (_selected) using (var ring = new Pen(Ui.Accent, 2)) g.DrawEllipse(ring, avatar);
+        }
+        else if (Glyph is not null)
         {
             using var icon = Ui.Icon(14f);
             TextRenderer.DrawText(g, Glyph, icon, avatar, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);

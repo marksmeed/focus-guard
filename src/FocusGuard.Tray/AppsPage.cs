@@ -53,6 +53,9 @@ internal sealed class AppsPage : UserControl
     public event EventHandler? StartBlocking;
     /// <summary>The parent wants to read exactly what is sent about the programs FocusGuard doesn't know.</summary>
     public event EventHandler? SeeNames;
+
+    /// <summary>"How apps are handled": the choices about apps that used to be in Settings.</summary>
+    public event EventHandler? Handling;
     /// <summary>What FocusGuard knows about the programs has changed.</summary>
     public event EventHandler? FoundChanged;
 
@@ -72,7 +75,13 @@ internal sealed class AppsPage : UserControl
         _search.Box.PlaceholderText = "Search apps";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
+        var handling = new LinkLabel { Text = "How apps are handled", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg };
+        handling.LinkClicked += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
+        var handlingHolder = new Panel { Dock = DockStyle.Right, Width = 170, BackColor = Theme.WindowBg };
+        handlingHolder.Controls.Add(handling);
+        handlingHolder.Resize += (_, _) => handling.Location = new Point(handlingHolder.ClientSize.Width - handling.Width, 12);
         header.Controls.Add(_title);
+        header.Controls.Add(handlingHolder);
         header.Controls.Add(searchHolder);
 
         var filters = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
@@ -179,7 +188,7 @@ internal sealed class AppsPage : UserControl
         _status = status;
         _apps = status.SeenApps;
         _list.SetGroups(status.Groups);
-        _list.NamesSent = (status.SendUnknown, status.SendUnknownFrom);
+        _list.NamesSent = (status.SendUnknown, status.SendUnknownFrom, status.SendSoon);
         Fill();
         // A program that has turned up since the last look, while the parent has the page open.
         if (_found is not { } found || _loading || !Visible) return;
@@ -389,7 +398,7 @@ internal sealed class AppsPage : UserControl
         const string link = "See what’s sent";
         var apps = _apps.Where(a => IsUnsorted(a) && ItemFor(a) is not { Known: true }).ToList();
         if (_status is not { } status || apps.Count == 0) return false;
-        var canSend = apps.Any(a => ItemFor(a) is { } item && UnknownPrograms.StageOf(item, status.SendUnknown, status.SendUnknownFrom).Stage is not (NameStage.None or NameStage.Private));
+        var canSend = apps.Any(a => ItemFor(a) is { } item && UnknownPrograms.StageOf(item, status.SendUnknown, status.SendUnknownFrom, status.SendSoon).Stage is not (NameStage.None or NameStage.Private));
         var closed = _apps.Count(a => IsUnsorted(a) && HasNoSuggestion(a) && AppList.IsClosedForNow(a, status.Enabled)); // Every one on this list, browsers too.
         var alert = closed == 0 ? null : closed == 1 ? "1 is closed until it’s sorted" : $"{closed} are closed until they’re sorted";
         if (!canSend)
@@ -466,12 +475,12 @@ internal sealed class AppsPage : UserControl
         _say(true, $"{what}: {(_status ?? new StatusInfo()).Choice(group, groupId)}.");
     }
 
-    /// <summary>From here nothing is sent for a day, so there is time to look at the names. The page with the names can start it at once.</summary>
+    /// <summary>From here nothing is sent for a few minutes, so there is time to look at the names. The page with the names can start it at once.</summary>
     private async Task SetSendingAsync(bool on)
     {
         var response = await _send(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = on });
         if (IsDisposed) return;
-        _say(response.Ok, !response.Ok ? response.Error : on ? "Thank you. Nothing is sent for a day, so you can look at the names first." : "No more names will be sent.");
+        _say(response.Ok, !response.Ok ? response.Error : on ? "Thank you. Sending starts in 5 minutes, so you can look at the names first." : "No more names will be sent.");
     }
 
     /// <summary>Takes one program's name off the list to send, or puts it back.</summary>

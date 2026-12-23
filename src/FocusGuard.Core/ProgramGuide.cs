@@ -83,12 +83,12 @@ public sealed record FoundItem
     public bool LeftOpen { get; init; }
     /// <summary>What FocusGuard would be told about it, when it is one that can be sent. Null when it never is.</summary>
     public UnknownProgram? Send { get; init; }
-    /// <summary>When it came onto the list, so that a parent has a day to take it off.</summary>
+    /// <summary>When it came onto the list.</summary>
     public DateTimeOffset? ListedAt { get; init; }
     /// <summary>The parent took it off the list to send.</summary>
     public bool LeftOut { get; init; }
     public bool Sent { get; init; }
-    /// <summary>Its name was sent, and FocusGuard's list has since said what it is.</summary>
+    /// <summary>Its name was sent, and it has been looked up since.</summary>
     public bool Answered { get; init; }
     /// <summary>The Store hasn't said yet whether it is a game, so it isn't decided whether its name can be sent.</summary>
     public bool StillLooking { get; init; }
@@ -103,9 +103,11 @@ public sealed record FoundChoice(string Path, Group Group, string? GroupId = nul
 public static class ProgramGuide
 {
     public const string MissingText = "FocusGuard can’t find its file. It may have been removed, or its drive isn’t connected.";
+    public const string NotFoundOutText = "We looked this one up, but couldn’t find out what it does.";
     public const string UnknownText = "We don’t know this one yet.";
 
-    public static Explained Explain(ProgramToExplain program, CategoryList categories, SystemFolders folders)
+    /// <param name="answer">What was found out after its name was sent (see <see cref="ProgramAnswers"/>). Everything else FocusGuard knows comes first.</param>
+    public static Explained Explain(ProgramToExplain program, CategoryList categories, SystemFolders folders, ProgramAnswer? answer = null)
     {
         var exe = program.Path.Replace('/', '\\').Split('\\').Last();
         var own = string.IsNullOrWhiteSpace(program.DisplayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : program.DisplayName.Trim();
@@ -140,6 +142,12 @@ public static class ProgramGuide
             return new(name, entry.What, advice, advice == Advice.SetTimes ? entry.Group : null);
         }
         if (KindToAskAbout(program, own, exe) is { } kind) return new(name, kind, Advice.YouChoose);
+        if (answer is not null)
+            return answer.Suggest switch
+            {
+                "times" => new(own, answer.What!, Advice.SetTimes, answer.Group),
+                _ => new(own, answer.What ?? NotFoundOutText, Advice.YouChoose),
+            };
         return new(own, UnknownText, Advice.YouChoose, Known: false);
     }
 
