@@ -130,7 +130,7 @@ internal sealed class AppsPage : UserControl
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 60), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
+                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
                  })
         {
             _rows.RowStyles.Add(new RowStyle(type, size));

@@ -510,8 +510,8 @@ Check 'AI: Gemini opens at other times' 40 { Tabs | Where-Object { $_.url -match
 # An AI helper's own program goes with the websites.
 $claude = Join-Path $env:LOCALAPPDATA 'AnthropicClaude\claude.exe'
 New-Item -ItemType Directory -Force (Split-Path $claude) | Out-Null
-Copy-Item "$env:windir\System32\charmap.exe" $claude
-Start-Process $claude
+Copy-Item "$env:windir\System32\ping.exe" $claude
+Start-Process $claude -ArgumentList '-n 600 127.0.0.1' -WindowStyle Hidden
 Start-Sleep 8
 Check 'AI: a helper''s own program runs at other times' 5 { Get-Process claude -ErrorAction SilentlyContinue }
 Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 20 } | Out-Null
@@ -536,7 +536,10 @@ Invoke-RestMethod -Method Put "http://127.0.0.1:$debug/json/new?chrome://policy"
 Start-Sleep 4
 Shot 'ai-policies'
 Send @{ command = 'clearOverrides' } | Out-Null
-Check 'AI: they are back after homework mode' 60 { Open 'https://chatgpt.com/'; Start-Sleep 4; $null -eq (Get-Item $chromeKey).GetValue('GeminiSettings') -and -not (BlockedPage 'chatgpt.com') }
+Check 'AI: the browser''s own AI buttons are back after homework mode' 20 { $null -eq (Get-Item $chromeKey).GetValue('GeminiSettings') }
+Start-Sleep 10 # Until the browser has read its new rules. A page it blocked before that stays on screen.
+Open 'https://chatgpt.com/'
+Check 'AI: chatgpt.com is back after homework mode' 40 { Tabs | Where-Object { $_.url -match '^https://chatgpt\.com/' -and $_.title -and $_.title -notmatch '^chatgpt\.com' } }
 
 # With sites on no list blocked, a school site opens by itself. This one is on the public list of games as well.
 Send @{ command = 'setSiteDefault'; group = 'Blocked' } | Out-Null

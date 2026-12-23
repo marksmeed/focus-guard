@@ -198,7 +198,7 @@ internal sealed class WebsitesPage : UserControl
         listArea.Controls.Add(gap);
         listArea.Controls.Add(_selectionBar);
 
-        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 60), (addRow, SizeType.Absolute, 42),
+        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (addRow, SizeType.Absolute, 42),
             (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100)));
 
         var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
@@ -319,7 +319,7 @@ internal sealed class WebsitesPage : UserControl
     private SeenApp AsRow(SiteListSummary l) => new()
     {
         Path = l.Id, DisplayName = l.Name, InHomework = l.InHomework, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
-        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"Ready-made group · {l.Count:N0} websites, and the ChatGPT, Claude and Copilot apps" : l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
+        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"Ready-made group · {l.Count:N0} websites and their apps" : l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
     };
 
     /// <summary>Marks a row that goes by a ready-made group and not by a rule of its own.</summary>
