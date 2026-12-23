@@ -149,36 +149,29 @@ public static class ChildHomework
     /// Whether a WebView2 was started the way the tray starts one: with a sign-in folder that is in use, and without
     /// switches that would let it show something else.
     /// </summary>
-    public static bool IsOwnBrowser(string? commandLine, IReadOnlyCollection<string> stamps)
+    /// <param name="words">The parts of its command line, as Windows splits them. The first is the program.</param>
+    public static bool IsOwnBrowser(IReadOnlyList<string>? words, IReadOnlyCollection<string> stamps)
     {
-        var words = Words(commandLine ?? "");
-        const string folder = "--user-data-dir=";
-        if (words.Where(w => w.StartsWith(folder, StringComparison.OrdinalIgnoreCase)).ToList() is not [var data]) return false;
-        if (words.Any(w => NotOurs.Any(n => w.StartsWith(n, StringComparison.OrdinalIgnoreCase)))) return false;
-        var path = data[folder.Length..].Replace('/', '\\').TrimEnd('\\');
-        return !path.Contains("..") && stamps.Any(s => s.Length > 0 && path.EndsWith($@"\AppData\Local\FocusGuard\Homework\{s}\EBWebView", StringComparison.OrdinalIgnoreCase));
+        string? path = null;
+        foreach (var word in (words ?? Array.Empty<string>()).Skip(1).Select(w => w.Trim()))
+        {
+            // A switch can start in three ways, and they mean the same.
+            var start = new[] { "--", "-", "/" }.FirstOrDefault(p => word.StartsWith(p, StringComparison.Ordinal));
+            if (start is null || word.Length == start.Length) return false; // An address or a file, or the end of the switches.
+            var (name, value) = word[start.Length..].Split('=', 2) is [var n, var v] ? (n, v) : (word[start.Length..], "");
+            if (NotOurs.Any(n => name.StartsWith(n, StringComparison.OrdinalIgnoreCase))) return false;
+            if (!name.Equals("user-data-dir", StringComparison.OrdinalIgnoreCase)) continue;
+            if (path is not null) return false;
+            path = value.Replace('/', '\\').TrimEnd('\\');
+        }
+        return path is not null && !path.Contains("..") && stamps.Any(s => s.Length > 0 && path.EndsWith($@"\AppData\Local\FocusGuard\Homework\{s}\EBWebView", StringComparison.OrdinalIgnoreCase));
     }
 
     private static readonly string[] NotOurs =
     {
-        "--remote-debugging", "--load-extension", "--disable-extensions-except", "--proxy", "--host-resolver-rules", "--host-rules", "--disable-web-security",
-        "--browser-subprocess-path", "--renderer-cmd-prefix", "--utility-cmd-prefix", "--gpu-launcher",
+        "remote-debugging", "load-extension", "disable-extensions-except", "proxy", "host-resolver-rules", "host-rules", "disable-web-security",
+        "browser-subprocess-path", "renderer-cmd-prefix", "utility-cmd-prefix", "gpu-launcher", "single-argument",
     };
-
-    /// <summary>The parts of a command line, without their quotes.</summary>
-    private static List<string> Words(string line)
-    {
-        var words = new List<string>();
-        var (word, quoted) = (new System.Text.StringBuilder(), false);
-        foreach (var c in line + " ")
-        {
-            if (c == '"') quoted = !quoted;
-            else if (char.IsWhiteSpace(c) && !quoted) { if (word.Length > 0) words.Add(word.ToString()); word.Clear(); }
-            else word.Append(c);
-        }
-        if (word.Length > 0) words.Add(word.ToString().Trim());
-        return words;
-    }
 
     /// <summary>Forgets what came from websites that aren't in use any more.</summary>
     public static HomeworkBook Keep(HomeworkBook book, LimiterConfig config)

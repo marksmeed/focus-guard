@@ -440,9 +440,24 @@ Extra 'day-homework-list-sign-in' {
 Extra 'homework-sign-in' {
     Press $day 'Sign in to GO 4 Schools'
     Start-Sleep 15
-    Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'FocusGuard' } | ForEach-Object { Write-Host "Web page: $($_.ProcessId) from $($_.ParentProcessId): $($_.CommandLine)" }
+    # The service must know this web page as FocusGuard's own, or it would close it.
+    $service = [Reflection.Assembly]::LoadFrom((Resolve-Path out/FocusGuard/FocusGuard.Service.dll))
+    [Reflection.Assembly]::LoadFrom((Resolve-Path out/FocusGuard/FocusGuard.Core.dll)) | Out-Null
+    $find = [Reflection.BindingFlags]'Static, Public, NonPublic'
+    function Service([string] $type, [string] $method, [object[]] $with) { , $service.GetType("FocusGuard.Service.$type").GetMethod($method, $find).Invoke($null, $with) }
+    $isWebView = [Func[string, bool]] { param($path) $path -like '*\msedgewebview2.exe' }
+    $parts = @(Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object { $_.CommandLine -match 'FocusGuard' })
+    if (-not $parts) { throw 'no web page is open' }
+    foreach ($part in $parts) {
+        $first = Service 'ProgramFiles' 'FirstPart' @([int] $part.ProcessId, $isWebView)
+        $words = [string[]] (Service 'NativeMethods' 'CommandLineParts' @([int] $first))
+        $own = [FocusGuard.Core.ChildHomework]::IsOwnBrowser($words, [string[]] @($source.stamp))
+        Write-Host "Web page: $($part.ProcessId), first part $first with $($words.Count) words, own: $own"
+        if (-not $own) { throw "FocusGuard doesn't know its own web page: $($words -join ' | ')" }
+    }
 } 'Sign in to GO 4 Schools'
-Press 'Sign in to GO 4 Schools' 'Close'
+[Win]::Close([Win]::Find('Sign in to GO 4 Schools'))
+Start-Sleep 2
 Extra 'day-homework-list' {
     function On([int] $days) { (Get-Date).AddDays($days).ToString('yyyy-MM-dd') }
     Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; tasks = @(

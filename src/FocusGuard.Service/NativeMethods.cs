@@ -368,8 +368,23 @@ internal static class NativeMethods
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr value, int size, out int needed);
 
-    /// <summary>The command line a program was started with, or null when Windows doesn't say.</summary>
-    public static string? CommandLine(int processId)
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CommandLineToArgvW(string line, out int count);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    /// <summary>The parts of the command line a program was started with, or null when Windows doesn't say.</summary>
+    public static List<string>? CommandLineParts(int processId)
+    {
+        if (CommandLine(processId) is not { Length: > 0 } line) return null; // An empty one would give this program's own.
+        var parts = CommandLineToArgvW(line, out var count);
+        if (parts == IntPtr.Zero) return null;
+        try { return Enumerable.Range(0, count).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(parts, i * IntPtr.Size)) ?? "").ToList(); }
+        finally { LocalFree(parts); }
+    }
+
+    private static string? CommandLine(int processId)
     {
         const int commandLine = 60;
         var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);

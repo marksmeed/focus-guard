@@ -260,19 +260,27 @@ public class ChildHomeworkTests
 
     private const string Stamp = "0123456789abcdef0123456789abcdef";
 
-    [Theory]
-    [InlineData(@"""C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1.2\msedgewebview2.exe"" --embedded-browser-webview=1 --webview-exe-name=FocusGuard.Tray.exe --user-data-dir=""C:\Users\Sam Lee\AppData\Local\FocusGuard\Homework\0123456789abcdef0123456789abcdef\EBWebView"" --lang=en-GB", true)]
-    [InlineData(@"msedgewebview2.exe ""--user-data-dir=C:\Users\Sam Lee\AppData\Local\FocusGuard\Homework\0123456789abcdef0123456789abcdef\EBWebView""", true)]
-    [InlineData(@"msedgewebview2.exe --user-data-dir=C:\Users\sam\AppData\Local\FocusGuard\Homework\ffffffffffffffffffffffffffffffff\EBWebView", false)]
-    [InlineData(@"msedgewebview2.exe --user-data-dir=C:\Users\sam\Other\EBWebView", false)]
-    [InlineData(@"msedgewebview2.exe", false)]
-    [InlineData("", false)]
-    [InlineData(null, false)]
-    public void OnlyABrowserWithASignInFolderInUseIsOurs(string? line, bool ours)
+    private static string Folder(string stamp) => $@"C:\Users\Sam Lee\AppData\Local\FocusGuard\Homework\{stamp}\EBWebView";
+
+    [Fact]
+    public void OnlyABrowserWithASignInFolderInUseIsOurs()
     {
-        Assert.Equal(ours, ChildHomework.IsOwnBrowser(line, new[] { Stamp }));
-        Assert.False(ChildHomework.IsOwnBrowser(line, Array.Empty<string>()));
-        if (ours) foreach (var extra in new[] { "--remote-debugging-port=9222", "\"--load-extension=C:\\a b\"", "--proxy-server=x", @"--user-data-dir=C:\x" }) Assert.False(ChildHomework.IsOwnBrowser($"{line} {extra}", new[] { Stamp }), extra);
+        var ours = new[] { "msedgewebview2.exe", "--embedded-browser-webview=1", "--webview-exe-name=FocusGuard.Tray.exe", "--webview-exe-version=0.9.0+a1", $"--user-data-dir={Folder(Stamp)}", "--noerrdialogs", "--edge-webview-host-pid=9944", "--mojo-named-platform-channel-pipe=9944.5216.28", "/pfhostedapp:64062d3d" };
+        Assert.True(ChildHomework.IsOwnBrowser(ours, new[] { Stamp }));
+        Assert.False(ChildHomework.IsOwnBrowser(ours, Array.Empty<string>()));
+        Assert.False(ChildHomework.IsOwnBrowser(null, new[] { Stamp }));
+        Assert.False(ChildHomework.IsOwnBrowser(new[] { "msedgewebview2.exe" }, new[] { Stamp }));
+        foreach (var folder in new[] { Folder(new string('f', 32)), @"C:\Other\EBWebView" }) Assert.False(ChildHomework.IsOwnBrowser(new[] { "msedgewebview2.exe", $"--user-data-dir={folder}" }, new[] { Stamp }), folder);
+    }
+
+    [Fact]
+    public void ABrowserStartedDifferentlyIsNotOurs()
+    {
+        var ours = new[] { "msedgewebview2.exe", $"--user-data-dir={Folder(Stamp)}" };
+        foreach (var name in new[] { "remote-debugging-port=9", "Load-Extension=C:\\a b", "proxy-server=x", $"user-data-dir={Folder(Stamp)}" })
+            foreach (var start in new[] { "--", "-", "/", " --" })
+                Assert.False(ChildHomework.IsOwnBrowser(ours.Append(start + name).ToList(), new[] { Stamp }), start + name);
+        foreach (var other in new[] { "--", "www.example.com", "" }) Assert.False(ChildHomework.IsOwnBrowser(ours.Append(other).ToList(), new[] { Stamp }), other);
     }
 
     // ---------- Reading a page ----------
