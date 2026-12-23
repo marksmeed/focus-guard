@@ -4,7 +4,7 @@ using System.Text.Json.Serialization;
 namespace FocusGuard.Core;
 
 /// <param name="What">One line for a parent. Null when nothing could be found out.</param>
-/// <param name="Suggest">"times", "block", "choose" or "unknown".</param>
+/// <param name="Suggest">"times", "choose" or "unknown".</param>
 /// <param name="Group">For "times": the app group.</param>
 public sealed record ProgramAnswer(
     [property: JsonPropertyName("what")] string? What, [property: JsonPropertyName("suggest")] string? Suggest, [property: JsonPropertyName("group")] string? Group = null)
@@ -13,7 +13,7 @@ public sealed record ProgramAnswer(
     {
         "unknown" => What is null && Group is null,
         "times" => IsLine() && Group is "games" or "videos" or "social",
-        "block" or "choose" => IsLine() && Group is null,
+        "choose" => IsLine() && Group is null,
         _ => false,
     };
 
@@ -23,7 +23,7 @@ public sealed record ProgramAnswer(
 /// <summary>
 /// What was found out about programs whose names PCs sent, by the name and company they were sent with
 /// (<see cref="UnknownPrograms.Key"/>). They are published without a person checking them first, so they are signed with a
-/// key of their own, are only shown to parents, and never leave a program open or suggest that.
+/// key of their own, are only shown to parents, and never suggest leaving a program open or blocking it.
 /// </summary>
 public sealed record ProgramAnswers
 {

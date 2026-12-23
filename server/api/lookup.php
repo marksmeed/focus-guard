@@ -6,7 +6,9 @@
 //
 // The names were written by whoever sent them, so neither they nor the answers are trusted: an answer is a description and
 // a suggestion for a parent. It is signed with a key that PCs accept for descriptions only, and nothing here can make a PC
-// leave a program open. An answer of "open" is published as "choose", and is kept as "open" for a person to decide on.
+// leave a program open. An answer of "open" or "block" is published as "choose", and is kept as it is for a person to decide
+// on. Only names nobody has looked up get an answer, so a misleading name can't change the others. To correct one, a person
+// takes it out of answers.json.
 
 require __DIR__ . '/lookups.php';
 
@@ -33,9 +35,20 @@ if (empty($settings['password_sha256']) || !hash_equals(strtolower($settings['pa
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $left = unanswered();
+    $most = max(0, min(AT_ONCE, NAMES_A_DAY - handedOut()));
+    // Half are the ones sent most often and half the newest, so one name sent over and over can't hold up the others.
+    // Mixed first, so that names from the same day don't always go in order of the alphabet.
+    $keys = array_map('strval', array_keys($left));
+    shuffle($keys);
+    $newest = $keys;
+    usort($keys, fn($a, $b) => $left[$b]['count'] <=> $left[$a]['count']);
+    usort($newest, fn($a, $b) => $left[$b]['first'] <=> $left[$a]['first']);
+    $some = array_slice($keys, 0, intdiv($most + 1, 2));
+    $some = array_slice(array_values(array_unique(array_merge($some, $newest))), 0, $most);
+    handedOut(count($some));
     $names = [];
-    foreach (array_slice($left, 0, AT_ONCE, true) as $key => $p)
-        $names[] = ['key' => (string)$key, 'name' => $p['name'], 'company' => $p['company'], 'folders' => $p['folders'], 'versions' => $p['versions'], 'sha256' => $p['sha256']];
+    foreach (array_map(fn($key) => [$key, $left[$key]], $some) as [$key, $p])
+        $names[] = ['key' => $key, 'name' => $p['name'], 'company' => $p['company'], 'folders' => $p['folders'], 'versions' => $p['versions'], 'sha256' => $p['sha256']];
     reply(200, ['names' => $names, 'waiting' => count($left)]);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') reply(405, ['error' => 'GET or POST']);
@@ -89,13 +102,19 @@ function wrong($a, array $programs): ?string {
 $errors = [];
 foreach ($given as $i => $a) if ($e = wrong($a, $programs)) $errors[] = "Answer $i: $e";
 if ($errors) reply(400, ['error' => 'Nothing was saved', 'errors' => $errors]);
+$left = unanswered();
+$saved = 0;
 foreach ($given as $a) {
+    if (!isset($left[$a['key']])) continue; // Perhaps another look-up was just before this one.
+    unset($left[$a['key']]);
+    $saved++;
     $answers[$a['key']] = ['what' => $a['what'] ?? '', 'suggest' => $a['suggest'], 'group' => $a['group'] ?? '', 'source' => $a['source'] ?? '', 'day' => gmdate('Y-m-d')];
 }
+if ($saved === 0) reply(200, ['saved' => 0, 'waiting' => count($left)]);
 
 $public = $answers;
 uasort($public, fn($a, $b) => $b['day'] <=> $a['day']);
-$public = array_map(fn($a) => array_filter(['what' => $a['what'], 'suggest' => $a['suggest'] === 'open' ? 'choose' : $a['suggest'], 'group' => $a['group']], fn($v) => $v !== ''),
+$public = array_map(fn($a) => array_filter(['what' => $a['what'], 'suggest' => in_array($a['suggest'], ['open', 'block'], true) ? 'choose' : $a['suggest'], 'group' => $a['group']], fn($v) => $v !== ''),
     array_slice($public, 0, MOST_PUBLISHED, true));
 ksort($public, SORT_STRING);
 $old = json_decode((string)@file_get_contents(programsFolder() . '/answers-signed.json'), true);
@@ -106,4 +125,4 @@ if (!$key || !openssl_sign($data, $signature, $key, OPENSSL_ALGO_SHA256)) reply(
 
 if (!writeWhole(programsFolder() . '/answers.json', json_encode($answers, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)) ||
     !writeWhole(programsFolder() . '/answers-signed.json', json_encode(['data' => base64_encode($data), 'signature' => base64_encode($signature)]))) reply(500, ['error' => 'Could not save them']);
-reply(200, ['saved' => count($given), 'waiting' => count(unanswered())]);
+reply(200, ['saved' => $saved, 'waiting' => count($left)]);

@@ -54,7 +54,24 @@ check('no password', ask('lookup.php')[0] === 403);
 check('a wrong password', ask('lookup.php', null, ['X-Lookup-Password: x'])[0] === 403);
 check('the password the other way', ask('lookup.php', null, ['Authorization: Bearer open sesame'])[0] === 200);
 $got = ask('lookup.php', null, $in)[1];
-check('names to look up, the most sent first', $got['waiting'] === 3 && array_column($got['names'], 'name') === ['Badger', 'Aardvark', 'Sound Helper']);
+$names = array_column($got['names'], 'name');
+check('names to look up, the most sent first', $got['waiting'] === 3 && count($names) === 3 && $names[0] === 'Badger');
+$programs = file_get_contents("$home/fg-programs/programs.json");
+$many = [];
+for ($i = 0; $i < 40; $i++) $many["old $i|x"] = ['name' => "old $i", 'company' => 'x', 'first' => '2026-01-01', 'count' => 9, 'versions' => [], 'folders' => [], 'sha256' => []];
+for ($i = 0; $i < 10; $i++) $many["new $i|x"] = ['first' => '2026-02-02', 'count' => 1, 'name' => "new $i"] + $many['old 0|x'];
+file_put_contents("$home/fg-programs/programs.json", json_encode($many));
+$names = array_column(ask('lookup.php', null, $in)[1]['names'], 'name');
+check('names sent often leave room for the newest', count($names) === 20 && count(preg_grep('/^new/', $names)) === 10);
+file_put_contents("$home/fg-programs/handed-out", gmdate('Y-m-d') . '|145');
+check('no more than 150 names a day', count(ask('lookup.php', null, $in)[1]['names']) === 5 && ask('lookup.php', null, $in)[1]['names'] === []);
+state(['last' => 0, 'count' => 0]);
+ask('answers.php');
+check('and then no look-up is started', count(fired()) === 3);
+file_put_contents("$home/fg-programs/handed-out", '2020-01-01|150');
+check('until the next day', count(ask('lookup.php', null, $in)[1]['names']) === 20);
+file_put_contents("$home/fg-programs/programs.json", $programs);
+state(['last' => time()]);
 
 $good = ['key' => 'badger|example audio ltd', 'what' => 'Keeps this PC’s sound settings.', 'suggest' => 'open', 'source' => 'https://example.com/badger'];
 foreach ([
@@ -76,10 +93,16 @@ check('signed with the second key', $status === 200 && openssl_verify($data, bas
 check('"open" is never published', $public['kind'] === 'program-answers' && $public['answers']['badger|example audio ltd'] === ['what' => $good['what'], 'suggest' => 'choose'] && !str_contains($data, 'open'));
 check('but is kept for a person', json_decode(file_get_contents("$home/fg-programs/answers.json"), true)['badger|example audio ltd']['suggest'] === 'open');
 check('"unknown" is published too', $public['answers']['aardvark|example audio ltd'] === ['suggest' => 'unknown']);
+$again = ask('lookup.php', ['answers' => [['what' => 'Something else altogether.'] + $good]], $in);
+check('an answer that is there is never changed', $again[0] === 200 && $again[1]['saved'] === 0 && str_contains(file_get_contents("$home/fg-programs/answers.json"), $good['what']) && !str_contains(file_get_contents("$home/fg-programs/answers.json"), 'altogether'));
 $tag = current(array_filter($headers, fn($h) => str_starts_with($h, 'ETag:')));
 check('nothing is sent twice', ask('answers.php', null, ['If-None-Match: ' . substr($tag, 6)])[0] === 304);
 ask('lookup.php', ['answers' => [['key' => 'sound helper|example audio ltd', 'what' => 'Plays games with sound.', 'suggest' => 'times', 'group' => 'games', 'source' => 'https://example.com']]], $in);
 $later = json_decode(base64_decode(ask('answers.php')[1]['data']), true);
+ask('programs.php', name('Advert Maker'));
+ask('lookup.php', ['answers' => [['key' => 'advert maker|example audio ltd', 'what' => 'Shows adverts on the screen.', 'suggest' => 'block', 'source' => 'https://example.com']]], $in);
+check('"block" waits for a person too', json_decode(base64_decode(ask('answers.php')[1]['data']), true)['answers']['advert maker|example audio ltd']['suggest'] === 'choose' &&
+    json_decode(file_get_contents("$home/fg-programs/answers.json"), true)['advert maker|example audio ltd']['suggest'] === 'block');
 check('each version is higher', $later['version'] > $public['version'] && count($later['answers']) === 3);
 state(['last' => 0, 'count' => 0]);
 ask('programs.php', name('Badger'));

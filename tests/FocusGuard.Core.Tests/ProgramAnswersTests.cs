@@ -43,13 +43,14 @@ public class ProgramAnswersTests
 
     [Theory]
     [InlineData("""{"what":"Keeps the sound settings.","suggest":"open"}""")]
+    [InlineData("""{"what":"Shows adverts on the screen.","suggest":"block"}""")]
     [InlineData("""{"what":"Keeps the sound settings."}""")]
     [InlineData("""{"what":"Keeps the sound settings.","suggest":"times"}""")]
     [InlineData("""{"what":"Keeps the sound settings.","suggest":"times","group":"utilities"}""")]
     [InlineData("""{"what":"Keeps the sound settings.","suggest":"choose","group":"games"}""")]
     [InlineData("""{"what":"Two\nlines of text here.","suggest":"choose"}""")]
     [InlineData("""{"what":"Short","suggest":"choose"}""")]
-    [InlineData("""{"suggest":"block"}""")]
+    [InlineData("""{"suggest":"choose"}""")]
     [InlineData("null")]
     public void ABadAnswerIsLeftOut(string answer) => Assert.Null(Answer(answer));
 
@@ -79,16 +80,15 @@ public class ProgramAnswersTests
         Assert.False(Explain(null).Known);
         Assert.Equal(new Explained("Thing", "Keeps the sound settings.", Advice.YouChoose), Explain(new("Keeps the sound settings.", "choose")));
         Assert.Equal((Advice.SetTimes, "games"), (Explain(new("Plays games with sound.", "times", "games")) is var e ? e.Advice : default, e.GroupId));
-        Assert.Equal(Advice.Block, Explain(new("Shows adverts on the screen.", "block")).Advice);
         Assert.Equal(new Explained("Thing", ProgramGuide.NotFoundOutText, Advice.YouChoose), Explain(new(null, "unknown")));
     }
 
     [Fact]
     public void WhatFocusGuardKnowsItselfComesFirst()
     {
-        var block = new ProgramAnswer("Shows adverts on the screen.", "block");
-        Assert.Equal(Advice.LeaveOpen, Explain(block, security: true).Advice);
-        Assert.Contains("VPN", Explain(block, details: "Example VPN").What);
-        Assert.Equal("Dolby Atmos", Explain(block, @"C:\Program Files\Dolby\Dolby DAX3\DolbyDAX2API.exe", "Dolby Laboratories, Inc.", "Dolby DAX API").Name);
+        var answer = new ProgramAnswer("Plays games with sound.", "times", "games");
+        Assert.Equal(Advice.LeaveOpen, Explain(answer, security: true).Advice);
+        Assert.Contains("VPN", Explain(answer, details: "Example VPN").What);
+        Assert.Equal("Dolby Atmos", Explain(answer, @"C:\Program Files\Dolby\Dolby DAX3\DolbyDAX2API.exe", "Dolby Laboratories, Inc.", "Dolby DAX API").Name);
     }
 }

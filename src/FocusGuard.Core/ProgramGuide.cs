@@ -146,7 +146,6 @@ public static class ProgramGuide
             return answer.Suggest switch
             {
                 "times" => new(own, answer.What!, Advice.SetTimes, answer.Group),
-                "block" => new(own, answer.What!, Advice.Block),
                 _ => new(own, answer.What ?? NotFoundOutText, Advice.YouChoose),
             };
         return new(own, UnknownText, Advice.YouChoose, Known: false);

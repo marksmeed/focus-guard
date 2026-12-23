@@ -100,7 +100,7 @@ public static class UnknownPrograms
 
     /// <summary>
     /// The next one to send: first those that are closed until they are sorted, and otherwise at random. One at a time, so
-    /// nothing says that they came from the same PC.
+    /// what is sent doesn't say that they came from the same PC. The times in the hosting's own log could, which the privacy page says.
     /// </summary>
     public static UnknownProgram? Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random, DateTimeOffset now, bool soon) =>
         items.Where(i => i is { Send: not null, LeftOut: false, Known: false, ListedAt: { } listed } && (soon || now - listed >= Wait)).OrderByDescending(i => i.WouldClose).ThenBy(_ => random.Next()).Select(i => i.Send!).DistinctBy(Key).Where(p => !sent.Contains(Key(p)))

@@ -1359,6 +1359,9 @@ public sealed class LimiterRuntime
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
 
+    /// <summary>When the newest program came onto the list.</summary>
+    public DateTimeOffset NewestListed { get { lock (_gate) return _seen.NewestListed; } }
+
     /// <summary>
     /// Every program found on this PC, with what it does and a suggestion. The first time, it reads the signature of each
     /// one, which can take a minute, so it isn't done while holding the lock.

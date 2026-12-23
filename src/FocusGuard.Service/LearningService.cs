@@ -32,6 +32,7 @@ public sealed class LearningService : BackgroundService
     private readonly long _started = Environment.TickCount64;
     private long _countedAt = long.MinValue / 2;
     private long _sendAt;
+    private DateTimeOffset? _nothingToSendSince;
     private long _collectAt;
     private long? _sentAt;
     private EntityTagHeaderValue? _answersTag;
@@ -88,12 +89,21 @@ public sealed class LearningService : BackgroundService
     /// </summary>
     private async Task SendUnknownAsync(DateTimeOffset now, CancellationToken ct)
     {
-        if (Environment.TickCount64 < _sendAt || !MaySend(now)) return;
+        if (!MaySend(now)) return;
         var soon = _runtime.Config.SendSoon;
+        var newest = _runtime.NewestListed;
+        // Making the list looks at every program's file, so with nothing to send it is only made sooner for a new program.
+        if (Environment.TickCount64 < _sendAt && !(soon && newest > _nothingToSendSince)) return;
+        _nothingToSendSince = null;
         void Again(double minutes) => _sendAt = Environment.TickCount64 + (long)TimeSpan.FromMinutes(minutes).TotalMilliseconds;
-        Again(soon ? 3 : 15 + Random.Shared.Next(30));
+        Again(15 + Random.Shared.Next(soon ? 1 : 30));
         // The parent may change their mind while the list is being made.
-        if (UnknownPrograms.Next(await Task.Run(() => _runtime.WhatWeFound(now), ct), _runtime.SentPrograms, Random.Shared, now, soon) is not { } program || !MaySend(TrustedClock.Now)) return;
+        if (UnknownPrograms.Next(await Task.Run(() => _runtime.WhatWeFound(now), ct), _runtime.SentPrograms, Random.Shared, now, soon) is not { } program)
+        {
+            _nothingToSendSince = newest;
+            return;
+        }
+        if (!MaySend(TrustedClock.Now)) return;
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         using var reply = await http.PostAsJsonAsync(ProgramsUrl, program, new System.Text.Json.JsonSerializerOptions(System.Text.Json.JsonSerializerDefaults.Web), ct);
         // One the website won't take is not tried again.
