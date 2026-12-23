@@ -63,6 +63,55 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Temporary look at the sign-in time
+        shell: pwsh
+        run: |
+          Add-Type -TypeDefinition @'
+          using System; using System.Runtime.InteropServices;
+          public static class T {
+              private const int WtsUserName = 5; private static readonly IntPtr WtsCurrentServer = IntPtr.Zero;
+              [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+              private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
+              [DllImport("wtsapi32.dll")] private static extern void WTSFreeMemory(IntPtr memory);
+              // ---------- When someone signed in ----------
+
+              [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+              private struct SessionTimes // WTSINFOW
+              {
+                  public int State;
+                  public int SessionId;
+                  public uint IncomingBytes, OutgoingBytes, IncomingFrames, OutgoingFrames, IncomingCompressedBytes, OutgoingCompressedBytes;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string StationName;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 17)] public string Domain;
+                  [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string UserName;
+                  public long Connected, Disconnected, LastInput, SignedIn, Current;
+              }
+
+              /// <summary>When the person in a session signed in. Unlocking or waking the PC doesn't change it. Null when Windows doesn't say.</summary>
+              public static DateTime? GetSignInTime(int sessionId)
+              {
+                  const int sessionInfo = 24; // WTSSessionInfo
+                  if (!WTSQuerySessionInformation(WtsCurrentServer, sessionId, sessionInfo, out var buffer, out var bytes)) return null;
+                  try
+                  {
+                      if (bytes < Marshal.SizeOf<SessionTimes>()) return null;
+                      var signedIn = Marshal.PtrToStructure<SessionTimes>(buffer).SignedIn;
+                      return signedIn > 0 ? DateTime.FromFileTimeUtc(signedIn) : null;
+                  }
+                  finally
+                  {
+                      WTSFreeMemory(buffer);
+                  }
+              }
+
+          }
+
+          '@
+          "SIGNIN now $([datetime]::UtcNow.ToString('o')) me $((Get-Process -Id $PID).SessionId)"
+          0,1,2 | % { "SIGNIN session $_ : $(try { $x=[T]::GetSignInTime($_); if ($x) { $x.ToString('o') } else { 'none' } } catch { $_ })" }
+          Get-CimInstance Win32_LogonSession | ? LogonType -in 2,10,11 | % { "SIGNIN windows says type $($_.LogonType) $($_.StartTime.ToUniversalTime().ToString('o'))" }
+          Get-Process explorer,winlogon -ea 0 | % { "SIGNIN $($_.Name) session $($_.SessionId) started $($_.StartTime.ToUniversalTime().ToString('o'))" }
+          quser; exit 0
       - name: Draw the Phones page
         run: dotnet run --project tools/TrayShots -- pictures
       - uses: actions/upload-artifact@v4
