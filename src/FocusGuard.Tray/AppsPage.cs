@@ -403,7 +403,7 @@ internal sealed class AppsPage : UserControl
         var apps = _apps.Where(a => IsUnsorted(a) && ItemFor(a) is not { Known: true }).ToList();
         if (_status is not { } status || apps.Count == 0) return false;
         var canSend = apps.Any(a => ItemFor(a) is { } item && UnknownPrograms.StageOf(item, status.SendUnknown, status.SendUnknownFrom).Stage is not (NameStage.None or NameStage.Private));
-        var closed = apps.Count(a => AppList.IsClosedForNow(a, status.Enabled));
+        var closed = _apps.Count(a => IsUnsorted(a) && HasNoSuggestion(a) && AppList.IsClosedForNow(a, status.Enabled)); // Every one on this list, browsers too.
         var alert = closed == 0 ? null : closed == 1 ? "1 is closed until it’s sorted" : $"{closed} are closed until they’re sorted";
         if (!canSend)
         {
