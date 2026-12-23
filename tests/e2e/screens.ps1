@@ -95,7 +95,8 @@ function Picture([string] $name, [int[]] $r) {
 function Shot([string] $name, [string] $title) { Picture $name ([Win]::Rect((Window $title))) }
 function WholeScreen([string] $name) { $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds; Picture $name @($b.X, $b.Y, $b.Width, $b.Height) }
 
-function Press([string] $title, [string] $name) {
+# $right and $down click that far from the middle of it, for parts that are drawn and have no name of their own.
+function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 0) {
     $root = $ui::FromHandle((Window $title))
     $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
     # A filter with a count, such as "New (5)".
@@ -106,7 +107,7 @@ function Press([string] $title, [string] $name) {
         throw "'$name' isn't in '$title'. It has: $($all -join ' | ')"
     }
     $b = $found.Current.BoundingRectangle
-    [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+    [Win]::Click([int]($b.X + $b.Width / 2 + $right), [int]($b.Y + $b.Height / 2 + $down))
     Start-Sleep -Milliseconds 900
 }
 # Closes whatever pop-ups are showing.
@@ -293,4 +294,62 @@ $r = [Win]::Rect((Window $panel))
 [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200)
 Start-Sleep 1
 Shot 'about-bottom' $panel
+
+# ---- The pages and windows behind the menu's pages. One that can't be opened doesn't stop the rest.
+$missed = @()
+function Extra([string] $name, [scriptblock] $open, [string] $title = $panel) {
+    try { & $open; Start-Sleep 1; Shot $name $title }
+    catch { Write-Host "MISSED ${name}: $_"; $script:missed += $name }
+    ClosePopUps
+}
+# A list's first row: its menu at the right end, and its tick box at the left.
+$rowMenu = 295; $rowTick = -300; $firstRow = 44
+
+Press $panel 'Now'
+Extra 'now-unlock-one-thing' { Press $panel 'Unlock one thing' }
+Keys '{ESC}'
+Press $panel 'Apps'
+foreach ($filter in 'All', 'Blocked') { Extra "apps-$($filter.ToLower())" { Press $panel $filter } }
+Extra 'apps-app-menu' { Press $panel 'Select all' $rowMenu $firstRow }
+Keys '{ESC}'
+Extra 'apps-selected' { Press $panel 'Select all' $rowTick $firstRow }
+Press $panel 'Select all' $rowTick $firstRow
+Extra 'apps-how-handled' { Press $panel 'How apps are handled' }
+Extra 'apps-how-handled-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
+
+Press $panel 'Websites'
+Press $panel 'All'
+Extra 'websites-site-menu' { Press $panel 'Select all' $rowMenu $firstRow }
+Keys '{ESC}'
+Extra 'websites-selected' { Press $panel 'Select all' $rowTick $firstRow }
+Press $panel 'Select all' $rowTick $firstRow
+Extra 'websites-add-menu' { Press $panel "Add$([char]0x2026)" -150; Keys 'example.com'; Press $panel "Add$([char]0x2026)" }
+Keys '{ESC}'
+
+Press $panel 'Schedule'
+Extra 'schedule-custom-limit' { Press $panel 'School days' 525 } 'FocusGuard'
+Extra 'schedule-unsaved' { Press $panel 'After school' }
+Press $panel 'Homework'
+Extra 'homework' { Press $panel 'Times' }
+Extra 'homework-what-works' { Press $panel 'What works' }
+Extra 'homework-add-more' { Press $panel 'Add more' }
+Extra 'phones' { Press $panel 'Phones' }
+Press $panel 'Activity'
+Extra 'activity-report' { Press $panel "Send a report$([char]0x2026)"; Window 'FocusGuard' 120 | Out-Null } 'FocusGuard'
+
+Press $panel 'Settings'
+Extra 'settings-change-pin' { Press $panel "Change PIN$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusGuard'
+Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
+Extra 'settings-see-the-names' { Press $panel 'See the names' }
+
+# Forgot PIN, from the box that asks for it. No email is set, so nothing is sent.
+Press $panel 'Close parent panel'
+Start-Sleep 2
+Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
+Start-Sleep 7
+Extra 'forgot-pin' { Press 'FocusGuard' 'Forgot PIN?'; Start-Sleep 3 } 'FocusGuard'
+if ($missed) { throw "Pictures missing: $($missed -join ', ')" }
 Write-Host 'All pictures taken.'
