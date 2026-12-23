@@ -117,7 +117,7 @@ public class LearningTests
     public void BlockingAfterAlwaysAllowingCoversEveryCopy()
     {
         var path = @"C:\Program Files\Acme\acme.exe";
-        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => "Acme", _ => "CN=Acme Ltd, O=Acme Ltd, C=GB");
+        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => "Acme", _ => "CN=Acme Ltd, O=Acme Ltd, C=GB", AppCategories.BuiltIn);
         var allowed = Put(new LimiterConfig(), Group.Always);
         Assert.Equal(new[] { "O=Acme Ltd" }, allowed.Rules.Single(r => r.ExeNames.Contains("acme.exe")).SignedBy);
         Assert.Empty(Put(allowed, Group.Blocked).Rules.Single(r => r.ExeNames.Contains("acme.exe")).SignedBy);

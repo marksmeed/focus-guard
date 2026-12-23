@@ -33,6 +33,26 @@ public class UtilitiesTests
     private static Decision Decide(LimiterConfig config, AppInfo app, params Override[] overrides) =>
         new RuleEngine(config, new LimiterState { Overrides = overrides.ToList() }).EvaluateApp(app, Now);
 
+    [Theory]
+    [InlineData(WinRar, WinRarSigner, true)]
+    [InlineData(@"C:\Program Files\Adobe\Acrobat DC\Acrobat\Acrobat.exe", "CN=Adobe Inc., O=Adobe Inc., C=US", true)]
+    [InlineData(WinRar, WinRarSigner, false)] // No longer on the list: tied to the maker of the file.
+    public void AToolBlockedAndThenAllowedIsTiedToItsMakersAgain(string path, string signer, bool listed)
+    {
+        var list = listed ? AppCategories.BuiltIn : AppCategories.BuiltIn with { Tools = new() };
+        var start = Sorted(Fresh(), new AppToSort(path, "Tool", Publisher: signer));
+        var before = start.Rules.Single(r => r.WithHelpers);
+        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => null, _ => signer, list);
+        var blocked = Put(start, Group.Blocked);
+        Assert.False(Decide(blocked, new AppInfo(path, null)).Allowed);
+        foreach (var allowed in new[] { Put(blocked, Group.Always), ProgramGuide.Accept(blocked, new[] { new FoundChoice(path, Group.Scheduled, AppGroups.UtilitiesId) }, _ => null, _ => signer, list) })
+        {
+            Assert.Equal(before.SignedBy, allowed.Rules.Single(r => r.Id == before.Id).SignedBy);
+            Assert.True(Decide(allowed, new AppInfo(path, signer)).Allowed);
+            Assert.False(Decide(allowed, new AppInfo(path, null)).Allowed);
+        }
+    }
+
     private static AppGroup Utilities(LimiterConfig config) => config.Groups.Single(g => g.Id == AppGroups.UtilitiesId);
 
     [Fact]

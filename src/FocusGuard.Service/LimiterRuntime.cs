@@ -247,6 +247,8 @@ public sealed class LimiterRuntime
     private Dictionary<string, string> _storeCategories;
     private readonly HashSet<string> _sortTried = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>The list that apps are sorted by: the built-in one, or a newer one that was downloaded.</summary>
+    public CategoryList Categories { get { lock (_gate) return _categories; } }
     public int CategoriesVersion { get { lock (_gate) return _categories.Version; } }
 
     /// <summary>Store packages ("\WindowsApps\Name_") whose category hasn't been looked up yet.</summary>

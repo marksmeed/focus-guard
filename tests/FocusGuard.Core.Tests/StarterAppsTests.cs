@@ -31,7 +31,7 @@ public class StarterAppsTests
     [InlineData(@"C:\Program Files\WindowsApps\MSTeams_26334.1703.5459.7547_x64__8wekyb3d8bbwe\ms-teams.exe", Microsoft)]
     public void BlockedAndThenAllowedAgainItIsStillTiedToItsMaker(string path, string signer)
     {
-        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => null, _ => signer);
+        LimiterConfig Put(LimiterConfig c, Group group) => ProgramGuide.Accept(c, new[] { new FoundChoice(path, group) }, _ => null, _ => signer, AppCategories.BuiltIn);
         var start = DefaultConfig.Create();
         var blocked = Put(start, Group.Blocked);
         Assert.Equal(Group.Blocked, GroupOf(blocked, path, null)); // Every copy, whoever made it.

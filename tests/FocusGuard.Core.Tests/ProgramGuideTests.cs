@@ -103,7 +103,7 @@ public class ProgramGuideTests
     {
         const string path = @"C:\Program Files\Example\example.exe";
         var config = ProgramGuide.Accept(DefaultConfig.Create(), new[] { new FoundChoice(path, Group.Always), new FoundChoice(@"C:\Games\game.exe", Group.Blocked) },
-            _ => "Example", _ => Signed("Example Ltd"));
+            _ => "Example", _ => Signed("Example Ltd"), AppCategories.BuiltIn);
         var open = config.Rules.Single(r => r.ExeNames.Contains("example.exe"));
         Assert.Equal(Group.Always, open.Group);
         Assert.Equal(new[] { "O=Example Ltd" }, open.SignedBy);

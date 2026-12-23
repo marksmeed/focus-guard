@@ -548,7 +548,8 @@ public sealed class PipeServer : BackgroundService
         // Reads signatures, so not inside the change itself, which holds the lock.
         var publishers = choices.ToDictionary(c => c.Path, c => ProgramFiles.Publisher(c.Path), StringComparer.OrdinalIgnoreCase);
         var names = choices.ToDictionary(c => c.Path, c => _runtime.FindSeen(c.Path)?.DisplayName, StringComparer.OrdinalIgnoreCase);
-        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p])); }
+        var list = _runtime.Categories;
+        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list)); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("{Count} programs sorted from What we found", choices.Count);
         return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) };
@@ -634,8 +635,8 @@ public sealed class PipeServer : BackgroundService
         {
             var displayName = _runtime.FindSeen(request.ExePath)?.DisplayName;
             // Read before the change, which holds the lock. One that is always allowed is tied to the company that signed it.
-            var publisher = ProgramFiles.Publisher(request.ExePath);
-            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher));
+            var (publisher, list) = (ProgramFiles.Publisher(request.ExePath), _runtime.Categories);
+            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher, list));
         }
         catch (ArgumentException ex)
         {

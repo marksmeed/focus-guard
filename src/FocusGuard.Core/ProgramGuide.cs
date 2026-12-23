@@ -174,21 +174,20 @@ public static class ProgramGuide
 
     /// <summary>
     /// Puts programs where the parent chose, all in one go. One that is left open is tied to the company that signed it,
-    /// so another program put in its place isn't left open too.
+    /// so another program put in its place isn't left open too. A tool that comes with helpers is tied to the companies on
+    /// <paramref name="list"/>, as when FocusGuard first sorted it.
     /// </summary>
-    public static LimiterConfig Accept(LimiterConfig config, IEnumerable<FoundChoice> choices, Func<string, string?> nameOf, Func<string, string?> publisherOf)
+    public static LimiterConfig Accept(LimiterConfig config, IEnumerable<FoundChoice> choices, Func<string, string?> nameOf, Func<string, string?> publisherOf, CategoryList list)
     {
         foreach (var choice in choices)
         {
             config = RuleEditor.SetAppGroup(config, choice.Path, choice.Group, nameOf(choice.Path), choice.GroupId);
-            if (!AppGroups.IsAlways(config, choice.Group, choice.GroupId) || Signers.Organisation(publisherOf(choice.Path)) is not { } company) continue;
-            var exe = new AppInfo(choice.Path).ExeName;
-            var rules = config.Rules.ToList();
-            var index = rules.FindIndex(r => r.ExeNames.Count == 1 && r.PathContains.Count == 0 && r.SignedBy.Count == 0 && r.Sha256 is null &&
-                r.ExeNames[0].Equals(exe, StringComparison.OrdinalIgnoreCase) && AppFolders.Matches(r, choice.Path));
-            if (index < 0) continue;
-            rules[index] = rules[index] with { SignedBy = new() { "O=" + company } };
-            config = config with { Rules = rules };
+            if (!AppGroups.IsAlways(config, choice.Group, choice.GroupId)) continue;
+            if (RuleEditor.OwnRule(config.Rules, choice.Path) is not { SignedBy.Count: 0, Sha256: null } rule) continue;
+            var signers = rule.WithHelpers ? AppCategories.ToolSigners(list, rule) : null;
+            if (signers is null && Signers.Organisation(publisherOf(choice.Path)) is { } company) signers = new() { "O=" + company };
+            if (signers is null) continue;
+            config = config with { Rules = config.Rules.Select(r => r.Id == rule.Id ? r with { SignedBy = signers } : r).ToList() };
         }
         return config;
     }

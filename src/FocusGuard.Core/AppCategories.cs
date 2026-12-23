@@ -205,6 +205,11 @@ public static class AppCategories
         return (sorted.Count == 0 ? start : config, sorted);
     }
 
+    /// <summary>The companies that sign the tool this rule is for, going by its file names, or null when the list doesn't have it.</summary>
+    public static List<string>? ToolSigners(CategoryList list, Rule rule) =>
+        list.Tools.Select(t => (Tool: t, Same: t.ExeNames.Intersect(rule.ExeNames, StringComparer.OrdinalIgnoreCase).Count()))
+            .Where(x => x.Same > 0 && x.Tool.SignedBy.Count > 0).OrderByDescending(x => x.Same).Select(x => x.Tool.SignedBy.ToList()).FirstOrDefault();
+
     /// <summary>A signed tool is known by its folder and maker, its helpers with it. Others count only as this very file.</summary>
     private static Rule ToolRule(Rule rule, ToolEntry tool, AppToSort app, string exe)
     {
