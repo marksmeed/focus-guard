@@ -307,7 +307,7 @@ internal sealed class SetupForm : Form
             case Page.Learn:
                 Title("How should FocusGuard start?");
                 stack.Controls.Add(_learn);
-                Hint("FocusGuard will spend 7 days learning about this PC. It won’t close anything you haven’t blocked. Games it recognises go in the Games group and open at the Games times, which you can change. Afterwards it tells you what each program does and what to do with it.", 4);
+                Hint("FocusGuard will spend 7 days learning about this PC. Games, video and social apps it recognises open only at their set times, which you can change, and browsers whose websites it can’t check, such as Firefox and Opera, are closed. Nothing else is closed unless you block it. Afterwards it tells you what each program does and what to do with it.", 4);
                 stack.Controls.Add(_skip);
                 Hint("FocusGuard checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
                 break;
@@ -613,7 +613,7 @@ internal sealed class SetupForm : Form
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
                 : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."
-                : "FocusGuard is installed and will spend 7 days learning about this PC. It won’t close anything you haven’t blocked.";
+                : "FocusGuard is installed and will spend 7 days learning about this PC. Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.";
             await Task.Delay(600);
         }
         catch (Exception ex)
