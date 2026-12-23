@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Builds the static focusguard.uk site into dist/. Run: python3 build.py"""
-import json, pathlib, shutil
+import hashlib, json, pathlib, shutil
 
 SITE = "https://focusguard.uk"
 UPDATED = "2026-12-23"  # Change this when the wording changes; it goes in sitemap.xml.
@@ -64,6 +64,9 @@ FACTS = json.dumps({
     "author": {"@type": "Person", "name": "Mark Smeed"},
 }, indent=1)
 
+# A changed file gets a new address, so returning visitors don't see new pages with the old styles their browser kept.
+def asset(name): return f"/assets/{name}?v={hashlib.sha256((ROOT / 'assets' / name).read_bytes()).hexdigest()[:8]}"
+
 def url(file): return SITE + "/" + ("" if file == "index.html" else file)
 
 def page(file, title, desc, body):
@@ -83,9 +86,9 @@ def page(file, title, desc, body):
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0F766E">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/assets/style.css">
-<script src="/assets/site.js" defer></script>
-<script src="/assets/analytics.js" data-id="{GA_ID}"></script>
+<link rel="stylesheet" href="{asset('style.css')}">
+<script src="{asset('site.js')}" defer></script>
+<script src="{asset('analytics.js')}" data-id="{GA_ID}"></script>
 {facts}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
