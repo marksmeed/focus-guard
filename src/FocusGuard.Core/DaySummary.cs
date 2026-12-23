@@ -6,7 +6,8 @@ namespace FocusGuard.Core;
 public sealed record DayGroup(string Id, string Name, bool Open, string When, int? LeftMinutes, int? LimitMinutes);
 
 /// <summary>Something that changes later today.</summary>
-public sealed record DayChange(DateTimeOffset At, string Text);
+/// <param name="At">"17:00", in the time zone the rules go by, which may not be the one Windows is set to.</param>
+public sealed record DayChange(string At, string Text);
 
 /// <summary>
 /// What the page behind the shield icon shows. Anyone at the PC can open it, so it leaves out everything that could help
@@ -29,7 +30,7 @@ public sealed record DaySummary
     {
         zone ??= TimeZoneInfo.Local;
         var engine = new RuleEngine(config, state, zone);
-        var sees = ModeLine.List(new[] { config.SiteHistoryOn ? "which websites you visit" : null, config.SearchWordsOn ? "what you search for" : null, "which apps were closed" }.OfType<string>().ToList());
+        var sees = ModeLine.List(new[] { config.SiteHistoryOn ? "which websites you visit" : null, config.SearchWordsOn ? "what you search for" : null, "which apps are on this PC", "which apps were closed", "what you ask for" }.OfType<string>().ToList());
         var page = new DaySummary { ParentSees = $"Your parent can see {sees}." };
         if (!config.Enabled) return page with { Kind = "Off", Title = "No set times right now", Detail = "Apps aren’t being closed at the moment." };
 
@@ -101,7 +102,7 @@ public sealed record DaySummary
                     .Select(o => $"Extra time for {config.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? "something else"} ends").Distinct());
                 var locks = engine.PcAllowed(before) && !engine.PcAllowed(at);
                 if (locks) parts = new() { "This account locks" + (engine.PcOpensAt(at) is { } back ? $" until {Time(back, now, zone)}" : "") };
-                if (parts.Count > 0) list.Add(new DayChange(at, string.Join(". ", parts)));
+                if (parts.Count > 0) list.Add(new DayChange(Time(at, now, zone), string.Join(". ", parts)));
                 before = at;
                 if (locks) break; // Nothing after this can be used.
             }

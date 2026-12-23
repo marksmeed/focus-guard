@@ -29,7 +29,7 @@ internal sealed class HolidaysPage : UserControl
 
         var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 10) };
         head.Controls.Add(new Label { Text = "Holidays", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-        var about = Theme.Label("For school holidays, or one day such as a birthday. On these days your Saturday times and limits apply, and homework mode doesn’t start by itself. Your usual rules come back afterwards. Blocked apps and websites stay blocked.", Theme.Body, Theme.TextSecondary);
+        var about = Theme.Label("For school holidays, or one day such as a birthday. On these days your Saturday times and limits apply, including Account hours, and homework mode doesn’t start by itself. Your usual rules come back afterwards. Blocked apps and websites stay blocked. Your child sees the name on the day.", Theme.Body, Theme.TextSecondary);
         head.Controls.Add(about);
 
         _from.Value = _to.Value = DateTime.Today;

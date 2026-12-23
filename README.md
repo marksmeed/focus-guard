@@ -123,7 +123,7 @@ Clicking the shield icon opens a page with the child's day: the mode, the time l
 It needs no PIN, so it never names blocked or unsorted apps. **Ask for more time** and **Parent sign-in** are on it.
 
 On the Parent panel's **Holidays** page a parent can add school holidays or a single day off. On those days Saturday's times and limits
-apply, and homework mode doesn't start by itself. Blocked apps and websites stay blocked, and the usual rules come back afterwards.
+apply, Account hours included, and homework mode doesn't start by itself. Blocked apps and websites stay blocked, and the usual rules come back afterwards.
 
 ## Install from a build
 

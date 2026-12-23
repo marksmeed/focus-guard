@@ -250,7 +250,7 @@ internal sealed class DayWindow : ChromeForm
         public void Set(List<DayChange> list)
         {
             _list = list;
-            AccessibleName = list.Count == 0 ? "Nothing else changes today" : string.Join(". ", list.Select(c => $"{c.At.ToLocalTime():HH:mm}: {c.Text}"));
+            AccessibleName = list.Count == 0 ? "Nothing else changes today" : string.Join(". ", list.Select(c => $"{c.At}: {c.Text}"));
             Changed();
         }
 
@@ -268,7 +268,7 @@ internal sealed class DayWindow : ChromeForm
             {
                 if (y > 0) Separator(g, y);
                 var height = TextHeight(change.Text);
-                TextRenderer.DrawText(g, change.At.ToLocalTime().ToString("HH:mm"), Theme.BodyBold, new Rectangle(0, y + S(8), S(52), height), Theme.Accent, Line);
+                TextRenderer.DrawText(g, change.At, Theme.BodyBold, new Rectangle(0, y + S(8), S(52), height), Theme.Accent, Line);
                 TextRenderer.DrawText(g, change.Text, Font, new Rectangle(S(56), y + S(8), Width - S(56), height), Theme.Text, Wrap);
                 y += height + S(17);
             }

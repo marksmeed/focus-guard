@@ -32,7 +32,7 @@ public class DaySummaryTests
     };
 
     private static DaySummary Day(DateTimeOffset now, LimiterConfig? config = null, LimiterState? state = null) => DaySummary.For(config ?? Config(), state ?? new(), now, TimeZoneInfo.Utc);
-    private static string[] Coming(DaySummary day) => day.Coming.Select(c => $"{c.At:HH:mm} {c.Text}").ToArray();
+    private static string[] Coming(DaySummary day) => day.Coming.Select(c => $"{c.At} {c.Text}").ToArray();
 
     [Fact]
     public void AnUsualDaySaysWhatIsOpenAndWhatComesNext()
@@ -43,6 +43,16 @@ public class DaySummaryTests
         Assert.Equal(new DayGroup("social", "Social", true, "Open until 17:00", null, null), day.Groups[1]);
         Assert.Equal(2, day.Groups.Count);
         Assert.Equal(new[] { "17:00 Homework mode starts", "18:00 Games and Social open", "19:30 Games close for today", "20:00 Social closes for today", "20:30 This account locks until 07:30" }, Coming(day));
+    }
+
+    [Fact]
+    public void ComingUpGoesByTheZoneTheRulesUse()
+    {
+        // Three hours ahead of UTC, so 13:45 UTC is 16:45 there, whatever Windows is set to.
+        var ahead = TimeZoneInfo.CreateCustomTimeZone("ahead", TimeSpan.FromHours(3), "ahead", "ahead");
+        var day = DaySummary.For(Config(), new(), At(13, 45), ahead);
+        Assert.Equal("Open until 17:00", day.Groups[0].When);
+        Assert.Equal("17:00 Homework mode starts", Coming(day)[0]);
     }
 
     [Fact]
@@ -94,8 +104,8 @@ public class DaySummaryTests
     [Fact]
     public void WhatAParentSeesFollowsTheSettings()
     {
-        Assert.Equal("Your parent can see which apps were closed.", Day(At(9), Config() with { SiteHistoryOn = false }).ParentSees);
-        Assert.Equal("Your parent can see which websites you visit, what you search for and which apps were closed.", Day(At(9), Config() with { SiteHistoryOn = true, SearchWordsOn = true }).ParentSees);
+        Assert.Equal("Your parent can see which apps are on this PC, which apps were closed and what you ask for.", Day(At(9), Config() with { SiteHistoryOn = false }).ParentSees);
+        Assert.Equal("Your parent can see which websites you visit, what you search for, which apps are on this PC, which apps were closed and what you ask for.", Day(At(9), Config() with { SiteHistoryOn = true, SearchWordsOn = true }).ParentSees);
     }
 
     private static LimiterConfig WithHoliday(int from, int to) =>
