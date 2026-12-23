@@ -359,12 +359,18 @@ public sealed class LimiterRuntime
         CategoryList list;
         lock (_gate) list = _categories;
         // Outside the lock, because the first look at a program reads its whole file.
-        var facts = apps.Select(a => OperatingSystem.IsWindows() && AppCategories.MayBeTool(list, a.Path)
-            ? (a.Path, a.Name, Publisher: ProgramFiles.Publisher(a.Path), Print: ProgramFiles.Sha256(a.Path)) : (a.Path, a.Name, null, null)).ToList();
+        var ai = AiSites.Current;
+        var toSort = apps.Select(a =>
+        {
+            var app = new AppToSort(a.Path, a.Name ?? "");
+            if (!OperatingSystem.IsWindows()) return app;
+            if (AppCategories.MayBeTool(list, a.Path)) return app with { Publisher = ProgramFiles.Publisher(a.Path), Sha256 = ProgramFiles.Sha256(a.Path) };
+            var package = ProgramFiles.TrustedPackage(a.Path);
+            return ai.AppFor(a.Path, a.Name, package) is not null ? app with { Package = package, Publisher = package is null ? ProgramFiles.Publisher(a.Path) : null } : app;
+        }).ToList();
         lock (_gate)
         {
-            var toSort = facts.Select(a => new AppToSort(a.Path, a.Name ?? "", StoreCategoryFor(a.Path), a.Publisher, a.Print)).ToList();
-            var (next, done) = AppCategories.AutoSort(_config, toSort, list);
+            var (next, done) = AppCategories.AutoSort(_config, toSort.Select(a => a with { StoreCategory = StoreCategoryFor(a.Path) }), list);
             if (done.Count == 0) return false;
             _config = next;
             SaveConfigNow();
@@ -975,7 +981,10 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
+            var before = _config;
             _config = AiApps.Follow(change(_config));
+            // A new choice for the AI helpers can be about programs that there was nothing to add to until now.
+            if (!ReferenceEquals(before.SiteLists, _config.SiteLists) || before.DefaultGroup != _config.DefaultGroup) _sortTried.Clear();
             SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
         }

@@ -46,8 +46,10 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     private static readonly string[] GoogleSites =
         { "google.com", "google.co.uk", "google.ie", "google.de", "google.fr", "google.es", "google.it", "google.nl", "google.pl", "google.pt", "google.ca", "google.com.au", "google.co.nz", "google.co.in", "google.co.za" };
 
+    private static readonly string[] DuckAiAddresses = { "duckduckgo.com/?ia=chat", "duckduckgo.com/chat", "duckduckgo.com/aichat" };
+
     /// <summary>AI Mode as the browsers know it: "udm=50" anywhere in the question part of a search.</summary>
-    private static IEnumerable<string> AiModeAddresses(IEnumerable<string> sites) => sites.SelectMany(s => new[] { $"{s}/ai", $"{s}/search?udm=50" });
+    private static IEnumerable<string> AiModeAddresses(IEnumerable<string> sites) => sites.SelectMany(s => new[] { $"{s}/ai", $"{s}/search?udm=50", $"{s}/?udm=50" });
 
     /// <summary>No website is restricted. The browsers' own games can still be off.</summary>
     public bool IsNone => Blocklist.Count == 0 && !ChecksLists;
@@ -74,7 +76,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
             if (lists is null || lists.IsEmpty) return None;
             // Free time opens everything except groups such as porn, and sites in them that a parent has blocked by hand.
             var ruled = config.Rules.Where(r => r.Kind == RuleKind.Site && r.Group == Group.Blocked).SelectMany(r => r.Domains).Select(SiteNames.Key);
-            return new SitePolicy(listed.Concat(ruled).Distinct().Where(s => !engine.EvaluateSite(s, now).Allowed).Order(StringComparer.Ordinal).ToList(), Array.Empty<string>()) { ChecksLists = true };
+            return new SitePolicy(listed.Concat(ruled).Concat(AiSites.Current.Sites).Distinct().Where(s => !engine.EvaluateSite(s, now).Allowed).Order(StringComparer.Ordinal).ToList(), Array.Empty<string>()) { ChecksLists = true };
         }
 
         var block = new SortedSet<string>(StringComparer.Ordinal);
@@ -95,6 +97,8 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         var aiOff = !engine.AiHelpersAllowed(now);
         if (aiOff) foreach (var page in BrowserAi) block.Add(page);
         if (block.Contains(AiSites.GoogleAiMode)) block.UnionWith(AiModeAddresses(GoogleSites));
+        if (block.Contains(AiSites.DuckAi)) block.UnionWith(DuckAiAddresses);
+        if (allow.Contains(AiSites.DuckAi)) allow.UnionWith(DuckAiAddresses);
         if (allow.Contains(AiSites.GoogleAiMode)) allow.UnionWith(AiModeAddresses(GoogleSites.Take(2)));
         if (engine.EvaluateSite(SiteNames.LocalPages, now).Allowed) { allow.Add("localhost"); allow.Add("data:*"); }
         return new SitePolicy(block.ToList(), allow.ToList()) { ChecksLists = checks, AiOff = aiOff };

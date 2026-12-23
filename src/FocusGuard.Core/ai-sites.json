@@ -6,7 +6,7 @@
     { "name": "Claude", "sites": ["claude.ai", "claude.com"] },
     { "name": "Gemini", "sites": ["gemini.google.com", "gemini.google", "bard.google.com", "aistudio.google.com"] },
     { "name": "Google AI Mode", "sites": ["google.com/ai"] },
-    { "name": "Copilot", "sites": ["copilot.microsoft.com", "copilot.com", "bing.com/chat", "bing.com/copilotsearch", "edgeservices.bing.com", "copilot.cloud.microsoft", "m365.cloud.microsoft/chat"] },
+    { "name": "Copilot", "sites": ["copilot.microsoft.com", "copilot.com", "bing.com/chat", "bing.com/copilotsearch", "edgeservices.bing.com", "copilot.cloud.microsoft", "github.com/copilot"] },
     { "name": "NotebookLM", "sites": ["notebooklm.google.com", "notebooklm.google"] },
     { "name": "Perplexity", "sites": ["perplexity.ai", "pplx.ai"] },
     { "name": "Grok", "sites": ["grok.com", "x.ai", "x.com/i/grok"] },
@@ -17,6 +17,7 @@
     { "name": "Character.AI", "sites": ["character.ai"] },
     { "name": "You.com", "sites": ["you.com"] },
     { "name": "Duck.ai", "sites": ["duck.ai"] },
+    { "name": "LMArena", "sites": ["lmarena.ai"] },
     { "name": "Brave's AI answers", "sites": ["search.brave.com/ask"] },
     { "name": "Pi", "sites": ["pi.ai"] },
     { "name": "Kimi", "sites": ["kimi.com"] },
@@ -30,9 +31,9 @@
     { "name": "EduBrain", "sites": ["edubrain.ai"] }
   ],
   "apps": [
-    { "name": "ChatGPT", "names": ["ChatGPT", "ChatGPT Classic"], "exeNames": ["ChatGPT.exe"] },
-    { "name": "Claude", "names": ["Claude"], "exeNames": ["claude.exe"] },
-    { "name": "Copilot", "names": ["Copilot", "Microsoft Copilot"], "exeNames": ["Copilot.exe", "mscopilot.exe"] },
+    { "name": "ChatGPT", "names": ["ChatGPT", "ChatGPT Classic"], "exeNames": ["ChatGPT.exe"], "packages": ["OpenAI.ChatGPT-Desktop_2p2nqsd0c76g0", "OpenAI.Codex_2p2nqsd0c76g0"] },
+    { "name": "Claude", "names": ["Claude"], "exeNames": ["claude.exe"], "packages": ["Claude_pzs8sxrjxfjjc"], "signedBy": ["O=Anthropic, PBC"] },
+    { "name": "Copilot", "names": ["Copilot", "Microsoft Copilot"], "exeNames": ["Copilot.exe", "mscopilot.exe"], "packages": ["Microsoft.Copilot_8wekyb3d8bbwe"] },
     { "name": "Gemini", "names": ["Gemini", "Google Gemini"], "exeNames": ["Gemini.exe"] },
     { "name": "Perplexity", "names": ["Perplexity"], "exeNames": ["Perplexity.exe"] }
   ]

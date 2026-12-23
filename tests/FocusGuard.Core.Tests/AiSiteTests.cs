@@ -31,6 +31,11 @@ public class AiSiteTests
     [InlineData("google.com/search?q=volcanoes&udm=2", "google.com/search")]
     [InlineData("google.com/search?q=volcanoes#udm=50", "google.com/search")]
     [InlineData("google.com/search?q=volcanoes&udm=500", "google.com/search")]
+    [InlineData("google.com/webhp?udm=50", "google.com/ai")]
+    [InlineData("images.google.com/search?q=a&udm=50", "google.com/ai")]
+    [InlineData("duckduckgo.com/?q=a&ia=chat", "duck.ai")]
+    [InlineData("duckduckgo.com/?q=a&ia=web", "duckduckgo.com")]
+    [InlineData("google.example.com/search?udm=50", "google.example.com/search")]
     [InlineData("google.com/airports", "google.com/airports")]
     [InlineData("example.com/search?udm=50", "example.com/search")]
     [InlineData("classroom.google.com/ai", "classroom.google.com/ai")]
@@ -132,6 +137,21 @@ public class AiSiteTests
     }
 
     [Theory]
+    [InlineData("games", "poe.com", true)]
+    [InlineData("dating", "character.ai", false)]
+    public void AHelperInAnotherReadyMadeGroupStaysClosedWithIt(string list, string site, bool freeTime)
+    {
+        var lists = new SiteLists(new Dictionary<string, ulong[]> { [list] = new[] { SiteLists.KeyOf(site) } });
+        var config = SetAi(Config(Group.Always), Group.Always);
+        bool Opens(LimiterState state) => new RuleEngine(config, state, TimeZoneInfo.Utc, lists).EvaluateSite(site, Noon).Allowed;
+        Assert.False(Opens(new()));
+        Assert.Equal(freeTime, Opens(In(OverrideKind.FreeTime)));
+        Assert.Equal(!freeTime, SitePolicy.Build(config, In(OverrideKind.FreeTime), Noon, TimeZoneInfo.Utc, lists).Blocklist.Contains(site));
+        Assert.Contains(site, SitePolicy.Build(config, new(), Noon, TimeZoneInfo.Utc, lists).Blocklist);
+        Assert.True(Opens(new() { Overrides = new() { new Override { Kind = OverrideKind.UnlockItem, RuleId = "site:" + site, Until = Noon.AddHours(1) } } }));
+    }
+
+    [Theory]
     [InlineData(Group.Always)]
     [InlineData(Group.Blocked)]
     public void TheBrowsersAreToldInHomeworkMode(Group unlisted)
@@ -167,12 +187,13 @@ public class AiSiteTests
 
     // ---------- Their own programs ----------
 
-    private static readonly AppToSort ChatGpt = new(@"C:\Program Files\WindowsApps\OpenAI.ChatGPT-Desktop_1.2025.1_x64__2p2nqsd0c76g0\app\ChatGPT.exe", "ChatGPT");
-    private static readonly AppToSort Claude = new(@"C:\Users\sam\AppData\Local\AnthropicClaude\app-1.2.3\claude.exe", "Claude");
+    private static readonly AppToSort ChatGpt = new(@"C:\Program Files\WindowsApps\OpenAI.ChatGPT-Desktop_1.2025.1_x64__2p2nqsd0c76g0\app\ChatGPT.exe", "ChatGPT") { Package = "OpenAI.ChatGPT-Desktop_1.2025.1_x64__2p2nqsd0c76g0" };
+    private static readonly AppToSort Claude = new(@"C:\Users\sam\AppData\Local\AnthropicClaude\app-1.2.3\claude.exe", "Claude", Publisher: "CN=\"Anthropic, PBC\", O=\"Anthropic, PBC\", L=San Francisco, S=California, C=US");
 
-    private static LimiterConfig Sort(LimiterConfig config) => AppCategories.AutoSort(config, new[] { ChatGpt, Claude }, AppCategories.BuiltIn).Config;
+    private static LimiterConfig Sort(LimiterConfig config, params AppToSort[] apps) =>
+        AppCategories.AutoSort(config, apps.Length > 0 ? apps : new[] { ChatGpt, Claude }, AppCategories.BuiltIn).Config;
     private static bool Runs(LimiterConfig config, AppToSort app, LimiterState? state = null) =>
-        new RuleEngine(config, state ?? new(), TimeZoneInfo.Utc).EvaluateApp(new AppInfo(app.Path), Noon).Allowed;
+        new RuleEngine(config, state ?? new(), TimeZoneInfo.Utc).EvaluateApp(new AppInfo(app.Path, app.Publisher), Noon).Allowed;
 
     [Fact]
     public void TheirProgramsFollowTheGroup()
@@ -196,6 +217,32 @@ public class AiSiteTests
         config = Sort(SetAi(config, Group.Always));
         Assert.True(Runs(config, Claude));
         Assert.False(Runs(config, Claude, Homework));
+    }
+
+    [Fact]
+    public void AProgramThatOnlyHasTheNameIsNeverLeftOpenForIt()
+    {
+        var named = new[] { new AppToSort(@"C:\Tools\claude.exe", "Thing"), new AppToSort(@"C:\Tools\thing.exe", "Gemini"), new AppToSort(@"C:\Tools\WindowsApps\Claude_1.0.0.0_x64__pzs8sxrjxfjjc\claude.exe", "Claude") };
+        var strict = SetAi(Config(Group.Blocked), Group.Always);
+        Assert.All(named, a => Assert.False(Runs(Sort(strict, a), a)));
+
+        // Where unknown programs are open it is still closed for homework, and closes when they are blocked later.
+        foreach (var app in named)
+        {
+            var open = Sort(Config(Group.Always), app);
+            Assert.True(Runs(open, app));
+            Assert.False(Runs(open, app, Homework));
+            Assert.False(Runs(AiApps.Follow(SetAi(open, Group.Blocked)), app));
+            Assert.False(Runs(AiApps.Follow(SetAi(open, Group.Always) with { DefaultGroup = Group.Blocked }), app));
+        }
+        Assert.True(Runs(AiApps.Follow(Sort(SetAi(Config(Group.Always), Group.Always)) with { DefaultGroup = Group.Blocked }), Claude));
+    }
+
+    [Fact]
+    public void AGameWithAHelpersNameIsAGame()
+    {
+        var game = new AppToSort(@"D:\Steam\steamapps\common\Thing\claude.exe", "Thing");
+        Assert.Equal("games", Sort(Config(Group.Always), game).Rules[^1].GroupId);
     }
 
     [Fact]
@@ -242,6 +289,8 @@ public class AiSiteTests
     {
         var before = Config(Group.Always) with { AiHelpersStarted = false };
         Assert.Contains("AI helpers", OwnChanges.NewInLists(before, DefaultConfig.AddKnownFolders(before), Noon)!.Detail);
+        var strict = before with { SiteDefaultGroup = Group.Blocked };
+        Assert.Contains("blocked until you allow them", OwnChanges.NewInLists(strict, DefaultConfig.AddKnownFolders(strict), Noon)!.Detail);
         var after = DefaultConfig.AddKnownFolders(before);
         Assert.Same(after, DefaultConfig.AddKnownFolders(after));
     }

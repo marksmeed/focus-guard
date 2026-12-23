@@ -67,17 +67,21 @@ public static class SiteNames
         }
         if (FromAddress(SitePart.Match(text).Value) is not { } host) return null; // The path may have spaces in it.
         var path = PathOf(text);
-        if (IsGoogleAiMode(host, path, text)) return AiSites.GoogleAiMode;
+        if (AiSearch(host, path, text) is { } helper) return helper;
         return path.Length > 200 ? host + path[..200] : host + path;
     }
 
     /// <summary>
-    /// Google's AI Mode has the address of a search with "udm=50" in it, in every country. That one number is all that is
-    /// looked at here, and never the words searched for.
+    /// The AI helper that a search page is, or null. Google's AI Mode is a search with "udm=50" in its address, in every country,
+    /// and DuckDuckGo's chat one with "ia=chat". That is all that is looked at here, and never the words searched for.
     /// </summary>
-    private static bool IsGoogleAiMode(string host, string path, string address) => SearchWords.IsGoogle(host) &&
-        (path == "/ai" || path.StartsWith("/ai/", StringComparison.Ordinal) ||
-         (path == "/search" && address.Split('#')[0].Split('?', 2) is [_, var question] && question.Split('&').Any(p => Uri.UnescapeDataString(p) == "udm=50")));
+    private static string? AiSearch(string host, string path, string address)
+    {
+        bool Asks(string setting) => address.Split('#')[0].Split('?', 2) is [_, var question] && question.Split('&').Any(p => Uri.UnescapeDataString(p) == setting);
+        bool At(string part) => RuleEngine.IsPathUnder(path, part);
+        if (SearchWords.IsGoogle(host) ? At("/ai") || Asks("udm=50") : SearchWords.IsUnderGoogle(host) && Asks("udm=50")) return AiSites.GoogleAiMode;
+        return IsUnder(host, "duckduckgo.com") && (At("/chat") || At("/aichat") || Asks("ia=chat")) ? AiSites.DuckAi : null;
+    }
 
     /// <summary>
     /// True for text that <see cref="PageFromAddress"/> could have given. The path is already decoded, so it must not be

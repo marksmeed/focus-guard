@@ -206,9 +206,10 @@ public sealed class RuleEngine
         if (AiHelperOf(host) is { } helper)
         {
             var answer = Evaluate(AiRule(helper), at, from, null);
-            // Allowing AI helpers doesn't open one on a site that is itself blocked now, such as Grok on X.
+            // Allowing AI helpers doesn't open one on a site that is itself blocked now, such as Grok on X, or one that is in
+            // another ready-made group as well.
             var unlocked = _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == answer.Rule?.Id);
-            return answer.Allowed && !unlocked && MatchSite(host) is { } site && Evaluate(site, at, from, null) is { Allowed: false } closed ? closed : answer;
+            return answer.Allowed && !unlocked && WithoutAiGroup(host, at, from) is { Allowed: false } closed ? closed : answer;
         }
         if (MatchSite(host) is { } rule)
         {
@@ -230,6 +231,17 @@ public sealed class RuleEngine
         if (decision.Allowed && ActiveMode(at)?.Kind != OverrideKind.FreeTime && SiteCatalog.WaysRound.Any(d => SiteNames.IsUnder(host, d)))
             return Decision.Block("It can be used to get round the rules", null);
         return decision;
+    }
+
+    /// <summary>What a parent's rule or another ready-made group says about the site an AI helper is on, or null when nothing does.</summary>
+    private Decision? WithoutAiGroup(string host, DateTimeOffset at, DateTimeOffset from)
+    {
+        if (MatchSite(host) is { } rule) return Evaluate(rule, at, from, null);
+        host = NormalizeHost(host);
+        if (_lists?.Find(host) is not { } listed) return null;
+        var choice = SiteListGroups.ChoiceFor(_config, listed);
+        var site = SiteLists.NameFor(host, _lists);
+        return EvaluateListed(host, new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId, AllowInHomework = choice.AllowInHomework }, listed, at, from);
     }
 
     private Decision EvaluateListed(string host, Rule rule, SiteListGroup listed, DateTimeOffset at, DateTimeOffset from)
