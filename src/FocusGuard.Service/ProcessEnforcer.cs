@@ -124,6 +124,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var config = _runtime.Config;
         var sessionLimited = new Dictionary<int, bool>();
         var signedInAt = new Dictionary<int, DateTime?>();
+        var parents = new Lazy<Dictionary<int, int>>(NativeMethods.ParentIds);
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
@@ -171,7 +172,11 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (ownFile)
                 {
                     _files.Note(process.Id, app, leftOpen, NativeMethods.GetProcessStart);
-                    if (leftOpen) continue;
+                    if (leftOpen)
+                    {
+                        _quiet.NoteOpen(process.Id);
+                        continue;
+                    }
                 }
                 else
                 {
@@ -179,7 +184,11 @@ public sealed class ProcessEnforcer : BackgroundService
                     if (judged.Unknown)
                         _runtime.Alert("moved-file|" + path, Path.GetFileNameWithoutExtension(path),
                             $"It is running, but its file was moved or can't be read, so FocusGuard can't tell what it is: {path}");
-                    if (judged.LeftOpen) continue;
+                    if (judged.LeftOpen)
+                    {
+                        _quiet.NoteOpen(process.Id);
+                        continue;
+                    }
                     app = judged.App;
                     rule = RunningFiles.RuleFor(judged, engine);
                 }
@@ -214,7 +223,11 @@ public sealed class ProcessEnforcer : BackgroundService
                     continue;
                 }
                 // While learning, homework mode closes apps on no list, but not the ones FocusGuard knows the PC needs. No warning either.
-                if (rule is null && ownFile && !outsideHours && config.Learning is not null && KnownToBeNeeded(path)) continue;
+                if (rule is null && ownFile && !outsideHours && config.Learning is not null && KnownToBeNeeded(path))
+                {
+                    _quiet.NoteOpen(process.Id);
+                    continue;
+                }
                 if (decision.Allowed)
                 {
                     _quiet.NoteOpen(process.Id);
@@ -226,8 +239,8 @@ public sealed class ProcessEnforcer : BackgroundService
                 // Programs that start by themselves are closed without a countdown or a pop-up each.
                 if (!signedInAt.TryGetValue(process.SessionId, out var signedIn))
                     signedInAt[process.SessionId] = signedIn = NativeMethods.GetSignInTime(process.SessionId);
-                if (_quiet.Applies(process.Id, path, rule is not null, signedIn, NativeMethods.GetProcessStart(process.Id), DateTime.UtcNow,
-                        () => StarterOf(process.Id, path)))
+                if (_quiet.Applies(process.Id, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? rule is not null : engine.MatchApp(ProgramFiles.AppFor(p, config)) is not null,
+                        signedIn, DateTime.UtcNow, () => OriginOf(process.Id, parents.Value)))
                 {
                     Close(process, app, decision, now, quiet: true);
                     continue;
@@ -296,17 +309,10 @@ public sealed class ProcessEnforcer : BackgroundService
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
     }
 
-    private static StartedBy StarterOf(int processId, string path)
-    {
-        // Nobody opens a WebView2 themselves: it is the web part of some other program, which is explained by its own name.
-        if (PcHelpers.IsWebView(path)) return StartedBy.Windows;
-        // Windows starts Store apps for the person, so there is no telling. Better one message too many.
-        if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) return StartedBy.Person;
-        if (ProgramFiles.Starter(processId, _ => false) is not var (_, starter)) return StartedBy.Program;
-        return Is(starter, Desktop) ? StartedBy.Person : Is(starter, ServiceHost) ? StartedBy.Windows : StartedBy.Program;
-
-        static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
-    }
+    /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>
+    private static Origin? OriginOf(int processId, IReadOnlyDictionary<int, int> parents) =>
+        Origin.Of(processId, id => parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
+            ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null, Desktop, ServiceHost);
 
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false)
     {

@@ -10,6 +10,39 @@ public enum StartedBy
     Program,
 }
 
+/// <summary>The app a running program belongs to, and what started that app.</summary>
+/// <param name="Id">The app's main process. The program itself, unless it is a part of the app.</param>
+public sealed record Origin(int Id, RunningProgram App, StartedBy By)
+{
+    /// <summary>
+    /// Finds the app, past its own parts: a browser and many other apps start themselves several times over, and a
+    /// WebView2 is the web part of the program that started it. Null when the program has gone.
+    /// </summary>
+    /// <param name="desktop">Windows' explorer.exe.</param>
+    /// <param name="serviceHost">Windows' svchost.exe, which runs the Task Scheduler among others.</param>
+    public static Origin? Of(int processId, Func<int, RunningProgram?> look, string desktop, string serviceHost)
+    {
+        if (look(processId) is not { Path: { } path } app) return null;
+        for (var depth = 0; depth < 20; depth++)
+        {
+            var isWebView = PcHelpers.IsWebView(path);
+            // Windows reuses process numbers: a "parent" that started later is some other program.
+            if (look(app.ParentId) is not { Path: { } above } parent || parent.Started > app.Started)
+                // A web part left behind by an app that has closed has nothing to tell the child about.
+                return new(processId, app, isWebView ? StartedBy.Windows : IsStoreApp(path) ? StartedBy.Person : StartedBy.Program);
+            if (!isWebView && !Same(above, path))
+                return new(processId, app, IsStoreApp(path) || Same(above, desktop) ? StartedBy.Person : Same(above, serviceHost) ? StartedBy.Windows : StartedBy.Program);
+            (processId, app, path) = (app.ParentId, parent, above);
+        }
+        return new(processId, app, StartedBy.Program);
+    }
+
+    /// <summary>Windows starts Store apps for the person, so there is no telling. Better one message too many.</summary>
+    private static bool IsStoreApp(string path) => path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+
+    private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+}
+
 /// <summary>
 /// Many programs start by themselves, most of them in the first minutes after signing in. The ones the rules don't allow
 /// are closed without a countdown or a pop-up each, and the child gets one short message instead. An app the child opens
@@ -23,32 +56,33 @@ public sealed class QuietStart
     /// <summary>What starts this soon after signing in counts as starting by itself, however it was opened.</summary>
     public static readonly TimeSpan Settling = TimeSpan.FromSeconds(90);
 
-    private readonly HashSet<int> _wasOpen = new();
-    private readonly HashSet<string> _closed = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>A helper that another program starts again this soon after it was closed is still starting by itself.</summary>
+    public static readonly TimeSpan ComesBack = TimeSpan.FromMinutes(10);
 
-    /// <summary>Notes a program that is open and allowed. If that ends, the child is using it, so it gets the usual warning.</summary>
+    private readonly HashSet<int> _wasOpen = new();
+    private readonly Dictionary<string, DateTime> _closed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Notes a program that is open and allowed, or left open. If that ends, the child may be using it, so it gets the usual warning.
+    /// </summary>
     public void NoteOpen(int processId) => _wasOpen.Add(processId);
 
-    /// <summary>True when a program that isn't allowed should be closed quietly.</summary>
-    /// <param name="listed">The parent has a rule for it, so the child probably knows it by name.</param>
+    /// <summary>True when a program that isn't allowed should be closed quietly. A part of an app goes by its app.</summary>
+    /// <param name="listed">Whether the parent has a rule for the app at a path, so the child probably knows it by name.</param>
     /// <param name="signedInAt">When the person signed in. Null when Windows didn't say: then nothing is quiet.</param>
-    /// <param name="startedAt">When the program started.</param>
-    /// <param name="startedBy">What started it. Only asked when it matters.</param>
-    public bool Applies(int processId, string path, bool listed, DateTime? signedInAt, DateTime? startedAt, DateTime now, Func<StartedBy> startedBy)
+    /// <param name="find">Finds the app it belongs to. Only asked when it matters.</param>
+    public bool Applies(int processId, Func<string, bool> listed, DateTime? signedInAt, DateTime now, Func<Origin?> find)
     {
-        if (signedInAt is not { } signedIn || startedAt is not { } started || started < signedIn || _wasOpen.Contains(processId)) return false;
-        var key = $"{signedIn.Ticks}|{path}";
+        if (signedInAt is not { } signedIn || _wasOpen.Contains(processId)) return false;
+        if (find() is not { App: { Path: { } path } app } origin || app.Started < signedIn || _wasOpen.Contains(origin.Id)) return false;
         var startingUp = now >= signedIn && now - signedIn <= Window;
-        if (!(startingUp && started - signedIn <= Settling))
+        if (!(startingUp && app.Started - signedIn <= Settling))
         {
-            if (listed) return false;
-            var by = startedBy();
-            if (by == StartedBy.Person) return false;
-            // A helper that another one starts again each time it is closed stays quiet until the next time someone signs in.
-            if (by == StartedBy.Program && !startingUp && !_closed.Contains(key)) return false;
+            if (origin.By == StartedBy.Person || listed(path)) return false;
+            if (origin.By == StartedBy.Program && !startingUp && !(_closed.TryGetValue(path, out var last) && now - last <= ComesBack)) return false;
         }
         if (_closed.Count > 1000) _closed.Clear();
-        _closed.Add(key);
+        _closed[path] = now;
         return true;
     }
 
