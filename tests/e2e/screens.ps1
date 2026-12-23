@@ -461,7 +461,7 @@ Start-Sleep 2
 Extra 'day-homework-list' {
     function On([int] $days) { (Get-Date).AddDays($days).ToString('yyyy-MM-dd') }
     Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; tasks = @(
-        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (On 1) }, @{ key = '2'; subject = 'History'; title = 'Finish the poster about castles'; due = (On 9) }) } } | Out-Null
+        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (On 1) }, @{ key = '3'; subject = 'Geography'; title = 'Label the map of rivers'; due = (On -2) }, @{ key = '2'; subject = 'History'; title = 'Finish the poster about castles'; due = (On 9) }) } } | Out-Null
     Send @{ command = 'addHomework'; homeworkTask = @{ subject = 'French'; title = 'Learn the words on page 12'; due = (On 3) } } | Out-Null
     Start-Sleep 5
 } $day

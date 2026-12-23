@@ -73,8 +73,10 @@ public sealed record HomeworkRow
     public string Title { get; init; } = "";
     /// <summary>"Due tomorrow". Null when it has no date.</summary>
     public string? Due { get; init; }
-    /// <summary>Today, tomorrow or already past.</summary>
+    /// <summary>Today or tomorrow.</summary>
     public bool Soon { get; init; }
+    /// <summary>Its day has gone by.</summary>
+    public bool Late { get; init; }
     public string From { get; init; } = "";
     /// <summary>The website to open it on.</summary>
     public string? Source { get; init; }
@@ -112,6 +114,8 @@ public static class ChildHomework
     private const int MostDone = 100;
     /// <summary>What the child ticked stays on the list, with a way back, until the day is over, and is remembered this long.</summary>
     private static readonly TimeSpan KeepDone = TimeSpan.FromDays(21);
+    /// <summary>How many days late homework stays on the list, so that old homework doesn't pile up.</summary>
+    public const int ShowLate = 7;
     private static readonly CultureInfo English = CultureInfo.GetCultureInfo("en-GB");
 
     // ---------- What a parent chooses ----------
@@ -192,7 +196,7 @@ public static class ChildHomework
     public static HomeworkBook Add(HomeworkBook book, HomeworkTask typed, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
         var today = Today(now, zone);
-        book = Prune(book, now);
+        book = Prune(book, now, today);
         var (subject, title) = (Clean(typed.Subject, int.MaxValue), Clean(typed.Title, int.MaxValue));
         if (subject.Length == 0) throw new ArgumentException("Type the subject.");
         if (subject.Length > MaxSubject) throw new ArgumentException($"Use up to {MaxSubject} letters for the subject.");
@@ -209,7 +213,7 @@ public static class ChildHomework
         var ticks = new Dictionary<string, DateTimeOffset>(book.Done);
         if (done) ticks[row.Id] = now;
         else ticks.Remove(row.Id);
-        return Prune(book with { Done = ticks }, now);
+        return Prune(book with { Done = ticks }, now, Today(now, zone));
     }
 
     /// <summary>
@@ -262,9 +266,10 @@ public static class ChildHomework
         {
             var ticked = canTick && book.Done.TryGetValue(id, out var when) ? when : (DateTimeOffset?)null;
             if (ticked is { } day && Today(day, zone) != today) return; // Ticked on an earlier day.
+            if (TooOld(due, today)) return;
             rows.Add((due, new HomeworkRow
             {
-                Id = id, Subject = subject, Title = title, Due = due is { } d ? DueText(d, today) : null, Soon = due is { } s && s <= today.AddDays(1), From = from, Source = source, CanTick = canTick, Done = ticked is not null,
+                Id = id, Subject = subject, Title = title, Due = due is { } d ? DueText(d, today) : null, Soon = due is { } s && s >= today && s <= today.AddDays(1), Late = due < today, From = from, Source = source, CanTick = canTick, Done = ticked is not null,
             }));
         }
 
@@ -286,11 +291,12 @@ public static class ChildHomework
         return new HomeworkCard
         {
             Sources = sources,
-            Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).ToList(),
+            // What can still be in on time comes before what is late.
+            Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Row.Soon ? 0 : r.Row.Late ? 1 : 2).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).ToList(),
         };
     }
 
-    /// <summary>"Due today", "Due Wednesday", "Due 4 January", or "Was due Monday".</summary>
+    /// <summary>"Due today", "Due Wednesday", "Due 4 January", or "Late: due Monday".</summary>
     public static string DueText(DateOnly due, DateOnly today)
     {
         var days = due.DayNumber - today.DayNumber;
@@ -301,9 +307,9 @@ public static class ChildHomework
             1 => "Due tomorrow",
             > 1 and < 7 => $"Due {due.ToString("dddd", English)}",
             > 0 => $"Due {date}",
-            -1 => "Was due yesterday",
-            > -7 => $"Was due {due.ToString("dddd", English)}",
-            _ => $"Was due {date}",
+            -1 => "Late: due yesterday",
+            > -7 => $"Late: due {due.ToString("dddd", English)}",
+            _ => $"Late: due {due.ToString("d MMM", English)}",
         };
     }
 
@@ -332,9 +338,9 @@ public static class ChildHomework
 
     /// <summary>
     /// Reads the rows the tray took from the page. Null when any of them isn't as expected, because half a list would look
-    /// like all of it.
+    /// like all of it. What is too long past is left out: a website can keep that for the whole school year.
     /// </summary>
-    public static List<HomeworkTask>? FromPage(HomeworkProvider provider, IEnumerable<HomeworkPageRow> rows)
+    public static List<HomeworkTask>? FromPage(HomeworkProvider provider, IEnumerable<HomeworkPageRow> rows, DateOnly today)
     {
         var found = new List<HomeworkTask>();
         foreach (var row in rows)
@@ -343,16 +349,19 @@ public static class ChildHomework
             // Both, because "Sep" is "Sept" in British English.
             var (text, format) = (Clean(row.Due, 60), provider.Reading!.DueFormat);
             if (!DateOnly.TryParseExact(text, format, CultureInfo.InvariantCulture, DateTimeStyles.None, out var due) && !DateOnly.TryParseExact(text, format, English, DateTimeStyles.None, out due)) return null;
+            if (TooOld(due, today)) continue;
             if (Clean(row.Key, 40).Length == 0 || Clean(row.Title, MaxTitle).Length == 0) return null;
             found.Add(new HomeworkTask { Key = Clean(row.Key, 40), Subject = Clean(row.Subject, MaxSubject), Title = Clean(row.Title, MaxTitle), Due = due });
         }
         return found;
     }
 
-    private static HomeworkBook Prune(HomeworkBook book, DateTimeOffset now)
+    private static bool TooOld(DateOnly? due, DateOnly today) => due < today.AddDays(-ShowLate);
+
+    private static HomeworkBook Prune(HomeworkBook book, DateTimeOffset now, DateOnly today)
     {
         var old = book.Done.OrderByDescending(d => d.Value).Where((d, i) => i >= MostDone || d.Value < now - KeepDone).Select(d => d.Key).ToHashSet();
-        return old.Count == 0 ? book : book with { Done = book.Done.Where(d => !old.Contains(d.Key)).ToDictionary(), Tasks = book.Tasks.Where(t => t.Source is not null || !old.Contains(t.Key)).ToList() };
+        return book with { Done = book.Done.Where(d => !old.Contains(d.Key)).ToDictionary(), Tasks = book.Tasks.Where(t => t.Source is not null || (!old.Contains(t.Key) && !TooOld(t.Due, today))).ToList() };
     }
 
     private static string? SourceOf(string id) => id.IndexOf('|') is > 0 and var bar ? id[..bar] : null;

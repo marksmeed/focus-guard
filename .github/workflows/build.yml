@@ -4,9 +4,12 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand: only the homework list's checks.
+  workflow_dispatch:
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -46,3 +49,23 @@ jobs:
         shell: pwsh
         timeout-minutes: 15
         run: ./tests/windows/skip-learning.ps1
+
+  # On a machine of its own, because it ends with blocking on.
+  homework:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Homework list with blocking on
+        shell: pwsh
+        timeout-minutes: 20
+        run: ./tests/windows/homework.ps1 -Build out/FocusGuard

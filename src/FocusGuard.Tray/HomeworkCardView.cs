@@ -136,7 +136,7 @@ internal sealed class HomeworkCardView : Card
             var g = e.Graphics;
             if (line) using (var pen = new Pen(Theme.NavBg)) g.DrawLine(pen, 0, 0, panel.Width, 0);
             var (due, from) = (S(150), S(112));
-            var (fore, back) = row.Done ? (Theme.Ok, Theme.OkBg) : row.Soon ? (Theme.Warn, Theme.WarnBg) : (Theme.Neutral, Theme.NeutralBg);
+            var (fore, back) = row.Done ? (Theme.Ok, Theme.OkBg) : row.Late ? (Theme.Stop, Theme.StopBg) : row.Soon ? (Theme.Warn, Theme.WarnBg) : (Theme.Neutral, Theme.NeutralBg);
             Theme.DrawPill(g, new Rectangle(0, 0, due, panel.Height), fore, back, row.Done ? "Done" : row.Due ?? "No date", Theme.Hint);
             // The same for every line, whichever buttons it has, so the columns line up.
             var right = panel.Width - S(192);

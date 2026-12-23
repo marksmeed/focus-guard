@@ -193,7 +193,7 @@ internal static class HomeworkWeb
                 if (page?.State != "read") continue;
                 // The same twice running, so the page has finished filling it in.
                 if (answer != before) { before = answer; continue; }
-                return ChildHomework.FromPage(provider, page.Rows) is { } tasks ? found with { Tasks = tasks } : found with { Problem = HomeworkProblem.NotRead };
+                return ChildHomework.FromPage(provider, page.Rows, DateOnly.FromDateTime(DateTime.Now)) is { } tasks ? found with { Tasks = tasks } : found with { Problem = HomeworkProblem.NotRead };
             }
             return found with { Problem = HomeworkProblem.NotRead };
         }

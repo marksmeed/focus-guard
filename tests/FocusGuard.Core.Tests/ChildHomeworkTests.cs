@@ -111,14 +111,32 @@ public class ChildHomeworkTests
         Assert.Equal(new[] { "go4schools", "sparxmaths", null, "go4schools", null }, card.Rows.Select(r => r.Source));
     }
 
+    [Fact]
+    public void LateHomeworkShowsForAWeek()
+    {
+        var config = On(("go4schools", null));
+        var typed = ChildHomework.Add(new(), Task("", "French", Dec(15)), At(16, 15), Utc);
+        typed = ChildHomework.Add(typed, Task("", "Art", Dec(16)), At(16, 15), Utc);
+        var book = ChildHomework.Take(typed, config, Known, Found(config, Task("1", "Science", Dec(29)), Task("2", "History", Dec(22)), Task("3", "Maths", Dec(24)), Task("4", "Music", Dec(15))), At(16));
+        var card = Card(config, book)!;
+        // First what can still be in on time.
+        Assert.Equal(new[] { "Due tomorrow: Maths, GO 4 Schools", "Late: due 16 Dec: Art, Added by you", "Late: due yesterday: History, GO 4 Schools", "Due Tuesday: Science, GO 4 Schools" }, Lines(card));
+        Assert.Equal(new[] { false, true, true, false }, card.Rows.Select(r => r.Late));
+        Assert.Equal(new[] { true, false, false, false }, card.Rows.Select(r => r.Soon));
+        // Ticked, it goes like any other. Too old, it is forgotten.
+        var ticked = ChildHomework.Tick(book, config, Known, card.Rows[1].Id, true, At(16), Utc);
+        Assert.Equal("Art", Card(config, ticked)!.Rows[^1].Subject);
+        Assert.DoesNotContain(ticked.Tasks, t => t.Subject == "French");
+    }
+
     [Theory]
     [InlineData(23, "Due today")]
     [InlineData(24, "Due tomorrow")]
     [InlineData(29, "Due Tuesday")]
     [InlineData(30, "Due 30 December")]
-    [InlineData(22, "Was due yesterday")]
-    [InlineData(17, "Was due Thursday")]
-    [InlineData(16, "Was due 16 December")]
+    [InlineData(22, "Late: due yesterday")]
+    [InlineData(17, "Late: due Thursday")]
+    [InlineData(16, "Late: due 16 Dec")]
     public void DaysAreInPlainWords(int day, string text) => Assert.Equal(text, ChildHomework.DueText(Dec(day), Dec(23)));
 
     [Fact]
@@ -290,17 +308,18 @@ public class ChildHomeworkTests
     [Fact]
     public void ThePagesRowsBecomeHomework()
     {
-        var tasks = ChildHomework.FromPage(Go, new[] { Row(" 4 Jan 2027 "), Row("7 Sep 2027", "2"), Row("7 Sept 2027", "3"), Row("nonsense", "4", done: true) })!;
+        var tasks = ChildHomework.FromPage(Go, new[] { Row(" 4 Jan 2027 "), Row("7 Sep 2027", "2"), Row("7 Sept 2027", "3"), Row("nonsense", "4", done: true) }, Dec(23))!;
         Assert.Equal(new DateOnly?[] { new(2027, 1, 4), new(2027, 9, 7), new(2027, 9, 7) }, tasks.Select(t => t.Due));
-        Assert.Empty(ChildHomework.FromPage(Go, Array.Empty<HomeworkPageRow>())!);
+        Assert.Empty(ChildHomework.FromPage(Go, Array.Empty<HomeworkPageRow>(), Dec(23))!);
     }
 
     [Fact]
     public void ARowThatIsNotAsExpectedFailsTheWholeRead()
     {
-        Assert.Null(ChildHomework.FromPage(Go, new[] { Row(), Row("04/01/2027", "2") }));
-        Assert.Null(ChildHomework.FromPage(Go, new[] { Row(key: "") }));
-        Assert.Null(ChildHomework.FromPage(Go, new[] { Row(title: " ") }));
+        Assert.Null(ChildHomework.FromPage(Go, new[] { Row(), Row("04/01/2027", "2") }, Dec(23)));
+        Assert.Equal("16 Dec", Assert.Single(ChildHomework.FromPage(Go, new[] { Row("16 Dec 2026"), Row("15 Dec 2026", "2"), Row("1 Sep 2026", "3") }, Dec(23))!).Due!.Value.ToString("d MMM", System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Null(ChildHomework.FromPage(Go, new[] { Row(key: "") }, Dec(23)));
+        Assert.Null(ChildHomework.FromPage(Go, new[] { Row(title: " ") }, Dec(23)));
     }
 
     // ---------- The list of websites ----------
