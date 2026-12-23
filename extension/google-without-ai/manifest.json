@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "No AI Answers for Google Search™ – by FocusGuard",
   "short_name": "No AI Answers",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Google results as plain links, without the AI answer at the top. Free, no account, and nothing about you is collected.",
   "homepage_url": "https://focusguard.uk",
   "minimum_chrome_version": "111",

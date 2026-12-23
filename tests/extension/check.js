@@ -32,11 +32,17 @@ const check = (name, ok, more = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     ['AI Mode from the home page', `${g}/?q=a&udm=50`, `${g}/?q=a&udm=14`],
     ['an unknown kind of result', `${g}/search?q=a&udm=33`, `${g}/search?q=a&udm=14`],
     ['a search by picture', `${g}/search?vsrid=x&udm=26`, `${g}/search?vsrid=x&udm=44`],
-    ...['udm=2', 'udm=7', 'udm=12', 'udm=14&start=10', 'udm=local', 'tbm=isch', 'tbm=nws'].map(k => [`${k} stays`, `${g}/search?q=a&${k}`, `${g}/search?q=a&${k}`]),
+    ...['udm=2', 'udm=7', 'udm=12', 'udm=14&start=10', 'udm=local', 'udm=web', 'udm=vids', 'udm=short_vids', 'udm=forums', 'udm=books', 'tbm=isch', 'tbm=nws'].map(k => [`${k} stays`, `${g}/search?q=a&${k}`, `${g}/search?q=a&${k}`]),
     ['the home page', `${g}/`, `${g}/`],
     ['Maps', `${g}/maps?q=a`, `${g}/maps?q=a`],
     ['another site', 'http://www.example.test/search?q=a', 'http://www.example.test/search?q=a'],
   ]) { const got = await at(from); check(name, got === to, got); }
+
+  // Chrome quietly drops a rule whose pattern is too big for it.
+  for (const rule of JSON.parse(fs.readFileSync(path.join(ext, 'rules.json')))) {
+    const { isSupported, reason } = await worker.evaluate(regex => chrome.declarativeNetRequest.isRegexSupported({ regex, isCaseSensitive: false }), rule.condition.regexFilter);
+    check(`Chrome accepts rule ${rule.id}`, isSupported, reason);
+  }
 
   // Its own switch, for people without FocusGuard.
   const popup = await context.newPage();
@@ -47,6 +53,8 @@ const check = (name, ok, more = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
   if (process.env.POPUP) await popup.screenshot({ path: process.env.POPUP });
   await popup.click('#on'); await page.waitForTimeout(500);
   check('the switch turns it off', (await enabled()).length === 0 && await at(`${g}/search?q=a`) === `${g}/search?q=a`);
+  check('and says how to leave the plain list', /click All/.test(await popup.textContent('#about')));
+  if (process.env.POPUP) await popup.screenshot({ path: process.env.POPUP.replace('.png', '-off.png') });
   await popup.click('#on'); await page.waitForTimeout(500);
   check('and on again', (await enabled()).length === 1);
   await context.close(); server.close();

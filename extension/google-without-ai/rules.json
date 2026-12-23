@@ -121,7 +121,95 @@
     "id": 3,
     "priority": 3,
     "condition": {
-      "regexFilter": "^https?://[^/]+/+(search|webhp)?/?\\?(.*&)?(udm=(1|2|7|12|14|18|28|36|39|44|48|local)|tbm=(isch|vid|nws|shop|bks|lcl))(&|#|$)",
+      "regexFilter": "^https?://[^/]+/+(search|webhp)?/?\\?(.*&)?udm=(1|2|7|12|14|18|28|36|39|44|48)(&|#|$)",
+      "requestDomains": [
+        "www.google.com",
+        "www.google.co.uk",
+        "www.google.ie",
+        "www.google.de",
+        "www.google.fr",
+        "www.google.es",
+        "www.google.it",
+        "www.google.nl",
+        "www.google.pl",
+        "www.google.pt",
+        "www.google.be",
+        "www.google.at",
+        "www.google.ch",
+        "www.google.dk",
+        "www.google.se",
+        "www.google.no",
+        "www.google.fi",
+        "www.google.cz",
+        "www.google.gr",
+        "www.google.hu",
+        "www.google.ro",
+        "www.google.ca",
+        "www.google.com.au",
+        "www.google.co.nz",
+        "www.google.co.in",
+        "www.google.co.za",
+        "www.google.com.br",
+        "www.google.com.mx",
+        "www.google.co.jp"
+      ],
+      "resourceTypes": [
+        "main_frame"
+      ]
+    },
+    "action": {
+      "type": "allow"
+    }
+  },
+  {
+    "id": 5,
+    "priority": 3,
+    "condition": {
+      "regexFilter": "^https?://[^/]+/+(search|webhp)?/?\\?(.*&)?udm=(local|web|vids|short_vids|forums|books)(&|#|$)",
+      "requestDomains": [
+        "www.google.com",
+        "www.google.co.uk",
+        "www.google.ie",
+        "www.google.de",
+        "www.google.fr",
+        "www.google.es",
+        "www.google.it",
+        "www.google.nl",
+        "www.google.pl",
+        "www.google.pt",
+        "www.google.be",
+        "www.google.at",
+        "www.google.ch",
+        "www.google.dk",
+        "www.google.se",
+        "www.google.no",
+        "www.google.fi",
+        "www.google.cz",
+        "www.google.gr",
+        "www.google.hu",
+        "www.google.ro",
+        "www.google.ca",
+        "www.google.com.au",
+        "www.google.co.nz",
+        "www.google.co.in",
+        "www.google.co.za",
+        "www.google.com.br",
+        "www.google.com.mx",
+        "www.google.co.jp"
+      ],
+      "resourceTypes": [
+        "main_frame"
+      ]
+    },
+    "action": {
+      "type": "allow"
+    }
+  },
+  {
+    "id": 6,
+    "priority": 3,
+    "condition": {
+      "regexFilter": "^https?://[^/]+/+(search|webhp)?/?\\?(.*&)?tbm=(isch|vid|nws|shop|bks|lcl)(&|#|$)",
       "requestDomains": [
         "www.google.com",
         "www.google.co.uk",
