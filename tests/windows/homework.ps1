@@ -113,12 +113,13 @@ trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; WholeScreen 'stopped'; e
 
 # ---------- Install, with blocking on ----------
 New-Item -ItemType Directory -Force $scan | Out-Null
-Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\late.exe"
+foreach ($name in 'kept', 'late') { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\$name.exe" }
+$kept = Start-Process "$scan\kept.exe" -ArgumentList '-n 1800 127.0.0.1' -PassThru -WindowStyle Hidden
 $pin | & "$Build\FocusGuard.Service.exe" configure --pin - --enabled --send-unknown no
 # The test machine's own programs are allowed by name and folder first: closing one would end the whole job. WebView2 is
 # not one of them, because it is what this is about.
-$running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne 'msedgewebview2.exe' })
-$needed = @($running | ForEach-Object { $_.Name }) + @(Get-Process | Where-Object Name -ne 'msedgewebview2' | ForEach-Object { "$($_.Name).exe" }) +
+$running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -notin 'msedgewebview2.exe', 'kept.exe' })
+$needed = @($running | ForEach-Object { $_.Name }) + @(Get-Process | Where-Object Name -notin 'msedgewebview2', 'kept' | ForEach-Object { "$($_.Name).exe" }) +
     'Runner.Worker.exe', 'Runner.Listener.exe', 'node.exe', 'git.exe', 'bash.exe', 'cmd.exe', 'conhost.exe', (Split-Path $shell -Leaf) | Sort-Object -Unique
 $folders = @($running | Where-Object ExecutablePath | ForEach-Object { Split-Path $_.ExecutablePath -Parent } | Where-Object { $_ -notmatch '\\Microsoft\\Edge' -and -not "$scan\".StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) | Sort-Object -Unique
 Write-Host "NOTE  left open for the test machine: $($needed -join ', ')"
@@ -128,15 +129,12 @@ $config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name 
     [pscustomobject]@{ id = 'test-machine-folders'; name = 'Test machine folders'; kind = 'App'; group = 'Always'; pathContains = @($folders | ForEach-Object { "$_\" }) }
 $config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
 Push-Location $Build; .\install.ps1 -Pin $pin; Pop-Location
-Start-Sleep 10
-$late = $null
-$closing = Until 300 {
-    if (-not $script:late -or $script:late.HasExited) { $script:late = Start-Process "$scan\late.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden; Start-Sleep 1 }
-    for ($i = 0; $i -lt 40 -and -not $script:late.HasExited; $i++) { Start-Sleep 1 }
-    $script:late.HasExited
-}
+# Programs that were already open wait for a parent. Once that check is done, others are closed.
+$checked = Until 250 { Start-Sleep 4; try { ((Send @{ command = 'whatWeFound' }).status.seenApps | Where-Object { $_.path -eq "$scan\kept.exe" }).unchecked } catch { Write-Host "NOTE  $_" } }
+$late = Start-Process "$scan\late.exe" -ArgumentList '-n 900 127.0.0.1' -PassThru -WindowStyle Hidden
+$closing = Until 60 { $late.HasExited }
 $status = (Send @{ command = 'status' }).status
-Check 'blocking is on: a program on no list is closed' ($closing -and -not $status.learning) "closed $closing, learning $($status.learning | ConvertTo-Json -Compress)"
+Check 'blocking is on: a program on no list is closed' ($checked -and $closing -and -not $status.learning) "checked $checked, closed $closing, learning $($status.learning | ConvertTo-Json -Compress)"
 
 # ---------- The sign-in window ----------
 Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
@@ -152,15 +150,22 @@ Check 'the sign-in window stays open for three minutes' ($steady -and -not (Clos
 WholeScreen 'sign-in'
 
 # ---------- Another program ----------
-foreach ($alone in $false, $true) {
-    $result = Join-Path $env:TEMP "fg-other-$alone.json"
-    $with = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\homework-other.ps1`"", '-Build', "`"$Build`"", '-Folder', "`"$folder`"", '-Result', "`"$result`"")
+function Other([string] $in, [bool] $alone) {
+    $result = Join-Path $env:TEMP 'fg-other.json'
+    Remove-Item $result -ErrorAction SilentlyContinue
+    $with = @('-NoProfile', '-STA', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\homework-other.ps1`"", '-Build', "`"$Build`"", '-Folder', "`"$in`"", '-Result', "`"$result`"")
     if ($alone) { $with += '-Alone' }
     $other = Start-Process $shell -ArgumentList $with -PassThru -WindowStyle Hidden
     if (-not $other.WaitForExit(120000)) { $other.Kill() }
     $said = if (Test-Path $result) { Get-Content $result -Raw | ConvertFrom-Json }
     Write-Host "NOTE  the other program: $($said | ConvertTo-Json -Compress)"
-    # It must get as far as asking for a page, or this shows nothing.
+    return $said
+}
+# It can open a page in a folder of its own, or the checks after this one would show nothing.
+$said = Other (Join-Path $env:TEMP 'fg-other-folder') $false
+Check 'another program can open a page in its own folder' ($said.opened -eq $true) "$($said.error)"
+foreach ($alone in $false, $true) {
+    $said = Other $folder $alone
     Check "another program can't open the sign-in folder (alone: $alone)" ($said.step -eq 'page' -and -not $said.opened) "$($said | ConvertTo-Json -Compress)"
 }
 Check 'the sign-in window is still open after that' ([Win]::Find($signIn) -ne [IntPtr]::Zero -and "$(@(Browser))" -eq "$first") "browser $(@(Browser)) was $first"
@@ -188,6 +193,8 @@ Check 'there is a sign-in to delete' (Test-Path (Join-Path $own 'Homework\*\EBWe
 Push-Location $Build; .\uninstall.ps1 -Pin $pin; Pop-Location
 Check 'removing FocusGuard deletes the sign-in' (-not (Test-Path (Join-Path $own 'Homework'))) "$(Get-ChildItem $own -Recurse -Depth 2 -ErrorAction SilentlyContinue | Select-Object -First 10)"
 Check 'and FocusGuard itself' (-not (Get-Service FocusGuard -ErrorAction SilentlyContinue) -and -not (Test-Path $data))
+$kept, $late | Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep 1
 Remove-Item $scan -Recurse -Force -ErrorAction SilentlyContinue
 
 if ($failures.Count -gt 0) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
