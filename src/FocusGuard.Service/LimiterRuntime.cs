@@ -1530,10 +1530,10 @@ public sealed class LimiterRuntime
         var apps = new List<SeenApp>();
         foreach (var app in status.SeenApps)
         {
-            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !PcHelpers.IsShown(app.Path, ProgramFiles.Folders))) continue;
+            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !ProgramFiles.IsShown(app.Path))) continue;
             if ((app.RuleId is null || app.Unchecked) && !app.OpenedLately(now) && ProgramFiles.IsGone(app.Path)) continue; // Nothing left to sort.
             if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
-            else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
+            else if (ProgramFiles.IsShown(app.Path)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
         }
         if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
             apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();

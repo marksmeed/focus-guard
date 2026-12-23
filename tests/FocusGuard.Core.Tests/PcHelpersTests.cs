@@ -66,6 +66,25 @@ public class PcHelpersTests
         Assert.False(IsHelper(path, "O=Valve Corp.", details)); // someone else's program put in the folder
     }
 
+    [Theory]
+    [InlineData("root\\Office16\\MSACCESS.EXE", "Microsoft Access | Microsoft Office | MSACCESS.EXE", true, true)]
+    [InlineData("Office16\\MSPUB.EXE", "Microsoft Publisher | Microsoft Publisher | MSPUB.EXE", true, true)]
+    [InlineData("root\\Office16\\VISIO.EXE", "Microsoft Visio | Microsoft Office | VISIO.EXE", true, true)]
+    [InlineData("root\\Office16\\WINPROJ.EXE", "Microsoft Project | Microsoft Office | WINPROJ.EXE", true, true)]
+    [InlineData("root\\Office16\\ONENOTEM.EXE", "Send to OneNote Tool | Microsoft OneNote | OneNoteM.exe", true, false)]
+    [InlineData("root\\vfs\\ProgramFilesCommonX64\\Microsoft Shared\\OFFICE16\\ai.exe", "Artificial Intelligence (AI) Host for the Microsoft® Windows® Operating System and Platform x64. | Microsoft Office | ai.exe", true, false)]
+    [InlineData("root\\Office16\\OUTLOOK.EXE", "Microsoft Outlook | Microsoft Outlook | Outlook.exe", false, false)] // Up to each parent.
+    [InlineData("root\\Office16\\lync.exe", "Skype for Business | Microsoft Office | Lync.exe", false, false)]
+    public void OfficeProgramsStayOpenAndAppsAreOnTheList(string file, string details, bool open, bool shown)
+    {
+        var path = @"C:\Program Files\Microsoft Office\" + file;
+        const string microsoft = "CN=Microsoft Corporation, O=Microsoft Corporation";
+        Assert.Equal(open, IsHelper(path, microsoft, details));
+        Assert.Equal(shown, PcHelpers.IsShown(path, Folders, new ProgramLookup(_ => new ProgramFacts(microsoft, details), _ => null)));
+        Assert.False(IsHelper(path, "O=Valve Corp.", details));
+        Assert.False(IsHelper(path.Replace("Program Files", "Games"), microsoft, details));
+    }
+
     [Fact]
     public void AShortNameAtTheStartOfAWordStillCounts() =>
         Assert.False(IsHelper(@"C:\Program Files\HP\OMENCommandCenter.exe", "CN=HP Inc., O=HP Inc.", "HP System Event"));

@@ -20,6 +20,9 @@ internal static class ProgramFiles
     /// <summary>True for a background program Windows or the hardware needs (see <see cref="PcHelpers"/>).</summary>
     public static bool IsHelper(string path) => PcHelpers.IsHelper(path, Folders, Lookup);
 
+    /// <summary>True for one of those that people open themselves, so it stays on the apps list.</summary>
+    public static bool IsShown(string path) => PcHelpers.IsShown(path, Folders, Lookup);
+
     private static readonly ConcurrentDictionary<string, bool> SecurityFound = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object ProtectedLock = new();
     private static IReadOnlyCollection<string> _protected = Array.Empty<string>();

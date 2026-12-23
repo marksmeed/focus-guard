@@ -14,6 +14,8 @@ public sealed record KnownMaker
     [JsonPropertyName("details")] public List<string>? Details { get; init; }
     /// <summary>A hardware maker, whose installers put parts of its drivers in the Windows folder.</summary>
     [JsonPropertyName("driver")] public bool Driver { get; init; }
+    /// <summary>Apps people open themselves, so they are on the apps list, where a parent can move them.</summary>
+    [JsonPropertyName("show")] public bool Show { get; init; }
 }
 
 /// <summary>A Store package that is part of Windows or a driver.</summary>
