@@ -60,7 +60,7 @@ public sealed record ProgramToExplain(string Path, string? DisplayName, ProgramF
 /// <param name="AlwaysOpen">FocusGuard never closes it, so there is nothing to decide.</param>
 public sealed record Explained(string Name, string What, Advice Advice, string? GroupId = null, bool Known = true, bool AlwaysOpen = false);
 
-/// <summary>One program on the "What we found" page.</summary>
+/// <summary>What FocusGuard knows about one program, for the Apps page.</summary>
 public sealed record FoundItem
 {
     public string Path { get; init; } = "";
@@ -94,7 +94,7 @@ public sealed record FoundItem
     public bool StillLooking { get; init; }
 }
 
-/// <summary>Where a parent wants one program from the "What we found" page.</summary>
+/// <summary>Where a parent wants one of the new programs.</summary>
 public sealed record FoundChoice(string Path, Group Group, string? GroupId = null);
 
 /// <summary>Says what a program does and what to do with it, for parents who don't know every program on a PC.</summary>

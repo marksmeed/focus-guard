@@ -275,17 +275,17 @@ foreach ($edge in $edges) {
     if ($got -ne $edge[3]) { throw "The Parent panel's $($edge[0]) edge answers $got, not $($edge[3]), so it can't be resized there" }
 }
 Write-Host 'Parent panel edges resize'
-Press $panel 'What we found'
+Press $panel 'Apps'
 Start-Sleep 20 # It looks at every program the first time.
-Shot 'found' $panel
-foreach ($filter in 'You choose', 'Sorted', 'Review names') { try { Press $panel $filter; Shot "found-$($filter.ToLower() -replace ' ', '-')" $panel } catch { Write-Host "NOTE $_" } }
+Press $panel 'Unsorted'
+foreach ($tab in 'Suggestions', 'Not recognised yet') { Press $panel $tab; Shot "unsorted-$($tab.ToLower() -replace ' ', '-')" $panel }
 foreach ($page in 'Apps', 'Websites', 'Schedule', 'PC time', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
     Shot $page.ToLower().Replace(' ', '-') $panel
     if ($page -eq 'Activity') { Press $panel 'Websites visited'; Start-Sleep 2; Shot 'activity-websites' $panel; Press $panel 'What happened' }
     if ($page -in 'Apps', 'Websites') {
-        foreach ($filter in @('Allowed', 'New') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
+        foreach ($filter in @('Allowed', 'Unsorted') + @(if ($page -eq 'Websites') { 'Groups' })) { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }
 }
 # The rest of the About page.

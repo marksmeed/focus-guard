@@ -15,7 +15,7 @@ Apps and sites that aren't on any list are **blocked by default**. The Parent pa
 **allow everything except what I block** (`defaultGroup` in the settings).
 
 **Learning mode.** A fresh install learns about the PC for 7 days (`learning` in the settings). Apps the parent has
-blocked or timed follow their rules, and apps on no list stay open. The **What we found** page says what each program
+blocked or timed follow their rules, and apps on no list stay open. The **Apps** page, under **Unsorted**, says what each program
 does (the `guide` part of `known-programs.json`) and suggests what to do with it; nothing changes until the parent
 accepts. Blocking of apps on no list never starts by itself: after the 7 days FocusGuard tells the parent, then reminds
 them every 3 days. A parent can skip learning in Setup, or end it at any time with the PIN. Either way the running

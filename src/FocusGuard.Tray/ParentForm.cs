@@ -79,20 +79,12 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _nowRequestsTitle = Theme.Label("Requests", Theme.CardTitle);
 
     // Apps
-    private readonly SearchBox _searchBox = new() { Width = 260 };
-    private TextBox _search => _searchBox.Box;
-    private readonly List<FilterPill> _filters = new();
-    private int _filter;
-    private readonly Card _newBanner = new() { Fill = Theme.AccentLight, Outline = Theme.AccentLight, Height = 52, Dock = DockStyle.Top, Padding = new Padding(14, 8, 10, 8) };
-    private readonly Label _newBannerText = Theme.Label("");
-    private readonly AppList _apps = new() { Dock = DockStyle.Fill };
-    private readonly SelectAllHeader _selectAll;
+    private readonly AppsPage _apps;
+    private readonly NamesPage _names;
     private readonly WebsitesPage _websites;
     private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
     private readonly Label _activitySummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 0, 0, 10) };
     private DateTime _activityLoaded = DateTime.MinValue;
-    private readonly Card _selectionBar = new() { Height = 60, Dock = DockStyle.Bottom, Padding = new Padding(16, 12, 12, 12), Visible = false };
-    private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     private List<SeenApp> _allSeen = new();
 
     // Requests
@@ -101,7 +93,6 @@ internal sealed class ParentForm : ChromeForm
     private readonly PhonesPage _phones;
     private readonly PcTimePage _pcTime;
     private readonly HomeworkPage _homeworkPage;
-    private readonly FoundPage _found;
 
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
@@ -176,7 +167,6 @@ internal sealed class ParentForm : ChromeForm
         _pin = pin;
         _idle = new IdleWatch(this);
         _idle.TimedOut += (_, _) => Lock();
-        _selectAll = new SelectAllHeader(_apps) { Dock = DockStyle.Top };
         Text = "FocusGuard – Parent";
         Icon = SystemIcons.Shield;
         StartPosition = FormStartPosition.CenterScreen;
@@ -195,11 +185,14 @@ internal sealed class ParentForm : ChromeForm
         FormClosed += (_, _) => _toastTimer.Dispose();
 
         _pages["now"] = BuildNowPage();
-        _found = new FoundPage(SendFoundAsync, ShowMessage);
-        _found.NotRight += async (_, item) => await NotRightAsync(item);
-        _found.StartBlocking += async (_, _) => await EndLearningAsync();
-        _pages["found"] = _found;
-        _pages["apps"] = BuildAppsPage();
+        _apps = new AppsPage(SendFoundAsync, ShowMessage);
+        _apps.NotRight += async (_, item) => await NotRightAsync(item);
+        _apps.StartBlocking += async (_, _) => await EndLearningAsync();
+        _apps.SeeNames += (_, _) => ShowPage("names");
+        _pages["apps"] = _apps;
+        _names = new NamesPage(SendFoundAsync, ShowMessage, _apps);
+        _names.Back += (_, _) => ShowUnsortedApps();
+        _pages["names"] = _names;
         _websites = new WebsitesPage(SendAsync);
         _pages["websites"] = _websites;
         _pages["requests"] = BuildRequestsPage();
@@ -271,7 +264,7 @@ internal sealed class ParentForm : ChromeForm
                      // What a parent checks most comes first: Now, Requests, Activity, then the rules (Mark's order).
                      ("now", Theme.Glyph.Home, "Now"), ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
                      ("apps", Theme.Glyph.Apps, "Apps"),
-                     ("found", Theme.Glyph.Search, "What we found"), ("websites", Theme.Glyph.Globe, "Websites"),
+                     ("websites", Theme.Glyph.Globe, "Websites"),
                      ("schedule", Theme.Glyph.Calendar, "Schedule"), ("homework", Theme.Glyph.Book, "Homework"),
                      ("pctime", Theme.Glyph.Clock, PcHours.Name),
                      ("phones", Theme.Glyph.Phone, "Phones"),
@@ -330,10 +323,17 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (k, page) in _pages) page.Visible = k == key;
         _page = key;
         ShowNotInForce();
-        foreach (var item in _nav) item.Selected = item.Key == key;
+        foreach (var item in _nav) item.Selected = item.Key == (key == "names" ? "apps" : key);
         if (key == "activity") _ = LoadActivityAsync();
-        if (key == "found") _ = _found.LoadAsync();
+        if (key is "apps" or "names") _ = _apps.LoadAsync();
         if (key == "settings") _checkHint.Text = CheckHint;
+    }
+
+    /// <summary>The Apps page at the ones waiting to be sorted.</summary>
+    private void ShowUnsortedApps()
+    {
+        ShowPage("apps");
+        _apps.ShowUnsorted();
     }
 
     private static Label PageTitle(string text) => new()
@@ -399,7 +399,7 @@ internal sealed class ParentForm : ChromeForm
         _endLearning.Click += async (_, _) =>
         {
             // One step at a time: the suggestions first, and that page then offers to start blocking.
-            if (_last?.Learning is { Finished: true, NeedYou: > 0 }) ShowPage("found");
+            if (_last?.Learning is { Finished: true, NeedYou: > 0 }) ShowUnsortedApps();
             else await EndLearningAsync();
         };
         _endNow.Click += async (_, _) => await EndNowAsync();
@@ -685,7 +685,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowNotInForce()
     {
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime" or "found";
+        var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -710,7 +710,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task EndLearningAsync()
     {
         if (_last?.Learning is not { } learning) return;
-        var need = learning.NeedYou is { } n and > 0 ? $"{n} {(n == 1 ? "suggestion is" : "suggestions are")} still waiting on the What we found page. " : "";
+        var need = learning.NeedYou is { } n and > 0 ? $"{n} {(n == 1 ? "suggestion is" : "suggestions are")} still waiting under Unsorted on the Apps page. " : "";
         if (MessageBox.Show(this,
                 (learning.Finished ? "Start blocking now?" : "End learning now and start blocking?") + "\n\n" + need +
                 "FocusGuard first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +
@@ -732,7 +732,7 @@ internal sealed class ParentForm : ChromeForm
         await SendAsync(new IpcRequest { Command = IpcCommands.StartLearning }, $"FocusGuard is learning about this PC for {Learning.Days} days.");
     }
 
-    /// <summary>For the "What we found" page: adds the PIN, and shows any change of settings on the other pages.</summary>
+    /// <summary>For the Apps page and the names that are sent: adds the PIN, and shows any change of settings on the other pages.</summary>
     private async Task<IpcResponse> SendFoundAsync(IpcRequest request)
     {
         _idle.Reset();
@@ -825,158 +825,6 @@ internal sealed class ParentForm : ChromeForm
         }
     }
 
-    // ---------- Apps ----------
-
-    private Control BuildAppsPage()
-    {
-        var header = new Panel { Height = 52, BackColor = Theme.WindowBg };
-        var title = PageTitle("Apps on this PC");
-        title.Location = new Point(0, 4);
-        header.Controls.Add(title);
-        _search.TextChanged += (_, _) => ShowSeenApps(_allSeen);
-
-        // The search box shares the title's row, so the filter pills below have the full width.
-        var pillRow = new Panel { Height = 46, BackColor = Theme.WindowBg };
-        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
-        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
-        _searchBox.Location = new Point(10, 4);
-        searchHolder.Controls.Add(_searchBox);
-        header.Controls.Add(searchHolder);
-        pillRow.Controls.Add(pills);
-        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New"), (5, "Games") })
-        {
-            var pill = new FilterPill(text) { Selected = i == 0 };
-            pill.Click += (_, _) => SetFilter(i);
-            _filters.Add(pill);
-            pills.Controls.Add(pill);
-        }
-
-        var bannerGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.AccentLight };
-        bannerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 32));
-        bannerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        bannerGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var info = new Label { Text = Theme.Glyph.Info, Font = Theme.Icon(14f), ForeColor = Theme.Accent, AutoSize = true, Anchor = AnchorStyles.Left, BackColor = Theme.AccentLight };
-        _newBannerText.Anchor = AnchorStyles.Left;
-        _newBannerText.BackColor = Theme.AccentLight;
-        var sortNow = new FlatButton("Sort now", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
-        sortNow.Click += (_, _) => SetFilter(4);
-        bannerGrid.Controls.Add(info, 0, 0);
-        bannerGrid.Controls.Add(_newBannerText, 1, 0);
-        bannerGrid.Controls.Add(sortNow, 2, 0);
-        _newBanner.Controls.Add(bannerGrid);
-        _newBanner.Margin = new Padding(0, 0, 0, 10);
-
-        var listCard = new Card { Padding = new Padding(1) };
-        listCard.Controls.Add(_apps);
-        listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
-        _apps.CheckedChanged += (_, _) => UpdateSelectionBar();
-        _apps.GroupChosen += async (_, e) => await SetGroupAsync(new[] { e.App }, e.Group, e.GroupId);
-
-        var selGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
-        selGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        selGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        _selectionText.Anchor = AnchorStyles.Left;
-        var selButtons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, Anchor = AnchorStyles.Right, BackColor = Theme.CardBg };
-        var allow = new FlatButton("Always allow", FlatButton.Kind.Primary);
-        var times = new FlatButton("Set times", FlatButton.Kind.Secondary, Theme.Glyph.Clock);
-        var block = new FlatButton("Block", FlatButton.Kind.Danger, Theme.Glyph.Blocked);
-        allow.Click += async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Always);
-        // "Set times" asks which group's times, from the parent's app groups.
-        times.Click += (_, _) =>
-        {
-            var menu = new ContextMenuStrip { Font = Theme.Body };
-            MenuRenderer.Apply(menu);
-            foreach (var g in _last?.Groups ?? new List<AppGroup>())
-            {
-                var id = g.Id;
-                menu.Items.Add(g.Label, null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled, id));
-            }
-            if (menu.Items.Count == 0) menu.Items.Add("At set times", null, async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Scheduled));
-            menu.Show(times, new Point(0, times.Height));
-        };
-        block.Click += async (_, _) => await SetGroupAsync(_apps.CheckedApps, Group.Blocked);
-        new ToolTip().SetToolTip(times, "Allowed only at game time, like the other apps on set times.");
-        selButtons.Controls.AddRange(new Control[] { allow, times, block });
-        selGrid.Controls.Add(_selectionText, 0, 0);
-        selGrid.Controls.Add(selButtons, 1, 0);
-        _selectionBar.Controls.Add(selGrid);
-
-        var listArea = new Panel { BackColor = Theme.WindowBg };
-        var gap = new Panel { Dock = DockStyle.Bottom, Height = 10, BackColor = Theme.WindowBg };
-        listCard.Dock = DockStyle.Fill;
-        listArea.Controls.Add(listCard);
-        listArea.Controls.Add(gap);
-        listArea.Controls.Add(_selectionBar);
-        listArea.Controls.Add(_newBanner);
-        gap.Visible = false;
-        _selectionBar.VisibleChanged += (_, _) => gap.Visible = _selectionBar.Visible;
-
-        return Rows((header, SizeType.Absolute, 52), (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100));
-    }
-
-    private void SetFilter(int index)
-    {
-        _filter = index;
-        for (var i = 0; i < _filters.Count; i++) _filters[i].Selected = i == index;
-        ShowSeenApps(_allSeen);
-    }
-
-    private void ShowSeenApps(List<SeenApp> all)
-    {
-        _allSeen = all;
-        var newCount = all.Count(a => a.IsUnsorted);
-        _filters[4].Text = newCount > 0 ? $"New ({newCount})" : "New";
-        _newBanner.Visible = newCount > 0 && _filter != 4;
-        _newBannerText.Text = newCount == 1
-            ? "1 new app found. Sort it so FocusGuard knows what to do."
-            : $"{newCount} new apps found. Sort them so FocusGuard knows what to do.";
-
-        var term = _search.Text.Trim();
-        var apps = all.Where(a =>
-            (term.Length == 0 ||
-             a.DisplayName.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
-             a.ExeName.Contains(term, StringComparison.CurrentCultureIgnoreCase) ||
-             (a.RuleName ?? "").Contains(term, StringComparison.CurrentCultureIgnoreCase)) &&
-            _filter switch
-            {
-                1 => a.Group == Group.Always || a.GroupAlways,
-                2 => a.Group == Group.Scheduled && !a.GroupAlways,
-                3 => a.Group == Group.Blocked && a.RuleId is not null,
-                4 => a.IsUnsorted,
-                5 => a.GroupId == "games",
-                _ => true,
-            }).ToList();
-        _apps.NewFirst = _filter == 0;
-        // Someone who has just read a website's name in a pop-up may well look for it here.
-        _apps.EmptyText = term.Length > 1 && _last?.Sites.FirstOrDefault(s => s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)) is { } site
-            ? $"{site.Name} is on the Websites page." : null;
-        _apps.SetApps(apps);
-        _selectAll.Invalidate();
-        UpdateSelectionBar();
-    }
-
-    private void UpdateSelectionBar()
-    {
-        var n = _apps.CheckedApps.Count;
-        _selectionBar.Visible = n > 0;
-        _selectionText.Text = n == 1 ? "1 selected" : $"{n} selected";
-    }
-
-    private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group, string? groupId = null)
-    {
-        if (apps.Count == 0) return;
-        _idle.Reset();
-        foreach (var app in apps)
-        {
-            var response = await SendChecked(new IpcRequest { Command = IpcCommands.SetAppGroup, ExePath = app.Path, Group = group, GroupId = groupId, Pin = _pin });
-            if (!response.Ok) { ShowMessage(false, response.Error); return; }
-            if (response.Status is not null) ShowStatus(response.Status);
-        }
-        _apps.ClearChecks();
-        var what = apps.Count == 1 ? apps[0].DisplayName : $"{apps.Count} apps";
-        ShowMessage(true, $"{what}: {(_last ?? new StatusInfo()).Choice(group, groupId)}.");
-    }
-
     // ---------- Settings ----------
 
     private Control BuildSettingsPage()
@@ -1032,7 +880,7 @@ internal sealed class ParentForm : ChromeForm
         _sendHint.MaximumSize = new Size(520, 0);
         sendText.Controls.Add(_sendHint);
         var seeNames = new LinkLabel { Text = "See the names", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Margin = new Padding(3, 4, 3, 0) };
-        seeNames.LinkClicked += (_, _) => { _found.ShowNames(); ShowPage("found"); };
+        seeNames.LinkClicked += (_, _) => ShowPage("names");
         sendText.Controls.Add(seeNames);
         _sendUnknown.AccessibleName = "Send the names of programs we don’t know";
         _sendUnknown.Toggled += async (_, _) =>
@@ -1262,8 +1110,7 @@ internal sealed class ParentForm : ChromeForm
             return;
         }
         ShowMessage(true, answer, seconds: 20);
-        _found.ShowLeftOpen();
-        ShowPage("found");
+        ShowUnsortedApps();
     }
 
     private async Task SetDefaultAsync(Group group)
@@ -1331,11 +1178,11 @@ internal sealed class ParentForm : ChromeForm
         _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
         ShowEmail(status);
-        _apps.SetGroups(status.Groups);
-        ShowSeenApps(status.SeenApps);
+        _allSeen = status.SeenApps;
+        _apps.ShowStatus(status);
+        _names.ShowStatus(status);
         _websites.ShowStatus(status);
-        _found.ShowStatus(status);
-        foreach (var item in _nav) if (item.Key == "found") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
+        foreach (var item in _nav) if (item.Key == "apps") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
         _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
             : plan.Finished ? "FocusGuard has finished learning. Programs on no list stay open until you press Start blocking on the Now page."
             : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
@@ -1940,8 +1787,8 @@ internal sealed class ParentForm : ChromeForm
     {
         null => "",
         0 => " Every running program is known or sorted.",
-        1 => " 1 unknown program was left open. Sort it on the What we found page.",
-        _ => $" {count} unknown programs were left open. Sort them on the What we found page.",
+        1 => " 1 unknown program was left open. Sort it under Unsorted on the Apps page.",
+        _ => $" {count} unknown programs were left open. Sort them under Unsorted on the Apps page.",
     };
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)

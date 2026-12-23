@@ -51,14 +51,21 @@ internal static class Program
         SaveWindow("now-learning-finished", form, check: false);
         form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
         SaveWindow("now-learning-homework", form, check: false);
-        form.ShowStatus(learning);
-        var found = (FoundPage)typeof(ParentForm).GetField("_found", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
-        showPage.Invoke(form, new object[] { "found" });
-        SaveWindow("found-looking", form, check: false);
+        var apps = (AppsPage)typeof(ParentForm).GetField("_apps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        // The Apps page: while FocusGuard looks at the programs, then each view of them.
+        void AppsView(string view) { showPage.Invoke(form, new object[] { "apps" }); Call(apps, "Show", view); }
+        void AppsTab(bool unknown) => typeof(AppsPage).GetMethod("ShowTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(apps, new object[] { unknown });
+        void Call(object on, string method, string value)
+        {
+            var show = on.GetType().GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == method && m.DeclaringType == on.GetType() && m.GetParameters().Length == 1);
+            show.Invoke(on, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, value) });
+        }
+        void Page(string name, string page = "apps") { SaveWindow(name, form, check: false); Check(name, pages[page]); }
         UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64));
         FoundItem Item(string name, string company, string what, Advice advice, string? group = null, bool known = true) => new()
             { Path = $@"C:\Program Files\{name}\{name}.exe", Name = name, Company = company, What = what, Advice = advice, GroupId = group, Known = known, WouldClose = true, Send = known ? null : Sent(name) };
-        found.SetFound(new()
+        var items = new List<FoundItem>
         {
             Item("Dolby Atmos", "Dolby Laboratories, Inc.", "Controls the sound on this PC. It came with the PC.", Advice.LeaveOpen),
             Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen),
@@ -68,55 +75,79 @@ internal static class Program
             Item("Sound Helper", "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false),
             Item("A program with a really very long name that goes on", "A company with a long name as well, Incorporated", ProgramGuide.UnknownText, Advice.YouChoose, known: false),
             Item("Realtek HD Audio", "Realtek Semiconductor Corp", "Part of Windows, or something this PC’s own hardware needs.", Advice.LeaveOpen) with { AlwaysOpen = true, WouldClose = false },
-        });
-        SaveWindow("found-open", form, check: false);
-        Check("found-open", found);
-        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
-        SaveWindow("found-finished", form, check: false);
-        Check("found-finished", found);
-        form.Size = form.MinimumSize;
-        SaveWindow("found-finished-narrow", form, check: false);
-        Check("found-finished-narrow", found);
-        form.Size = size;
-        form.ShowStatus(learning);
-        foreach (var (view, name) in new[] { ("YouChoose", "found-choose"), ("Sorted", "found-sorted"), ("ToSend", "found-names"), ("Suggestions", "found-again") })
+        };
+        items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
+        items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
+        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
+        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 5), Sent = item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
+        SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };
+        SeenApp Sorted(string name, Group group, string? kind = null) => new()
         {
-            var show = typeof(FoundPage).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == "Show" && m.DeclaringType == typeof(FoundPage) && m.GetParameters().Length == 1);
-            show.Invoke(found, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, view) });
-            SaveWindow(name, form, check: false);
-            Check(name, found);
-        }
-        // Sending is on: what the box at the bottom and the list of names say then.
-        form.ShowStatus(learning with { SendUnknown = true });
-        SaveWindow("found-sending", form, check: false);
-        Check("found-sending", found);
-        found.ShowNames();
-        SaveWindow("found-names-sending", form, check: false);
-        Check("found-names-sending", found);
-        form.Size = form.MinimumSize;
-        SaveWindow("found-names-narrow", form, check: false);
-        Check("found-names-narrow", found);
-        form.Size = size;
+            ExeName = name + ".exe", DisplayName = name, Path = $@"C:\Program Files\{name}\{name}.exe", Starts = 3, LastSeen = DateTimeOffset.Now, RuleId = name, RuleName = name, Group = group,
+            GroupId = kind, GroupName = all.FirstOrDefault(g => g.Id == kind)?.Name,
+        };
+        var sorted = new List<SeenApp> { Sorted("Discord", Group.Scheduled, "social"), Sorted("Google Chrome", Group.Always), Sorted("Minecraft Launcher", Group.Scheduled, "games"), Sorted("Roblox", Group.Blocked), Sorted("Steam", Group.Scheduled, "games"), Sorted("Word", Group.Always) };
+        var known = items.Append(Item("Roblox", "Roblox Corporation", "A game, or an app that opens games.", Advice.SetTimes, "games") with { Decided = true, Group = Group.Blocked }).ToList();
+        learning = learning with { SeenApps = sorted.Concat(items.Where(i => !i.AlwaysOpen).Select(Unsorted)).ToList() };
+        var finished = learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } };
         form.ShowStatus(learning);
+        AppsView("Unsorted");
+        Page("apps-looking");
+        apps.SetFound(known);
+        Page("apps-suggestions");
+        foreach (var view in new[] { "All", "Allowed", "Blocked" }) { AppsView(view); Page("apps-" + view.ToLowerInvariant()); }
+        // One kind of app, which includes a blocked one that would belong there, and the programs that are never closed.
+        var picker = (GroupPicker)typeof(AppsPage).GetField("_groups", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(apps)!;
+        picker.Selected = "games";
+        AppsView("All");
+        Page("apps-games");
+        picker.Selected = null;
+        typeof(AppsPage).GetField("_showNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(apps, true);
+        AppsView("All");
+        Page("apps-needed");
+        AppsView("Unsorted");
+        form.ShowStatus(finished);
+        Page("apps-finished");
+        form.Size = form.MinimumSize;
+        Page("apps-finished-narrow");
+        AppsView("All");
+        Page("apps-all-narrow");
+        form.Size = size;
+        // The ones it doesn't recognise, with sending off, on, and with blocking that closes them.
+        AppsView("Unsorted");
+        AppsTab(unknown: true);
+        form.ShowStatus(learning);
+        Page("apps-unknown-off");
+        form.ShowStatus(learning with { SendUnknown = true });
+        Page("apps-unknown");
+        form.ShowStatus(learning with { SendUnknown = true, Learning = null, SeenApps = learning.SeenApps.Select(a => a.IsUnsorted ? a with { Group = Group.Blocked } : a).ToList() });
+        Page("apps-unknown-closed");
+        form.Size = form.MinimumSize;
+        Page("apps-unknown-narrow");
+        form.ShowStatus(learning with { SendUnknown = true });
+        showPage.Invoke(form, new object[] { "names" });
+        Page("names-narrow", "names");
+        form.Size = size;
+        Page("names", "names");
         // Everything accepted: the page says what to do next, while learning and once it has finished.
-        var items = (List<FoundItem>)typeof(FoundPage).GetField("_items", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(found)!;
-        found.SetFound(items.Select(i => i.Advice == Advice.YouChoose ? i : i with { Decided = true, Group = Group.Always }).ToList());
-        SaveWindow("found-done", form, check: false);
-        form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true, NeedYou = 0 } });
-        SaveWindow("found-start", form, check: false);
-        Check("found-start", found);
-        var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        var accepted = learning.SeenApps.Select(a => items.Any(i => i.Path == a.Path && i.Advice != Advice.YouChoose) ? a with { RuleId = a.DisplayName } : a).Where(a => a.DisplayName != "Mozilla Firefox").ToList();
+        form.ShowStatus(learning with { SeenApps = accepted });
+        AppsView("Unsorted");
+        AppsTab(unknown: false);
+        Page("apps-accepted");
+        form.ShowStatus(finished with { SeenApps = accepted });
+        AppsView("All");
+        Page("apps-start");
         // After "Check running programs": what is waiting, and what it says when nothing is.
         void AfterCheck(string name, int count, bool signedIn, string page)
         {
             showPage.Invoke(form, new object[] { "settings" });
-            form.ShowStatus(status with { Groups = all, SeenApps = Enumerable.Range(1, count).Select(i => new SeenApp { ExeName = $"{i}.exe", DisplayName = $"{i}", Path = $@"C:\Acme\{i}.exe", RuleId = $"{i}", Group = Group.Always, Unchecked = true }).ToList() });
-            found.SetFound(items.Select((item, i) => item with { LeftOpen = i < count, WouldClose = i >= count }).ToList());
+            form.ShowStatus(status with { Groups = all, SeenApps = items.Where(i => !i.AlwaysOpen).Take(count).Select(i => Unsorted(i) with { RuleId = i.Name, Unchecked = true }).ToList() });
             typeof(ParentForm).GetMethod("ShowChecked", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { new IpcResponse { Ok = true, LeftOpen = count, ChildSignedIn = signedIn } });
             SaveWindow(name, form, check: false);
             Check(name, pages[page]);
         }
-        AfterCheck("checked-found", 6, true, "found");
+        AfterCheck("checked-found", 6, true, "apps");
         AfterCheck("checked-nothing", 0, true, "settings");
         AfterCheck("checked-not-signed-in", 0, false, "settings");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
@@ -124,9 +155,8 @@ internal static class Program
         SaveWindow("about-lists", form, check: false);
         Check("about-lists", pages["about"]);
         form.ShowStatus(learning);
-        found.SetFound(items);
         form.Size = form.MinimumSize;
-        foreach (var (key, name) in new[] { ("found", "found-narrow"), ("now", "now-learning-narrow") })
+        foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })
         {
             showPage.Invoke(form, new object[] { key });
             SaveWindow(name, form, check: false);

@@ -77,7 +77,7 @@ internal static class Theme
     {
         _ when app.Unchecked => (Neutral, NeutralBg, "Open for now"),
         (_, true) when app.Group == Group.Always => (Ok, OkBg, "Allowed (no list)"),
-        (_, true) => (Neutral, NeutralBg, "New, not sorted"),
+        (_, true) => (Neutral, NeutralBg, "Unsorted"),
         (Group.Always, _) => (Ok, OkBg, "Always allowed"),
         (Group.Scheduled, _) when app.GroupAlways => (Ok, OkBg, app.GroupName ?? "Always allowed"),
         (Group.Scheduled, _) => (Warn, WarnBg, app.GroupName is { Length: > 0 } g ? $"{g} times" : "At set times"),
@@ -98,19 +98,25 @@ internal static class Theme
     }
 
     /// <summary>A coloured rounded pill with a dot and a word, e.g. "● Blocked".</summary>
-    public static void DrawPill(Graphics g, Rectangle bounds, Color fore, Color back, string text, Font font)
+    public static void DrawPill(Graphics g, Rectangle bounds, Color fore, Color back, string text, Font font, bool dashed = false)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var size = TextRenderer.MeasureText(g, text, font, Size.Empty, TextFormatFlags.NoPadding);
-        var w = size.Width + 30;
+        var left = dashed ? 10 : 22; // A dashed one has no dot.
+        var w = size.Width + left + (dashed ? 10 : 8);
         var h = Math.Min(bounds.Height, size.Height + 10);
         var r = new Rectangle(bounds.X, bounds.Y + (bounds.Height - h) / 2, w, h);
         using (var path = Rounded(r, h / 2))
         using (var b = new SolidBrush(back))
+        using (var edge = new Pen(fore) { DashStyle = DashStyle.Dash })
+        {
             g.FillPath(b, path);
-        using (var dot = new SolidBrush(fore))
-            g.FillEllipse(dot, r.X + 10, r.Y + h / 2 - 4, 8, 8);
-        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + 22, r.Y, w - 22, h), fore,
+            if (dashed) g.DrawPath(edge, path);
+        }
+        if (!dashed)
+            using (var dot = new SolidBrush(fore))
+                g.FillEllipse(dot, r.X + 10, r.Y + h / 2 - 4, 8, 8);
+        TextRenderer.DrawText(g, text, font, new Rectangle(r.X + left, r.Y, w - left, h), fore,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
     }
 

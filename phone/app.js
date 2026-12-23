@@ -627,12 +627,12 @@ function requests() {
 
 // ---------- Apps ----------
 
-const FILTERS = [['all', 'All', () => true], ['new', 'New', a => a.isNew], ['Always', 'Allowed', a => a.group === 'Always' || (a.group === 'Scheduled' && alwaysGroup(a.groupId))], ['Scheduled', 'Set times', a => a.group === 'Scheduled' && !alwaysGroup(a.groupId)], ['Blocked', 'Blocked', a => a.group === 'Blocked' && !a.isNew]];
+const FILTERS = [['all', 'All', () => true], ['new', 'Unsorted', a => a.isNew], ['Always', 'Allowed', a => a.group === 'Always' || (a.group === 'Scheduled' && alwaysGroup(a.groupId))], ['Scheduled', 'Timed', a => a.group === 'Scheduled' && !alwaysGroup(a.groupId)], ['Blocked', 'Blocked', a => a.group === 'Blocked' && !a.isNew]];
 const groupName = id => now()?.groups.find(g => g.id === id)?.name;
 /** A group such as Utilities, whose apps are allowed at any time. */
 const alwaysGroup = id => !!now()?.groups.find(g => g.id === id)?.always;
 function pill(a) {
-  if (a.isNew) return h('span', { class: 'pill new' }, a.group === 'Always' ? 'Allowed (no list)' : 'New, not sorted');
+  if (a.isNew) return h('span', { class: 'pill new' }, a.group === 'Always' ? 'Allowed (no list)' : 'Unsorted');
   if (a.group === 'Always') return h('span', { class: 'pill always' }, 'Always allowed');
   if (a.group === 'Scheduled' && alwaysGroup(a.groupId)) return h('span', { class: 'pill always' }, groupName(a.groupId));
   if (a.group === 'Scheduled') return h('span', { class: 'pill times' }, groupName(a.groupId) ? `${groupName(a.groupId)} times` : 'At set times');

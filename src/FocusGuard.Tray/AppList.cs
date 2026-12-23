@@ -19,22 +19,32 @@ internal sealed class GroupChosenEventArgs : EventArgs
     public string? GroupId { get; }
 }
 
+/// <summary>How the list explains new apps: not at all, with a suggestion, or with where their name has got to.</summary>
+internal enum NewKind { None, Suggested, Unknown }
+
 /// <summary>
 /// The apps list (design spec v1): 48px rows with a tick box, the app's own icon, its name with the .exe underneath,
 /// a coloured status pill and a menu to move it to another group. Updates in place, keeping ticks and scroll position.
 /// </summary>
 internal sealed class AppList : UserControl
 {
-    private const int RowHeight = 48;
+    private const int PlainRow = 48;
+    /// <summary>With two lines for what the program does.</summary>
+    private const int TallRow = 64;
     private const int CheckSize = 18;
     private const int PillWidth = 170;
     private const int MenuWidth = 40;
 
-    private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5 };
+    private int RowHeight => Explain == NewKind.Suggested ? TallRow : PlainRow;
+
+    private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = PlainRow, LargeChange = PlainRow * 5 };
     private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
     private readonly ContextMenuStrip _menu = new() { Font = Theme.Body, ShowImageMargin = true };
     private readonly HashSet<string> _checked = new(StringComparer.OrdinalIgnoreCase);
     private List<SeenApp> _apps = new();
+    private List<AppGroup> _groups = new();
+    private HashSet<string> _fixed = new(StringComparer.OrdinalIgnoreCase);
+    private HashSet<string> _sameName = new(StringComparer.CurrentCultureIgnoreCase);
     private int _hover = -1;
     private int _tipRow = -1;
     private SeenApp? _menuApp;
@@ -48,6 +58,8 @@ internal sealed class AppList : UserControl
         MenuRenderer.Apply(_menu);
         _scroll.ValueChanged += (_, _) => Invalidate();
 
+        _dontSend.Click += (_, _) => { if (_menuApp is { } app && ItemFor(app) is { } item) SendChanged?.Invoke(this, item); };
+        _notRight.Click += (_, _) => { if (_menuApp is { } app && ItemFor(app) is { } item) NotRight?.Invoke(this, item); };
         SetGroups(new List<AppGroup>());
     }
 
@@ -57,9 +69,30 @@ internal sealed class AppList : UserControl
     /// <summary>For websites: the parent chose to take one off the list.</summary>
     public event EventHandler<SeenApp>? RemoveChosen;
 
+    /// <summary>What each row says about a new app.</summary>
+    public NewKind Explain { get; set; }
+    /// <summary>What FocusGuard knows about each program, by path. Null before it has looked.</summary>
+    public IReadOnlyDictionary<string, FoundItem>? Found { get; set; }
+    /// <summary>Whether names are sent, and from when.</summary>
+    public (bool? On, DateTimeOffset? From) NamesSent { get; set; }
+    public bool BlockingOn { get; set; }
+
+    /// <summary>The parent says what FocusGuard thinks of a program isn't right.</summary>
+    public event EventHandler<FoundItem>? NotRight;
+    /// <summary>The parent took a program's name off the list to send, or put it back.</summary>
+    public event EventHandler<FoundItem>? SendChanged;
+
+    private FoundItem? ItemFor(SeenApp app) => Found is { } found && found.TryGetValue(app.Path, out var item) ? item : null;
+    private NameStatus StageOf(FoundItem item) => UnknownPrograms.StageOf(item, NamesSent.On, NamesSent.From);
+    private string NameOf(SeenApp app) => Explain != NewKind.None && ItemFor(app) is { Name.Length: > 0 } item ? item.Name : app.DisplayName;
+
+    /// <summary>On no list, with nothing keeping it open: FocusGuard closes it when it is opened.</summary>
+    public static bool IsClosedForNow(SeenApp app, bool blockingOn) => blockingOn && app is { RuleId: null, Unchecked: false } && app.Group != Group.Always;
+
     /// <summary>Rebuilds the per-app menu: Always allowed, one entry per app group (its times), then Blocked.</summary>
     public void SetGroups(List<AppGroup> groups)
     {
+        _groups = groups;
         var key = string.Join("|", groups.Select(g => g.Id + ":" + g.Label));
         if (_menu.Tag as string == key && _menu.Items.Count > 0) return;
         _menu.Tag = key;
@@ -68,32 +101,53 @@ internal sealed class AppList : UserControl
         if (groups.Count == 0) AddMenuItem("At set times", Group.Scheduled, Theme.Warn, null);
         foreach (var g in groups) AddMenuItem(g.Label, Group.Scheduled, g.AlwaysAllowed ? Theme.Ok : Theme.Warn, g.Id);
         AddMenuItem("Blocked", Group.Blocked, Theme.Stop, null);
-        if (!Websites) return;
+        if (!Websites)
+        {
+            _afterChoices = new ToolStripSeparator();
+            _dontSend.Text = "Don’t send this name";
+            _menu.Items.AddRange(new ToolStripItem[] { _afterChoices, _dontSend, _notRight });
+            return;
+        }
         var remove = new ToolStripMenuItem("Remove from the list");
         remove.Click += (_, _) => { if (_menuApp is { } app) RemoveChosen?.Invoke(this, app); };
         _menu.Items.Add(remove);
     }
+
+    private ToolStripSeparator _afterChoices = new();
+    private readonly ToolStripMenuItem _dontSend = new();
+    private readonly ToolStripMenuItem _notRight = new("Not right?");
 
     public event EventHandler? CheckedChanged;
     public event EventHandler<GroupChosenEventArgs>? GroupChosen;
 
     public IReadOnlyList<SeenApp> CheckedApps => _apps.Where(a => _checked.Contains(a.Path)).ToList();
 
-    /// <summary>Shows these apps, A to Z. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
     /// <summary>Put apps that aren't sorted yet at the top (the All view), then the rest A to Z.</summary>
     public bool NewFirst { get; set; }
     /// <summary>Said when a search or filter leaves no rows.</summary>
     public string? EmptyText { get; set; }
 
-    public void SetApps(List<SeenApp> apps)
+    /// <summary>Shows these apps, A to Z. Ticks on apps still in the list are kept, so the list can refresh while the parent works.</summary>
+    /// <param name="fixedApps">The ones with nothing to choose, because they are never closed.</param>
+    public void SetApps(List<SeenApp> apps, IEnumerable<string>? fixedApps = null)
     {
+        _fixed = new(fixedApps ?? Array.Empty<string>(), StringComparer.OrdinalIgnoreCase);
         // A fixed A to Z order, so rows don't move about as apps are opened and the list refreshes.
-        _apps = apps.OrderBy(a => SiteListGroups.FromId(a.Path) is not null ? 0 : NewFirst && a.IsUnsorted ? 1 : 2).ThenBy(a => a.DisplayName, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        _apps = apps.OrderBy(Rank).ThenBy(NameOf, StringComparer.CurrentCultureIgnoreCase).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).ToList();
+        _sameName = Explain == NewKind.None ? new() : apps.GroupBy(NameOf, StringComparer.CurrentCultureIgnoreCase).Where(g => g.Count() > 1).Select(g => g.Key).ToHashSet(StringComparer.CurrentCultureIgnoreCase);
         _checked.IntersectWith(apps.Select(a => a.Path));
         UpdateScroll();
         Invalidate();
         CheckedChanged?.Invoke(this, EventArgs.Empty); // "Select all" shows how many rows there are, so it always needs to know.
+
+        int Rank(SeenApp a) => SiteListGroups.FromId(a.Path) is not null ? 0 : NewFirst && a.IsUnsorted ? 1
+            : Explain == NewKind.Suggested && ItemFor(a) is { Advice: Advice.YouChoose } ? 3 : 2; // The ones to accept come first.
     }
+
+    private bool CanChoose(SeenApp app) => !_fixed.Contains(app.Path);
+
+    /// <summary>The apps on show, in order, without the ones there is nothing to choose for.</summary>
+    public IReadOnlyList<SeenApp> Shown => _apps.Where(CanChoose).ToList();
 
     /// <summary>Ticked, unticked or partly ticked, counting only the apps the list is showing.</summary>
     public CheckState AllState
@@ -101,16 +155,16 @@ internal sealed class AppList : UserControl
         get
         {
             var n = _apps.Count(a => _checked.Contains(a.Path));
-            return n == 0 ? CheckState.Unchecked : n == _apps.Count ? CheckState.Checked : CheckState.Indeterminate;
+            return n == 0 ? CheckState.Unchecked : n == ShownCount ? CheckState.Checked : CheckState.Indeterminate;
         }
     }
 
-    public int ShownCount => _apps.Count;
+    public int ShownCount => _apps.Count(CanChoose);
 
     /// <summary>Ticks (or unticks) every app the list is showing, so the current filter and search decide what "all" means.</summary>
     public void SetAllChecked(bool on)
     {
-        foreach (var a in _apps) { if (on) _checked.Add(a.Path); else _checked.Remove(a.Path); }
+        foreach (var a in Shown) { if (on) _checked.Add(a.Path); else _checked.Remove(a.Path); }
         Invalidate();
         CheckedChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -178,8 +232,8 @@ internal sealed class AppList : UserControl
     }
 
     private Rectangle RowBounds(int i) => new(0, i * RowHeight - _scroll.Value, ContentWidth, RowHeight);
-    private static Rectangle CheckBounds(Rectangle row) => new(row.X + 16, row.Y + (RowHeight - CheckSize) / 2, CheckSize, CheckSize);
-    private Rectangle MenuBounds(Rectangle row) => new(row.Right - MenuWidth - 8, row.Y + 8, MenuWidth, RowHeight - 16);
+    private static Rectangle CheckBounds(Rectangle row) => new(row.X + 16, row.Y + (row.Height - CheckSize) / 2, CheckSize, CheckSize);
+    private Rectangle MenuBounds(Rectangle row) => new(row.Right - MenuWidth - 8, row.Y + (row.Height - 32) / 2, MenuWidth, 32);
     private Rectangle PillBounds(Rectangle row) => new(row.Right - MenuWidth - 16 - PillWidth, row.Y, PillWidth, RowHeight);
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -191,7 +245,7 @@ internal sealed class AppList : UserControl
             _hover = row;
             Invalidate();
         }
-        Cursor = row >= 0 && (CheckBounds(RowBounds(row)).Contains(e.Location) || MenuBounds(RowBounds(row)).Contains(e.Location))
+        Cursor = row >= 0 && CanChoose(_apps[row]) && (CheckBounds(RowBounds(row)).Contains(e.Location) || MenuBounds(RowBounds(row)).Contains(e.Location))
             ? Cursors.Hand : Cursors.Default;
         if (row != _tipRow)
         {
@@ -216,11 +270,20 @@ internal sealed class AppList : UserControl
         if (i < 0) return;
         var app = _apps[i];
         var row = RowBounds(i);
+        if (!CanChoose(app)) return;
         if (e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
             _menuApp = app;
             if (Websites) _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
-            foreach (ToolStripMenuItem mi in _menu.Items)
+            else
+            {
+                var item = ItemFor(app);
+                _dontSend.Visible = item is { Send: not null } && StageOf(item).Stage is NameStage.Due or NameStage.Off or NameStage.LeftOut;
+                _dontSend.Text = item is { LeftOut: true } ? "Send this name" : "Don’t send this name";
+                _notRight.Visible = item is not null;
+                _afterChoices.Visible = item is not null;
+            }
+            foreach (var mi in _menu.Items.OfType<ToolStripMenuItem>())
                 mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && !app.IsUnsorted && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
                     ? Theme.BodyBold : Theme.Body;
             var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
@@ -236,18 +299,22 @@ internal sealed class AppList : UserControl
     /// The small line under the name. An app that won't start with the PC says only that, so the line stays short enough
     /// to read; the tip has the rest.
     /// </summary>
-    private static string SubFor(SeenApp app)
+    private string SubFor(SeenApp app)
     {
+        var item = ItemFor(app);
+        if (!CanChoose(app)) return item?.What ?? app.ExeName;
+        if (Explain != NewKind.None)
+        {
+            var about = item is null ? "FocusGuard hasn’t looked at this one yet" : Explain == NewKind.Suggested ? item.What : Format.Short(item, StageOf(item));
+            return _sameName.Contains(NameOf(app)) ? $"{app.ExeName} · {about}" : about; // Two of one name: the file tells them apart.
+        }
         if (app.StartupStopped) return $"{app.ExeName} · won't start with the PC";
         var sub = app.Starts > 0 || !app.Installed ? app.ExeName : $"{app.ExeName} · not opened yet";
         if (app.AutoSorted) sub += $" · put in {app.GroupName ?? "its group"} automatically";
         // What a parent chose on the Homework page, where it isn't what the coloured label says.
         if (app is { Group: Group.Blocked, InHomework: true }) sub += " · works in homework mode";
         if (app is { Group: Group.Always, InHomework: false, RuleId: not null }) sub += " · closed in homework mode";
-        if (app.Name is { Stage: NameStage.Waiting }) sub += " · name sent, waiting for an answer";
-        else if (app.Name is { Stage: NameStage.Due, Due: { } due } && due > DateTimeOffset.Now) sub += $" · name to be sent after {Format.When(due)}";
-        else if (app.Name is { Stage: NameStage.Due }) sub += " · name waiting to be sent";
-        else if (app.Unchecked) sub += " · left open until you sort it";
+        if (app.Unchecked) sub += " · left open until you sort it";
         return sub;
     }
 
@@ -256,7 +323,14 @@ internal sealed class AppList : UserControl
         var lines = new List<string> { Websites ? app.ExeName : app.Path };
         if (!Websites && app.RuleName is { } rule) lines.Add($"Rule: {rule}");
         if (app.Unchecked) lines.Add("It was running when FocusGuard checked, so it stays open until it’s sorted.");
-        if (app.Name is { CanWait: true } name) lines.Add($"{Format.Of(name, signed: true)} You don’t have to choose now.");
+        if (!Websites && ItemFor(app) is { } item)
+        {
+            if (item.What.Length > 0) lines.Insert(0, item.What);
+            if (item.Company is { } company) lines.Add($"Signed by {company}");
+            if (!item.Decided && StageOf(item) is { Stage: not NameStage.None } name) lines.Add(Format.Of(name, item.Company is not null) + (name.CanWait ? " You don’t have to choose now." : ""));
+            if (item is { WouldClose: true, Decided: false }) lines.Add(IsClosedForNow(app, BlockingOn) ? "It’s on no list, so it is closed when it’s opened." : "Blocking would close this one.");
+        }
+        if (!CanChoose(app)) return string.Join(Environment.NewLine, lines);
         if (app.Starts > 0)
         {
             lines.Add($"Opened {app.Starts} time{(app.Starts == 1 ? "" : "s")}");
@@ -274,6 +348,25 @@ internal sealed class AppList : UserControl
         if (SiteListGroups.FromId(app.Path) is not null)
             return "Checked on this PC against a list that is updated every day.\nA website you add yourself always goes by your own choice.";
         return string.Join(Environment.NewLine, lines);
+    }
+
+    /// <summary>Where an app is now or, with a dashed edge, where FocusGuard suggests to put it.</summary>
+    private (Color Fore, Color Back, string Text, bool Dashed) PillFor(SeenApp app)
+    {
+        if (!CanChoose(app)) return (Theme.Ok, Theme.OkBg, "Always open", false);
+        if (Explain == NewKind.Suggested)
+            return AppsPage.Suggested(ItemFor(app), _groups) switch
+            {
+                null => (Theme.Neutral, Theme.NeutralBg, "Your choice", false),
+                (Group.Always, _) => (Theme.Ok, Theme.CardBg, "Suggested: Always allowed", true),
+                (Group.Blocked, _) => (Theme.Stop, Theme.CardBg, "Suggested: Blocked", true),
+                (_, var id) when _groups.FirstOrDefault(g => g.Id == id) is { } g => (g.AlwaysAllowed ? Theme.Ok : Theme.Warn, Theme.CardBg, $"Suggested: {g.Name}{(g.AlwaysAllowed ? "" : " times")}", true),
+                _ => (Theme.Neutral, Theme.NeutralBg, "Your choice", false),
+            };
+        if (Explain == NewKind.Unknown)
+            return IsClosedForNow(app, BlockingOn) ? (Theme.Stop, Theme.StopBg, "Closed for now", false) : (Theme.Neutral, Theme.NeutralBg, "Open for now", false);
+        var (fore, back, text) = Theme.Pill(app);
+        return (fore, back, text, false);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -300,27 +393,29 @@ internal sealed class AppList : UserControl
                     g.FillRectangle(hb, row);
             if (i < _apps.Count - 1) g.DrawLine(linePen, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
 
-            DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
+            if (CanChoose(app)) DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
 
-            var icon = AppIcons.For(app.Path, app.DisplayName, 32);
+            var icon = AppIcons.For(app.Path, NameOf(app), 32);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(icon, row.X + 48, row.Y + 8, 32, 32);
+            g.DrawImage(icon, row.X + 48, row.Y + (RowHeight - 32) / 2, 32, 32);
 
             var textX = row.X + 92;
             var textW = PillBounds(row).X - textX - 8;
+            var name = NameOf(app);
             var isGame = app.GroupId == "games";
             if (SiteListGroups.FromId(app.Path) is not null) isGame = false;
             var tagW = isGame ? 48 : 0;
-            var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, app.DisplayName, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
-            TextRenderer.DrawText(g, app.DisplayName, Theme.BodyBold, new Rectangle(textX, row.Y + 5, Math.Max(20, nameW), 22), Theme.Text,
+            var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
+            TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(textX, row.Y + 5, Math.Max(20, nameW), 22), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (isGame)
                 Theme.DrawPill(g, new Rectangle(textX + nameW + 6, row.Y + 9, 42, 18), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
-            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + 27, textW, 16), Theme.TextSecondary,
-                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + 27, textW, row.Height - 32), Theme.TextSecondary,
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (Explain == NewKind.Suggested ? TextFormatFlags.WordBreak : 0));
 
-            var (fore, back, text) = Theme.Pill(app);
-            Theme.DrawPill(g, Rectangle.Inflate(PillBounds(row), 0, -10), fore, back, text, Theme.Hint);
+            var (fore, back, text, dashed) = PillFor(app);
+            Theme.DrawPill(g, Rectangle.Inflate(PillBounds(row), 0, -10), fore, back, text, Theme.Hint, dashed);
+            if (!CanChoose(app)) continue;
 
             var menu = MenuBounds(row);
             if (i == _hover)

@@ -119,7 +119,7 @@ internal sealed class WebsitesPage : UserControl
         pillRow.Controls.Add(pills);
         header.Controls.Add(title);
         header.Controls.Add(searchHolder);
-        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Set times"), (3, "Blocked"), (4, "New"), (5, "Groups") })
+        foreach (var (i, text) in new[] { (0, "All"), (1, "Allowed"), (2, "Timed"), (3, "Blocked"), (4, "Unsorted"), (5, "Groups") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = i == 0 };
             pill.Click += (_, _) =>
@@ -234,7 +234,7 @@ internal sealed class WebsitesPage : UserControl
     {
         var all = _status?.Sites ?? new List<SiteSummary>();
         var fresh = all.Count(IsNew);
-        _filters[4].Text = fresh > 0 ? $"New ({fresh})" : "New";
+        _filters[4].Text = fresh > 0 ? $"Unsorted ({fresh})" : "Unsorted";
         var term = _search.Box.Text.Trim();
         _list.SetApps(all.Where(s =>
                 (term.Length == 0 || s.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase) || s.Domains.Any(d => d.Contains(term, StringComparison.OrdinalIgnoreCase))) &&

@@ -30,6 +30,19 @@ internal static class Format
         _ => "",
     };
 
+    /// <summary>The same in a few words, for the small line under the name of one FocusGuard doesn't recognise.</summary>
+    public static string Short(FoundItem item, NameStatus name) => name.Stage switch
+    {
+        NameStage.Private => item.Company is null ? "No company has signed it, so its name isn’t sent" : "Its name may be private, so it isn’t sent",
+        NameStage.Off => item.Company ?? "Its name isn’t sent",
+        NameStage.LeftOut => "You took its name off the list",
+        NameStage.Due when name.Due > DateTimeOffset.Now => $"Name to be sent after {When(name.Due.Value)}",
+        NameStage.Due => "Waiting its turn to be sent",
+        NameStage.Waiting => "Waiting for an answer",
+        _ when item.StillLooking => "The Microsoft Store hasn’t told us what it is yet",
+        _ => item.What,
+    };
+
     /// <summary>"Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."</summary>
     public static string EndsAt(DateTimeOffset at)
     {
