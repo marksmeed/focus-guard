@@ -196,6 +196,7 @@ internal sealed class FlatButton : Button
 
     public void SetKind(Kind kind)
     {
+        if (Style == kind) return;
         Style = kind;
         ApplyStyle();
     }
@@ -277,7 +278,7 @@ internal sealed class ToggleSwitch : Control
     public bool Checked
     {
         get => _checked;
-        set { _checked = value; Invalidate(); }
+        set { if (_checked == value) return; _checked = value; Invalidate(); }
     }
 
     /// <summary>Raised when the user clicks; the owner decides whether the change happens.</summary>
@@ -431,6 +432,7 @@ internal sealed class GlyphBadge : Control
 
     public void Set(string glyph, Color tint, Color circle)
     {
+        if (Glyph == glyph && Tint == tint && Circle == circle) return;
         Glyph = glyph;
         Tint = tint;
         Circle = circle;

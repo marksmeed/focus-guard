@@ -593,13 +593,20 @@ internal sealed class ParentForm : ChromeForm
         menu.Show(anchor, new Point(0, anchor.Height));
     }
 
+    private static void SetHint(Tile tile, string hint)
+    {
+        if (tile.Hint == hint) return;
+        tile.Hint = hint;
+        tile.Invalidate();
+    }
+
     private void ShowNowStatus(StatusInfo s)
     {
-        if (_tiles.Count > 1) { _tiles[1].Hint = s.SeriousBlocked ? "Every app and most websites" : "Every app and website"; _tiles[1].Invalidate(); }
+        if (_tiles.Count > 1) SetHint(_tiles[1], s.SeriousBlocked ? "Every app and most websites" : "Every app and website");
         var now = DateTimeOffset.Now;
         var unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem).ToList();
         string title, sub;
-        _nextChip.Visible = false;
+        string? nextText = null;
         if (s.Mode == "FreeTime")
         {
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
@@ -649,16 +656,17 @@ internal sealed class ParentForm : ChromeForm
                 : NormalLine(s.ClosedNow);
             if (s.PcAllowed && s.Next is { } next)
             {
-                _nextChip.Text = "Next: " + next.Text(next.At.ToLocalTime().TimeOfDay == TimeSpan.Zero ? "midnight" : next.At.ToLocalTime().ToString("HH:mm"));
-                _nextChip.Visible = true;
+                nextText = "Next: " + next.Text(next.At.ToLocalTime().TimeOfDay == TimeSpan.Zero ? "midnight" : next.At.ToLocalTime().ToString("HH:mm"));
             }
         }
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
-        _statusTitle.Text = title;
+        // The status comes every few seconds: change only what's different, or the page flickers.
+        if (nextText is not null && _nextChip.Text != nextText) _nextChip.Text = nextText;
+        if (_nextChip.Visible != (nextText is not null)) _nextChip.Visible = nextText is not null;
+        if (_statusTitle.Text != title) _statusTitle.Text = title;
         ShowNotInForce();
-        _tiles[0].Hint = "Only what you’ve chosen";
-        _tiles[0].Invalidate();
-        _statusSub.Text = sub;
+        SetHint(_tiles[0], "Only what you’ve chosen");
+        if (_statusSub.Text != sub) _statusSub.Text = sub;
         var overrideRunning = s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
         _toggle.Visible = !overrideRunning;
         _toggle.Checked = s.Enabled;
