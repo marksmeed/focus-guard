@@ -319,9 +319,11 @@ Extra 'apps-app-menu' { Press $panel 'All' $rowMenu $firstRow }
 Keys '{ESC}'
 Extra 'apps-selected' { Press $panel 'All' $rowTick $firstRow }
 Press $panel 'All' $rowTick $firstRow
-Extra 'apps-how-handled' { Press $panel 'How apps are handled' }
-Extra 'apps-how-handled-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
+Extra 'apps-rules' { Press $panel 'Change' }
+Extra 'apps-rules-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
 
+Press $panel 'Websites'
+Extra 'websites-rules' { Press $panel 'Change' }
 Press $panel 'Websites'
 Press $panel 'All'
 Extra 'websites-site-menu' { Press $panel 'All' $rowMenu $firstRow }
@@ -331,7 +333,7 @@ Press $panel 'All' $rowTick $firstRow
 Extra 'websites-add-menu' { Press $panel "Add$([char]0x2026)" -150; Keys 'example.com'; Press $panel "Add$([char]0x2026)" }
 Keys '{ESC}'
 
-Press $panel 'Schedule'
+Press $panel 'Group times'
 Extra 'schedule-custom-limit' { Press $panel 'School days' 525 } 'FocusGuard'
 Extra 'schedule-unsaved' { Press $panel 'After school' }
 Press $panel 'Homework'
