@@ -19,8 +19,8 @@ internal sealed class GroupChosenEventArgs : EventArgs
     public string? GroupId { get; }
 }
 
-/// <summary>How the list explains new apps: not at all, with a suggestion, or with where their name has got to.</summary>
-internal enum NewKind { None, Suggested, Unknown }
+/// <summary>How the list explains new apps: not at all, with a suggestion, or for the others with where their name has got to.</summary>
+internal enum NewKind { None, Suggested, Others }
 
 /// <summary>
 /// The apps list (design spec v1): 48px rows with a tick box, the app's own icon, its name with the .exe underneath,
@@ -140,8 +140,7 @@ internal sealed class AppList : UserControl
         Invalidate();
         CheckedChanged?.Invoke(this, EventArgs.Empty); // "Select all" shows how many rows there are, so it always needs to know.
 
-        int Rank(SeenApp a) => SiteListGroups.FromId(a.Path) is not null ? 0 : NewFirst && a.IsUnsorted ? 1
-            : Explain == NewKind.Suggested && ItemFor(a) is { Advice: Advice.YouChoose } ? 3 : 2; // The ones to accept come first.
+        int Rank(SeenApp a) => SiteListGroups.FromId(a.Path) is not null || !CanChoose(a) ? 0 : NewFirst && a.IsUnsorted ? 1 : 2;
     }
 
     private bool CanChoose(SeenApp app) => !_fixed.Contains(app.Path);
@@ -357,13 +356,12 @@ internal sealed class AppList : UserControl
         if (Explain == NewKind.Suggested)
             return AppsPage.Suggested(ItemFor(app), _groups) switch
             {
-                null => (Theme.Neutral, Theme.NeutralBg, "Your choice", false),
                 (Group.Always, _) => (Theme.Ok, Theme.CardBg, "Suggested: Always allowed", true),
                 (Group.Blocked, _) => (Theme.Stop, Theme.CardBg, "Suggested: Blocked", true),
                 (_, var id) when _groups.FirstOrDefault(g => g.Id == id) is { } g => (g.AlwaysAllowed ? Theme.Ok : Theme.Warn, Theme.CardBg, $"Suggested: {g.Name}{(g.AlwaysAllowed ? "" : " times")}", true),
                 _ => (Theme.Neutral, Theme.NeutralBg, "Your choice", false),
             };
-        if (Explain == NewKind.Unknown)
+        if (!Websites && app.IsUnsorted)
             return IsClosedForNow(app, BlockingOn) ? (Theme.Stop, Theme.StopBg, "Closed for now", false) : (Theme.Neutral, Theme.NeutralBg, "Open for now", false);
         var (fore, back, text) = Theme.Pill(app);
         return (fore, back, text, false);

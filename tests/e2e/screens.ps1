@@ -278,7 +278,7 @@ Write-Host 'Parent panel edges resize'
 Press $panel 'Apps'
 Start-Sleep 20 # It looks at every program the first time.
 Press $panel 'Unsorted'
-foreach ($tab in 'Suggestions', 'Not recognised yet') { Press $panel $tab; Shot "unsorted-$($tab.ToLower() -replace ' ', '-')" $panel }
+foreach ($tab in 'Suggestions', 'No suggestion') { Press $panel $tab; Shot "unsorted-$($tab.ToLower() -replace ' ', '-')" $panel }
 foreach ($page in 'Apps', 'Websites', 'Schedule', 'PC time', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2

@@ -55,7 +55,7 @@ internal static class Program
         var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         // The Apps page: while FocusGuard looks at the programs, then each view of them.
         void AppsView(string view) { showPage.Invoke(form, new object[] { "apps" }); Call(apps, "Show", view); }
-        void AppsTab(bool unknown) => typeof(AppsPage).GetMethod("ShowTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(apps, new object[] { unknown });
+        void AppsTab(bool others) => typeof(AppsPage).GetMethod("ShowTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(apps, new object[] { others });
         void Call(object on, string method, string value)
         {
             var show = on.GetType().GetMethods(BindingFlags.Instance | BindingFlags.NonPublic).Single(m => m.Name == method && m.DeclaringType == on.GetType() && m.GetParameters().Length == 1);
@@ -115,7 +115,7 @@ internal static class Program
         form.Size = size;
         // The ones it doesn't recognise, with sending off, on, and with blocking that closes them.
         AppsView("Unsorted");
-        AppsTab(unknown: true);
+        AppsTab(others: true);
         form.ShowStatus(learning);
         Page("apps-unknown-off");
         form.ShowStatus(learning with { SendUnknown = true });
@@ -133,7 +133,7 @@ internal static class Program
         var accepted = learning.SeenApps.Select(a => items.Any(i => i.Path == a.Path && i.Advice != Advice.YouChoose) ? a with { RuleId = a.DisplayName } : a).Where(a => a.DisplayName != "Mozilla Firefox").ToList();
         form.ShowStatus(learning with { SeenApps = accepted });
         AppsView("Unsorted");
-        AppsTab(unknown: false);
+        AppsTab(others: false);
         Page("apps-accepted");
         form.ShowStatus(finished with { SeenApps = accepted });
         AppsView("All");

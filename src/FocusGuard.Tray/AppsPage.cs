@@ -5,8 +5,8 @@ namespace FocusGuard.Tray;
 
 /// <summary>
 /// The Parent panel's Apps page: every app on this PC and where it is. "Unsorted" holds the ones waiting for a parent, in two
-/// lists: those FocusGuard has a suggestion for, with one button that accepts them all, and those it doesn't recognise
-/// yet, which say where their name has got to. Nothing is applied before a parent presses something.
+/// lists: those FocusGuard has a suggestion for, with one button that accepts them all, and the rest, where the ones it
+/// doesn't know say where their name has got to. Nothing is applied before a parent presses something.
 /// </summary>
 internal sealed class AppsPage : UserControl
 {
@@ -20,7 +20,7 @@ internal sealed class AppsPage : UserControl
     private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
     private readonly GroupPicker _groups = new() { Width = 150 };
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
-    private readonly LineTab _unknown = new("Not recognised yet");
+    private readonly LineTab _noSuggestion = new("No suggestion");
     private readonly FlowLayoutPanel _tabs = new() { BackColor = Theme.WindowBg, WrapContents = false, Margin = Padding.Empty, Visible = false };
     private readonly AppList _list = new() { Dock = DockStyle.Fill, NewFirst = true };
     private readonly SelectAllHeader _selectAll;
@@ -37,7 +37,7 @@ internal sealed class AppsPage : UserControl
     private const int PillsRow = 1, TabsRow = 2, NamesRow = 3, BarRow = 5;
 
     private View _view = View.All;
-    private bool _showUnknown;
+    private bool _showOthers;
     private bool _showNeeded;
     private bool _loading, _loadAgain;
     private StatusInfo? _status;
@@ -69,6 +69,7 @@ internal sealed class AppsPage : UserControl
         var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
         _search.Location = new Point(10, 4);
+        _search.Box.PlaceholderText = "Search apps";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
         header.Controls.Add(_title);
@@ -85,13 +86,12 @@ internal sealed class AppsPage : UserControl
         _groups.Chosen += (_, _) => Fill();
         filters.Controls.Add(_pillFlow);
         filters.Controls.Add(_groups);
-        filters.Resize += (_, _) => PlaceFilters();
         _pillFlow.SizeChanged += (_, _) => PlaceFilters();
 
-        _suggested.Click += (_, _) => ShowTab(unknown: false);
-        _unknown.Click += (_, _) => ShowTab(unknown: true);
+        _suggested.Click += (_, _) => ShowTab(others: false);
+        _noSuggestion.Click += (_, _) => ShowTab(others: true);
         _tabs.Controls.Add(_suggested);
-        _tabs.Controls.Add(_unknown);
+        _tabs.Controls.Add(_noSuggestion);
 
         var listCard = new Card { Padding = new Padding(1), Margin = Padding.Empty };
         _needed.AutoSize = false;
@@ -128,7 +128,7 @@ internal sealed class AppsPage : UserControl
             _rows.Controls.Add(control, 0, _rows.RowStyles.Count - 1); // Named, because a hidden control would let the next one take its row.
         }
         Controls.Add(_rows);
-        Resize += (_, _) => ShowBars();
+        Resize += (_, _) => { PlaceFilters(); ShowBars(); };
         Fill();
     }
 
@@ -201,14 +201,14 @@ internal sealed class AppsPage : UserControl
     {
         _view = view;
         foreach (var (v, pill) in _pills) pill.Selected = v == view;
-        if (view == View.Unsorted) _showUnknown = _found is not null && !_apps.Any(a => IsUnsorted(a) && !IsUnknown(a)) && _apps.Any(IsUnsorted);
+        if (view == View.Unsorted) _showOthers = _found is not null && !_apps.Any(a => IsUnsorted(a) && !HasNoSuggestion(a)) && _apps.Any(IsUnsorted);
         ClearChoices();
         Fill();
     }
 
-    private void ShowTab(bool unknown)
+    private void ShowTab(bool others)
     {
-        _showUnknown = unknown;
+        _showOthers = others;
         ClearChoices();
         Fill();
     }
@@ -248,8 +248,8 @@ internal sealed class AppsPage : UserControl
 
     private bool IsUnsorted(SeenApp app) => app.IsUnsorted && ItemFor(app) is not { AlwaysOpen: true };
 
-    /// <summary>An unsorted one that FocusGuard can't say anything about yet. A browser is known, though the choice is the parent's.</summary>
-    private bool IsUnknown(SeenApp app) => ItemFor(app) is not { Known: true };
+    /// <summary>FocusGuard doesn't know it or, as with a browser, the choice depends on the family.</summary>
+    private bool HasNoSuggestion(SeenApp app) => Suggested(ItemFor(app), _status?.Groups ?? new()) is null;
 
     /// <summary>Where FocusGuard would put it. Null when that is up to the parent.</summary>
     internal static (Group Group, string? GroupId)? Suggested(FoundItem? item, List<AppGroup> groups)
@@ -273,7 +273,7 @@ internal sealed class AppsPage : UserControl
     private bool IsIn(View view, SeenApp app) => view switch
     {
         View.Unsorted => IsUnsorted(app),
-        View.Allowed => app.Group == Group.Always || app.GroupAlways,
+        View.Allowed => !app.IsUnsorted && (app.Group == Group.Always || app.GroupAlways),
         View.Blocked => app.Group == Group.Blocked && app.RuleId is not null,
         _ => true,
     };
@@ -302,11 +302,11 @@ internal sealed class AppsPage : UserControl
         if (_groups.Selected is { } kind) inView = inView.Where(a => KindOf(a) == kind).ToList();
 
         // Before the first look is over nothing is known, so the two lists would be a guess.
-        var (suggestions, unknown) = _found is null ? (0, 0) : (inView.Count(a => !IsUnknown(a)), inView.Count(IsUnknown));
+        var (suggestions, others) = _found is null ? (0, 0) : (inView.Count(a => !HasNoSuggestion(a)), inView.Count(HasNoSuggestion));
         _suggested.Text = suggestions > 0 ? $"Suggestions ({suggestions})" : "Suggestions";
-        _unknown.Text = unknown > 0 ? $"Not recognised yet ({unknown})" : "Not recognised yet";
-        (_suggested.Selected, _unknown.Selected) = (!_showUnknown, _showUnknown);
-        if (unsorted) inView = _found is null ? new() : inView.Where(a => IsUnknown(a) == _showUnknown).ToList();
+        _noSuggestion.Text = others > 0 ? $"No suggestion ({others})" : "No suggestion";
+        (_suggested.Selected, _noSuggestion.Selected) = (!_showOthers, _showOthers);
+        if (unsorted) inView = _found is null ? new() : inView.Where(a => HasNoSuggestion(a) == _showOthers).ToList();
 
         var shown = inView.Where(a => Matches(a, term)).ToList();
         var needed = _view == View.All && _groups.Selected is null ? Needed() : new();
@@ -322,7 +322,7 @@ internal sealed class AppsPage : UserControl
         shown.AddRange(fixedApps);
 
         _list.NewFirst = _view == View.All;
-        _list.Explain = !unsorted ? NewKind.None : _showUnknown ? NewKind.Unknown : NewKind.Suggested;
+        _list.Explain = !unsorted ? NewKind.None : _showOthers ? NewKind.Others : NewKind.Suggested;
         _list.Found = _found;
         _list.BlockingOn = _status?.Enabled == true;
         _list.EmptyText = EmptyText(term);
@@ -342,7 +342,7 @@ internal sealed class AppsPage : UserControl
         if (_groups.SelectedName is { } name) return $"No apps here belong in {name}.";
         return _view switch
         {
-            View.Unsorted when _showUnknown => "FocusGuard recognises every app on this PC.",
+            View.Unsorted when _showOthers => "Every app here has a suggestion or is sorted.",
             View.Unsorted => "There are no suggestions waiting for you.",
             View.Blocked => "No apps are blocked.",
             _ => null,
@@ -361,12 +361,12 @@ internal sealed class AppsPage : UserControl
         _next.Visible = next;
         _bars.Visible = ticked > 0 || next;
         SetRow(BarRow, ticked > 0 ? 70 : next ? 10 + _next.HeightFor(Width) : 0);
-        var names = _view == View.Unsorted && _showUnknown && AboutNames();
+        var names = _view == View.Unsorted && _showOthers && AboutNames();
         _names.Visible = names;
         SetRow(NamesRow, names ? 10 + _names.HeightFor(Width) : 0);
     }
 
-    private bool OnSuggestions => _view == View.Unsorted && !_showUnknown;
+    private bool OnSuggestions => _view == View.Unsorted && !_showOthers;
 
     /// <summary>Works out what the bar at the bottom says. False when there is nothing to say.</summary>
     private bool NextStep()
@@ -381,14 +381,8 @@ internal sealed class AppsPage : UserControl
             _next.Buttons(ready == 1 ? "Accept it" : $"Accept all {ready}", FlatButton.Kind.Primary, AcceptAsync, learning is { Finished: true } ? "Start blocking" : null, Start);
             return true;
         }
-        var left = _apps.Any(a => IsUnsorted(a) && !IsUnknown(a));
-        if (OnSuggestions && _list.ShownCount > 0)
-        {
-            _next.Say("These are up to you", "FocusGuard knows what they are, but the choice depends on your family.");
-            if (learning is { Finished: true }) _next.Buttons("Start blocking", FlatButton.Kind.Primary, Start); else _next.Buttons(null);
-            return true;
-        }
-        if (learning is null || (left && OnSuggestions)) return false; // Hidden by the search or the group.
+        // On its own list, some may only be hidden by the search or the group.
+        if (learning is null || (OnSuggestions && _apps.Any(a => IsUnsorted(a) && !HasNoSuggestion(a)))) return false;
         if (learning.Finished)
         {
             _next.Say("Learning has finished", "You can start blocking when you’re ready.");
@@ -396,7 +390,7 @@ internal sealed class AppsPage : UserControl
             return true;
         }
         if (!OnSuggestions) return false;
-        _next.Say("All sorted for now", "FocusGuard is still learning about this PC. It will tell you when it has finished.");
+        _next.Say("No suggestions left", "FocusGuard is still learning about this PC. It will tell you when it has finished.");
         _next.Buttons("End learning", FlatButton.Kind.Secondary, Start);
         return true;
 
@@ -406,7 +400,7 @@ internal sealed class AppsPage : UserControl
     private bool AboutNames()
     {
         const string link = "See what’s sent";
-        var apps = _apps.Where(a => IsUnsorted(a) && IsUnknown(a)).ToList();
+        var apps = _apps.Where(a => IsUnsorted(a) && ItemFor(a) is not { Known: true }).ToList();
         if (_status is not { } status || apps.Count == 0) return false;
         var canSend = apps.Any(a => ItemFor(a) is { } item && UnknownPrograms.StageOf(item, status.SendUnknown, status.SendUnknownFrom).Stage is not (NameStage.None or NameStage.Private));
         var closed = apps.Count(a => AppList.IsClosedForNow(a, status.Enabled));
@@ -418,12 +412,12 @@ internal sealed class AppsPage : UserControl
         }
         else if (status.SendUnknown != true)
         {
-            _names.Say(alert ?? "Can we look these up for you?", "Send us the names and we’ll find out what they are.", link);
+            _names.Say(alert ?? "Can we look these up for you?", "Send us the names we don’t know and we’ll find out what they are.", link);
             _names.Buttons("Send names", FlatButton.Kind.Secondary, () => SetSendingAsync(true));
         }
         else
         {
-            var text = status.SendUnknownFrom is { } from && from > DateTimeOffset.Now ? $"Their names will be sent to us after {Format.When(from)}, so we can look them up." : "We’re looking these up. Any answer goes to Suggestions.";
+            var text = status.SendUnknownFrom is { } from && from > DateTimeOffset.Now ? $"The names we don’t know will be sent to us after {Format.When(from)}, so we can look them up." : "We’re looking up the ones we don’t know. Any answer goes to Suggestions.";
             _names.Say(alert ?? "You don’t need to do anything here", text + (alert is null ? "" : " Choose for any you need now."), link);
             _names.Buttons("Stop sending", FlatButton.Kind.Secondary, () => SetSendingAsync(false));
         }
@@ -438,10 +432,10 @@ internal sealed class AppsPage : UserControl
     /// <summary>The list of groups sits at the right of the filters, or below them where the window is too narrow for both.</summary>
     private void PlaceFilters()
     {
-        if (_groups.Parent is not { } row || row.Width < 50) return;
+        if (Width < 50) return;
         _pillFlow.Location = new Point(0, 6);
-        var fits = _pillFlow.Width + _groups.Width <= row.Width;
-        _groups.Location = fits ? new Point(row.Width - _groups.Width, 6) : new Point(0, 46);
+        var fits = _pillFlow.Width + _groups.Width <= Width;
+        _groups.Location = fits ? new Point(Width - _groups.Width, 6) : new Point(0, 46);
         SetRow(PillsRow, fits ? 48 : 88);
     }
 
