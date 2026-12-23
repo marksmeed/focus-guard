@@ -307,7 +307,7 @@ internal sealed class TrayContext : ApplicationContext
         string? error = null;
         while (true)
         {
-            using var prompt = new PinPromptDialog(error);
+            using var prompt = new PinPromptDialog("This opens the Parent panel, where every rule can be changed.", error);
             if (prompt.ShowDialog() != DialogResult.OK) return null;
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.VerifyPin, Pin = prompt.Pin });
             if (response.Ok) return prompt.Pin;

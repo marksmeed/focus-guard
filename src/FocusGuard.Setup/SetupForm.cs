@@ -416,7 +416,7 @@ internal sealed class SetupForm : Form
             var name = account.Folder;
             var sameName = accounts.Count(a => string.Equals(a.Name, account.Name, StringComparison.CurrentCultureIgnoreCase)) > 1;
             var kind = account.Email ?? (sameName ? name : admins is null ? "Windows account" : admins.Contains(name) ? "Administrator" : "Standard user");
-            var detail = account.IsCurrent ? "Signed in now · " + kind : kind;
+            var detail = account.IsCurrent ? account.Email is { } email ? "Signed in now · " + email : "Signed in now" : kind;
             var card = new ChoiceCard(account.Name, detail) { Tag2 = name, Picture = LoadPicture(account.Picture) };
             card.Click += (_, _) => SelectAccount(card, name);
             if (account.IsCurrent) mine.Add(card);

@@ -1415,7 +1415,8 @@ public sealed class LimiterRuntime
             }
             var facts = ProgramFiles.FactsFor(app.Path);
             var security = ProgramFiles.IsSecuritySoftware(app.Path);
-            var helper = !security && ProgramFiles.IsHelper(app.Path);
+            // One that is never closed, such as OneDrive's helpers, can still be on the list from an older version that did close it.
+            var helper = !security && (ProgramFiles.IsHelper(app.Path) || Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive));
             var package = ProgramFiles.TrustedPackage(app.Path);
             var store = StoreAnswerFor(app.Path);
             var key = UnknownPrograms.KeyOf(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher);
