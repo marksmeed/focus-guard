@@ -1222,7 +1222,7 @@ const steps = (...items) => h('ol', { class: 'steps' }, items.map(i => h('li', {
 function welcome() {
   if (iPhone && !installed) { addToHome(null); return; }
   page(title('Connect to your child’s PC'),
-    steps('On the PC, right-click the FocusCollie shield by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
+    steps('On the PC, right-click the FocusCollie dog by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
     h('button', { class: 'primary', onclick: () => scan() }, icon('camera'), 'Scan the code'),
     installPrompt && h('button', { class: 'secondary', onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; welcome(); } }, 'Add to Home screen'));
 }

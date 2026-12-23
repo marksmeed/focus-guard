@@ -12,6 +12,7 @@
     <Nullable>enable</Nullable>
     <AssemblyName>FocusGuard-Setup</AssemblyName>
     <ApplicationIcon>collie.ico</ApplicationIcon>
+    <AssemblyTitle>FocusCollie Setup</AssemblyTitle>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>

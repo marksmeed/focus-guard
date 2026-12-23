@@ -248,7 +248,7 @@ public sealed class SiteChecker : IDisposable
     private static string BlockedPage(string host, string reason) => $$"""
         <!doctype html><html lang="en"><meta charset="utf-8"><title>{{WebUtility.HtmlEncode(host)}}</title>
         <style>body{font:16px/1.5 "Segoe UI",sans-serif;color:#1f2937;max-width:32rem;margin:18vh auto;padding:0 1rem}h1{font-size:1.5rem}</style>
-        <h1>{{WebUtility.HtmlEncode(host)}} is blocked</h1><p>{{WebUtility.HtmlEncode(reason)}}. To ask for it, use the FocusGuard message by the clock.</p></html>
+        <h1>{{WebUtility.HtmlEncode(host)}} is blocked</h1><p>{{WebUtility.HtmlEncode(reason)}}. To ask for it, use the FocusCollie message by the clock.</p></html>
         """;
 
     public void Dispose()

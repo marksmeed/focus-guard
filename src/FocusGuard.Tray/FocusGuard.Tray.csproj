@@ -12,6 +12,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>FocusGuard.Tray</AssemblyName>
     <ApplicationIcon>collie.ico</ApplicationIcon>
+    <!-- What Windows shows in Task Manager and on notifications. The file keeps its name, which installed PCs look for. -->
+    <AssemblyTitle>FocusCollie</AssemblyTitle>
   </PropertyGroup>
 
   <ItemGroup>

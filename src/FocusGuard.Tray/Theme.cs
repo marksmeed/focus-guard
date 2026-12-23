@@ -45,10 +45,10 @@ internal static class Theme
     private static Image? _mark;
 
     /// <summary>The FocusCollie logo for windows and the icon by the clock. Falls back to Windows' shield if it can't be read.</summary>
-    public static Icon AppIcon => _appIcon ??= Load(s => new Icon(s)) ?? SystemIcons.Shield;
+    public static Icon AppIcon => _appIcon ??= Load(s => { using var decoded = new Icon(s); return (Icon)decoded.Clone(); }) ?? SystemIcons.Shield;
 
     /// <summary>The logo as a picture, drawn in the teal header and title bars.</summary>
-    public static Image? Mark => _mark ??= Load(s => (Image)new Bitmap(s));
+    public static Image? Mark => _mark ??= Load(s => { using var decoded = new Bitmap(s); return (Image)new Bitmap(decoded); });
 
     private static T? Load<T>(Func<System.IO.Stream, T> make) where T : class
     {
