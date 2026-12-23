@@ -149,6 +149,9 @@ public sealed class SeenAppsTracker
 
     public List<SeenApp> Snapshot() => Snapshot(null);
 
+    /// <summary>When the newest program came onto the list.</summary>
+    public DateTimeOffset NewestListed => _apps.Values.Max(a => a.ListedAt) ?? DateTimeOffset.MinValue;
+
     public SeenApp? Find(string path) => _apps.TryGetValue(path, out var app) ? app : null;
 
     /// <summary>

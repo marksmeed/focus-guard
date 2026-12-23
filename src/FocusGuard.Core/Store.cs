@@ -27,6 +27,8 @@ public sealed class Store
     public string KnownProgramsPath => Path.Combine(Directory, "known-programs.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
+    /// <summary>What was found out about programs, with its signature inside (see <see cref="ProgramAnswers"/>).</summary>
+    public string ProgramAnswersPath => Path.Combine(Directory, "program-answers.json");
     public string SentProgramsPath => Path.Combine(Directory, "sent-programs.json");
 
     /// <summary>The phone link's keys, in files only the service can read.</summary>
@@ -142,6 +144,19 @@ public sealed class Store
         LoadSigned(KnownProgramsPath, KnownPrograms.Parse, publicKey);
 
     public SchoolSites? LoadDownloadedSchoolSites() => LoadSigned(SchoolSitesPath, SchoolSites.Parse);
+
+    /// <summary>The downloaded answers about programs, if there are any and their signature is still valid.</summary>
+    public ProgramAnswers? LoadProgramAnswers(string publicKey = ProgramAnswers.PublicKey)
+    {
+        try { return File.Exists(ProgramAnswersPath) ? ProgramAnswers.Read(ReadAll(ProgramAnswersPath), publicKey) : null; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    public void SaveProgramAnswers(byte[] file)
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        File.WriteAllBytes(ProgramAnswersPath, file);
+    }
 
     private static T? LoadSigned<T>(string path, Func<byte[], T> parse, string publicKey = Updates.PublicKey) where T : class
     {

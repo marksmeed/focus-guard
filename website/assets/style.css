@@ -262,6 +262,7 @@ h2{font-weight:800}
 .details .icon{width:auto;height:auto;background:none;margin:0}.details .icon svg{width:26px;height:26px;stroke:var(--accent)}
 .details dt{font-weight:700;font-size:1.1rem;border-right:1px solid var(--line);padding-right:12px}
 .details dd{margin:0;color:var(--muted)}
+.details dd p{margin:0 0 10px}.details dd p:last-child{margin:0}
 @media (max-width:640px){.details>div{grid-template-columns:36px 1fr}.details dd{grid-column:2}.details dt{border:0}}
 .hero-media img.hero-still{object-position:right center}
 .dl-pic{mix-blend-mode:multiply}.dl-grid{grid-template-columns:1.6fr 1fr}

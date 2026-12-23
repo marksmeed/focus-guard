@@ -781,7 +781,8 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with
         {
             SendUnknown = on,
-            SendUnknownFrom = !on ? null : request.Confirmed ? now : changed ? now + UnknownPrograms.Wait : c.SendUnknownFrom,
+            SendUnknownFrom = !on ? null : request.Confirmed ? now : changed ? now + UnknownPrograms.Grace : c.SendUnknownFrom,
+            SendSoon = on && (request.Confirmed || changed || c.SendSoon),
         });
         if (changed) NoteSetting("Sending unknown programs", on ? "Turned on" : "Turned off", $"Sending the names of unknown programs was turned {(on ? "on" : "off")}", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));

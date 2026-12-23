@@ -57,8 +57,8 @@ public class UnknownProgramsTests
 
     private static readonly DateTimeOffset Listed = new(2026, 12, 23, 9, 0, 0, TimeSpan.Zero);
 
-    private static NameStatus Stage(Func<FoundItem, FoundItem> change, bool? sending = true, DateTimeOffset? from = null) =>
-        UnknownPrograms.StageOf(change(new FoundItem { Send = From(), ListedAt = Listed }), sending, from ?? Listed);
+    private static NameStatus Stage(Func<FoundItem, FoundItem> change, bool? sending = true, DateTimeOffset? from = null, bool soon = false) =>
+        UnknownPrograms.StageOf(change(new FoundItem { Send = From(), ListedAt = Listed }), sending, from ?? Listed, soon);
 
     [Fact]
     public void ANameSaysWhereItHasGotTo()
@@ -104,8 +104,8 @@ public class UnknownProgramsTests
         items.Add(new FoundItem { Send = From(name: "Known"), ListedAt = listed, Known = true });
         items.Add(new FoundItem { ListedAt = listed });
         var sent = new HashSet<string>();
-        for (var i = 0; i < 12; i++) Assert.True(sent.Add(UnknownPrograms.Key(UnknownPrograms.Next(items, sent, new Random(1), now)!)));
-        Assert.Null(UnknownPrograms.Next(items, sent, new Random(1), now));
+        for (var i = 0; i < 12; i++) Assert.True(sent.Add(UnknownPrograms.Key(UnknownPrograms.Next(items, sent, new Random(1), now, soon: false)!)));
+        Assert.Null(UnknownPrograms.Next(items, sent, new Random(1), now, soon: false));
     }
 
     [Fact]
@@ -113,8 +113,26 @@ public class UnknownProgramsTests
     {
         var now = DateTimeOffset.Now;
         var item = new FoundItem { Send = From(), ListedAt = now };
-        Assert.Null(UnknownPrograms.Next(new[] { item }, new HashSet<string>(), new Random(1), now.AddHours(23)));
-        Assert.NotNull(UnknownPrograms.Next(new[] { item }, new HashSet<string>(), new Random(1), now.AddHours(25)));
-        Assert.Null(UnknownPrograms.Next(new[] { item with { ListedAt = null } }, new HashSet<string>(), new Random(1), now));
+        Assert.Null(UnknownPrograms.Next(new[] { item }, new HashSet<string>(), new Random(1), now.AddHours(23), soon: false));
+        Assert.NotNull(UnknownPrograms.Next(new[] { item }, new HashSet<string>(), new Random(1), now.AddHours(25), soon: false));
+        Assert.Null(UnknownPrograms.Next(new[] { item with { ListedAt = null } }, new HashSet<string>(), new Random(1), now, soon: false));
+    }
+
+    [Fact]
+    public void AfterANewYesNothingWaitsADay()
+    {
+        Assert.Equal(new NameStatus(NameStage.Due, Listed), Stage(i => i, soon: true));
+        Assert.Equal(new NameStatus(NameStage.Due, Listed.AddMinutes(5)), Stage(i => i, from: Listed.AddMinutes(5), soon: true));
+        var item = new FoundItem { Send = From(), ListedAt = Listed };
+        Assert.NotNull(UnknownPrograms.Next(new[] { item }, new HashSet<string>(), new Random(1), Listed, soon: true));
+        Assert.Null(UnknownPrograms.Next(new[] { item with { LeftOut = true } }, new HashSet<string>(), new Random(1), Listed, soon: true));
+        Assert.False(new LimiterConfig { SendUnknown = true }.SendSoon); // A yes from an older version.
+    }
+
+    [Fact]
+    public void ProgramsThatAreClosedGoFirst()
+    {
+        var items = Enumerable.Range(0, 20).Select(i => new FoundItem { Send = From(name: $"Thing {i}"), ListedAt = Listed, WouldClose = i == 13 }).ToList();
+        Assert.All(Enumerable.Range(0, 10), seed => Assert.Equal("Thing 13", UnknownPrograms.Next(items, new HashSet<string>(), new Random(seed), Listed, soon: true)!.Name));
     }
 }

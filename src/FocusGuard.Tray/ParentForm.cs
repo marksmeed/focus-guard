@@ -903,7 +903,7 @@ internal sealed class ParentForm : ChromeForm
             if (_last is null) return;
             var on = _last.SendUnknown != true;
             await SendAsync(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = on },
-                on ? "Turned on. Nothing is sent for a day, so you can look at the names first." : "No names will be sent.");
+                on ? "Turned on. Sending starts in 5 minutes, so you can look at the names first." : "No names will be sent.");
         };
         sendGrid.Controls.Add(sendText, 0, 0);
         sendGrid.Controls.Add(_sendUnknown, 1, 0);

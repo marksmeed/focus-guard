@@ -2,7 +2,9 @@
 // FocusGuard: the name of one program that FocusGuard doesn't know, sent by a PC whose parent said yes to that (see
 // UnknownPrograms.cs). Kept as a list of programs with how many times each was sent, outside public_html, so it can be
 // found out what they do. Nothing here says whose PC it was: the address it came from is never read or saved, only the
-// day is kept, and programs are not linked to each other.
+// day is kept, and programs are not linked to each other. A name nobody has looked up starts a look-up (see lookups.php).
+
+require __DIR__ . '/lookups.php';
 
 header('Content-Type: application/json');
 header('Cache-Control: no-store');
@@ -34,7 +36,7 @@ if (!mb_check_encoding($body, 'UTF-8') || !$text($sent['name']) || str_contains(
 if (!preg_match('/^(\d{1,9}(\.\d{1,9}){0,3})?\z/', $sent['version']) || !in_array($sent['folder'], FOLDERS, true) ||
     !preg_match('/^[0-9a-f]{64}\z/', $sent['sha256'])) reply(400, 'Not a program');
 
-$folder = dirname(__DIR__, 2) . '/fg-programs';
+$folder = programsFolder();
 if (!is_dir($folder)) @mkdir($folder, 0700, true);
 $lock = @fopen($folder . '/lock', 'c+');
 if (!$lock || !flock($lock, LOCK_EX)) reply(500, 'Could not save it');
@@ -48,12 +50,8 @@ ftruncate($lock, 0);
 rewind($lock);
 fwrite($lock, $hour . '|' . ($n + 1));
 
-$file = $folder . '/programs.json';
-$list = [];
-if (is_file($file)) {
-    $list = json_decode((string)file_get_contents($file), true);
-    if (!is_array($list)) reply(500, 'Could not read the list'); // Never write over a list that can't be read.
-}
+$list = readList('programs.json');
+if ($list === null) reply(500, 'Could not read the list');
 $key = mb_strtolower($sent['name'] . '|' . $sent['company']);
 if (!isset($list[$key]) && count($list) >= MOST_PROGRAMS) reply(429, 'The list is full');
 $program = $list[$key] ?? ['name' => $sent['name'], 'company' => $sent['company'], 'first' => gmdate('Y-m-d'), 'count' => 0, 'versions' => [], 'folders' => [], 'sha256' => []];
@@ -63,6 +61,8 @@ foreach (['versions' => $sent['version'], 'folders' => $sent['folder'], 'sha256'
 $list[$key] = $program;
 // In order of name, so the order they came in can't be seen.
 ksort($list, SORT_STRING);
-$new = $file . '.new';
-if (@file_put_contents($new, json_encode($list, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)) === false || !@rename($new, $file)) reply(500, 'Could not save it');
-reply(200);
+if (!writeWhole($folder . '/programs.json', json_encode($list, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT))) reply(500, 'Could not save it');
+flock($lock, LOCK_UN);
+echo json_encode(['ok' => true]);
+finishReply();
+startLookupIfDue();
