@@ -14,7 +14,7 @@ namespace FocusGuard.Setup;
 /// </summary>
 internal sealed class SetupForm : Form
 {
-    private enum Page { Welcome, Account, Pin, Learn, Names, Ready, Working, Finished }
+    private enum Page { Welcome, Account, Pin, Learn, Names, Ready, Working, Phone, Finished }
 
     private const int BodyWidth = 452;
     private const string Everyone = "Everyone";
@@ -46,7 +46,7 @@ internal sealed class SetupForm : Form
     private readonly Label _pinError = Ui.Para("", BodyWidth, Ui.Body, Ui.Stop);
 
     // Learning, or blocking straight away
-    private readonly ChoiceCard _learn = new("Learn about this PC for 7 days (recommended)", "Only closes what you block or give times", "\uE721") { Width = BodyWidth };
+    private readonly ChoiceCard _learn = new("Learn about this PC first (recommended)", "Only closes what you block or give times", "\uE721") { Width = BodyWidth };
     private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = BodyWidth };
 
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
@@ -60,6 +60,17 @@ internal sealed class SetupForm : Form
     private readonly ProgressBar _progress = new() { Style = ProgressBarStyle.Continuous, Width = BodyWidth - 10, Height = 8, Maximum = 100 };
     private readonly List<(CheckRow Row, string[] Starts)> _checklist = new();
     private readonly List<string> _log = new();
+
+    // Connecting a phone, and what works now: both from the service that was just installed.
+    private Watcher? _watcher;
+    private readonly QrBox _qr = new() { Size = new Size(244, 244), Margin = new Padding(0, 0, 18, 0) };
+    private readonly Label _codeNote = Ui.Para("", BodyWidth, Ui.Hint, Ui.TextSecondary, 4);
+    // Pressed first, not shown at once: nothing about this PC goes to the website for a parent who doesn't want a phone.
+    private readonly FlatButton _showCode = new("Show the code", true);
+    private string? _phoneName;
+    // The PIN isn't kept while Setup waits: anyone at the PC could connect a phone of their own.
+    private readonly Timer _pinLimit = new() { Interval = 5 * 60 * 1000 };
+    private List<Watcher.Line>? _working;
 
     private string _resultText = "";
     private bool _failed;
@@ -105,6 +116,11 @@ internal sealed class SetupForm : Form
         _skip.Click += (_, _) => { _skip.Selected = true; _learn.Selected = false; };
         _sendYes.Click += (_, _) => { _sendYes.Selected = true; _sendNo.Selected = false; _next.Enabled = true; };
         _sendNo.Click += (_, _) => { _sendNo.Selected = true; _sendYes.Selected = false; _next.Enabled = true; };
+
+        _showCode.Click += (_, _) => Watch(phone: true);
+        _qr.Controls.Add(_showCode);
+        _pinLimit.Tick += (_, _) => { ForgetPin(); if (_page == Page.Phone && _phoneName is null) ShowPage(Page.Phone); };
+        FormClosed += (_, _) => { _pinLimit.Dispose(); _watcher?.Dispose(); };
 
         _back.Click += (_, _) => GoBack();
         _next.Click += async (_, _) => await GoNextAsync();
@@ -199,7 +215,7 @@ internal sealed class SetupForm : Form
     /// <summary>The pages this run goes through, for the step list on the left.</summary>
     private List<(Page Page, string Name)> Flow() => _state switch
     {
-        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Learn, "Learning"), (Page.Names, "Unknown programs"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Finished, "Done") },
+        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Learn, "Learning"), (Page.Names, "Unknown programs"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Phone, "Your phone"), (Page.Finished, "Done") },
         PcState.SettingsKept => new() { (Page.Welcome, "Welcome"), (Page.Pin, "Parent PIN"), (Page.Working, "Installing"), (Page.Finished, "Done") },
         _ => new() { (Page.Welcome, "Choose"), (Page.Pin, "Parent PIN"), (Page.Working, Removing ? "Removing" : "Updating"), (Page.Finished, "Done") },
     };
@@ -220,6 +236,7 @@ internal sealed class SetupForm : Form
         _next.Visible = page != Page.Working;
         _next.Enabled = true;
         _next.Text = "Next";
+        _next.Primary = true;
 
         void Title(string text) => stack.Controls.Add(Ui.Para(text, BodyWidth, Ui.Title, Ui.Text, 12));
         void Para(string text) => stack.Controls.Add(Ui.Para(text, BodyWidth, Ui.Body, Ui.Text, 10));
@@ -307,7 +324,7 @@ internal sealed class SetupForm : Form
             case Page.Learn:
                 Title("How should FocusGuard start?");
                 stack.Controls.Add(_learn);
-                Hint("FocusGuard will spend 7 days learning about this PC. Games, video and social apps it recognises open only at their set times, which you can change, and browsers whose websites it can’t check, such as Firefox and Opera, are closed. Nothing else is closed unless you block it. Afterwards it tells you what each program does and what to do with it.", 4);
+                Hint("FocusGuard spends up to 7 days learning about this PC, and tells you sooner if it has checked every app. Games, video and social apps it recognises open only at their set times, which you can change, and browsers whose websites it can’t check, such as Firefox and Opera, are closed. Nothing else is closed unless you block it. It then says what each program does and what to do with it.", 4);
                 stack.Controls.Add(_skip);
                 Hint("FocusGuard checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
                 break;
@@ -328,7 +345,7 @@ internal sealed class SetupForm : Form
                 var email = _email.Text.Trim();
                 stack.Controls.Add(Summary("\uE77B", "Looks after", _child == Everyone ? "Everyone who signs in to this PC" : _child ?? ""));
                 stack.Controls.Add(Summary("\uE72E", "Parent PIN", email.Length > 0 ? $"Set. A reset code would go to {email}" : "Set. No email for a reset code"));
-                stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for 7 days"));
+                stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for up to 7 days"));
                 stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us within minutes" : "Not sent"));
                 stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
                 stack.Controls.Add(_harden);
@@ -344,6 +361,51 @@ internal sealed class SetupForm : Form
                 stack.Controls.Add(_progress);
                 BuildChecklist();
                 foreach (var (row, _) in _checklist) stack.Controls.Add(row);
+                break;
+
+            case Page.Phone:
+                if (_phoneName is not null)
+                {
+                    Title("Your phone is connected");
+                    stack.Controls.Add(new InfoRow("\uE8EA", _phoneName, "You can answer requests and give extra time from it, wherever you are.", BodyWidth));
+                    Hint("Turn on alerts in the app, so you hear when your child asks for more time.");
+                    break;
+                }
+                Title("Connect your phone");
+                if (_pin.Text.Length == 0)
+                {
+                    Para("This page was left open for a while, so Setup no longer has your PIN. That stops anyone else connecting a phone here.");
+                    Para("You can still connect yours in the Parent panel.");
+                    break;
+                }
+                Para("Answer requests and give extra time, wherever you are.");
+                var side = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Color.White, Margin = Padding.Empty };
+                foreach (var step in new[] { "1.  Press Show the code, then point the phone’s camera at it.", "2.  Tap the focusguard.uk link.", "3.  Follow the steps on the phone. It tells you when FocusGuard is ready to start blocking." })
+                    side.Controls.Add(Ui.Para(step, 190, Ui.Body, Ui.Text, 8));
+                var both = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 8) };
+                both.Controls.AddRange(new Control[] { _qr, side });
+                stack.Controls.Add(both);
+                stack.Controls.Add(_codeNote);
+                Hint("It works on iPhone and Android, and there is no account to make. You can also do this later, in the Parent panel.");
+                _next.Text = "Not now";
+                _next.Primary = false;
+                break;
+
+            case Page.Finished when !_failed && _state != PcState.Installed && _working is not null:
+                Title(_working.Any(l => l.Kind == "off") ? "FocusGuard is installed" : "FocusGuard is working");
+                // The most there is room for. How many are always blocked can wait for the Parent panel.
+                foreach (var line in (_working.Count > 4 ? _working.Where(l => l.Kind != "blocked") : _working).Take(4))
+                    stack.Controls.Add(new InfoRow(GlyphFor(line.Kind), line.Title, line.Text, BodyWidth));
+                if (_working.All(l => l.Kind != "off"))
+                {
+                    var see = new FlatButton("See it work", false) { Margin = new Padding(12, 4, 0, 0) };
+                    see.Click += (_, _) => Installer.AskTrayToShowExample();
+                    var words = Ui.Para($"Want to see what {ChildName} will see? Nothing is closed. It’s only an example.", BodyWidth - see.Width - 20, Ui.Body, Ui.Text, 0);
+                    var example = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 6, 0, 0) };
+                    example.Controls.AddRange(new Control[] { words, see });
+                    stack.Controls.Add(example);
+                }
+                _next.Text = "Finish";
                 break;
 
             case Page.Finished:
@@ -385,6 +447,59 @@ internal sealed class SetupForm : Form
         _content.ResumeLayout();
         // Focus only once the page is on screen: WinForms refuses to focus a control that isn't visible yet.
         if (focus is not null) BeginInvoke((Action)(() => { if (focus.CanFocus) focus.Focus(); }));
+    }
+
+    private static string GlyphFor(string kind) => kind switch
+    {
+        "closed" or "blocked" => "\uE72E", "open" => "\uE823", "checking" => "\uE721", "phone" => "\uE8EA", "off" => Ui.GlyphShield, _ => Ui.GlyphCheck,
+    };
+
+    /// <summary>The child's name as the sign-in screen shows it.</summary>
+    private string ChildName => _child is null or Everyone ? "your child" : _accountCards.FirstOrDefault(c => c.Selected)?.Title ?? _child;
+
+    /// <summary>Starts listening to the service. Again for a new code.</summary>
+    private void Watch(bool phone)
+    {
+        _watcher?.Dispose();
+        var watcher = _watcher = new Watcher();
+        // Only from the one in use, and only while Setup is open.
+        void Later(Action what) { try { BeginInvoke((Action)(() => { if (_watcher == watcher && !IsDisposed) what(); })); } catch (InvalidOperationException) { } }
+        void NoCode(string why)
+        {
+            _qr.Show(null, waiting: false);
+            _codeNote.Text = why;
+            _showCode.Text = "New code";
+            PlaceButton(true);
+        }
+        void PlaceButton(bool visible)
+        {
+            _showCode.Location = new Point((_qr.Width - _showCode.Width) / 2, (_qr.Height - _showCode.Height) / 2);
+            _showCode.Visible = visible;
+        }
+        var pin = phone ? _pin.Text.Trim() : null;
+        if (phone)
+        {
+            _pinLimit.Stop();
+            _pinLimit.Start();
+        }
+        _qr.Show(null, waiting: phone);
+        _codeNote.Text = "";
+        PlaceButton(!phone && _pin.Text.Length > 0);
+        watcher.Code += (until, rows) => Later(() => { _qr.Show(rows); _codeNote.Text = $"The code works once, until {until}. Whoever scans it can control FocusGuard on this PC."; });
+        watcher.Problem += why => Later(() => { if (_phoneName is null) NoCode(why); });
+        watcher.PhoneConnected += name => Later(() => { _phoneName = name; ForgetPin(); if (_page == Page.Phone) ShowPage(Page.Phone); });
+        watcher.Working += lines => Later(() => { _working = lines; if (_page == Page.Finished) ShowPage(Page.Finished); });
+        if (!watcher.Start(pin) && phone) NoCode("There is no code at the moment. You can connect a phone later, in the Parent panel.");
+    }
+
+    /// <summary>After this, only the Parent panel connects a phone, as it asks for the PIN.</summary>
+    private void ForgetPin()
+    {
+        _pinLimit.Stop();
+        if (_pin.Text.Length == 0) return;
+        _pin.Text = _pin2.Text = "";
+        // The one that was given the PIN goes too, and its code is no longer shown. This one only listens.
+        Watch(phone: false);
     }
 
     private static Control Summary(string glyph, string label, string value)
@@ -516,6 +631,10 @@ internal sealed class SetupForm : Form
             case Page.Ready:
                 await RunAsync();
                 break;
+            case Page.Phone:
+                ForgetPin();
+                ShowPage(Page.Finished);
+                break;
             case Page.Finished:
                 if (!_failed && !Removing) Installer.AskTrayToOpenParent();
                 Close();
@@ -633,7 +752,7 @@ internal sealed class SetupForm : Form
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
                 : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."
-                : "FocusGuard is installed and will spend 7 days learning about this PC. Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.";
+                : "FocusGuard is installed and will spend up to 7 days learning about this PC. Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.";
             await Task.Delay(600);
         }
         catch (Exception ex)
@@ -644,6 +763,10 @@ internal sealed class SetupForm : Form
             _resultText = ex.Message;
             _log.Add("Error: " + ex);
         }
-        ShowPage(Page.Finished);
+        var phone = !_failed && _state == PcState.Fresh;
+        if (!phone) _pin.Text = _pin2.Text = "";
+        if (!_failed && _state != PcState.Installed) Watch(phone: false);
+        if (phone) _pinLimit.Start();
+        ShowPage(phone ? Page.Phone : Page.Finished);
     }
 }

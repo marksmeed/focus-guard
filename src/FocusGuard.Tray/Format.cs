@@ -61,6 +61,7 @@ internal static class Format
         "FreeTime" => $"Everything allowed until {When(s.ModeUntil!.Value)}",
         "HomeworkMode" => $"Homework mode until {When(s.ModeUntil!.Value)}",
         _ when s.MaintenanceUntil is { } m => $"Paused for maintenance until {When(m)}",
+        _ when s.Learning is { Early: true } => Learning.ReadyTitle,
         _ when s.Learning is { Finished: true } => "Finished learning about this PC",
         _ when s.Learning is not null => "Learning about this PC",
         _ => "Normal rules",

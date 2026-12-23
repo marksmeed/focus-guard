@@ -168,6 +168,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.CheckPrograms:
             case IpcCommands.StartLearning:
             case IpcCommands.EndLearning:
+            case IpcCommands.KeepLearning:
             case IpcCommands.WhatWeFound:
             case IpcCommands.AcceptFound:
             case IpcCommands.SetSendUnknown:
@@ -297,6 +298,7 @@ public sealed class PipeServer : BackgroundService
         },
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
+        IpcCommands.KeepLearning => KeepLearning(now, phone),
         IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) },
         IpcCommands.AcceptFound => AcceptFound(request, now),
         IpcCommands.SetSendUnknown => SetSendUnknown(request, now),
@@ -745,7 +747,7 @@ public sealed class PipeServer : BackgroundService
     {
         var again = _runtime.Config.Learning is not null;
         _runtime.UpdateConfig(c => Learning.Start(c, now));
-        _runtime.UpdateState(s => s with { LearningToldAt = null });
+        _runtime.UpdateState(s => s with { LearningToldAt = null, LearningReadyAt = null });
         NoteSetting("Learning mode", again ? "Started again" : "Started", $"FocusGuard is learning about the PC for {Learning.Days} days, so unsorted programs stay open", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -753,9 +755,19 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse EndLearning(DateTimeOffset now, PhoneSummary? phone)
     {
         if (_runtime.Config.Learning is null) return IpcResponse.Fail("Learning has already ended.");
-        var leftOpen = _runtime.UpdateConfigAndCheckPrograms(Learning.End, now);
+        // The parent was told that programs nobody could say anything about stay open, so not only the ones that are running.
+        var unknown = _runtime.WhatWeFound(now).Where(i => i.StaysOpen).Select(i => i.Path).ToList();
+        var leftOpen = _runtime.UpdateConfigAndCheckPrograms(Learning.End, now, unknown: unknown);
         NoteSetting("Learning mode", "Ended, and blocking started,", "Learning ended and blocking started", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now)) with { LeftOpen = leftOpen };
+    }
+
+    private IpcResponse KeepLearning(DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (_runtime.Config.Learning is not { } plan) return IpcResponse.Fail("Learning has already ended.");
+        _runtime.UpdateConfig(c => c.Learning is null ? c : c with { Learning = c.Learning with { KeepGoing = true } });
+        NoteSetting("Learning mode", "Kept going", $"FocusGuard keeps learning about the PC until {plan.Until.ToLocalTime():dddd d MMMM}", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse AcceptFound(IpcRequest request, DateTimeOffset now)
