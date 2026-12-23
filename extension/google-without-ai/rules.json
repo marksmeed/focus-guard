@@ -1,0 +1,102 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "condition": {
+      "regexFilter": "^https?://(www\\.)?google\\.[a-z.]+/search\\?",
+      "requestDomains": [
+        "google.com",
+        "google.co.uk",
+        "google.ie",
+        "google.de",
+        "google.fr",
+        "google.es",
+        "google.it",
+        "google.nl",
+        "google.pl",
+        "google.pt",
+        "google.be",
+        "google.at",
+        "google.ch",
+        "google.dk",
+        "google.se",
+        "google.no",
+        "google.fi",
+        "google.cz",
+        "google.gr",
+        "google.hu",
+        "google.ro",
+        "google.ca",
+        "google.com.au",
+        "google.co.nz",
+        "google.co.in",
+        "google.co.za",
+        "google.com.br",
+        "google.com.mx",
+        "google.co.jp"
+      ],
+      "resourceTypes": [
+        "main_frame"
+      ]
+    },
+    "action": {
+      "type": "redirect",
+      "redirect": {
+        "transform": {
+          "queryTransform": {
+            "addOrReplaceParams": [
+              {
+                "key": "udm",
+                "value": "14"
+              }
+            ]
+          }
+        }
+      }
+    }
+  },
+  {
+    "id": 2,
+    "priority": 2,
+    "condition": {
+      "regexFilter": "^https?://(www\\.)?google\\.[a-z.]+/search\\?(.*&)?(udm=([0-9]|1[0-9]|2[0-9]|3[0-9]|4[0-9]|5[1-9])|tbm=[a-z]+)(&|#|$)",
+      "requestDomains": [
+        "google.com",
+        "google.co.uk",
+        "google.ie",
+        "google.de",
+        "google.fr",
+        "google.es",
+        "google.it",
+        "google.nl",
+        "google.pl",
+        "google.pt",
+        "google.be",
+        "google.at",
+        "google.ch",
+        "google.dk",
+        "google.se",
+        "google.no",
+        "google.fi",
+        "google.cz",
+        "google.gr",
+        "google.hu",
+        "google.ro",
+        "google.ca",
+        "google.com.au",
+        "google.co.nz",
+        "google.co.in",
+        "google.co.za",
+        "google.com.br",
+        "google.com.mx",
+        "google.co.jp"
+      ],
+      "resourceTypes": [
+        "main_frame"
+      ]
+    },
+    "action": {
+      "type": "allow"
+    }
+  }
+]

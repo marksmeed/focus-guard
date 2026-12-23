@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "properties": {
+    "WebResultsOnly": {
+      "title": "Show Google's web results without AI answers",
+      "type": "boolean"
+    }
+  }
+}
