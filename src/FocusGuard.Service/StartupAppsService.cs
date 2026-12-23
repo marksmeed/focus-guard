@@ -131,7 +131,7 @@ public sealed class StartupAppsService : BackgroundService
         }
         if (stopped.Count > 0)
             _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Changed, $"{StartupApps.Names(stopped)} won't start with the PC",
-                "Your rules don't always allow " + (stopped.Distinct().Count() == 1 ? "it" : "them") + ". There is a switch for this in Settings"));
+                "Your rules don't always allow " + (stopped.Distinct().Count() == 1 ? "it" : "them") + ". There is a switch for this on the Apps page, under How apps are handled"));
         if (putBack.Count > 0) Note($"{StartupApps.Names(putBack, 10)} can start with the PC again");
     }
 

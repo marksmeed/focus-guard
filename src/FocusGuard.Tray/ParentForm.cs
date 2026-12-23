@@ -85,6 +85,7 @@ internal sealed class ParentForm : ChromeForm
 
     // Apps
     private readonly AppsPage _apps;
+    private TableLayoutPanel _handlingPage = null!;
     private readonly NamesPage _names;
     private readonly WebsitesPage _websites;
     private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
@@ -194,6 +195,7 @@ internal sealed class ParentForm : ChromeForm
         _apps.NotRight += async (_, item) => await NotRightAsync(item);
         _apps.StartBlocking += async (_, _) => await EndLearningAsync();
         _apps.SeeNames += (_, _) => ShowPage("names");
+        _apps.Handling += (_, _) => ShowPage("handling");
         _pages["apps"] = _apps;
         _names = new NamesPage(SendFoundAsync, ShowMessage, _apps);
         _names.Back += (_, _) => ShowUnsortedApps();
@@ -211,6 +213,7 @@ internal sealed class ParentForm : ChromeForm
         _phones = new PhonesPage(request => SendChecked(request with { Pin = _pin }), ShowMessage);
         _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
+        _pages["handling"] = _handlingPage;
         _pages["about"] = BuildAboutPage();
         foreach (var page in _pages.Values) { page.Dock = DockStyle.Fill; page.Visible = false; _content.Controls.Add(page); }
         _content.Controls.Add(_toast);
@@ -343,10 +346,10 @@ internal sealed class ParentForm : ChromeForm
         _page = key;
         if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
         ShowNotInForce();
-        foreach (var item in _nav) item.Selected = item.Key == (key == "names" ? "apps" : key);
+        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "settings") _checkHint.Text = CheckHint;
+        if (key == "handling") _checkHint.Text = CheckHint;
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -782,7 +785,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowNotInForce()
     {
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "websites" or "schedule" or "homework" or "pctime";
+        var rulesPage = _page is "apps" or "handling" or "websites" or "schedule" or "homework" or "pctime";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -1086,11 +1089,18 @@ internal sealed class ParentForm : ChromeForm
         wordGrid.Controls.Add(_wordButton, 1, 0);
         wordCard.Controls.Add(wordGrid);
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
-            (learnCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        // The choices about apps live on their own page, opened from Apps; Settings keeps the PIN, email and privacy.
+        var back = new LinkLabel { Text = "Back to apps", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
+        back.LinkClicked += (_, _) => ShowPage("apps");
+        _handlingPage = Rows((PageTitle("How apps are handled"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
+            (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        _handlingPage.AutoScroll = true;
+        _handlingPage.AutoScrollMinSize = new Size(0, 660);
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0),
+            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, 1144);
+        page.AutoScrollMinSize = new Size(0, 640);
         return page;
     }
 

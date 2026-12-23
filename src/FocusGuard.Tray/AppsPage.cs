@@ -53,6 +53,9 @@ internal sealed class AppsPage : UserControl
     public event EventHandler? StartBlocking;
     /// <summary>The parent wants to read exactly what is sent about the programs FocusGuard doesn't know.</summary>
     public event EventHandler? SeeNames;
+
+    /// <summary>"How apps are handled": the choices about apps that used to be in Settings.</summary>
+    public event EventHandler? Handling;
     /// <summary>What FocusGuard knows about the programs has changed.</summary>
     public event EventHandler? FoundChanged;
 
@@ -72,7 +75,13 @@ internal sealed class AppsPage : UserControl
         _search.Box.PlaceholderText = "Search apps";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
+        var handling = new LinkLabel { Text = "How apps are handled", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg };
+        handling.LinkClicked += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
+        var handlingHolder = new Panel { Dock = DockStyle.Right, Width = 170, BackColor = Theme.WindowBg };
+        handlingHolder.Controls.Add(handling);
+        handlingHolder.Resize += (_, _) => handling.Location = new Point(handlingHolder.ClientSize.Width - handling.Width, 12);
         header.Controls.Add(_title);
+        header.Controls.Add(handlingHolder);
         header.Controls.Add(searchHolder);
 
         var filters = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
