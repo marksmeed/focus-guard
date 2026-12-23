@@ -127,6 +127,17 @@ internal static class Program
         AppsTab(others: true);
         form.ShowStatus(learning);
         Page("apps-unknown-off");
+        form.ShowStatus(learning with { SendUnknown = true, SendUnknownFrom = DateTimeOffset.Now.AddDays(-2) });
+        Page("apps-unknown-wait");
+        AppsView("All");
+        Page("apps-wait");
+        form.Size = form.MinimumSize;
+        Page("apps-wait-narrow");
+        showPage.Invoke(form, new object[] { "names" });
+        Page("names-wait-narrow", "names");
+        form.Size = size;
+        AppsView("Unsorted");
+        AppsTab(others: true);
         form.ShowStatus(learning with { SendUnknown = true, SendSoon = true });
         Page("apps-unknown");
         form.ShowStatus(learning with { SendUnknown = true, SendSoon = true, Learning = null, SeenApps = learning.SeenApps.Select(a => a.IsUnsorted ? a with { Group = Group.Blocked } : a).ToList() });

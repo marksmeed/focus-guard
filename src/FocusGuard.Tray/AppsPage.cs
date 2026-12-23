@@ -38,6 +38,7 @@ internal sealed class AppsPage : UserControl
     private const int PillsRow = 2, TabsRow = 3, NamesRow = 4, BarRow = 6;
 
     private View _view = View.All;
+    private bool _offersSending;
     private bool _showOthers;
     private bool _showNeeded;
     private bool _loading, _loadAgain;
@@ -121,7 +122,7 @@ internal sealed class AppsPage : UserControl
         _list.SendChanged += async (_, item) => await SetSendAsync(item);
 
         BuildSelectionBar();
-        _next.LinkClicked += (_, _) => ShowUnsorted();
+        _next.LinkClicked += (_, _) => { if (_offersSending) SeeNames?.Invoke(this, EventArgs.Empty); else ShowUnsorted(); };
         _names.LinkClicked += (_, _) => SeeNames?.Invoke(this, EventArgs.Empty);
         _next.Dock = _selectionBar.Dock = DockStyle.Fill;
         _bars.Controls.Add(_next);
@@ -375,6 +376,15 @@ internal sealed class AppsPage : UserControl
         if (_found is null || _status is not { } status) return false;
         var ready = ToAccept().Count;
         var learning = status.Learning;
+        _offersSending = false;
+        // Its answers bring more suggestions, and it is only offered once. Starting to block goes before it.
+        if (learning is not { Finished: true } && !(_view == View.Unsorted && _showOthers) && WaitingADay is > 0 and var waiting)
+        {
+            _offersSending = true;
+            _next.Say(waiting == 1 ? "1 app is waiting to be looked up" : $"{waiting} apps are waiting to be looked up", "Their names wait a day before they’re sent to us. You can send them now instead.", "See what’s sent");
+            _next.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync);
+            return true;
+        }
         if (ready > 0)
         {
             _next.Say(ready == 1 ? "1 suggestion" : $"{ready} suggestions", "Change any you don’t agree with, then accept the rest.", OnSuggestions ? null : ready == 1 ? "See it" : "See them");
@@ -399,6 +409,17 @@ internal sealed class AppsPage : UserControl
         Task Start() { StartBlocking?.Invoke(this, EventArgs.Empty); return Task.CompletedTask; }
     }
 
+    /// <summary>Names on the one-day wait of a parent who said yes before 0.8.0.</summary>
+    public int WaitingADay => _status is { } s ? UnknownPrograms.WaitingADay(Found, s.SendUnknown, s.SendUnknownFrom, s.SendSoon, DateTimeOffset.Now) : 0;
+
+    /// <summary>Ends the one-day wait, for these names and new ones.</summary>
+    public async Task SendNowAsync()
+    {
+        var response = await _send(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = true, Confirmed = true });
+        if (IsDisposed) return;
+        _say(response.Ok, response.Ok ? "Thank you. The names are sent one at a time, about one a minute. Most answers come within a few hours." : response.Error);
+    }
+
     private bool AboutNames()
     {
         const string link = "See what’s sent";
@@ -421,7 +442,12 @@ internal sealed class AppsPage : UserControl
         {
             var text = status.SendUnknownFrom is { } from && from > DateTimeOffset.Now ? $"The names we don’t know will be sent to us after {Format.When(from)}, so we can look them up." : "We’re looking up the ones we don’t know. Any answer goes to Suggestions.";
             _names.Say(alert ?? "You don’t need to do anything here", text + (alert is null ? "" : " Choose for any you need now."), link);
-            _names.Buttons("Stop sending", FlatButton.Kind.Secondary, () => SetSendingAsync(false));
+            if (WaitingADay > 0)
+            {
+                _names.Say(alert ?? "Their names wait a day before they’re sent", "You can send them now, so that we can look them up sooner.", link);
+                _names.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync, "Stop sending", () => SetSendingAsync(false));
+            }
+            else _names.Buttons("Stop sending", FlatButton.Kind.Secondary, () => SetSendingAsync(false));
         }
         return true;
     }

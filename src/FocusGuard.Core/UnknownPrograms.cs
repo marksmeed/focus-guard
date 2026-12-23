@@ -24,6 +24,8 @@ public enum NameStage
     /// <summary>Sent, and nothing on FocusGuard's list says what it is yet.</summary>
     Waiting,
     Answered,
+    /// <summary>Looked up, but nobody could find out what it does. The parent can choose.</summary>
+    NotFound,
 }
 
 public sealed record NameStatus(NameStage Stage, DateTimeOffset? Due = null)
@@ -88,7 +90,7 @@ public static class UnknownPrograms
     /// <param name="sending">Whether the parent said yes to sending, and <paramref name="from"/> when it may start.</param>
     public static NameStatus StageOf(FoundItem item, bool? sending, DateTimeOffset? from, bool soon)
     {
-        if (item.Answered) return new(NameStage.Answered);
+        if (item.Answered) return new(item.What == ProgramGuide.NotFoundOutText ? NameStage.NotFound : NameStage.Answered);
         if (item.Known || item.Decided || item.AlwaysOpen || item.StillLooking || item.Missing) return new(NameStage.None);
         if (item.Send is null) return new(NameStage.Private);
         if (item.Sent) return new(NameStage.Waiting);
@@ -97,6 +99,13 @@ public static class UnknownPrograms
         var listed = item.ListedAt + (soon ? TimeSpan.Zero : Wait);
         return new(NameStage.Due, listed > from || from is null ? listed : from);
     }
+
+    /// <summary>
+    /// How many names still wait a day because the parent said yes before 0.8.0. They were promised that day, so it only
+    /// ends when they press "Send them now".
+    /// </summary>
+    public static int WaitingADay(IEnumerable<FoundItem> items, bool? sending, DateTimeOffset? from, bool soon, DateTimeOffset now) =>
+        sending != true || soon ? 0 : items.Count(i => StageOf(i, sending, from, soon) is { Stage: NameStage.Due, Due: { } due } && due > now);
 
     /// <summary>
     /// The next one to send: first those that are closed until they are sorted, and otherwise at random. One at a time, so

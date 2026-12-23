@@ -15,6 +15,7 @@ internal sealed class NamesPage : UserControl
     private readonly NamesList _list = new() { Dock = DockStyle.Fill };
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _sending = new("Start sending", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
+    private readonly FlatButton _now = new("Send them now", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Visible = false };
     private StatusInfo? _status;
 
     /// <summary>The parent wants to go back to the unsorted apps.</summary>
@@ -42,8 +43,9 @@ internal sealed class NamesPage : UserControl
         _apps.FoundChanged += (_, _) => Fill();
 
         var bar = new Card { Padding = new Padding(16, 10, 12, 10), Margin = Padding.Empty };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _hint.AutoSize = false;
@@ -51,7 +53,9 @@ internal sealed class NamesPage : UserControl
         _hint.TextAlign = ContentAlignment.MiddleLeft;
         _sending.Click += async (_, _) => await ToggleSendingAsync();
         grid.Controls.Add(_hint, 0, 0);
-        grid.Controls.Add(_sending, 1, 0);
+        _now.Click += async (_, _) => await _apps.SendNowAsync();
+        grid.Controls.Add(_now, 1, 0);
+        grid.Controls.Add(_sending, 2, 0);
         bar.Controls.Add(grid);
 
         var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
@@ -82,13 +86,16 @@ internal sealed class NamesPage : UserControl
         _list.SetItems(_apps.Found.Where(i => i.Send is not null || i.Answered)
             .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList());
         var on = _status?.SendUnknown == true;
+        var waiting = _apps.WaitingADay;
+        _now.Visible = waiting > 0;
         _sending.SetText(on ? "Stop sending" : "Start sending");
         _sending.SetKind(on ? FlatButton.Kind.Secondary : FlatButton.Kind.Primary);
         _hint.Text = _status switch
         {
             { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
             { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names are sent within a few minutes.",
-            { SendUnknown: true } => "Sending is on, and each name waits a day first. We can answer sooner now: to send names within minutes, press Stop sending, then Start sending.",
+            { SendUnknown: true } when waiting > 0 => "Sending is on, and each name waits a day first. Take off any you’d rather keep, then send the rest now to get answers sooner.",
+            { SendUnknown: true } => "Sending is on, and each new name waits a day first.",
             _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
     }
@@ -196,6 +203,7 @@ internal sealed class NamesList : Control
     private (Color Fore, Color Back, string Text) Pill(FoundItem item) => UnknownPrograms.StageOf(item, SendingNames.On, SendingNames.From, SendingNames.Soon) switch
     {
         { Stage: NameStage.Answered } => (Theme.Ok, Theme.OkBg, "Answered"),
+        { Stage: NameStage.NotFound } => (Theme.Neutral, Theme.NeutralBg, "Couldn’t find out"),
         { Stage: NameStage.Waiting } => (Theme.Warn, Theme.WarnBg, "Waiting for an answer"),
         { Stage: NameStage.LeftOut } => (Theme.Neutral, Theme.NeutralBg, "Won’t be sent"),
         { Stage: NameStage.Due, Due: { } due } when due > DateTimeOffset.Now => (Theme.Ok, Theme.OkBg, $"Sends after {Format.When(due)}"),
@@ -233,7 +241,7 @@ internal sealed class NamesList : Control
             if (width - nameWidth > 60) TextRenderer.DrawText(g, item.Company ?? "", Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
             var (what, note) = item.Send is { } sent
                 ? ($"{(sent.Version.Length > 0 ? $"Version {sent.Version}. " : "")}Kind of folder: {sent.Folder}", $"File fingerprint: {sent.Sha256}")
-                : (item.What, "This is on FocusGuard’s list now");
+                : (item.What, item.What != ProgramGuide.NotFoundOutText ? "This is on FocusGuard’s list now" : item.Decided ? "You’ve chosen where it goes" : "You can choose where it goes on the Apps page");
             TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, 20), Theme.Text, line);
             TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Theme.TextSecondary, line);
 
