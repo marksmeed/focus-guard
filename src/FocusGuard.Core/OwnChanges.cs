@@ -86,6 +86,9 @@ public static class OwnChanges
     public static ActivityEntry NewList(AiSites before, AiSites after, DateTimeOffset now) =>
         new(now, ActivityType.Changed, $"AI helpers updated to version {after.Version}", Added(before.Helpers.Select(h => h.Name), after.Helpers.Select(h => h.Name)) ?? Corrections);
 
+    public static ActivityEntry NewList(HomeworkProviders before, HomeworkProviders after, DateTimeOffset now) =>
+        new(now, ActivityType.Changed, $"Homework websites updated to version {after.Version}", Added(before.Providers.Select(p => p.Name), after.Providers.Select(p => p.Name)) ?? Corrections);
+
     /// <summary>For programs that stay open because a newer list knows them.</summary>
     /// <param name="wereWaiting">They were marked "Open for now". Otherwise they were being closed.</param>
     public static ActivityEntry NowKnown(IReadOnlyCollection<string> names, bool wereWaiting, DateTimeOffset now)

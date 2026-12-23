@@ -20,12 +20,15 @@ internal sealed class DayWindow : ChromeForm
     private readonly Panel _header, _footer, _page;
     private readonly Card _mode, _left, _right;
     private readonly FlatButton _ask = new("Ask for more time", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
+    private readonly HomeworkCardView _homework;
+    private readonly Panel _gap = new() { Dock = DockStyle.Top, Height = 12, BackColor = Theme.WindowBg, Visible = false };
     private string _shown = "";
 
     /// <param name="signIn">Opens the parent PIN box, then the Parent panel.</param>
     /// <param name="ask">Shows what more time can be asked for, below the button.</param>
-    public DayWindow(Func<Task> signIn, Action<Control> ask)
+    public DayWindow(Func<Task> signIn, Action<Control> ask, HomeworkActions homework)
     {
+        _homework = new HomeworkCardView(homework);
         Text = "FocusGuard – Your day";
         Icon = SystemIcons.Shield;
         Font = Theme.Body;
@@ -71,6 +74,8 @@ internal sealed class DayWindow : ChromeForm
 
         _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(20, 20, 20, 16) };
         _page.Controls.Add(columns);
+        _page.Controls.Add(_homework);
+        _page.Controls.Add(_gap);
         _page.Controls.Add(_mode);
 
         _footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = Theme.NavBg, Padding = new Padding(20, 12, 20, 12) };
@@ -86,7 +91,8 @@ internal sealed class DayWindow : ChromeForm
         Controls.Add(_header);
         ClientSize = new Size(780, 520);
         DragFrom(_header, shield, _name, _date, _page, _mode);
-        Load += (_, _) => Fit();
+        // Its lines are made once the window has been scaled for the screen, so they aren't scaled twice.
+        Load += (_, _) => { _homework.Start(); Fit(); };
     }
 
     private static Card CardOf(string title, Control rows)
@@ -109,7 +115,8 @@ internal sealed class DayWindow : ChromeForm
         var date = DateTime.Now.ToString("dddd d MMMM, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
         if (_date.Text != date) _date.Text = date;
         // The status comes every few seconds: only redraw what has changed.
-        var shown = name + Ipc.Serialize(day);
+        var card = status?.HomeworkToDo;
+        var shown = name + Ipc.Serialize(day) + (card is null ? "" : Ipc.Serialize(card) + ChildHomework.CheckedText(card, DateTimeOffset.Now));
         if (_shown == shown) return;
         _shown = shown;
         _name.Text = name;
@@ -125,9 +132,18 @@ internal sealed class DayWindow : ChromeForm
         _detail.Text = day.Detail;
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
+        _homework.Set(card);
+        _gap.Visible = card is not null;
         _sees.Text = day.ParentSees;
         _ask.Enabled = status?.Enabled == true;
         if (IsHandleCreated) Fit();
+    }
+
+    /// <summary>Shows it again although nothing changed, so a button that said it was busy is ready again.</summary>
+    public void Redraw(StatusInfo? status)
+    {
+        _shown = "";
+        ShowStatus(status);
     }
 
     /// <summary>As tall as what is in it, as far as the screen has room.</summary>
@@ -142,6 +158,12 @@ internal sealed class DayWindow : ChromeForm
         var chrome = LogicalToDeviceUnits(28) + _left.Padding.Vertical + _left.Margin.Vertical + LogicalToDeviceUnits(4);
         var height = _header.Height + _footer.Height + _page.Padding.Vertical + _mode.Height + chrome + rows;
         var most = Screen.FromControl(this).WorkingArea;
+        if (_homework.Shown)
+        {
+            // It scrolls when there is more than the screen has room for.
+            _homework.Height = Math.Clamp(most.Height - height - _gap.Height, _homework.Least, _homework.Wanted);
+            height += _homework.Height + _gap.Height;
+        }
         ClientSize = new Size(ClientSize.Width, Math.Min(height, most.Height));
         if (Bottom > most.Bottom) Top = Math.Max(most.Top, most.Bottom - Height);
     }

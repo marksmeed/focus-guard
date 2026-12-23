@@ -84,6 +84,14 @@ if (-not $KeepSettings) {
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction SilentlyContinue
 }
+# The sign-ins to homework websites, in each account's own folder. A link there could point anywhere, so it is left alone.
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue | ForEach-Object {
+    $own = Join-Path $_.GetValue('ProfileImagePath') 'AppData\Local\FocusGuard'
+    $signIns = Join-Path $own 'Homework'
+    if ((Test-Path $signIns) -and -not (@($own, $signIns) | Where-Object { (Get-Item $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint })) {
+        Remove-Item -Recurse -Force $signIns -ErrorAction SilentlyContinue
+    }
+}
 foreach ($mode in 'Minimal', 'Network') {
     foreach ($name in 'FocusGuard', 'FocusGuardGuard') {
         Remove-Item -Recurse -Force "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\$name" -ErrorAction SilentlyContinue

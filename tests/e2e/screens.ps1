@@ -355,6 +355,14 @@ Press $panel 'Homework'
 Extra 'homework' { Press $panel 'Times' }
 Extra 'homework-what-works' { Press $panel 'What works' }
 Extra 'homework-add-more' { Press $panel 'Add more' }
+Extra 'homework-list-off' { Press $panel 'Homework list' }
+Extra 'homework-list' {
+    Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'sparxmaths'; day = 3 } } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
+    Start-Sleep 5
+}
+Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Extra 'holidays-empty' { Press $panel 'Holidays' }
 $today = (Get-Date).ToString('yyyy-MM-dd')
 Extra 'holidays' {
@@ -420,5 +428,23 @@ Extra 'day' {
     Start-Sleep 5
 } $day
 Extra 'day-homework' { Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 60 } | Out-Null; Start-Sleep 5 } $day
+Send @{ command = 'clearOverrides' } | Out-Null
+# The homework list, with made-up homework as if it had been read. Nothing is looked at on a real website here.
+Extra 'day-homework-list-sign-in' {
+    Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'sparxmaths'; day = 3 } } | Out-Null
+    $script:source = (Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } }).status.homeworkToDo.sources | Where-Object { $_.provider.id -eq 'go4schools' }
+    Start-Sleep 5
+} $day
+Extra 'day-homework-list' {
+    function On([int] $days) { (Get-Date).AddDays($days).ToString('yyyy-MM-dd') }
+    Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; tasks = @(
+        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (On 1) }, @{ key = '2'; subject = 'History'; title = 'Finish the poster about castles'; due = (On 9) }) } } | Out-Null
+    Send @{ command = 'addHomework'; homeworkTask = @{ subject = 'French'; title = 'Learn the words on page 12'; due = (On 3) } } | Out-Null
+    Start-Sleep 5
+} $day
+Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
+Keys '{ESC}'
+Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 if ($missed) { throw "Pictures missing: $($missed -join ', ')" }
 Write-Host 'All pictures taken.'

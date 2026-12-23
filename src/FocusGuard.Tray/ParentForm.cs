@@ -219,7 +219,9 @@ internal sealed class ParentForm : ChromeForm
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
-        _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync);
+        var homeworkList = new HomeworkListPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
+        homeworkList.Saved += (_, status) => ShowStatus(status);
+        _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync, homeworkList);
         _pages["homework"] = _homeworkPage;
         _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         _pcTime.Saved += (_, status) => ShowStatus(status);

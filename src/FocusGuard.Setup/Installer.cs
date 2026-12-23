@@ -405,6 +405,7 @@ internal sealed class Installer
                 catch (Exception) { /* not there, or not allowed */ }
             }
         }
+        DeleteHomeworkSignIns();
         // The services' Safe Mode entries go whether or not settings are kept.
         try
         {
@@ -429,6 +430,28 @@ internal sealed class Installer
         catch (Exception) { /* not there, or not allowed */ }
         if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
         else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+    }
+
+    /// <summary>The sign-ins to homework websites, in each account's own folder. They go even when the settings are kept.</summary>
+    private static void DeleteHomeworkSignIns()
+    {
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var profiles = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+            foreach (var sid in profiles?.GetSubKeyNames() ?? Array.Empty<string>())
+            {
+                using var profile = profiles!.OpenSubKey(sid);
+                if (profile?.GetValue("ProfileImagePath") is not string { Length: > 0 } home) continue;
+                var own = Path.Combine(Environment.ExpandEnvironmentVariables(home), "AppData", "Local", "FocusGuard");
+                var folder = Path.Combine(own, "Homework");
+                // A link here could point anywhere, and this runs as an administrator.
+                if (!Directory.Exists(folder) || new[] { own, folder }.Any(f => (File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0)) continue;
+                try { Directory.Delete(folder, recursive: true); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* in use, or not allowed */ }
+            }
+        }
+        catch (Exception) { /* Windows wouldn't say where the accounts are */ }
     }
 
     /// <summary>

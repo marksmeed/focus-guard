@@ -22,6 +22,9 @@ public static class Updates
     /// <summary>The signed list of websites schools use (see <see cref="SchoolSites"/>).</summary>
     public const string SchoolSitesUrl = "https://focusguard.uk/updates/school-sites.json";
 
+    /// <summary>The signed list of websites schools set homework on (see <see cref="HomeworkProviders"/>).</summary>
+    public const string HomeworkProvidersUrl = "https://focusguard.uk/updates/homework-providers.json";
+
     /// <summary>The signed list of AI helpers (see <see cref="AiSites"/>).</summary>
     public const string AiSitesUrl = "https://focusguard.uk/updates/ai-sites.json";
 

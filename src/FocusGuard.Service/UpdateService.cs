@@ -91,6 +91,14 @@ public sealed class UpdateService : BackgroundService
             }
             try
             {
+                await RefreshHomeworkProvidersAsync(stoppingToken);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                _log.LogWarning(ex, "Could not refresh the list of homework websites; keeping the last good one");
+            }
+            try
+            {
                 await CheckAndInstallAsync(stoppingToken, reopenParent);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
@@ -177,6 +185,24 @@ public sealed class UpdateService : BackgroundService
         AiSites.Use(list);
         _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of AI helpers", list.Version);
+    }
+
+    /// <summary>Downloads a newer signed list of homework websites, if there is one.</summary>
+    private async Task RefreshHomeworkProvidersAsync(CancellationToken ct)
+    {
+        using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = HomeworkProviders.MaxBytes };
+        http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+        var signed = await FetchSignedAsync(http, Updates.HomeworkProvidersUrl, Updates.HomeworkProvidersUrl + ".sig", "list of homework websites", ct);
+        if (signed is null) return;
+        _runtime.ListsCheckedAt = TrustedClock.Now;
+        var (data, sig, _) = signed.Value;
+        var list = HomeworkProviders.Parse(data);
+        if (list.Version <= HomeworkProviders.Current.Version) return;
+        _store.SaveDownloadedHomeworkProviders(data, sig);
+        var before = HomeworkProviders.Current;
+        HomeworkProviders.Use(list);
+        _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
+        _log.LogInformation("Using version {Version} of the list of homework websites", list.Version);
     }
 
     private async Task CheckAndInstallAsync(CancellationToken ct, bool reopenParent)

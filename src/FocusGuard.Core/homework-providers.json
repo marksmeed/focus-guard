@@ -1,0 +1,35 @@
+{
+  "kind": "homework-providers",
+  "version": 1,
+  "providers": [
+    {
+      "id": "go4schools",
+      "name": "GO 4 Schools",
+      "kind": "read",
+      "start": "https://www.go4schools.com/students/",
+      "addresses": ["www.go4schools.com"],
+      "signIn": ["login.microsoftonline.com", "login.microsoft.com", "device.login.microsoftonline.com", "autologon.microsoftazuread-sso.com", "login.live.com"],
+      "signInPath": "/sso/",
+      "read": {
+        "tab": "#homework-tab",
+        "ready": "#homework-pane-1 table.homework-details > tbody > tr",
+        "rows": "#homework-pane-1 table.homework-details > tbody > tr, #homework-pane-2 table.homework-details > tbody > tr, #homework-pane-5 table.homework-details > tbody > tr",
+        "subject": "td:nth-child(3) span",
+        "title": "td:nth-child(4) a",
+        "due": "td:nth-child(2)",
+        "dueFormat": "d MMM yyyy",
+        "done": "td:nth-child(8) input:checked",
+        "key": "td:nth-child(8) input",
+        "keyAttribute": "data-homework-id"
+      }
+    },
+    {
+      "id": "sparxmaths",
+      "name": "Sparx Maths",
+      "kind": "reminder",
+      "subject": "Maths",
+      "start": "https://maths.sparx-learning.com/",
+      "addresses": ["maths.sparx-learning.com"]
+    }
+  ]
+}
