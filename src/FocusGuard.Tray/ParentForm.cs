@@ -259,19 +259,30 @@ internal sealed class ParentForm : ChromeForm
             TextRenderer.DrawText(e.Graphics, "Parent", Theme.Hint, new Point(48, 36), Theme.AccentLight);
         };
         var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.Accent };
+        // Three short headings: what a parent checks each day (Mark's order), the rules, and things set once.
+        var headings = new List<Label>();
         foreach (var (key, glyph, text) in new[]
                  {
-                     // What a parent checks most comes first: Now, Requests, Activity, then the rules (Mark's order).
+                     ("", "", "Today"),
                      ("now", Theme.Glyph.Home, "Now"), ("requests", Theme.Glyph.Inbox, "Requests"), ("activity", Theme.Glyph.History, "Activity"),
+                     ("", "", "Rules"),
                      ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
-                     ("schedule", Theme.Glyph.Calendar, "Schedule"), ("homework", Theme.Glyph.Book, "Homework"),
-                     ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("schedule", Theme.Glyph.Calendar, "Schedule"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("homework", Theme.Glyph.Book, "Homework"),
+                     ("", "", "Set up"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
                      ("about", Theme.Glyph.Info, "About"),
                  })
         {
+            if (key.Length == 0)
+            {
+                var heading = new Label { Text = text.ToUpperInvariant(), AutoSize = false, Width = 180, Font = Theme.Hint, ForeColor = Theme.AccentLight, BackColor = Theme.Accent, TextAlign = ContentAlignment.BottomLeft, Padding = new Padding(14, 0, 0, 2) };
+                headings.Add(heading);
+                list.Controls.Add(heading);
+                continue;
+            }
             var item = new NavItem(key, glyph, text);
             item.Click += (_, _) => ShowPage(item.Key);
             _nav.Add(item);
@@ -281,7 +292,10 @@ internal sealed class ParentForm : ChromeForm
         // All the pages fit without scrolling, down to the smallest window.
         list.Resize += (_, _) =>
         {
-            var height = Math.Clamp(list.ClientSize.Height / _nav.Count - 2, 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            var headingHeight = Math.Clamp(list.ClientSize.Height / 24, 16 * DeviceDpi / 96, 26 * DeviceDpi / 96);
+            foreach (var h in headings) (h.Height, h.Margin) = (headingHeight, new Padding(0, h == headings[0] ? 0 : 4 * DeviceDpi / 96, 0, 0));
+            var room = list.ClientSize.Height - headings.Sum(h => h.Height + h.Margin.Vertical);
+            var height = Math.Clamp(room / _nav.Count - 2, 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
             foreach (var item in _nav) (item.Height, item.Margin) = (height, new Padding(0, 0, 0, 2));
         };
 
