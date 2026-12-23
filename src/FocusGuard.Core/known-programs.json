@@ -1,6 +1,6 @@
 {
   "kind": "known-programs",
-  "version": 4,
+  "version": 5,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
     {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
@@ -25,6 +25,9 @@
     {"folder": "Lenovo\\VantageService\\", "companies": ["Lenovo"], "details": ["Lenovo.Vantage", "LenovoVantage"]},
     {"folder": "ASUS\\", "companies": ["ASUSTeK COMPUTER INC."], "details": ["ASUS Optimization", "Armoury Crate"]},
     {"folder": "ASUS\\AI Suite III\\", "companies": ["ASUSTeK COMPUTER INC."]},
+    {"folder": "Adobe\\Acrobat DC\\Acrobat\\Browser\\WCChromeExtn\\", "companies": ["Adobe Inc."], "details": ["Create PDF"]},
+    {"folder": "Adobe\\Adobe Creative Cloud Experience\\", "companies": ["Adobe Inc."], "details": ["Creative Cloud Content Manager"]},
+    {"folder": "Common Files\\Adobe\\Adobe Desktop Common\\IPCBox\\", "companies": ["Adobe Inc."], "details": ["Creative Cloud Interprocess Service"]},
     {"folder": "Acer\\", "companies": ["Acer Incorporated"], "details": ["Quick Access", "Care Center"]},
     {"folder": "Logitech\\", "companies": ["Logitech Inc", "Logitech"], "details": ["SetPoint", "Logitech Options"]},
     {"folder": "LGHUB\\", "companies": ["Logitech Inc", "Logitech"], "details": ["LGHUB"]},

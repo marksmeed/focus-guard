@@ -49,7 +49,7 @@ public static class PcHelpers
         var (publisher, details, isBrowser) = lookup.Facts(fullPath);
         if (publisher is null || isBrowser is not false) return false;
         var file = below[(below.LastIndexOf('\\') + 1)..];
-        if (OrdinaryApps.Any(a => Has(details, a) || Has(file, a))) return false;
+        if (OrdinaryApps.Any(a => IsIn(details, a) || IsIn(file, a))) return false;
         return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
     }
 
@@ -152,4 +152,8 @@ public static class PcHelpers
     }
 
     private static bool Has(string text, string part) => text.Contains(part, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A short name only as a word of its own, so "OMEN" isn't found inside "ChromeNative"; longer ones anywhere.</summary>
+    private static bool IsIn(string text, string part) => part.Length > 5 ? Has(text, part) :
+        System.Text.RegularExpressions.Regex.IsMatch(text, $@"(?<![A-Za-z]){System.Text.RegularExpressions.Regex.Escape(part)}(?![A-Za-z])", System.Text.RegularExpressions.RegexOptions.IgnoreCase);
 }

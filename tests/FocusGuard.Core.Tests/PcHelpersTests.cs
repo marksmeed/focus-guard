@@ -57,12 +57,19 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "CN=x, O=Google LLC", "Google Chrome")]
     [InlineData(@"c:\program files\lghub\lghub_agent.exe", "O=Logitech Inc", "LGHUB Agent")]
     [InlineData(@"C:\Program Files (x86)\Lenovo\VantageService\3.13.43.0\LenovoVantage-(LenovoServiceBridgeAddin).exe", "O=Lenovo", " | Lenovo.Vantage.AddinHost | Lenovo.Vantage.AddinHost.exe | Lenovo.Vantage.AddinHost.exe")]
+    [InlineData(@"C:\Program Files\Adobe\Acrobat DC\Acrobat\Browser\WCChromeExtn\WCChromeNativeMessagingHost.exe", "CN=Adobe Inc., O=Adobe Inc., C=US", "Adobe Create PDF plug-in listener for Chrome")]
+    [InlineData(@"C:\Program Files\Adobe\Adobe Creative Cloud Experience\CCXProcess.exe", "CN=Adobe Inc., O=Adobe Inc., C=US", "Creative Cloud Content Manager")]
+    [InlineData(@"C:\Program Files (x86)\Common Files\Adobe\Adobe Desktop Common\IPCBox\AdobeIPCBroker.exe", "CN=Adobe Inc., O=Adobe Inc., C=US", "Creative Cloud Interprocess Service")]
     public void SignedHelpersInTheirMakersFolderAreLeftOpen(string path, string publisher, string details)
     {
         Assert.True(IsHelper(path, publisher, details));
         Assert.False(IsHelper(path, null, details)); // unsigned, or changed since it was signed
         Assert.False(IsHelper(path, "O=Valve Corp.", details)); // someone else's program put in the folder
     }
+
+    [Fact]
+    public void AdobesNodeJsIsStillAScriptRunner() =>
+        Assert.False(IsHelper(@"C:\Program Files\Adobe\Adobe Creative Cloud Experience\libs\node.exe", "CN=OpenJS Foundation, O=OpenJS Foundation", "Node.js JavaScript Runtime"));
 
     [Theory]
     [InlineData(@"C:\Users\kid\Downloads\NVIDIA Corporation\nvcontainer.exe", "O=NVIDIA Corporation", "NVIDIA Container")]
