@@ -1,0 +1,14 @@
+body { width: 300px; margin: 0; font: 14px/1.45 "Segoe UI", system-ui, sans-serif; color: #1f2a2a; background: #fff; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 16px; background: #f3f6f6; }
+.row strong { display: block; font-size: 16px; }
+.row span span { color: #4b5b5b; }
+input { appearance: none; flex: none; width: 44px; height: 24px; margin: 0; border-radius: 12px; background: #8a9999; cursor: pointer; position: relative; }
+input::before { content: ""; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .15s; }
+input:checked { background: #0f766e; }
+input:checked::before { left: 23px; }
+input:disabled { opacity: .55; cursor: default; }
+input:focus-visible, a:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }
+p { margin: 14px 16px; }
+footer { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid #dde4e3; font-size: 13px; color: #4b5b5b; }
+a { color: #0f766e; }
+@media (prefers-reduced-motion: reduce) { input::before { transition: none; } }
