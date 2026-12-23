@@ -106,6 +106,7 @@ internal sealed class ParentForm : ChromeForm
 
     private readonly PhonesPage _phones;
     private readonly PcTimePage _pcTime;
+    private readonly HolidaysPage _holidays;
     private readonly HomeworkPage _homeworkPage;
 
     // Settings
@@ -221,6 +222,9 @@ internal sealed class ParentForm : ChromeForm
         _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         _pcTime.Saved += (_, status) => ShowStatus(status);
         _pages["pctime"] = _pcTime;
+        _holidays = new HolidaysPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
+        _holidays.Saved += (_, status) => ShowStatus(status);
+        _pages["holidays"] = _holidays;
         _phones = new PhonesPage(request => SendChecked(request with { Pin = _pin }), ShowMessage);
         _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
@@ -289,7 +293,7 @@ internal sealed class ParentForm : ChromeForm
                      ("websites", Theme.Glyph.Globe, "Websites"),
                      ("", "", "Times"),
                      ("schedule", Theme.Glyph.Calendar, GroupTimes), ("pctime", Theme.Glyph.Clock, PcHours.Name),
-                     ("homework", Theme.Glyph.Book, "Homework"),
+                     ("homework", Theme.Glyph.Book, "Homework"), ("holidays", Theme.Glyph.Party, "Holidays"),
                      ("", "", "Set up"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
@@ -813,7 +817,8 @@ internal sealed class ParentForm : ChromeForm
         else
         {
             _statusBadge.Set(Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight);
-            title = "Normal rules";
+            var holiday = s.SpecialDays.FirstOrDefault(d => d.From <= DateOnly.FromDateTime(DateTime.Today));
+            title = holiday is null ? "Normal rules" : $"{holiday.Name}: weekend times apply";
             sub = !s.PcAllowed ? (s.PcOpensAt is { } opens ? $"The PC is locked for your child until {Format.When(opens)}." : "The PC is locked for your child.")
                 : NormalLine(s.ClosedNow);
             if (s.PcAllowed && s.Next is { } next)
@@ -862,7 +867,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowNotInForce()
     {
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "handling" or "websites" or "webrules" or "schedule" or "homework" or "pctime";
+        var rulesPage = _page is "apps" or "handling" or "websites" or "webrules" or "schedule" or "homework" or "pctime" or "holidays";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -1485,6 +1490,7 @@ internal sealed class ParentForm : ChromeForm
         ShowGroups(status.Groups);
         _homeworkPage.ShowStatus(status);
         _pcTime.ShowStatus(status);
+        _holidays.ShowStatus(status);
         _phones.ShowStatus(status);
         var asks = Asks.From(status.PendingRequests);
         FillRequestRows(_requestRows, asks);
@@ -1742,7 +1748,7 @@ internal sealed class ParentForm : ChromeForm
         _groupApps.Text = apps.Count == 0
             ? $"Nothing in this group yet. On the Apps or Websites page, open an item's menu and pick {(AllDayNoLimit ? "this group" : "this group's times")}."
             : $"{apps.Count} in this group: {string.Join(", ", apps.Take(8))}{(apps.Count > 8 ? ", …" : "")}";
-        var weekend = DateTime.Now.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+        var weekend = DateTime.Now.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday || _last?.SpecialDays.Any(d => d.From <= DateOnly.FromDateTime(DateTime.Today)) == true;
         var limit = weekend && _weekendLimit.SelectedValue is int w && w != SameAsSchoolDays ? (w > 0 ? w : null) : ChosenLimit(_limit);
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.

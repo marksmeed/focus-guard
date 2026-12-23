@@ -433,7 +433,7 @@ internal sealed class SetupForm : Form
                     Title(Removing ? _notDeleted ? "FocusGuard is almost removed" : "FocusGuard is removed" : "All done");
                     Para(_resultText);
                     if (!Removing)
-                        Para("Look for the FocusGuard shield by the clock. Right-click it and choose Parent to sort apps and set times.");
+                        Para("Look for the FocusGuard shield by the clock. Click it and choose Parent sign-in to sort apps and set times.");
                 }
                 _next.Text = "Finish";
                 break;
