@@ -3,7 +3,7 @@
 import json, pathlib, shutil
 
 SITE = "https://focusguard.uk"
-UPDATED = "2026-12-21"  # Change this when the wording changes; it goes in sitemap.xml.
+UPDATED = "2026-12-23"  # Change this when the wording changes; it goes in sitemap.xml.
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
@@ -244,13 +244,18 @@ PARENT = '''
 </div></section>
 '''
 
-IDEAS = '''
+def ideas_list(status):
+    # The list lives in static/ideas.json: "progress" is being worked on, "done" is in the released version.
+    ideas = json.loads((ROOT / "static" / "ideas.json").read_text(encoding="utf-8"))
+    return "".join(f'<li>{TICK if status == "done" else I_CLOCK}<p><strong>{i["title"]}</strong><span>{i["note"]}</span></p></li>' for i in ideas if i["status"] == status)
+
+IDEAS = f'''
 <div class="page-head with-art"><div class="wrap"><div><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div><img class="head-art small-art" src="/assets/img/ideas-bulb.webp" width="360" height="364" alt=""></div></div>
 <section><div class="wrap cards two">
-  <div>
+  <div class="ideas-col">
     <h2>Share an idea</h2>
     <form id="idea-form" action="/api/idea.php" method="post">
-      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, different limits at weekends"></div>
+      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, a weekly summary by email"></div>
       <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000" placeholder="How would this help your family?"></textarea></div>
       <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">Only if you’d like a reply.</p></div>
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
@@ -258,9 +263,12 @@ IDEAS = '''
       <p class="form-msg" role="status"></p>
     </form>
   </div>
-  <div>
-    <h2>What is on the list so far?</h2>
-    <ul class="ideas-list" id="ideas-list"><li><span class="muted">Loading…</span></li></ul>
+  <div class="ideas-col">
+    <h2>What am I working on now?</h2>
+    <ul class="idea-notes">{ideas_list("progress")}</ul>
+    <h2>What has been added so far?</h2>
+    <p class="muted">All of these are in FocusGuard now. If yours isn’t here, please do send it to me.</p>
+    <ul class="idea-notes done">{ideas_list("done")}</ul>
   </div>
 </div></section>
 '''
@@ -359,7 +367,7 @@ PAGES = [
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
     ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
     ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app lets you answer requests for more time from an iPhone or Android phone. It is free and optional.", PARENT),
-    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
+    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what I am working on and what has been added so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
     ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),
