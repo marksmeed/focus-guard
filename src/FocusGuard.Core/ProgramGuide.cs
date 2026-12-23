@@ -88,6 +88,10 @@ public sealed record FoundItem
     /// <summary>The parent took it off the list to send.</summary>
     public bool LeftOut { get; init; }
     public bool Sent { get; init; }
+    /// <summary>Its name was sent, and FocusGuard's list has since said what it is.</summary>
+    public bool Answered { get; init; }
+    /// <summary>The Store hasn't said yet whether it is a game, so it isn't decided whether its name can be sent.</summary>
+    public bool StillLooking { get; init; }
 }
 
 /// <summary>Where a parent wants one program from the "What we found" page.</summary>

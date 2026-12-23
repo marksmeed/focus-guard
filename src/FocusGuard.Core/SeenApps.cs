@@ -28,15 +28,18 @@ public sealed record SeenApp
     public bool AutoSorted { get; init; }
     /// <summary>Left open until it is sorted, because it was running when the PC was checked.</summary>
     public bool Unchecked { get; init; }
-    /// <summary>Waiting for a parent to sort it.</summary>
+    /// <summary>Waiting for a parent to sort it. The same ones are under "Suggestions" and "You choose" on the "What we found" page.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsUnsorted => RuleId is null || Unchecked;
+    public bool IsUnsorted => (RuleId is null && !KeptOpen) || Unchecked;
     /// <summary>Never closed when it was last looked at: antivirus, or something the PC needs. Listed only on the "What we found" page.</summary>
     public bool KeptOpen { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
     /// <summary>FocusGuard keeps it from starting with the PC. Worked out each time for the Parent panel, not saved.</summary>
     public bool StartupStopped { get; init; }
+    /// <summary>For one FocusGuard doesn't know: where its name has got to. Worked out each time for the Parent panel, not saved.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public NameStatus? Name { get; init; }
 }
 
 /// <summary>A program found in the Start menu or among Store apps.</summary>

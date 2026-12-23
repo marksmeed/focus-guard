@@ -148,6 +148,7 @@ internal sealed class FoundPage : UserControl
     {
         _status = status;
         _list.Groups = status.Groups;
+        _list.SendingNames = (status.SendUnknown, status.SendUnknownFrom);
         Fill();
     }
 
@@ -212,7 +213,7 @@ internal sealed class FoundPage : UserControl
 
     private static bool IsIn(View view, FoundItem item) => view switch
     {
-        View.ToSend => item.Send is not null,
+        View.ToSend => item.Send is not null || item.Answered,
         View.LeftOpen => IsLeftOpen(item),
         _ => ViewOf(item) == view,
     };
@@ -259,7 +260,7 @@ internal sealed class FoundPage : UserControl
         ShowHelp();
         var ready = _items.Count(i => ViewOf(i) == View.Suggestions);
         var open = _items.Count(i => ViewOf(i) == View.YouChoose);
-        _summary.Text = _view == View.ToSend ? "This is everything that is sent about each program. Nothing says whose PC it is."
+        _summary.Text = _view == View.ToSend ? "Everything that is sent, and where each name has got to. Nothing says whose PC it is."
             : _loading && _items.Count == 0 ? "Looking at the programs on this PC. The first time can take a minute."
             : _items.Count == 0 ? "" :
             (ready == 0 ? "There is nothing to accept." : ready == 1 ? "1 suggestion is ready to accept." : $"{ready} suggestions are ready to accept.") +
@@ -305,6 +306,8 @@ internal sealed class FoundPage : UserControl
             _ when _items.Count == 0 => "",
             View.LeftOpen when save.Count > 0 => "These were running, so they stay open until you choose. Not sure? Press Accept all, and leave any that have no suggestion.",
             View.LeftOpen => "These were running, so they stay open until you choose. Pick for any you know, and leave the rest.",
+            View.YouChoose when _status is { SendUnknown: true, Learning: not null } => "You don’t have to choose. We look up the names sent to us, and any answer shows here. When you start blocking, programs that are running stay open until they’re sorted.",
+            View.YouChoose when _status?.SendUnknown == true => "You don’t have to choose. We look up the names sent to us, and any answer shows here. The ones that blocking would close say so.",
             View.YouChoose when _status?.Learning is not null => "You can leave these for now. When you start blocking, any that are running stay open until you sort them.",
             View.YouChoose => "Choose for any you know, and leave the rest. The ones that blocking would close say so.",
             View.Sorted => "These are already on a list, or this PC needs them.",
@@ -315,22 +318,26 @@ internal sealed class FoundPage : UserControl
         };
     }
 
-    /// <summary>Says what the names are for and whether they are being sent. Gone once there is nothing left to send.</summary>
+    /// <summary>Says what the names are for and whether they are being sent. Gone once there is nothing to send or wait for.</summary>
     private void ShowHelp()
     {
         var left = _items.Count(i => i is { Send: not null, Sent: false, LeftOut: false });
-        var show = left > 0 && _view != View.ToSend;
-        _helpTitle.Text = left == 1 ? "1 program FocusGuard doesn’t recognise yet" : $"{left} programs FocusGuard doesn’t recognise yet";
-        var names = left == 1 ? "Its name" : "Their names";
+        var sent = _items.Count(i => i is { Send: not null, Sent: true });
+        var show = left + sent > 0 && _view != View.ToSend;
+        var one = left + sent == 1;
+        _helpTitle.Text = one ? "FocusGuard doesn’t know 1 program yet" : $"FocusGuard doesn’t know {left + sent} programs yet";
+        var (names, they) = left == 1 ? ("Its name", "it is") : ("Their names", "they are");
         _helpText.Text = _status switch
         {
-            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"{names} will be sent to us from {Format.When(from)}. You can take off any you’d rather keep before then.",
-            { SendUnknown: true } => $"{names} {(left == 1 ? "is" : "are")} being sent to us, {(left == 1 ? "" : "one at a time, ")}so we can teach FocusGuard what {(left == 1 ? "it is" : "they are")}.",
-            _ => $"Send us {names.ToLowerInvariant()} and we’ll teach FocusGuard what {(left == 1 ? "it is" : "they are")}. Nothing is sent until you say so.",
+            _ when left == 0 => $"{(one ? "Its name was" : "Their names were")} sent to us. Any answer will show here, and you don’t have to do anything.",
+            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"{names} will be sent to us after {Format.When(from)}. You can take off any you’d rather keep before then.",
+            { SendUnknown: true } when sent > 0 => $"{sent} sent and waiting for an answer, {left} still to send. You don’t have to do anything.",
+            { SendUnknown: true } => $"{names} will be sent to us one at a time, so we can teach FocusGuard what {they}.",
+            _ => $"Send us {names.ToLowerInvariant()} and we’ll teach FocusGuard what {they}. Nothing is sent until you say so.",
         };
         _help.Visible = show;
         _rows.RowStyles[5].Height = show ? HelpHeight : 0;
-        _rows.RowStyles[4].Height = _view == View.ToSend ? 84 : 64; // What it says there needs a third line in a small window.
+        _rows.RowStyles[4].Height = _view is View.ToSend or View.YouChoose ? 84 : 64; // What it says there needs a third line in a small window.
     }
 
     private async Task AcceptAsync()
@@ -382,8 +389,8 @@ internal sealed class FoundList : Control
 {
     private const int RowHeight = 68;
     private const int ChoiceWidth = 200;
-    /// <summary>Added when what a program does needs a second line.</summary>
-    private const int SecondLine = 19;
+    /// <summary>Added for a second and a third line of what a program does.</summary>
+    private const int MoreLine = 19;
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5, Visible = false };
     private readonly ToolTip _tip = new() { InitialDelay = 600, ReshowDelay = 200 };
@@ -406,6 +413,13 @@ internal sealed class FoundList : Control
     /// <summary>Shows what would be sent about each program.</summary>
     public bool Sending { get; set; }
     public string EmptyText { get; set; } = "";
+    /// <summary>Whether names are sent, and from when.</summary>
+    public (bool? On, DateTimeOffset? From) SendingNames { get; set; }
+
+    private NameStatus StageOf(FoundItem item) => UnknownPrograms.StageOf(item, SendingNames.On, SendingNames.From);
+
+    /// <summary>What it does, and where its name has got to when FocusGuard doesn't know it.</summary>
+    private string TextFor(FoundItem item) => item.Decided && !item.Answered ? item.What : $"{item.What} {Format.Of(StageOf(item), item.Company is not null)}".TrimEnd();
 
     public event EventHandler<FoundPickedEventArgs>? Picked;
     public event EventHandler<FoundItem>? NotRight;
@@ -439,8 +453,8 @@ internal sealed class FoundList : Control
         _tops = new int[_rows.Count + 1];
         for (var i = 0; i < _rows.Count; i++)
         {
-            var wraps = !Sending && TextRenderer.MeasureText(_rows[i].Item.What, Theme.Body, Size.Empty, TextFormatFlags.NoPrefix).Width > room;
-            _tops[i + 1] = _tops[i] + RowHeight + (wraps ? SecondLine : 0);
+            var more = Sending ? 0 : TextRenderer.MeasureText(TextFor(_rows[i].Item), Theme.Body, new Size(Math.Max(1, room), 0), TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak).Height / Theme.Body.Height - 1;
+            _tops[i + 1] = _tops[i] + RowHeight + Math.Clamp(more, 0, 2) * MoreLine;
         }
         return _tops[^1];
     }
@@ -473,7 +487,7 @@ internal sealed class FoundList : Control
     /// <summary>What to press to choose: the box with the menu, or "Take off" in the list to send.</summary>
     private Rectangle PressBounds(int i) => Sending ? NotRightBounds(RowBounds(i)) : ChoiceBounds(RowBounds(i));
 
-    private bool CanChoose(FoundItem item) => Sending ? !item.Sent : !item.AlwaysOpen;
+    private bool CanChoose(FoundItem item) => Sending ? !item.Sent && !item.Answered : !item.AlwaysOpen;
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -483,8 +497,8 @@ internal sealed class FoundList : Control
             ? Cursors.Hand : Cursors.Default;
         if (i == _hover) return;
         _hover = i;
-        // Two lines may be too few in a narrow window, so the tip has all of it.
-        _tip.SetToolTip(this, i < 0 ? "" : Sending ? "" : $"{_rows[i].Item.What}{Environment.NewLine}{_rows[i].Item.Path}");
+        // Three lines may be too few in a narrow window, so the tip has all of it.
+        _tip.SetToolTip(this, i < 0 ? "" : Sending ? "" : $"{TextFor(_rows[i].Item)}{Environment.NewLine}{_rows[i].Item.Path}");
         Invalidate();
     }
 
@@ -524,9 +538,17 @@ internal sealed class FoundList : Control
     private (Color Fore, Color Back, string Text) Pill(FoundItem item, (Group Group, string? GroupId)? choice)
     {
         if (Sending)
-            return item.Sent ? (Theme.Ok, Theme.OkBg, "Sent") : item.LeftOut ? (Theme.Neutral, Theme.NeutralBg, "Won’t be sent") : (Theme.Ok, Theme.OkBg, "On the list to send");
+            return StageOf(item) switch
+            {
+                { Stage: NameStage.Answered } => (Theme.Ok, Theme.OkBg, "Answered"),
+                { Stage: NameStage.Waiting } => (Theme.Warn, Theme.WarnBg, "Waiting for an answer"),
+                { Stage: NameStage.LeftOut } => (Theme.Neutral, Theme.NeutralBg, "Won’t be sent"),
+                { Stage: NameStage.Due, Due: { } due } when due > DateTimeOffset.Now => (Theme.Ok, Theme.OkBg, $"Sends after {Format.When(due)}"),
+                { Stage: NameStage.Due } => (Theme.Ok, Theme.OkBg, "Waiting to be sent"),
+                _ => (Theme.Neutral, Theme.NeutralBg, "Not sent"),
+            };
         if (item.AlwaysOpen) return (Theme.Ok, Theme.OkBg, "Always open");
-        if (choice is not { } c) return (Theme.Neutral, Theme.NeutralBg, "Choose…");
+        if (choice is not { } c) return (Theme.Neutral, Theme.NeutralBg, StageOf(item).CanWait ? "You can wait" : "Choose…");
         return c.Group switch
         {
             Group.Always => (Theme.Ok, Theme.OkBg, "Leave open"),
@@ -561,16 +583,16 @@ internal sealed class FoundList : Control
 
             var x = row.X + TextLeft;
             var width = ChoiceBounds(row).X - x - 12;
-            var name = Sending ? item.Send!.Name : item.Name;
-            var company = Sending ? item.Send!.Company : item.Company ?? "No company has signed it";
+            var name = item is { Send: { } sent } && Sending ? sent.Name : item.Name;
+            var company = item.Company ?? "No company has signed it";
             // Two programs of one name, such as Firefox and its private window: the file tells them apart.
             if (!Sending && _sameName.Contains(item.Name)) company = $"{Path.GetFileName(item.Path)}, {company}";
             var nameWidth = Math.Min(width, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
             TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(x, row.Y + 5, nameWidth, 22), Theme.Text, line);
             if (width - nameWidth > 60) TextRenderer.DrawText(g, company, Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
-            var (what, note) = Sending
-                ? ($"{(item.Send!.Version.Length > 0 ? $"Version {item.Send.Version}. " : "")}Kind of folder: {item.Send.Folder}", $"File fingerprint: {item.Send.Sha256}")
-                : (item.What, item.WouldClose && !item.Decided ? "Blocking would close this one" : "");
+            var (what, note) = Sending && item.Send is null ? (item.What, "This is on FocusGuard’s list now")
+                : Sending ? ($"{(item.Send!.Version.Length > 0 ? $"Version {item.Send.Version}. " : "")}Kind of folder: {item.Send.Folder}", $"File fingerprint: {item.Send.Sha256}")
+                : (TextFor(item), item.WouldClose && !item.Decided ? "Blocking would close this one" : "");
             TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, row.Height - 48), Theme.Text, row.Height > RowHeight ? lines : line);
             TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Sending ? Theme.TextSecondary : Theme.Warn, line);
 

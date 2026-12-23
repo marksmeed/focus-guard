@@ -61,6 +61,13 @@ internal static class ProgramFiles
     public static string? OwnName(string path) => VersionInfo(path) is { } v
         ? !string.IsNullOrWhiteSpace(v.FileDescription) ? v.FileDescription : string.IsNullOrWhiteSpace(v.ProductName) ? null : v.ProductName : null;
 
+    /// <summary>
+    /// True for a program that was removed, or replaced by a newer version in another folder. One on a drive that isn't
+    /// there now, such as a USB stick, or on another computer may come back.
+    /// </summary>
+    public static bool IsGone(string path) =>
+        !path.StartsWith(@"\\", StringComparison.Ordinal) && !File.Exists(path) && Path.GetPathRoot(path) is { Length: > 0 } drive && Directory.Exists(drive);
+
     public static string? FileVersion(string path) => VersionInfo(path)?.FileVersion;
 
     /// <summary>The programs Windows is running as protected antivirus, looked up at most every 10 seconds.</summary>

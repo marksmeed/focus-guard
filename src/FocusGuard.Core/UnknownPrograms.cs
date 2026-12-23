@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace FocusGuard.Core;
@@ -5,6 +6,31 @@ namespace FocusGuard.Core;
 /// <summary>Everything FocusGuard is told about a program it doesn't know, when a parent has said yes to sending.</summary>
 /// <param name="Folder">The kind of folder it is in, e.g. "Program Files", never the folder itself.</param>
 public sealed record UnknownProgram(string Name, string Company, string Version, string Folder, string Sha256);
+
+/// <summary>Where the name of a program FocusGuard doesn't know has got to.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum NameStage
+{
+    /// <summary>Nothing to say: it is known, or a parent has sorted it.</summary>
+    None,
+    /// <summary>Never sent: no company signed it, or its details may say whose PC it is.</summary>
+    Private,
+    /// <summary>It could be sent, but the parent hasn't said yes to sending.</summary>
+    Off,
+    /// <summary>The parent took it off the list.</summary>
+    LeftOut,
+    /// <summary>To be sent, not before <see cref="NameStatus.Due"/>.</summary>
+    Due,
+    /// <summary>Sent, and nothing on FocusGuard's list says what it is yet.</summary>
+    Waiting,
+    Answered,
+}
+
+public sealed record NameStatus(NameStage Stage, DateTimeOffset? Due = null)
+{
+    /// <summary>Whether a parent can leave it to be looked up.</summary>
+    [JsonIgnore] public bool CanWait => Stage is NameStage.Due or NameStage.Waiting;
+}
 
 /// <summary>
 /// Decides which unknown programs may be sent, and what about them. Nothing here says whose PC it is. Programs that no
@@ -21,7 +47,7 @@ public static class UnknownPrograms
     {
         if (Signers.Organisation(publisher) is not { Length: > 1 } company || sha256 is not { Length: 64 }) return null;
         var exe = path.Replace('/', '\\').Split('\\').Last();
-        var name = OneLine(string.IsNullOrWhiteSpace(displayName) ? exe : displayName);
+        var name = NameOf(path, displayName);
         var program = new UnknownProgram(name, OneLine(company), VersionOnly(version), FolderKind(path, folders), sha256.ToLowerInvariant());
         // The file's own name isn't sent, but one with a person's name in it is most likely their own project.
         return IsPersonal(program.Name, people) || IsPersonal(program.Company, people) || IsPersonal(exe, people) || name.IndexOfAny(new[] { '\\', '/' }) >= 0
@@ -45,7 +71,30 @@ public static class UnknownPrograms
     }
 
     /// <summary>What a program is remembered by once it has been sent, so each goes once from a PC.</summary>
-    public static string Key(UnknownProgram program) => $"{program.Name}|{program.Company}".ToLowerInvariant();
+    public static string Key(UnknownProgram program) => Key(program.Name, program.Company);
+
+    /// <summary>The same for a program that is known by now, so there is nothing to send. Null when no company signed it.</summary>
+    public static string? KeyOf(string path, string? displayName, string? publisher) =>
+        Signers.Organisation(publisher) is { } company ? Key(NameOf(path, displayName), OneLine(company)) : null;
+
+    private static string Key(string name, string company) => $"{name}|{company}".ToLowerInvariant();
+
+    private static string NameOf(string path, string? displayName) =>
+        OneLine(string.IsNullOrWhiteSpace(displayName) ? path.Replace('/', '\\').Split('\\').Last() : displayName);
+
+    /// <summary>Where a program's name has got to, worked out on this PC from what it has sent and the list it downloads.</summary>
+    /// <param name="sending">Whether the parent said yes to sending, and <paramref name="from"/> when it may start.</param>
+    public static NameStatus StageOf(FoundItem item, bool? sending, DateTimeOffset? from)
+    {
+        if (item.Answered) return new(NameStage.Answered);
+        if (item.Known || item.Decided || item.AlwaysOpen || item.StillLooking) return new(NameStage.None);
+        if (item.Send is null) return new(NameStage.Private);
+        if (item.Sent) return new(NameStage.Waiting);
+        if (item.LeftOut) return new(NameStage.LeftOut);
+        if (sending != true) return new(NameStage.Off);
+        var listed = item.ListedAt + Wait;
+        return new(NameStage.Due, listed > from || from is null ? listed : from);
+    }
 
     /// <summary>The next one to send, picked at random. One at a time, so what a PC has doesn't arrive together.</summary>
     public static UnknownProgram? Next(IEnumerable<FoundItem> items, IReadOnlySet<string> sent, Random random, DateTimeOffset now) =>

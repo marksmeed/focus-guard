@@ -244,7 +244,10 @@ internal sealed class AppList : UserControl
         // What a parent chose on the Homework page, where it isn't what the coloured label says.
         if (app is { Group: Group.Blocked, InHomework: true }) sub += " · works in homework mode";
         if (app is { Group: Group.Always, InHomework: false, RuleId: not null }) sub += " · closed in homework mode";
-        if (app.Unchecked) sub += " · left open until you sort it";
+        if (app.Name is { Stage: NameStage.Waiting }) sub += " · name sent, waiting for an answer";
+        else if (app.Name is { Stage: NameStage.Due, Due: { } due } && due > DateTimeOffset.Now) sub += $" · name to be sent after {Format.When(due)}";
+        else if (app.Name is { Stage: NameStage.Due }) sub += " · name waiting to be sent";
+        else if (app.Unchecked) sub += " · left open until you sort it";
         return sub;
     }
 
@@ -252,6 +255,8 @@ internal sealed class AppList : UserControl
     {
         var lines = new List<string> { Websites ? app.ExeName : app.Path };
         if (!Websites && app.RuleName is { } rule) lines.Add($"Rule: {rule}");
+        if (app.Unchecked) lines.Add("It was running when FocusGuard checked, so it stays open until it’s sorted.");
+        if (app.Name is { CanWait: true } name) lines.Add($"{Format.Of(name, signed: true)} You don’t have to choose now.");
         if (app.Starts > 0)
         {
             lines.Add($"Opened {app.Starts} time{(app.Starts == 1 ? "" : "s")}");

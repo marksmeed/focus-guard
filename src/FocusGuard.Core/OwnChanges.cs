@@ -84,12 +84,12 @@ public static class OwnChanges
         new(now, ActivityType.Changed, $"School websites updated to version {after.Version}", Added(before.Sites, after.Sites) ?? Corrections);
 
     /// <summary>For programs that stay open because a newer list knows them.</summary>
-    /// <param name="wereWaiting">They were marked "Not checked yet". Otherwise they were being closed.</param>
+    /// <param name="wereWaiting">They were marked "Open for now". Otherwise they were being closed.</param>
     public static ActivityEntry NowKnown(IReadOnlyCollection<string> names, bool wereWaiting, DateTimeOffset now)
     {
         var several = names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() > 1;
         return new(now, ActivityType.Changed, $"{StartupApps.Names(names)} can stay open",
-            $"FocusGuard's list now says {(several ? "they're parts" : "it's a part")} the PC needs{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201CNot checked yet\u201D" : "")}");
+            $"FocusGuard's list now says {(several ? "they're parts" : "it's a part")} the PC needs{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
     }
 
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>

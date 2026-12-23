@@ -17,6 +17,19 @@ internal static class Format
         return local.ToString("ddd HH:mm");
     }
 
+    /// <summary>Where a program's name has got to, for the parent. Empty when there is nothing to say.</summary>
+    public static string Of(NameStatus name, bool signed) => name.Stage switch
+    {
+        NameStage.Private => signed ? "Its name isn’t sent, because it may be private." : "No company has signed it, so its name isn’t sent.",
+        NameStage.Off => "Its name isn’t sent, because sending is off.",
+        NameStage.LeftOut => "You took its name off the list, so it isn’t sent.",
+        NameStage.Due when name.Due > DateTimeOffset.Now => $"Its name will be sent to us after {When(name.Due.Value)}.",
+        NameStage.Due => "Its name is waiting its turn to be sent to us.",
+        NameStage.Waiting => "Its name was sent to us and is waiting for an answer.",
+        NameStage.Answered => "We looked this one up after its name was sent.",
+        _ => "",
+    };
+
     /// <summary>"Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."</summary>
     public static string EndsAt(DateTimeOffset at)
     {

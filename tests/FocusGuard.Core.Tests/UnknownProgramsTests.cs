@@ -55,6 +55,45 @@ public class UnknownProgramsTests
     [InlineData(@"D:\Sam\secret\a.exe", "Another folder")]
     public void FoldersAreOnlyAKind(string path, string kind) => Assert.Equal(kind, UnknownPrograms.FolderKind(path, Folders));
 
+    private static readonly DateTimeOffset Listed = new(2026, 12, 23, 9, 0, 0, TimeSpan.Zero);
+
+    private static NameStatus Stage(Func<FoundItem, FoundItem> change, bool? sending = true, DateTimeOffset? from = null) =>
+        UnknownPrograms.StageOf(change(new FoundItem { Send = From(), ListedAt = Listed }), sending, from ?? Listed);
+
+    [Fact]
+    public void ANameSaysWhereItHasGotTo()
+    {
+        Assert.Equal(new NameStatus(NameStage.Due, Listed.AddDays(1)), Stage(i => i));
+        Assert.Equal(new NameStatus(NameStage.Due, Listed.AddDays(3)), Stage(i => i, from: Listed.AddDays(3)));
+        Assert.Equal(NameStage.Waiting, Stage(i => i with { Sent = true }).Stage);
+        Assert.Equal(NameStage.Waiting, Stage(i => i with { Sent = true }, sending: false).Stage);
+        Assert.Equal(NameStage.Answered, Stage(i => i with { Send = null, Known = true, Answered = true }).Stage);
+    }
+
+    [Fact]
+    public void ANameThatIsNotSentSaysWhy()
+    {
+        Assert.Equal(NameStage.Off, Stage(i => i, sending: false).Stage);
+        Assert.Equal(NameStage.Off, Stage(i => i, sending: null).Stage);
+        Assert.Equal(NameStage.LeftOut, Stage(i => i with { LeftOut = true }).Stage);
+        Assert.Equal(NameStage.Private, Stage(i => i with { Send = null }).Stage);
+        Assert.Equal(NameStage.None, Stage(i => i with { Send = null, StillLooking = true }).Stage);
+        Assert.Equal(NameStage.None, Stage(i => i with { Send = null, Known = true }).Stage);
+    }
+
+    [Fact]
+    public void AProgramThatIsKnownByNowIsRememberedByTheSameKey() =>
+        Assert.Equal(UnknownPrograms.Key(From()!), UnknownPrograms.KeyOf(@"C:\Other\thing.exe", "Thing", Signed));
+
+    [Fact]
+    public void OnlyAppsWithSomethingToSortCountAsNew()
+    {
+        Assert.True(new SeenApp().IsUnsorted);
+        Assert.False(new SeenApp { KeptOpen = true }.IsUnsorted);
+        Assert.False(new SeenApp { RuleId = "a" }.IsUnsorted);
+        Assert.True(new SeenApp { RuleId = "a", Unchecked = true }.IsUnsorted);
+    }
+
     [Fact]
     public void TheyAreSentOneAtATimeAndEachOnlyOnce()
     {
