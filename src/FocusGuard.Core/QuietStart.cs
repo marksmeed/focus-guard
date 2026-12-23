@@ -1,9 +1,19 @@
 namespace FocusGuard.Core;
 
+public enum StartedBy
+{
+    /// <summary>Opened from the desktop, the Start menu or the taskbar.</summary>
+    Person,
+    /// <summary>Started by Windows, for example at a set time to look for updates.</summary>
+    Windows,
+    /// <summary>Started by another program, or by one that has gone.</summary>
+    Program,
+}
+
 /// <summary>
-/// Many programs start by themselves in the first minutes after signing in. The ones the rules don't allow are closed
-/// without a countdown or a pop-up each, and the child gets one short message about all of them instead. An app the child
-/// opens is still explained the usual way. Everything closed is in Activity either way.
+/// Many programs start by themselves, most of them in the first minutes after signing in. The ones the rules don't allow
+/// are closed without a countdown or a pop-up each, and the child gets one short message instead. An app the child opens
+/// is still explained the usual way. Everything closed is in Activity either way.
 /// </summary>
 public sealed class QuietStart
 {
@@ -23,15 +33,20 @@ public sealed class QuietStart
     /// <param name="listed">The parent has a rule for it, so the child probably knows it by name.</param>
     /// <param name="signedInAt">When the person signed in. Null when Windows didn't say: then nothing is quiet.</param>
     /// <param name="startedAt">When the program started.</param>
-    /// <param name="openedByPerson">True when it was opened from the desktop, the Start menu or the taskbar.</param>
-    public bool Applies(int processId, string path, bool listed, DateTime? signedInAt, DateTime? startedAt, DateTime now, Func<bool> openedByPerson)
+    /// <param name="startedBy">What started it. Only asked when it matters.</param>
+    public bool Applies(int processId, string path, bool listed, DateTime? signedInAt, DateTime? startedAt, DateTime now, Func<StartedBy> startedBy)
     {
         if (signedInAt is not { } signedIn || startedAt is not { } started || started < signedIn || _wasOpen.Contains(processId)) return false;
-        // A helper that starts itself again each time it is closed stays quiet until the next time someone signs in.
         var key = $"{signedIn.Ticks}|{path}";
         var startingUp = now >= signedIn && now - signedIn <= Window;
-        if (!startingUp && !_closed.Contains(key)) return false;
-        if (started - signedIn > Settling && (listed || openedByPerson())) return false;
+        if (!(startingUp && started - signedIn <= Settling))
+        {
+            if (listed) return false;
+            var by = startedBy();
+            if (by == StartedBy.Person) return false;
+            // A helper that another one starts again each time it is closed stays quiet until the next time someone signs in.
+            if (by == StartedBy.Program && !startingUp && !_closed.Contains(key)) return false;
+        }
         if (_closed.Count > 1000) _closed.Clear();
         _closed.Add(key);
         return true;
@@ -40,9 +55,9 @@ public sealed class QuietStart
     /// <summary>Forgets programs that have closed.</summary>
     public void KeepOnly(IReadOnlySet<int> running) => _wasOpen.IntersectWith(running);
 
-    /// <summary>The one message, e.g. "FocusGuard closed 6 programs that started by themselves…".</summary>
+    /// <summary>The one message, e.g. "FocusGuard closed 6 programs that started by themselves."</summary>
     public static string Message(int programs) =>
-        $"FocusGuard closed {(programs == 1 ? "a program" : $"{programs} programs")} that started with the PC. You don't need to do anything.";
+        $"FocusGuard closed {(programs == 1 ? "a program that started by itself" : $"{programs} programs that started by themselves")}. You don't need to do anything.";
 }
 
 /// <summary>Decides when the tray shows that one message: once things have settled, and once each time someone signs in.</summary>

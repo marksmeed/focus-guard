@@ -7,21 +7,21 @@ public class QuietStartTests
     private static readonly DateTime SignedIn = new(2026, 12, 23, 8, 0, 0, DateTimeKind.Utc);
     private const string Helper = @"C:\Program Files\Maker\Helper.exe";
 
-    private static bool Applies(QuietStart quiet, int startedAfter, int? lookedAfter = null, bool listed = false, bool byPerson = false, int id = 1, string path = Helper) =>
-        quiet.Applies(id, path, listed, SignedIn, SignedIn.AddSeconds(startedAfter), SignedIn.AddSeconds(lookedAfter ?? startedAfter + 1), () => byPerson);
+    private static bool Applies(QuietStart quiet, int startedAfter, int? lookedAfter = null, bool listed = false, StartedBy by = StartedBy.Program, int id = 1, string path = Helper) =>
+        quiet.Applies(id, path, listed, SignedIn, SignedIn.AddSeconds(startedAfter), SignedIn.AddSeconds(lookedAfter ?? startedAfter + 1), () => by);
 
     [Fact]
     public void What_starts_with_the_pc_is_closed_quietly()
     {
         Assert.True(Applies(new QuietStart(), 20));
-        Assert.True(Applies(new QuietStart(), 20, listed: true, byPerson: true)); // Windows opens start-up apps from the desktop too
+        Assert.True(Applies(new QuietStart(), 20, listed: true, by: StartedBy.Person)); // Windows opens start-up apps from the desktop too
         Assert.True(Applies(new QuietStart(), 240)); // a slow helper
     }
 
     [Fact]
     public void An_app_the_child_opens_is_explained()
     {
-        Assert.False(Applies(new QuietStart(), 120, byPerson: true));
+        Assert.False(Applies(new QuietStart(), 120, by: StartedBy.Person));
         Assert.False(Applies(new QuietStart(), 120, listed: true)); // a blocked game, opened from its launcher
     }
 
@@ -32,8 +32,15 @@ public class QuietStartTests
         Assert.False(Applies(quiet, 3600));
         Assert.True(Applies(quiet, 30));
         Assert.True(Applies(quiet, 3600));
-        Assert.False(Applies(quiet, 3700, byPerson: true));
+        Assert.False(Applies(quiet, 3700, by: StartedBy.Person));
         Assert.False(Applies(quiet, 3700, path: @"C:\Games\Other.exe"));
+    }
+
+    [Fact]
+    public void What_windows_starts_is_quiet_at_any_time_unless_the_parent_has_a_rule_for_it()
+    {
+        Assert.True(Applies(new QuietStart(), 7200, by: StartedBy.Windows)); // an updater, at its set time
+        Assert.False(Applies(new QuietStart(), 7200, listed: true, by: StartedBy.Windows));
     }
 
     [Fact]
@@ -50,8 +57,8 @@ public class QuietStartTests
     public void Nothing_is_quiet_when_the_sign_in_time_is_not_known_or_does_not_fit()
     {
         var quiet = new QuietStart();
-        Assert.False(quiet.Applies(1, Helper, false, null, SignedIn, SignedIn, () => false));
-        Assert.False(quiet.Applies(1, Helper, false, SignedIn, null, SignedIn, () => false));
+        Assert.False(quiet.Applies(1, Helper, false, null, SignedIn, SignedIn, () => StartedBy.Program));
+        Assert.False(quiet.Applies(1, Helper, false, SignedIn, null, SignedIn, () => StartedBy.Program));
         Assert.False(Applies(quiet, -5, 10));
         Assert.False(Applies(quiet, 20, -10));
     }

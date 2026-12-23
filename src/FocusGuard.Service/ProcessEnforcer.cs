@@ -86,6 +86,8 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly GraceTracker _grace = new();
     private readonly QuietStart _quiet = new();
     private static readonly string Desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
+    /// <summary>Runs Windows' own services, the Task Scheduler among them.</summary>
+    private static readonly string ServiceHost = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "svchost.exe");
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
     public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
@@ -221,11 +223,11 @@ public sealed class ProcessEnforcer : BackgroundService
                     continue;
                 }
 
-                // Programs that start by themselves after signing in are closed without a countdown or a pop-up each.
+                // Programs that start by themselves are closed without a countdown or a pop-up each.
                 if (!signedInAt.TryGetValue(process.SessionId, out var signedIn))
                     signedInAt[process.SessionId] = signedIn = NativeMethods.GetSignInTime(process.SessionId);
                 if (_quiet.Applies(process.Id, path, rule is not null, signedIn, NativeMethods.GetProcessStart(process.Id), DateTime.UtcNow,
-                        () => OpenedByPerson(process.Id, path)))
+                        () => StarterOf(process.Id, path)))
                 {
                     Close(process, app, decision, now, quiet: true);
                     continue;
@@ -294,12 +296,17 @@ public sealed class ProcessEnforcer : BackgroundService
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
     }
 
-    /// <summary>
-    /// Opened from the desktop, the Start menu or the taskbar. Windows itself starts Store apps, so one of those may have been.
-    /// </summary>
-    private static bool OpenedByPerson(int processId, string path) =>
-        path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase) ||
-        (ProgramFiles.Starter(processId, _ => false) is var (_, starter) && string.Equals(starter, Desktop, StringComparison.OrdinalIgnoreCase));
+    private static StartedBy StarterOf(int processId, string path)
+    {
+        // Nobody opens a WebView2 themselves: it is the web part of some other program, which is explained by its own name.
+        if (PcHelpers.IsWebView(path)) return StartedBy.Windows;
+        // Windows starts Store apps for the person, so there is no telling. Better one message too many.
+        if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) return StartedBy.Person;
+        if (ProgramFiles.Starter(processId, _ => false) is not var (_, starter)) return StartedBy.Program;
+        return Is(starter, Desktop) ? StartedBy.Person : Is(starter, ServiceHost) ? StartedBy.Windows : StartedBy.Program;
+
+        static bool Is(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
+    }
 
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false)
     {
