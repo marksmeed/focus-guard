@@ -19,6 +19,8 @@ internal sealed class ParentForm : ChromeForm
 
     // Shell
     private readonly Panel _content = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(24, 0, 24, 8) };
+    private readonly DonateBar _donateBar = new() { Visible = false };
+    private readonly Panel _contentHost = new() { Dock = DockStyle.Fill, BackColor = Theme.WindowBg };
     private readonly Label _toast = new() { Dock = DockStyle.Bottom, Height = 26, TextAlign = ContentAlignment.MiddleLeft, Font = Theme.Body, BackColor = Theme.WindowBg };
     private readonly System.Windows.Forms.Timer _toastTimer = new() { Interval = 6000 };
     private readonly List<NavItem> _nav = new();
@@ -239,7 +241,11 @@ internal sealed class ParentForm : ChromeForm
         _notInForceFix.Click += async (_, _) => { if (_notInForceAction is { } fix) await fix(); };
         _content.Controls.Add(_notInForce);
 
-        Controls.Add(_content);
+        // The page area, with the donation bar below it on Now: outside the page's padding and scrolling, full width.
+        _donateBar.Donate += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        _contentHost.Controls.Add(_content);
+        _contentHost.Controls.Add(_donateBar);
+        Controls.Add(_contentHost);
         Controls.Add(BuildNav());
         AddCaptionButtons();
         DragFrom(_content);
@@ -352,7 +358,7 @@ internal sealed class ParentForm : ChromeForm
         DragFrom(strip);
         Controls.Add(strip);
         strip.BringToFront();
-        _content.BringToFront();
+        _contentHost.BringToFront();
     }
 
     /// <summary>The page of each group's times, which hold websites as well as apps.</summary>
@@ -362,6 +368,7 @@ internal sealed class ParentForm : ChromeForm
     {
         _idle.Reset();
         foreach (var (k, page) in _pages) page.Visible = k == key;
+        _donateBar.Visible = key == "now";
         _page = key;
         if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
         ShowNotInForce();
@@ -541,15 +548,6 @@ internal sealed class ParentForm : ChromeForm
         _nowRequests.Controls.Add(_nowRequestRows);
         _nowRequests.Controls.Add(reqHeader);
 
-        // One quiet line for parents; the child never sees the Parent panel.
-        var donateRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Padding = new Padding(2, 4, 0, 0) };
-        // Mark wanted this to stand out more: body-size words and a bold link, on one line so the requests keep their room.
-        var free = Theme.Label("FocusGuard is free. If it helps your family, please", Theme.Body, Theme.Text);
-        free.Margin = Padding.Empty;
-        var donate = new LinkLabel { Text = "make a donation", AutoSize = true, Font = Theme.BodyBold, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = Padding.Empty };
-        donate.LinkClicked += (_, _) => OpenLink("https://focusguard.uk/donate.html");
-        donateRow.Controls.Add(free);
-        donateRow.Controls.Add(donate);
 
         // Title and Hide on the first line, the four steps on the second, so it fits the smallest window.
         var gsHeader = _gettingStartedHeader;
@@ -563,7 +561,7 @@ internal sealed class ParentForm : ChromeForm
         _gettingStarted.Controls.Add(gsHeader);
         _gettingStarted.Visible = false;
         var page = Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 104), (_gettingStarted, SizeType.Absolute, 0),
-            (today, SizeType.Absolute, 52), (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
+            (today, SizeType.Absolute, 52), (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100));
         _statusRow = page.RowStyles[1];
         _gettingStartedRow = page.RowStyles[2];
         _nowPage = page;
@@ -633,8 +631,21 @@ internal sealed class ParentForm : ChromeForm
             _nowPage.HorizontalScroll.Enabled = false;
             _nowPage.HorizontalScroll.Visible = false;
             _nowPage.AutoScroll = true;
+            _nowPage.Layout += (_, _) => KeepNowClearOfScrollBar();
         }
         _nowPage.AutoScrollMinSize = _hasRequests ? new Size(0, LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0)) : Size.Empty;
+        KeepNowClearOfScrollBar();
+    }
+
+    /// <summary>
+    /// The cards on Now stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
+    /// under it.
+    /// </summary>
+    private void KeepNowClearOfScrollBar()
+    {
+        if (_nowPage is null) return;
+        var right = _nowPage.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
+        if (_nowPage.Padding.Right != right) _nowPage.Padding = new Padding(0, 0, right, 0);
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
