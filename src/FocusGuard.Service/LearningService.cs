@@ -33,6 +33,7 @@ public sealed class LearningService : BackgroundService
     private long _countedAt = long.MinValue / 2;
     private long _sendAt;
     private DateTimeOffset? _nothingToSendSince;
+    private (bool Soon, DateTimeOffset? From) _yes;
     private long _collectAt;
     private long? _sentAt;
     private EntityTagHeaderValue? _answersTag;
@@ -43,6 +44,7 @@ public sealed class LearningService : BackgroundService
         _pipe = pipe;
         _store = store;
         _log = log;
+        _yes = (runtime.Config.SendSoon, runtime.Config.SendUnknownFrom);
         _sendAt = Environment.TickCount64 + (long)TimeSpan.FromMinutes(1).TotalMilliseconds;
         _collectAt = Environment.TickCount64 + (long)TimeSpan.FromMinutes(4).TotalMilliseconds;
     }
@@ -91,6 +93,9 @@ public sealed class LearningService : BackgroundService
     {
         if (!MaySend(now)) return;
         var soon = _runtime.Config.SendSoon;
+        // After a new yes the next look is at once, however long the last one left to wait.
+        var yes = (soon, _runtime.Config.SendUnknownFrom);
+        if (yes != _yes) (_yes, _sendAt) = (yes, 0);
         var newest = _runtime.NewestListed;
         // Making the list looks at every program's file, so with nothing to send it is only made sooner for a new program.
         if (Environment.TickCount64 < _sendAt && !(soon && newest > _nothingToSendSince)) return;
