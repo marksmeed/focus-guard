@@ -2,7 +2,7 @@ using FocusGuard.Core;
 
 namespace FocusGuard.Tray;
 
-/// <summary>The Parent panel's PC time page: when the PC itself can be used, and whether it locks at other times.</summary>
+/// <summary>The Parent panel's Account hours page: when the child's account can be used, and whether it locks at other times.</summary>
 internal sealed class PcTimePage : UserControl
 {
     /// <summary>Asks the service with the PIN and returns its answer.</summary>
@@ -12,6 +12,7 @@ internal sealed class PcTimePage : UserControl
     private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly Label _summary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(3, 0, 3, 4) };
+    private readonly Label _about = Theme.Label(PcHours.About(Array.Empty<string>(), others: false), Theme.Body, Theme.TextSecondary);
     private readonly Label _hint = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary };
     private readonly FlatButton _save = new("Save changes", FlatButton.Kind.Primary);
     private StatusInfo? _last;
@@ -29,10 +30,10 @@ internal sealed class PcTimePage : UserControl
 
         var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 10) };
         head.Controls.Add(new Label { Text = PcHours.Name, Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-        head.Controls.Add(Theme.Label("Paint when the PC can be used, then turn it on.", Theme.Body, Theme.TextSecondary));
+        head.Controls.Add(_about);
 
         var onRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
-        var onText = new Label { Text = "Lock the PC at other times", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        var onText = new Label { Text = "Lock the account at other times", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
         _on.AccessibleName = onText.Text;
         _on.Toggled += (_, _) => { _on.Checked = !_on.Checked; Change(); };
         onRow.Controls.AddRange(new Control[] { _on, onText });
@@ -90,6 +91,7 @@ internal sealed class PcTimePage : UserControl
     public void ShowStatus(StatusInfo status)
     {
         _last = status;
+        _about.Text = PcHours.About(status.LimitedAccounts, status.OtherAccounts);
         if (_dirty) ShowSummary();
         else ShowHours(status.PcHours ?? PcHours.Starter);
     }
@@ -112,8 +114,8 @@ internal sealed class PcTimePage : UserControl
         var windows = _grid.GetWindows();
         _save.Text = _dirty ? "Save changes" : "Saved";
         _save.Enabled = _dirty;
-        _summary.Text = windows.Count == 0 ? "Paint at least one time when the PC can be used."
-            : (_on.Checked ? "The PC can be used: " : "Off, so the PC can be used at any time. Times chosen: ") + string.Join(" · ", windows.Select(Format.Times));
+        _summary.Text = windows.Count == 0 ? "Paint at least one time when the account can be used."
+            : (_on.Checked ? "The account can be used: " : "Off, so the account can be used at any time. Times chosen: ") + string.Join(" · ", windows.Select(Format.Times));
         _hint.Text = _on.Checked && _last is { Enabled: false } ? "This starts once blocking is turned on, on the Now page."
             : "Your child gets a warning 10 minutes and 1 minute before it locks, and can ask you for more time.";
     }
@@ -132,6 +134,6 @@ internal sealed class PcTimePage : UserControl
         if (!response.Ok) { _say(false, response.Error); return; }
         _dirty = false;
         if (response.Status is { } status) Saved?.Invoke(this, status);
-        _say(true, hours.On ? "PC time saved. Outside these times your child's account is locked." : "PC time saved. It is off, so the PC can be used at any time.");
+        _say(true, hours.On ? "Account hours saved. Outside these times your child's account is locked." : "Account hours saved. They are off, so the account can be used at any time.");
     }
 }

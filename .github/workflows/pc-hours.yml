@@ -26,7 +26,7 @@ jobs:
           dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
           dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
-      - name: Draw the PC time settings
+      - name: Draw the account hours settings
         shell: pwsh
         run: |
           dotnet run --project tools/TrayShots -- out/pictures

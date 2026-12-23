@@ -55,7 +55,7 @@ public sealed class TimeLeftBar
         var next = shown.Where(s => s.At - at <= TimeSpan.FromSeconds(2)).ToList();
         var left = at <= now ? "now" : "in " + NoticeGroup.Left(at, now);
         var names = next.Where(s => s.Name is not null).Select(s => s.Name!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-        var title = next.Any(s => s.Name is null) ? $"This PC locks {left}"
+        var title = next.Any(s => s.Name is null) ? $"Your account locks {left}"
             : names.Count == 1 ? $"{names[0]} closes {left}"
             : names.Count == 2 ? $"{names[0]} and {names[1]} close {left}"
             : $"{names[0]} and {names.Count - 1} more close {left}";

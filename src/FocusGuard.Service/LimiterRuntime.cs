@@ -1457,7 +1457,7 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
-            if (ruleId == PcHours.RuleId) return PcHours.Name;
+            if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
@@ -1477,9 +1477,24 @@ public sealed class LimiterRuntime
         }
     }
 
+    private (long At, List<Accounts.Profile> List)? _accountsHere;
+
+    /// <summary>The accounts on this PC, looked up once a minute at most, because the status is asked for all the time.</summary>
+    private List<Accounts.Profile> AccountsHere()
+    {
+        if (!OperatingSystem.IsWindows()) return new();
+        if (_accountsHere is { } known && Environment.TickCount64 - known.At < 60_000) return known.List;
+        var list = Accounts.LocalProfiles();
+        _accountsHere = (Environment.TickCount64, list);
+        return list;
+    }
+
     public StatusInfo BuildStatus(DateTimeOffset now)
     {
         var status = StatusWithHelpers(now);
+        var accounts = AccountsHere();
+        var limited = Accounts.Limited(accounts, Config).Select(a => a.Name).ToList();
+        status = status with { LimitedAccounts = limited, OtherAccounts = limited.Count < accounts.Count };
         // Programs the PC needs are left out of the apps list, like Windows' own, unless a parent has put one on a list.
         // Outside the lock, because the first look at a program reads its signature.
         var apps = new List<SeenApp>();

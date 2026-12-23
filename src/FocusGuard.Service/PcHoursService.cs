@@ -127,7 +127,7 @@ public sealed class PcHoursService : BackgroundService
         if (state.Changed && tries == 1)
         {
             var until = opens is { } o ? $" until {(o.Date == now.Date ? o.ToString("HH:mm") : o.ToString("ddd HH:mm"))}" : "";
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", $"Outside the PC's hours{until}"));
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", $"Outside the account hours{until}"));
             _log.LogInformation("Locking session {Session}: outside the PC's hours", session);
         }
         if (state is { Changed: true, TooMany: true } && tries < TriesBeforeSecondWay)

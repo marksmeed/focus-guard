@@ -302,6 +302,9 @@ public sealed record StatusInfo
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }
+    /// <summary>Names of the accounts on this PC that FocusGuard limits, and whether there are others.</summary>
+    public List<string> LimitedAccounts { get; init; } = new();
+    public bool OtherAccounts { get; init; }
     /// <summary>The PC's hours allow it to be used now. Also true when no hours are set.</summary>
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>

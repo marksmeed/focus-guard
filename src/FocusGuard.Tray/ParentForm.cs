@@ -579,7 +579,7 @@ internal sealed class ParentForm : ChromeForm
             menu.Items.Add(websites);
         }
         if (rules.Count > 0) menu.Items.Add(new ToolStripSeparator());
-        if (_last?.PcHours is { On: true }) Add(menu.Items, PcHours.RuleId, PcHours.Name);
+        if (_last?.PcHours is { On: true }) Add(menu.Items, PcHours.RuleId, PcHours.MoreTime);
         menu.Items.Add("Anything not on a list", null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, RuleEngine.UnlistedRuleId, "anything not on a list"));
         menu.Show(anchor, new Point(0, anchor.Height));
     }
@@ -639,7 +639,7 @@ internal sealed class ParentForm : ChromeForm
         else if (unlocks.Count > 0)
         {
             var o = unlocks.OrderBy(u => u.Until).First();
-            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : o.RuleId == PcHours.RuleId ? PcHours.Name
+            var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : o.RuleId == PcHours.RuleId ? PcHours.MoreTime
                 : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";

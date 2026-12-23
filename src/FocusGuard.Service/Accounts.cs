@@ -28,6 +28,11 @@ public static class Accounts
         return result;
     }
 
+    /// <summary>The ones FocusGuard limits.</summary>
+    public static IEnumerable<Profile> Limited(IEnumerable<Profile> profiles, LimiterConfig config) =>
+        profiles.Where(p => config.ExemptUserSids is { } exempt ? !exempt.Contains(p.Sid)
+            : config.EnforcedUsers.Count == 0 || config.EnforcedUsers.Contains(p.Name, StringComparer.OrdinalIgnoreCase));
+
     /// <summary>
     /// Older settings list the child's account by name. Turns that into a list of exempt accounts by SID: every
     /// account on the PC now except the named ones. Accounts created later are then limited too. If a named account

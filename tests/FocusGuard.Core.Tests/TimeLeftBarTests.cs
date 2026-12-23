@@ -94,7 +94,7 @@ public class TimeLeftBarTests
     [Fact]
     public void The_PC_locking_comes_first_when_both_end_together()
     {
-        Assert.Equal("This PC locks in 60 seconds", At(0, Start.AddSeconds(60), Ends("Minecraft", 60))!.Title);
+        Assert.Equal("Your account locks in 60 seconds", At(0, Start.AddSeconds(60), Ends("Minecraft", 60))!.Title);
         Assert.Equal("Minecraft closes in 59 seconds", At(1, Start.AddSeconds(600), Ends("Minecraft", 60))!.Title);
     }
 }

@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the Homework and PC time pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
+/// the Activity page, the Homework and Account hours pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -262,7 +262,7 @@ internal static class Program
             }
         }
         form.Size = size;
-        form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
+        form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true }, LimitedAccounts = new() { "Sam" }, OtherAccounts = true });
         showPage.Invoke(form, new object[] { "pctime" });
         SaveWindow("pctime", form, check: false);
         Check("pctime", pages["pctime"]);
@@ -357,6 +357,26 @@ internal static class Program
                 if (looks.Contains('k')) Fault($"{name}: it took the keyboard from the game");
                 if (looks.Contains('b')) Fault($"{name}: the game covers it");
             }
+        }
+        // The screen outside the account hours: in the morning, at night and with a long wait, at three sizes, and its two cards.
+        foreach (var (name, area) in new[] { ("", new Size(1280, 720)), ("-small", new Size(800, 600)), ("-large", new Size(1920, 1080)) })
+        {
+            var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+            var go = typeof(PcCover).GetMethod("Go", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            PcCover Cover(double hour, double opens, string who) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), who, () => day.AddHours(hour), new Rectangle(Point.Empty, area)); c.Show(); return c; }
+            using (var cover = Cover(7.7, 9, "Sam"))
+            {
+                if (cover.ClientSize != area) Fault($"cover{name}: it is {cover.ClientSize}, not {area}");
+                SaveWindow("cover-morning" + name, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 1) });
+                SaveWindow("cover-ask" + name, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                typeof(PcCover).GetMethod("Result", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cover, new object[] { false, "That PIN isn't right. Try again." });
+                SaveWindow("cover-parent" + name, cover);
+                cover.Finish();
+            }
+            using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
+            using (var cover = Cover(14, 24 * 9 + 9, "Alexandrina-Maximiliana")) { SaveWindow("cover-long" + name, cover); cover.Finish(); }
         }
         using (var word = new WordDialog(_ => Task.FromResult<string?>(null), isSet: true))
         {
