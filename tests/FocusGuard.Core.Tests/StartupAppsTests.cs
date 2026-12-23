@@ -167,4 +167,27 @@ public class StartupAppsTests
     [InlineData("E|D|C|B|A", "A, B, C and 2 more")]
     public void Names_the_apps(string names, string expected) =>
         Assert.Equal(expected, StartupApps.Names(names.Split('|', StringSplitOptions.RemoveEmptyEntries)));
+
+    private static ScheduledProgram? Task(string principal, string actions) => ScheduledProgram.Read(System.Xml.Linq.XDocument.Parse(
+        $"<Task xmlns=\"http://schemas.microsoft.com/windows/2004/02/mit/task\"><Principals><Principal id=\"Author\">{principal}</Principal></Principals><Actions Context=\"Author\">{actions}</Actions></Task>"));
+
+    private const string Person = "<UserId>S-1-5-21-1-2-3-1001</UserId><LogonType>InteractiveToken</LogonType>";
+    private const string Opens = "<Exec><Command>\"C:\\Apps\\up date.exe\"</Command><Arguments>--quiet</Arguments></Exec>";
+
+    [Fact]
+    public void Reads_the_program_a_scheduled_task_opens_for_the_person()
+    {
+        Assert.Equal(new ScheduledProgram("S-1-5-21-1-2-3-1001", "\"C:\\Apps\\up date.exe\"", "--quiet"), Task(Person, Opens));
+        Assert.Null(Task("<GroupId>S-1-5-32-545</GroupId>", Opens)!.User); // whoever is signed in
+    }
+
+    [Theory]
+    [InlineData("<UserId>S-1-5-18</UserId>", Opens)] // as Windows
+    [InlineData("<UserId>S-1-5-21-1-2-3-1001</UserId><LogonType>Password</LogonType>", Opens)]
+    [InlineData("<UserId>S-1-5-21-1-2-3-1001</UserId><LogonType>S4U</LogonType>", Opens)]
+    [InlineData(Person, Opens + Opens)]
+    [InlineData(Person, "<ComHandler><ClassId>{0}</ClassId></ComHandler>")]
+    [InlineData(Person, "<Exec><Command> </Command></Exec>")]
+    [InlineData("", Opens)]
+    public void Leaves_other_scheduled_tasks_alone(string principal, string actions) => Assert.Null(Task(principal, actions));
 }

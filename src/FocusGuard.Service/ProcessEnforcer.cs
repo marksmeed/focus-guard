@@ -236,7 +236,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     continue;
                 }
 
-                // Programs that start by themselves are closed without a countdown or a pop-up each.
+                // Programs that start by themselves are closed without a countdown or a message.
                 if (!signedInAt.TryGetValue(process.SessionId, out var signedIn))
                     signedInAt[process.SessionId] = signedIn = NativeMethods.GetSignInTime(process.SessionId);
                 if (_quiet.Applies(process.Id, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? rule is not null : engine.MatchApp(ProgramFiles.AppFor(p, config)) is not null,

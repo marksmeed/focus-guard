@@ -222,7 +222,7 @@ public sealed record IpcResponse
 /// <param name="Site">True for a website, which is blocked in the browser rather than closed.</param>
 public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reason, DateTimeOffset? NextAllowedAt, string? RuleId = null, bool Site = false)
 {
-    /// <summary>It started by itself after signing in, so it gets no pop-up of its own (see <see cref="QuietStart"/>).</summary>
+    /// <summary>It started by itself, so the child isn't told (see <see cref="QuietStart"/>).</summary>
     public bool Quiet { get; init; }
 }
 

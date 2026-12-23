@@ -516,6 +516,12 @@ Set-ItemProperty $run 'fg choice' "`"$startApps\choice.exe`""
 Set-ItemProperty $sharedRun 'fg shared' "`"$startApps\chat.exe`""
 Set-ItemProperty "$approved\Run" 'fg game' ([byte[]](2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0)) -Type Binary
 Set-ItemProperty "$approved\Run" 'fg choice' ([byte[]](3, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8)) -Type Binary # Already off, by choice.
+# Task Scheduler: a blocked program's task, an allowed one's, and one that was already off.
+$person = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive
+foreach ($name in 'game', 'homework', 'choice') { Register-ScheduledTask "fg $name" -Principal $person -Trigger (New-ScheduledTaskTrigger -AtLogOn) -Action (New-ScheduledTaskAction -Execute "$startApps\$name.exe" -Argument '--info') | Out-Null }
+Register-ScheduledTask 'fg shared' -Principal (New-ScheduledTaskPrincipal -GroupId 'S-1-5-32-545') -Trigger (New-ScheduledTaskTrigger -Daily -At 3am) -Action (New-ScheduledTaskAction -Execute "$startApps\chat.exe") | Out-Null
+Disable-ScheduledTask 'fg choice' | Out-Null
+function Test-Off($name) { (Get-ScheduledTask "fg $name").State -eq 'Disabled' }
 # An entry whose name is too long to note mustn't stop the others being looked at.
 $longName = 'a' * 16370
 $userRun = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey('SOFTWARE\Microsoft\Windows\CurrentVersion\Run', $true)
@@ -531,6 +537,8 @@ Start-Sleep -Seconds 8
 Check 'start-up: blocked app stopped' ((Get-Startup "$approved\Run" 'fg game') -like '03*') (Get-Startup "$approved\Run" 'fg game')
 Check 'start-up: blocked shortcut stopped' ((Get-Startup "$approved\StartupFolder" 'fg chat.lnk') -like '03*') (Get-Startup "$approved\StartupFolder" 'fg chat.lnk')
 Check 'start-up: blocked shared app stopped' ((Get-Startup $sharedApproved 'fg shared') -like '03*') (Get-Startup $sharedApproved 'fg shared')
+Check 'start-up: scheduled tasks of blocked apps stopped' ((Test-Off 'game') -and (Test-Off 'shared')) "game $(Test-Off 'game'), shared $(Test-Off 'shared')"
+Check 'start-up: an allowed app''s task left alone' (-not (Test-Off 'homework'))
 $userRun.DeleteValue($longName, $false); $userRun.Dispose()
 Check 'start-up: allowed app left alone' ((Get-Startup "$approved\Run" 'fg homework') -eq '')
 Check 'start-up: Windows program left alone' ((Get-Startup "$approved\Run" 'fg windows') -eq '')
@@ -546,9 +554,11 @@ Check 'start-up: turning it off needs the PIN' (-not $reply.ok)
 Send-FocusGuard @{ command = 'setAppGroup'; pin = '4821'; exePath = "$startApps\game.exe"; group = 'Always' } | Out-Null
 Start-Sleep -Seconds 5
 Check 'start-up: put back when allowed' ((Get-Startup "$approved\Run" 'fg game') -eq '020000000000000000000000') (Get-Startup "$approved\Run" 'fg game')
+Check 'start-up: scheduled task put back when allowed' (-not (Test-Off 'game'))
 Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $false } | Out-Null
 Start-Sleep -Seconds 5
 Check 'start-up: put back when turned off' (((Get-Startup "$approved\StartupFolder" 'fg chat.lnk') -eq '') -and ((Get-Startup $sharedApproved 'fg shared') -eq ''))
+Check 'start-up: scheduled task put back when turned off, and one already off is kept' (-not (Test-Off 'shared') -and (Test-Off 'choice'))
 Check 'start-up: a choice made before is kept' ((Get-Startup "$approved\Run" 'fg choice') -eq '030000000102030405060708') (Get-Startup "$approved\Run" 'fg choice')
 Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $true } | Out-Null
 Start-Sleep -Seconds 5
@@ -607,6 +617,8 @@ Check 'a locked data folder can be taken back without the service' ($locked -and
 Push-Location $out
 .\uninstall.ps1 -Pin 4821
 Pop-Location
+Check 'start-up: scheduled tasks put back by uninstall' (-not (Test-Off 'shared') -and (Test-Off 'choice'))
+foreach ($name in 'game', 'homework', 'choice', 'shared') { Unregister-ScheduledTask "fg $name" -Confirm:$false }
 Check 'start-up: put back by uninstall' (((Get-Startup "$approved\StartupFolder" 'fg chat.lnk') -eq '') -and ((Get-Startup $sharedApproved 'fg shared') -eq ''))
 $awayFolder = (Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$awaySid").ProfileImagePath
 Check 'start-up: the other account was let go again' (-not (Test-Path "Registry::HKEY_USERS\$awaySid") -and -not (Test-Path "Registry::HKEY_USERS\${awaySid}_Classes"))

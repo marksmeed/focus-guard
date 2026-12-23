@@ -25,6 +25,30 @@ public sealed record StartupCommand(string Program, string? Starts = null);
 /// <summary>An app in a Store package that can start with the PC.</summary>
 public sealed record StorePackageStartup(string TaskId, string Program);
 
+/// <summary>The program a Task Scheduler task opens for the person using the PC.</summary>
+/// <param name="User">The account it runs for, as a SID or a name. Null when it is for whoever is signed in.</param>
+public sealed record ScheduledProgram(string? User, string Command, string Arguments)
+{
+    /// <summary>
+    /// Reads a task. Null for one that runs out of sight, as Windows or with a saved password: FocusGuard doesn't close
+    /// those, so it doesn't stop them either. Null too for one that does several things, or something else than open a program.
+    /// </summary>
+    public static ScheduledProgram? Read(XDocument task)
+    {
+        static string? Text(XElement? parent, string name) =>
+            parent?.Elements().FirstOrDefault(e => e.Name.LocalName == name)?.Value.Trim() is { Length: > 0 } text ? text : null;
+        XElement? Part(string name) => task.Root?.Elements().FirstOrDefault(e => e.Name.LocalName == name);
+
+        var actions = Part("Actions")?.Elements().ToList();
+        if (actions is not [{ Name.LocalName: "Exec" } exec] || Text(exec, "Command") is not { } command) return null;
+        var principals = Part("Principals")?.Elements().ToList();
+        if (principals is not [var principal]) return null;
+        var user = Text(principal, "UserId");
+        if (Text(principal, "GroupId") is null && (user is null || Text(principal, "LogonType") is not "InteractiveToken")) return null;
+        return new ScheduledProgram(user, command, Text(exec, "Arguments") ?? "");
+    }
+}
+
 /// <summary>What FocusGuard notes about an entry it turned off.</summary>
 /// <param name="Before">How Windows had it.</param>
 /// <param name="ShownName">The name to show a parent.</param>

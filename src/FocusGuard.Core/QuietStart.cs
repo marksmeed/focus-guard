@@ -45,8 +45,8 @@ public sealed record Origin(int Id, RunningProgram App, StartedBy By)
 
 /// <summary>
 /// Many programs start by themselves, most of them in the first minutes after signing in. The ones the rules don't allow
-/// are closed without a countdown or a pop-up each, and the child gets one short message instead. An app the child opens
-/// is still explained the usual way. Everything closed is in Activity either way.
+/// are closed without a countdown or any message to the child. An app the child opens is still explained the usual way.
+/// Everything closed is in Activity either way.
 /// </summary>
 public sealed class QuietStart
 {
@@ -88,35 +88,4 @@ public sealed class QuietStart
 
     /// <summary>Forgets programs that have closed.</summary>
     public void KeepOnly(IReadOnlySet<int> running) => _wasOpen.IntersectWith(running);
-
-    /// <summary>The one message, e.g. "FocusGuard closed 6 programs that started by themselves."</summary>
-    public static string Message(int programs) =>
-        $"FocusGuard closed {(programs == 1 ? "a program that started by itself" : $"{programs} programs that started by themselves")}. You don't need to do anything.";
-}
-
-/// <summary>Decides when the tray shows that one message: once things have settled, and once each time someone signs in.</summary>
-public sealed class QuietMessage
-{
-    /// <summary>Nothing more has been closed for this long.</summary>
-    public static readonly TimeSpan Settled = TimeSpan.FromSeconds(20);
-    /// <summary>But don't wait longer than this after the first.</summary>
-    public static readonly TimeSpan AtMost = TimeSpan.FromMinutes(2);
-
-    private readonly HashSet<string> _names = new(StringComparer.OrdinalIgnoreCase);
-    private DateTimeOffset _first, _last;
-    private bool _told;
-
-    /// <summary>Takes in what has just been closed quietly. Returns the message when it is time to show it.</summary>
-    public string? Next(IEnumerable<BlockEvent> closed, DateTimeOffset now)
-    {
-        if (_told) return null;
-        foreach (var e in closed)
-        {
-            if (_names.Count == 0) _first = now;
-            if (_names.Add(e.ItemName)) _last = now;
-        }
-        if (_names.Count == 0 || (now - _last < Settled && now - _first < AtMost)) return null;
-        _told = true;
-        return QuietStart.Message(_names.Count);
-    }
 }

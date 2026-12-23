@@ -118,28 +118,4 @@ public class QuietStartTests
         Assert.False(new QuietStart().Applies(4, p => p == Helper, SignedIn, SignedIn.AddSeconds(7200), () => origin));
         Assert.True(new QuietStart().Applies(4, _ => false, SignedIn, SignedIn.AddSeconds(7200), () => origin));
     }
-
-    private static readonly DateTimeOffset T = new(2026, 12, 23, 8, 0, 30, TimeSpan.Zero);
-    private static BlockEvent Closed(string name) => new(T, name, "Blocked", null, "r") { Quiet = true };
-
-    [Fact]
-    public void One_message_once_things_settle_and_never_a_second()
-    {
-        var message = new QuietMessage();
-        Assert.Null(message.Next([], T));
-        Assert.Null(message.Next([Closed("A"), Closed("a"), Closed("B")], T));
-        Assert.Null(message.Next([Closed("C")], T.AddSeconds(15)));
-        Assert.Null(message.Next([], T.AddSeconds(30)));
-        Assert.Contains("3 programs", message.Next([], T.AddSeconds(35)));
-        Assert.Null(message.Next([Closed("D")], T.AddMinutes(1)));
-        Assert.Null(message.Next([], T.AddMinutes(5)));
-    }
-
-    [Fact]
-    public void The_message_does_not_wait_for_ever()
-    {
-        var message = new QuietMessage();
-        for (var s = 0; s < 120; s += 10) Assert.Null(message.Next([Closed("App " + s)], T.AddSeconds(s)));
-        Assert.NotNull(message.Next([Closed("Last")], T.AddSeconds(120)));
-    }
 }

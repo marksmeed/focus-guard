@@ -9,8 +9,8 @@ namespace FocusGuard.Service;
 
 /// <summary>One entry that opens a program when someone signs in.</summary>
 /// <param name="Place">The account's SID, or <see cref="StartupItems.Machine"/> for one shared by every account.</param>
-/// <param name="Kind">Where Windows keeps it: "Run", "Run32", "StartupFolder" or "Store".</param>
-/// <param name="Name">Its name there. For "Store", the package family and the task, with a backslash between.</param>
+/// <param name="Kind">Where Windows keeps it: "Run", "Run32", "StartupFolder", "Store" or "Task".</param>
+/// <param name="Name">Its name there. For "Store", the package family and the task, with a backslash between. For "Task", its path in Task Scheduler.</param>
 internal sealed record StartupItem(string Place, string Kind, string Name, string Program)
 {
     public string Id => $"{Place}|{Kind}|{Name}";
@@ -44,6 +44,7 @@ internal static class StartupItems
         Try(() => AddRun(items, Machine, "Run", Registry.LocalMachine, RunPath, Expand, failed), failed);
         Try(() => AddRun(items, Machine, "Run32", Registry.LocalMachine, Run32Path, Expand, failed), failed);
         Try(() => AddFolder(items, Machine, Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup), failed), failed);
+        Try(() => StartupTasks.Add(items, Machine, Expand, RealProgram, failed), failed);
         return items;
     }
 
@@ -72,6 +73,7 @@ internal static class StartupItems
                 AddFolder(items, sid, ExpandForUser(startup), failed);
         }, failed);
         Try(() => AddStore(items, sid, failed), failed);
+        Try(() => StartupTasks.Add(items, sid, ExpandForUser, RealProgram, failed), failed);
         return items;
     }
 
@@ -166,6 +168,8 @@ internal static class StartupItems
     public static (bool Off, bool Ours) State(string id)
     {
         var (place, kind, name) = Split(id);
+        // Task Scheduler doesn't say who turned a task off. FocusGuard's note does: without one, it is left alone.
+        if (kind == StartupTasks.Kind) return StartupTasks.IsOff(name) ? (true, true) : (false, false);
         if (kind == "Store")
         {
             using var task = OpenStore(place, name, writable: false);
@@ -182,6 +186,13 @@ internal static class StartupItems
     public static void Stop(string id, string shownName, string program)
     {
         var (place, kind, name) = Split(id);
+        if (kind == StartupTasks.Kind)
+        {
+            if (!StartupTasks.Exists(name)) return;
+            Note(id, new StartupNote(Array.Empty<byte>(), shownName, program));
+            StartupTasks.SetOn(name, false);
+            return;
+        }
         if (kind == "Store")
         {
             using var task = OpenStore(place, name, writable: true);
@@ -200,6 +211,11 @@ internal static class StartupItems
     public static void TurnBackOn(string id)
     {
         var (place, kind, name) = Split(id);
+        if (kind == StartupTasks.Kind)
+        {
+            StartupTasks.SetOn(name, true);
+            return;
+        }
         if (kind == "Store")
         {
             using var task = OpenStore(place, name, writable: true);
@@ -233,7 +249,7 @@ internal static class StartupItems
     /// <summary>True when the settings can be changed now. An account's are only loaded while it is signed in.</summary>
     private static bool IsLoaded(string place, string kind)
     {
-        if (place == Machine) return true;
+        if (place == Machine || kind == StartupTasks.Kind) return true;
         using var key = Registry.Users.OpenSubKey(kind == "Store" ? place + "_Classes" : place);
         return key is not null;
     }
