@@ -662,7 +662,7 @@ internal sealed class ParentForm : ChromeForm
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         // The status comes every few seconds: change only what's different, or the page flickers.
         if (nextText is not null && _nextChip.Text != nextText) _nextChip.Text = nextText;
-        if (_nextChip.Visible != (nextText is not null)) _nextChip.Visible = nextText is not null;
+        _nextChip.Visible = nextText is not null; // Always set: Visible reads false while the page is hidden.
         if (_statusTitle.Text != title) _statusTitle.Text = title;
         ShowNotInForce();
         SetHint(_tiles[0], "Only what you’ve chosen");
