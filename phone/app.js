@@ -418,7 +418,7 @@ const opensAt = d => {
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
-  if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `PC locked until ${opensAt(s.pcHours.opens)}` : 'PC locked', 'Outside the hours you set.'];
+  if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `Account locked until ${opensAt(s.pcHours.opens)}` : 'Account locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
   if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
@@ -481,7 +481,7 @@ function home() {
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s))),
-      pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `PC time allowed until ${until(minutes)}.`)) }, `Allow PC time for ${long(minutes)}`)
+      pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
@@ -501,11 +501,13 @@ const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(
 const todayItems = () => (pc.data.activity?.items ?? []).filter(i => day(i.at) === 'Today');
 const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
 const isSite = r => r.rule.startsWith('site:');
-const whatFor = g => g.length === 1 ? itemName(g[0]) : `${g.length} ${g.every(isSite) ? 'websites' : g.some(isSite) ? 'apps and websites' : 'apps'}`;
+/** The PC's own wording starts with a capital, which is wrong in the middle of a sentence. */
+const inLine = name => name === 'Time on the account' ? 'time on the account' : name;
+const whatFor = g => g.length === 1 ? inLine(itemName(g[0])) : `${g.length} ${g.every(isSite) ? 'websites' : g.some(isSite) ? 'apps and websites' : 'apps'}`;
 const askedFor = g => `${child() ?? 'Your child'} asked for ${short(g[0].minutes)} of ${whatFor(g)}`;
 
 const WHAT = {
-  Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${i.name}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
+  Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${inLine(i.name)}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
   Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
   Locked: ['lock', i => `${i.name} locked`],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],

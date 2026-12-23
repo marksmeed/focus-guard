@@ -42,7 +42,7 @@ public class PcHoursTests
         Assert.True(Engine(NineToEight, new Override { Kind = OverrideKind.UnlockItem, RuleId = PcHours.RuleId, Until = At(4) }).PcAllowed(At(3)));
         Assert.False(Engine(NineToEight, new Override { Kind = OverrideKind.UnlockItem, RuleId = "minecraft", Until = At(4) }).PcAllowed(At(3)));
         Assert.False(Engine(NineToEight, new Override { Kind = OverrideKind.HomeworkMode, Until = At(4) }).PcAllowed(At(3)));
-        // More PC time doesn't unlock any app.
+        // More time on the account doesn't unlock any app.
         Assert.False(Engine(NineToEight, new Override { Kind = OverrideKind.UnlockItem, RuleId = PcHours.RuleId, Until = At(4) })
             .EvaluateApp(new AppInfo(@"C:\Games\game.exe"), At(3)).Allowed);
     }
@@ -231,4 +231,11 @@ public class PcHoursTests
         var alex = t.Check("alex", true, false, null, 3 * Minute);
         Assert.Equal((PcLockStep.Cover, false), (alex.Step, alex.TooMany));
     }
+
+    [Theory]
+    [InlineData("When your child's account can be used.", false)]
+    [InlineData("When Sam's account can be used. Yours isn't affected.", true, "Sam")]
+    [InlineData("When Sam's and Alex's accounts can be used. Yours isn't affected.", true, "Sam", "Alex")]
+    [InlineData("When your children's accounts can be used.", false, "Sam", "Alex", "Jo")]
+    public void ThePageSaysWhoseAccountItIsAbout(string line, bool others, params string[] limited) => Assert.Equal(line, PcHours.About(limited, others));
 }

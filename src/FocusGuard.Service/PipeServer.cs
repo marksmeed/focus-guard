@@ -1040,16 +1040,15 @@ public sealed class PipeServer : BackgroundService
     {
         var config = _runtime.Config;
         if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
-        var accounts = Accounts.LocalProfiles();
-        if (accounts.Any(a => config.ExemptUserSids is { } exempt ? exempt.Contains(a.Sid)
-                : config.EnforcedUsers.Count > 0 && !config.EnforcedUsers.Contains(a.Name, StringComparer.OrdinalIgnoreCase))) return null;
+        var accounts = Accounts.People();
+        if (Accounts.Limited(accounts, config).Count() < accounts.Count) return null;
         return $"FocusGuard limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
-            "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn PC time on?";
+            "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn account hours on?";
     }
 
     private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
-        if (request.PcHours is not { } hours) return IpcResponse.Fail("Choose when the PC can be used.");
+        if (request.PcHours is not { } hours) return IpcResponse.Fail("Choose when the account can be used.");
         var wasOn = _runtime.Config.PcHours?.On == true;
         if (!request.Confirmed && LocksEveryone(hours) is { } question) return new IpcResponse { Error = "Every account on this PC would lock.", Confirm = question };
         try { _runtime.UpdateConfig(c => PcHours.Save(c, hours)); }
@@ -1057,7 +1056,7 @@ public sealed class PipeServer : BackgroundService
         _log.LogInformation("The PC's hours were saved ({State})", hours.On ? "on" : "off");
         if (hours.On || wasOn)
             NoteSetting(PcHours.Name, hours.On ? wasOn ? "Hours changed" : "Hours turned on" : "Hours turned off",
-                hours.On ? wasOn ? "The PC's hours were changed" : "The PC's hours were turned on" : "The PC's hours were turned off", now, phone);
+                hours.On ? wasOn ? "The account hours were changed" : "The account hours were turned on" : "The account hours were turned off", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -1090,14 +1089,14 @@ public sealed class PipeServer : BackgroundService
     /// <summary>The child asks for more time on the PC itself. Asking again within a minute changes nothing.</summary>
     private IpcResponse AskForPcTime(IpcRequest request, DateTimeOffset now)
     {
-        if (_runtime.Config.PcHours is not { On: true }) return IpcResponse.Fail("The PC has no set hours.");
+        if (_runtime.Config.PcHours is not { On: true }) return IpcResponse.Fail("This account has no set hours.");
         if (_runtime.LatestRequestAt(PcHours.RuleId) is { } last && now - last < TimeSpan.FromMinutes(1)) return IpcResponse.Success(_runtime.BuildStatus(now));
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
         _runtime.UpdateState(s => s with
         {
-            PendingRequests = s.PendingRequests.Where(r => r.RuleId != PcHours.RuleId).Append(new TimeRequest(now, PcHours.RuleId, PcHours.Name, minutes)).ToList(),
+            PendingRequests = s.PendingRequests.Where(r => r.RuleId != PcHours.RuleId).Append(new TimeRequest(now, PcHours.RuleId, PcHours.MoreTime, minutes)).ToList(),
         });
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, PcHours.Name, $"Asked for {ActivityLog.Duration(minutes)}"));
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, PcHours.MoreTime, $"Asked for {ActivityLog.Duration(minutes)}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

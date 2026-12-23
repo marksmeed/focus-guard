@@ -95,8 +95,8 @@ internal sealed class PinBox : Panel
         Margin = new Padding(0, 4, 0, 8);
         var show = new Label
         {
-            Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(32, 36),
-            Location = new Point(258, 2), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
+            Text = "\uE7B3", Font = Theme.Icon(12f), ForeColor = Theme.TextSecondary, AutoSize = false, Size = new Size(30, 32), // Inside the frame, not over it.
+            Location = new Point(257, 4), TextAlign = ContentAlignment.MiddleCenter, Cursor = Cursors.Hand,
         };
         new ToolTip().SetToolTip(show, text ? "Show or hide the word" : "Show or hide the PIN");
         show.Click += (_, _) => { Box.UseSystemPasswordChar = !Box.UseSystemPasswordChar; Box.Focus(); };

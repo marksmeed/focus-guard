@@ -279,7 +279,7 @@ Press $panel 'Apps'
 Start-Sleep 20 # It looks at every program the first time.
 Press $panel 'Unsorted'
 foreach ($tab in 'Suggestions', 'No suggestion') { Press $panel $tab; Shot "unsorted-$($tab.ToLower() -replace ' ', '-')" $panel }
-foreach ($page in 'Apps', 'Websites', 'Schedule', 'PC time', 'Requests', 'Activity', 'Settings', 'About') {
+foreach ($page in 'Apps', 'Websites', 'Schedule', 'Account hours', 'Requests', 'Activity', 'Settings', 'About') {
     Press $panel $page
     Start-Sleep 2
     Shot $page.ToLower().Replace(' ', '-') $panel

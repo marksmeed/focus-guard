@@ -212,7 +212,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (rule is { WithHelpers: true } appRule && IsWebPart(path))
                     (rule, decision) = judge.EvaluatePart(appRule, now, RuleEngine.UnlistedAppId(path), () => StartedByItsApp(process.Id, appRule, engine, config));
                 else decision = judge.Evaluate(rule, now, rule is null ? RuleEngine.UnlistedAppId(path) : null);
-                if (outsideHours) decision = decision with { Reason = "Outside the PC's hours" };
+                if (outsideHours) decision = decision with { Reason = "Outside the account hours" };
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
                 if (!config.Enabled)
                 {

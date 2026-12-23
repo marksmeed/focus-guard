@@ -7,7 +7,7 @@ namespace TrayShots;
 
 /// <summary>
 /// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
-/// the Activity page, the Homework and PC time pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
+/// the Activity page, the Homework and Account hours pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
 /// Fails when something on the page is cut off or covers something else.
 /// </summary>
 internal static class Program
@@ -267,7 +267,7 @@ internal static class Program
             }
         }
         form.Size = size;
-        form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true } });
+        form.ShowStatus(status with { PcHours = PcHours.Starter with { On = true }, LimitedAccounts = new() { "Sam" }, OtherAccounts = true });
         showPage.Invoke(form, new object[] { "pctime" });
         SaveWindow("pctime", form, check: false);
         Check("pctime", pages["pctime"]);
@@ -363,6 +363,42 @@ internal static class Program
                 if (looks.Contains('b')) Fault($"{name}: the game covers it");
             }
         }
+        // The screen outside the account hours: in the morning, at night and with a long wait, and its two cards, on screens of three sizes.
+        var usual = Screen.PrimaryScreen!.Bounds.Size;
+        foreach (var (name, area) in new[] { ("", new Size(1280, 720)), ("-small", new Size(800, 600)), ("-large", new Size(1920, 1080)) })
+        {
+            if (!SetScreen(area)) { Console.WriteLine($"cover{name}: this machine can't show {area}"); continue; }
+            Wait(500);
+            var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
+            var go = typeof(PcCover).GetMethod("Go", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            PcCover Cover(double hour, double opens, string who) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), who, () => day.AddHours(hour)); c.Show(); return c; }
+            using (var cover = Cover(7.7, 9, "Sam"))
+            {
+                if (cover.ClientSize != area) Fault($"cover{name}: it is {cover.ClientSize}, not {area}");
+                SaveWindow("cover-morning" + name, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 1) });
+                SaveWindow("cover-ask" + name, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                typeof(PcCover).GetMethod("Result", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(cover, new object[] { false, "That PIN isn't right. Try again." });
+                SaveWindow("cover-parent" + name, cover);
+                cover.Finish();
+            }
+            // Windows' scaling at 150%, which makes the fonts bigger as well.
+            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), "Sam", () => day.AddHours(7.7), 1.5f))
+            {
+                void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
+                cover.Show();
+                Bigger(cover.Controls.OfType<SkyCard>().Single());
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                if (area.Width >= 1280) SaveWindow("cover-parent-150" + name, cover);
+                cover.Finish();
+            }
+            using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
+            using (var cover = Cover(14, 24 * 9 + 9, "Alexandrina-Maximiliana")) { SaveWindow("cover-long" + name, cover); cover.Finish(); }
+        }
+        SetScreen(usual);
+        Wait(500);
+        form.Size = size; // A small screen shrinks it.
         using (var word = new WordDialog(_ => Task.FromResult<string?>(null), isSet: true))
         {
             word.Show();
@@ -409,6 +445,12 @@ internal static class Program
         return faults == 0 ? 0 : 1;
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
+
+        static bool SetScreen(Size size)
+        {
+            var mode = new DisplayMode { Size = (short)System.Runtime.InteropServices.Marshal.SizeOf<DisplayMode>(), Fields = 0x80000 | 0x100000, Width = size.Width, Height = size.Height }; // DM_PELSWIDTH and DM_PELSHEIGHT
+            return Screen.PrimaryScreen!.Bounds.Size == size || ChangeDisplaySettings(ref mode, 0) == 0;
+        }
 
         static void Wait(int milliseconds)
         {
@@ -465,7 +507,7 @@ internal static class Program
             foreach (var c in shown)
             {
                 Console.WriteLine($"  {parent.GetType().Name} > {c.GetType().Name} {c.Bounds} {c.Text.ReplaceLineEndings(" / ")}");
-                if (c.Left < 0 || c.Top < 0 || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
+                if (c.Left < 0 || c.Top < Math.Min(0, area.Top) || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
                 if (c is Label or ButtonBase)
                 {
                     var needs = c.GetPreferredSize(c is Label ? new Size(c.Width, 0) : Size.Empty);
@@ -483,4 +525,17 @@ internal static class Program
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetTopWindow(IntPtr parent);
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetWindow(IntPtr window, uint which);
+    [System.Runtime.InteropServices.DllImport("user32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)] private static extern int ChangeDisplaySettings(ref DisplayMode mode, uint flags);
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private struct DisplayMode // DEVMODEW
+    {
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public string Device;
+        public short SpecVersion, DriverVersion, Size, DriverExtra;
+        public int Fields, X, Y, Orientation, FixedOutput;
+        public short Color, Duplex, YResolution, TrueType, Collate;
+        [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr, SizeConst = 32)] public string Form;
+        public short LogPixels;
+        public int BitsPerPixel, Width, Height, Flags, Frequency, IcmMethod, IcmIntent, MediaType, DitherType, Reserved1, Reserved2, PanningWidth, PanningHeight;
+    }
 }
