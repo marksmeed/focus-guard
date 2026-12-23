@@ -34,7 +34,7 @@ internal sealed class PcCover : Form
     private readonly Segmented _minutes = new() { Width = Inside, Height = 40, Margin = new Padding(0, 6, 0, 16) };
     private readonly Label _pinLabel = Theme.Label("Parent PIN", Theme.BodyBold);
     private readonly FlowLayoutPanel _pinRow = new() { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 6, 0, 8) };
-    private readonly PinBox _pin = new() { Margin = Padding.Empty };
+    private readonly PinBox _pin = new PinBox { Margin = Padding.Empty }.SayWhenNotReady();
     private readonly FlatButton _allow = new("Allow", FlatButton.Kind.Primary) { Width = Inside - 292 - 12, Height = 40, Margin = new Padding(12, 0, 0, 0) };
     private readonly FlatButton _ask = new("Ask a parent", FlatButton.Kind.Primary) { Height = 40, Margin = new Padding(0, 0, 0, 8) };
     private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(Inside, 0), Font = Theme.Body, Margin = new Padding(0, 0, 0, 8), Visible = false };

@@ -339,7 +339,7 @@ internal sealed class BlockedDialog : ChromeForm
         var what = $"This allows {(chosen.Count == 1 ? "" : $"{chosen.Count} things ")}for {AskLabel(minutes)}: {string.Join(", ", chosen.Select(i => i.Name.Length <= 40 ? i.Name : i.Name[..39] + "…"))}.";
         while (true)
         {
-            using var prompt = new PinPromptDialog(error, about: what);
+            using var prompt = new PinPromptDialog(what, error);
             _promptOpen = true;
             var answer = prompt.ShowDialog(this);
             _promptOpen = false;

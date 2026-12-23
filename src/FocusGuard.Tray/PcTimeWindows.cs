@@ -87,15 +87,16 @@ internal sealed class PcLocksSoonDialog : StyledDialog
     private async Task AllowAsync()
     {
         string? error = null;
+        var minutes = Minutes;
         while (true)
         {
-            using var prompt = new PinPromptDialog(error);
+            using var prompt = new PinPromptDialog($"This keeps the account open for {PcTimeRequests.Length(minutes)} more.", error);
             if (prompt.ShowDialog(this) != DialogResult.OK) return;
-            var response = await PcTimeRequests.AllowAsync(Minutes, prompt.Pin);
+            var response = await PcTimeRequests.AllowAsync(minutes, prompt.Pin);
             if (response.Ok)
             {
                 Close();
-                Toast.Pop("The account stays open", $"For {PcTimeRequests.Length(Minutes)} more.");
+                Toast.Pop("The account stays open", $"For {PcTimeRequests.Length(minutes)} more.");
                 return;
             }
             error = response.Error;
