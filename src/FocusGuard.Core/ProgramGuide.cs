@@ -94,6 +94,8 @@ public sealed record FoundItem
     public bool StillLooking { get; init; }
     /// <summary>Its file couldn't be found, so nothing is known about it, not even whether a company signed it.</summary>
     public bool Missing { get; init; }
+    /// <summary>Nobody could say what it is, so it stays open when blocking starts, until a parent decides.</summary>
+    public bool StaysOpen { get; init; }
 }
 
 /// <summary>Where a parent wants one of the new programs.</summary>

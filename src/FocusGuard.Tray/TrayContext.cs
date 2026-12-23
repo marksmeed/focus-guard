@@ -91,7 +91,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, "FocusGuard", Learning.FinishedText(learning.NeedYou ?? 0) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
+        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2);

@@ -415,6 +415,25 @@ const opensAt = d => {
   return `${time(d)} ${new Date(d).toDateString() === tomorrow.toDateString() ? 'tomorrow' : `on ${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })}`}`;
 };
 
+/** Learning is over and nothing else is going on, on a PC new enough to be told from here (it then says "early"). */
+const canStart = s => s.enabled && s.learning?.finished && 'early' in s.learning && s.mode === 'Normal' && !s.unlocks.length && !pcLocked(s);
+
+// The same words as Learning.ReadyText on the PC.
+function checkedText({ suggestions = 0, unknown = 0 }) {
+  const parts = [suggestions && (suggestions === 1 ? '1 suggestion is ready for you to accept' : `${suggestions} suggestions are ready for you to accept`),
+    unknown && (unknown === 1 ? '1 app is still unknown' : `${unknown} apps are still unknown`)].filter(Boolean);
+  return `We’ve checked the apps on ${pcName()}. ${parts.length ? `${parts.join(', and ')}.` : 'You can start blocking when you’re ready.'}${
+    unknown === 0 ? '' : unknown === 1 ? ' That one stays open until you decide.' : ` Those ${unknown} stay open until you decide.`}`;
+}
+
+const startBlocking = busy(async () => {
+  const { learning, defaultGroup } = now();
+  const waiting = learning.suggestions ? `${learning.suggestions === 1 ? '1 suggestion is' : `${learning.suggestions} suggestions are`} still waiting in the Parent panel on the PC. ` : '';
+  if (await sure('Start blocking now?', `${waiting}${pcName()} first checks what is running, and programs it doesn’t know stay open until you sort them. ${defaultGroup === 'Always'
+    ? 'Other programs on no list can still be opened, because that is your setting.' : 'After that, any other program on no list is closed when it’s opened.'}`, 'Start blocking', false))
+    await tell({ do: 'endLearning' }, 'Blocking has started.');
+});
+
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
@@ -423,7 +442,8 @@ function statusOf(s) {
   if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
-  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
+  if (s.learning?.early) return ['amber', 'shield', 'Ready to start blocking', checkedText(s.learning)];
+  if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', canStart(s) ? 'Programs on no list are still open, until you start blocking.' : 'Programs on no list are still open. Press Start blocking in the Parent panel on the PC.'];
   if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
   return ['teal', 'shield', 'Normal rules', s.closedNow ? normalLine(s.closedNow) : 'Your rules are in force.'];
 }
@@ -480,7 +500,9 @@ function home() {
     forgotPin(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
-    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s))),
+    h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
+        canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
+          h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
       pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },

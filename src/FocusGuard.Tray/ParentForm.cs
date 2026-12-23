@@ -73,6 +73,11 @@ internal sealed class ParentForm : ChromeForm
     private readonly ToggleSwitch _toggle = new();
     private readonly FlatButton _endNow = new("End now", FlatButton.Kind.Secondary);
     private readonly FlatButton _endLearning = new("End learning", FlatButton.Kind.Secondary) { Visible = false };
+    // With _endLearning, when everything was checked before the days of learning were over.
+    private readonly FlatButton _startNow = new("Start blocking", FlatButton.Kind.Secondary) { Visible = false };
+    private readonly LinkLabel _keepLearning = AppsPage.PlainLink();
+    private RowStyle? _statusRow;
+    private bool _statusTall;
     private readonly Segmented _duration = new() { Width = 520 };
     private readonly Card _nowRequests = new();
     private readonly Card _gettingStarted = new() { Padding = new Padding(16, 8, 16, 6), Margin = new Padding(0, 0, 0, 12) };
@@ -400,9 +405,14 @@ internal sealed class ParentForm : ChromeForm
         _statusTitle.Anchor = AnchorStyles.Left;
         _statusTitle.Margin = new Padding(3, 0, 3, 2);
         _statusSub.Anchor = AnchorStyles.Left | AnchorStyles.Top;
-        var right = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, BackColor = Theme.CardBg, WrapContents = false };
-        right.Controls.AddRange(new Control[] { _nextChip, _endLearning, _endNow, _toggle });
+        var actions = new FlowLayoutPanel { AutoSize = true, BackColor = Theme.CardBg, WrapContents = false, Margin = Padding.Empty };
+        actions.Controls.AddRange(new Control[] { _nextChip, _endLearning, _endNow, _toggle });
+        var right = new FlowLayoutPanel { AutoSize = true, Anchor = AnchorStyles.Right, BackColor = Theme.CardBg, WrapContents = false, FlowDirection = FlowDirection.TopDown };
+        right.Controls.AddRange(new Control[] { actions, _startNow, _keepLearning });
         _endLearning.Margin = new Padding(0, 0, 12, 0);
+        _startNow.Margin = new Padding(0, 6, 0, 0);
+        _keepLearning.Margin = new Padding(0, 6, 0, 0);
+        _keepLearning.Visible = false;
         _toggle.Margin = new Padding(3, 6, 3, 3);
         statusGrid.Controls.Add(_statusBadge, 0, 0);
         statusGrid.SetRowSpan(_statusBadge, 3);
@@ -428,6 +438,8 @@ internal sealed class ParentForm : ChromeForm
             if (_last?.Learning is { Finished: true, NeedYou: > 0 }) ShowUnsortedApps();
             else await EndLearningAsync();
         };
+        _startNow.Click += async (_, _) => await EndLearningAsync();
+        _keepLearning.LinkClicked += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.KeepLearning }, "FocusGuard keeps learning, and will tell you when it has finished.");
         _endNow.Click += async (_, _) => await EndNowAsync();
 
         // Today so far: a strip of small counts, with a link to the Activity page.
@@ -539,6 +551,7 @@ internal sealed class ParentForm : ChromeForm
         _gettingStarted.Visible = false;
         var page = Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, 104), (_gettingStarted, SizeType.Absolute, 0),
             (today, SizeType.Absolute, 52), (extra, SizeType.Absolute, 300), (_nowRequests, SizeType.Percent, 100), (donateRow, SizeType.AutoSize, 0));
+        _statusRow = page.RowStyles[1];
         _gettingStartedRow = page.RowStyles[2];
         _nowPage = page;
         FitNowPage();
@@ -769,6 +782,12 @@ internal sealed class ParentForm : ChromeForm
             title = "Blocking is off";
             sub = "Every app and website works. Turn the switch on to use your rules again.";
         }
+        else if (s.Learning is { Early: true } ready)
+        {
+            _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
+            title = Learning.ReadyTitle;
+            sub = Learning.ReadyText(ready.NeedYou ?? 0, ready.Unknown ?? 0);
+        }
         else if (s.Learning is { Finished: true } done)
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Warn, Theme.WarnBg);
@@ -808,11 +827,26 @@ internal sealed class ParentForm : ChromeForm
         _endLearning.SetText(s.Learning is { Finished: true, NeedYou: > 0 } ? "See suggestions" : s.Learning is { Finished: true } ? "Start blocking" : "End learning");
         _endLearning.SetKind(s.Learning is { Finished: true } ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary);
 
+        ShowEarlyChoices(!overrideRunning && s.Enabled ? s.Learning : null);
+
         var asks = Asks.From(s.PendingRequests);
         _nowRequests.Visible = _hasRequests = asks.Count > 0; // Kept apart: Visible reads false while the page is hidden.
         FitNowPage();
         _nowRequestsTitle.Text = $"Requests ({asks.Count})";
         FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
+    }
+
+    /// <summary>Everything was checked early: the parent can also start straight away, or let the days run. These go below the first button, in a taller card.</summary>
+    private void ShowEarlyChoices(LearningInfo? learning)
+    {
+        var early = learning is { Early: true };
+        _startNow.Visible = early && learning!.NeedYou > 0; // Otherwise the first button starts blocking.
+        _keepLearning.Visible = early;
+        if (early) _keepLearning.Text = $"Keep learning until {learning!.Until.ToLocalTime():dddd}";
+        // Changed only when it switches: the row was scaled for the display with the rest of the page.
+        if (_statusRow is not { } row || early == _statusTall) return;
+        _statusTall = early;
+        row.Height = LogicalToDeviceUnits(early ? 146 : 104);
     }
 
     private void ShowNotInForce()
@@ -1426,6 +1460,7 @@ internal sealed class ParentForm : ChromeForm
         _websites.ShowStatus(status);
         foreach (var item in _nav) if (item.Key == "apps") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
         _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
+            : plan.Early ? "FocusGuard has checked the apps on this PC. Programs on no list stay open until you press Start blocking on the Now page."
             : plan.Finished ? "FocusGuard has finished learning. Programs on no list stay open until you press Start blocking on the Now page."
             : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
         _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");

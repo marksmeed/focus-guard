@@ -384,7 +384,8 @@ internal sealed class AppsPage : UserControl
         if (learning is null || (OnSuggestions && _apps.Any(a => IsUnsorted(a) && !HasNoSuggestion(a)))) return false;
         if (learning.Finished)
         {
-            _next.Say("Learning has finished", "You can start blocking when you’re ready.");
+            if (learning.Early) _next.Say(Learning.ReadyTitle, Learning.ReadyText(0, learning.Unknown ?? 0));
+            else _next.Say("Learning has finished", "You can start blocking when you’re ready.");
             _next.Buttons("Start blocking", FlatButton.Kind.Primary, Start);
             return true;
         }

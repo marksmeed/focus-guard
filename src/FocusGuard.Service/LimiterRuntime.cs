@@ -1002,7 +1002,8 @@ public sealed class LimiterRuntime
     /// Makes a change, first checking the running programs if it is the one that starts closing apps on no list (or
     /// <paramref name="check"/> asks for it). Returns how many unknown programs were left open, or null when it didn't check.
     /// </summary>
-    public int? UpdateConfigAndCheckPrograms(Func<LimiterConfig, LimiterConfig> change, DateTimeOffset now, bool check = false)
+    /// <param name="unknown">Programs nobody could say anything about, which are left open as well, running or not.</param>
+    public int? UpdateConfigAndCheckPrograms(Func<LimiterConfig, LimiterConfig> change, DateTimeOffset now, bool check = false, IReadOnlyList<string>? unknown = null)
     {
         LimiterConfig before;
         CategoryList categories;
@@ -1019,7 +1020,7 @@ public sealed class LimiterRuntime
         {
             // Reads many files, so not while holding the lock.
             // The pretend PC used to test the phone app (tools/FakePc) has none to look at.
-            found = OperatingSystem.IsWindows() ? RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor) : new();
+            found = OperatingSystem.IsWindows() ? RunningPrograms.Unknown(session => IsSessionLimited(session) == true, categories, StoreAnswerFor, unknown) : new();
             UpdateConfig(c => { (c, names) = RunningScan.LeaveOpen(change(c), found); return c; });
         }
         finally
@@ -1327,7 +1328,7 @@ public sealed class LimiterRuntime
 
     // ---------- What we found ----------
 
-    private int? _suggestionsWaiting;
+    private int? _suggestionsWaiting, _stillChecking, _stillUnknown;
 
     private List<string>? _sentPrograms;
 
@@ -1433,9 +1434,14 @@ public sealed class LimiterRuntime
                 Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
+            // The same test as for the programs that are running when blocking starts, so what a parent is told is what happens.
+            if (!decided && !known.AlwaysOpen && (!known.Known || known.What == ProgramGuide.NotFoundOutText) &&
+                RunningScan.MayLeaveOpen(app.Path, app.DisplayName, facts, ProgramFiles.Folders, categories, store)) items[^1] = items[^1] with { StaysOpen = true };
             if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
         }
-        lock (_gate) _suggestionsWaiting = ProgramGuide.Waiting(items, config.Groups);
+        lock (_gate)
+            (_suggestionsWaiting, _stillChecking, _stillUnknown) =
+                (ProgramGuide.Waiting(items, config.Groups), Learning.StillChecking(config, items), items.Count(i => i.StaysOpen));
         return items;
     }
 
@@ -1540,7 +1546,8 @@ public sealed class LimiterRuntime
                 DefaultGroup = _config.DefaultGroup,
                 Learning = _config.Learning is { } plan ? new LearningInfo
                 {
-                    StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until,
+                    StartedAt = plan.StartedAt, Until = plan.Until, Finished = now >= plan.Until || Learning.IsEarly(_config, _state.LearningReadyAt, now),
+                    Early = Learning.IsEarly(_config, _state.LearningReadyAt, now), Checking = _stillChecking, Unknown = _stillUnknown,
                     NeedYou = _suggestionsWaiting, ToldAt = _state.LearningToldAt,
                 } : null,
                 SendUnknown = _config.SendUnknown,

@@ -338,6 +338,8 @@ public sealed record LimiterState
 
     /// <summary>When a parent was last told that learning has finished.</summary>
     public DateTimeOffset? LearningToldAt { get; init; }
+    /// <summary>When everything on the PC had been checked, before the days of learning were over.</summary>
+    public DateTimeOffset? LearningReadyAt { get; init; }
 
     /// <summary>Wrong parent PIN guesses and lockouts, so a restart doesn't reset the count.</summary>
     public PinAttempts? PinAttempts { get; init; }
