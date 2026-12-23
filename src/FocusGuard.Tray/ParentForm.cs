@@ -656,7 +656,7 @@ internal sealed class ParentForm : ChromeForm
         if (s.MaintenanceUntil is { } m && m > now) sub = $"Paused for maintenance until {Format.When(m)}";
         _statusTitle.Text = title;
         ShowNotInForce();
-        _tiles[0].Hint = "Only what you’ve chosen on the Homework page works";
+        _tiles[0].Hint = "Only what you’ve chosen";
         _tiles[0].Invalidate();
         _statusSub.Text = sub;
         var overrideRunning = s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
