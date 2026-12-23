@@ -1073,13 +1073,13 @@ internal sealed class ParentForm : ChromeForm
         sendGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         sendGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var sendText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
-        sendText.Controls.Add(Theme.Label("Send the names of programs we don’t know", Theme.CardTitle));
+        sendText.Controls.Add(Theme.Label("Help identify unknown programs", Theme.CardTitle));
         _sendHint.MaximumSize = new Size(520, 0);
         sendText.Controls.Add(_sendHint);
-        var seeNames = new LinkLabel { Text = "See the names", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Margin = new Padding(3, 4, 3, 0) };
+        var seeNames = new LinkLabel { Text = "See what’s sent", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Margin = new Padding(3, 4, 3, 0) };
         seeNames.LinkClicked += (_, _) => ShowPage("names");
         sendText.Controls.Add(seeNames);
-        _sendUnknown.AccessibleName = "Send the names of programs we don’t know";
+        _sendUnknown.AccessibleName = "Help identify unknown programs";
         _sendUnknown.Toggled += async (_, _) =>
         {
             if (_last is null) return;
@@ -1222,7 +1222,8 @@ internal sealed class ParentForm : ChromeForm
 
     // ---------- About ----------
 
-    private readonly Label _lists = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    // The lists, one row each: names on the left, versions on the right, and one line about updates underneath.
+    private readonly Label _listNames = Theme.Label("", Theme.Body), _listVersions = Theme.Label("", Theme.Body, Theme.TextSecondary), _listsNote = Theme.Label("", Theme.Hint, Theme.TextSecondary);
     private readonly Label _aboutVersion = Theme.Label("", Theme.Body, Theme.TextSecondary);
 
     private Control BuildAboutPage()
@@ -1257,12 +1258,23 @@ internal sealed class ParentForm : ChromeForm
         upGrid.Controls.Add(check, 1, 0);
         updates.Controls.Add(upGrid);
 
-        var lists = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
-        var listsText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, Dock = DockStyle.Fill, BackColor = Theme.CardBg, WrapContents = false };
-        _lists.MaximumSize = new Size(590, 0);
-        listsText.Controls.Add(Theme.Label("Lists", Theme.CardTitle));
-        listsText.Controls.Add(_lists);
-        lists.Controls.Add(listsText);
+        // Sized by its text, so nothing is cut off at any scaling.
+        var lists = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        var listGrid = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        listGrid.Controls.Add(Theme.Label("Lists", Theme.CardTitle), 0, 0);
+        listGrid.SetColumnSpan(listGrid.GetControlFromPosition(0, 0)!, 2);
+        _listNames.Margin = new Padding(3, 6, 12, 0);
+        _listVersions.Margin = new Padding(0, 6, 3, 0);
+        _listVersions.TextAlign = ContentAlignment.TopRight;
+        _listVersions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        _listsNote.Margin = new Padding(3, 8, 0, 0);
+        listGrid.Controls.Add(_listNames, 0, 1);
+        listGrid.Controls.Add(_listVersions, 1, 1);
+        listGrid.Controls.Add(_listsNote, 0, 2);
+        listGrid.SetColumnSpan(_listsNote, 2);
+        lists.Controls.Add(listGrid);
 
         var support = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var supGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
@@ -1308,7 +1320,7 @@ internal sealed class ParentForm : ChromeForm
         credits.MaximumSize = new Size(610, 0);
         credits.Margin = new Padding(4, 4, 0, 0);
 
-        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (lists, SizeType.Absolute, 164), (support, SizeType.Absolute, 124),
+        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, 94), (updates, SizeType.Absolute, 92), (lists, SizeType.AutoSize, 0), (support, SizeType.Absolute, 124),
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
@@ -1316,13 +1328,12 @@ internal sealed class ParentForm : ChromeForm
         return page;
     }
 
-    private static string ListsText(StatusInfo status)
+    private void ShowLists(StatusInfo status)
     {
         static string At(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM yyyy, HH:mm");
-        var lines = status.Lists.Select(l => $"{l.Name}: version {l.Version}, {(l.UpdatedAt is { } at ? $"updated {At(at)}" : "came with this version of FocusGuard")}");
-        return string.Join("\n", lines) +
-            $"\n{(status.ListsCheckedAt is { } looked ? $"Last looked for newer ones {At(looked)}." : "Not looked for newer ones yet since FocusGuard started.")} " +
-            "They update without a new version of FocusGuard, and programs they know are sorted by themselves.";
+        _listNames.Text = string.Join("\n", status.Lists.Select(l => l.Name));
+        _listVersions.Text = string.Join("\n", status.Lists.Select(l => l.UpdatedAt is { } at ? $"Version {l.Version}, updated {at.ToLocalTime():d MMM}" : $"Version {l.Version}"));
+        _listsNote.Text = (status.ListsCheckedAt is { } looked ? $"Last checked for updates {At(looked)}." : "Not checked for updates yet.") + " Lists update by themselves.";
     }
 
     private static void OpenLink(string url)
@@ -1498,7 +1509,7 @@ internal sealed class ParentForm : ChromeForm
             : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
         _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");
         _sendUnknown.Checked = status.SendUnknown == true;
-        _sendHint.Text = "Helps us find out what they do. Only the name, maker, version, kind of folder and file fingerprint, never whose PC it is." +
+        _sendHint.Text = "Sends us each program’s name, maker, version, kind of folder and file fingerprint, but never whose PC it is." +
             (status is { SendUnknown: true, SendUnknownFrom: { } from } && from > DateTimeOffset.Now ? $" Nothing is sent before {Format.When(from)}." : "");
         ShowGroups(status.Groups);
         _homeworkPage.ShowStatus(status);
@@ -1540,7 +1551,7 @@ internal sealed class ParentForm : ChromeForm
             _todayLink.LinkColor = Theme.Accent;
         }
         FitToday();
-        _lists.Text = ListsText(status);
+        ShowLists(status);
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;

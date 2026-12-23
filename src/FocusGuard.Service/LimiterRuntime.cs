@@ -1099,7 +1099,7 @@ public sealed class LimiterRuntime
     {
         List<string> waiting;
         lock (_gate) waiting = _seen.Snapshot().Where(a => RunningScan.RuleFor(_config, a.Path) is not null).Select(a => a.Path).ToList();
-        var known = waiting.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToList();
+        var known = waiting.Where(p => ProgramFiles.StaysOpen(p) || ProgramFiles.IsSecuritySoftware(p)).ToList();
         if (known.Count == 0) return;
         UpdateConfig(c => RunningScan.Settle(c, known));
         RecordActivity(OwnChanges.NowKnown(known.Select(NameOf).ToList(), wereWaiting: true, TrustedClock.Now));
@@ -1118,7 +1118,7 @@ public sealed class LimiterRuntime
             unlisted = _seen.Snapshot(a => Classify(engine, a)).Where(a => a.RuleId is null).Select(a => a.Path).ToList();
         }
         // Outside the lock, because the first look at a program reads its signature.
-        return unlisted.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return unlisted.Where(p => ProgramFiles.StaysOpen(p) || ProgramFiles.IsSecuritySoftware(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>After a new list: notes the programs that were being closed and now aren't.</summary>
@@ -1370,7 +1370,7 @@ public sealed class LimiterRuntime
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
         return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
-            p => ProgramFiles.Publisher(p), p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
+            p => ProgramFiles.Publisher(p), p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.StaysOpen(p), ProgramFiles.Folders,
             OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers,
             apps.Where(p => p.Unchecked).ToList());
     }
@@ -1465,7 +1465,7 @@ public sealed class LimiterRuntime
             var facts = ProgramFiles.FactsFor(app.Path);
             var security = ProgramFiles.IsSecuritySoftware(app.Path);
             // One that is never closed, such as OneDrive's helpers, can still be on the list from an older version that did close it.
-            var helper = !security && (ProgramFiles.IsHelper(app.Path) || Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive));
+            var helper = !security && (ProgramFiles.StaysOpen(app.Path) || Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive));
             var package = ProgramFiles.TrustedPackage(app.Path);
             var store = StoreAnswerFor(app.Path);
             var key = UnknownPrograms.KeyOf(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher);
@@ -1563,10 +1563,10 @@ public sealed class LimiterRuntime
         var apps = new List<SeenApp>();
         foreach (var app in status.SeenApps)
         {
-            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !PcHelpers.IsShown(app.Path, ProgramFiles.Folders))) continue;
+            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !ProgramFiles.IsShown(app.Path))) continue;
             if ((app.RuleId is null || app.Unchecked) && !app.OpenedLately(now) && ProgramFiles.IsGone(app.Path)) continue; // Nothing left to sort.
-            if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
-            else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
+            if (app.RuleId is not null || !ProgramFiles.StaysOpen(app.Path)) apps.Add(app);
+            else if (ProgramFiles.IsShown(app.Path)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
         }
         if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
             apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();

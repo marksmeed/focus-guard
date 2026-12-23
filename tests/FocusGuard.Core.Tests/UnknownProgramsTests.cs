@@ -61,6 +61,15 @@ public class UnknownProgramsTests
         UnknownPrograms.StageOf(change(new FoundItem { Send = From(), ListedAt = Listed }), sending, from ?? Listed, soon);
 
     [Fact]
+    public void OnlyNamesPromisedADayCanBeSentSooner()
+    {
+        var item = new FoundItem { Send = From(), ListedAt = Listed };
+        var items = new[] { item, item with { Sent = true }, item with { LeftOut = true }, item with { Known = true }, item with { ListedAt = Listed.AddDays(-2) } };
+        int Count(bool? sending, bool soon) => UnknownPrograms.WaitingADay(items, sending, Listed.AddDays(-9), soon, Listed.AddHours(1));
+        Assert.Equal((1, 0, 0, 0), (Count(true, false), Count(true, true), Count(false, false), Count(null, false)));
+    }
+
+    [Fact]
     public void ANameSaysWhereItHasGotTo()
     {
         Assert.Equal(new NameStatus(NameStage.Due, Listed.AddDays(1)), Stage(i => i));
@@ -68,6 +77,9 @@ public class UnknownProgramsTests
         Assert.Equal(NameStage.Waiting, Stage(i => i with { Sent = true }).Stage);
         Assert.Equal(NameStage.Waiting, Stage(i => i with { Sent = true }, sending: false).Stage);
         Assert.Equal(NameStage.Answered, Stage(i => i with { Send = null, Known = true, Answered = true }).Stage);
+        var notFound = Stage(i => i with { Send = null, Known = true, Answered = true, What = ProgramGuide.NotFoundOutText });
+        Assert.Equal(NameStage.NotFound, notFound.Stage);
+        Assert.False(notFound.CanWait); // It isn't waiting for anything: the parent can choose.
     }
 
     [Fact]

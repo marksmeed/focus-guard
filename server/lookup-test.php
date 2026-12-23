@@ -23,6 +23,7 @@ function ask(string $path, $body = null, array $headers = []): array {
 }
 function fired(): array { global $home; usleep(200000); return is_file("$home/fired") ? file("$home/fired", FILE_IGNORE_NEW_LINES) : []; }
 function state(array $change): void { global $home; $f = "$home/fg-programs/lookup-state"; file_put_contents($f, json_encode($change + json_decode(file_get_contents($f), true))); }
+function lastName(int $secondsAgo): void { global $home; touch("$home/fg-programs/programs.json", time() - $secondsAgo); }
 function name(string $name): array { return ['name' => $name, 'company' => 'Example Audio Ltd', 'version' => '2.1', 'folder' => 'Program Files', 'sha256' => str_repeat('a', 64)]; }
 
 check('without settings a name is taken and nothing is started', ask('programs.php', name('Sound Helper'))[0] === 200 && !fired() && !is_file("$home/fg-programs/lookup-state"));
@@ -42,12 +43,15 @@ check('which is told nothing about the name', fired()[0] === json_encode(['Beare
 ask('programs.php', name('Badger'));
 check('not again within ten minutes', count(fired()) === 1);
 state(['last' => time() - 700]);
+ask('programs.php', name('Badger'));
+check('not while names are still arriving', count(fired()) === 1);
+lastName(400);
 ask('answers.php');
-check('a PC that waits starts the next one', count(fired()) === 2);
-state(['last' => time() - 700, 'count' => 12]);
+check('a PC that waits starts the next one when they have stopped', count(fired()) === 2);
+state(['last' => time() - 4000, 'count' => 12]);
 ask('programs.php', name('Badger'));
 check('no more than 12 a day', count(fired()) === 2);
-state(['last' => time() - 700, 'day' => '2020-01-01']);
+state(['last' => time() - 4000, 'day' => '2020-01-01']);
 ask('programs.php', name('Badger'));
 check('and again the next day', count(fired()) === 3 && json_decode(file_get_contents("$home/fg-programs/lookup-state"), true)['count'] === 1);
 
@@ -55,7 +59,11 @@ $in = ['X-Lookup-Password: open sesame'];
 check('no password', ask('lookup.php')[0] === 403);
 check('a wrong password', ask('lookup.php', null, ['X-Lookup-Password: x'])[0] === 403);
 check('the password the other way', ask('lookup.php', null, ['Authorization: Bearer open sesame'])[0] === 200);
+$before = json_decode(file_get_contents("$home/fg-programs/lookup-state"), true);
+state(['fetched' => 0]);
 $got = ask('lookup.php', null, $in)[1];
+$after = json_decode(file_get_contents("$home/fg-programs/lookup-state"), true);
+check('it is noted that the names were fetched', $after['fetched'] >= time() - 5 && $after['count'] === $before['count'] && $after['last'] === $before['last']);
 $names = array_column($got['names'], 'name');
 check('names to look up, the most sent first', $got['waiting'] === 3 && count($names) === 3 && $names[0] === 'Badger');
 $programs = file_get_contents("$home/fg-programs/programs.json");
@@ -74,6 +82,24 @@ file_put_contents("$home/fg-programs/handed-out", '2020-01-01|150');
 check('until the next day', count(ask('lookup.php', null, $in)[1]['names']) === 20);
 file_put_contents("$home/fg-programs/programs.json", $programs);
 state(['last' => time()]);
+
+// When it is a good time: names, seconds since the last look-up, seconds since the last name, look-ups today.
+require __DIR__ . '/api/lookups.php';
+check('the first name after a calm hour is looked up at once', worthStarting(1, 3600, 0, 0));
+check('names that keep arriving wait to be taken together', !worthStarting(30, 1800, 30, 1));
+check('until they stop', worthStarting(30, 1800, 300, 1));
+check('or there are enough for one go', worthStarting(60, 700, 0, 1));
+check('or an hour has gone by', worthStarting(30, 3600, 0, 1));
+check('the last few of the day are not for one or two names', !worthStarting(2, 700, 900, 8) && worthStarting(20, 700, 900, 8) && worthStarting(2, 3600, 900, 8));
+// A PC with 120 names, one a minute from 10:00, that asks for answers every ten minutes. The last look-up was yesterday.
+[$goes, $last, $waiting] = [[], -86400, 0];
+for ($minute = 0; $minute < 300; $minute++) {
+    if ($minute < 120) $waiting++;
+    elseif ($minute % 10 !== 0) continue;
+    if ($waiting === 0 || $minute * 60 - $last < BETWEEN_LOOKUPS || !worthStarting($waiting, $minute * 60 - $last, max(0, $minute - 119) * 60, count($goes))) continue;
+    [$goes[], $last, $waiting] = [$waiting, $minute * 60, 0];
+}
+check('120 names in two hours take ' . count($goes) . ' look-ups (' . implode(', ', $goes) . ' names)', count($goes) <= 4 && array_sum($goes) === 120);
 
 $good = ['key' => 'badger|example audio ltd', 'what' => 'Keeps this PC’s sound settings.', 'suggest' => 'open', 'source' => 'https://example.com/badger'];
 foreach ([

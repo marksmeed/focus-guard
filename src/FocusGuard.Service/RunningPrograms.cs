@@ -38,11 +38,11 @@ internal static class RunningPrograms
                 var id = process.Id;
                 var stamp = ProgramFiles.KeyFor(path);
                 if (found.ContainsKey(path)) continue;
-                Look(path, () => ProgramFiles.IsHelper(id, path));
+                Look(path, () => ProgramFiles.StaysOpen(id, path));
                 // What was read only counts if the program's own file was there the whole time.
                 if (NativeMethods.RunsFrom(id, path) != OwnFile.Yes || ProgramFiles.KeyFor(path) != stamp) found.Remove(path);
             }
-        foreach (var path in StartingWithWindows().Concat((also ?? Array.Empty<string>()).Where(File.Exists))) Look(path, () => ProgramFiles.IsHelper(path));
+        foreach (var path in StartingWithWindows().Concat((also ?? Array.Empty<string>()).Where(File.Exists))) Look(path, () => ProgramFiles.StaysOpen(path));
         return found.Values.ToList();
     }
 

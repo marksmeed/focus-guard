@@ -8,6 +8,11 @@
 
 const BETWEEN_LOOKUPS = 600;    // Seconds. Anyone can send a name, so this and the next line limit what it can cost.
 const LOOKUPS_A_DAY = 12;
+const ONE_GO = 60;              // Names, as many as one look-up gets through.
+const STOPPED_ARRIVING = 300;   // Seconds without a name.
+const LONGEST_WAIT = 3600;      // Seconds, while names keep arriving.
+const KEPT_BACK = 4;            // Of the day's look-ups: not for fewer names than the next line.
+const ENOUGH_NAMES = 20;
 const NAMES_A_DAY = 150;        // Handed out to look-ups, whoever sent them.
 const ASK_AGAIN_AFTER = 30;     // Days, for a program nothing could be found out about.
 
@@ -59,6 +64,28 @@ function handedOut(int $more = 0): int {
     return $n;
 }
 
+/**
+ * Whether now is a good time, so that a long list is looked up in a few goes. A PC sends its names one at a time, about one a
+ * minute, and asks for answers every ten minutes afterwards. After a calm hour the first name is looked up at once. Then names
+ * are gathered until they stop arriving, there are as many as one look-up takes, or an hour has gone by.
+ */
+function worthStarting(int $names, int $sinceLookup, int $sinceName, int $count): bool {
+    if ($names >= ONE_GO || $sinceLookup >= LONGEST_WAIT) return true;
+    // The day's last few are kept for a long list, or for an hour later.
+    return $sinceName >= STOPPED_ARRIVING && ($count < LOOKUPS_A_DAY - KEPT_BACK || $names >= ENOUGH_NAMES);
+}
+
+/** Notes that a look-up really got its names. Without it, one that the hosting turned away looks the same as one that worked. */
+function noteFetched(): void {
+    $file = @fopen(programsFolder() . '/lookup-state', 'c+');
+    if (!$file || !flock($file, LOCK_EX)) return;
+    $state = json_decode((string)stream_get_contents($file), true);
+    if (!is_array($state)) return;
+    ftruncate($file, 0);
+    rewind($file);
+    fwrite($file, json_encode(['fetched' => time()] + $state));
+}
+
 /** Starts a look-up if there are names to look up and the limits allow one. Says nothing to whoever asked. */
 function startLookupIfDue(): void {
     $settings = lookupSettings();
@@ -68,7 +95,10 @@ function startLookupIfDue(): void {
     $state = json_decode((string)stream_get_contents($file), true) ?: [];
     $today = gmdate('Y-m-d');
     $count = ($state['day'] ?? '') === $today ? (int)$state['count'] : 0;
-    if (time() - (int)($state['last'] ?? 0) < BETWEEN_LOOKUPS || $count >= LOOKUPS_A_DAY || handedOut() >= NAMES_A_DAY || !unanswered()) return;
+    $passed = time() - (int)($state['last'] ?? 0);
+    if ($passed < BETWEEN_LOOKUPS || $count >= LOOKUPS_A_DAY || handedOut() >= NAMES_A_DAY) return;
+    $names = count(unanswered());
+    if ($names === 0 || !worthStarting($names, $passed, time() - (int)@filemtime(programsFolder() . '/programs.json'), $count)) return;
     // Counted before it is started, so one that fails can't be tried over and over.
     $save = function (string $result) use ($file, $today, $count): void {
         ftruncate($file, 0);

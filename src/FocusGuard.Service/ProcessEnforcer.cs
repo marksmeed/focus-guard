@@ -40,7 +40,7 @@ public sealed class ProcessEnforcer : BackgroundService
     /// </summary>
     private bool LeaveOpen(int processId, string path, RuleEngine engine, LimiterConfig config, DateTimeOffset now)
     {
-        if (!PcHelpers.IsWebView(path)) return ProgramFiles.IsHelper(processId, path);
+        if (!PcHelpers.IsWebView(path)) return ProgramFiles.StaysOpen(processId, path);
         // Some apps bring their own copy, so it can be in any folder, but Microsoft must have signed it. Files that are part
         // of Windows can be signed in a separate catalogue instead, so there it must be one that no person put there.
         if (InWindowsFolder(path) ? ProgramFiles.PlacedByPerson(path)
