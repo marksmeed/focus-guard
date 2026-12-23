@@ -1477,15 +1477,16 @@ public sealed class LimiterRuntime
         }
     }
 
-    private (long At, List<Accounts.Profile> List)? _accountsHere;
+    private sealed record AccountsAt(long Tick, List<Accounts.Profile> List);
+    private volatile AccountsAt? _accountsHere;
 
     /// <summary>The accounts on this PC, looked up once a minute at most, because the status is asked for all the time.</summary>
     private List<Accounts.Profile> AccountsHere()
     {
         if (!OperatingSystem.IsWindows()) return new();
-        if (_accountsHere is { } known && Environment.TickCount64 - known.At < 60_000) return known.List;
+        if (_accountsHere is { } known && Environment.TickCount64 - known.Tick < 60_000) return known.List;
         var list = Accounts.LocalProfiles();
-        _accountsHere = (Environment.TickCount64, list);
+        _accountsHere = new AccountsAt(Environment.TickCount64, list);
         return list;
     }
 

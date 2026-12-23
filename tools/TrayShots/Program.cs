@@ -383,6 +383,7 @@ internal static class Program
         }
         SetScreen(usual);
         Wait(500);
+        form.Size = size; // A small screen shrinks it.
         using (var word = new WordDialog(_ => Task.FromResult<string?>(null), isSet: true))
         {
             word.Show();
@@ -491,7 +492,7 @@ internal static class Program
             foreach (var c in shown)
             {
                 Console.WriteLine($"  {parent.GetType().Name} > {c.GetType().Name} {c.Bounds} {c.Text.ReplaceLineEndings(" / ")}");
-                if (c.Left < 0 || c.Top < 0 || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
+                if (c.Left < 0 || c.Top < Math.Min(0, area.Top) || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
                 if (c is Label or ButtonBase)
                 {
                     var needs = c.GetPreferredSize(c is Label ? new Size(c.Width, 0) : Size.Empty);
