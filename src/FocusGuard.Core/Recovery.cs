@@ -66,10 +66,10 @@ public static class Recovery
 
         public string Text() => (Files, Services) switch
         {
-            (true, true) => "FocusGuard was removed from this PC without the parent PIN. The startup check put it back.",
-            (true, false) => "FocusGuard's program files were deleted or changed, so it couldn't start. The startup check put them back.",
-            (false, true) => "FocusGuard's Windows services were removed or turned off. The startup check put them back.",
-            _ => "FocusGuard wasn't running. The startup check started it again.",
+            (true, true) => "FocusCollie was removed from this PC without the parent PIN. The startup check put it back.",
+            (true, false) => "FocusCollie's program files were deleted or changed, so it couldn't start. The startup check put them back.",
+            (false, true) => "FocusCollie's Windows services were removed or turned off. The startup check put them back.",
+            _ => "FocusCollie wasn't running. The startup check started it again.",
         };
 
         public void Save(string path) => File.WriteAllText(path, JsonSerializer.Serialize(this));

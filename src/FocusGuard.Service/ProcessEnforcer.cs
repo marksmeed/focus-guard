@@ -98,7 +98,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _log.LogInformation("FocusGuard enforcer started");
+        _log.LogInformation("FocusCollie enforcer started");
         using var timer = new PeriodicTimer(ScanInterval);
         do
         {
@@ -183,7 +183,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     var judged = _files.Judge(process.Id, path, NativeMethods.GetProcessStart(process.Id));
                     if (judged.Unknown)
                         _runtime.Alert("moved-file|" + path, Path.GetFileNameWithoutExtension(path),
-                            $"It is running, but its file was moved or can't be read, so FocusGuard can't tell what it is: {path}");
+                            $"It is running, but its file was moved or can't be read, so FocusCollie can't tell what it is: {path}");
                     if (judged.LeftOpen)
                     {
                         _quiet.NoteOpen(process.Id);

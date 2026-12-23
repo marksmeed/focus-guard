@@ -115,7 +115,7 @@ public sealed class BrowserPolicyService : BackgroundService
         }
     }
 
-    private const string TrayStopped = "FocusGuard's icon by the clock was stopped, so the browser was closed";
+    private const string TrayStopped = "FocusCollie's icon by the clock was stopped, so the browser was closed";
 
     private static IEnumerable<Process> BrowserProcesses(List<int> sessions)
     {

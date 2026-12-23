@@ -200,7 +200,7 @@ internal sealed class CaptionButton : Label
     }
 }
 
-/// <summary>A coloured title bar for small windows: shield, "FocusGuard" and a close button. The window is dragged by it.</summary>
+/// <summary>A coloured title bar for small windows: logo, "FocusCollie" and a close button. The window is dragged by it.</summary>
 internal sealed class TitleBar : Panel
 {
     private readonly Label _title;
@@ -214,7 +214,8 @@ internal sealed class TitleBar : Panel
         BackColor = back;
         _shield = new Label
         {
-            Text = Theme.Glyph.Shield, Font = Theme.Icon(11f), ForeColor = Color.White, AutoSize = false, Size = new Size(30, 34),
+            Text = Theme.Mark is null ? Theme.Glyph.Shield : "", Font = Theme.Icon(11f), ForeColor = Color.White, AutoSize = false, Size = new Size(30, 34),
+            Image = Theme.Mark is { } mark ? new Bitmap(mark, new Size(20, 20)) : null, ImageAlign = ContentAlignment.MiddleCenter,
             Location = new Point(10, 0), TextAlign = ContentAlignment.MiddleCenter, BackColor = back,
         };
         _title = new Label

@@ -20,7 +20,7 @@ if (trim((string)($_POST['website'] ?? '')) !== '') reply(200);
 
 $clean = fn(string $s, int $max) => mb_substr(trim(preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/u', '', $s) ?? ''), 0, $max);
 $name = $clean((string)($_POST['name'] ?? ''), 100);
-$topics = ['help' => 'Help with FocusGuard', 'idea' => 'An idea', 'other' => 'Something else'];
+$topics = ['help' => 'Help with FocusCollie', 'idea' => 'An idea', 'other' => 'Something else'];
 $topic = $topics[(string)($_POST['topic'] ?? '')] ?? 'Something else';
 $message = $clean((string)($_POST['message'] ?? ''), 5000);
 $version = $clean((string)($_POST['v'] ?? ''), 40);
@@ -45,9 +45,9 @@ $record = ['at' => gmdate('c'), 'name' => $name, 'email' => $email, 'topic' => $
 if (@file_put_contents($store . '/messages.jsonl', json_encode($record, JSON_UNESCAPED_UNICODE) . "\n", FILE_APPEND | LOCK_EX) === false)
     reply(500, 'Sorry, your message didn’t save. Please try again.');
 
-$subject = "FocusGuard contact: $topic" . ($name === '' ? '' : ' from ' . preg_replace('/[\r\n]+/', ' ', $name));
-$body = "From: " . ($name === '' ? '(no name)' : $name) . " <$email>\r\nAbout: $topic\r\n" . ($version === '' ? '' : "FocusGuard version: $version\r\n") . "\r\n$message\r\n";
+$subject = "FocusCollie contact: $topic" . ($name === '' ? '' : ' from ' . preg_replace('/[\r\n]+/', ' ', $name));
+$body = "From: " . ($name === '' ? '(no name)' : $name) . " <$email>\r\nAbout: $topic\r\n" . ($version === '' ? '' : "FocusCollie version: $version\r\n") . "\r\n$message\r\n";
 // The address was checked above, so it can't carry extra header lines.
-$headers = "From: FocusGuard website <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\nReply-To: $email\r\n";
+$headers = "From: FocusCollie website <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\nReply-To: $email\r\n";
 @mail('hello@focusguard.uk', '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $headers, '-fnoreply@focusguard.uk');
 reply(200);

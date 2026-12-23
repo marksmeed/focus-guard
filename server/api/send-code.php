@@ -52,23 +52,23 @@ if (!allowed($dir, "{$kind}email:" . strtolower($email), 3)) reply(429, 'Too man
 [$subject, $body] = match ($about) {
     // On a PC that has had a phone connected, a code isn't enough by itself until a day after this.
     'wait' => ['Someone pressed Forgot PIN on the PC',
-        "Someone pressed \"Forgot PIN?\" in FocusGuard on the PC and said they can't use a connected phone.\r\n\r\n"
-        . "If it was you: in 24 hours, press \"Forgot PIN?\" again and a code will be emailed to you. There is a quicker way. Open FocusGuard on your phone, go to Settings and press Change PC PIN.\r\n\r\n"
-        . "If it wasn't you: open FocusGuard on your phone and stop it, or open the Parent panel on the PC, go to Settings and press Cancel it. Your PIN hasn't changed.\r\n"],
-    'email' => ['Your email was removed from FocusGuard',
-        "Someone with the parent PIN changed or removed the parent email in FocusGuard on the PC. Codes for a forgotten PIN won't come to this address any more.\r\n\r\n"
+        "Someone pressed \"Forgot PIN?\" in FocusCollie on the PC and said they can't use a connected phone.\r\n\r\n"
+        . "If it was you: in 24 hours, press \"Forgot PIN?\" again and a code will be emailed to you. There is a quicker way. Open FocusCollie on your phone, go to Settings and press Change PC PIN.\r\n\r\n"
+        . "If it wasn't you: open FocusCollie on your phone and stop it, or open the Parent panel on the PC, go to Settings and press Cancel it. Your PIN hasn't changed.\r\n"],
+    'email' => ['Your email was removed from FocusCollie',
+        "Someone with the parent PIN changed or removed the parent email in FocusCollie on the PC. Codes for a forgotten PIN won't come to this address any more.\r\n\r\n"
         . "If it wasn't you, change the parent PIN, then put your email back in Settings in the Parent panel. Check the Phones page and the memorable word there too.\r\n"],
-    'phone' => ['Your phone was disconnected from FocusGuard',
-        "The last phone connected to FocusGuard on the PC was disconnected, using the phone app.\r\n\r\n"
-        . "Until you connect a phone again, FocusGuard can't send you alerts. To connect one, open the Parent panel on the PC, go to Phones and scan the code.\r\n\r\n"
+    'phone' => ['Your phone was disconnected from FocusCollie',
+        "The last phone connected to FocusCollie on the PC was disconnected, using the phone app.\r\n\r\n"
+        . "Until you connect a phone again, FocusCollie can't send you alerts. To connect one, open the Parent panel on the PC, go to Phones and scan the code.\r\n\r\n"
         . "If it wasn't you, someone else may know your phone's passcode.\r\n"],
-    default => ['Your FocusGuard PIN reset code',
-        "Your FocusGuard code is: $code\r\n\r\n"
+    default => ['Your FocusCollie PIN reset code',
+        "Your FocusCollie code is: $code\r\n\r\n"
         . "Type it on the PC to choose a new parent PIN. It works for 15 minutes.\r\n\r\n"
-        . "If you have connected a phone, FocusGuard also asks you to allow the new PIN on it.\r\n\r\n"
+        . "If you have connected a phone, FocusCollie also asks you to allow the new PIN on it.\r\n\r\n"
         . "If you didn't ask for this, someone pressed \"Forgot PIN?\" on the PC. Your PIN hasn't changed. Don't give anyone this code, and check who else can open your email.\r\n"],
 };
-$headers = "From: FocusGuard <noreply@focusguard.uk>\r\n"
+$headers = "From: FocusCollie <noreply@focusguard.uk>\r\n"
     . "Content-Type: text/plain; charset=UTF-8\r\n";
 
 if (!mail($email, $subject, $body, $headers, '-fnoreply@focusguard.uk')) reply(502, 'Could not send the email');

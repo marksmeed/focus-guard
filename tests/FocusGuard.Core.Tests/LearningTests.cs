@@ -93,9 +93,9 @@ public class LearningTests
     }
 
     [Theory]
-    [InlineData(3, "FocusGuard has finished learning. 3 suggestions are ready to accept, then you can start blocking.")]
-    [InlineData(1, "FocusGuard has finished learning. 1 suggestion is ready to accept, then you can start blocking.")]
-    [InlineData(0, "FocusGuard has finished learning. You can start blocking when you’re ready.")]
+    [InlineData(3, "FocusCollie has finished learning. 3 suggestions are ready to accept, then you can start blocking.")]
+    [InlineData(1, "FocusCollie has finished learning. 1 suggestion is ready to accept, then you can start blocking.")]
+    [InlineData(0, "FocusCollie has finished learning. You can start blocking when you’re ready.")]
     public void TheMessageCounts(int suggestions, string text) => Assert.Equal(text, Learning.FinishedText(suggestions));
 
     [Fact]

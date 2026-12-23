@@ -31,7 +31,7 @@ internal abstract class StyledDialog : ChromeForm
         ShowInTaskbar = false;
         Font = Theme.Body;
         AutoScaleMode = AutoScaleMode.Dpi;
-        Icon = SystemIcons.Shield;
+        Icon = Theme.AppIcon;
 
         var badge = new GlyphBadge(40) { Margin = new Padding(0, 0, 12, 0) };
         badge.Set(glyph, tint, circle);
@@ -129,7 +129,7 @@ internal sealed class PinPromptDialog : StyledDialog
 
     /// <param name="about">What the PIN allows, so a parent knows before typing it.</param>
     public PinPromptDialog(string about, string? error = null)
-        : base("FocusGuard", "Parent PIN", Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Parent PIN", Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
@@ -171,7 +171,7 @@ internal sealed class NewPinDialog : StyledDialog
     public string NewPin => _first.Text;
 
     public NewPinDialog()
-        : base("FocusGuard", "Choose a parent PIN", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Choose a parent PIN", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
@@ -241,7 +241,7 @@ internal sealed class ForgotPinDialog : StyledDialog
     public string NewPin => _first.Text;
 
     public ForgotPinDialog()
-        : base("FocusGuard", "Reset the PIN", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Reset the PIN", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
@@ -403,7 +403,7 @@ internal sealed class ForgotPinDialog : StyledDialog
     /// <summary>The code was right, and a parent has to allow the new PIN on a phone.</summary>
     internal void ShowAsking()
     {
-        _status.Text = "Now open FocusGuard on your phone and press Allow it. You'll need your phone PIN.\n\nKeep this open. It carries on by itself once you've allowed it, within 15 minutes.";
+        _status.Text = "Now open FocusCollie on your phone and press Allow it. You'll need your phone PIN.\n\nKeep this open. It carries on by itself once you've allowed it, within 15 minutes.";
         _status.ForeColor = Theme.TextSecondary;
         _error.Text = " ";
         _cannot.Text = "I can't use my phone";
@@ -459,7 +459,7 @@ internal sealed class WordDialog : StyledDialog
     /// <param name="save">Saves it, or removes it when empty. Returns what is wrong with it, or null.</param>
     /// <param name="isSet">There is one already, so it can be removed.</param>
     public WordDialog(Func<string, Task<string?>> save, bool isSet = false)
-        : base("FocusGuard", "Memorable word", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Memorable word", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
         var hint = Theme.Label("If you lose your phone and your email, this word sets a new PIN by itself. Choose something your child couldn't guess: not a pet, a place or a birthday. Three or four words that don't belong together are best.", Theme.Body, Theme.TextSecondary);
@@ -517,7 +517,7 @@ internal sealed class AuthenticatorDialog : StyledDialog
 
     /// <param name="save">Checks the code with the service. Returns what went wrong, or null.</param>
     public AuthenticatorDialog(string secret, string link, Func<string, Task<string?>> save)
-        : base("FocusGuard", "Set up an authenticator app", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Set up an authenticator app", Theme.Glyph.Key, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
         Add("1. In Google Authenticator or a similar app, add an account and scan this.", 0);
@@ -568,10 +568,10 @@ internal sealed class EmailDialog : StyledDialog
     public string Email => _email.Text.Trim();
 
     public EmailDialog()
-        : base("FocusGuard", "Parent email", "\uE715", Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Parent email", "\uE715", Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
-        var hint = Theme.Label("If you forget the PIN, FocusGuard emails a one-time code here. It's kept only on this PC. Leave it empty to remove it.", Theme.Body, Theme.TextSecondary);
+        var hint = Theme.Label("If you forget the PIN, FocusCollie emails a one-time code here. It's kept only on this PC. Leave it empty to remove it.", Theme.Body, Theme.TextSecondary);
         hint.MaximumSize = new Size(DialogWidth - 48, 0);
         hint.Margin = new Padding(0, 0, 0, 10);
         Body.Controls.Add(hint);
@@ -604,11 +604,11 @@ internal sealed class ReportDialog : StyledDialog
 
     /// <param name="about">For "Not right?": the program it is about, instead of the report of closed programs.</param>
     public ReportDialog(string report, string pin, string? about = null)
-        : base("FocusGuard", about is null ? "Send a report" : "Not right?", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, ReportWidth)
+        : base("FocusCollie", about is null ? "Send a report" : "Not right?", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, ReportWidth)
     {
         _pin = pin;
         StartPosition = FormStartPosition.CenterParent;
-        var hint = Theme.Label(about is not null ? $"Say what’s wrong with what FocusGuard says about {about}, so it can be put right. This is everything that will be sent:" : "If FocusGuard closed something this PC needs, send this list so it can be fixed. It can include games you haven't sorted yet. It leaves out websites, Windows account names, and apps you've blocked or given times. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
+        var hint = Theme.Label(about is not null ? $"Say what’s wrong with what FocusCollie says about {about}, so it can be put right. This is everything that will be sent:" : "If FocusCollie closed something this PC needs, send this list so it can be fixed. It can include games you haven't sorted yet. It leaves out websites, Windows account names, and apps you've blocked or given times. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
         hint.MaximumSize = new Size(Inner, 0);
         hint.Margin = new Padding(0, 0, 0, 8);
         Body.Controls.Add(hint);
@@ -705,7 +705,7 @@ internal sealed class LimitDialog : StyledDialog
     public int Minutes { get; private set; }
 
     public LimitDialog(string groupName, int? current)
-        : base("FocusGuard", "Daily limit", "\uE916", Theme.Accent, Theme.AccentLight)
+        : base("FocusCollie", "Daily limit", "\uE916", Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
         var hint = Theme.Label($"The most time the apps in {groupName} can be used each day.", Theme.Body, Theme.TextSecondary);

@@ -412,7 +412,7 @@ public sealed class PhoneLink
                 });
 
             default:
-                return new PhoneResult(c.Id, false, "This PC's FocusGuard is too old for that. Update it and try again.");
+                return new PhoneResult(c.Id, false, "This PC's FocusCollie is too old for that. Update it and try again.");
         }
     }
 

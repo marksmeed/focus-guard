@@ -11,6 +11,7 @@
     <LangVersion>latest</LangVersion>
     <Nullable>enable</Nullable>
     <AssemblyName>FocusGuard-Setup</AssemblyName>
+    <ApplicationIcon>collie.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <PlatformTarget>AnyCPU</PlatformTarget>
     <Prefer32Bit>false</Prefer32Bit>
@@ -28,5 +29,10 @@
   <!-- tools/make-release.sh passes -p:PayloadZip=<zip of the built app> so Setup carries everything it installs. -->
   <ItemGroup Condition="'$(PayloadZip)' != ''">
     <EmbeddedResource Include="$(PayloadZip)" LogicalName="payload.zip" />
+  </ItemGroup>
+  <!-- The FocusCollie logo: the window and tray icon, and the mark drawn in the teal header. -->
+  <ItemGroup>
+    <EmbeddedResource Include="collie.ico" LogicalName="collie.ico" />
+    <EmbeddedResource Include="collie-mark.png" LogicalName="collie-mark.png" />
   </ItemGroup>
 </Project>

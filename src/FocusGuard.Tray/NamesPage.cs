@@ -86,10 +86,10 @@ internal sealed class NamesPage : UserControl
         _sending.SetKind(on ? FlatButton.Kind.Secondary : FlatButton.Kind.Primary);
         _hint.Text = _status switch
         {
-            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
-            { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names are sent within a few minutes.",
+            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusCollie what these programs are. Take off any you’d rather keep first.",
+            { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusCollie. New names are sent within a few minutes.",
             { SendUnknown: true } => "Sending is on, and each name waits a day first. We can answer sooner now: to send names within minutes, press Stop sending, then Start sending.",
-            _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
+            _ => "Send us these names and we’ll teach FocusCollie what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
     }
 
@@ -233,7 +233,7 @@ internal sealed class NamesList : Control
             if (width - nameWidth > 60) TextRenderer.DrawText(g, item.Company ?? "", Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
             var (what, note) = item.Send is { } sent
                 ? ($"{(sent.Version.Length > 0 ? $"Version {sent.Version}. " : "")}Kind of folder: {sent.Folder}", $"File fingerprint: {sent.Sha256}")
-                : (item.What, "This is on FocusGuard’s list now");
+                : (item.What, "This is on FocusCollie’s list now");
             TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, 20), Theme.Text, line);
             TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Theme.TextSecondary, line);
 

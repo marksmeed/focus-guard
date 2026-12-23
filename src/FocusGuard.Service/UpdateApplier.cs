@@ -201,7 +201,7 @@ public static class UpdateApplier
         Thread.Sleep(TimeSpan.FromSeconds(10));
         using var enforcer = new ServiceController(ServiceRoles.EnforcerServiceName);
         if (enforcer.Status != ServiceControllerStatus.Running)
-            throw new InvalidOperationException("FocusGuard stopped soon after starting");
+            throw new InvalidOperationException("FocusCollie stopped soon after starting");
     }
 
     private static void TryStartServices()

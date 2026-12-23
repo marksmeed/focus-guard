@@ -87,7 +87,7 @@ internal static class Program
         };
         items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
-        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
+        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusCollie’s website rules don’t work in it.", Advice.YouChoose));
         items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 5), Sent = item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
         SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };
         SeenApp Sorted(string name, Group group, string? kind = null) => new()
@@ -171,7 +171,7 @@ internal static class Program
             SaveWindow(name, form, check: false);
         }
         form.Size = size;
-        using (var notRight = new ReportDialog("FocusGuard 0.9.0, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusGuard said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
+        using (var notRight = new ReportDialog("FocusCollie 0.9.0, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusCollie said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
         {
             notRight.Show();
             SaveWindow("not-right", notRight);

@@ -38,7 +38,7 @@ public static class SiteCatalog
         Always("mathswatch", "MathsWatch", "mathswatch.co.uk", "mathswatch.com"),
         Always("tt-rock-stars", "Times Tables Rock Stars", "ttrockstars.com", "mathscircle.com"),
         Always("gov-uk", "GOV.UK", "gov.uk"),
-        Always("focusguard", "FocusGuard", "focusguard.uk"),
+        Always("focusguard", "FocusCollie", "focusguard.uk", "focuscollie.uk", "focuscollie.co.uk", "focuscollie.com"),
 
         // Schools use Google Sites too, but it is best known to children for "unblocked games".
         new KnownSite("google-sites", "Google Sites (often used for games)", null, new[] { "sites.google.com" }, Blocked: true),

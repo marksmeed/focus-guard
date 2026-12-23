@@ -214,13 +214,13 @@ public sealed class LimiterRuntime
         if (_owner && stateChangedWhileStopped)
         {
             SaveStateNow();
-            Alert("state-changed", "FocusGuard", "FocusGuard's saved state was changed while it wasn't running, so any extra time and unlocks were cancelled.");
+            Alert("state-changed", "FocusCollie", "FocusCollie's saved state was changed while it wasn't running, so any extra time and unlocks were cancelled.");
         }
         if (_owner && changedWhileStopped)
-            Alert("settings-changed", "FocusGuard settings", "The settings file was changed while FocusGuard wasn't running, so the change was undone.");
+            Alert("settings-changed", "FocusCollie settings", "The settings file was changed while FocusCollie wasn't running, so the change was undone.");
         else if (_owner && restored)
-            NoteForPhones(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
-                "The settings file was missing or damaged, so FocusGuard restored it"));
+            NoteForPhones(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusCollie settings",
+                "The settings file was missing or damaged, so FocusCollie restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
@@ -547,7 +547,7 @@ public sealed class LimiterRuntime
                 using var process = System.Diagnostics.Process.GetProcessById(id);
                 if (process.SessionId != session || !Browsers.IsControlled(process.ProcessName + ".exe")) continue;
                 process.Kill();
-                Alert("browser-unreadable", "Website rules", "A browser was closed because FocusGuard couldn't see which website was open in it");
+                Alert("browser-unreadable", "Website rules", "A browser was closed because FocusCollie couldn't see which website was open in it");
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
@@ -705,7 +705,7 @@ public sealed class LimiterRuntime
     {
         if (config.TimeZoneId is not { } id) return TimeZoneInfo.Local;
         if (id != TimeZoneInfo.Local.Id)
-            Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusGuard keeps to the times it was set up with.", TimeSpan.FromHours(12));
+            Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusCollie keeps to the times it was set up with.", TimeSpan.FromHours(12));
         // Always the zone's own rules, so turning off Windows' automatic daylight saving doesn't move the times.
         if (_zone?.Id == id) return _zone;
         try { return _zone = TimeZoneInfo.FindSystemTimeZoneById(id); }
@@ -746,7 +746,7 @@ public sealed class LimiterRuntime
             ConfigVault.SaveStateHash(_state, _log);
         }
         CopyMissing?.Invoke();
-        Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed or changed. It was put back.");
+        Alert("vault-removed", "FocusCollie settings", "FocusCollie's protected copy of the settings was removed or changed. It was put back.");
     }
 
     /// <summary>Saves the settings file and, on Windows, the protected copy (only once a PIN is set).</summary>
@@ -789,7 +789,7 @@ public sealed class LimiterRuntime
         {
             _lastSaveFailure = Environment.TickCount64;
             _log.LogWarning(ex, "Could not save the {What} file; will try again", what);
-            Alert("save-failed", "FocusGuard settings", "FocusGuard couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
+            Alert("save-failed", "FocusCollie settings", "FocusCollie couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
             return false;
         }
     }
@@ -881,7 +881,7 @@ public sealed class LimiterRuntime
             if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
             {
                 var entry = new ActivityEntry(TrustedClock.Now, ActivityType.Protected, name ?? "Another account",
-                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too");
+                    "This Windows account isn't one you chose as a parent's, so FocusCollie limits it too");
                 NoteForPhones(entry);
             }
             return true;
@@ -919,7 +919,7 @@ public sealed class LimiterRuntime
                     else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
                     {
                         SaveConfigNow();
-                        NoteProtected("The settings file was changed outside FocusGuard, so the change was undone");
+                        NoteProtected("The settings file was changed outside FocusCollie, so the change was undone");
                     }
                     _configStamp = Stamp(_store.ConfigPath);
                 }
@@ -942,7 +942,7 @@ public sealed class LimiterRuntime
                         if (outside)
                         {
                             SaveStateNow();
-                            NoteProtected("FocusGuard's state file was changed outside FocusGuard, so the change was undone");
+                            NoteProtected("FocusCollie's state file was changed outside FocusCollie, so the change was undone");
                         }
                     }
                     _stateStamp = Stamp(_store.StatePath);
@@ -1042,7 +1042,7 @@ public sealed class LimiterRuntime
         _log.LogInformation("Checked the running programs: {Count} unknown ones left open", names.Count);
         if (names.Count > 0)
             RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Running programs",
-                $"{names.Count} program{(names.Count == 1 ? "" : "s")} FocusGuard doesn't know left open until you sort {(names.Count == 1 ? "it" : "them")}"));
+                $"{names.Count} program{(names.Count == 1 ? "" : "s")} FocusCollie doesn't know left open until you sort {(names.Count == 1 ? "it" : "them")}"));
         return names.Count;
     }
 
@@ -1100,7 +1100,7 @@ public sealed class LimiterRuntime
 
     /// <summary>Reports a change to Windows' clock that the server's time didn't show to be a fix.</summary>
     public void ClockMoved(TimeSpan j) => Alert("clock", "Windows clock",
-        $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusGuard carries on with the real time.");
+        $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusCollie carries on with the real time.");
 
     private readonly object _toldGate = new();
 
@@ -1152,7 +1152,7 @@ public sealed class LimiterRuntime
         var now = TrustedClock.Now;
         if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
         _lastProtectNote = now;
-        var entry = new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail);
+        var entry = new ActivityEntry(now, ActivityType.Protected, "FocusCollie settings", detail);
         NoteForPhones(entry);
     }
 

@@ -20,7 +20,7 @@ if (strlen($field('report')) > 200000) reply(413, 'Too long');
 $report = $clean($field('report'), 100000);
 $note = $clean($field('note'), 1000);
 $email = trim($field('email'));
-if (!preg_match('/^FocusGuard \d+(\.\d+)+, /', $report)) reply(400, 'Not a report');
+if (!preg_match('/^Focus(Guard|Collie) \d+(\.\d+)+, /', $report)) reply(400, 'Not a report');
 if ($email !== '' && (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 200)) reply(400, 'Bad email address');
 
 $home = dirname(__DIR__, 2);
@@ -48,7 +48,7 @@ if (@file_put_contents($store . '/reports.jsonl', json_encode($record, JSON_UNES
 $body = ($email === '' ? "No reply address was given.\r\n" : "Reply to: $email\r\n") . "\r\n"
     . ($note === '' ? '' : "What the parent wrote:\r\n$note\r\n\r\n") . preg_replace('/\r?\n/', "\r\n", $report) . "\r\n";
 // The address was checked above, so it can't carry extra header lines.
-$headers = "From: FocusGuard app <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n"
+$headers = "From: FocusCollie app <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n"
     . ($email === '' ? '' : "Reply-To: $email\r\n");
-@mail('hello@focusguard.uk', 'FocusGuard report of closed programs', chunk_split(base64_encode($body)), $headers, '-fnoreply@focusguard.uk');
+@mail('hello@focusguard.uk', 'FocusCollie report of closed programs', chunk_split(base64_encode($body)), $headers, '-fnoreply@focusguard.uk');
 reply(200);

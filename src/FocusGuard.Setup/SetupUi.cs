@@ -32,6 +32,45 @@ internal static class Ui
     public static readonly Font Title = new(Display, 17f, FontStyle.Bold);
     public static Font Icon(float size) => new(IconFamily, size);
 
+    private static Icon? _appIcon;
+    private static Image? _mark;
+
+    /// <summary>The FocusCollie logo for windows and the icon by the clock. Falls back to Windows' shield if it can't be read.</summary>
+    public static Icon AppIcon => _appIcon ??= Load(s => new Icon(s)) ?? SystemIcons.Shield;
+
+    /// <summary>The logo as a picture, drawn in the teal header and title bars.</summary>
+    public static Image? Mark => _mark ??= Load(s => (Image)new Bitmap(s));
+
+    private static T? Load<T>(System.Func<System.IO.Stream, T> make) where T : class
+    {
+        try
+        {
+            var name = typeof(T) == typeof(Icon) ? "collie.ico" : "collie-mark.png";
+            using var stream = typeof(Ui).Assembly.GetManifestResourceStream(name);
+            if (stream is null) return null;
+            using var copy = new System.IO.MemoryStream();
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            return make(copy);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Draws the logo in a square, or the shield glyph if the picture is missing.</summary>
+    public static void DrawMark(Graphics g, Rectangle box, float glyphSize, string glyph)
+    {
+        if (Mark is { } mark)
+        {
+            var old = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(mark, box);
+            g.InterpolationMode = old;
+            return;
+        }
+        using var font = new Font(IconFamily, glyphSize);
+        TextRenderer.DrawText(g, glyph, font, box, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+
     public const string GlyphShield = "\uEA18";
     public const string GlyphCheck = "\uE73E";
     public const string GlyphError = "\uE783";
@@ -272,10 +311,9 @@ internal sealed class StepPanel : Control
         var g = e.Graphics;
         g.Clear(Ui.Accent);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var icon = Ui.Icon(26f))
-            TextRenderer.DrawText(g, Ui.GlyphShield, icon, new Rectangle(24, 28, 44, 44), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        Ui.DrawMark(g, new Rectangle(26, 30, 40, 40), 26f, Ui.GlyphShield);
         using (var name = new Font(Ui.Title.FontFamily, 15f, FontStyle.Bold))
-            TextRenderer.DrawText(g, "FocusGuard", name, new Point(72, 36), Color.White);
+            TextRenderer.DrawText(g, "FocusCollie", name, new Point(72, 36), Color.White);
         TextRenderer.DrawText(g, "Setup", Ui.Hint, new Point(74, 62), Ui.AccentLight);
 
         var y = 120;

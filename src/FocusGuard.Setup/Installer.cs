@@ -287,7 +287,7 @@ internal sealed class Installer
 
     public void Install(InstallOptions options, bool keepExistingSettings)
     {
-        Step("Copying FocusGuard into Program Files…");
+        Step("Copying FocusCollie into Program Files…");
         UnlockProgramDir();
         Directory.CreateDirectory(InstallDir);
         ExtractPayload(InstallDir);
@@ -315,7 +315,7 @@ internal sealed class Installer
             if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }
 
-        Step("Creating the two FocusGuard services…");
+        Step("Creating the two FocusCollie services…");
         CreateService(EnforcerName, "enforcer", "FocusGuard", "Limits which apps and websites can be used, and when.");
         CreateService(GuardName, "guard", "FocusGuard Guard", "Keeps the FocusGuard service running.");
         StartService(EnforcerName);
@@ -336,12 +336,12 @@ internal sealed class Installer
 
     public void Update(string pin)
     {
-        Step("Asking FocusGuard to pause for the update…");
+        Step("Asking FocusCollie to pause for the update…");
         var reply = Send("maintenance", pin, 15);
-        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusCollie refused.");
         Thread.Sleep(4000); // Let both watchdogs see maintenance mode.
 
-        Step("Stopping FocusGuard…");
+        Step("Stopping FocusCollie…");
         StopTray();
         StopService(GuardName);
         StopService(EnforcerName);
@@ -352,7 +352,7 @@ internal sealed class Installer
         ExtractPayload(InstallDir);
         CopySetupIn();
 
-        Step("Starting FocusGuard again…");
+        Step("Starting FocusCollie again…");
         StartService(EnforcerName);
         StartService(GuardName);
         Thread.Sleep(2000);
@@ -365,9 +365,9 @@ internal sealed class Installer
 
     public void Uninstall(string pin, bool keepSettings)
     {
-        Step("Asking FocusGuard to pause so it can be removed…");
+        Step("Asking FocusCollie to pause so it can be removed…");
         var reply = Send("maintenance", pin, 30);
-        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusCollie refused.");
         Thread.Sleep(4000);
 
         Step("Stopping and removing the services…");
@@ -427,8 +427,8 @@ internal sealed class Installer
             }
         }
         catch (Exception) { /* not there, or not allowed */ }
-        if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
-        else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+        if (NotDeleted.Count > 0) Step($"FocusCollie has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
+        else Step(keepSettings ? "FocusCollie has been removed. Your settings were kept." : "FocusCollie has been removed.");
     }
 
     /// <summary>
@@ -510,7 +510,7 @@ internal sealed class Installer
         // A developer build without the bundled files: copy from the folder Setup runs in.
         var source = AppDomain.CurrentDomain.BaseDirectory;
         if (!File.Exists(Path.Combine(source, "FocusGuard.Service.exe")))
-            throw new FileNotFoundException("This Setup doesn't contain FocusGuard. Download it again.");
+            throw new FileNotFoundException("This Setup doesn't contain FocusCollie. Download it again.");
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             var dest = Path.Combine(target, file.Substring(source.TrimEnd('\\').Length + 1));
@@ -606,9 +606,9 @@ internal sealed class Installer
         {
             var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
             using var key = Registry.LocalMachine.CreateSubKey(UninstallKey);
-            key.SetValue("DisplayName", "FocusGuard");
+            key.SetValue("DisplayName", "FocusCollie");
             key.SetValue("DisplayVersion", Version);
-            key.SetValue("Publisher", "FocusGuard");
+            key.SetValue("Publisher", "FocusCollie");
             key.SetValue("DisplayIcon", TrayExe);
             key.SetValue("InstallLocation", InstallDir);
             key.SetValue("UninstallString", $"\"{setupCopy}\"");
@@ -617,7 +617,7 @@ internal sealed class Installer
         }
         catch (Exception ex)
         {
-            Step($"Note: couldn't add FocusGuard to the Apps list ({ex.Message}).");
+            Step($"Note: couldn't add FocusCollie to the Apps list ({ex.Message}).");
         }
     }
 
@@ -634,11 +634,11 @@ internal sealed class Installer
             var line = reader.ReadLine() ?? "";
             if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true")) return new ServiceReply(true, null);
             var error = Regex.Match(line, "\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-            return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusGuard.");
+            return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusCollie.");
         }
         catch (Exception)
         {
-            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.");
+            return new ServiceReply(false, "The FocusCollie service isn't answering. Restart the PC and run Setup again.");
         }
     }
 

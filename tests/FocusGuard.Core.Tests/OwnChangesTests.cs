@@ -93,9 +93,9 @@ public class OwnChangesTests
     public void One_notification_covers_them_all()
     {
         var sorted = Entry("Roblox", Noon, ActivityType.Sorted) with { Detail = OwnChanges.WhySorted("Games", SuggestionSource.KnownApp) };
-        Assert.Equal(("FocusGuard made a change on SAM-PC", "Roblox: put in Games."), OwnChanges.Notification(new[] { sorted }, "SAM-PC"));
+        Assert.Equal(("FocusCollie made a change on SAM-PC", "Roblox: put in Games."), OwnChanges.Notification(new[] { sorted }, "SAM-PC"));
         var many = OwnChanges.Notification(new[] { sorted, Entry("b", Noon), Entry("c", Noon), Entry("d", Noon), Entry("e", Noon) }, "SAM-PC");
-        Assert.Equal(("FocusGuard made 5 changes on SAM-PC", "Roblox: put in Games. b. c. And 2 more."), many);
+        Assert.Equal(("FocusCollie made 5 changes on SAM-PC", "Roblox: put in Games. b. c. And 2 more."), many);
     }
 
     [Fact]
@@ -112,8 +112,8 @@ public class OwnChangesTests
     public void A_new_version_says_what_it_was_and_what_it_added()
     {
         Assert.Null(OwnChanges.NewVersion("0.8.0", "0.8.0", Noon));
-        Assert.Equal(("FocusGuard updated to version 0.10.0", "It was version 0.9.0 before"), Words(OwnChanges.NewVersion("0.9.0", "0.10.0", Noon)!));
-        Assert.Equal("FocusGuard went back to version 0.9.0", OwnChanges.NewVersion("0.10.0", "0.9.0", Noon)!.ItemName);
+        Assert.Equal(("FocusCollie updated to version 0.10.0", "It was version 0.9.0 before"), Words(OwnChanges.NewVersion("0.9.0", "0.10.0", Noon)!));
+        Assert.Equal("FocusCollie went back to version 0.9.0", OwnChanges.NewVersion("0.10.0", "0.9.0", Noon)!.ItemName);
         Assert.Null(OwnChanges.NewVersion(null, "0.8.0", Noon)!.Detail);
 
         var before = Fresh();

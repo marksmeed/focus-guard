@@ -176,7 +176,7 @@ internal sealed class BrowserWindows
             return false;
         }
         if (Find(window, e => e.CachedControlType == ButtonType && e.CachedClassName.StartsWith("NewTab", StringComparison.Ordinal)) is { } button && Press(button) && Opened()) return true;
-        Trace.WriteLine("FocusGuard websites: no New tab button that works, so asking the window itself");
+        Trace.WriteLine("FocusCollie websites: no New tab button that works, so asking the window itself");
         PostMessage(window, WmCommand, NewTabCommand, IntPtr.Zero);
         return Opened();
     }

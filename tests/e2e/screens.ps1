@@ -54,7 +54,7 @@ public static class Win {
     return (int)SendMessage(h, 0x84, IntPtr.Zero, (IntPtr)((y << 16) | (x & 0xFFFF))); }
 }
 '@
-$panel = "FocusGuard $([char]0x2013) Parent"
+$panel = "FocusCollie $([char]0x2013) Parent"
 $ui = [System.Windows.Automation.AutomationElement]
 
 function Send([hashtable] $request) {
@@ -72,7 +72,7 @@ function Send([hashtable] $request) {
     finally { $pipe.Dispose() }
 }
 
-# FocusGuard's own window that is showing, by its title. Pop-ups share the title "FocusGuard", so the newest wins.
+# FocusGuard's own window that is showing, by its title. Pop-ups share the title "FocusCollie", so the newest wins.
 function Window([string] $title, [int] $seconds = 20) {
     $until = (Get-Date).AddSeconds($seconds)
     do {
@@ -113,7 +113,7 @@ function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 
 # Closes whatever pop-ups are showing.
 function ClosePopUps {
     foreach ($n in 1..5) {
-        $h = [Win]::Find('FocusGuard')
+        $h = [Win]::Find('FocusCollie')
         if ($h -eq [IntPtr]::Zero) { return }
         [Win]::Close($h)
         Start-Sleep 1
@@ -136,7 +136,7 @@ foreach ($menu in "$env:ProgramData\Microsoft\Windows\Start Menu\Programs", "$en
 
 # ---- Setup
 New-Item -ItemType Directory -Force C:\Users\Sam, C:\Users\Parent | Out-Null
-$wizard = 'FocusGuard Setup'
+$wizard = 'FocusCollie Setup'
 Start-Process $Setup
 Window $wizard 60 | Out-Null
 Start-Sleep 2
@@ -174,8 +174,8 @@ Press $wizard 'Not now'
 WaitFor 'See it work' 60 # Only there once the service has said what works.
 Shot 'setup-9-done' $wizard
 Press $wizard 'See it work'
-Shot 'setup-example' 'FocusGuard'
-[Win]::Close((Window 'FocusGuard'))
+Shot 'setup-example' 'FocusCollie'
+[Win]::Close((Window 'FocusCollie'))
 Start-Sleep 1
 Press $wizard 'Finish'
 Start-Sleep 8 # The Parent panel opens by itself after Setup, and asks for the PIN.
@@ -240,11 +240,11 @@ ClosePopUps
 Start-Process $apps['Roblox'][0]
 Start-Sleep 7
 WholeScreen 'child-desktop'
-Shot 'closing-soon' 'FocusGuard'
-Press 'FocusGuard' 'Ask a parent'
+Shot 'closing-soon' 'FocusCollie'
+Press 'FocusCollie' 'Ask a parent'
 Start-Sleep 1
-Shot 'asked' 'FocusGuard'
-Press 'FocusGuard' 'OK'
+Shot 'asked' 'FocusCollie'
+Press 'FocusCollie' 'OK'
 Get-Process RobloxPlayerBeta -ErrorAction SilentlyContinue | Stop-Process -Force
 Start-Sleep 3
 Start-Process $apps['Roblox'][0]
@@ -255,11 +255,11 @@ ClosePopUps
 # ---- Several apps opening together: one pop-up, and one request
 foreach ($name in 'Steam', 'Steam Client WebHelper', 'Racing Game') { Start-Process $apps[$name][0]; Start-Sleep 1 }
 Start-Sleep 5
-Shot 'several-closing' 'FocusGuard'
-Press 'FocusGuard' 'Ask a parent'
+Shot 'several-closing' 'FocusCollie'
+Press 'FocusCollie' 'Ask a parent'
 Start-Sleep 1
-Shot 'several-asked' 'FocusGuard'
-Press 'FocusGuard' 'OK'
+Shot 'several-asked' 'FocusCollie'
+Press 'FocusCollie' 'OK'
 $at = (Send @{ command = 'status' }).status.pendingRequests | Where-Object itemName -in 'Steam', 'Steam Client WebHelper', 'Racing Game' | ForEach-Object at
 if (@($at).Count -ne 3 -or @($at | Select-Object -Unique).Count -ne 1) { throw "The three apps were not asked for in one go: $at" }
 Get-Process steam, steamwebhelper, racing -ErrorAction SilentlyContinue | Stop-Process -Force
@@ -277,8 +277,8 @@ Start-Sleep 6
 ClosePopUps
 Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
 Start-Sleep 7
-Shot 'pin' 'FocusGuard'
-$r = [Win]::Rect((Window 'FocusGuard'))
+Shot 'pin' 'FocusCollie'
+$r = [Win]::Rect((Window 'FocusCollie'))
 [Win]::Click($r[0] + 120, $r[1] + 150)
 Keys $pin; Keys '{ENTER}'
 Window $panel | Out-Null
@@ -347,7 +347,7 @@ Extra 'websites-add-menu' { Press $panel "Add$([char]0x2026)" -150; Keys 'exampl
 Keys '{ESC}'
 
 Press $panel 'Group times'
-Extra 'schedule-custom-limit' { Press $panel 'School days' 525 } 'FocusGuard'
+Extra 'schedule-custom-limit' { Press $panel 'School days' 525 } 'FocusCollie'
 Extra 'schedule-unsaved' { Press $panel 'After school' }
 Press $panel 'Homework'
 Extra 'homework' { Press $panel 'Times' }
@@ -355,13 +355,13 @@ Extra 'homework-what-works' { Press $panel 'What works' }
 Extra 'homework-add-more' { Press $panel 'Add more' }
 Extra 'phones' { Press $panel 'Phones' }
 Press $panel 'Activity'
-Extra 'activity-report' { Press $panel "Send a report$([char]0x2026)"; Window 'FocusGuard' 120 | Out-Null } 'FocusGuard'
+Extra 'activity-report' { Press $panel "Send a report$([char]0x2026)"; Window 'FocusCollie' 120 | Out-Null } 'FocusCollie'
 
 Press $panel 'Settings'
-Extra 'settings-change-pin' { Press $panel "Change PIN$([char]0x2026)" } 'FocusGuard'
-Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusGuard'
-Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusGuard'
-Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusGuard'
+Extra 'settings-change-pin' { Press $panel "Change PIN$([char]0x2026)" } 'FocusCollie'
+Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusCollie'
+Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusCollie'
+Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusCollie'
 Extra 'settings-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
 Extra 'settings-see-the-names' { Press $panel 'See the names' }
 
@@ -370,6 +370,6 @@ Press $panel 'Close parent panel'
 Start-Sleep 2
 Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
 Start-Sleep 7
-Extra 'forgot-pin' { Press 'FocusGuard' 'Forgot PIN?'; Start-Sleep 3 } 'FocusGuard'
+Extra 'forgot-pin' { Press 'FocusCollie' 'Forgot PIN?'; Start-Sleep 3 } 'FocusCollie'
 if ($missed) { throw "Pictures missing: $($missed -join ', ')" }
 Write-Host 'All pictures taken.'
