@@ -73,8 +73,9 @@ internal static class HomeworkWeb
     {
         if (ChangedFromOutside()) throw new HomeworkRefused("WebView2’s settings on this PC were changed, so FocusGuard can’t open this page safely.");
         if (Environments.TryGetValue(stamp, out var known)) return known;
-        // Windows' own account isn't used to sign in: only what the child types on the page.
-        var options = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = false, AreBrowserExtensionsEnabled = false, ExclusiveUserDataFolderAccess = true };
+        // Windows' own account isn't used to sign in: only what the child types on the page. When it crashes, what was in
+        // its memory isn't sent to Microsoft: that could be the child's homework.
+        var options = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = false, AreBrowserExtensionsEnabled = false, ExclusiveUserDataFolderAccess = true, IsCustomCrashReportingEnabled = true };
         return Environments[stamp] = await CoreWebView2Environment.CreateAsync(null, FolderFor(stamp), options);
     }
 
@@ -103,6 +104,8 @@ internal static class HomeworkWeb
         web.DownloadStarting += (_, e) => { e.Cancel = true; e.Handled = true; };
         web.PermissionRequested += (_, e) => { e.State = CoreWebView2PermissionState.Deny; e.Handled = true; };
         // An older WebView2 doesn't have all of these, nor what they turn off.
+        // Microsoft isn't asked about each address, as only a few known ones open.
+        IfItCan(() => settings.IsReputationCheckingRequired = false);
         IfItCan(() => web.LaunchingExternalUriScheme += (_, e) => e.Cancel = true);
         IfItCan(() => web.SaveAsUIShowing += (_, e) => e.Cancel = true);
         IfItCan(() => web.BasicAuthenticationRequested += (_, e) => e.Cancel = true);

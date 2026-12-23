@@ -467,6 +467,23 @@ Extra 'day-homework-list' {
 } $day
 Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
 Keys '{ESC}'
-Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
+# ---- Setup removes FocusGuard, with a sign-in to a homework website still there
+[Win]::Close([Win]::Find($day))
+$signIns = Join-Path $env:LOCALAPPDATA 'FocusGuard\Homework'
+if (-not (Test-Path "$signIns\*\EBWebView")) { throw 'There is no sign-in for Setup to delete' }
+Start-Process $Setup
+Window $wizard 60 | Out-Null
+Start-Sleep 2
+Press $wizard 'Remove FocusGuard'
+Press $wizard 'Keep my settings and apps list, in case I install it again'
+Shot 'setup-remove' $wizard
+Press $wizard 'Next'
+Keys $pin
+Press $wizard 'Remove'
+WaitFor 'FocusGuard is removed' 120
+Shot 'setup-removed' $wizard
+$left = @($signIns, "$env:ProgramData\FocusGuard", "$env:ProgramFiles\FocusGuard") | Where-Object { Test-Path $_ }
+if ($left) { throw "Setup left behind: $($left -join ', ')" }
+Write-Host 'Setup removed FocusGuard, and the sign-in.'
 if ($missed) { throw "Pictures missing: $($missed -join ', ')" }
 Write-Host 'All pictures taken.'
