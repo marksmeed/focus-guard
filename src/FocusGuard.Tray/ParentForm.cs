@@ -1206,7 +1206,7 @@ internal sealed class ParentForm : ChromeForm
         _searchesOn.Enabled = status.SiteHistoryOn;
         if (status.PinSet && !status.SiteHistoryTold && Visible && !IsLocked) BeginInvoke(async () => await TellAboutHistoryAsync());
         _stopStartup.Checked = status.StopStartupApps;
-        _startupHint.Text = "Apps you haven't always allowed won't open by themselves, when the PC starts or at set times. They can again if you allow them." +
+        _startupHint.Text = "Apps you haven't always allowed won't open by themselves, when the PC starts or on a timer. They can again if you allow them." +
             (!status.StopStartupApps ? "" : !status.Enabled ? "\nThis begins when you turn blocking on."
                 : status.StartupStopped.Count > 0 ? $"\nStopped: {StartupApps.Names(status.StartupStopped)}." : "\nNothing needs stopping at the moment.");
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
