@@ -107,6 +107,8 @@ public static class IpcCommands
     public const string DeleteSiteVisits = "deleteSiteVisits";
     /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
+    /// <summary>Safe search in the search engines and YouTube (Enabled). Needs the PIN.</summary>
+    public const string SetSafeSearch = "setSafeSearch";
     /// <summary>Block browsers the website rules can't reach (Enabled). Needs the PIN.</summary>
     public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
@@ -344,6 +346,8 @@ public sealed record StatusInfo
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
     /// <summary>The browsers' own games are blocked.</summary>
     public bool BrowserGamesOff { get; init; }
+    /// <summary>Search engines and YouTube leave out adult results, while the website rules are on.</summary>
+    public bool SafeSearchOn { get; init; } = true;
     /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
     public bool OtherBrowsersBlocked { get; init; } = true;
     /// <summary>Settings from before the switch: other browsers follow the website rules switch, so turning rules on blocks them.</summary>

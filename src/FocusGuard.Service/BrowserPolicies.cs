@@ -31,7 +31,8 @@ public static class BrowserPolicies
         foreach (var browser in Browsers.PolicyKeys)
         {
             foreach (var (name, wanted) in new (string, object?)[] { ("ProxySettings", policy.ProxySettings), (Browsers.GameSetting(browser), policy.GamesOff ? 0 : null) }
-                .Concat(Browsers.AiSettings(browser).Select(s => (s.Name, (object?)(policy.AiOff ? s.Off : null)))))
+                .Concat(Browsers.AiSettings(browser).Select(s => (s.Name, (object?)(policy.AiOff ? s.Off : null))))
+                .Concat(SafeSearch.Settings(browser).Select(s => (s.Name, (object?)(policy.SafeSearch ? s.On : null)))))
             {
                 try { changed |= Repaired(browser, "", () => SetValue(browser, name, wanted)); }
                 catch (Exception ex) { failed ??= ex; }

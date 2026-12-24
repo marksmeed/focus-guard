@@ -18,6 +18,7 @@ public sealed class Store
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
     public string SeenSitesPath => Path.Combine(Directory, "seen-sites.json");
+    public string FoundSitesPath => Path.Combine(Directory, "found-sites.json");
     public string SiteVisitsPath => Path.Combine(Directory, "site-visits.jsonl");
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
@@ -119,6 +120,11 @@ public sealed class Store
     public List<SeenSite> LoadSeenSites() => Load(SeenSitesPath, () => new List<SeenSite>());
 
     public void SaveSeenSites(List<SeenSite> sites) => Save(SeenSitesPath, sites);
+
+    /// <summary>What this PC worked out about websites on no list (see <see cref="FoundSites"/>).</summary>
+    public FoundSitesData LoadFoundSites() => Load(FoundSitesPath, () => new FoundSitesData());
+
+    public void SaveFoundSites(FoundSitesData sites) => Save(FoundSitesPath, sites);
 
     public Dictionary<string, string> LoadStoreCategories() => Load(StoreCategoriesPath, () => new Dictionary<string, string>());
 

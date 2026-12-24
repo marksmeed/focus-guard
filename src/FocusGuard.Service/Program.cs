@@ -59,6 +59,7 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<PhoneLinkService>();
     builder.Services.AddHostedService<BrowserPolicyService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SiteListService>();
+    builder.Services.AddHostedService<SiteLookService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<StartupAppsService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();

@@ -250,7 +250,10 @@ public sealed class RuleEngine
         foreach (var owner in SiteListGroups.OwnersOf(host))
             if (EvaluateSite(owner, at, from) is { Allowed: true } allowed) return allowed;
         if (listed.Serious && rule.Group == Group.Blocked) return Decision.Block($"{listed.Name} websites are blocked", rule);
-        return Evaluate(rule, at, from, null);
+        var decision = Evaluate(rule, at, from, null);
+        // What was found out about a website can be wrong, or what somebody wanted it to be. It must never open one that would
+        // be blocked without it.
+        return decision.Allowed && _lists?.IsOnlyFound(host) == true && Evaluate(null, at, from, null, _config.SiteDefaultGroup) is { Allowed: false } closed ? closed : decision;
     }
 
     /// <summary>The ready-made group for a site that no rule covers, or null.</summary>
@@ -263,6 +266,9 @@ public sealed class RuleEngine
         // A school site's name can lapse and be bought for something else entirely.
         return listed is not { Serious: true } && SchoolSites.Current.EntryFor(host) is not null ? SiteListGroups.School : listed;
     }
+
+    /// <summary>On no list, but found out to be in a group such as porn.</summary>
+    public bool WasFoundSerious(string host) => _lists?.IsOnlyFound(NormalizeHost(host)) == true && ListGroupOf(host) is { Serious: true };
 
     /// <summary>A parent has a rule for exactly this address, not only for the site it is part of.</summary>
     private bool HasOwnRule(string host) => _config.Rules.Any(r => r.Kind == RuleKind.Site && r.Domains.Any(d => SiteNames.Key(d) == host));

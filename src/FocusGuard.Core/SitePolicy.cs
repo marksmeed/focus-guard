@@ -27,6 +27,12 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// </summary>
     public bool AiOff { get; init; }
 
+    /// <summary>Search engines and YouTube give safe results (<see cref="Core.SafeSearch"/>), in free time too.</summary>
+    public bool SafeSearch { get; init; }
+
+    /// <summary>A search engine whose safe results have an address of their own is open now, so the browsers need the script for it.</summary>
+    public bool RedirectsSearch { get; init; }
+
     /// <summary>How many opened sites from the ready-made groups go in the browsers' own lists.</summary>
     private const int MostListed = 100;
 
@@ -62,7 +68,14 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// that opens one whose time it is, and gives a blocked one the browser's proper page.</param>
     public static SitePolicy Build(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone = null,
         SiteLists? lists = null, IEnumerable<string>? opened = null) =>
-        BuildLists(config, state, now, zone, lists, opened) with { GamesOff = config.Enabled && config.BrowserGamesOff };
+        WithSafeSearch(BuildLists(config, state, now, zone, lists, opened), config, state, now, zone, lists) with { GamesOff = config.Enabled && config.BrowserGamesOff };
+
+    private static SitePolicy WithSafeSearch(SitePolicy policy, LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone, SiteLists? lists)
+    {
+        if (!config.Enabled || !config.WebsitesOn || !config.SafeSearchOn) return policy;
+        var engine = new RuleEngine(config, state, zone, lists);
+        return policy with { SafeSearch = true, RedirectsSearch = Core.SafeSearch.Sites.Any(s => engine.EvaluateSite(s, now).Allowed) };
+    }
 
     private static SitePolicy BuildLists(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone,
         SiteLists? lists, IEnumerable<string>? opened)

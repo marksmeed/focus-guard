@@ -162,6 +162,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSearchWords:
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
+            case IpcCommands.SetSafeSearch:
             case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
@@ -329,6 +330,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
+        IpcCommands.SetSafeSearch => SetSafeSearch(request, now),
         IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.CancelPinReset => CancelPinReset(now, phone),
@@ -971,6 +973,15 @@ public sealed class PipeServer : BackgroundService
         var changed = _runtime.Config.BrowserGamesOff != off;
         _runtime.UpdateConfig(c => c with { BrowserGamesOff = off });
         if (changed) NoteSetting("Browser games", off ? "Blocked" : "Allowed", $"The browsers' own games were {(off ? "blocked" : "allowed")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetSafeSearch(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn safe search on or off.");
+        var changed = _runtime.Config.SafeSearchOn != on;
+        _runtime.UpdateConfig(c => c with { SafeSearchOn = on });
+        if (changed) NoteSetting("Safe search", on ? "Turned on" : "Turned off", $"Safe search was turned {(on ? "on" : "off")}", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

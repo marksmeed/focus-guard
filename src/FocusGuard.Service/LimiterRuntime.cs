@@ -225,6 +225,8 @@ public sealed class LimiterRuntime
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
+        try { _foundSites = new FoundSites(store.LoadFoundSites()); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read what was found out about websites; starting again"); _foundSites = new(); }
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
         AiSites.Use(store.LoadDownloadedAiSites());
         ProgramAnswers.Use(store.LoadProgramAnswers());
@@ -439,6 +441,7 @@ public sealed class LimiterRuntime
                 var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
                 verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
             }
+            QueueLooks(engine, verdicts.Where(v => v.Allowed).Select(v => v.Page), now);
         }
         foreach (var block in scan.Blocked)
         {
@@ -522,13 +525,22 @@ public sealed class LimiterRuntime
         {
             var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
                 _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
-            if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
+            if (_checker is not { } checker) return policy;
+            _safeOnly = !policy.ChecksLists || _siteLists is null;
+            if (_safeOnly || _siteLists is not { } lists)
+            {
+                // Nothing is blocked by this one, so the browser may do without it.
+                return !policy.RedirectsSearch ? policy : policy with
+                {
+                    ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl("safe"), ProxyPacMandatory = false }),
+                };
+            }
             if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.Own != (SchoolSites.Current.Version, AiSites.Current.Version))
                 _scriptFor = (lists, _config.Rules, (SchoolSites.Current.Version, AiSites.Current.Version), $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
             return policy with
             {
                 // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
-                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version), ProxyPacMandatory = true }),
+                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version + (policy.SafeSearch ? "-safe" : "")), ProxyPacMandatory = true }),
             };
         }
     }
@@ -560,6 +572,8 @@ public sealed class LimiterRuntime
 
     private SiteLists? _siteLists;
     private SiteChecker? _checker;
+    /// <summary>The browsers only need the script for safe search, not for the lists.</summary>
+    private bool _safeOnly;
     private (SiteLists? Lists, List<Rule>? Rules, (int School, int Ai) Own, string Version) _scriptFor = (null, null, (0, 0), "");
 
     public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
@@ -574,9 +588,53 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _siteLists = lists;
+            _siteLists = lists.WithFound(_foundSites.Keys());
             SiteListsChecked = checkedAt;
         }
+    }
+
+    private readonly FoundSites _foundSites;
+    /// <summary>Open websites on no list, for <see cref="SiteLookService"/> to look at.</summary>
+    private readonly HashSet<string> _toLookAt = new();
+
+    /// <summary>Only matters while a parent has porn blocked or at set times, and only for pages that aren't blocked anyway.</summary>
+    private void QueueLooks(RuleEngine engine, IEnumerable<string> open, DateTimeOffset now)
+    {
+        if (_siteLists is null || SiteListGroups.Find("porn") is not { } porn || SiteListGroups.ChoiceFor(_config, porn).Group == Group.Always) return;
+        foreach (var page in open)
+            if (_toLookAt.Count < 20 && _foundSites.ToCheck(page, engine, now) is { } site) _toLookAt.Add(site);
+    }
+
+    /// <summary>The next website to look at, or null.</summary>
+    public string? NextToLookAt()
+    {
+        lock (_gate)
+        {
+            if (_toLookAt.FirstOrDefault() is not { } site) return null;
+            _toLookAt.Remove(site);
+            return site;
+        }
+    }
+
+    public void CouldNotLookAt(string site)
+    {
+        lock (_gate) _foundSites.CouldNotLook(site, TrustedClock.Now);
+    }
+
+    /// <summary>Notes what a website is. If it belongs in a blocked group, the page closes at the tray's next look.</summary>
+    public void NoteLook(string site, (string Group, FoundBy By)? what)
+    {
+        FoundSite? found;
+        lock (_gate)
+        {
+            found = _foundSites.Note(site, what, TrustedClock.Now);
+            if (found is not null && _siteLists is { } lists) _siteLists = lists.WithFound(_foundSites.Keys());
+            try { _store.SaveFoundSites(_foundSites.Snapshot()); }
+            catch (Exception ex) { _log.LogWarning(ex, "Could not save what was found out about websites"); }
+        }
+        if (found is null) return;
+        RecordActivity(FoundSites.Entry(found));
+        _log.LogInformation("Found what {Site} is: {Group}, by its {How}", found.Site, found.Group, found.By);
     }
 
     public void UseChecker(SiteChecker checker)
@@ -592,7 +650,13 @@ public sealed class LimiterRuntime
     /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
     public string? SiteScript(int port)
     {
-        lock (_gate) return _siteLists?.Script(RuledSites(), port);
+        lock (_gate) return _safeOnly || _siteLists is null ? SafeSearch.Script(port) : _siteLists.Script(RuledSites(), port, _config.SafeSearchOn);
+    }
+
+    /// <summary>For the checker: where to connect for a search engine's safe results, or null for the site's own address.</summary>
+    public string? SafeAddressOf(string host)
+    {
+        lock (_gate) return _config.Enabled && _config.WebsitesOn && _config.SafeSearchOn && !InMaintenance(TrustedClock.Now) ? SafeSearch.HostFor(host) : null;
     }
 
     /// <summary>For the checker: may this site be opened now? Null for a site the script wouldn't have sent.</summary>
@@ -600,10 +664,10 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            if (_siteLists is not { } lists || !lists.MightHave(host)) return null;
+            if (SafeSearch.HostFor(host) is null && _siteLists?.MightHave(host) != true) return null;
             var now = TrustedClock.Now;
             if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now)) return Decision.Allow("Website rules are off", null);
-            return new RuleEngine(_config, _state, RulesZone(_config), lists).EvaluateSite(host, now);
+            return new RuleEngine(_config, _state, RulesZone(_config), _siteLists).EvaluateSite(host, now);
         }
     }
 
@@ -1577,6 +1641,7 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
+                SafeSearchOn = _config.SafeSearchOn,
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
                 OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,

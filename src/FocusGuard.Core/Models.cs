@@ -254,6 +254,9 @@ public sealed record LimiterConfig
     /// <summary>Keep the words searched for on Google, Bing and YouTube in that list too. Off unless a parent turns it on.</summary>
     public bool SearchWordsOn { get; init; }
 
+    /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results. On by default.</summary>
+    public bool SafeSearchOn { get; init; } = true;
+
     /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
     public bool BrowserGamesOff { get; init; }
 

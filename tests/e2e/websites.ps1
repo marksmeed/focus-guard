@@ -328,6 +328,12 @@ Check 'Other browsers: Chrome stays open' 1 { HasTab 'Welcome - Real other.test'
 
 Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Check 'On: policies are written' 5 { Test-Path $blockKey }
+function SafeSetting([string] $name) { (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue)?.GetValue($name) }
+Check 'Safe search: on with the website rules' 10 { (SafeSetting 'ForceGoogleSafeSearch') -eq 1 -and (SafeSetting 'ForceYouTubeRestrict') -eq 1 -and (Get-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge').GetValue('ForceBingSafeSearch') -eq 2 }
+Send @{ command = 'setSafeSearch'; enabled = $false } | Out-Null
+Check 'Safe search: a parent can turn it off' 10 { $null -eq (SafeSetting 'ForceGoogleSafeSearch') }
+Send @{ command = 'setSafeSearch'; enabled = $true } | Out-Null
+Check 'Safe search: and on again' 10 { (SafeSetting 'ForceGoogleSafeSearch') -eq 1 }
 Check 'On: what the PC already blocked stays blocked' 5 { $key = Get-Item $ownList; $key.ValueCount -gt 5 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'already-blocked.test' }) }
 Check 'On: an open unlisted page counts as blocked and is closed' 60 { HasTab 'other.test' }
 Open "http://www.school.test:$port/"
@@ -440,7 +446,7 @@ function BlockedPage([string] $site) { [bool](Tabs | Where-Object { $_.title -ma
 Check 'Groups: the lists are downloaded' 120 { -not (Sites | Where-Object count -eq 0) }
 Sites | ForEach-Object { Write-Host "      $($_.name): $($_.group) $($_.groupName), $($_.count) websites" }
 $chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
-Check 'Groups: nothing to check while unlisted sites are blocked' 5 { -not (Get-Item $chromeKey).GetValue('ProxySettings') }
+Check 'Groups: nothing to check while unlisted sites are blocked' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '/safe\.pac' }
 $allDay = @(@{ days = @(0..6); start = '00:00:00'; end = '00:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
 Start-Sleep 10 # The hidden tab from before is being blocked.
@@ -450,7 +456,7 @@ Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; sched
 # Social starts with after-school times, which this test can run in.
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
-Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1' }
+Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1.*(?<!/safe)\.pac' }
 Start-Sleep 10
 Open 'https://example.com/'
 Check 'Groups: a site on no list opens' 30 { OpenPage 'example.com' }
