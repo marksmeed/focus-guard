@@ -786,7 +786,6 @@ internal sealed class ParentForm : ChromeForm
             _statusBadge.Set(Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg);
             title = "Your child’s account is locked";
             sub = $"Locked {(locked.By is { Length: > 0 } by ? $"from {by}" : "by a parent")} at {locked.At.ToLocalTime():HH:mm}{(locked.At.ToLocalTime().Date == now.Date ? "" : $" on {locked.At.ToLocalTime():ddd}")}.";
-            nextText = "It stays locked until a parent unlocks it.";
         }
         else if (s.Mode == "FreeTime")
         {
