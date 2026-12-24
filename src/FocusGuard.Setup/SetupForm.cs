@@ -50,7 +50,7 @@ internal sealed class SetupForm : Form
     private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = BodyWidth };
 
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
-    private readonly ChoiceCard _sendYes = new("Yes, send their names", "So we can answer quickly", "\uE73E");
+    private readonly ChoiceCard _sendYes = new("Yes, send names", "So we can answer quickly", "\uE73E");
     private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
 
     // Ready

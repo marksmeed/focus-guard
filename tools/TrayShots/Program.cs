@@ -89,7 +89,8 @@ internal static class Program
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
         items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
         items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
-        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 5), Sent = item.Sent || item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
+        // Less than a day ago, so that where each name waits a day, some still do.
+        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 2), Sent = item.Sent || item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
         SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };
         SeenApp Sorted(string name, Group group, string? kind = null) => new()
         {
