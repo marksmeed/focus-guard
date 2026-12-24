@@ -92,6 +92,22 @@ check('which replaces the answer', answers()['sites'][$code('very-adult.com')] =
 ask('sites.php', ['site' => 'very-adult.com', 'again' => true]);
 check('and settles it', !isset(saved('sites-waiting')['very-adult.com']));
 
+ask('sites.php', ['site' => 'other-adult.com']);
+ask('sites.php', ['site' => 'other-adult.com', 'again' => true]);
+ask('lookup.php?sites', ['websites' => ['other-adult.com' => 'unclear']], $in);
+check('a second look that cannot tell changes nothing', answers()['sites'][$code('other-adult.com')] === 'porn');
+ask('sites.php', ['site' => 'other-adult.com', 'again' => true]);
+check('and settles it too', !isset(saved('sites-waiting')['other-adult.com']));
+ask('sites.php', ['site' => 'first-adult.com', 'again' => true]);
+check('asking again about one nobody has sent does not get past the filter', (saved('sites-kinds')[$code('first-adult.com')] ?? [])['by'] === 'filter');
+$before = saved('sites-waiting');
+file_put_contents("$home/fg-programs/sites-waiting.json", json_encode(['kept.com' => ['first' => gmdate('Y-m-d'), 'count' => 2]] + array_fill_keys(array_map(fn($i) => "filler-$i.com", range(1, 4999)), ['first' => gmdate('Y-m-d'), 'count' => 1])));
+ask('sites.php', ['site' => 'late-adult.com']);
+ask('sites.php', ['site' => 'late-one.com']);
+$full = saved('sites-waiting');
+check('a full list keeps nobody out', count($full) === 5000 && isset($full['late-one.com'], $full['kept.com']) && (saved('sites-kinds')[$code('late-adult.com')] ?? [])['kind'] === 'porn');
+file_put_contents("$home/fg-programs/sites-waiting.json", json_encode($before));
+
 file_put_contents("$home/fg-programs/sites-handed-out", gmdate('Y-m-d') . '|99');
 check('no more than 100 names a day', count(ask('lookup.php?sites', null, $in)[1]['websites']) === 1 && ask('lookup.php?sites', null, $in)[1]['websites'] === []);
 $waiting = saved('sites-waiting');

@@ -57,8 +57,8 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>AI Mode as the browsers know it: "udm=50" anywhere in the question part of a search.</summary>
     private static IEnumerable<string> AiModeAddresses(IEnumerable<string> sites) => sites.SelectMany(s => new[] { $"{s}/ai", $"{s}/search?udm=50", $"{s}/?udm=50" });
 
-    /// <summary>No website is restricted. The browsers' own games can still be off.</summary>
-    public bool IsNone => Blocklist.Count == 0 && !ChecksLists;
+    /// <summary>No website is restricted. The browsers' own games can still be off, and safe search on.</summary>
+    public bool IsNone => !Blocklist.Except(Core.SafeSearch.OtherAddresses).Any() && !ChecksLists;
 
     /// <summary>
     /// What the browser should block right now. The browser goes by the most specific entry, the same as
@@ -74,7 +74,11 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     {
         if (!config.Enabled || !config.WebsitesOn || !config.SafeSearchOn) return policy;
         var engine = new RuleEngine(config, state, zone, lists);
-        return policy with { SafeSearch = true, RedirectsSearch = Core.SafeSearch.Sites.Any(s => engine.EvaluateSite(s, now).Allowed) };
+        return policy with
+        {
+            SafeSearch = true, Blocklist = policy.Blocklist.Union(Core.SafeSearch.OtherAddresses).Order(StringComparer.Ordinal).ToList(),
+            Allowlist = policy.Allowlist.Except(Core.SafeSearch.OtherAddresses).ToList(), RedirectsSearch = Core.SafeSearch.Sites.Any(s => engine.EvaluateSite(s, now).Allowed),
+        };
     }
 
     private static SitePolicy BuildLists(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone,

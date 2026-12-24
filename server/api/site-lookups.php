@@ -21,7 +21,7 @@ const SITE_KINDS = [
 const SITES_A_DAY = 100;            // Handed out to look-ups, whoever sent them.
 const SITE_LOOKUPS_A_DAY = 10;
 const SITES_AT_ONCE = 20;
-const FILTER_A_DAY = 2000;          // Questions to Cloudflare.
+const FILTER_A_DAY = 20000;         // Questions to Cloudflare.
 const MOST_SITES_WAITING = 5000;
 const SITE_NAMES_KEPT = 30;         // Days, without an answer.
 const UNCLEAR_AGAIN_AFTER = 30;     // Days.
@@ -154,7 +154,9 @@ function answerSiteLookup(): void {
     $done = changeSites(function ($names, $kinds) use ($given, &$saved, &$left) {
         foreach ($given as $site => $kind) {
             if (!isset($names[$site])) continue; // Only what was asked about.
-            $kinds[siteCode($site)] = ['kind' => $kind, 'day' => gmdate('Y-m-d'), 'by' => empty($names[$site]['again']) ? 'look-up' : 'second look'];
+            $before = $kinds[siteCode($site)]['kind'] ?? null;
+            // A second look that can't tell leaves the answer there was.
+            $kinds[siteCode($site)] = ['kind' => $kind === 'unclear' && $before !== null ? $before : $kind, 'day' => gmdate('Y-m-d'), 'by' => empty($names[$site]['again']) ? 'look-up' : 'second look'];
             unset($names[$site]);
             $saved++;
         }

@@ -127,8 +127,8 @@ public static class PageLook
     private static readonly Regex Attribute = new(@"\b(name|http-equiv|content)\s*=\s*(""([^""]*)""|'([^']*)'|([^\s""'>]+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
 
     /// <summary>The word that says it, unless one of these is what it is part of: French towns, photos of food or landscapes, and help to stop.</summary>
-    private static readonly Regex AdultWord = new(@"porn|hentai|(^|[-.\d])xxx|xxx($|[-.\d])", RegexOptions.CultureInvariant);
-    private static readonly Regex NotAdultWord = new(@"pornic|spornitz|(food|earth|word|book|map)-?porn|(^|[-.])(stop|quit|no|anti|against|beat|end|leave|fight|life-?after|free-?from)-?porn|porn-?(addict|help|recover|block|harm)", RegexOptions.CultureInvariant);
+    private static readonly Regex AdultWord = new(@"porn|hentai|(^|[-.])xxx($|[-.])", RegexOptions.CultureInvariant);
+    private static readonly Regex NotAdultWord = new(@"pornic|pornainen|spornitz|(food|earth|word|book|map)-?porn|(^|[-.])(stop|quit|no|anti|against|beat|end|leave|fight|life-?after|free-?from)-?porn|porn-?(addict|help|recover|block|harm)", RegexOptions.CultureInvariant);
 
     /// <summary>The two labels that websites for adults put on their own pages. See Google's guidelines for explicit websites.</summary>
     public static bool IsAdultLabel(string? rating) => rating?.Trim() is { } r &&

@@ -134,6 +134,39 @@ public class UnknownSitesTests
     }
 
     [Fact]
+    public void ALaterAnswerDoesNotOpenItButAsksTheParent()
+    {
+        var unknown = With(("getround.net", "vpn"));
+        unknown.Take(Answers(("getround.net", "learning")));
+        foreach (var unlisted in new[] { Group.Blocked, Group.Always })
+        {
+            var config = Config(unlisted);
+            var engine = Engine(config, Lists.WithFound(new Dictionary<string, ulong[]> { ["vpn"] = new[] { SiteLists.KeyOf("getround.net") } }));
+            Assert.False(engine.EvaluateSite("getround.net", Noon).Allowed);
+            Assert.Equal("getround.net", unknown.Questions(config, engine, _ => "vpn").Single().Site);
+            Assert.Empty(unknown.Questions(config, engine)); // On a list, not from an answer.
+        }
+    }
+
+    [Fact]
+    public void AParentIsAskedAboutTwentyAtMost()
+    {
+        var unknown = With(Enumerable.Range(0, 50).Select(i => ($"fine-{i}.net", "learning")).ToArray());
+        Assert.Equal(UnknownSites.MostQuestions, unknown.Questions(Config(), Engine(Config())).Count);
+    }
+
+    [Fact]
+    public void ANameTheServerRefusesIsNotShownOrTriedAgain()
+    {
+        var unknown = new UnknownSites();
+        unknown.Saw("mathsmill.net", Engine(Config()));
+        unknown.NoteRefused("mathsmill.net");
+        unknown.Saw("mathsmill.net", Engine(Config()));
+        Assert.Null(unknown.Next(Family, Noon));
+        Assert.Empty(unknown.List());
+    }
+
+    [Fact]
     public void AParentCanSayThatItIsWrong()
     {
         var found = new FoundSites();

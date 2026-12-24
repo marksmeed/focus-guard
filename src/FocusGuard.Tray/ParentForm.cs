@@ -1131,7 +1131,7 @@ internal sealed class ParentForm : ChromeForm
         var sitesText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         sitesText.Controls.Add(Theme.Label("Look up unknown websites", Theme.CardTitle));
         var sitesHint = Theme.Label("Sends the name of a website FocusGuard doesn’t know, such as example.com, so it can be looked up. If it turns out to be a kind you block, it closes by itself. If it looks fine, you’re asked whether to allow it. " +
-            "The page, what was searched for, your child’s name and your PC’s name are never part of it.", Theme.Body, Theme.TextSecondary);
+            "The page and what was searched for are never sent, and we are never told your child’s name or your PC’s name.", Theme.Body, Theme.TextSecondary);
         sitesHint.MaximumSize = new Size(520, 0);
         sitesText.Controls.Add(sitesHint);
         var seeSites = new LinkLabel { Text = "See the names", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Margin = new Padding(3, 4, 3, 0), AccessibleName = "See the names of the websites that were sent" };

@@ -688,6 +688,22 @@ public sealed class LimiterRuntime
         lock (_gate) { _unknownSites.NoteSent(site, now); SaveSentSites(); }
     }
 
+    public void NoteSiteRefused(string site)
+    {
+        lock (_gate) { _unknownSites.NoteRefused(site); SaveSentSites(); }
+    }
+
+    private (LimiterConfig Config, SiteLists? Lists, List<SiteQuestion> Questions)? _questions;
+
+    /// <summary>Only worked out again when something changed, as every status asks for it. Call while holding the lock.</summary>
+    private List<SiteQuestion> SiteQuestionsNow()
+    {
+        if (_questions is { } q && ReferenceEquals(q.Config, _config) && ReferenceEquals(q.Lists, _siteLists)) return q.Questions;
+        var questions = _unknownSites.Questions(_config, new RuleEngine(_config, _state, RulesZone(_config), _siteLists), s => _foundSites.Find(s) is { By: FoundBy.LookUp } f ? f.Group : null);
+        _questions = (_config, _siteLists, questions);
+        return questions;
+    }
+
     /// <summary>Names were sent that have no answer yet.</summary>
     public bool SitesWaiting { get { lock (_gate) return _unknownSites.Waiting; } }
 
@@ -705,13 +721,11 @@ public sealed class LimiterRuntime
         }
         foreach (var s in news)
         {
-            // What the website says about itself, or its plain address, counts for more than the look-up.
-            lock (_gate)
-            {
-                if (_foundSites.Forget(s.Site, FoundBy.LookUp)) FoundSitesChanged();
-                if (_foundSites.Find(s.Site) is not null) continue;
-            }
-            if (SiteKinds.GroupOf(s.Kind) is { } group) NoteLook(s.Site, (group.Id, FoundBy.LookUp));
+            // An answer never takes back what was found before, as that could open the website. It only counts instead of an
+            // earlier one when nothing is stricter. A parent is asked about the others (see UnknownSites.Questions).
+            if (SiteKinds.GroupOf(s.Kind) is not { } group) continue;
+            lock (_gate) if (_foundSites.Find(s.Site) is not null && !(group.Serious && SiteListGroups.ChoiceFor(_config, group).Group == Group.Blocked)) continue;
+            NoteLook(s.Site, (group.Id, FoundBy.LookUp));
         }
         _log.LogInformation("Collected answers about {Count} websites", news.Count);
     }
@@ -751,12 +765,14 @@ public sealed class LimiterRuntime
 
     private void SaveSentSites()
     {
+        _questions = null;
         try { _store.SaveSentSites(_unknownSites.Snapshot()); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which websites were sent"); }
     }
 
     private void FoundSitesChanged()
     {
+        _questions = null;
         if (_siteLists is { } lists) _siteLists = lists.WithFound(_foundSites.Keys());
         try { _store.SaveFoundSites(_foundSites.Snapshot()); }
         catch (Exception ex) { _log.LogWarning(ex, "Could not save what was found out about websites"); }
@@ -1834,7 +1850,7 @@ public sealed class LimiterRuntime
                 BrowserGamesOff = _config.BrowserGamesOff,
                 SafeSearchOn = _config.SafeSearchOn,
                 SendSites = _config.SendSites,
-                SiteQuestions = _unknownSites.Questions(_config, new RuleEngine(_config, _state, RulesZone(_config), _siteLists)),
+                SiteQuestions = SiteQuestionsNow(),
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
                 OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,

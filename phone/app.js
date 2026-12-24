@@ -656,12 +656,18 @@ function forgetAnswered() {
 const previews = new Map();
 const PREVIEW_AGAIN = 10 * 60_000;
 
+let lastPreview = Promise.resolve(); // The PC keeps one picture for a phone at a time, so the next is asked for when this one is here.
+
 /** Asks the PC for a picture of a website, and draws it where the page has room for it. */
 async function loadPreview(target, rule) {
   const key = `${target.id} ${rule}`;
   const mine = { at: Date.now() };
   previews.set(key, mine);
-  const asked = await tell({ do: 'previewSite', rule }, null, target, () => {});
+  const before = lastPreview;
+  let done;
+  lastPreview = new Promise(resolve => { done = resolve; });
+  await before;
+  const asked = await tell({ do: 'previewSite', rule }, null, target, () => {}).catch(() => null);
   let got = null;
   if (asked) {
     const id = asked.id;
@@ -671,6 +677,7 @@ async function loadPreview(target, rule) {
     });
   }
   Object.assign(mine, got ? { site: got.site, picture: got.picture, problem: got.problem, blurred: !!got.blurred, about: got.about } : { problem: 'the PC didn’t send one' });
+  done();
   document.querySelectorAll('.preview').forEach(box => { if (box.dataset.for === key) box.replaceWith(previewBox(target, rule)); });
 }
 

@@ -20,6 +20,15 @@ public static class SafeSearch
         ["duckduckgo.com"] = "safe.duckduckgo.com",
     };
 
+    /// <summary>
+    /// The same engines at other addresses, which have no safe one to connect to. They are blocked while safe search is on.
+    /// </summary>
+    public static IReadOnlyList<string> OtherAddresses { get; } = new[]
+    {
+        "html.duckduckgo.com", "lite.duckduckgo.com", "noai.duckduckgo.com", "start.duckduckgo.com",
+        "cn.bing.com", "global.bing.com", "m.bing.com", "ww2.bing.com", "ww4.bing.com", "www2.bing.com", "www4.bing.com",
+    };
+
     /// <summary>Where to connect for this site's safe results, or null for a site without such an address.</summary>
     public static string? HostFor(string host) => Safe.GetValueOrDefault(host.TrimEnd('.'));
 

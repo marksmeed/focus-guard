@@ -350,7 +350,7 @@ internal sealed class SetupForm : Form
                 Title("Look up unknown websites?");
                 Para("Some websites are too new or too small to be on FocusGuard’s lists. If you say yes, FocusGuard sends the name of a website it doesn’t know, such as example.com, so it can be looked up.");
                 Para("If it turns out to be porn, gambling or another kind you block, it closes by itself. Nothing is ever opened by itself. If it looks fine, you’re asked whether to allow it.");
-                Hint("Only the website’s name is sent. The page, what was searched for, your child’s name and your PC’s name are never part of it. You can read the list of names in Settings, and turn this off whenever you like.");
+                Hint("Only the website’s name is sent, never the page or what was searched for. We are never told your child’s name or your PC’s name. You can read the list of names in Settings, and turn this off whenever you like.");
                 var lookUp = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
                 lookUp.Controls.AddRange(new Control[] { _sitesYes, _sitesNo });
                 stack.Controls.Add(lookUp);

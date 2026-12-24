@@ -35,27 +35,33 @@ fwrite($hour, gmdate('Y-m-d H') . '|' . ($n + 1));
 fclose($hour);
 
 $new = false;
-$full = false;
-$saved = changeSites(function ($names, $kinds) use ($site, $again, &$new, &$full) {
+$saved = changeSites(function ($names, $kinds) use ($site, $again, &$new) {
     $known = $kinds[siteCode($site)] ?? null;
     $old = gmdate('Y-m-d', time() - UNCLEAR_AGAIN_AFTER * 86400);
     // A second look settles it, so nobody can have the same website looked up over and over.
     $wanted = $known === null || ($known['kind'] === 'unclear' && $known['day'] < $old) || ($again && $known['by'] !== 'second look');
     if (!$wanted) return [$names, $kinds];
-    if (!isset($names[$site]) && count($names) >= MOST_SITES_WAITING) { $full = true; return [$names, $kinds]; }
-    $new = !isset($names[$site]);
+    // Only for one with an answer, or anybody could keep a website from the filter by asking for a second look first.
+    $again = $again && $known !== null;
+    $new = !isset($names[$site]) && !$again;
+    if (!isset($names[$site]) && count($names) >= MOST_SITES_WAITING) {
+        // One that was sent only once makes room, so nobody can fill the list and keep everyone else out.
+        $once = array_keys(array_filter($names, fn($w) => $w['count'] < 2 && empty($w['again'])));
+        if ($once === []) return [$names, $kinds];
+        unset($names[$once[array_rand($once)]]);
+    }
     $names[$site] = ['first' => $names[$site]['first'] ?? gmdate('Y-m-d'), 'count' => ($names[$site]['count'] ?? 0) + 1] + ($again || !empty($names[$site]['again']) ? ['again' => true] : []);
     return [$names, $kinds];
 });
 if (!$saved) reply(500, 'Could not save it');
-if ($full) reply(429, 'The list is full');
 echo json_encode(['ok' => true]);
 finishReply();
 
-// The filter was asked already when a parent says its answer is wrong.
-if ($new && !$again && filterSaysAdult($site) === true)
+// Also when the list was full. It was asked already about one whose answer is said to be wrong.
+if ($new && filterSaysAdult($site) === true)
     changeSites(function ($names, $kinds) use ($site) {
         unset($names[$site]);
+        if (($kinds[siteCode($site)]['kind'] ?? 'unclear') === 'unclear') unset($kinds[siteCode($site)]);
         $kinds[siteCode($site)] ??= ['kind' => 'porn', 'day' => gmdate('Y-m-d'), 'by' => 'filter'];
         return [$names, $kinds];
     });

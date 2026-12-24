@@ -83,6 +83,14 @@ public sealed class UnknownSites
         foreach (var old in _sent.Values.OrderBy(s => s.At).Take(_sent.Count - MostKept).ToList()) _sent.Remove(old.Site);
     }
 
+    /// <summary>The server won't take this name, so it isn't tried or shown.</summary>
+    public void NoteRefused(string site)
+    {
+        _next.Remove(site);
+        _private.Add(site);
+        if (_sent.TryGetValue(site, out var s)) _sent[site] = s with { Again = false };
+    }
+
     /// <summary>Forgets what is still to be sent, for a parent who turns this off.</summary>
     public void Stop() => _next.Clear();
 
@@ -107,14 +115,23 @@ public sealed class UnknownSites
         return true;
     }
 
-    /// <summary>The websites to ask a parent about, newest first: they look fine, no parent has chosen, and they are blocked without a choice.</summary>
-    public List<SiteQuestion> Questions(LimiterConfig config, RuleEngine engine)
+    public const int MostQuestions = 20;
+
+    /// <summary>
+    /// The websites to ask a parent about, newest first: they look fine, no parent has chosen, and they are blocked without a
+    /// choice. Also one that an earlier answer put in a group: a later, better answer doesn't open it, but a parent can.
+    /// </summary>
+    /// <param name="putIn">The group an earlier answer put a website in, or null.</param>
+    public List<SiteQuestion> Questions(LimiterConfig config, RuleEngine engine, Func<string, string?>? putIn = null)
     {
-        if (!config.Enabled || !config.WebsitesOn || config.SiteDefaultGroup == Group.Always) return new();
+        if (!config.Enabled || !config.WebsitesOn) return new();
         var questions = new List<SiteQuestion>();
         foreach (var s in List().Where(s => !s.Decided && SiteKinds.CanAsk(s.Kind)))
         {
+            if (questions.Count == MostQuestions) break;
             if (engine.RuleForSite(s.Site) is not null) continue;
+            var before = putIn?.Invoke(s.Site) is { } group && group != s.Kind && SiteListGroups.Find(group) is { } g && SiteListGroups.ChoiceFor(config, g).Group != Group.Always ? g : null;
+            if (config.SiteDefaultGroup == Group.Always && before is null) continue; // It's open already.
             AppGroup? times = null;
             if (SiteKinds.GroupOf(s.Kind) is { } listed)
             {
@@ -123,7 +140,7 @@ public sealed class UnknownSites
                 times = choice.Group == Group.Scheduled ? config.Groups.FirstOrDefault(g => g.Id == choice.GroupId) : null;
             }
             // Another list may have said since then that it is worse than it looked.
-            else if (engine.ListGroupOf(s.Site) is not null) continue;
+            else if (engine.ListGroupOf(s.Site) is { } now && now != before) continue;
             questions.Add(new SiteQuestion(s.Site, SiteKinds.About(s.Kind)!, times?.Id, times?.Name));
         }
         return questions;

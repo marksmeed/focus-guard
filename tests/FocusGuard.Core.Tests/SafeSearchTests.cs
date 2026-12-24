@@ -25,6 +25,10 @@ public class SafeSearchTests
     {
         var free = new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.FreeTime, Until = Noon.AddHours(1) } } };
         Assert.True(Build(Config(), free).SafeSearch);
+        // The same engines at an address without a safe one.
+        Assert.Contains("html.duckduckgo.com", Build(Config(), free).Blocklist);
+        Assert.Contains("html.duckduckgo.com", Build(Config()).Blocklist);
+        Assert.DoesNotContain("html.duckduckgo.com", Build(Config() with { SafeSearchOn = false }).Blocklist);
         Assert.True(Build(Config(), free).RedirectsSearch);
     }
 

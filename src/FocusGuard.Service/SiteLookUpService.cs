@@ -71,8 +71,8 @@ public sealed class SiteLookUpService : BackgroundService
         _sendAt = In(AfterFailing);
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(20) };
         using var reply = again ? await http.PostAsJsonAsync(SitesUrl, new { site, again }, ct) : await http.PostAsJsonAsync(SitesUrl, new { site }, ct);
-        // One the server won't take isn't tried again.
-        if (!reply.IsSuccessStatusCode && reply.StatusCode != HttpStatusCode.BadRequest) return;
+        if (reply.StatusCode == HttpStatusCode.BadRequest) _runtime.NoteSiteRefused(site); // Not tried again.
+        if (!reply.IsSuccessStatusCode) return;
         _runtime.NoteSiteSent(site, now);
         _sendAt = In(TimeSpan.FromSeconds(3 + Random.Shared.Next(8)));
         _sentAt = Environment.TickCount64;
