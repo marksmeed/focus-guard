@@ -18,7 +18,8 @@ self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || url.origin !== location.origin || !url.pathname.startsWith(new URL('./', location).pathname)) return;
   e.respondWith((async () => {
     const cache = await caches.open(CACHE);
-    return await cache.match(e.request.mode === 'navigate' ? './' : e.request) ?? fetch(e.request);
+    // ignoreVary: or a website that sends "Vary: User-Agent" would keep the saved files from being used.
+    return await cache.match(e.request.mode === 'navigate' ? './' : e.request, { ignoreVary: true }) ?? fetch(e.request);
   })());
 });
 

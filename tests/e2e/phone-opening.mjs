@@ -26,7 +26,7 @@ const website = async site => {
     if (wrong === 'hang') return;
     if (wrong) { res.writeHead(wrong).end('busy'); return; }
     const changed = site.version2 && VERSION2[file];
-    try { res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }).end(changed ? changed(await readFile(join(folder, file), 'utf8')) : await readFile(join(folder, file))); }
+    try { res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', Vary: 'User-Agent' }).end(changed ? changed(await readFile(join(folder, file), 'utf8')) : await readFile(join(folder, file))); }
     catch { res.writeHead(404).end(); }
   });
   await new Promise(done => server.listen(0, done));
