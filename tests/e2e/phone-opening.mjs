@@ -45,16 +45,16 @@ async function shows(page, pattern, seconds) {
   return null;
 }
 /** Saves a PC and a phone PIN, as if this phone had been connected before. */
-const connect = page => page.evaluate(async () => {
+const connect = (page, data = {}) => page.evaluate(async data => {
   const { setPhonePin } = await import('./lock.js');
   await setPhonePin('1234');
   const db = await new Promise(done => { const r = indexedDB.open('focusguard'); r.onsuccess = () => done(r.result); });
-  await new Promise(done => { const t = db.transaction('pcs', 'readwrite'); t.objectStore('pcs').put({ id: 'a', phone: 'b', token: 'c', n: 0, have: {}, v: {}, data: {} }); t.oncomplete = done; });
+  await new Promise(done => { const t = db.transaction('pcs', 'readwrite'); t.objectStore('pcs').put({ id: 'a', phone: 'b', token: 'c', n: 0, have: {}, v: {}, data }); t.oncomplete = done; });
   db.close();
-});
+}, data);
 
 let bad = 0;
-async function check(name, { before, then, expect, within, connected = true, relay, unlock, never }) {
+async function check(name, { before, then, expect, within, connected = true, relay, unlock, never, data }) {
   const site = {};
   const server = await website(site);
   const home = `http://localhost:${server.address().port}/app/`;
@@ -64,7 +64,7 @@ async function check(name, { before, then, expect, within, connected = true, rel
   if (!await shows(page, /Connect to your child/, 10)) throw new Error('The app doesn’t open at all.');
   await page.evaluate(() => navigator.serviceWorker.ready);
   await page.waitForFunction(() => navigator.serviceWorker.controller?.state === 'activated');
-  if (connected) await connect(page);
+  if (connected) await connect(page, data);
   await page.close();
   page = await context.newPage();
   if (before) await page.addInitScript(before);
@@ -137,6 +137,8 @@ await Promise.all([
   }, expect: STUCK, never: /Choose a phone PIN/, within: 12 }),
   newVersion(),
   check('Removed on the PC, then unlocked', { relay: 'gone', unlock: true, expect: /Connect to your child/, within: 5 }),
+  check('Home shows a question about a website when nothing else is waiting', { data: { now: { pc: 'PC', child: 'Sam', enabled: true, mode: 'Normal', defaultGroup: 'Blocked', unlocks: [], requests: [],
+    questions: [{ site: 'mathsmill.example', about: 'It looks like a website for learning.' }], groups: [], closedNow: [], phones: [], results: [], pinWays: {} } }, unlock: true, expect: /Allow mathsmill\.example\?/, within: 5 }),
 ]);
 await browser.close();
 process.exitCode = bad ? 1 : 0;

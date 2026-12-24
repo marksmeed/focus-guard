@@ -510,7 +510,7 @@ function home() {
   return [
     title('Home'),
     h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
-    s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
+    asks(pc) > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
     elsewhere(),
     forgotPin(s),

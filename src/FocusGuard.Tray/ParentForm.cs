@@ -1300,7 +1300,7 @@ internal sealed class ParentForm : ChromeForm
         appsCard.Controls.Add(appsGrid);
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, 116),
-            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sitesCard, SizeType.Absolute, 160), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sitesCard, SizeType.Absolute, 172), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
         page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(924));
@@ -2461,8 +2461,11 @@ internal sealed class ParentForm : ChromeForm
             {
                 keep.Location = new Point(Width - keep.Width - 4, (Height - keep.Height) / 2);
                 allow.Location = new Point(keep.Left - allow.Width - 8, keep.Top);
-                see.Location = new Point(allow.Left - see.Width - 12, (Height - see.Height) / 2);
-                name.Width = about.Width = Math.Max(60, see.Left - 56);
+                // The name gets the whole line, because it is what the parent is deciding about.
+                var room = Math.Max(60, allow.Left - 56);
+                name.Width = room;
+                about.Width = Math.Min(about.PreferredWidth, Math.Max(60, room - see.Width - 4));
+                see.Location = new Point(about.Right + 4, about.Top);
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
         }
