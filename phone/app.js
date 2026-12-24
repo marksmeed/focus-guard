@@ -1447,20 +1447,25 @@ const usedUp = code => installed && (localStorage.usedCode === code.pcPublic || 
 
 async function begin() {
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e));
-  faceReady = await canUseFace();
+  canUseFace().then(yes => { faceReady = yes; if (screen === 'settings') refresh(); }); // Not waited for: some phones are slow to say.
+  window.opening?.step('opening your saved PCs');
   try { pcs = await loadPcs(); await loadLock(); }
-  catch {
+  catch (e) {
+    if (e.code === 'slow') throw e;
+    window.opening?.done();
     page(title('FocusGuard can’t save anything here'), h('p', {}, 'Private browsing stops it remembering your PC. Open this page in a normal tab.'));
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();
   faceDropped = await dropOldFace().catch(() => true); // It isn't used either way.
+  window.opening?.step('drawing the screen');
   lockApp();
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
   if (code && !usedUp(code)) arrive(code);
   else if (pc) go(code ? '' : location.hash);
   else welcome();
+  window.opening?.done();
   follow();
 }
-begin();
+begin().catch(e => { if (!window.opening) throw e; window.opening.failed(e); });
