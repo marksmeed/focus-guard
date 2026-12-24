@@ -238,16 +238,7 @@ internal static class ProgramFiles
 
     private static ProgramFacts Signed(string path) => Once(Facts, 5000, path, Unknown, () =>
     {
-        var details = "";
-        try
-        {
-            var v = FileVersionInfo.GetVersionInfo(path);
-            details = string.Join(" | ", v.FileDescription, v.ProductName, v.OriginalFilename, v.InternalName);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // No details to read.
-        }
+        var details = NativeMethods.OwnDetails(path);
         return new ProgramFacts(NativeMethods.TrustedPublisher(path), details);
     });
 

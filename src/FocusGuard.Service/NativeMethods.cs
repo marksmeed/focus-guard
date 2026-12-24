@@ -25,6 +25,55 @@ internal static class NativeMethods
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
 
+    // ---------- File details ----------
+
+    /// <summary>Only what is in the file itself.</summary>
+    private const uint OwnFileOnly = 0x02; // FILE_VER_GET_NEUTRAL
+
+    [DllImport("version.dll", EntryPoint = "GetFileVersionInfoSizeExW", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern uint GetFileVersionInfoSizeEx(uint flags, string file, out uint handle);
+
+    [DllImport("version.dll", EntryPoint = "GetFileVersionInfoExW", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool GetFileVersionInfoEx(uint flags, string file, uint handle, uint size, byte[] data);
+
+    [DllImport("version.dll", EntryPoint = "VerQueryValueW", CharSet = CharSet.Unicode)]
+    private static extern bool VerQueryValue(IntPtr data, string name, out IntPtr value, out uint length);
+
+    /// <summary>
+    /// The description, product name, original file name and internal name written in a program's own file, in that order, as
+    /// one text. The signature covers these. Empty when there are none.
+    /// </summary>
+    public static string OwnDetails(string path)
+    {
+        var size = GetFileVersionInfoSizeEx(OwnFileOnly, path, out _);
+        if (size is 0 or > 1024 * 1024) return "";
+        var data = new byte[size];
+        if (!GetFileVersionInfoEx(OwnFileOnly, path, 0, size, data)) return "";
+        var pin = GCHandle.Alloc(data, GCHandleType.Pinned);
+        try
+        {
+            var block = pin.AddrOfPinnedObject();
+            // The languages the file says it has, then the usual ones, for files that say it wrongly.
+            var languages = new List<string>();
+            if (VerQueryValue(block, @"\VarFileInfo\Translation", out var list, out var bytes))
+                for (var i = 0; i + 4 <= bytes; i += 4)
+                    languages.Add($"{(ushort)Marshal.ReadInt16(list, i):X4}{(ushort)Marshal.ReadInt16(list, i + 2):X4}");
+            languages.AddRange(new[] { "040904B0", "040904E4", "04090000", "000004B0" });
+            foreach (var language in languages.Take(20))
+            {
+                string Read(string name) => VerQueryValue(block, $@"\StringFileInfo\{language}\{name}", out var text, out var length) && length > 0
+                    ? (Marshal.PtrToStringUni(text, (int)length) ?? "").Split('\0')[0] : "";
+                var values = new[] { Read("FileDescription"), Read("ProductName"), Read("OriginalFilename"), Read("InternalName") };
+                if (values.Any(v => v.Length > 0)) return string.Join(" | ", values);
+            }
+            return "";
+        }
+        finally
+        {
+            pin.Free();
+        }
+    }
+
     // ---------- Signature checks (WinVerifyTrust) ----------
 
     private static readonly Guid GenericVerifyV2 = new("00AAC56B-CD44-11d0-8CC2-00C04FC295EE");
