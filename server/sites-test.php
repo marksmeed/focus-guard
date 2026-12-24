@@ -18,12 +18,8 @@ for ($i = 0; $i < 50 && !@fsockopen('127.0.0.1', $port); $i++) usleep(100000);
 $key = openssl_pkey_new(['private_key_type' => OPENSSL_KEYTYPE_EC, 'curve_name' => 'prime256v1']);
 openssl_pkey_export($key, $pem);
 file_put_contents("$home/fg-programs/key.pem", $pem);
-function settings(bool $sites): void {
-    global $home, $port;
-    file_put_contents("$home/fg-programs/lookup-settings.php", '<?php return ' . var_export(['fire_url' => "http://127.0.0.1:$port/fire.php", 'fire_token' => 'secret', 'sites' => $sites,
-        'filter_url' => "http://127.0.0.1:$port/filter.php/%s", 'password_sha256' => hash('sha256', 'open sesame'), 'answers_key' => "$home/fg-programs/key.pem"], true) . ';');
-}
-settings(false);
+file_put_contents("$home/fg-programs/lookup-settings.php", '<?php return ' . var_export(['fire_url' => "http://127.0.0.1:$port/fire.php", 'fire_token' => 'secret',
+    'filter_url' => "http://127.0.0.1:$port/filter.php/%s", 'password_sha256' => hash('sha256', 'open sesame'), 'answers_key' => "$home/fg-programs/key.pem"], true) . ';');
 // The address ends in the filter's name, which PHP's own server gives as the path.
 file_put_contents("$home/public_html/filter.php", str_replace('$_GET["which"]', 'basename($_SERVER["PATH_INFO"])', file_get_contents("$home/public_html/filter.php")));
 
@@ -49,7 +45,7 @@ check('nothing was kept of those', saved('sites-waiting') === [] && lines('asked
 check('a name is taken', ask('sites.php', ['site' => 'maths-mill.com'])[0] === 200);
 check('and only the day and how often', saved('sites-waiting') === ['maths-mill.com' => ['first' => gmdate('Y-m-d'), 'count' => 1]]);
 check('the filter is asked about it, and only the name', lines('asked') === ['name=maths-mill.com&type=A']);
-check('no look-up starts until the settings say it knows about websites', lines('fired') === []);
+check('no look-up starts until websites are turned on', lines('fired') === []);
 check('no answers yet', ask('site-answers.php')[0] === 404);
 
 ask('sites.php', ['site' => 'very-adult.com']);
@@ -67,7 +63,7 @@ ask('sites.php', ['site' => 'maths-mill.com']);
 ask('sites.php', ['site' => 'very-adult.com']);
 check('the filter is asked once for each', count(lines('asked')) === $asked && saved('sites-waiting')['maths-mill.com']['count'] === 2 && !isset(saved('sites-waiting')['very-adult.com']));
 
-settings(true);
+touch("$home/fg-programs/sites-on");
 sleep(3); // PHP can keep using the old settings for 2 seconds.
 ask('sites.php', ['site' => 'new-one.com']);
 check('a look-up starts, and is told no name', lines('fired') === ['{"text":"There are new names to look up."}']);

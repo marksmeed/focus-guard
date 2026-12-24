@@ -8,6 +8,7 @@
 //   sites-waiting.json   names without an answer, for 30 days at most
 //   sites-kinds.json     code => kind, the day, and who said so
 //   sites-signed.json    what the PCs collect
+//   sites-on             an empty file: look-ups of websites may start
 
 require_once __DIR__ . '/lookups.php';
 
@@ -102,8 +103,9 @@ function askFilter(string $which, string $site): ?bool {
 /** Starts the same look-up as for programs, with limits of its own. Says nothing to whoever asked. */
 function startSiteLookupIfDue(): void {
     $settings = lookupSettings();
-    // Only after the task's text knows about websites, or it would start for nothing.
-    if (empty($settings['fire_url']) || empty($settings['fire_token']) || empty($settings['sites'])) return;
+    // Only once the empty file "sites-on" is there, put there after the task's text knows about websites. A file of its own, so
+    // that nobody has to open the settings, which hold a key.
+    if (empty($settings['fire_url']) || empty($settings['fire_token']) || !is_file(programsFolder() . '/sites-on')) return;
     $file = @fopen(programsFolder() . '/sites-state', 'c+');
     if (!$file || !flock($file, LOCK_EX | LOCK_NB)) return;
     $state = json_decode((string)stream_get_contents($file), true) ?: [];
