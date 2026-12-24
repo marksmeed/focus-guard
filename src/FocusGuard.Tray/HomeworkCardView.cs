@@ -15,6 +15,7 @@ internal sealed class HomeworkCardView : Card
     private readonly Panel _bars = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private readonly Panel _rows = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
     private HomeworkCard? _card;
+    private string _child = "";
     private bool _started;
 
     public HomeworkCardView(HomeworkActions actions)
@@ -30,7 +31,7 @@ internal sealed class HomeworkCardView : Card
         _head.Controls.Add(new Label { Text = "Homework to do", AutoSize = true, Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left, Margin = Padding.Empty }, 0, 0);
         _head.Controls.Add(_checked, 1, 0);
         _head.Controls.Add(_add, 2, 0);
-        _add.Click += (_, _) => { using var dialog = new AddHomeworkDialog(_do.Send); dialog.ShowDialog(FindForm()); };
+        _add.Click += (_, _) => { using var dialog = new AddHomeworkDialog(_do.Send, _child); dialog.ShowDialog(FindForm()); };
         Controls.Add(_rows);
         Controls.Add(_bars);
         Controls.Add(_head);
@@ -51,14 +52,16 @@ internal sealed class HomeworkCardView : Card
     public void Start()
     {
         _started = true;
-        Set(_card);
+        Set(_card, _child);
     }
 
     /// <summary>Four lines, which is what it gets before the cards below it get all of theirs.</summary>
     public int Comfortable => Around + S(RowHeight) * Math.Clamp(_card?.Rows.Count ?? 0, 1, 4);
 
-    public void Set(HomeworkCard? card)
+    /// <param name="child">Whose it is, for homework they add.</param>
+    public void Set(HomeworkCard? card, string child)
     {
+        _child = child;
         _card = card;
         Visible = card is not null;
         if (!_started) return;
@@ -169,7 +172,7 @@ internal sealed class AddHomeworkDialog : StyledDialog
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
     /// <param name="send">Sends it, and gives back what went wrong.</param>
-    public AddHomeworkDialog(Func<IpcRequest, Task<string?>> send)
+    public AddHomeworkDialog(Func<IpcRequest, Task<string?>> send, string child)
         : base("FocusGuard", "Add homework", Theme.Glyph.Book, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
@@ -196,7 +199,7 @@ internal sealed class AddHomeworkDialog : StyledDialog
             var wrong = await send(new IpcRequest
             {
                 Command = IpcCommands.AddHomework,
-                HomeworkTask = new HomeworkTask { Subject = _subject.Text, Title = _title.Text, Due = _due.Checked ? DateOnly.FromDateTime(_due.Value) : null },
+                HomeworkTask = new HomeworkTask { Child = child, Subject = _subject.Text, Title = _title.Text, Due = _due.Checked ? DateOnly.FromDateTime(_due.Value) : null },
             });
             if (IsDisposed) return;
             if (wrong is null) { DialogResult = DialogResult.OK; return; }

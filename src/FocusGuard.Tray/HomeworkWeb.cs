@@ -369,10 +369,11 @@ internal sealed class HomeworkSignIn : ChromeForm
     /// <summary>The website let the child in.</summary>
     public bool SignedIn { get; private set; }
 
-    public HomeworkSignIn(HomeworkSourceInfo source)
+    /// <param name="child">Whose sign-in it is, when more than one child uses this account.</param>
+    public HomeworkSignIn(HomeworkSourceInfo source, string? child)
     {
         _source = source;
-        Text = $"Sign in to {source.Provider.Name}";
+        Text = $"Sign in to {source.Provider.Name}{(child is null ? "" : $" for {child}")}";
         Icon = SystemIcons.Shield;
         Font = Theme.Body;
         AutoScaleMode = AutoScaleMode.Dpi;

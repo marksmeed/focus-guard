@@ -194,10 +194,14 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_homeworkSignIn is { IsDisposed: false } open)
         {
-            open.BringToForeground();
-            return;
+            if (open.Stamp == source.Stamp)
+            {
+                open.BringToForeground();
+                return;
+            }
+            open.Close(); // It was for another website, or another child.
         }
-        var window = _homeworkSignIn = new HomeworkSignIn(source);
+        var window = _homeworkSignIn = new HomeworkSignIn(source, _status?.HomeworkToDo?.Children.FirstOrDefault(c => c.Id == source.Child)?.Name);
         window.FormClosed += (_, _) =>
         {
             if (_homeworkSignIn == window) _homeworkSignIn = null;

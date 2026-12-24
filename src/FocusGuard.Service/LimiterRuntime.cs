@@ -1017,9 +1017,9 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Why the last look at a homework website didn't work, if it didn't.</summary>
-    public HomeworkProblem? HomeworkProblemOf(string source)
+    public HomeworkProblem? HomeworkProblemOf(string stamp)
     {
-        lock (_gate) return _homework.Problems.TryGetValue(source, out var problem) ? problem : null;
+        lock (_gate) return _config.HomeworkList?.Sources.FirstOrDefault(s => s.Stamp == stamp) is { } source && _homework.Problems.TryGetValue(source.Key, out var problem) ? problem : null;
     }
 
     private void SaveHomework(HomeworkBook book)
