@@ -716,12 +716,14 @@ function askCard(g) {
     h('button', { class: 'secondary', 'data-key': `no-${g[0].at}`, onclick: busy(() => tell({ do: 'declineRequest', rules: g.map(r => r.rule) }, 'Request turned down.')) }, 'Not now'));
 }
 
-function questionCard(q) {
+function questionCard(q, i) {
   const rule = `site:${q.site}`;
+  // The PC sends one picture at a time, so only the first is asked for by itself.
+  const picture = i === 0 && !askGroups().length || previews.has(`${pc.id} ${rule}`);
   return h('section', { class: 'card request' },
     h('div', { class: 'glyph' }, icon('globe')),
     h('h2', {}, `Allow ${q.site}?`), h('p', { class: 'quiet' }, `${q.about} It’s blocked on ${pcName()} until you choose.`),
-    canPreview(rule) && previewBox(pc, rule),
+    canPreview(rule) && (picture ? previewBox(pc, rule) : h('button', { class: 'link', 'data-key': `see-${q.site}`, onclick: () => { loadPreview(pc, rule); refresh(); } }, 'See its front page')),
     h('button', { class: 'primary', 'data-key': `yes-${q.site}`, onclick: busy(() => tell({ do: 'setSiteGroup', site: q.site, group: q.groupId ? 'Scheduled' : 'Always', groupId: q.groupId ?? undefined },
       q.groupId ? `${q.site} can be opened at ${q.group} times.` : `${q.site} is always allowed.`)) }, q.groupId ? `Allow at ${q.group} times` : 'Allow'),
     !q.groupId && h('button', { class: 'secondary', 'data-key': `group-${q.site}`, onclick: () => chooseSite({ site: q.site, name: q.site, group: 'Blocked' }) }, 'Put it in a group with times'),

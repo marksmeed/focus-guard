@@ -123,7 +123,7 @@ parent taps it, and one that is known to be for adults has no picture.
 
 The same things as the Parent panel, through the same code in the service, without the PIN: start or end free time, homework
 mode and unlocks, allow more time on the account (an unlock with the rule `*pc*`; the hours themselves are set at the PC), answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
-website rules on or off, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
+website rules on or off, answer "Allow it?" about a website that was looked up, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
 websites, set a new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
 If the relay loses all its data, the PC registers again and puts its phones back.
