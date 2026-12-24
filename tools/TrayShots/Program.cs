@@ -241,6 +241,16 @@ internal static class Program
         var both = ActivityPlaces.For(used, status with { Groups = all, SeenApps = new() { new() { RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social" } } });
         goTo.Invoke(form, new object[] { both[0] });
         SaveWindow("activity-to-times", form, check: false);
+        // Changes that aren't saved yet are still there after a look at Activity.
+        var dirty = typeof(ParentForm).GetField("_groupDirty", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var week = (WeekGrid)typeof(ParentForm).GetField("_grid", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        week.ClearAll();
+        showPage.Invoke(form, new object[] { "activity" });
+        goTo.Invoke(form, new object[] { both[0] });
+        if (dirty.GetValue(form) is not true || week.GetWindows().Count > 0) { faults++; Console.WriteLine("FAULT activity-to-times: the unsaved changes are gone"); }
+        else Console.WriteLine("OK activity-to-times: the unsaved changes are kept");
+        dirty.SetValue(form, false);
+        goTo.Invoke(form, new object[] { both[0] });
         goTo.Invoke(form, new object[] { both[1] });
         SaveWindow("activity-to-app", form, check: false);
         goTo.Invoke(form, new object[] { new SettingPlace(SettingPage.Website, "", "YouTube") });

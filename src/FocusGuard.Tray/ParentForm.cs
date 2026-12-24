@@ -1744,6 +1744,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void SelectGroup(string id)
     {
+        if (_groupDirty && id == _groupId) return; // Already open, with changes that aren't saved yet.
         if (_groupDirty && id != _groupId &&
             MessageBox.Show(this, "Leave without saving the changes to this group?", "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
