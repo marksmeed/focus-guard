@@ -38,12 +38,13 @@ function writeWhole(string $file, string $text): bool {
     return @file_put_contents($file . '.new', $text) === strlen($text) && @rename($file . '.new', $file);
 }
 
-/** Programs nobody has looked up yet. */
+/** Programs nobody has looked up yet, or could find out about before more was known of them. */
 function unanswered(): array {
     [$programs, $answers] = [readList('programs.json'), readList('answers.json')];
     if ($programs === null || $answers === null) return [];
     $old = gmdate('Y-m-d', time() - ASK_AGAIN_AFTER * 86400);
-    return array_filter($programs, fn($key) => !isset($answers[$key]) || ($answers[$key]['suggest'] === 'unknown' && $answers[$key]['day'] < $old), ARRAY_FILTER_USE_KEY);
+    return array_filter($programs, fn($p, $key) => !isset($answers[$key]) || ($answers[$key]['suggest'] === 'unknown' &&
+        ($answers[$key]['day'] < $old || (!empty($p['more']) && empty($answers[$key]['more'])))), ARRAY_FILTER_USE_BOTH);
 }
 
 /** Lets the PC go, so that it doesn't wait for what comes next. */

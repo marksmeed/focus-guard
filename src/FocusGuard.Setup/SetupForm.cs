@@ -333,7 +333,7 @@ internal sealed class SetupForm : Form
                 Title("Help identify unknown programs?");
                 Para("This helps us tell you, and other parents, what they are. For example:");
                 stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
-                Hint("We also get the kind of folder it is in, such as Program Files, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
+                Hint("We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
                 var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
                 choice.Controls.AddRange(new Control[] { _sendYes, _sendNo });
                 stack.Controls.Add(choice);

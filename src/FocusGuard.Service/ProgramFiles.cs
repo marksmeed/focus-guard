@@ -70,6 +70,32 @@ internal static class ProgramFiles
     public static string? OwnName(string path) => VersionInfo(path) is { } v
         ? !string.IsNullOrWhiteSpace(v.FileDescription) ? v.FileDescription : string.IsNullOrWhiteSpace(v.ProductName) ? null : v.ProductName : null;
 
+    /// <summary>What else is sent about a program nobody knows (see <see cref="UnknownPrograms"/>).</summary>
+    /// <param name="storeAnswer">What the Store calls an app.</param>
+    /// <param name="mayTell">False for a program the parent blocked or gave times, which isn't named as what opens another.</param>
+    public static MoreFacts MoreFacts(string path, CategoryList categories, Func<string, string?> storeAnswer, Func<string, bool> mayTell)
+    {
+        var v = VersionInfo(path);
+        var opener = Openers.TryGetValue(path, out var by) && mayTell(by)
+            ? UnknownPrograms.OpenerName(new ProgramToExplain(by, OwnName(by), FactsFor(by), StoreCategory: storeAnswer(by)), OwnName(by), categories, Folders) : null;
+        return new(v?.ProductName, v?.OriginalFilename is { } o && o.EndsWith(".mui", StringComparison.OrdinalIgnoreCase) ? o[..^4] : v?.OriginalFilename, opener);
+    }
+
+    private static readonly ConcurrentDictionary<string, string> Openers = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Remembers which program started a running one, until FocusGuard restarts. Nothing for parts of Windows, or for what
+    /// Windows itself starts, as that says nothing about a program.
+    /// </summary>
+    public static void NoteOpener(int processId, Dictionary<int, int> parents)
+    {
+        static bool OfWindows(string p) => p.StartsWith(Folders.Windows.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
+        if (NativeMethods.GetProcessPath(processId) is not { } path || OfWindows(path) || Openers.ContainsKey(path)) return;
+        if (Starter(processId, _ => false, parents) is not var (_, opener) || OfWindows(opener) || string.Equals(opener, path, StringComparison.OrdinalIgnoreCase)) return;
+        if (Openers.Count > 2000) Openers.Clear();
+        Openers[path] = opener;
+    }
+
     /// <summary>
     /// True for a program that was removed, or replaced by a newer version in another folder. One on a drive that isn't
     /// there now, such as a USB stick, or on another computer may come back.
@@ -122,9 +148,9 @@ internal static class ProgramFiles
     }
 
     /// <summary>The program that started this one, past any that are parts themselves. Null when it has gone or its file isn't its own.</summary>
-    public static (int Id, string Path)? Starter(int processId, Func<string, bool> isPart)
+    public static (int Id, string Path)? Starter(int processId, Func<string, bool> isPart, Dictionary<int, int>? parents = null)
     {
-        var parents = NativeMethods.ParentIds();
+        parents ??= NativeMethods.ParentIds();
         var hostId = 0;
         RunningProgram? Look(int id)
         {

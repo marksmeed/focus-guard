@@ -139,6 +139,24 @@ $answers = json_decode(file_get_contents("$home/fg-programs/answers.json"), true
 $answers['aardvark|example audio ltd']['day'] = $answers['badger|example audio ltd']['day'] = '2020-01-01';
 file_put_contents("$home/fg-programs/answers.json", json_encode($answers));
 check('one that stayed unknown is looked up again after a month', array_column(ask('lookup.php', null, $in)[1]['names'], 'name') === ['Aardvark']);
+// What newer versions send as well.
+$more = ['product' => 'Example Desktop', 'original' => 'Helper.exe', 'folders' => 'Example / Telemetry / collectors', 'opener' => ''];
+foreach (['a part missing' => ['product' => null], 'a whole path' => ['folders' => 'C:\\Users\\x'], 'too many folders' => ['folders' => 'a1 / b1 / c1 / d1 / e1'], 'a path as the file' => ['original' => 'a/b.exe'], 'an address' => ['opener' => 'me@example.com'],
+    'a list' => ['product' => ['x']], 'something extra' => ['pc' => 'x']] as $what => $change)
+    check("refused: $what", ask('programs.php', array_filter($change + $more + name('Aardvark'), fn($v) => $v !== null))[0] === 400);
+$answers['aardvark|example audio ltd']['day'] = gmdate('Y-m-d');
+file_put_contents("$home/fg-programs/answers.json", json_encode($answers));
+ask('programs.php', name('Aardvark'));
+check('the same facts again change nothing', ask('lookup.php', null, $in)[1]['waiting'] === 0);
+check('more facts are taken', ask('programs.php', $more + name('Aardvark'))[0] === 200);
+$again = ask('lookup.php', null, $in)[1]['names'];
+check('and one that stayed unknown is looked up with them', count($again) === 1 && $again[0]['products'] === ['Example Desktop'] && $again[0]['originals'] === ['Helper.exe'] &&
+    $again[0]['folderNames'] === ['Example / Telemetry / collectors'] && !isset($again[0]['openers']) && $again[0]['folders'] === ['Program Files']);
+ask('lookup.php', ['answers' => [['key' => 'aardvark|example audio ltd', 'suggest' => 'unknown']]], $in);
+ask('programs.php', ['opener' => 'Example Service'] + $more + name('Aardvark'));
+check('but only once', ask('lookup.php', null, $in)[1]['waiting'] === 0);
+ask('programs.php', $more + name('Badger'));
+check('one that has an answer keeps it', ask('lookup.php', null, $in)[1]['waiting'] === 0);
 file_put_contents("$home/fg-programs/answers.json", '{broken');
 check('answers that cannot be read are left alone', ask('lookup.php', ['answers' => [$good]], $in)[0] === 500 && file_get_contents("$home/fg-programs/answers.json") === '{broken');
 

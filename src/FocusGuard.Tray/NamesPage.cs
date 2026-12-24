@@ -113,12 +113,13 @@ internal sealed class NamesPage : UserControl
 /// <summary>One row for each name: everything that is sent about the program, how far it has got, and "Take off".</summary>
 internal sealed class NamesList : Control
 {
-    private const int RowHeight = 68;
+    private const int RowHeight = 106;
     private const int StageWidth = 200;
     private const int TextLeft = 62;
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5, Visible = false };
     private List<FoundItem> _rows = new();
+    private readonly ToolTip _tip = new() { AutoPopDelay = 30_000 };
     private int _hover = -1;
 
     public NamesList()
@@ -172,8 +173,21 @@ internal sealed class NamesList : Control
     private static Rectangle StageBounds(Rectangle row) => new(row.Right - StageWidth - 12, row.Y + 8, StageWidth, 30);
     private static Rectangle TakeOffBounds(Rectangle row) => new(row.Right - StageWidth - 12, row.Y + 42, StageWidth, 18);
 
+    /// <summary>The facts that newer versions send too, on up to two lines.</summary>
+    private static IEnumerable<string> MoreLines(UnknownProgram? sent)
+    {
+        if (sent is null) yield break;
+        string Join(params (string Label, string Value)[] facts) => string.Join(". ", facts.Where(f => f.Value.Length > 0).Select(f => $"{f.Label}: {f.Value}"));
+        if (Join(("Product", sent.Product), ("Original file name", sent.Original)) is { Length: > 0 } file) yield return file;
+        if (Join(("Folder names", sent.Folders), ("Opened by", sent.Opener)) is { Length: > 0 } place) yield return place;
+    }
+
+    /// <summary>Everything that is sent about it in full, for where a line is too narrow.</summary>
+    private static string TipFor(FoundItem item) => item.Send is not { } sent ? "" : string.Join(Environment.NewLine,
+        new[] { sent.Name, sent.Company, sent.Version.Length > 0 ? $"Version {sent.Version}" : "", $"Kind of folder: {sent.Folder}" }.Concat(MoreLines(sent)).Append($"File fingerprint: {sent.Sha256}").Where(l => l.Length > 0));
+
     /// <summary>What has been sent can't be called back.</summary>
-    private static bool CanTakeOff(FoundItem item) => item is { Sent: false, Answered: false };
+    private static bool CanTakeOff(FoundItem item) => item is { Sent: false, Answered: false } or { Again: true };
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -182,6 +196,7 @@ internal sealed class NamesList : Control
         Cursor = i >= 0 && CanTakeOff(_rows[i]) && TakeOffBounds(RowBounds(i)).Contains(e.Location) ? Cursors.Hand : Cursors.Default;
         if (i == _hover) return;
         _hover = i;
+        _tip.SetToolTip(this, i >= 0 ? TipFor(_rows[i]) : "");
         Invalidate();
     }
 
@@ -203,6 +218,7 @@ internal sealed class NamesList : Control
     private (Color Fore, Color Back, string Text) Pill(FoundItem item) => UnknownPrograms.StageOf(item, SendingNames.On, SendingNames.From, SendingNames.Soon) switch
     {
         { Stage: NameStage.Answered } => (Theme.Ok, Theme.OkBg, "Answered"),
+        { Stage: NameStage.NotFound } when item is { Again: true, LeftOut: false } && SendingNames.On == true => (Theme.Ok, Theme.OkBg, "To be sent once more"),
         { Stage: NameStage.NotFound } => (Theme.Neutral, Theme.NeutralBg, "Couldn’t find out"),
         { Stage: NameStage.Waiting } => (Theme.Warn, Theme.WarnBg, "Waiting for an answer"),
         { Stage: NameStage.LeftOut } => (Theme.Neutral, Theme.NeutralBg, "Won’t be sent"),
@@ -243,7 +259,12 @@ internal sealed class NamesList : Control
                 ? ($"{(sent.Version.Length > 0 ? $"Version {sent.Version}. " : "")}Kind of folder: {sent.Folder}", $"File fingerprint: {sent.Sha256}")
                 : (item.What, item.What != ProgramGuide.NotFoundOutText ? "This is on FocusGuard’s list now" : item.Decided ? "You’ve chosen where it goes" : "You can choose where it goes on the Apps page");
             TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, 20), Theme.Text, line);
-            TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Theme.TextSecondary, line);
+            var y = row.Y + 45;
+            foreach (var more in MoreLines(item.Send).Append(note))
+            {
+                TextRenderer.DrawText(g, more, Theme.Hint, new Rectangle(x, y, width, 18), Theme.TextSecondary, line);
+                y += 19;
+            }
 
             var (fore, back, text) = Pill(item);
             Theme.DrawPill(g, Rectangle.Inflate(StageBounds(row), -4, -3), fore, back, text, Theme.Hint);

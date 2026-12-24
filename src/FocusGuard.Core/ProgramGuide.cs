@@ -83,6 +83,8 @@ public sealed record FoundItem
     public bool LeftOpen { get; init; }
     /// <summary>What FocusGuard would be told about it, when it is one that can be sent. Null when it never is.</summary>
     public UnknownProgram? Send { get; init; }
+    /// <summary>Nobody could explain it when only its name was sent, so it goes once more with the rest of <see cref="Send"/>.</summary>
+    public bool Again { get; init; }
     /// <summary>When it came onto the list.</summary>
     public DateTimeOffset? ListedAt { get; init; }
     /// <summary>The parent took it off the list to send.</summary>

@@ -1311,7 +1311,7 @@ internal sealed class ParentForm : ChromeForm
                      "If you turn on the homework list, FocusGuard opens your school’s homework website on this PC about once an hour and copies the list from it. The homework and your child’s sign-in stay on this PC, and turning the list off deletes them.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
                      "If you press Send a report or Not right?, what it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
-                     "If you said yes to sending the names of programs FocusGuard doesn’t know, each one goes to focusguard.uk by itself: its name, maker, version, kind of folder and file fingerprint. Nothing says whose PC it came from. The names and the switch are in Settings.",
+                     "If you said yes to sending the names of programs FocusGuard doesn’t know, each one goes to focusguard.uk by itself: its name, maker, version, product name, original file name, folder names, what opens it and its file fingerprint. Nothing says whose PC it came from. The names and the switch are in Settings.",
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
@@ -1516,7 +1516,7 @@ internal sealed class ParentForm : ChromeForm
             : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
         _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");
         _sendUnknown.Checked = status.SendUnknown == true;
-        _sendHint.Text = "Sends us each program’s name, maker, version, kind of folder and file fingerprint, but never whose PC it is." +
+        _sendHint.Text = "Sends us each program’s name, maker, version, product name, original file name, folder names, what opens it and its file fingerprint, but never whose PC it is." +
             (status is { SendUnknown: true, SendUnknownFrom: { } from } && from > DateTimeOffset.Now ? $" Nothing is sent before {Format.When(from)}." : "");
         ShowGroups(status.Groups);
         _homeworkPage.ShowStatus(status);
