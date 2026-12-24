@@ -396,10 +396,10 @@ internal sealed class DayWindow : ChromeForm
                 var lesson = day.Lessons[i];
                 if (i > 0) g.DrawLine(pen, x, y, x + wide, y);
                 var (time, colour, font) = lesson.Over ? (Theme.TextSecondary, Theme.TextSecondary, Font) : (Theme.Accent, Theme.Text, Theme.BodyBold);
-                var room = Math.Min(wide / 3, TextRenderer.MeasureText(g, lesson.Room, Theme.Hint, Size.Empty, Line).Width);
+                var room = Math.Min(wide / 3, TextRenderer.MeasureText(g, lesson.Room, Theme.Hint, new Size(int.MaxValue, S(Row)), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.SingleLine).Width + S(4));
                 TextRenderer.DrawText(g, lesson.At, font, new Rectangle(x, y, S(52), S(Row)), time, middle);
                 TextRenderer.DrawText(g, lesson.Subject, font, new Rectangle(x + S(56), y, Math.Max(S(30), wide - S(64) - room), S(Row)), colour, middle);
-                TextRenderer.DrawText(g, lesson.Room, Theme.Hint, new Rectangle(x + wide - room, y, room, S(Row)), Theme.TextSecondary, middle);
+                TextRenderer.DrawText(g, lesson.Room, Theme.Hint, new Rectangle(x + wide - room, y, room, S(Row)), Theme.TextSecondary, middle | TextFormatFlags.Right);
             }
         }
     }
