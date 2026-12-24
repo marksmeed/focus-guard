@@ -50,7 +50,7 @@ internal sealed class HomeworkListPage : Card
     public void ShowStatus(StatusInfo status)
     {
         var card = status.HomeworkToDo;
-        var shown = Ipc.Serialize(status.HomeworkWebsites) + (card is null ? "off" : string.Join("|", card.Sources.Select(s => $"{s.Stamp} {s.Day} {s.ParentNeeded}")) + Ipc.Serialize(card.Children));
+        var shown = Ipc.Serialize(status.HomeworkWebsites) + (card is null ? "off" : string.Join("|", card.Sources.Select(s => $"{s.Stamp} {s.Day} {s.ParentNeeded}")) + Ipc.Serialize(card.Children) + card.OnlyChild?.Name);
         if (_shown == shown) return; // The status comes every few seconds.
         _shown = shown;
         _on.Checked = card is not null;
@@ -58,9 +58,9 @@ internal sealed class HomeworkListPage : Card
         foreach (var old in _list.Controls.Cast<Control>().Skip(2).ToList()) old.Dispose();
         if (card is not null)
         {
-            if (card.Children.Count == 0) AddWebsites("Homework websites", status, card, card.OnlyChild, null);
+            if (card.Children.Count == 0) AddWebsites("Homework websites", status, card, card.OnlyChild?.Id ?? "", null);
             foreach (var child in card.Children) AddWebsites(child.Name, status, card, child.Id, child);
-            _list.Controls.Add(MoreChildren(card.Children));
+            _list.Controls.Add(MoreChildren(card.Children, card.OnlyChild));
         }
         FitText();
         _list.ResumeLayout();
@@ -91,18 +91,18 @@ internal sealed class HomeworkListPage : Card
         foreach (var website in status.HomeworkWebsites) _list.Controls.Add(Row(website, card.Sources.FirstOrDefault(s => s.Provider.Id == website.Id && s.Child == id), id, child?.Name));
     }
 
-    private Control MoreChildren(List<HomeworkChild> children)
+    private Control MoreChildren(List<HomeworkChild> children, HomeworkChild? only)
     {
         var add = new FlatButton("Add a child") { Visible = children.Count < ChildHomework.MostChildren };
         add.Click += async (_, _) =>
         {
-            using var dialog = new ChildNameDialog("", askFirst: children.Count == 0);
+            using var dialog = new ChildNameDialog("", askFirst: children.Count == 0 && only is null);
             if (dialog.ShowDialog(FindForm()) == DialogResult.OK)
                 await SendAsync(new IpcRequest { Command = IpcCommands.SetHomeworkChild, ChildName = dialog.ChildName, FirstChildName = dialog.FirstName }, $"{dialog.ChildName} was added. Next, add the websites their school uses.");
         };
         return TwoColumns(new[]
         {
-            Theme.Label(children.Count == 0 ? "Does another child use this account?" : "Another child?", Theme.CardTitle),
+            Theme.Label(only is not null ? $"Does another child use this account, as well as {only.Name}?" : children.Count == 0 ? "Does another child use this account?" : "Another child?", Theme.CardTitle),
             Theme.Label("Each child gets their own homework and school sign-in, and switches between their names on the page from the shield icon. Rules and time limits stay the same for everyone who uses the account.", Theme.Body, Theme.TextSecondary),
         }, new Control[] { add }, top: 14);
     }

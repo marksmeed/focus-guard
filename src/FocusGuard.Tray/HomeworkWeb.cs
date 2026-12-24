@@ -28,7 +28,8 @@ internal static class HomeworkWeb
     public static bool HasSignIn(string stamp) => Directory.Exists(FolderFor(stamp));
 
     /// <summary>Deletes the sign-ins of websites that aren't in use. One still being closed goes at the next look.</summary>
-    public static void DeleteOthers(IEnumerable<string> inUse)
+    /// <param name="off">The list itself is off, so nothing stays.</param>
+    public static void DeleteOthers(IEnumerable<string> inUse, bool off)
     {
         try
         {
@@ -41,6 +42,7 @@ internal static class HomeworkWeb
                 try { Directory.Delete(folder, recursive: true); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
+            if (off) File.Delete(Path.Combine(Root, DayWindow.ChildFileName));
             if (!Directory.EnumerateFileSystemEntries(Root).Any()) Directory.Delete(Root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -296,7 +298,7 @@ internal sealed class HomeworkReader : IDisposable
     {
         var sources = card?.Read.Where(s => !s.ParentNeeded).ToList() ?? new();
         if (_reading is not null && sources.All(s => s.Stamp != _reading)) _current?.Cancel();
-        HomeworkWeb.DeleteOthers(card?.Read.Select(s => s.Stamp) ?? Array.Empty<string>());
+        HomeworkWeb.DeleteOthers(card?.Read.Select(s => s.Stamp) ?? Array.Empty<string>(), off: card is null);
         foreach (var gone in _steps.Keys.Where(k => sources.All(s => s.Stamp != k)).ToList()) _steps.Remove(gone);
         if (_reading is not null) return;
         // Without a sign-in from this Windows account there is nothing to read, and it says nothing about anyone else's.

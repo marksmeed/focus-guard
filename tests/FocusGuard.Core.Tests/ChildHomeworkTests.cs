@@ -287,7 +287,8 @@ public class ChildHomeworkTests
             Assert.Equal(2, kept.Tasks.Count);
             var card = Card(after, kept)!;
             Assert.Empty(card.Children);
-            Assert.Equal(left, card.OnlyChild);
+            Assert.Equal(left == ben ? "Ben" : "Sam", card.OnlyChild!.Name);
+            Assert.Equal(left, card.OnlyChild.Id);
             Assert.All(card.Rows, r => Assert.Equal(left, r.Child));
             Assert.Equal(3, ChildHomework.Add(kept, after, Task("", "More") with { Child = left }, At(16), Utc).Tasks.Count);
             Assert.Throws<ArgumentException>(() => ChildHomework.Add(kept, after, Task("", "More") with { Child = gone }, At(16), Utc));
@@ -296,6 +297,28 @@ public class ChildHomeworkTests
             // There is one name already, so only the new one is needed.
             Assert.Equal(2, ChildHomework.SetChild(after, null, "Zoe", null).HomeworkList!.Children.Count);
         }
+    }
+
+    [Fact]
+    public void OneChildsTicksDontPushOutTheOthers()
+    {
+        var config = ChildHomework.AddSource(Two(On(), out var ben), Known, "sparxmaths", DayOfWeek.Wednesday, ben);
+        var sparx = Assert.Single(Card(config, new())!.For(ben).Rows);
+        var book = ChildHomework.Tick(new(), config, Known, sparx.Id, true, At(9), Utc);
+        for (var i = 0; i < 120; i++)
+        {
+            book = ChildHomework.Add(book, config, Task("", $"Art {i}"), At(10), Utc);
+            book = ChildHomework.Tick(book, config, Known, book.Tasks[^1].Key, true, At(10).AddSeconds(i), Utc);
+        }
+        Assert.True(Assert.Single(Card(config, book)!.For(ben).Rows).Done);
+        Assert.Equal(101, book.Done.Count);
+    }
+
+    [Fact]
+    public void HomeworkSentWithoutAChildIsTheFirstOnes()
+    {
+        var task = Ipc.Deserialize<HomeworkTask>("""{"subject":"Art","child":null}""")!;
+        Assert.Equal("", Assert.Single(ChildHomework.Add(new(), On(), task, At(16), Utc).Tasks).Child);
     }
 
     [Fact]

@@ -25,7 +25,8 @@ public sealed record HomeworkSource
 {
     public string Id { get; init; } = "";
     /// <summary>Whose it is: a <see cref="HomeworkChild.Id"/>.</summary>
-    public string Child { get; init; } = "";
+    public string Child { get => _child; init => _child = value ?? ""; }
+    private readonly string _child = "";
     /// <summary>What its homework is kept under: each child has their own from the same website.</summary>
     [JsonIgnore] public string Key => Child.Length == 0 ? Id : $"{Child}.{Id}";
     /// <summary>
@@ -51,7 +52,8 @@ public sealed record HomeworkTask
     /// <summary>The <see cref="HomeworkSource.Key"/> it came from. Null when it was typed in.</summary>
     public string? Source { get; init; }
     /// <summary>Who typed it in.</summary>
-    public string Child { get; init; } = "";
+    public string Child { get => _child; init => _child = value ?? ""; }
+    private readonly string _child = ""; // Any program can send one without it.
     public string Subject { get; init; } = "";
     public string Title { get; init; } = "";
     public DateOnly? Due { get; init; }
@@ -137,8 +139,8 @@ public sealed record HomeworkCard
     /// <summary>Empty while there is only one child.</summary>
     public List<HomeworkChild> Children { get; init; } = new();
 
-    /// <summary>With one child: which one. It isn't always the first there was.</summary>
-    public string OnlyChild { get; init; } = "";
+    /// <summary>The one child left after others were removed, who isn't always the first there was. Null when they never had a name.</summary>
+    public HomeworkChild? OnlyChild { get; init; }
 
     /// <summary>Only what is this child's.</summary>
     public HomeworkCard For(string child) => this with { Rows = Rows.Where(r => r.Child == child).ToList(), Sources = Sources.Where(s => s.Child == child).ToList() };
@@ -372,7 +374,7 @@ public static class ChildHomework
         }
         return new HomeworkCard
         {
-            Sources = sources, Children = list.Children.Count > 1 ? list.Children : new(), OnlyChild = list.Children.Count == 1 ? list.Children[0].Id : "",
+            Sources = sources, Children = list.Children.Count > 1 ? list.Children : new(), OnlyChild = list.Children.Count == 1 ? list.Children[0] : null,
             // What can still be in on time comes before what is late.
             Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Row.Soon ? 0 : r.Row.Late ? 1 : 2).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).ToList(),
         };
@@ -447,7 +449,10 @@ public static class ChildHomework
 
     private static HomeworkBook Prune(HomeworkBook book, DateTimeOffset now, DateOnly today)
     {
-        var old = book.Done.OrderByDescending(d => d.Value).Where((d, i) => i >= MostDone || d.Value < now - KeepDone).Select(d => d.Key).ToHashSet();
+        // Counted for each child, so one who ticks a lot doesn't bring back what another has done.
+        var typed = book.Tasks.Where(t => t.Source is null).ToDictionary(t => t.Key, t => t.Child);
+        string Whose(string id) => SourceOf(id) is { } source ? source.Split('.') is [var child, _] ? child : "" : typed.GetValueOrDefault(id, "");
+        var old = book.Done.GroupBy(d => Whose(d.Key)).SelectMany(g => g.OrderByDescending(d => d.Value).Where((d, i) => i >= MostDone || d.Value < now - KeepDone)).Select(d => d.Key).ToHashSet();
         return book with { Done = book.Done.Where(d => !old.Contains(d.Key)).ToDictionary(), Tasks = book.Tasks.Where(t => t.Source is not null || (!old.Contains(t.Key) && !TooOld(t.Due, today))).ToList() };
     }
 

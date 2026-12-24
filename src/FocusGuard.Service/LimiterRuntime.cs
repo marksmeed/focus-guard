@@ -1417,6 +1417,7 @@ public sealed class LimiterRuntime
 
     /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
     private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(Config.HomeworkList?.Children.Select(c => c.Name) ?? Array.Empty<string>())
         .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());

@@ -477,6 +477,13 @@ Extra 'day-homework-children' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
     Start-Sleep 5
 } $day
+# As many children as there can be, with long names: they must all fit.
+Extra 'day-homework-six-children' {
+    foreach ($name in 'Alexandra-Charlotte', 'Bartholomew James', 'Christopher-Robin', 'Wilhelmina Margaret') {
+        Send @{ command = 'setHomeworkChild'; childName = $name } | Out-Null
+    }
+    Start-Sleep 5
+} $day
 Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
 Keys '{ESC}'
 # ---- Setup removes FocusGuard, with a sign-in to a homework website still there

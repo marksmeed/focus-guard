@@ -23,7 +23,7 @@ internal sealed class DayWindow : ChromeForm
     private readonly HomeworkCardView _homework;
     private readonly Panel _gap = new() { Dock = DockStyle.Top, Height = 12, BackColor = Theme.WindowBg, Visible = false };
     /// <summary>Which child's homework is showing, when more than one uses this account. It says nothing about the rules.</summary>
-    private readonly Panel _who = new() { Location = new Point(0, 12), Size = new Size(600, 46), BackColor = Theme.WindowBg, Visible = false };
+    private readonly Panel _who = new() { Location = new Point(0, 12), Size = new Size(740, 46), BackColor = Theme.WindowBg, Visible = false };
     private readonly Segmented _children = new() { FitWords = true, Location = new Point(82, 0), AccessibleName = "Whose homework" };
     private string _child = LastChild();
     private StatusInfo? _status;
@@ -156,16 +156,23 @@ internal sealed class DayWindow : ChromeForm
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
         _who.Visible = children.Count > 1;
-        _children.SetItems(children.Select(c => (c.Name, (object)c.Id)), Math.Max(0, children.FindIndex(c => c.Id == _child)));
-        _children.Width = Math.Max(LogicalToDeviceUnits(80) * children.Count, _children.NeededWidth + LogicalToDeviceUnits(12) * children.Count);
-        _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild ?? "");
+        // Long names are cut when they don't all fit.
+        for (var most = ChildHomework.MaxChildName; most > 3; most--)
+        {
+            _children.SetItems(children.Select(c => (c.Name.Length <= most ? c.Name : c.Name[..(most - 1)].TrimEnd() + "…", (object)c.Id)), Math.Max(0, children.FindIndex(c => c.Id == _child)));
+            _children.Width = Math.Max(LogicalToDeviceUnits(80) * children.Count, _children.NeededWidth + LogicalToDeviceUnits(12) * children.Count);
+            if (_children.Right <= _who.Width) break;
+        }
+        _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild?.Id ?? "");
         _gap.Visible = card is not null;
         _sees.Text = day.ParentSees;
         _ask.Enabled = status?.Enabled == true;
         if (IsHandleCreated) Fit();
     }
 
-    private static readonly string ChildFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard", "homework-child.txt");
+    /// <summary>With the sign-ins, so it goes when they do.</summary>
+    public const string ChildFileName = "child.txt";
+    private static readonly string ChildFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard", "Homework", ChildFileName);
 
     private static string LastChild()
     {
