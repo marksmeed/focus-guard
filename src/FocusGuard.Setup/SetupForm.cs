@@ -54,7 +54,7 @@ internal sealed class SetupForm : Form
     private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
 
     // The same for the names of unknown websites, which is a question of its own.
-    private readonly ChoiceCard _sitesYes = new("Yes, look them up", "So bad ones close by themselves", "\uE73E");
+    private readonly ChoiceCard _sitesYes = new("Yes, look them up", "Bad ones close", "\uE73E");
     private readonly ChoiceCard _sitesNo = new("No, thank you", "You can change this later", "\uE711");
 
     // Ready

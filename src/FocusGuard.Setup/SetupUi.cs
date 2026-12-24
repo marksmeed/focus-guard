@@ -279,7 +279,7 @@ internal sealed class StepPanel : Control
         TextRenderer.DrawText(g, "Setup", Ui.Hint, new Point(74, 62), Ui.AccentLight);
 
         var y = 120;
-        var pitch = _steps.Count > 8 ? 36 : 40; // The version below it needs its room.
+        var pitch = _steps.Count > 9 ? 34 : _steps.Count > 8 ? 36 : 40; // The version below it needs its room.
         for (var i = 0; i < _steps.Count; i++)
         {
             var row = new Rectangle(16, y, Width - 32, 34);

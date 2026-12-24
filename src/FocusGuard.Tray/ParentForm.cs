@@ -2453,7 +2453,7 @@ internal sealed class ParentForm : ChromeForm
             var icon = new GlyphBadge(32) { Location = new Point(4, 16) };
             icon.Set(Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight);
             var name = new Label { Text = $"Allow {q.Site}?", Font = Theme.BodyBold, ForeColor = Theme.Text, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Location = new Point(48, 10), Height = 22 };
-            var about = new Label { Text = q.About, Font = Theme.Body, ForeColor = Theme.TextSecondary, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Location = new Point(48, 32), Height = 22 };
+            var about = new Label { Text = q.About, Font = Theme.Body, ForeColor = Theme.TextSecondary, AutoSize = true, UseMnemonic = false, Location = new Point(48, 32) };
             var see = new LinkLabel { Text = "See the page", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, AccessibleName = $"See the front page of {q.Site}" };
             see.LinkClicked += (_, _) => See?.Invoke(this, EventArgs.Empty);
             Controls.AddRange(new Control[] { icon, name, about, see, allow, keep });
@@ -2461,11 +2461,14 @@ internal sealed class ParentForm : ChromeForm
             {
                 keep.Location = new Point(Width - keep.Width - 4, (Height - keep.Height) / 2);
                 allow.Location = new Point(keep.Left - allow.Width - 8, keep.Top);
+                icon.Top = (Height - icon.Height) / 2;
                 // The name gets the whole line, because it is what the parent is deciding about.
                 var room = Math.Max(60, allow.Left - 56);
                 name.Width = room;
-                about.Width = Math.Min(about.PreferredWidth, Math.Max(60, room - see.Width - 4));
-                see.Location = new Point(about.Right + 4, about.Top);
+                about.MaximumSize = new Size(room, 0);
+                var beside = about.Right + 4 + see.Width <= 48 + room;
+                see.Location = beside ? new Point(about.Right + 4, about.Top) : new Point(48, about.Bottom + 3);
+                Height = Math.Max(64, see.Bottom + 11);
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
         }
