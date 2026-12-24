@@ -443,10 +443,36 @@ function Sites { (Send @{ command = 'status' }).status.siteLists }
 # A page that hasn't loaded has its address as its title. A real title can start with the site's name too.
 function OpenPage([string] $site) { [bool](Tabs | Where-Object { $_.url -match "^https?://([a-z0-9-]+\.)*$([regex]::Escape($site))/" -and $_.title -and $_.title -notmatch "^(www\.)?$([regex]::Escape($site))(/|$)" }) }
 function BlockedPage([string] $site) { [bool](Tabs | Where-Object { $_.title -match "^(www\.)?$([regex]::Escape($site))$" }) }
+function InPage([string] $url, [string] $script) {
+    $tab = Tabs | Where-Object { $_.url -like $url } | Select-Object -First 1
+    if (-not $tab) { Write-Host "      no tab at $url"; return }
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $none = [Threading.CancellationToken]::None
+        $socket.ConnectAsync($tab.webSocketDebuggerUrl, $none).Wait(5000) | Out-Null
+        $bytes = [Text.Encoding]::UTF8.GetBytes((@{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5))
+        $socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $none).Wait(5000) | Out-Null
+        $answer = New-Object byte[] 65536
+        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($answer), $none)
+        if ($got.Wait(5000)) { Write-Host "      $([Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count))" }
+    }
+    finally { $socket.Dispose() }
+}
 Check 'Groups: the lists are downloaded' 120 { -not (Sites | Where-Object count -eq 0) }
 Sites | ForEach-Object { Write-Host "      $($_.name): $($_.group) $($_.groupName), $($_.count) websites" }
 $chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
 Check 'Groups: nothing to check while unlisted sites are blocked' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '/safe\.pac' }
+# The picture a parent gets of a website that is blocked here. It opens in a browser nobody sees, which these rules must leave alone.
+function Preview([string] $address) {
+    $made = (Send @{ command = 'previewSite'; site = $address }).preview
+    if ($made.picture) { Write-Host "SHOT preview-$($made.site) $($made.picture)" } else { Write-Host "      no picture of ${address}: $($made.problem)" }
+    $made
+}
+Check 'Preview: a picture of a blocked website is made' 100 { (Preview 'https://www.iana.org/').picture }
+Check 'Preview: another one' 100 { (Preview 'https://example.com/').picture }
+Check 'Preview: none of a gambling website' 1 { $made = Preview 'https://www.bet365.com/'; $made.problem -and -not $made.picture }
+Check 'Preview: the website itself stays blocked' 40 { Open 'https://www.iana.org/'; Start-Sleep 3; BlockedPage 'iana.org' }
+Check 'Preview: its browser and files are gone afterwards' 60 { -not (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'FocusGuard\Preview') -ErrorAction SilentlyContinue) }
 $allDay = @(@{ days = @(0..6); start = '00:00:00'; end = '00:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
 Start-Sleep 10 # The hidden tab from before is being blocked.
@@ -460,6 +486,18 @@ Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue(
 Start-Sleep 10
 Open 'https://example.com/'
 Check 'Groups: a site on no list opens' 30 { OpenPage 'example.com' }
+Open 'https://www.google.com/search?q=volcano'
+Check 'Safe search: Google is told to be safe' 30 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/.*safe(=|%3D)active' } }
+foreach ($search in 'www.bing.com/search?q=volcano', 'duckduckgo.com/?q=volcano') {
+    $engine = $search.Split('/')[0]
+    Open "https://$search"
+    Check "Safe search: $engine opens at its safe address" 40 { OpenPage ($engine -replace '^www\.') }
+    Start-Sleep 4
+    InPage "https://$engine/*" "document.title + ' | ' + document.body.innerText.replace(/\s+/g, ' ').slice(0, 700)"
+}
+Shot 'safe-search'
+Open 'https://html.duckduckgo.com/html/?q=volcano'
+Check 'Safe search: an address without a safe one is blocked' 30 { BlockedPage 'html.duckduckgo.com' }
 Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
@@ -493,21 +531,6 @@ Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | W
 Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
 $aiSettings = @{ GeminiSettings = 1; AIModeSettings = 1; SearchContentSharingSettings = 1; HelpMeWriteSettings = 2 }
 function AiButtonsOff { $key = Get-Item $chromeKey; -not ($aiSettings.Keys | Where-Object { $key.GetValue($_) -ne $aiSettings[$_] }) }
-function InPage([string] $url, [string] $script) {
-    $tab = Tabs | Where-Object { $_.url -like $url } | Select-Object -First 1
-    if (-not $tab) { Write-Host "      no tab at $url"; return }
-    $socket = New-Object System.Net.WebSockets.ClientWebSocket
-    try {
-        $none = [Threading.CancellationToken]::None
-        $socket.ConnectAsync($tab.webSocketDebuggerUrl, $none).Wait(5000) | Out-Null
-        $bytes = [Text.Encoding]::UTF8.GetBytes((@{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5))
-        $socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $none).Wait(5000) | Out-Null
-        $answer = New-Object byte[] 65536
-        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($answer), $none)
-        if ($got.Wait(5000)) { Write-Host "      $([Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count))" }
-    }
-    finally { $socket.Dispose() }
-}
 function AiModeShowing { [bool](Tabs | Where-Object { $_.url -match 'google\.com/search\?.*udm=50' -and $_.title -notmatch '^(www\.)?google\.com' }) }
 Start-Sleep 8
 Check 'AI: the browser''s own AI buttons are left alone at other times' 10 { $null -eq (Get-Item $chromeKey).GetValue('GeminiSettings') }
