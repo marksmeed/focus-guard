@@ -27,7 +27,7 @@ public static class SiteListLook
         if (group == SiteListGroups.Ai)
             return new()
             {
-                Sites = AiSites.Current.Helpers.Select(h => Row(config, engine, h.Sites[0], h.Name, h.Sites)).ToList(),
+                Sites = AiSites.Current.Helpers.SelectMany(h => HelperRows(config, engine, h)).ToList(),
                 Apps = AiSites.Current.Apps.Select(a => a.Name).ToList(),
             };
         if (group == SiteListGroups.School)
@@ -38,6 +38,8 @@ public static class SiteListLook
         if (lists is null || lists.CountOf(group) == 0) return new() { Answer = "This list hasn’t been downloaded yet. It downloads when website rules are on." };
 
         var site = SiteLists.NameFor(SiteNames.HostOf(host), lists);
+        // A part of the site can have a setting of its own, and that is what applies to the address that was typed.
+        if (engine.RuleForSite(host) is { } own && own.Id != engine.RuleForSite(site)?.Id) site = host;
         if (GroupOf(host, lists) is not { } listed) return new() { Answer = $"{site} isn’t in this group, or in any other." };
         if (listed != group) return new() { Answer = $"{site} isn’t in this group. It’s in {listed.Name}." };
         var row = Row(config, engine, site, SiteNames.Display(site), new() { site });
@@ -52,6 +54,11 @@ public static class SiteListLook
         return listed is not { Serious: true } && SchoolSites.Current.EntryFor(SiteNames.HostOf(host)) is not null ? SiteListGroups.School : listed;
     }
 
+    /// <summary>An AI helper is one row, and any of its addresses that has a different setting is another.</summary>
+    private static IEnumerable<SiteSummary> HelperRows(LimiterConfig config, RuleEngine engine, AiHelper helper) =>
+        helper.Sites.GroupBy(s => engine.RuleForSite(s)?.Id)
+            .Select((sites, i) => Row(config, engine, sites.First(), i == 0 ? helper.Name : $"{helper.Name} ({SiteNames.Display(sites.First())})", sites.ToList()));
+
     /// <summary>One website with what applies to it now: its own setting (ListName is null), or the group's.</summary>
     private static SiteSummary Row(LimiterConfig config, RuleEngine engine, string site, string name, List<string> domains)
     {
@@ -62,7 +69,9 @@ public static class SiteListLook
         var times = config.Groups.FirstOrDefault(g => g.Id == (rule is null ? choice?.GroupId : rule.GroupId));
         return new SiteSummary
         {
-            Site = site, Name = name, Domains = domains, ListName = listed?.Name,
+            Site = site, Name = name, ListName = listed?.Name,
+            // A setting can be for several addresses, and changing or removing it is for all of them.
+            Domains = rule?.Domains.ToList() ?? domains,
             // A setting for something bigger, such as all of google.com, can't be taken off from here.
             RuleId = rule is not null && SiteRules.Find(config, site)?.Id == rule.Id ? rule.Id : null,
             Group = group, GroupId = times?.Id, GroupName = times?.Name, GroupAlways = times?.AlwaysAllowed == true,

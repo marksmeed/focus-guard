@@ -143,10 +143,12 @@ internal sealed class SiteGroupPage : UserControl
 
     private static SeenApp AsRow(SiteSummary s)
     {
-        var own = s.ListName is null;
+        var addresses = string.Join(", ", s.Domains);
         // A website whose name is its address doesn't need it twice.
-        var about = s.Domains.Count == 1 && s.Domains[0] == s.Name ? own ? "Has its own setting" : "Uses the group’s setting"
-            : (own ? "Has its own setting · " : "") + string.Join(", ", s.Domains);
+        var named = addresses == s.Name;
+        var about = s.ListName is not null ? named ? "Uses the group’s setting" : addresses
+            : s.RuleId is null ? $"Goes by your setting for {addresses}"
+            : named ? "Has its own setting" : s.Domains.Count > 1 ? $"One setting for {addresses}" : $"Has its own setting · {addresses}";
         return new()
         {
             Path = s.Site, DisplayName = s.Name, ExeName = about, RuleId = s.RuleId ?? WebsitesPage.InList, RuleName = s.Name,

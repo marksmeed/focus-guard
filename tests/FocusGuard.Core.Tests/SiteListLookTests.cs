@@ -71,6 +71,36 @@ public class SiteListLookTests
     {
         var found = Look("dating", "part.whole.example", SiteRules.Set(Config(), "whole.example", Group.Always));
         Assert.True(found.Sites.Single() is { Group: Group.Always, RuleId: null });
+        Assert.Equal(new[] { "whole.example" }, found.Sites.Single().Domains);
+    }
+
+    [Fact]
+    public void ASettingForSeveralAddressesShowsThemAll()
+    {
+        var lists = new SiteLists(new Dictionary<string, ulong[]> { ["social"] = Keys("facebook.com") });
+        var row = SiteListLook.Look(Config(), lists, Group_("social"), "facebook.com").Sites.Single();
+        Assert.NotNull(row.RuleId);
+        Assert.Equal(Config().Rules.Single(r => r.Id == row.RuleId).Domains, row.Domains);
+        Assert.Contains("messenger.com", row.Domains);
+    }
+
+    [Fact]
+    public void APartOfAWebsiteWithItsOwnSettingIsAnsweredForItself()
+    {
+        var found = Look("dating", "chat.meet.example", SiteRules.Set(Config(), "chat.meet.example", Group.Always));
+        Assert.StartsWith("chat.meet.example is in this group, but", found.Answer);
+        Assert.True(found.Sites.Single() is { Site: "chat.meet.example", Group: Group.Always, RuleId: not null });
+    }
+
+    [Fact]
+    public void OneAddressOfAnAiHelperWithItsOwnSettingGetsItsOwnRow()
+    {
+        var config = Config();
+        config = config with { Rules = config.Rules.Append(new Rule { Id = "own", Name = "Own", Kind = RuleKind.Site, Domains = new() { "chat.openai.com" }, Group = Group.Always }).ToList() };
+        var rows = Look("ai", config: config).Sites.Where(s => s.Name.StartsWith("ChatGPT")).ToList();
+        Assert.Equal(2, rows.Count);
+        Assert.True(rows[0] is { Site: "chatgpt.com", Group: Group.Blocked, RuleId: null });
+        Assert.True(rows[1] is { Site: "chat.openai.com", Group: Group.Always, RuleId: "own" });
     }
 
     [Fact]
