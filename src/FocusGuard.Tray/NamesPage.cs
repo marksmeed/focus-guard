@@ -94,7 +94,7 @@ internal sealed class NamesPage : UserControl
         {
             { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
             { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names are sent within a few minutes.",
-            { SendUnknown: true } when waiting > 0 => "Sending is on, and each name waits a day first. Take off any you’d rather keep, then send the rest now to get answers sooner. New names will then go within minutes too.",
+            { SendUnknown: true } when waiting > 0 => "Each name waits a day first. Take off any you’d rather keep, then send the rest now.",
             { SendUnknown: true } => "Sending is on, and each new name waits a day first.",
             _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
