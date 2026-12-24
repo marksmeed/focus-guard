@@ -202,8 +202,8 @@ $hosts = Join-Path $env:WINDIR 'System32\drivers\etc\hosts'
 $hostsBefore = Get-Content $hosts -Raw
 $certificate = New-SelfSignedCertificate -DnsName $names -CertStoreLocation Cert:\LocalMachine\My
 $file = Join-Path $env:TEMP 'fg-school.cer'
-Export-Certificate $certificate -FilePath $file | Out-Null
-Import-Certificate $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+Export-Certificate -Cert $certificate -FilePath $file | Out-Null
+Import-Certificate -FilePath $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
 netsh http add sslcert ipport=0.0.0.0:443 "certhash=$($certificate.Thumbprint)" "appid={$([Guid]::NewGuid())}" | Out-Host
 $server = Start-Process $shell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\homework-school.ps1`"" -PassThru -WindowStyle Hidden
 Add-Content $hosts "`r`n$(($names | ForEach-Object { "127.0.0.1 $_" }) -join "`r`n")`r`n"
