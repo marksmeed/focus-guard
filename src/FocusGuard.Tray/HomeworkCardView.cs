@@ -168,7 +168,7 @@ internal sealed class AddHomeworkDialog : StyledDialog
 {
     private readonly TextBox _subject = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxSubject, AccessibleName = "Subject", PlaceholderText = "French" };
     private readonly TextBox _title = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxTitle, AccessibleName = "What to do", PlaceholderText = "Learn the words on page 12" };
-    private readonly DateTimePicker _due = new() { Format = DateTimePickerFormat.Custom, CustomFormat = "ddd d MMM yyyy", Width = 200, Font = Theme.Body, AccessibleName = "Due", ShowCheckBox = true };
+    private readonly DateBox _due = new() { Width = 200, AccessibleName = "Due", ShowCheckBox = true };
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
     /// <param name="send">Sends it, and gives back what went wrong.</param>
