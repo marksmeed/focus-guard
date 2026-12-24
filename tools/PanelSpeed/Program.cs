@@ -13,6 +13,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["listen"]) return Listen();
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.SetHighDpiMode(HighDpiMode.SystemAware);
@@ -54,6 +55,19 @@ internal static class Program
         foreach (var page in pages.Values)
             if (page.GetType().GetMethod("SetFound", Any) is { } set) set.Invoke(page, new object[] { found });
         Application.DoEvents();
+        if (args.Contains("aged"))
+        {
+            // An hour and a quarter of statuses, every 3 seconds, with something new in each.
+            clock.Restart();
+            for (var i = 0; i < 1500; i++)
+            {
+                form.ShowStatus(Status() with { ClosedToday = i, AlertsToday = i % 3, SeenApps = apps.Skip(i % 5).ToList(),
+                    PendingRequests = Enumerable.Range(0, i % 4).Select(n => new TimeRequest(apps[n + 1].RuleId!, apps[n + 1].DisplayName, 30, DateTimeOffset.Now)).ToList() });
+                if (i % 50 == 0) Application.DoEvents();
+            }
+            Console.WriteLine($"1500 statuses: {clock.ElapsedMilliseconds} ms, {GetGuiResources(Process.GetCurrentProcess().Handle, 0)} GDI, {GetGuiResources(Process.GetCurrentProcess().Handle, 1)} windows, {Count(form)} controls");
+        }
+        Console.WriteLine($"accessibility clients listening: {UiaClientsAreListening()}");
         var keys = pages.Keys.ToList();
         Console.WriteLine($"{"page",-12}{"first: switch",14}{"draw",7}{"  again: switch",15}{"draw",7}{"status",9}{"draw",7}");
         var first = new Dictionary<string, (double, double)>();
@@ -84,6 +98,35 @@ internal static class Program
             Console.WriteLine($"{key,-12}{first[key].Item1,14:0}{first[key].Item2,7:0}{l.Average(x => x.A),15:0}{l.Average(x => x.B),7:0}{l.Average(x => x.C),9:0}{l.Average(x => x.D),7:0}");
         }
         return 0;
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern int GetGuiResources(IntPtr process, int kind);
+    [System.Runtime.InteropServices.DllImport("UIAutomationCore.dll")] private static extern bool UiaClientsAreListening();
+
+    /// <summary>Another program that follows what happens on the screen, as a screen reader or an automation tool does.</summary>
+    private static int Listen()
+    {
+        var done = new ManualResetEvent(false);
+        new Thread(() =>
+        {
+            var uia = new Interop.UIAutomationClient.CUIAutomation8();
+            var root = uia.GetRootElement();
+            var on = new Handler();
+            uia.AddFocusChangedEventHandler(null, on);
+            uia.AddStructureChangedEventHandler(root, Interop.UIAutomationClient.TreeScope.TreeScope_Subtree, null, on);
+            uia.AddPropertyChangedEventHandler(root, Interop.UIAutomationClient.TreeScope.TreeScope_Subtree, null, on, new[] { 30005, 30010, 30022, 30001 });
+            Console.WriteLine("listening");
+            done.WaitOne();
+        }) { IsBackground = true }.Start();
+        done.WaitOne(TimeSpan.FromMinutes(3));
+        return 0;
+    }
+
+    private sealed class Handler : Interop.UIAutomationClient.IUIAutomationFocusChangedEventHandler, Interop.UIAutomationClient.IUIAutomationStructureChangedEventHandler, Interop.UIAutomationClient.IUIAutomationPropertyChangedEventHandler
+    {
+        public void HandleFocusChangedEvent(Interop.UIAutomationClient.IUIAutomationElement sender) { }
+        public void HandleStructureChangedEvent(Interop.UIAutomationClient.IUIAutomationElement sender, Interop.UIAutomationClient.StructureChangeType changeType, int[] runtimeId) { }
+        public void HandlePropertyChangedEvent(Interop.UIAutomationClient.IUIAutomationElement sender, int propertyId, object newValue) { }
     }
 
     private static int Count(Control c) => 1 + c.Controls.Cast<Control>().Sum(Count);

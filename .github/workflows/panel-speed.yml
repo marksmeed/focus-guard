@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { v: [ef84557, here] }
+      matrix: { v: [here, aged, listen] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -17,14 +17,8 @@ jobs:
       - shell: pwsh
         run: |
           $v = '${{ matrix.v }}'; $src = '.'
-          if ($v -notin 'here','trace') { $src = "../w"; git worktree add -q $src $v; Copy-Item -Recurse tools/PanelSpeed "$src/tools/PanelSpeed" }
+          if ($v -notin 'here','aged','listen') { $src = "../w"; git worktree add -q $src $v; Copy-Item -Recurse tools/PanelSpeed "$src/tools/PanelSpeed" }
           dotnet build "$src/tools/PanelSpeed" -c Release -o ../b -v q -nologo 2>&1 | Select-String 'error' | Select-Object -First 8
           "===== $v"
-          ../b/PanelSpeed.exe | Out-Host
-          if ($v -eq 'here') { ../b/PanelSpeed.exe max | Out-Host }
-          if ($v -eq 'trace') {
-            dotnet tool install -g dotnet-trace | Out-Null
-            dotnet-trace collect --format NetTrace -o t.nettrace -- ../b/PanelSpeed.exe long | Out-Null
-            dotnet-trace report t.nettrace topN -n 90 --inclusive -v
-            dotnet-trace report t.nettrace topN -n 30 -v
-          }
+          if ($v -eq 'listen') { Start-Process ../b/PanelSpeed.exe listen; Start-Sleep 5 }
+          if ($v -eq 'aged') { ../b/PanelSpeed.exe aged | Out-Host } else { ../b/PanelSpeed.exe | Out-Host }
