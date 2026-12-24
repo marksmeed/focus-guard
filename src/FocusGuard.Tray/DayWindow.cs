@@ -23,7 +23,7 @@ internal sealed class DayWindow : ChromeForm
     private readonly HomeworkCardView _homework;
     private readonly Panel _gap = new() { Dock = DockStyle.Top, Height = 12, BackColor = Theme.WindowBg, Visible = false };
     /// <summary>Which child's homework is showing, when more than one uses this account. It says nothing about the rules.</summary>
-    private readonly Panel _who = new() { Dock = DockStyle.Top, Height = 46, BackColor = Theme.WindowBg, Visible = false };
+    private readonly Panel _who = new() { Location = new Point(0, 12), Size = new Size(600, 46), BackColor = Theme.WindowBg, Visible = false };
     private readonly Segmented _children = new() { FitWords = true, Location = new Point(82, 0), AccessibleName = "Whose homework" };
     private string _child = LastChild();
     private StatusInfo? _status;
@@ -80,6 +80,8 @@ internal sealed class DayWindow : ChromeForm
         var schoolFor = Theme.Label("School for", Theme.Body, Theme.TextSecondary);
         schoolFor.Location = new Point(2, 7);
         _who.Controls.AddRange(new Control[] { schoolFor, _children });
+        // Inside the gap, because a docked panel that shows up later can end up on the wrong side of its neighbour.
+        _gap.Controls.Add(_who);
         _children.SelectionChanged += (_, _) =>
         {
             _child = _children.SelectedValue as string ?? "";
@@ -90,7 +92,6 @@ internal sealed class DayWindow : ChromeForm
         _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(20, 20, 20, 16) };
         _page.Controls.Add(columns);
         _page.Controls.Add(_homework);
-        _page.Controls.Add(_who);
         _page.Controls.Add(_gap);
         _page.Controls.Add(_mode);
 
@@ -203,8 +204,8 @@ internal sealed class DayWindow : ChromeForm
         var most = Screen.FromControl(this).WorkingArea;
         if (_homework.Shown)
         {
+            _gap.Height = _who.Top + (_children.Count > 1 ? _who.Height : 0);
             // It scrolls when there is more than the screen has room for. On a small screen the cards below scroll first.
-            if (_who.Visible) height += _who.Height;
             var room = most.Height - height - _gap.Height;
             var least = Math.Min(_homework.Comfortable, Math.Max(_homework.Least, room + rows - LogicalToDeviceUnits(150)));
             _homework.Height = Math.Clamp(room, least, _homework.Wanted);
