@@ -428,7 +428,7 @@ internal sealed class AppList : UserControl
 
             if (CanTick(app)) DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
 
-            var icon = AppIcons.For(app.Path, NameOf(app), 32);
+            var icon = AppIcons.Soon(app.Path, NameOf(app), this);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
             g.DrawImage(icon, row.X + IconLeft, row.Y + (RowHeight - 32) / 2, 32, 32);
 

@@ -374,15 +374,28 @@ internal sealed class ParentForm : ChromeForm
     private void ShowPage(string key)
     {
         _idle.Reset();
-        foreach (var (k, page) in _pages) page.Visible = k == key;
-        _donateBar.Visible = key == "now";
-        _page = key;
-        if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
-        ShowNotInForce();
+        using (DrawnTogether.Begin(_contentHost))
+        {
+            // The old page goes first, so the two are never laid out side by side, and the page area is laid out once.
+            _content.SuspendLayout();
+            try
+            {
+                foreach (var (k, page) in _pages) if (k != key) page.Visible = false;
+                _pages[key].Visible = true;
+                _donateBar.Visible = key == "now";
+                _page = key;
+                if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
+                ShowNotInForce();
+                if (key == "handling") _checkHint.Text = CheckHint;
+            }
+            finally
+            {
+                _content.ResumeLayout();
+            }
+        }
         foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key is "webrules" or "sitegroup" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "handling") _checkHint.Text = CheckHint;
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -986,7 +999,7 @@ internal sealed class ParentForm : ChromeForm
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
-        foreach (Control c in panel.Controls) c.Dispose();
+        foreach (var c in panel.Controls.Cast<Control>().ToList()) c.Dispose(); // A copy: disposing removes them from the list.
         panel.Controls.Clear();
         if (asks.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
@@ -1017,7 +1030,7 @@ internal sealed class ParentForm : ChromeForm
             }
             var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
-            var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+            var row = new RequestRow(r, path) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
                 new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
                 $"{r.ItemName} is allowed for {r.Minutes} minutes.");
@@ -2335,7 +2348,7 @@ internal sealed class ParentForm : ChromeForm
 
     private sealed class RequestRow : Panel
     {
-        public RequestRow(TimeRequest r, Image icon)
+        public RequestRow(TimeRequest r, string path)
         {
             Height = 52;
             BackColor = Theme.CardBg;
@@ -2344,7 +2357,8 @@ internal sealed class ParentForm : ChromeForm
             var decline = new FlatButton("Not now");
             allow.Click += (_, _) => Allow?.Invoke(this, EventArgs.Empty);
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
-            var pic = new PictureBox { Image = icon, Size = new Size(32, 32), Location = new Point(4, 10), SizeMode = PictureBoxSizeMode.Zoom };
+            var pic = new PictureBox { Size = new Size(32, 32), Location = new Point(4, 10) };
+            pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = new Point(48, 15);
             var detail = Theme.Label($" · {r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
