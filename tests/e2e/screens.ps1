@@ -395,6 +395,10 @@ Extra 'homework-list-children' {
 }
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Extra 'holidays-empty' { Press $panel 'Holidays' }
+# The date is one piece of text, so the arrow keys and the calendar must still change it: the last day moves on by one.
+Extra 'holidays-next-day' { Press $panel 'Last day' 0 24; Keys '{UP}' }
+Extra 'holidays-calendar' { Press $panel 'Last day' 0 24; Keys '{F4}' }
+Keys '{ESC}'
 $today = (Get-Date).ToString('yyyy-MM-dd')
 Extra 'holidays' {
     Send @{ command = 'addSpecialDay'; specialDay = @{ name = 'Christmas holidays'; from = $today; to = (Get-Date).AddDays(12).ToString('yyyy-MM-dd') } } | Out-Null
