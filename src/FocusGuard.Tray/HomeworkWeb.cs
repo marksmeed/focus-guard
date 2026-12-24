@@ -207,7 +207,7 @@ internal static class HomeworkWeb
     private static readonly IntPtr HiddenWindow = new(-3); // HWND_MESSAGE: a window that never shows.
 
     /// <summary>Reads the homework from a website the child has signed in to. Nothing is shown.</summary>
-    /// <param name="hasSignedIn">The child has got in before, so when the website has ended that, Microsoft may still remember them.</param>
+    /// <param name="hasSignedIn">The child got in last time, so when the website has ended that, Microsoft may still remember them.</param>
     public static async Task<HomeworkFound> ReadAsync(HomeworkSourceInfo source, bool hasSignedIn, CancellationToken stop)
     {
         var provider = source.Provider;
@@ -334,7 +334,9 @@ internal sealed class HomeworkReader : IDisposable
         try
         {
             var signedIn = Step(source.Stamp) == HomeworkStep.SignedIn;
-            var found = await HomeworkWeb.ReadAsync(source, signedIn || source.CheckedAt is not null, current.Token);
+            // Once Microsoft has forgotten them too, it isn't asked again until they have signed in.
+            var remembered = signedIn || (source.CheckedAt is not null && source.Problem != HomeworkProblem.SignIn);
+            var found = await HomeworkWeb.ReadAsync(source, remembered, current.Token);
             current.Token.ThrowIfCancellationRequested(); // They signed in, or it was turned off, just as it ended.
             _tried[source.Stamp] = (DateTime.UtcNow, found.Problem);
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.HomeworkFound, HomeworkFound = found });
