@@ -136,6 +136,12 @@ public sealed class PipeServer : BackgroundService
                 _runtime.RequestCloseNow(request.RuleId, request.ItemName, now);
                 return IpcResponse.Success();
 
+            // These only ever change the child's own list of homework, so they need no PIN. It must be on.
+            case IpcCommands.AddHomework:
+            case IpcCommands.TickHomework:
+            case IpcCommands.HomeworkFound:
+                return ChangeHomework(request, now);
+
             case IpcCommands.CheckForUpdates:
                 _updates.CheckNow();
                 return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -187,6 +193,9 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetHomeworkItem:
             case IpcCommands.AddSpecialDay:
             case IpcCommands.RemoveSpecialDay:
+            case IpcCommands.SetHomeworkList:
+            case IpcCommands.AddHomeworkSource:
+            case IpcCommands.RemoveHomeworkSource:
             case IpcCommands.CancelPinReset:
             case IpcCommands.SetWord:
             case IpcCommands.NewAuthenticator:
@@ -344,6 +353,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetHomeworkTimes => SetHomeworkTimes(request, now, phone),
         IpcCommands.SetHomeworkItem => SetHomeworkItem(request, now, phone),
         IpcCommands.AddSpecialDay or IpcCommands.RemoveSpecialDay => ChangeSpecialDays(request, now, phone),
+        IpcCommands.SetHomeworkList => SetHomeworkList(request, now, phone),
+        IpcCommands.AddHomeworkSource or IpcCommands.RemoveHomeworkSource => ChangeHomeworkSources(request, now, phone),
         _ => IpcResponse.Fail("Unknown command"),
     };
 
@@ -1123,6 +1134,46 @@ public sealed class PipeServer : BackgroundService
         }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         NoteSetting("Holidays", adding ? "Added" : "Removed", $"{changed!.Name}, {SpecialDays.Dates(changed)}, was {(adding ? "added to" : "removed from")} the holidays", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetHomeworkList(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether the homework list is on.");
+        if (on == (_runtime.Config.HomeworkList is { On: true })) return IpcResponse.Success(_runtime.BuildStatus(now));
+        if (!on && !request.Confirmed) return new IpcResponse { Ok = true, Confirm = ChildHomework.TurnOffQuestion };
+        _runtime.UpdateHomeworkSettings(c => ChildHomework.SetOn(c, on));
+        NoteSetting("Homework list", on ? "Turned on" : "Turned off", $"The homework list was turned {(on ? "on" : "off")}", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ChangeHomeworkSources(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.HomeworkSource is not { } source) return IpcResponse.Fail("Choose a website.");
+        var adding = request.Command == IpcCommands.AddHomeworkSource;
+        try
+        {
+            _runtime.UpdateHomeworkSettings(c => adding ? ChildHomework.AddSource(c, HomeworkProviders.Current, source.Id, source.Day) : ChildHomework.RemoveSource(c, source.Id));
+        }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        var name = HomeworkProviders.Current.Find(source.Id)?.Name ?? "A website";
+        NoteSetting("Homework list", $"{name} {(adding ? "added" : "removed")}", $"{name} was {(adding ? "added to" : "removed from")} the homework list", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ChangeHomework(IpcRequest request, DateTimeOffset now)
+    {
+        try
+        {
+            _runtime.UpdateHomework((book, config, zone) => request switch
+            {
+                { Command: IpcCommands.AddHomework, HomeworkTask: { } task } => ChildHomework.Add(book, task, now, zone),
+                { Command: IpcCommands.TickHomework } => ChildHomework.Tick(book, config, HomeworkProviders.Current, request.ItemId, request.Enabled != false, now, zone),
+                { Command: IpcCommands.HomeworkFound, HomeworkFound: { } found } => ChildHomework.Take(book, config, HomeworkProviders.Current, found, now),
+                _ => throw new ArgumentException("Nothing to change."),
+            });
+        }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

@@ -44,6 +44,7 @@ internal sealed class TrayContext : ApplicationContext
         // A double-click starts with a click, so both open the same window.
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowDay(); };
 
+        _homework.Finished += () => _day?.Redraw(_status);
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
@@ -150,6 +151,7 @@ internal sealed class TrayContext : ApplicationContext
 
         _status = response.Status;
         _day?.ShowStatus(_status);
+        ShowHomework(_status.HomeworkToDo);
         _historyItem.Visible = _status.SiteHistoryOn;
         _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
@@ -178,6 +180,48 @@ internal sealed class TrayContext : ApplicationContext
         await OpenParentIfSetupAskedAsync();
     }
 
+    private readonly HomeworkReader _homework = new();
+    private HomeworkSignIn? _homeworkSignIn;
+
+    private void ShowHomework(HomeworkCard? card)
+    {
+        // A parent turned the list or this website off, so its page closes too.
+        if (_homeworkSignIn is { IsDisposed: false } open && card?.Read.Any(s => s.Stamp == open.Stamp && !s.ParentNeeded) != true) open.Close();
+        _homework.Update(card, _day is { IsDisposed: false, Visible: true }, _homeworkSignIn is { IsDisposed: false } signing ? signing.Stamp : null);
+    }
+
+    private void SignInToHomework(HomeworkSourceInfo source)
+    {
+        if (_homeworkSignIn is { IsDisposed: false } open)
+        {
+            open.BringToForeground();
+            return;
+        }
+        var window = _homeworkSignIn = new HomeworkSignIn(source);
+        window.FormClosed += (_, _) =>
+        {
+            if (_homeworkSignIn == window) _homeworkSignIn = null;
+            if (window.SignedIn) _homework.Again(source.Stamp);
+        };
+        window.Show();
+    }
+
+    /// <returns>What went wrong, or null.</returns>
+    private async Task<string?> SendHomeworkAsync(IpcRequest request)
+    {
+        var response = await PipeClient.SendAsync(request);
+        if (response is { Ok: true, Status: { } status }) _day?.ShowStatus(_status = status);
+        return response.Ok ? null : response.Error ?? "That didn’t work. Try again.";
+    }
+
+    /// <summary>Opens a page in the person's own browser, where the usual website rules apply.</summary>
+    internal static void OpenInBrowser(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { } // No browser to open it with.
+    }
+
     private DayWindow? _day;
 
     /// <summary>The child's day, which needs no PIN. A parent signs in from it.</summary>
@@ -189,7 +233,8 @@ internal sealed class TrayContext : ApplicationContext
             open.BringToForeground();
             return;
         }
-        var day = _day = new DayWindow(SignInFromDayAsync, AskFromDay);
+        var day = _day = new DayWindow(SignInFromDayAsync, AskFromDay,
+            new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => _homework.Again(source.Stamp), source => OpenInBrowser(source.Provider.Start)));
         day.FormClosed += (_, _) => { if (_day == day) _day = null; };
         day.ShowStatus(_status);
         day.Show();
@@ -391,6 +436,8 @@ internal sealed class TrayContext : ApplicationContext
         {
             _poll.Dispose();
             _browsers.Dispose();
+            _homework.Dispose();
+            _homeworkSignIn?.Dispose();
             _day?.Dispose();
             _dayAsk?.Dispose();
             _icon.Visible = false;

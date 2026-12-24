@@ -224,7 +224,9 @@ internal sealed class ParentForm : ChromeForm
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
-        _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync);
+        var homeworkList = new HomeworkListPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
+        homeworkList.Saved += (_, status) => ShowStatus(status);
+        _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync, homeworkList);
         _pages["homework"] = _homeworkPage;
         _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         _pcTime.Saved += (_, status) => ShowStatus(status);
@@ -1306,6 +1308,7 @@ internal sealed class ParentForm : ChromeForm
                      "Your rules, PIN and parent email stay on this PC. For websites, only the site's name and when and how long it was open are kept, for 30 days, never the page. Words searched for are kept only if you turn that on. Both switches are on the Activity page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
                      "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
+                     "If you turn on the homework list, FocusGuard opens your school’s homework website on this PC about once an hour and copies the list from it. The homework and your child’s sign-in stay on this PC, and turning the list off deletes them.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
                      "If you press Send a report or Not right?, what it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
                      "If you said yes to sending the names of programs FocusGuard doesn’t know, each one goes to focusguard.uk by itself: its name, maker, version, kind of folder and file fingerprint. Nothing says whose PC it came from. The names and the switch are in Settings.",

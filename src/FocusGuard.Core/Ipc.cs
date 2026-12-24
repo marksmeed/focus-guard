@@ -145,6 +145,18 @@ public static class IpcCommands
     public const string RemoveSpecialDay = "removeSpecialDay";
     /// <summary>Let one app (ExePath or RuleId), website (Site) or app group (GroupId) work in homework mode, or not (Enabled). Needs the PIN.</summary>
     public const string SetHomeworkItem = "setHomeworkItem";
+    /// <summary>Turn the homework list on the child's page on or off (Enabled). Off deletes it, after a question. Needs the PIN.</summary>
+    public const string SetHomeworkList = "setHomeworkList";
+    /// <summary>Add a homework website (HomeworkSource: Id and Day), change it, or agree to its new address. Needs the PIN.</summary>
+    public const string AddHomeworkSource = "addHomeworkSource";
+    /// <summary>Stop using one (HomeworkSource: Id), which deletes what came from it. Needs the PIN.</summary>
+    public const string RemoveHomeworkSource = "removeHomeworkSource";
+    /// <summary>The child types homework in (HomeworkTask). No PIN: it changes nothing but the list.</summary>
+    public const string AddHomework = "addHomework";
+    /// <summary>The child ticks a line of the list (ItemId), or takes the tick back (Enabled = false). No PIN.</summary>
+    public const string TickHomework = "tickHomework";
+    /// <summary>The tray read a homework website, or couldn't (HomeworkFound). No PIN: it changes nothing but the list.</summary>
+    public const string HomeworkFound = "homeworkFound";
 }
 
 public sealed record IpcRequest
@@ -199,6 +211,14 @@ public sealed record IpcRequest
     public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
     public SpecialDay? SpecialDay { get; init; }
+    /// <summary>For AddHomeworkSource and RemoveHomeworkSource.</summary>
+    public HomeworkSource? HomeworkSource { get; init; }
+    /// <summary>For AddHomework.</summary>
+    public HomeworkTask? HomeworkTask { get; init; }
+    /// <summary>For HomeworkFound.</summary>
+    public HomeworkFound? HomeworkFound { get; init; }
+    /// <summary>For TickHomework.</summary>
+    public string? ItemId { get; init; }
     /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so sending starts at once.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
@@ -318,6 +338,10 @@ public sealed record StatusInfo
 
     /// <summary>What the child's own page shows. It opens without the PIN, so it only holds what a child may see.</summary>
     public DaySummary? Day { get; init; }
+    /// <summary>The homework on the child's page. Null while a parent has that list off.</summary>
+    public HomeworkCard? HomeworkToDo { get; init; }
+    /// <summary>The homework websites a parent can choose from.</summary>
+    public List<HomeworkProvider> HomeworkWebsites { get; init; } = new();
     /// <summary>Holidays and one-off days that aren't over yet, soonest first.</summary>
     public List<SpecialDay> SpecialDays { get; init; } = new();
 

@@ -9,7 +9,7 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class HomeworkPage : UserControl
 {
-    private enum View { Times, Works, Add }
+    private enum View { Times, Works, Add, List }
 
     /// <summary>Sends a change to the service with the PIN and shows the message. Returns false if it was refused.</summary>
     private readonly Func<IpcRequest, string, Task<bool>> _send;
@@ -27,6 +27,7 @@ internal sealed class HomeworkPage : UserControl
     private readonly Label _hint = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary };
     private readonly FlatButton _save = new("Save changes", FlatButton.Kind.Primary);
 
+    private readonly HomeworkListPage _childList;
     private View _view = View.Times;
     private StatusInfo? _last;
     private bool _dirty;
@@ -35,8 +36,10 @@ internal sealed class HomeworkPage : UserControl
 
     /// <param name="start">Asks for how long, below the button, and starts homework mode.</param>
     /// <param name="end">Ends it.</param>
-    public HomeworkPage(Func<IpcRequest, string, Task<bool>> send, Action<Control> start, Func<Task> end)
+    /// <param name="list">The part about the child's homework list.</param>
+    public HomeworkPage(Func<IpcRequest, string, Task<bool>> send, Action<Control> start, Func<Task> end, HomeworkListPage list)
     {
+        _childList = list;
         _start.Click += async (_, _) => { if (_last?.Mode == "HomeworkMode") await end(); else start(_start); };
         _send = send;
         BackColor = Theme.WindowBg;
@@ -44,10 +47,10 @@ internal sealed class HomeworkPage : UserControl
 
         var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         head.Controls.Add(new Label { Text = "Homework", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-        head.Controls.Add(Theme.Label("Choose when homework mode runs, and what works while it's on.", Theme.Body, Theme.TextSecondary));
+        head.Controls.Add(Theme.Label("Choose when homework mode runs, and what works while it's on. Your child can have a homework list too.", Theme.Body, Theme.TextSecondary));
 
         var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 6, 0, 0) };
-        foreach (var (view, text) in new[] { (View.Times, "Times"), (View.Works, "What works"), (View.Add, "Add more") })
+        foreach (var (view, text) in new[] { (View.Times, "Times"), (View.Works, "What works"), (View.Add, "Add more"), (View.List, "Homework list") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = view == _view };
             pill.Click += (_, _) => Show(view);
@@ -74,6 +77,7 @@ internal sealed class HomeworkPage : UserControl
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         body.Controls.Add(_timesCard);
         body.Controls.Add(_listCard);
+        body.Controls.Add(_childList);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.WindowBg };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -135,7 +139,8 @@ internal sealed class HomeworkPage : UserControl
         _view = view;
         for (var i = 0; i < _pills.Count; i++) _pills[i].Selected = i == (int)view;
         _timesCard.Visible = view == View.Times;
-        _listCard.Visible = view != View.Times;
+        _listCard.Visible = view is View.Works or View.Add;
+        _childList.Visible = view == View.List;
         _list.Adding = view == View.Add;
         _search.Box.PlaceholderText = view == View.Add ? "Search, or type a website" : "Search";
         if (_search.Box.Text.Length > 0) _search.Box.Clear(); // Fills the list too.
@@ -146,6 +151,7 @@ internal sealed class HomeworkPage : UserControl
     public void ShowStatus(StatusInfo status)
     {
         _last = status;
+        _childList.ShowStatus(status);
         _start.SetText(status.Mode == "HomeworkMode" ? "End now" : "Start now…");
         _start.Enabled = status.Enabled;
         if (_dirty) ShowSummary();
@@ -197,7 +203,7 @@ internal sealed class HomeworkPage : UserControl
         if (_last is not { } status) return;
         var all = HomeworkItem.From(status);
         _pills[(int)View.Works].Text = $"What works ({all.Count(i => i.Works)})";
-        if (_view == View.Times) return;
+        if (_view is View.Times or View.List) return;
 
         var term = _search.Box.Text.Trim();
         var shown = all.Where(i => (i.Kind == HomeworkKind.Group ? _view == View.Works : i.Works == (_view == View.Works)) && (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)

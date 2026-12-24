@@ -365,6 +365,47 @@ internal static class NativeMethods
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(IntPtr process, int kind, ref IntPtr value, int size, IntPtr returned);
 
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr value, int size, out int needed);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CommandLineToArgvW(string line, out int count);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    /// <summary>The parts of the command line a program was started with, or null when Windows doesn't say.</summary>
+    public static List<string>? CommandLineParts(int processId)
+    {
+        if (CommandLine(processId) is not { Length: > 0 } line) return null; // An empty one would give this program's own.
+        var parts = CommandLineToArgvW(line, out var count);
+        if (parts == IntPtr.Zero) return null;
+        try { return Enumerable.Range(0, count).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(parts, i * IntPtr.Size)) ?? "").ToList(); }
+        finally { LocalFree(parts); }
+    }
+
+    private static string? CommandLine(int processId)
+    {
+        const int commandLine = 60;
+        var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return null;
+        var buffer = IntPtr.Zero;
+        try
+        {
+            NtQueryInformationProcess(process, commandLine, IntPtr.Zero, 0, out var size);
+            if (size is <= 0 or > 1024 * 1024) return null;
+            buffer = Marshal.AllocHGlobal(size);
+            if (NtQueryInformationProcess(process, commandLine, buffer, size, out _) != 0) return null;
+            // A UNICODE_STRING: its length in bytes, then a pointer to the text, which follows in the same buffer.
+            return Marshal.ReadIntPtr(buffer, IntPtr.Size) is var text && text != IntPtr.Zero ? Marshal.PtrToStringUni(text, (ushort)Marshal.ReadInt16(buffer) / 2) : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            CloseHandle(process);
+        }
+    }
+
     /// <summary>
     /// Whether the file at this path is the one the process was started from. Windows can keep giving the old path after a
     /// folder is renamed, so the path alone doesn't say. Also yes for a program that has closed and for one that
