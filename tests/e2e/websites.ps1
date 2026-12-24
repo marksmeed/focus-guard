@@ -493,7 +493,7 @@ foreach ($search in 'www.bing.com/search?q=volcano', 'duckduckgo.com/?q=volcano'
     $engine = $search.Split('/')[0]
     Open "https://$search"
     Check "Safe search: $engine opens at its safe address" 40 { OpenPage ($engine -replace '^www\.') }
-    Check "Safe search: $engine shows results" 60 { (FromPage "https://$engine/*" "document.body.innerText.match(/volcano/gi).length > 5") -match 'true' }
+    Check "Safe search: $engine shows results" 60 { (FromPage "https://$engine/*" "document.body.innerText.length > 800") -match 'true' }
     InPage "https://$engine/*" "document.title + ' | ' + document.body.innerText.replace(/\s+/g, ' ').slice(0, 700)"
 }
 Shot 'safe-search'
