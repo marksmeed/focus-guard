@@ -206,11 +206,69 @@ internal static class HomeworkWeb
         })
         """;
 
+    private sealed record LessonsRead
+    {
+        public string State { get; init; } = "";
+        public LessonsPage Week { get; init; } = new();
+    }
+
+    // The same for the child's lessons. Here it also presses the button for the next week, which must be one that sends no form.
+    private const string LessonsScript = """
+        (function (r, press) {
+          const all = (n, s) => [...n.querySelectorAll(s)], one = (n, s) => n.querySelector(s);
+          const text = n => n ? (n.textContent || '').slice(0, 200) : '';
+          try {
+            if (press) {
+              const what = one(document, press === 'tab' ? r.tab : r.next);
+              if (!what) return { state: 'wait' };
+              if (press === 'tab' ? what.getAttribute('role') !== 'tab' : what.tagName !== 'BUTTON' || what.type !== 'button') return { state: 'changed' };
+              what.click();
+              return { state: 'pressed' };
+            }
+            const days = all(document, r.days);
+            if (!one(document, r.week) || !days.length) return { state: 'wait' };
+            return { state: 'read', week: { week: text(one(document, r.week)), days: days.map(d => ({ day: text(one(d, r.day)), closed: !!one(d, r.closed),
+              lessons: all(d, r.lessons).map(l => ({ from: text(one(l, r.from)), to: text(one(l, r.to)), subject: text(one(l, r.subject)), room: text(one(l, r.room)) })) })) } };
+          } catch { return { state: 'changed' }; }
+        })
+        """;
+
+    /// <summary>
+    /// The lessons from this week up to the next day that has some. Null when that didn't work: half of them would look
+    /// like all of them, so the ones from before stay.
+    /// </summary>
+    private static async Task<List<SchoolDay>?> LessonsAsync(CoreWebView2 web, HomeworkProvider provider, CancellationToken stop)
+    {
+        var reading = provider.Reading!.Lessons!;
+        var definition = JsonSerializer.Serialize(reading);
+        var today = DateOnly.FromDateTime(DateTime.Now);
+        var found = new List<SchoolDay>();
+        var (press, before, last) = ("tab", "", "");
+        for (var (second, weeks) = (0, 0); second < 40; second++)
+        {
+            await Task.Delay(1000, stop);
+            if (!provider.IsSignedIn(web.Source)) return null;
+            var answer = await web.ExecuteScriptAsync($"{LessonsScript}({definition}, '{press}')");
+            var page = Ipc.Deserialize<LessonsRead>(answer);
+            if (page?.State == "changed") return null;
+            if (page?.State == "pressed") press = "";
+            // The week from before is still there until the next one has come.
+            if (page?.State != "read" || page.Week.Week == last) continue;
+            if (answer != before) { before = answer; continue; }
+            if (SchoolLessons.FromPage(reading, page.Week) is not { } days) return null;
+            found.AddRange(days);
+            if (SchoolLessons.HasNext(found, today) || ++weeks == SchoolLessons.MostWeeks) return found;
+            (press, last) = ("next", page.Week.Week);
+        }
+        return null;
+    }
+
     private static readonly IntPtr HiddenWindow = new(-3); // HWND_MESSAGE: a window that never shows.
 
     /// <summary>Reads the homework from a website the child has signed in to. Nothing is shown.</summary>
+    /// <param name="lessons">Read the child's lessons too, if the website has them.</param>
     /// <param name="hasSignedIn">The child got in last time, so when the website has ended that, Microsoft may still remember them.</param>
-    public static async Task<HomeworkFound> ReadAsync(HomeworkSourceInfo source, bool hasSignedIn, CancellationToken stop)
+    public static async Task<HomeworkFound> ReadAsync(HomeworkSourceInfo source, bool hasSignedIn, bool lessons, CancellationToken stop)
     {
         var provider = source.Provider;
         var found = new HomeworkFound { Source = provider.Id, Stamp = source.Stamp };
@@ -259,7 +317,12 @@ internal static class HomeworkWeb
                 // The same twice running, so the page has finished filling it in.
                 if (answer != before) { before = answer; continue; }
                 await KeepAsync(web, provider);
-                return ChildHomework.FromPage(provider, page.Rows, DateOnly.FromDateTime(DateTime.Now)) is { } tasks ? found with { Tasks = tasks } : Failed(HomeworkProblem.NotRead);
+                if (ChildHomework.FromPage(provider, page.Rows, DateOnly.FromDateTime(DateTime.Now)) is not { } tasks) return Failed(HomeworkProblem.NotRead);
+                found = found with { Tasks = tasks };
+                if (!lessons || provider.Reading!.Lessons is null) return found;
+                // The homework is there, whatever happens to the lessons.
+                try { return found with { Lessons = await LessonsAsync(web, provider, stop) }; }
+                catch (Exception ex) when (ex is not OperationCanceledException) { return found; }
             }
             return Failed(HomeworkProblem.NotRead);
         }
@@ -338,7 +401,9 @@ internal sealed class HomeworkReader : IDisposable
             var signedIn = Step(source.Stamp) == HomeworkStep.SignedIn;
             // Once Microsoft has forgotten them too, it isn't asked again until they have signed in.
             var remembered = signedIn || (source.CheckedAt is not null && source.Problem != HomeworkProblem.SignIn);
-            var found = await HomeworkWeb.ReadAsync(source, remembered, current.Token);
+            // Lessons change less often than homework, so they aren't read each time the child's page is open.
+            var lessons = signedIn || source.LessonsAt is not { } at || DateTimeOffset.Now - at >= Often || at.LocalDateTime.Date != DateTime.Today;
+            var found = await HomeworkWeb.ReadAsync(source, remembered, lessons, current.Token);
             current.Token.ThrowIfCancellationRequested(); // They signed in, or it was turned off, just as it ended.
             _tried[source.Stamp] = (DateTime.UtcNow, found.Problem);
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.HomeworkFound, HomeworkFound = found });

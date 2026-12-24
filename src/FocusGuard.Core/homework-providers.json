@@ -1,6 +1,6 @@
 {
   "kind": "homework-providers",
-  "version": 1,
+  "version": 2,
   "providers": [
     {
       "id": "go4schools",
@@ -21,7 +21,21 @@
         "dueFormat": "d MMM yyyy",
         "done": "td:nth-child(8) input:checked",
         "key": "td:nth-child(8) input",
-        "keyAttribute": "data-homework-id"
+        "keyAttribute": "data-homework-id",
+        "lessons": {
+          "tab": "#timetable-tab",
+          "week": "#timetableContainer h3",
+          "weekFormat": "ddd, d MMM yyyy",
+          "days": "#timetableContainer .card-body > div",
+          "day": ".timetable-cell",
+          "closed": ".timetable-cell.closed",
+          "lessons": ".timetable-cell:has(.timetable-cell-to)",
+          "from": "span.text-muted",
+          "to": ".timetable-cell-to",
+          "subject": ".timetable-subjectGroup-detail",
+          "room": ".timetable-room",
+          "next": "#timetableContainer button[title='Next week']"
+        }
       }
     },
     {

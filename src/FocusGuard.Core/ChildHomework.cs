@@ -69,6 +69,8 @@ public sealed record HomeworkBook
     public Dictionary<string, DateTimeOffset> CheckedAt { get; init; } = new();
     /// <summary>Why the last try didn't work, for websites where it didn't.</summary>
     public Dictionary<string, HomeworkProblem> Problems { get; init; } = new();
+    /// <summary>The lessons from each website that has them.</summary>
+    public Dictionary<string, LessonBook> Lessons { get; init; } = new();
 }
 
 public enum HomeworkProblem { SignIn, NotRead }
@@ -83,6 +85,8 @@ public sealed record HomeworkFound
     /// <summary>With a problem: the website it stopped at. Only for the service's log.</summary>
     public string? StoppedAt { get; init; }
     public List<HomeworkTask> Tasks { get; init; } = new();
+    /// <summary>Null when they weren't read this time. The ones from before stay.</summary>
+    public List<SchoolDay>? Lessons { get; init; }
 }
 
 /// <summary>What the tray is doing about a website that the child just did something about.</summary>
@@ -126,6 +130,8 @@ public sealed record HomeworkSourceInfo
     public string Stamp { get; init; } = "";
     public DayOfWeek? Day { get; init; }
     public DateTimeOffset? CheckedAt { get; init; }
+    /// <summary>When its lessons were last read.</summary>
+    public DateTimeOffset? LessonsAt { get; init; }
     public HomeworkProblem? Problem { get; init; }
     /// <summary>It has an address or a use that a parent hasn't agreed to, so nothing of it opens.</summary>
     public bool ParentNeeded { get; init; }
@@ -136,6 +142,8 @@ public sealed record HomeworkCard
 {
     public List<HomeworkRow> Rows { get; init; } = new();
     public List<HomeworkSourceInfo> Sources { get; init; } = new();
+    /// <summary>One for each website that has them.</summary>
+    public List<LessonsCard> Lessons { get; init; } = new();
     /// <summary>Empty while there is only one child.</summary>
     public List<HomeworkChild> Children { get; init; } = new();
 
@@ -143,7 +151,7 @@ public sealed record HomeworkCard
     public HomeworkChild? OnlyChild { get; init; }
 
     /// <summary>Only what is this child's.</summary>
-    public HomeworkCard For(string child) => this with { Rows = Rows.Where(r => r.Child == child).ToList(), Sources = Sources.Where(s => s.Child == child).ToList() };
+    public HomeworkCard For(string child) => this with { Rows = Rows.Where(r => r.Child == child).ToList(), Sources = Sources.Where(s => s.Child == child).ToList(), Lessons = Lessons.Where(l => l.Child == child).ToList() };
 
     [JsonIgnore] public IEnumerable<HomeworkSourceInfo> Read => Sources.Where(s => s.Provider.IsRead);
 }
@@ -269,6 +277,7 @@ public static class ChildHomework
             Done = book.Done.Where(d => !gone.Contains(d.Key)).Where(d => SourceOf(d.Key) is not { } source || ids.Contains(source)).ToDictionary(),
             CheckedAt = book.CheckedAt.Where(c => ids.Contains(c.Key)).ToDictionary(),
             Problems = book.Problems.Where(p => ids.Contains(p.Key)).ToDictionary(),
+            Lessons = book.Lessons.Where(l => ids.Contains(l.Key)).ToDictionary(),
         };
     }
 
@@ -303,10 +312,10 @@ public static class ChildHomework
     /// Takes in what the tray read. Any program the child runs can send this, so it is only ever text for this list, cut to
     /// length. A try that failed leaves the older homework on the list.
     /// </summary>
-    public static HomeworkBook Take(HomeworkBook book, LimiterConfig config, HomeworkProviders providers, HomeworkFound found, DateTimeOffset now)
+    public static HomeworkBook Take(HomeworkBook book, LimiterConfig config, HomeworkProviders providers, HomeworkFound found, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
         if (config.HomeworkList is not { On: true } list || list.Sources.FirstOrDefault(s => s.Id == found.Source && s.Stamp == found.Stamp) is not { } source
-            || providers.Find(source.Id) is not { IsRead: true }) throw new ArgumentException("That website isn’t in use.");
+            || providers.Find(source.Id) is not { IsRead: true } provider) throw new ArgumentException("That website isn’t in use.");
         var problems = new Dictionary<string, HomeworkProblem>(book.Problems);
         if (found.Problem is { } problem)
         {
@@ -322,8 +331,11 @@ public static class ChildHomework
         var tasks = found.Tasks.Where(t => t is not null)
             .Select(t => new HomeworkTask { Key = Clean(t.Key, 40), Source = source.Key, Subject = Clean(t.Subject, MaxSubject), Title = Clean(t.Title, MaxTitle), Due = t.Due })
             .Where(t => t.Key.Length > 0 && t.Subject.Length + t.Title.Length > 0).DistinctBy(t => t.Key).ToList();
+        var lessons = new Dictionary<string, LessonBook>(book.Lessons);
+        if (found.Lessons is { } days && provider.Reading?.Lessons is not null && SchoolLessons.Take(book.Lessons.GetValueOrDefault(source.Key), days, now, Today(now, zone)) is { } taken) lessons[source.Key] = taken;
         return book with
         {
+            Lessons = lessons,
             Tasks = book.Tasks.Where(t => t.Source != source.Key).Concat(tasks).ToList(), Problems = problems,
             CheckedAt = new Dictionary<string, DateTimeOffset>(book.CheckedAt) { [source.Key] = now },
         };
@@ -340,6 +352,7 @@ public static class ChildHomework
         {
             Provider = s.Provider!, Child = s.Source.Child, Stamp = s.Source.Stamp, Day = s.Source.Day,
             CheckedAt = book.CheckedAt.TryGetValue(s.Source.Key, out var at) ? at : null,
+            LessonsAt = book.Lessons.GetValueOrDefault(s.Source.Key)?.ReadAt,
             Problem = !s.Provider!.IsRead ? null : book.Problems.TryGetValue(s.Source.Key, out var problem) ? problem : book.CheckedAt.ContainsKey(s.Source.Key) ? null : HomeworkProblem.SignIn,
             ParentNeeded = !s.Source.Agrees(s.Provider),
         }).ToList();
@@ -374,6 +387,9 @@ public static class ChildHomework
         }
         return new HomeworkCard
         {
+            // Before the first good look at the website, the card above says what to do.
+            Lessons = sources.Where(s => !s.ParentNeeded && s.CheckedAt is not null && s.Provider.Reading?.Lessons is not null)
+                .Select(s => SchoolLessons.Card(s.Child, s.Provider.Name, book.Lessons.GetValueOrDefault(KeyOf(s)), Local(now, zone), t => Local(t, zone))).ToList(),
             Sources = sources, Children = list.Children.Count > 1 ? list.Children : new(), OnlyChild = list.Children.Count == 1 ? list.Children[0] : null,
             // What can still be in on time comes before what is late.
             Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Row.Soon ? 0 : r.Row.Late ? 1 : 2).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).ToList(),
@@ -418,7 +434,7 @@ public static class ChildHomework
         {
             { Problem: HomeworkProblem.SignIn } when step == HomeworkStep.AskedAgain => $"You signed in, but {name} asked again when FocusGuard went to get your homework. Try once more, and tell a parent if it keeps happening.",
             { Problem: HomeworkProblem.NotRead, CheckedAt: null } => $"FocusGuard couldn’t get your homework from {name} yet. It tries again by itself, or you can press Try again.",
-            { Problem: HomeworkProblem.SignIn, CheckedAt: null } => $"Sign in to {name} to see your homework from there.",
+            { Problem: HomeworkProblem.SignIn, CheckedAt: null } => $"Sign in to {name} to see your homework {(source.Provider.Reading?.Lessons is null ? "" : "and lessons ")}from there.",
             { Problem: HomeworkProblem.SignIn } => $"{name} needs you to sign in again. There may be newer homework that isn’t on this list yet.",
             { Problem: HomeworkProblem.NotRead } => $"{name} couldn’t be checked. There may be newer homework that isn’t on this list yet.",
             _ => null,
@@ -461,7 +477,7 @@ public static class ChildHomework
     private static string? SourceOf(string id) => id.IndexOf('|') is > 0 and var bar ? id[..bar] : null;
 
     /// <summary>One line of plain text, without hidden characters, cut to length.</summary>
-    private static string Clean(string? text, int most)
+    internal static string Clean(string? text, int most)
     {
         var plain = new string((text ?? "").Select(c => char.IsControl(c) || char.IsWhiteSpace(c) ? ' ' : c).Where(c => char.GetUnicodeCategory(c) != UnicodeCategory.Format).ToArray());
         plain = string.Join(' ', plain.Split(' ', StringSplitOptions.RemoveEmptyEntries));
@@ -470,7 +486,8 @@ public static class ChildHomework
         return plain[..cut].TrimEnd() + "…";
     }
 
-    private static DateOnly Today(DateTimeOffset now, TimeZoneInfo? zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(now, zone ?? TimeZoneInfo.Local).DateTime);
+    private static DateTime Local(DateTimeOffset at, TimeZoneInfo? zone) => TimeZoneInfo.ConvertTime(at, zone ?? TimeZoneInfo.Local).DateTime;
+    private static DateOnly Today(DateTimeOffset now, TimeZoneInfo? zone) => DateOnly.FromDateTime(Local(now, zone));
 }
 
 /// <summary>One row as the page has it.</summary>

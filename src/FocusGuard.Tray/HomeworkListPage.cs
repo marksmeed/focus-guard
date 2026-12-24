@@ -8,7 +8,7 @@ internal sealed class HomeworkListPage : Card
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
     private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
-    private readonly Label _about = Theme.Label("Shows your child’s homework on their own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
+    private readonly Label _about = Theme.Label("Shows your child’s homework on their own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools, with their lessons for today and the next school day. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly Lazy<bool> _webView = new(HomeworkWeb.Installed);
     private string _shown = "?";
@@ -103,7 +103,7 @@ internal sealed class HomeworkListPage : Card
         return TwoColumns(new[]
         {
             Theme.Label(only is not null ? $"Does another child use this account, as well as {only.Name}?" : children.Count == 0 ? "Does another child use this account?" : "Another child?", Theme.CardTitle),
-            Theme.Label("Each child gets their own homework and school sign-in, and switches between their names on the page from the shield icon. Rules and time limits stay the same for everyone who uses the account.", Theme.Body, Theme.TextSecondary),
+            Theme.Label("Each child gets their own homework, lessons and school sign-in, and switches between their names on the page from the shield icon. Rules and time limits stay the same for everyone who uses the account.", Theme.Body, Theme.TextSecondary),
         }, new Control[] { add }, top: 14);
     }
 
@@ -134,7 +134,7 @@ internal sealed class HomeworkListPage : Card
             used?.ParentNeeded == true ? $"This has changed since you added it. {(website.IsRead ? $"FocusGuard would read it, and open {string.Join(", ", website.AllAddresses())}" : "It would be a weekly reminder")}. Nothing happens until you allow that."
             : missing ? "This PC needs Microsoft Edge WebView2 to read this website. It is free, from Microsoft. Open this page again afterwards."
             : who is not null && used is not null ? (website.IsRead ? $"Read about once an hour. {who} signs in from the page behind the shield icon." : "A reminder every week, on the day it is due.")
-            : website.IsRead ? "FocusGuard reads the list about once an hour. Your child signs in once, from their own page, on the website itself. FocusGuard doesn’t keep the password, and it can’t change anything there."
+            : website.IsRead ? $"FocusGuard reads the homework{(website.Reading?.Lessons is null ? "" : " and lessons")} about once an hour. Your child signs in once, from their own page, on the website itself. FocusGuard doesn’t keep the password, and it can’t change anything there."
             : "A reminder every week, on the day it is due. FocusGuard doesn’t look at this website.", Theme.Body, Theme.TextSecondary));
         row.Controls.Add(text, 0, 0);
 

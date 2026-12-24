@@ -180,7 +180,7 @@ public class ChildHomeworkTests
     public void AFailedCheckKeepsTheOldListAndSaysSo()
     {
         var config = On(("go4schools", null));
-        Assert.Equal("Sign in to GO 4 Schools to see your homework from there.", ChildHomework.ProblemText(Card(config, new())!.Sources[0]));
+        Assert.Equal("Sign in to GO 4 Schools to see your homework and lessons from there.", ChildHomework.ProblemText(Card(config, new())!.Sources[0]));
         Assert.Null(ChildHomework.CheckedText(Card(config, new())!, At(16), Utc));
 
         var book = ChildHomework.Take(new(), config, Known, Found(config, Task("1", "Science")), At(16));

@@ -496,6 +496,19 @@ Extra 'day-homework-list' {
     Send @{ command = 'addHomework'; homeworkTask = @{ subject = 'French'; title = 'Learn the words on page 12'; due = (On 3) } } | Out-Null
     Start-Sleep 5
 } $day
+# Lessons, on whichever days this runs: today and tomorrow.
+function Lessons([int] $days, [object[]] $list) {
+    @{ date = (Get-Date).AddDays($days).ToString('yyyy-MM-dd'); closed = $false; lessons = @($list | ForEach-Object { @{ from = "$($_[0]):00"; to = "$($_[1]):00"; subject = $_[2]; room = $_[3] } }) }
+}
+function Found([object[]] $days) {
+    Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; lessons = $days; tasks = @(
+        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (Get-Date).AddDays(1).ToString('yyyy-MM-dd') }) } } | Out-Null
+    Start-Sleep 5
+}
+$monday = @(@('08:50', '09:50', 'Maths', 'M4'), @('09:50', '10:50', 'Science', 'S2'), @('11:10', '12:10', 'English', 'E7'), @('12:10', '13:10', 'History', 'H1'), @('22:00', '23:00', 'Physical Education', 'Sports hall'))
+$tuesday = @(@('08:50', '09:50', 'French', 'L3'), @('09:50', '10:50', 'Maths', 'M4'), @('11:10', '12:10', 'Art and Design', 'A1'), @('12:10', '13:10', 'Geography', 'H3'), @('14:00', '15:00', 'Computing', 'IT2'))
+Extra 'day-lessons-holiday' { Found @(@{ date = (Get-Date).ToString('yyyy-MM-dd'); closed = $true; lessons = @() }, (Lessons 11 $tuesday)) } $day
+Extra 'day-lessons' { Found @((Lessons 0 $monday), (Lessons 1 $tuesday)) } $day
 Extra 'day-homework-children' {
     $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null

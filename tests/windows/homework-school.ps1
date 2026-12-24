@@ -18,8 +18,29 @@ $rows = @(@(1, 'English', 'Read chapter two'), @(2, 'Science', 'Finish the works
     $due = (Get-Date).AddDays($_[0]).ToString('d MMM yyyy', [Globalization.CultureInfo]::InvariantCulture)
     "<tr><td></td><td>$due</td><td><span>$($_[1])</span></td><td><a href='#'>$($_[2])</a></td><td></td><td></td><td></td><td><input type='checkbox' data-homework-id='$($_[0])'></td></tr>"
 }
+# This week has nothing left after today, so the next one has to be looked at too.
+$weeks = 0, 7, 14 | ForEach-Object {
+    $monday = (Get-Date).Date.AddDays(-(([int] (Get-Date).DayOfWeek + 6) % 7) + $_)
+    $english = [Globalization.CultureInfo]::InvariantCulture
+    $shown = "$($monday.ToString('ddd, d MMM yyyy', $english)) - $($monday.AddDays(4).ToString('ddd, d MMM yyyy', $english))"
+    $closed = $_ -eq 0
+    $days = 'Mo', 'Tu', 'We', 'Th', 'Fr' | ForEach-Object {
+        $cells = if ($closed) { '<div class="border timetable-cell closed">Closed</div>' } else {
+            '<div id="periods" style="display:contents"><div class="timetable-cell"><div><span class="text-muted">08:50</span><div class="text-muted timetable-cell-to">09:50</div><div class="timetable-subjectGroup-detail">Drama</div><div class="timetable-subjectGroup-detail">9X/Dr1</div><div class="timetable-content-detail"><span>A Teacher</span></div><div class="timetable-room">D1</div></div></div><div class="timetable-cell-gap"></div></div>' }
+        "<div class='d-flex'><div class='timetable-cell text-center'>$_</div>$cells</div>"
+    }
+    "<h3>$shown</h3><button type='button' title='Next week'>Next</button><div class='card'><div class='card-body'>$($days -join '')</div></div>"
+}
 $students = @"
 <a id="homework-tab" role="tab" href="#homework">Homework</a><div id="homework"></div>
+<a id="timetable-tab" role="tab" href="#timetable">Timetable</a><form><div id="timetableContainer"></div></form>
+<script>
+const weeks = $(ConvertTo-Json @($weeks) -Compress); let week = 0;
+function showWeek() { setTimeout(() => {
+  const at = document.getElementById('timetableContainer'); at.innerHTML = weeks[week];
+  at.querySelector('button').addEventListener('click', () => { week++; showWeek(); }); }, 1300); }
+document.getElementById('timetable-tab').addEventListener('click', showWeek);
+</script>
 <script>document.getElementById('homework-tab').addEventListener('click', () => setTimeout(() => {
   document.getElementById('homework').innerHTML = ``<div id="homework-pane-1"><table class="homework-details"><tbody>$($rows -join '')</tbody></table></div>``; }, 700));</script>
 "@
