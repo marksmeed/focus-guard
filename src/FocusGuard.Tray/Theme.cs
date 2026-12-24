@@ -551,6 +551,7 @@ internal sealed class SearchBox : Control
     public SearchBox()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false; // The Tab key goes to the text box itself.
         Height = 36;
         Width = 260;
         Cursor = Cursors.IBeam;
@@ -591,6 +592,7 @@ internal sealed class FieldFrame : Control
     {
         Box = box;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false; // The Tab key goes to the text box itself, not to the frame first.
         box.BorderStyle = BorderStyle.None;
         box.BackColor = Color.White;
         Size = new Size(width, Math.Max(height, box.PreferredHeight + 12));

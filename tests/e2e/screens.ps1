@@ -50,6 +50,15 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // The front-most visible window of a class, whoever owns it.
+  public static IntPtr FindClass(string name) {
+    var found = IntPtr.Zero;
+    EnumWindows((h, p) => {
+      var t = new System.Text.StringBuilder(200); GetClassName(h, t, 200);
+      if (!IsWindowVisible(h) || t.ToString() != name) return true;
+      found = h; return false; }, IntPtr.Zero);
+    return found; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder t, int max);
   // The text a control in another program shows.
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder t);
   public static string TextOf(IntPtr h) { var t = new System.Text.StringBuilder(200); SendMessage(h, 0x0D, (IntPtr)200, t); return t.ToString(); }
@@ -102,8 +111,13 @@ function WholeScreen([string] $name) { $b = [System.Windows.Forms.Screen]::Prima
 
 # $right and $down click that far from the middle of it, for parts that are drawn and have no name of their own.
 function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 0) {
-    $root = $ui::FromHandle((Window $title))
-    $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
+    # A part can be missed while the window is being redrawn, so it is looked for more than once.
+    foreach ($try in 1..3) {
+        $root = $ui::FromHandle((Window $title))
+        $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
+        if ($found) { break }
+        Start-Sleep -Milliseconds 500
+    }
     # A filter with a count, such as "New (5)".
     if (-not $found) { $found = $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "$name (*" } | Select-Object -First 1 }
     if (-not $found) {
@@ -126,13 +140,8 @@ function DateIn($box) {
     $text = [Win]::TextOf([IntPtr] $box.Current.NativeWindowHandle)
     return [DateTime]::ParseExact($text, 'ddd d MMM yyyy', [Globalization.CultureInfo]::CurrentCulture)
 }
-# The open calendar under a date box, or nothing.
-function OpenCalendar {
-    foreach ($class in 'DropDown', 'SysMonthCal32') {
-        $found = $ui::RootElement.FindFirst('Children', (New-Object System.Windows.Automation.PropertyCondition($ui::ClassNameProperty, $class)))
-        if ($found) { return $found }
-    }
-}
+# The calendar that is open under a date box, or 0.
+function OpenCalendar { [Win]::FindClass('DropDown') }
 # Opens the calendar with its button, goes on a month, and clicks the Wednesday in the third line. Gives the day the box then shows.
 function PickNextMonth([string] $title, [string] $name) {
     $box = DateBox $title $name
@@ -140,12 +149,12 @@ function PickNextMonth([string] $title, [string] $name) {
     $b = $box.Current.BoundingRectangle
     [Win]::Click([int]($b.Right - 14), [int]($b.Y + $b.Height / 2)); Start-Sleep 1
     $calendar = OpenCalendar
-    if (-not $calendar) { throw "The calendar of '$name' didn't open" }
-    $c = $calendar.Current.BoundingRectangle
-    [Win]::Click([int]($c.X + 212), [int]($c.Y + 16)); Start-Sleep 1
+    if ($calendar -eq [IntPtr]::Zero) { WholeScreen "no-calendar-$($name.ToLower().Replace(' ', '-'))"; throw "The calendar of '$name' didn't open" }
+    $c = [Win]::Rect($calendar)
+    [Win]::Click(($c[0] + 212), ($c[1] + 16)); Start-Sleep 1
     Picture "calendar-$($name.ToLower().Replace(' ', '-'))" @([int]$b.X, [int]($b.Y - 10), 260, 220)
-    [Win]::Click([int]($c.X + 112), [int]($c.Y + 84)); Start-Sleep 1
-    if (OpenCalendar) { throw "The calendar of '$name' stayed open after a day was picked" }
+    [Win]::Click(($c[0] + 112), ($c[1] + 84)); Start-Sleep 1
+    if ((OpenCalendar) -ne [IntPtr]::Zero) { throw "The calendar of '$name' stayed open after a day was picked" }
     $after = DateIn $box
     Write-Host "${name}: $($before.ToString('yyyy-MM-dd')), then $($after.ToString('yyyy-MM-dd')) picked in the calendar"
     $next = $before.AddMonths(1)
@@ -567,6 +576,7 @@ Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
 function SavedDue([string] $subject) {
     $row = (Send @{ command = 'status' }).status.homeworkToDo.rows | Where-Object subject -eq $subject
     if (-not $row) { throw "'$subject' wasn't saved" }
+    if (-not $row.title) { throw "The Tab key didn't go from Subject to What to do" }
     return $row.due
 }
 function TickDue { $b = (DateBox 'FocusGuard' 'Due').Current.BoundingRectangle; [Win]::Click([int]($b.X + 11), [int]($b.Y + $b.Height / 2)); Start-Sleep 1 }
