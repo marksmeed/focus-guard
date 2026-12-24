@@ -43,7 +43,8 @@ public static class SiteListLook
         if (GroupOf(host, lists) is not { } listed) return new() { Answer = $"{site} isn’t in this group, or in any other." };
         if (listed != group) return new() { Answer = $"{site} isn’t in this group. It’s in {listed.Name}." };
         var row = Row(config, engine, site, SiteNames.Display(site), new() { site });
-        return new() { Sites = new() { row }, Answer = row.ListName is null ? $"{site} is in this group, but its own setting is used instead." : $"{site} is in this group." };
+        return new() { Sites = new() { row }, Answer = $"{site} is in this group" +
+            (row.ListName is not null ? "." : row.RuleId is not null ? ", but its own setting is used instead." : $", but your setting for {string.Join(", ", row.Domains)} is used instead.") };
     }
 
     /// <summary>The group a website is listed in, whatever a parent has chosen for the website itself.</summary>

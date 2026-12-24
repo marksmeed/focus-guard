@@ -72,6 +72,7 @@ public class SiteListLookTests
         var found = Look("dating", "part.whole.example", SiteRules.Set(Config(), "whole.example", Group.Always));
         Assert.True(found.Sites.Single() is { Group: Group.Always, RuleId: null });
         Assert.Equal(new[] { "whole.example" }, found.Sites.Single().Domains);
+        Assert.Equal("part.whole.example is in this group, but your setting for whole.example is used instead.", found.Answer);
     }
 
     [Fact]

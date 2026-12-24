@@ -368,6 +368,7 @@ Extra 'site-group-short-own' {
 Extra 'site-group-long' { OpenSiteGroup 'Dating' 205 }
 Extra 'site-group-long-found' { Press $panel 'Type a website, e.g. example.com'; Keys 'tinder.com'; Press $panel 'Check' }
 Extra 'site-group-long-not' { Press $panel 'Type a website, e.g. example.com'; Keys '^a'; Keys 'chess.com'; Press $panel 'Check' }
+Extra 'site-group-long-own' { OpenSiteGroup 'Social media' 200; Press $panel 'Type a website, e.g. example.com'; Keys 'facebook.com'; Press $panel 'Check' }
 Press $panel 'Websites'
 Press $panel 'Search websites'; Keys '^a'; Keys '{DEL}'
 
