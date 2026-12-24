@@ -22,6 +22,11 @@ internal sealed class DayWindow : ChromeForm
     private readonly FlatButton _ask = new("Ask for more time", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
     private readonly HomeworkCardView _homework;
     private readonly Panel _gap = new() { Dock = DockStyle.Top, Height = 12, BackColor = Theme.WindowBg, Visible = false };
+    /// <summary>Which child's homework is showing, when more than one uses this account. It says nothing about the rules.</summary>
+    private readonly Panel _who = new() { Location = new Point(0, 12), Size = new Size(740, 46), BackColor = Theme.WindowBg, Visible = false };
+    private readonly Segmented _children = new() { FitWords = true, Location = new Point(82, 0), AccessibleName = "Whose homework" };
+    private string _child = LastChild();
+    private StatusInfo? _status;
     private string _shown = "";
 
     /// <param name="signIn">Opens the parent PIN box, then the Parent panel.</param>
@@ -72,6 +77,18 @@ internal sealed class DayWindow : ChromeForm
         columns.Controls.Add(_left, 0, 0);
         columns.Controls.Add(_right, 1, 0);
 
+        var schoolFor = Theme.Label("School for", Theme.Body, Theme.TextSecondary);
+        schoolFor.Location = new Point(2, 7);
+        _who.Controls.AddRange(new Control[] { schoolFor, _children });
+        // Inside the gap, because a docked panel that shows up later can end up on the wrong side of its neighbour.
+        _gap.Controls.Add(_who);
+        _children.SelectionChanged += (_, _) =>
+        {
+            _child = _children.SelectedValue as string ?? "";
+            KeepChild(_child);
+            Redraw(_status);
+        };
+
         _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(20, 20, 20, 16) };
         _page.Controls.Add(columns);
         _page.Controls.Add(_homework);
@@ -109,14 +126,20 @@ internal sealed class DayWindow : ChromeForm
     /// <summary>Shows how things stand. Null when FocusGuard isn't answering.</summary>
     public void ShowStatus(StatusInfo? status)
     {
+        _status = status;
         var day = status?.Day ?? new DaySummary { Kind = "Off", Title = "Your day can’t be shown right now", Detail = "Try again in a minute." };
         var child = status is null ? null : FirstLook.Child(status);
-        var name = child is null ? "Today" : $"{FirstLook.Whose(child)} day";
+        var all = status?.HomeworkToDo;
+        var children = all?.Children ?? new();
+        // With two children on the account, its name is only one of them.
+        var name = child is null || children.Count > 1 ? "Today" : $"{FirstLook.Whose(child)} day";
         var date = DateTime.Now.ToString("dddd d MMMM, HH:mm", System.Globalization.CultureInfo.GetCultureInfo("en-GB"));
         if (_date.Text != date) _date.Text = date;
         // The status comes every few seconds: only redraw what has changed.
-        var card = status?.HomeworkToDo;
-        var shown = name + Ipc.Serialize(day) + (card is null ? "" : Ipc.Serialize(card) + ChildHomework.CheckedText(card, DateTimeOffset.Now));
+        if (children.Count > 0 && children.All(c => c.Id != _child)) _child = children[0].Id;
+        // One child on their own has everything there is, also when the other was removed.
+        var card = children.Count > 1 ? all?.For(_child) : all;
+        var shown = name + _child + string.Join("|", children.Select(c => c.Id + c.Name)) + Ipc.Serialize(day) + (card is null ? "" : Ipc.Serialize(card) + ChildHomework.CheckedText(card, DateTimeOffset.Now));
         if (_shown == shown) return;
         _shown = shown;
         _name.Text = name;
@@ -132,11 +155,39 @@ internal sealed class DayWindow : ChromeForm
         _detail.Text = day.Detail;
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
-        _homework.Set(card);
+        _who.Visible = children.Count > 1;
+        // Long names are cut when they don't all fit.
+        for (var most = ChildHomework.MaxChildName; most > 3; most--)
+        {
+            _children.SetItems(children.Select(c => (c.Name.Length <= most ? c.Name : c.Name[..(most - 1)].TrimEnd() + "…", (object)c.Id)), Math.Max(0, children.FindIndex(c => c.Id == _child)));
+            _children.Width = Math.Max(LogicalToDeviceUnits(80) * children.Count, _children.NeededWidth + LogicalToDeviceUnits(12) * children.Count);
+            if (_children.Right <= _who.Width) break;
+        }
+        _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild?.Id ?? "");
         _gap.Visible = card is not null;
         _sees.Text = day.ParentSees;
         _ask.Enabled = status?.Enabled == true;
         if (IsHandleCreated) Fit();
+    }
+
+    /// <summary>With the sign-ins, so it goes when they do.</summary>
+    public const string ChildFileName = "child.txt";
+    private static readonly string ChildFile = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard", "Homework", ChildFileName);
+
+    private static string LastChild()
+    {
+        try { return File.Exists(ChildFile) ? File.ReadAllText(ChildFile).Trim() : ""; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return ""; }
+    }
+
+    private static void KeepChild(string id)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(ChildFile)!);
+            File.WriteAllText(ChildFile, id);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // It starts with the first child next time.
     }
 
     /// <summary>Shows it again although nothing changed, so a button that said it was busy is ready again.</summary>
@@ -160,6 +211,7 @@ internal sealed class DayWindow : ChromeForm
         var most = Screen.FromControl(this).WorkingArea;
         if (_homework.Shown)
         {
+            _gap.Height = _who.Top + (_children.Count > 1 ? _who.Height : 0);
             // It scrolls when there is more than the screen has room for. On a small screen the cards below scroll first.
             var room = most.Height - height - _gap.Height;
             var least = Math.Min(_homework.Comfortable, Math.Max(_homework.Least, room + rows - LogicalToDeviceUnits(150)));

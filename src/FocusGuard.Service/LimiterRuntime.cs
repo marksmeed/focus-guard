@@ -1023,9 +1023,9 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Why the last look at a homework website didn't work, if it didn't.</summary>
-    public HomeworkProblem? HomeworkProblemOf(string source)
+    public HomeworkProblem? HomeworkProblemOf(string stamp)
     {
-        lock (_gate) return _homework.Problems.TryGetValue(source, out var problem) ? problem : null;
+        lock (_gate) return _config.HomeworkList?.Sources.FirstOrDefault(s => s.Stamp == stamp) is { } source && _homework.Problems.TryGetValue(source.Key, out var problem) ? problem : null;
     }
 
     private void SaveHomework(HomeworkBook book)
@@ -1423,6 +1423,7 @@ public sealed class LimiterRuntime
 
     /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
     private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(Config.HomeworkList?.Children.Select(c => c.Name) ?? Array.Empty<string>())
         .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());

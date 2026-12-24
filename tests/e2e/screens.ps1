@@ -386,6 +386,13 @@ Extra 'homework-list' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
+Extra 'homework-list-add-child' { Press $panel 'Add a child' } 'FocusGuard'
+Keys '{ESC}'
+Extra 'homework-list-children' {
+    $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
+    Start-Sleep 5
+}
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Extra 'holidays-empty' { Press $panel 'Holidays' }
 $today = (Get-Date).ToString('yyyy-MM-dd')
@@ -487,6 +494,18 @@ Extra 'day-homework-list' {
     Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; tasks = @(
         @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (On 1) }, @{ key = '3'; subject = 'Geography'; title = 'Label the map of rivers'; due = (On -2) }, @{ key = '2'; subject = 'History'; title = 'Finish the poster about castles'; due = (On 9) }) } } | Out-Null
     Send @{ command = 'addHomework'; homeworkTask = @{ subject = 'French'; title = 'Learn the words on page 12'; due = (On 3) } } | Out-Null
+    Start-Sleep 5
+} $day
+Extra 'day-homework-children' {
+    $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
+    Start-Sleep 5
+} $day
+# As many children as there can be, with long names: they must all fit.
+Extra 'day-homework-six-children' {
+    foreach ($name in 'Alexandra-Charlotte', 'Bartholomew James', 'Christopher-Robin', 'Wilhelmina Margaret') {
+        Send @{ command = 'setHomeworkChild'; childName = $name } | Out-Null
+    }
     Start-Sleep 5
 } $day
 Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
