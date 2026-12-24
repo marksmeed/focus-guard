@@ -8,8 +8,9 @@
       "kind": "read",
       "start": "https://www.go4schools.com/students/",
       "addresses": ["www.go4schools.com"],
-      "signIn": ["login.microsoftonline.com", "login.microsoft.com", "device.login.microsoftonline.com", "autologon.microsoftazuread-sso.com", "login.live.com"],
+      "signIn": ["login.microsoftonline.com", "login.microsoft.com", "device.login.microsoftonline.com", "autologon.microsoftazuread-sso.com", "login.live.com", "mysignins.microsoft.com"],
       "signInPath": "/sso/",
+      "signInAgain": "#microsoft-sign-in-button",
       "read": {
         "tab": "#homework-tab",
         "ready": "#homework-pane-1 table.homework-details > tbody > tr",

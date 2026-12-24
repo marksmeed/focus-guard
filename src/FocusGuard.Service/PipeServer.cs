@@ -1148,8 +1148,10 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse ChangeHomework(IpcRequest request, DateTimeOffset now)
     {
+        HomeworkProblem? before = null;
         try
         {
+            if (request.HomeworkFound is { } told) before = _runtime.HomeworkProblemOf(told.Source);
             _runtime.UpdateHomework((book, config, zone) => request switch
             {
                 { Command: IpcCommands.AddHomework, HomeworkTask: { } task } => ChildHomework.Add(book, task, now, zone),
@@ -1159,6 +1161,9 @@ public sealed class PipeServer : BackgroundService
             });
         }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        // Any program can send this, so only a website's name goes in the log, and only when something changed.
+        if (request.HomeworkFound is { Problem: { } problem } failed && problem != before)
+            _log.LogInformation("Homework from {Source} couldn't be read: {Problem}, at {At}", failed.Source, problem, failed.StoppedAt is { Length: <= 60 } at && at.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') ? at : "an unknown page");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

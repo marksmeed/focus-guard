@@ -3,7 +3,7 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>What the child can do on the "Homework to do" card.</summary>
-internal sealed record HomeworkActions(Func<IpcRequest, Task<string?>> Send, Action<HomeworkSourceInfo> SignIn, Action<HomeworkSourceInfo> TryAgain, Action<HomeworkSourceInfo> Open);
+internal sealed record HomeworkActions(Func<IpcRequest, Task<string?>> Send, Action<HomeworkSourceInfo> SignIn, Action<HomeworkSourceInfo> TryAgain, Func<string, HomeworkStep> Step, Action<HomeworkSourceInfo> Open);
 
 /// <summary>"Homework to do" on the child's page. It is hidden while a parent has the list off.</summary>
 internal sealed class HomeworkCardView : Card
@@ -71,7 +71,7 @@ internal sealed class HomeworkCardView : Card
     private void FillIn(HomeworkCard card)
     {
         _checked.Text = ChildHomework.CheckedText(card, DateTimeOffset.Now) ?? "";
-        var problems = card.Read.Select(s => (Source: s, Text: ChildHomework.ProblemText(s))).Where(p => p.Text is not null).ToList();
+        var problems = card.Read.Select(s => (Source: s, Text: ChildHomework.ProblemText(s, _do.Step(s.Stamp)))).Where(p => p.Text is not null).ToList();
         _bars.Height = problems.Count * S(BarHeight + 6);
         foreach (var (source, text) in Enumerable.Reverse(problems)) _bars.Controls.Add(Bar(source, text!));
         if (card.Rows.Count == 0)
@@ -85,21 +85,22 @@ internal sealed class HomeworkCardView : Card
 
     private Control Bar(HomeworkSourceInfo source, string text)
     {
+        var busy = !source.ParentNeeded && _do.Step(source.Stamp) is HomeworkStep.SignedIn or HomeworkStep.Checking;
+        var back = busy ? Theme.AccentLight : Theme.WarnBg;
         var bar = new Panel { Dock = DockStyle.Top, Height = S(BarHeight + 6), BackColor = Theme.CardBg, Padding = new Padding(0, 0, 0, S(6)) };
-        var inner = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WarnBg, Padding = new Padding(S(10), 0, S(6), 0) };
+        var inner = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = back, Padding = new Padding(S(10), 0, S(6), 0) };
         inner.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         inner.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         inner.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        inner.Controls.Add(new Label { Text = text, Dock = DockStyle.Fill, Font = Theme.Hint, ForeColor = Theme.Text, BackColor = Theme.WarnBg, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = Padding.Empty }, 0, 0);
-        if (!source.ParentNeeded)
+        inner.Controls.Add(new Label { Text = text, Dock = DockStyle.Fill, Font = Theme.Hint, ForeColor = Theme.Text, BackColor = back, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false, Margin = Padding.Empty }, 0, 0);
+        if (!source.ParentNeeded && !busy)
         {
             var signIn = source.Problem == HomeworkProblem.SignIn;
             var button = new FlatButton(signIn ? "Sign in" : "Try again", signIn ? FlatButton.Kind.Primary : FlatButton.Kind.Secondary) { Height = S(34), Anchor = AnchorStyles.Right, Margin = Padding.Empty, AccessibleName = $"{(signIn ? "Sign in to" : "Try again:")} {source.Provider.Name}" };
             button.Click += (_, _) =>
             {
                 if (signIn) { _do.SignIn(source); return; }
-                button.SetBusy("Trying…");
-                _do.TryAgain(source);
+                BeginInvoke(() => _do.TryAgain(source)); // It takes this button away.
             };
             inner.Controls.Add(button, 1, 0);
         }

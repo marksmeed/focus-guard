@@ -62,7 +62,21 @@ public sealed record HomeworkFound
     public string Stamp { get; init; } = "";
     /// <summary>Set instead of <see cref="Tasks"/> when the website couldn't be read.</summary>
     public HomeworkProblem? Problem { get; init; }
+    /// <summary>With a problem: the website it stopped at. Only for the service's log.</summary>
+    public string? StoppedAt { get; init; }
     public List<HomeworkTask> Tasks { get; init; } = new();
+}
+
+/// <summary>What the tray is doing about a website that the child just did something about.</summary>
+public enum HomeworkStep
+{
+    None,
+    /// <summary>They signed in, and the homework is being read.</summary>
+    SignedIn,
+    /// <summary>They pressed Try again.</summary>
+    Checking,
+    /// <summary>They signed in, and the website asked again when the homework was to be read.</summary>
+    AskedAgain,
 }
 
 /// <summary>One line of the list, in the words the child sees.</summary>
@@ -324,12 +338,17 @@ public static class ChildHomework
     }
 
     /// <summary>What the bar on the card says about a website that couldn't be read. It never suggests there is no homework.</summary>
-    public static string? ProblemText(HomeworkSourceInfo source)
+    /// <param name="step">What is happening after something the child did. It goes before how the last try went.</param>
+    public static string? ProblemText(HomeworkSourceInfo source, HomeworkStep step = HomeworkStep.None)
     {
         var name = source.Provider.Name;
         if (source.ParentNeeded) return $"{name} has changed. A parent can allow it again under Homework in the Parent panel.";
+        if (step == HomeworkStep.SignedIn) return $"You’re signed in. Getting your homework from {name} now, which can take a minute.";
+        if (step == HomeworkStep.Checking) return $"Checking {name} for your homework, which can take a minute.";
         return source switch
         {
+            { Problem: HomeworkProblem.SignIn } when step == HomeworkStep.AskedAgain => $"You signed in, but {name} asked again when FocusGuard went to get your homework. Try once more, and tell a parent if it keeps happening.",
+            { Problem: HomeworkProblem.NotRead, CheckedAt: null } => $"FocusGuard couldn’t get your homework from {name} yet. It tries again by itself, or you can press Try again.",
             { Problem: HomeworkProblem.SignIn, CheckedAt: null } => $"Sign in to {name} to see your homework from there.",
             { Problem: HomeworkProblem.SignIn } => $"{name} needs you to sign in again. There may be newer homework that isn’t on this list yet.",
             { Problem: HomeworkProblem.NotRead } => $"{name} couldn’t be checked. There may be newer homework that isn’t on this list yet.",

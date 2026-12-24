@@ -200,6 +200,37 @@ public class ChildHomeworkTests
     }
 
     [Fact]
+    public void AfterSigningInItSaysWhatIsHappening()
+    {
+        var config = On(("go4schools", null));
+        var source = Card(config, new())!.Sources[0];
+        Assert.StartsWith("You’re signed in. Getting your homework", ChildHomework.ProblemText(source, HomeworkStep.SignedIn));
+        Assert.StartsWith("Checking GO 4 Schools", ChildHomework.ProblemText(source, HomeworkStep.Checking));
+        Assert.StartsWith("You signed in, but GO 4 Schools asked again", ChildHomework.ProblemText(source, HomeworkStep.AskedAgain));
+        Assert.StartsWith("FocusGuard couldn’t get your homework", ChildHomework.ProblemText(source with { Problem = HomeworkProblem.NotRead }));
+        Assert.Contains("A parent can allow it", ChildHomework.ProblemText(source with { ParentNeeded = true }, HomeworkStep.SignedIn));
+        Assert.Null(ChildHomework.ProblemText(source with { Problem = null }));
+    }
+
+    [Theory]
+    [InlineData("www.go4schools.com", true)]
+    [InlineData(".www.go4schools.com", true)]
+    [InlineData(".go4schools.com", true)]
+    [InlineData("login.microsoftonline.com", false)]
+    [InlineData("ools.com", false)]
+    [InlineData("x.www.go4schools.com", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void OnlyTheWebsitesOwnSignInIsKept(string? domain, bool own) => Assert.Equal(own, Go.OwnsCookie(domain));
+
+    [Theory]
+    [InlineData("https://www.go4schools.com/sso/account/login?x=1", true)]
+    [InlineData("https://www.go4schools.com/students/", false)]
+    [InlineData("https://login.microsoftonline.com/sso/", false)]
+    [InlineData("", false)]
+    public void ItKnowsTheWebsitesSignInPage(string address, bool asks) => Assert.Equal(asks, Go.AsksToSignIn(address));
+
+    [Fact]
     public void ANewAddressWaitsForAParent()
     {
         var config = On(("go4schools", null));
@@ -383,7 +414,7 @@ public class ChildHomeworkTests
                  {
                      List(good, 0), List(good, kind: "ai-sites"), List(""), List($"{good},{good}"), List("null"), List(Reminder("hw.example.com", "http://hw.example.com/")), List(Reminder("hw.example.com", "https://other.example.com/")),
                      List(good.Replace("\"id\":\"a\"", "\"id\":\"../a\"")), List(good.Replace("\"subject\":\"Maths\",", "")), List(good.Replace("reminder", "read")), List(good.Replace("[\"hw", "[null,\"www.youtube.com\",\"hw")), List(good.Replace("}", ",\"signIn\":[\"login.live.com\"]}")),
-                     Json(Go with { SignIn = new() { "login.example.com" } }), Json(Go with { SignInPath = "/" }), Json(Go with { SignInPath = "/students" }), Json(Go with { Reading = Go.Reading! with { Rows = "" } }), Json(Go with { Reading = null }),
+                     Json(Go with { SignIn = new() { "login.example.com" } }), Json(Go with { SignInPath = "/" }), Json(Go with { SignInPath = null }), Json(Go with { SignIn = new() }), Json(Go with { SignInAgain = "" }), List(good.Replace("}", ",\"signInAgain\":\"#a\"}")), Json(Go with { SignInPath = "/students" }), Json(Go with { Reading = Go.Reading! with { Rows = "" } }), Json(Go with { Reading = null }),
                  }) Assert.Throws<InvalidDataException>(() => Parse(json));
         Assert.NotNull(Parse(Json(Go)));
 

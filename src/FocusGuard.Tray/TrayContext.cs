@@ -44,7 +44,7 @@ internal sealed class TrayContext : ApplicationContext
         // A double-click starts with a click, so both open the same window.
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowDay(); };
 
-        _homework.Finished += () => _day?.Redraw(_status);
+        _homework.Finished += status => _day?.Redraw(_status = status ?? _status);
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
@@ -201,9 +201,17 @@ internal sealed class TrayContext : ApplicationContext
         window.FormClosed += (_, _) =>
         {
             if (_homeworkSignIn == window) _homeworkSignIn = null;
-            if (window.SignedIn) _homework.Again(source.Stamp);
+            if (window.SignedIn) ReadHomeworkAgain(source, signedIn: true);
         };
         window.Show();
+    }
+
+    /// <summary>Reads a website now, and says so on the child's page.</summary>
+    private void ReadHomeworkAgain(HomeworkSourceInfo source, bool signedIn)
+    {
+        _homework.Again(source.Stamp, signedIn);
+        _day?.Redraw(_status);
+        _homework.Update(_status?.HomeworkToDo, looking: true, signingIn: null);
     }
 
     /// <returns>What went wrong, or null.</returns>
@@ -234,7 +242,7 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         var day = _day = new DayWindow(SignInFromDayAsync, AskFromDay,
-            new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => _homework.Again(source.Stamp), source => OpenInBrowser(source.Provider.Start)));
+            new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => ReadHomeworkAgain(source, signedIn: false), _homework.Step, source => OpenInBrowser(source.Provider.Start)));
         day.FormClosed += (_, _) => { if (_day == day) _day = null; };
         day.ShowStatus(_status);
         day.Show();
