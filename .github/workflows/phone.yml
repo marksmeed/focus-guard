@@ -93,7 +93,7 @@ jobs:
       - name: Publish
         shell: pwsh
         run: |
-          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Service -c Release -p:DefineConstants=DEBUG -o out/FocusGuard # Released versions only talk to focusguard.uk.
           dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
       - name: Lock the PC and turn its PIN off from a phone
