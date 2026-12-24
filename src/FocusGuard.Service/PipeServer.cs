@@ -1096,6 +1096,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetParentLock(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to lock or unlock it.");
+        if (on) EndPause(now);
         if (on == (_runtime.Config.ParentLock is not null)) return IpcResponse.Success(_runtime.BuildStatus(now));
         _runtime.UpdateConfig(c => c with { ParentLock = on ? new ParentLock(now, phone?.Name) : null });
         _log.LogInformation("The limited accounts were {State} {From}", on ? "locked" : "unlocked", phone is null ? "at the PC" : "from a phone");
@@ -1106,6 +1107,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetPinAtPc(IpcRequest request, DateTimeOffset now, PhoneSummary phone)
     {
         if (request.Enabled is not { } works) return IpcResponse.Fail("Say whether the PIN works on the PC.");
+        if (!works) EndPause(now);
         if (works == _runtime.Config.PinOffSince is null) return IpcResponse.Success(_runtime.BuildStatus(now));
         _runtime.UpdateConfig(c => c with { PinOffSince = works ? null : now });
         _log.LogWarning("The parent PIN was turned {State} at the PC from a phone", works ? "on" : "off");
@@ -1265,6 +1267,15 @@ public sealed class PipeServer : BackgroundService
         foreach (var declined in turnedDown)
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}{(phone is null ? "" : $", answered from {phone.Name}")}"));
         _log.LogInformation("Request for {Rules} declined", string.Join(", ", ruleIds));
+    }
+
+    /// <summary>
+    /// A pause would leave the lock without effect, and one started with a guessed PIN would carry on after the PIN is turned
+    /// off. An update needs its pause, which it ends itself within a minute or so.
+    /// </summary>
+    private void EndPause(DateTimeOffset now)
+    {
+        if (_runtime.InMaintenance(now) && _runtime.UpdatingTo is null) EndMaintenance(now);
     }
 
     private IpcResponse EndMaintenance(DateTimeOffset now)

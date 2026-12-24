@@ -134,6 +134,8 @@ public static class PhoneSnapshots
         // Always there, so the app knows that this PC can do it.
         parentLock = new { on = s.ParentLock is not null, at = s.ParentLock?.At, by = s.ParentLock?.By },
         pinOff = s.PinOff,
+        // Nothing is enforced meanwhile, not even that lock.
+        paused = s.MaintenanceUntil is { } paused ? new { until = paused, updating = s.UpdatingTo is not null } : null,
         seriousBlocked = s.SeriousBlocked ? true : (bool?)null,
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
