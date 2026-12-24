@@ -133,6 +133,7 @@ internal sealed class HomeworkListPage : Card
         text.Controls.Add(Theme.Label(
             used?.ParentNeeded == true ? $"This has changed since you added it. {(website.IsRead ? $"FocusGuard would read it, and open {string.Join(", ", website.AllAddresses())}" : "It would be a weekly reminder")}. Nothing happens until you allow that."
             : missing ? "This PC needs Microsoft Edge WebView2 to read this website. It is free, from Microsoft. Open this page again afterwards."
+            : who is not null && used is not null ? (website.IsRead ? $"Read about once an hour. {who} signs in from the page behind the shield icon." : "A reminder every week, on the day it is due.")
             : website.IsRead ? "FocusGuard reads the list about once an hour. Your child signs in once, from their own page, on the website itself. FocusGuard doesn’t keep the password, and it can’t change anything there."
             : "A reminder every week, on the day it is due. FocusGuard doesn’t look at this website.", Theme.Body, Theme.TextSecondary));
         row.Controls.Add(text, 0, 0);
@@ -200,7 +201,7 @@ internal sealed class HomeworkListPage : Card
 /// <summary>Asks what a child who shares the account is called, and with the second child also the first.</summary>
 internal sealed class ChildNameDialog : StyledDialog
 {
-    private readonly TextBox _first = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxChildName, AccessibleName = "The child whose homework is there now" };
+    private readonly TextBox _first = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxChildName, AccessibleName = "First child (keeps what is on the list now)" };
     private readonly TextBox _name = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxChildName };
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
@@ -213,7 +214,7 @@ internal sealed class ChildNameDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         _name.Text = name;
-        _name.AccessibleName = askFirst ? "The other child" : "Name";
+        _name.AccessibleName = askFirst ? "Second child" : "Name";
         void Field(TextBox box)
         {
             Body.Controls.Add(Theme.Label(box.AccessibleName!, Theme.Hint, Theme.TextSecondary));

@@ -472,13 +472,13 @@ Extra 'day-homework-list' {
     Send @{ command = 'addHomework'; homeworkTask = @{ subject = 'French'; title = 'Learn the words on page 12'; due = (On 3) } } | Out-Null
     Start-Sleep 5
 } $day
-Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
-Keys '{ESC}'
 Extra 'day-homework-children' {
     $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
     Start-Sleep 5
 } $day
+Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
+Keys '{ESC}'
 # ---- Setup removes FocusGuard, with a sign-in to a homework website still there
 [Win]::Close([Win]::Find($day))
 $signIns = Join-Path $env:LOCALAPPDATA 'FocusGuard\Homework'
