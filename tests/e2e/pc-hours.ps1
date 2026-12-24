@@ -120,6 +120,32 @@ Start-Sleep 5
 Check 'The screen stays on' 1 { (SessionState) -eq 'Active' }
 Picture 'allowed'
 
+# ---- A parent locks it by hand: at once, with no hours set, and with blocking off
+# Before the parts below, which leave Windows' own lock on, where there is nothing left to lock.
+Send @{ command = 'clearOverrides' } | Out-Null
+Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
+Send @{ command = 'setEnabled'; enabled = $false } | Out-Null
+Check 'Signed in, unlocked, with no hours set' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime -and -not (Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) }
+Check 'Locking it needs the PIN' 1 { -not (Send @{ command = 'setParentLock'; pin = ''; enabled = $true }).ok }
+Check 'Turning the PIN off can only be done from a phone' 1 { -not (Send @{ command = 'setPinAtPc'; enabled = $false }).ok -and -not (Status).pinOff }
+$locks = LocksSeen
+Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
+Check 'A parent locks it: no notice, also with blocking off' 10 { LockedSince $locks }
+Check 'The child cannot ask for time instead' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
+SignIn
+Check 'Signed back in: the screen is covered again' 15 { $t = (Status).pcTime; $t.signedInOutside -and $t.byParent }
+Start-Sleep 5
+Picture 'cover-by-parent'
+Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
+Check 'Unlocked with the PIN: the cover goes' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $s.parentLock }
+Start-Sleep 5
+Check 'The screen stays on after unlocking' 1 { (SessionState) -eq 'Active' }
+# Back to how it was.
+Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
+Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; schedule = $later } } | Out-Null
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
+Check 'Hours are back on, with time allowed' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
+
 # ---- Ending FocusGuard during the minute of notice doesn't give another one
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Extra time ended early: a warning again' 5 { (Status).pcTime }
@@ -165,25 +191,12 @@ schtasks /delete /tn FgAgain /f | Out-Null
 
 Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
 
-# ---- A parent locks it by hand: at once, with no hours set, and with blocking off
-SignIn
-Check 'Signed in with no hours set' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime }
-Check 'Locking it needs the PIN' 1 { -not (Send @{ command = 'setParentLock'; pin = ''; enabled = $true }).ok }
-Check 'Turning the PIN off can only be done from a phone' 1 { -not (Send @{ command = 'setPinAtPc'; enabled = $false }).ok -and -not (Status).pinOff }
-Send @{ command = 'setEnabled'; enabled = $false } | Out-Null
-$locks = LocksSeen
+# ---- A parent's lock is still there after FocusGuard was ended
 Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
-Check 'A parent locks it: no notice, also with blocking off' 10 { LockedSince $locks }
-Check 'The child cannot ask for time instead' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
-Start-Sleep 5
-SignIn
-Check 'Signed back in: the screen is covered again' 15 { $t = (Status).pcTime; $t.signedInOutside -and $t.byParent }
-Start-Sleep 5
-Picture 'cover-by-parent'
+Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'enforcer' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Start-Sleep 2
+Check "FocusGuard ended: a parent's lock is still on when it is back" 35 { try { $s = Status; $s.parentLock -and -not $s.pcAllowed } catch { $false } }
 Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
-Check 'Unlocked with the PIN: the cover goes' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $s.parentLock }
-Start-Sleep 5
-Check 'The screen stays on after unlocking' 1 { (SessionState) -eq 'Active' }
 
 Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
 Stop-Job $watch
