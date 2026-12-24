@@ -31,14 +31,15 @@ public class PcMakerTests
     public void OnlyOneThatStaysOpenAnywayGetsTheAdviceToLeaveIt()
     {
         var item = new FoundItem { PcMaker = "HP", What = ProgramGuide.UnknownText };
-        Assert.Equal("From HP, the maker of this PC. It may have come with the PC.", PcMaker.Line(item));
-        Assert.Equal("From HP, the maker of this PC. It may have come with the PC. If you’re not sure, leave it open.", PcMaker.Line(item with { StaysOpen = true }));
-        Assert.DoesNotContain("leave it open", PcMaker.Line(item with { StaysOpen = true, Decided = true }));
+        Assert.Equal("From HP, the maker of this PC. It may have come with the PC.", PcMaker.Line(item, false));
+        Assert.Equal("From HP, the maker of this PC. It may have come with the PC. If you’re not sure, leave it open.", PcMaker.Line(item with { StaysOpen = true }, false));
+        Assert.DoesNotContain("leave it open", PcMaker.Line(item with { StaysOpen = true, Decided = true }, false));
         Assert.Equal("From HP, the maker of this PC", PcMaker.Short(item with { Known = true, What = ProgramGuide.NotFoundOutText }));
+        Assert.DoesNotContain("leave it open", PcMaker.Line(item with { StaysOpen = true }, closed: true)); // Blocking is on, so it is closed.
         // One that is explained keeps its own words.
         var known = item with { Known = true, What = "Finds and fixes problems on an HP PC." };
         Assert.Null(PcMaker.Short(known));
-        Assert.Equal("From HP, the maker of this PC.", PcMaker.Line(known));
-        Assert.Null(PcMaker.Line(item with { PcMaker = null }));
+        Assert.Equal("From HP, the maker of this PC.", PcMaker.Line(known, false));
+        Assert.Null(PcMaker.Line(item with { PcMaker = null }, false));
     }
 }

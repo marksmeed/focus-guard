@@ -34,9 +34,10 @@ public static class PcMaker
     public static string? Short(FoundItem item) => item.PcMaker is { } maker && Unexplained(item) ? $"From {maker}, the maker of this PC" : null;
 
     /// <summary>What the tip says. Only a program that already stays open while unsorted gets the advice to leave it.</summary>
-    public static string? Line(FoundItem item) => item.PcMaker is not { } maker ? null :
+    /// <param name="closed">Blocking is on and closes it now, so there is nothing to leave open.</param>
+    public static string? Line(FoundItem item, bool closed) => item.PcMaker is not { } maker ? null :
         $"From {maker}, the maker of this PC." +
-        (!Unexplained(item) ? "" : " It may have come with the PC." + (item is { StaysOpen: true, Decided: false } ? " If you’re not sure, leave it open." : ""));
+        (!Unexplained(item) ? "" : " It may have come with the PC." + (!closed && item is { StaysOpen: true, Decided: false } ? " If you’re not sure, leave it open." : ""));
 
     private static bool Unexplained(FoundItem item) => !item.Known || item.What == ProgramGuide.NotFoundOutText;
 }

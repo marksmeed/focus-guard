@@ -358,7 +358,7 @@ internal sealed class AppList : UserControl
         if (app.Unchecked) lines.Add("It was running when FocusGuard checked, so it stays open until it’s sorted.");
         if (!Websites && ItemFor(app) is { } item)
         {
-            if (PcMaker.Line(item) is { } from) lines.Insert(0, from);
+            if (PcMaker.Line(item, IsClosedForNow(app, BlockingOn)) is { } from) lines.Insert(0, from);
             if (item.What.Length > 0) lines.Insert(0, item.What);
             if (!item.Decided && UnknownPrograms.Clues(item.Send) is { } clues) lines.Insert(Math.Min(1, lines.Count), clues);
             if (item.Company is { } company) lines.Add($"Signed by {company}");
