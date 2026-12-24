@@ -10,6 +10,12 @@ const folder = process.argv[2] ?? new URL('../../phone', import.meta.url).pathna
 const pictures = process.argv[3];
 const TYPES = { '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.html': 'text/html', '.svg': 'image/svg+xml', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 
+/** A later version, whose app.js can't start with the link.js before it. */
+const VERSION2 = {
+  'sw.js': text => text.replace(/focusguard-\d+/, 'focusguard-9999'),
+  'link.js': text => `${text}\nexport const version = 2;`,
+  'app.js': text => `import { version } from './link.js';\n${text}\ndocument.documentElement.dataset.version = version;`,
+};
 /** Each check has its own website. site.trouble says, for a file name: 'hang', a status number, or null when nothing is wrong. */
 const website = async site => {
   const server = createServer(async (req, res) => {
@@ -19,7 +25,8 @@ const website = async site => {
     const wrong = site.trouble?.(file);
     if (wrong === 'hang') return;
     if (wrong) { res.writeHead(wrong).end('busy'); return; }
-    try { res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }).end(await readFile(join(folder, file))); }
+    const changed = site.version2 && VERSION2[file];
+    try { res.writeHead(200, { 'Content-Type': TYPES[extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache' }).end(changed ? changed(await readFile(join(folder, file), 'utf8')) : await readFile(join(folder, file))); }
     catch { res.writeHead(404).end(); }
   });
   await new Promise(done => server.listen(0, done));
@@ -47,7 +54,7 @@ const connect = page => page.evaluate(async () => {
 });
 
 let bad = 0;
-async function check(name, { before, then, expect, within, connected = true, relay, unlock }) {
+async function check(name, { before, then, expect, within, connected = true, relay, unlock, never }) {
   const site = {};
   const server = await website(site);
   const home = `http://localhost:${server.address().port}/app/`;
@@ -65,10 +72,43 @@ async function check(name, { before, then, expect, within, connected = true, rel
   site.relay = relay;
   page.goto(home).catch(() => {});
   if (unlock && await shows(page, LOCKED, 5)) { await page.fill('#lock input', '1234'); await page.click('#lock .primary'); }
-  const took = await shows(page, expect, within);
+  let took = await shows(page, never ? new RegExp(`${expect.source}|${never.source}`) : expect, within);
+  if (never?.test(await words(page))) took = null;
   if (took === null) bad++;
   console.log(`${took === null ? 'FAIL' : 'ok  '} ${name}: ${took === null ? `after ${within} s it shows ${JSON.stringify((await words(page)).slice(0, 120))}` : `${took.toFixed(1)} s`}`);
   if (pictures) await page.screenshot({ path: join(pictures, `${name.replace(/\W+/g, '-')}.png`), timeout: 5000 }).catch(() => {});
+  await context.close();
+  server.close();
+  server.closeAllConnections();
+}
+
+/** A new version arrives while the connection is bad. It must open every time, and end up all new. */
+async function newVersion() {
+  const site = {};
+  const server = await website(site);
+  const home = `http://localhost:${server.address().port}/app/`;
+  const context = await browser.newContext();
+  const visits = [];
+  const visit = async () => {
+    const page = await context.newPage();
+    page.goto(home).catch(() => {});
+    const opened = await shows(page, /Connect to your child/, 5) !== null;
+    visits.push(opened ? await page.evaluate(() => document.documentElement.dataset.version ?? '1') : 'white');
+    await page.waitForTimeout(1500); // Long enough to save a new version.
+    await page.close();
+  };
+  await visit();
+  site.version2 = true;
+  site.trouble = f => f === 'link.js' ? 'hang' : null;
+  await visit();
+  site.trouble = null;
+  server.closeAllConnections();
+  for (let i = 0; i < 3; i++) await visit();
+  site.trouble = () => 'hang';
+  await visit();
+  const ok = !visits.includes('white') && visits.slice(-2).join() === '2,2';
+  if (!ok) bad++;
+  console.log(`${ok ? 'ok  ' : 'FAIL'} A new version on a bad connection: versions seen ${visits.join(', ')}`);
   await context.close();
   server.close();
   server.closeAllConnections();
@@ -90,6 +130,12 @@ await Promise.all([
 }, expect: LOCKED, within: 6 }),
   check('Saved data never answers', { before: () => { IDBFactory.prototype.open = () => ({}); }, expect: STUCK, within: 16 }),
   check('A script is broken', { before: () => Object.defineProperty(window, 'device', { get: () => undefined, set() {} }), expect: STUCK, within: 6 }),
+  check('An alert is tapped before the lock is read', { before: () => {
+    const real = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (...all) { return all[0] === 'app' ? { objectStore: () => ({ get: () => ({}) }) } : real.apply(this, all); };
+    setTimeout(() => { location.hash = '#requests/a'; }, 1000);
+  }, expect: STUCK, never: /Choose a phone PIN/, within: 12 }),
+  newVersion(),
   check('Removed on the PC, then unlocked', { relay: 'gone', unlock: true, expect: /Connect to your child/, within: 5 }),
 ]);
 await browser.close();

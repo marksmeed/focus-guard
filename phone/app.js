@@ -1426,12 +1426,19 @@ function go(hash) {
 }
 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (screen === 'welcome' || (screen === 'setup' && !pcs.length && root.querySelector('.steps'))) welcome(); });
+let ready = false; // Until the lock is up, nothing else may put a screen up. begin() reads the address itself.
 addEventListener('hashchange', () => {
+  if (!ready) return;
   const code = readCode(location.hash);
   if (code && iPhone && !installed) location.reload(); // for manifest.js
   else if (code) arrive(code); else go(location.hash);
 });
-navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string') { closeSheet(); go(e.data.go); } });
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (typeof e.data?.go !== 'string') return;
+  if (!ready) { history.replaceState(null, '', e.data.go); return; }
+  closeSheet();
+  go(e.data.go);
+});
 
 /**
  * Opened by the phone's own camera app, or from an iPhone's Home Screen with the code that was scanned before (manifest.js).
@@ -1449,7 +1456,11 @@ async function begin() {
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e));
   canUseFace().then(yes => { faceReady = yes; if (screen === 'settings') refresh(); }); // Not waited for: some phones are slow to say.
   window.opening?.step('opening your saved PCs');
-  try { pcs = await loadPcs(); await loadLock(); }
+  try {
+    const saved = await loadPcs();
+    await loadLock(); // Before the PCs are used, or it looks as if no phone PIN has been chosen yet.
+    pcs = saved;
+  }
   catch (e) {
     if (e.code === 'slow') throw e;
     window.opening?.done();
@@ -1460,6 +1471,7 @@ async function begin() {
   faceDropped = await dropOldFace().catch(() => true); // It isn't used either way.
   window.opening?.step('drawing the screen');
   lockApp();
+  ready = true;
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
   if (code && !usedUp(code)) arrive(code);

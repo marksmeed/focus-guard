@@ -20,12 +20,24 @@
   // Only slow: the app may still open, and then it draws over this.
   const timer = setTimeout(() => document.getElementById('app')?.replaceChildren(message('It’s taking longer than it should.', step)), SLOW);
 
+  /** Lets a new version that has been saved take over, now that this page has all its files or has given up. */
+  async function useNewest() {
+    const worker = await navigator.serviceWorker?.getRegistration();
+    const tell = () => worker.waiting?.postMessage('take over');
+    if (!worker) return;
+    tell();
+    const watch = () => worker.installing?.addEventListener('statechange', tell);
+    watch();
+    worker.addEventListener('updatefound', watch);
+  }
+
   /** Opening again is what puts most problems right, so that is tried once before asking. */
   function failed(why) {
     if (finished) return;
     finished = true;
     clearTimeout(timer);
     console.warn('Opening failed:', step, why);
+    useNewest().catch(() => {});
     try {
       if (!(Date.now() - Number(sessionStorage.reloadedAt ?? 0) < RELOADED_LATELY)) {
         sessionStorage.reloadedAt = Date.now();
@@ -44,5 +56,5 @@
       failed(e.error ?? e.message);
   }, true);
 
-  window.opening = { step: name => { step = name; }, failed, done: () => { finished = true; clearTimeout(timer); } };
+  window.opening = { step: name => { step = name; }, failed, done: () => { finished = true; clearTimeout(timer); useNewest().catch(e => console.warn(e)); } };
 })();
