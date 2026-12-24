@@ -31,8 +31,7 @@ public static class Watch {
       if (t.ToString().StartsWith("FocusGuard") && t.ToString().EndsWith("Parent")) { found = h; return false; }
       return true; }, IntPtr.Zero);
     return found; }
-  class Click { public double At, First = -1, Last = -1, Cpu, Cpu0, All, All0; public int Y; public List<string> Steps = new List<string>(); }
-  static double AllCpu() { double s = 0; foreach (var p in Process.GetProcesses()) { try { s += p.TotalProcessorTime.TotalMilliseconds; } catch { } } return s; }
+  class Click { public double At, First = -1, Last = -1, Cpu, Cpu0; public int Y; public List<string> Steps = new List<string>(); }
   public static string Run(string name, int wait, int length) {
     SetProcessDPIAware();
     var o = new StringBuilder(); var c = Stopwatch.StartNew(); IntPtr h;
