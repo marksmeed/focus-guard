@@ -150,6 +150,7 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         _status = response.Status;
+        PinPromptDialog.PinOff = _status.PinOff;
         _day?.ShowStatus(_status);
         ShowHomework(_status.HomeworkToDo);
         _historyItem.Visible = _status.SiteHistoryOn;
@@ -340,7 +341,7 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
     private void ShowPcTime(PcTimeLeft? time)
     {
-        if (time is not { SignedInOutside: true })
+        if (time is not { SignedInOutside: true } || _pcCover?.IsAbout(time) == false)
         {
             _pcCover?.Finish();
             _pcCover = null;
@@ -431,7 +432,7 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            _status is { PinOff: true } ? why : $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }

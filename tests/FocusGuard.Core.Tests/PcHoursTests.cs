@@ -1,3 +1,4 @@
+using System.Text.Json;
 using FocusGuard.Core;
 
 namespace FocusGuard.Core.Tests;
@@ -92,6 +93,40 @@ public class PcHoursTests
         Assert.Equal((PcLockStep.Warn, TimeSpan.FromMinutes(1)), (warn.Step, warn.Left));
         Assert.Equal(PcLockStep.Warn, t.Check("sam", true, false, null, Minute).Step);
         Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, Minute + Second).Step);
+    }
+
+    [Fact]
+    public void AParentsOwnLockHoldsWhateverElseIsAllowed()
+    {
+        var locked = new LimiterConfig { Enabled = false, ParentLock = new ParentLock(At(3), "Mark's phone") };
+        Assert.False(new RuleEngine(locked, new LimiterState()).PcAllowed(At(12)));
+        var free = new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.FreeTime, Until = At(20) }, new Override { Kind = OverrideKind.UnlockItem, RuleId = PcHours.RuleId, Until = At(20) } } };
+        var engine = new RuleEngine(locked with { Enabled = true, PcHours = NineToEight }, free);
+        Assert.False(engine.PcAllowed(At(12)));
+        Assert.Null(engine.PcAllowedUntil(At(12), TimeSpan.FromMinutes(10)));
+        Assert.Null(engine.PcOpensAt(At(12))); // It has no end of its own.
+        Assert.Equal(locked.ParentLock, JsonSerializer.Deserialize<LimiterConfig>(Store.ToJson(locked), Store.JsonOptions)!.ParentLock); // Kept over a restart.
+    }
+
+    [Fact]
+    public void AParentsOwnLockGivesNoNoticeButStillRoomForThePin()
+    {
+        var t = new PcLockTracker();
+        t.Check("sam", true, true, null, 0);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, Second, atOnce: true).Step);
+        t.Check("sam", false, false, null, 2 * Second, atOnce: true);
+        var cover = t.Check("sam", true, false, null, 3 * Second, atOnce: true); // signed straight back in
+        Assert.Equal((PcLockStep.Cover, PcLockTracker.CoverTime), (cover.Step, cover.Left));
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, 3 * Second + Minute, 3 * Second + Minute, atOnce: true).Step);
+    }
+
+    [Fact]
+    public void AParentsOwnLockCutsAWarningShort()
+    {
+        var t = new PcLockTracker();
+        t.Check("sam", true, true, null, 0);
+        Assert.Equal(PcLockStep.Warn, t.Check("sam", true, false, null, Second).Step); // free time ended early
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, 2 * Second, atOnce: true).Step);
     }
 
     /// <summary>Signs in, uses up the cover, and signs out or locks. Returns when it ended.</summary>

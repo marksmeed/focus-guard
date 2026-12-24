@@ -289,6 +289,7 @@ public sealed class UpdateService : BackgroundService
         var newExe = Path.Combine(staging, "FocusGuard.Service.exe");
         if (!File.Exists(newExe)) throw new InvalidDataException("The update has no FocusGuard.Service.exe.");
 
+        _runtime.UpdatingTo = manifest.Version; // Before the pause, so that nothing takes it for one a parent started.
         // Pause the watchdogs so they don't restart the services while the new version swaps the files.
         _runtime.UpdateState(s => s with { MaintenanceUntil = TrustedClock.Now.AddMinutes(10) });
         ServiceSecurity.Apply(ServiceSecurity.Default, _log);
@@ -296,7 +297,6 @@ public sealed class UpdateService : BackgroundService
         var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
         _log.LogWarning("Installing FocusGuard {Version}; the services will restart", manifest.Version);
         _runtime.UpdateStatus = $"Installing version {manifest.Version}. FocusGuard will close and open again in about a minute.";
-        _runtime.UpdatingTo = manifest.Version;
         // Give the tray a moment to see this and tell the parent what is about to happen.
         await Task.Delay(TimeSpan.FromSeconds(4), ct);
         try

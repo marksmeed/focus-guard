@@ -42,6 +42,16 @@ internal static class Program
         SaveWhole("now-changes-narrow");
         form.Size = size;
         form.ShowStatus(status);
+        // Locked by a parent, with a long phone name, and the PIN box while the PIN is turned off.
+        form.ShowStatus(status with { ParentLock = new ParentLock(DateTimeOffset.Now.AddDays(-1), "Alexandrina-Maximiliana’s iPhone"), PcAllowed = false });
+        SaveWindow("now-locked", form);
+        form.Size = form.MinimumSize;
+        SaveWindow("now-locked-narrow", form, check: false);
+        form.Size = size;
+        form.ShowStatus(status);
+        PinPromptDialog.PinOff = true;
+        using (var off = new PinPromptDialog(null)) { off.Show(); SaveWindow("pin-off", off); }
+        PinPromptDialog.PinOff = false;
         // Learning mode: the Now page while it lasts and at its end, and what was found.
         var all = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
         var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), NeedYou = 5 } };
@@ -426,6 +436,17 @@ internal static class Program
                 Bigger(cover.Controls.OfType<SkyCard>().Single());
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
                 if (area.Width >= 1280) SaveWindow("cover-parent-150" + name, cover);
+                cover.Finish();
+            }
+            // A parent's own lock, and with the PIN turned off as well.
+            foreach (var off in new[] { false, true })
+            {
+                var end = (off ? "-pin-off" : "") + name;
+                using var cover = new PcCover(new PcTimeLeft(48, true, null, ByParent: true, PinOff: off), "Sam", () => day.AddHours(16.5));
+                cover.Show();
+                if (!off) SaveWindow("cover-locked" + end, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                SaveWindow("cover-locked-parent" + end, cover);
                 cover.Finish();
             }
             using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
