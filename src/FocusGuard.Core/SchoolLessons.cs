@@ -137,7 +137,9 @@ public static class SchoolLessons
         var last = today.AddDays(MostDays);
         var days = read.Where(d => d.Date >= today && d.Date <= last).DistinctBy(d => d.Date)
             .Select(d => d with { Lessons = d.Lessons.Select(l => l with { Subject = ChildHomework.Clean(l.Subject, MaxSubject), Room = ChildHomework.Clean(l.Room, MaxRoom) }).OrderBy(l => l.From).ToList() });
-        return new LessonBook { ReadAt = now, Days = days.OrderBy(d => d.Date).ToList() };
+        // When it couldn't get as far as last time, the days after that are still the best there is.
+        var end = read.Max(d => d.Date);
+        return new LessonBook { ReadAt = now, Days = days.Concat(before?.Days.Where(d => d.Date > end && d.Date <= last) ?? Array.Empty<SchoolDay>()).OrderBy(d => d.Date).ToList() };
     }
 
     /// <param name="book">Null when they haven't been read yet.</param>

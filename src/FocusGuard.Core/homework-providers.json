@@ -29,7 +29,7 @@
           "days": "#timetableContainer .card-body > div",
           "day": ".timetable-cell",
           "closed": ".timetable-cell.closed",
-          "lessons": ".timetable-cell:has(.timetable-cell-to)",
+          "lessons": ".timetable-cell:has(.timetable-cell-to), .timetable-cell:has(.timetable-subjectGroup-detail)",
           "from": "span.text-muted",
           "to": ".timetable-cell-to",
           "subject": ".timetable-subjectGroup-detail",

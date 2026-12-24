@@ -121,6 +121,18 @@ public class SchoolLessonsTests
     }
 
     [Fact]
+    public void AShorterReadKeepsTheLaterDays()
+    {
+        var config = On();
+        var (first, second) = (SchoolLessons.FromPage(Go, Usual())!, SchoolLessons.FromPage(Go, Usual("Mon, 18 Jan 2027 - Fri, 22 Jan 2027"))!);
+        var book = Take(config, new(), first.Concat(second).ToList(), At(9, 15));
+        book = Take(config, book, first.Select(d => d with { Lessons = new() }).ToList(), At(12, 15));
+        var card = Card(book, At(12, 15), config);
+        Assert.Empty(card.Today.Lessons);
+        Assert.Equal(("Monday", 2), (card.Next.Title, card.Next.Lessons.Count));
+    }
+
+    [Fact]
     public void WhatIsSentIsOnlyEverShortPlainText()
     {
         var config = On();
