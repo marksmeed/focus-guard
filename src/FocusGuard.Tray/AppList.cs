@@ -338,7 +338,7 @@ internal sealed class AppList : UserControl
         if (Explain != NewKind.None)
         {
             var about = item is null ? "FocusGuard hasn’t looked at this one yet" : Explain == NewKind.Suggested ? item.What :
-                PcMaker.Short(item) is { } from ? $"{from}. {Format.Short(item, StageOf(item))}" : Format.Short(item, StageOf(item));
+                PcMaker.Short(item) ?? Format.Short(item, StageOf(item)); // The tip has where its name has got to.
             return _sameName.Contains(NameOf(app)) ? $"{app.ExeName} · {about}" : about; // Two of one name: the file tells them apart.
         }
         if (app.StartupStopped) return $"{app.ExeName} · won't start with the PC";
