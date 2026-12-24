@@ -443,9 +443,10 @@ function Sites { (Send @{ command = 'status' }).status.siteLists }
 # A page that hasn't loaded has its address as its title. A real title can start with the site's name too.
 function OpenPage([string] $site) { [bool](Tabs | Where-Object { $_.url -match "^https?://([a-z0-9-]+\.)*$([regex]::Escape($site))/" -and $_.title -and $_.title -notmatch "^(www\.)?$([regex]::Escape($site))(/|$)" }) }
 function BlockedPage([string] $site) { [bool](Tabs | Where-Object { $_.title -match "^(www\.)?$([regex]::Escape($site))$" }) }
-function InPage([string] $url, [string] $script) {
+function InPage([string] $url, [string] $script) { Write-Host "      $(FromPage $url $script)" }
+function FromPage([string] $url, [string] $script) {
     $tab = Tabs | Where-Object { $_.url -like $url } | Select-Object -First 1
-    if (-not $tab) { Write-Host "      no tab at $url"; return }
+    if (-not $tab) { return "no tab at $url" }
     $socket = New-Object System.Net.WebSockets.ClientWebSocket
     try {
         $none = [Threading.CancellationToken]::None
@@ -454,7 +455,7 @@ function InPage([string] $url, [string] $script) {
         $socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $none).Wait(5000) | Out-Null
         $answer = New-Object byte[] 65536
         $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($answer), $none)
-        if ($got.Wait(5000)) { Write-Host "      $([Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count))" }
+        if ($got.Wait(5000)) { [Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count) }
     }
     finally { $socket.Dispose() }
 }
@@ -492,7 +493,7 @@ foreach ($search in 'www.bing.com/search?q=volcano', 'duckduckgo.com/?q=volcano'
     $engine = $search.Split('/')[0]
     Open "https://$search"
     Check "Safe search: $engine opens at its safe address" 40 { OpenPage ($engine -replace '^www\.') }
-    Start-Sleep 4
+    Check "Safe search: $engine shows results" 60 { (FromPage "https://$engine/*" "document.body.innerText.match(/volcano/gi).length > 5") -match 'true' }
     InPage "https://$engine/*" "document.title + ' | ' + document.body.innerText.replace(/\s+/g, ' ').slice(0, 700)"
 }
 Shot 'safe-search'

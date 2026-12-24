@@ -35,7 +35,12 @@ internal sealed class SitePreviewWindow : ChromeForm
         Load += async (_, _) => Show(await load());
     }
 
-    private void PlaceButton() => _show.Location = new Point((_picture.Width - _show.Width) / 2, (_picture.Height - _show.Height) / 2);
+    private void PlaceButton()
+    {
+        _show.Location = new Point((_picture.Width - _show.Width) / 2, (_picture.Height - _show.Height) / 2);
+        using var shape = Theme.Rounded(new Rectangle(1, 1, _show.Width - 2, _show.Height - 2), 6);
+        _show.Region = new Region(shape); // No pale corners on the picture.
+    }
 
     internal void Show(IpcResponse answer)
     {
