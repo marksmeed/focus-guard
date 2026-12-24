@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { v: [4abaa3e, 7e67ce7, 18b017d, here, trace] }
+      matrix: { v: [ef84557, here] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }

@@ -231,7 +231,7 @@ internal sealed class NamesList : Control
             if (i < _rows.Count - 1) g.DrawLine(border, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
 
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(AppIcons.For(item.Path, item.Name, 32), row.X + 16, row.Y + 16, 32, 32);
+            g.DrawImage(AppIcons.Soon(item.Path, item.Name, this), row.X + 16, row.Y + 16, 32, 32);
 
             var x = row.X + TextLeft;
             var width = StageBounds(row).X - x - 12;
