@@ -280,6 +280,11 @@ public sealed class RuleEngine
         return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId, AllowInHomework = choice.AllowInHomework }, listed);
     }
 
+    // The Activity page finds the setting behind a closed app by these words.
+    internal const string HomeworkReason = "Homework mode is on";
+    internal static string LimitReason(string group) => $"{group} limit reached for today";
+    internal static string TimesReason(string group) => $"Outside {group} time";
+
     /// <summary>Evaluates websites on no list as a whole.</summary>
     public Decision EvaluateUnlistedSites(DateTimeOffset now) => Evaluate(null, now, now, null, _config.SiteDefaultGroup);
 
@@ -368,7 +373,7 @@ public sealed class RuleEngine
         if (homework)
             return works
                 ? Decision.Allow(rule is { AllowInHomework: null } && GroupOf(rule) is { } allowed ? $"{allowed.Name} is allowed in homework mode" : "Allowed in homework mode", rule)
-                : Decision.Block("Homework mode is on", rule);
+                : Decision.Block(HomeworkReason, rule);
         if (mode?.Kind == OverrideKind.FreeTime)
             return Decision.Allow("Everything allowed", rule);
 
@@ -382,11 +387,11 @@ public sealed class RuleEngine
                     UsedSeconds(appGroup.Id, now) + ExtraSeconds(from, now) >= minutes * 60)
                 {
                     limitUsed = true;
-                    return Decision.Block($"{appGroup.Name} limit reached for today", rule);
+                    return Decision.Block(LimitReason(appGroup.Name), rule);
                 }
                 return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
             }
-            return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule);
+            return Decision.Block(appGroup is null ? "Outside its allowed time" : TimesReason(appGroup.Name), rule);
         }
 
         if (rule is null && IsBlockedBrowser(unlistedAppId)) return Decision.Block("Website rules don't work in this browser", null);

@@ -212,6 +212,14 @@ internal sealed class AppsPage : UserControl
         Show(View.Unsorted);
     }
 
+    /// <summary>Opens the page at one app, wherever it is sorted.</summary>
+    public void Find(string name)
+    {
+        _groups.Selected = null;
+        Show(View.All);
+        _search.Box.Text = name;
+    }
+
     private void Show(View view)
     {
         _view = view;

@@ -1955,6 +1955,8 @@ internal sealed class ParentForm : ChromeForm
         head.Controls.Add(_activitySummary);
         SetActivityFilters("Changed by FocusGuard");
         _activity.UndoClicked += async (_, entry) => await UndoAsync(entry);
+        _activity.CanOpen = entry => _last is { } status && ActivityPlaces.For(entry, status).Count > 0;
+        _activity.EntryClicked += (_, e) => OpenSetting(e.Entry, e.At);
         _activityFilter.Margin = new Padding(0, 10, 0, 10);
         _activityFilter.SelectionChanged += async (_, _) =>
         {
@@ -2106,6 +2108,34 @@ internal sealed class ParentForm : ChromeForm
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.ChangesSeen, Pin = _pin, SeenUpTo = newest });
         if (response.Ok) _changesSeenSent = newest; // One that failed is sent again at the next reload.
         if (response.Ok && response.Status is { } status) ShowStatus(status);
+    }
+
+    /// <summary>Goes to the setting behind an Activity entry, or asks which one when there are more.</summary>
+    private void OpenSetting(ActivityEntry entry, Point at)
+    {
+        if (_last is not { } status) return;
+        var places = ActivityPlaces.For(entry, status);
+        if (places.Count == 1) { GoTo(places[0]); return; }
+        if (places.Count == 0) return;
+        var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
+        foreach (var place in places) menu.Items.Add(place.Label.Replace("&", "&&"), null, (_, _) => GoTo(place));
+        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
+        menu.Show(_activity, at);
+    }
+
+    private void GoTo(SettingPlace place)
+    {
+        if (IsLocked) return; // The panel locked itself while the menu was open.
+        switch (place.Page)
+        {
+            case SettingPage.App: ShowPage("apps"); _apps.Find(place.Target!); break;
+            case SettingPage.Website: ShowPage("websites"); _websites.Find(place.Target!); break;
+            case SettingPage.GroupTimes: ShowPage("schedule"); SelectGroup(place.Target!); break;
+            case SettingPage.Homework: ShowPage("homework"); break;
+            case SettingPage.AccountHours: ShowPage("pctime"); break;
+            case SettingPage.Phones: ShowPage("phones"); break;
+        }
     }
 
     private async Task UndoAsync(ActivityEntry entry)

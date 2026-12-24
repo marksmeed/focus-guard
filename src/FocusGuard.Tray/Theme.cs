@@ -61,6 +61,7 @@ internal static class Theme
         public const string Info = "\uE946";
         public const string Search = "\uE721";
         public const string ChevronDown = "\uE70D";
+        public const string ChevronRight = "\uE76C";
         public const string Check = "\uE73E";
         public const string Unlock = "\uE785";
         public const string History = "\uE81C";

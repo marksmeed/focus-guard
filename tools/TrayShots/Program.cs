@@ -219,6 +219,32 @@ internal static class Program
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
+        // Pressing an entry goes to the setting behind it: a choice of two for a used-up limit, straight there for the rest.
+        form.ShowStatus(status with
+        {
+            Groups = all,
+            SeenApps = new() { new() { ExeName = "WhatsApp.Root.exe", DisplayName = "WhatsApp", Path = @"C:\WhatsApp.Root.exe", Starts = 1, LastSeen = now, RuleId = "wa", RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social", GroupName = "Social" } },
+            Sites = new() { new() { Site = "youtube.com", Name = "YouTube", Domains = new() { "youtube.com" }, RuleId = "yt", Group = Group.Blocked } },
+        });
+        var used = new ActivityEntry(now, ActivityType.Blocked, "WhatsApp.Root", "Social limit reached for today");
+        var links = new List<ActivityEntry>
+        {
+            used,
+            new(now.AddMinutes(-3), ActivityType.LimitReached, "Social", "Used today's 1 hour"),
+            new(now.AddMinutes(-9), ActivityType.Blocked, "YouTube", "Blocked unless a parent allows it. It's on the Parent panel's Websites page", Site: true),
+            new(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."),
+        };
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.All });
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { links, "Nothing here yet", ActivityList.NoActivity });
+        SaveWindow("activity-links", form, check: false);
+        var goTo = typeof(ParentForm).GetMethod("GoTo", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var both = ActivityPlaces.For(used, status with { Groups = all, SeenApps = new() { new() { RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social" } } });
+        goTo.Invoke(form, new object[] { both[0] });
+        SaveWindow("activity-to-times", form, check: false);
+        goTo.Invoke(form, new object[] { both[1] });
+        SaveWindow("activity-to-app", form, check: false);
+        goTo.Invoke(form, new object[] { new SettingPlace(SettingPage.Website, "", "YouTube") });
+        SaveWindow("activity-to-website", form, check: false);
         // What FocusGuard changed by itself, with Undo on what can be undone.
         var changes = new List<ActivityEntry>
         {
