@@ -35,7 +35,7 @@ with limits), which finds out what the program does and hands its answers to `se
 **Unknown websites.** A question of its own in Setup and Settings. If the parent says yes, the PC sends the name of a website that is on
 no list, such as example.com, to `server/api/sites.php`, one at a time and at most 30 a day. School, NHS and government websites, home network
 addresses, personal pages and names that hold the name of an account on the PC are never sent. The server asks Cloudflare's family filter at once, and
-the same scheduled task looks up the rest (`server/api/site-lookups.php`, only when its settings have `'sites' => true`). It then deletes the name and keeps a code and
+the same scheduled task looks up the rest (`server/api/site-lookups.php`, only once the empty file `fg-programs/sites-on` is there). It then deletes the name and keeps a code and
 one word from a fixed list. PCs collect those from `server/api/site-answers.php`, signed. An answer can close a website or ask the parent about it, never open one.
 `php server/sites-test.php` checks the server's part.
 
