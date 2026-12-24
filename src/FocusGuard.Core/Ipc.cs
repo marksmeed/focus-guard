@@ -123,6 +123,8 @@ public static class IpcCommands
     public const string SetWebsites = "setWebsites";
     /// <summary>Put a website (Site), or a ready-made group of them ("group:porn"), into a group. Needs the PIN.</summary>
     public const string SetSiteGroup = "setSiteGroup";
+    /// <summary>What is in a ready-made group (Site, "group:ai"), or whether one website (ItemName) is. Changes nothing. Needs the PIN.</summary>
+    public const string LookInGroup = "lookInGroup";
     /// <summary>Take a website off the list (RuleId). Needs the PIN.</summary>
     public const string RemoveSite = "removeSite";
     /// <summary>Choose what happens to websites on no list: Blocked (default) or Always. Needs the PIN.</summary>
@@ -258,6 +260,8 @@ public sealed record IpcResponse
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
     public List<FoundItem>? Found { get; init; }
+    /// <summary>For LookInGroup.</summary>
+    public SiteListContents? Contents { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
     /// <summary>For RequestPinReset: a code was emailed. False when the wait was started instead.</summary>

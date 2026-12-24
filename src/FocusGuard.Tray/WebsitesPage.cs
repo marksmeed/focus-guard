@@ -36,6 +36,8 @@ internal sealed class WebsitesPage : UserControl
     public Control RulesPage { get; }
     /// <summary>The strip's Change button was pressed.</summary>
     public event EventHandler? OpenRules;
+    /// <summary>The parent wants to see what is in a ready-made group.</summary>
+    public event EventHandler<SeenApp>? LookInside;
     /// <summary>"Back to websites" on the rules page.</summary>
     public event EventHandler? Back;
 
@@ -132,7 +134,7 @@ internal sealed class WebsitesPage : UserControl
         var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
         var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
         _search.Location = new Point(10, 4);
-        _search.Box.PlaceholderText = "Search websites";
+        _search.Box.PlaceholderText = _search.Box.AccessibleName = "Search websites";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
         pillRow.Controls.Add(pills);
@@ -164,6 +166,7 @@ internal sealed class WebsitesPage : UserControl
         listCard.Controls.Add(new SelectAllHeader(_list) { Dock = DockStyle.Top });
         _list.CheckedChanged += (_, _) => UpdateSelectionBar();
         _list.GroupChosen += async (_, e) => await SetAsync(new[] { e.App }, e.Group, e.GroupId);
+        _list.LookInside += (_, group) => LookInside?.Invoke(this, group);
         _list.RemoveChosen += async (_, app) => await RemoveAsync(new[] { app });
 
         var selection = Columns(Theme.CardBg);
@@ -319,11 +322,11 @@ internal sealed class WebsitesPage : UserControl
     private SeenApp AsRow(SiteListSummary l) => new()
     {
         Path = l.Id, DisplayName = l.Name, InHomework = l.InHomework, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
-        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"Ready-made group · {l.Count:N0} websites and their apps" : l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
+        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"{l.Count:N0} websites and their apps" : l.Count > 0 ? $"{l.Count:N0} websites" : "Downloads when website rules are on",
     };
 
     /// <summary>Marks a row that goes by a ready-made group and not by a rule of its own.</summary>
-    private const string InList = "*list*";
+    internal const string InList = "*list*";
 
     /// <summary>Only a website the parent (or the starter list) has a rule for can be taken off the list.</summary>
     internal static bool CanRemove(SeenApp row) => row.RuleId is not null and not InList;

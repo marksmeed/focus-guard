@@ -66,6 +66,12 @@ internal sealed class AppList : UserControl
     /// <summary>The list holds websites, not apps: the wording changes and a site can be taken off the list.</summary>
     public bool Websites { get; init; }
 
+    /// <summary>The list holds the websites inside one ready-made group: no tick boxes, and a website can go back to the group's setting.</summary>
+    public bool InsideGroup { get; init; }
+
+    /// <summary>For websites: the parent wants to see what is in a ready-made group.</summary>
+    public event EventHandler<SeenApp>? LookInside;
+
     /// <summary>For websites: the parent chose to take one off the list.</summary>
     public event EventHandler<SeenApp>? RemoveChosen;
 
@@ -108,11 +114,16 @@ internal sealed class AppList : UserControl
             _menu.Items.AddRange(new ToolStripItem[] { _afterChoices, _dontSend, _notRight });
             return;
         }
-        var remove = new ToolStripMenuItem("Remove from the list");
+        _look = new ToolStripMenuItem(LookText);
+        _look.Click += (_, _) => { if (_menuApp is { } app) LookInside?.Invoke(this, app); };
+        _menu.Items.Add(_look);
+        var remove = new ToolStripMenuItem(InsideGroup ? "Use the group’s setting" : "Remove from the list");
         remove.Click += (_, _) => { if (_menuApp is { } app) RemoveChosen?.Invoke(this, app); };
         _menu.Items.Add(remove);
     }
 
+    private const string LookText = "See what’s in it";
+    private ToolStripMenuItem _look = new();
     private ToolStripSeparator _afterChoices = new();
     private readonly ToolStripMenuItem _dontSend = new();
     private readonly ToolStripMenuItem _notRight = new("Not right?");
@@ -144,6 +155,7 @@ internal sealed class AppList : UserControl
     }
 
     private bool CanChoose(SeenApp app) => !_fixed.Contains(app.Path);
+    private bool CanTick(SeenApp app) => !InsideGroup && CanChoose(app);
 
     /// <summary>The apps on show, in order, without the ones there is nothing to choose for.</summary>
     public IReadOnlyList<SeenApp> Shown => _apps.Where(CanChoose).ToList();
@@ -234,6 +246,18 @@ internal sealed class AppList : UserControl
     private static Rectangle CheckBounds(Rectangle row) => new(row.X + 16, row.Y + (row.Height - CheckSize) / 2, CheckSize, CheckSize);
     private Rectangle MenuBounds(Rectangle row) => new(row.Right - MenuWidth - 8, row.Y + (row.Height - 32) / 2, MenuWidth, 32);
     private Rectangle PillBounds(Rectangle row) => new(row.Right - MenuWidth - 16 - PillWidth, row.Y, PillWidth, RowHeight);
+    private int IconLeft => InsideGroup ? 16 : 48;
+    private Rectangle TextBounds(Rectangle row) => new(row.X + IconLeft + 44, row.Y, PillBounds(row).X - row.X - IconLeft - 52, row.Height);
+
+    /// <summary>"See what's in it", straight after the small line of a ready-made group. Empty for any other row.</summary>
+    private Rectangle LookBounds(Rectangle row, SeenApp app)
+    {
+        if (SiteListGroups.FromId(app.Path) is null) return Rectangle.Empty;
+        int Wide(string text) => TextRenderer.MeasureText(text, Theme.Hint, Size.Empty, TextFormatFlags.NoPrefix).Width;
+        var text = TextBounds(row);
+        var width = Wide(LookText);
+        return new(text.X + Math.Max(0, Math.Min(Wide(SubFor(app)), text.Width - width)), row.Y + 27, width, row.Height - 32);
+    }
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -244,7 +268,7 @@ internal sealed class AppList : UserControl
             _hover = row;
             Invalidate();
         }
-        Cursor = row >= 0 && CanChoose(_apps[row]) && (CheckBounds(RowBounds(row)).Contains(e.Location) || MenuBounds(RowBounds(row)).Contains(e.Location))
+        Cursor = row >= 0 && CanChoose(_apps[row]) && ((CanTick(_apps[row]) && CheckBounds(RowBounds(row)).Contains(e.Location)) || LookBounds(RowBounds(row), _apps[row]).Contains(e.Location) || MenuBounds(RowBounds(row)).Contains(e.Location))
             ? Cursors.Hand : Cursors.Default;
         if (row != _tipRow)
         {
@@ -270,10 +294,19 @@ internal sealed class AppList : UserControl
         var app = _apps[i];
         var row = RowBounds(i);
         if (!CanChoose(app)) return;
-        if (e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
+        if (e.Button == MouseButtons.Left && LookBounds(row, app).Contains(e.Location))
+        {
+            LookInside?.Invoke(this, app);
+            return;
+        }
+        if (InsideGroup || e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
             _menuApp = app;
-            if (Websites) _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
+            if (Websites)
+            {
+                _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
+                _look.Visible = SiteListGroups.FromId(app.Path) is not null;
+            }
             else
             {
                 var item = ItemFor(app);
@@ -331,6 +364,7 @@ internal sealed class AppList : UserControl
             if (item is { WouldClose: true, Decided: false }) lines.Add(IsClosedForNow(app, BlockingOn) ? "It’s unsorted, so it is closed when it’s opened." : "Blocking would close this one.");
         }
         if (!CanChoose(app)) return string.Join(Environment.NewLine, lines);
+        if (InsideGroup) return string.Join(Environment.NewLine, lines);
         if (app.Starts > 0)
         {
             lines.Add($"Opened {app.Starts} time{(app.Starts == 1 ? "" : "s")}");
@@ -392,14 +426,13 @@ internal sealed class AppList : UserControl
                     g.FillRectangle(hb, row);
             if (i < _apps.Count - 1) g.DrawLine(linePen, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
 
-            if (CanChoose(app)) DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
+            if (CanTick(app)) DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
 
             var icon = AppIcons.For(app.Path, NameOf(app), 32);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(icon, row.X + 48, row.Y + (RowHeight - 32) / 2, 32, 32);
+            g.DrawImage(icon, row.X + IconLeft, row.Y + (RowHeight - 32) / 2, 32, 32);
 
-            var textX = row.X + 92;
-            var textW = PillBounds(row).X - textX - 8;
+            var (textX, textW) = (TextBounds(row).X, TextBounds(row).Width);
             var name = NameOf(app);
             var isGame = app.GroupId == "games";
             if (SiteListGroups.FromId(app.Path) is not null) isGame = false;
@@ -409,7 +442,9 @@ internal sealed class AppList : UserControl
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (isGame)
                 Theme.DrawPill(g, new Rectangle(textX + nameW + 6, row.Y + 9, 42, 18), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
-            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + 27, textW, row.Height - 32), Theme.TextSecondary,
+            var look = LookBounds(row, app);
+            if (look.Width > 0) TextRenderer.DrawText(g, LookText, Theme.Hint, look, Theme.Accent, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
+            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + 27, look.Width > 0 ? look.X - textX : textW, row.Height - 32), Theme.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (Explain == NewKind.Suggested ? TextFormatFlags.WordBreak : 0));
 
             var (fore, back, text, dashed) = PillFor(app);

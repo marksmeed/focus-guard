@@ -98,6 +98,7 @@ internal sealed class ParentForm : ChromeForm
     private TableLayoutPanel _handlingPage = null!;
     private readonly NamesPage _names;
     private readonly WebsitesPage _websites;
+    private readonly SiteGroupPage _siteGroup;
     private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
     private readonly Label _activitySummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 0, 0, 10) };
     private DateTime _activityLoaded = DateTime.MinValue;
@@ -216,6 +217,10 @@ internal sealed class ParentForm : ChromeForm
         _pages["webrules"] = _websites.RulesPage;
         _websites.OpenRules += (_, _) => ShowPage("webrules");
         _websites.Back += (_, _) => ShowPage("websites");
+        _siteGroup = new SiteGroupPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, SendAsync);
+        _pages["sitegroup"] = _siteGroup;
+        _siteGroup.Back += (_, _) => ShowPage("websites");
+        _websites.LookInside += (_, group) => { ShowPage("sitegroup"); _siteGroup.Open(group); };
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
@@ -374,7 +379,7 @@ internal sealed class ParentForm : ChromeForm
         _page = key;
         if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
         ShowNotInForce();
-        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key == "webrules" ? "websites" : key);
+        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key is "webrules" or "sitegroup" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
         if (key == "handling") _checkHint.Text = CheckHint;
@@ -1518,6 +1523,7 @@ internal sealed class ParentForm : ChromeForm
         _apps.ShowStatus(status);
         _names.ShowStatus(status);
         _websites.ShowStatus(status);
+        _siteGroup.ShowStatus(status);
         foreach (var item in _nav) if (item.Key == "apps") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
         _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
             : plan.Early ? "FocusGuard has checked the apps on this PC. Unsorted programs stay open until you press Start blocking on the Now page."
