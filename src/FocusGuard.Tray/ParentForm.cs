@@ -367,15 +367,22 @@ internal sealed class ParentForm : ChromeForm
     private void ShowPage(string key)
     {
         _idle.Reset();
-        foreach (var (k, page) in _pages) page.Visible = k == key;
-        _donateBar.Visible = key == "now";
-        _page = key;
-        if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
-        ShowNotInForce();
+        using (DrawnTogether.Begin(_contentHost))
+        {
+            // The old page goes first, so the two are never laid out side by side, and the page area is laid out once.
+            _content.SuspendLayout();
+            foreach (var (k, page) in _pages) if (k != key) page.Visible = false;
+            _pages[key].Visible = true;
+            _donateBar.Visible = key == "now";
+            _page = key;
+            if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
+            ShowNotInForce();
+            if (key == "handling") _checkHint.Text = CheckHint;
+            _content.ResumeLayout();
+        }
         foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key == "webrules" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "handling") _checkHint.Text = CheckHint;
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>

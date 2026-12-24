@@ -54,7 +54,7 @@ public static class Watch {
       BitBlt(dc, 0, 0, w, ht, screen, q.L, q.T, 0x00CC0020); Marshal.Copy(bits, a, 0, a.Length);
       if (have) { int n = 0, of = 0; for (int y = 40; y < ht - 4; y += 2) for (int x = menu; x < w - 4; x += 2) { of++; if (a[y * w + x] != b[y * w + x]) n++; }
         double pct = 100.0 * n / of; if (pct > 0.05 && now != null) { double s = c.Elapsed.TotalMilliseconds - now.At; if (now.First < 0) now.First = s; if (pct > 0.3) now.Last = s; if (now.Steps.Count < 14) now.Steps.Add((int)s + "ms:" + pct.ToString("0.0") + "%"); } }
-      var z = a; a = b; b = z; have = true; frames++; double took = c.Elapsed.TotalMilliseconds - t; if (took > slowest) slowest = took; if (took < 15) Thread.Sleep((int)(15 - took)); }
+      var z = a; a = b; b = z; have = true; frames++; double took = c.Elapsed.TotalMilliseconds - t; if (took > slowest) slowest = took; if (took < 3) Thread.Sleep(1); }
     stop = true; proc.Refresh(); if (now != null) try { now.Cpu = proc.TotalProcessorTime.TotalMilliseconds - now.Cpu0; } catch { }
     o.AppendLine("looks " + frames + " in " + (int)c.Elapsed.TotalSeconds + " s, slowest look " + (int)slowest + " ms");
     for (int i = 0; i < clicks.Count; i++) { var k = clicks[i]; double end = i + 1 < clicks.Count ? clicks[i + 1].At : c.Elapsed.TotalMilliseconds; string held = ""; lock (blocks) foreach (var x in blocks) if (x[0] + x[1] > k.At && x[0] < end) held += (int)(x[0] - k.At) + "+" + (int)x[1] + " ";

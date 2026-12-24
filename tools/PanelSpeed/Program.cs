@@ -75,6 +75,27 @@ internal static class Program
             Application.Run(form);
             return 0;
         }
+        if (args.Contains("same"))
+        {
+            // What is on the screen right after a switch, against the same page drawn again the usual way.
+            Bitmap Shot() { var b = new Bitmap(form.Width, form.Height); using var g = Graphics.FromImage(b); g.CopyFromScreen(form.Location, Point.Empty, form.Size); return b; }
+            void Settle() { for (var i = 0; i < 15; i++) { Application.DoEvents(); Thread.Sleep(20); } }
+            Cursor.Position = new Point(form.Right + 5, form.Bottom + 5);
+            foreach (var key in pages.Keys.Concat(pages.Keys))
+            {
+                show.Invoke(form, new object[] { key });
+                Thread.Sleep(40);
+                using var now = Shot();
+                Settle();
+                using var later = Shot();
+                form.Invalidate(true);
+                Settle();
+                using var usual = Shot();
+                static double Off(Bitmap a, Bitmap b) { int n = 0, of = 0; for (var y = 40; y < a.Height; y += 2) for (var x = 205; x < a.Width; x += 2) { of++; if (a.GetPixel(x, y) != b.GetPixel(x, y)) n++; } return 100.0 * n / of; }
+                Console.WriteLine($"{key,-12} at once, off by {Off(now, usual),6:0.00}%   settled, off by {Off(later, usual),6:0.00}%");
+            }
+            return 0;
+        }
         var keys = pages.Keys.ToList();
         Console.WriteLine($"{"page",-12}{"first: switch",14}{"draw",7}{"  again: switch",15}{"draw",7}{"status",9}{"draw",7}");
         var first = new Dictionary<string, (double, double)>();
