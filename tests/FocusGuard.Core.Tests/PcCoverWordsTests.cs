@@ -52,6 +52,13 @@ public class PcCoverWordsTests
     }
 
     [Fact]
+    public void A_parents_own_lock_gives_no_time()
+    {
+        var words = PcCoverWords.For(At(23, 21, 0), null, "Sam", byParent: true);
+        Assert.Equal(("A parent has locked your account", "", "Talk to them about when you can use it again"), (words.Opens, words.OpensAt, words.Note));
+    }
+
+    [Fact]
     public void The_opening_time_is_shown_in_the_same_time_zone_as_the_clock()
     {
         var now = new DateTimeOffset(2026, 7, 1, 7, 0, 0, TimeSpan.FromHours(1));

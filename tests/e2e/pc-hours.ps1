@@ -164,6 +164,27 @@ schtasks /end /tn FgAgain | Out-Null
 schtasks /delete /tn FgAgain /f | Out-Null
 
 Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
+
+# ---- A parent locks it by hand: at once, with no hours set, and with blocking off
+SignIn
+Check 'Signed in with no hours set' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime }
+Check 'Locking it needs the PIN' 1 { -not (Send @{ command = 'setParentLock'; pin = ''; enabled = $true }).ok }
+Check 'Turning the PIN off can only be done from a phone' 1 { -not (Send @{ command = 'setPinAtPc'; enabled = $false }).ok -and -not (Status).pinOff }
+Send @{ command = 'setEnabled'; enabled = $false } | Out-Null
+$locks = LocksSeen
+Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
+Check 'A parent locks it: no notice, also with blocking off' 10 { LockedSince $locks }
+Check 'The child cannot ask for time instead' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
+Start-Sleep 5
+SignIn
+Check 'Signed back in: the screen is covered again' 15 { $t = (Status).pcTime; $t.signedInOutside -and $t.byParent }
+Start-Sleep 5
+Picture 'cover-by-parent'
+Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
+Check 'Unlocked with the PIN: the cover goes' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $s.parentLock }
+Start-Sleep 5
+Check 'The screen stays on after unlocking' 1 { (SessionState) -eq 'Active' }
+
 Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
 Stop-Job $watch
 Receive-Job $watch | ForEach-Object { Write-Host "STATE $_" }

@@ -752,7 +752,9 @@ internal sealed class ParentForm : ChromeForm
         await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = MinutesOf(time) }, done);
     }
 
-    private Task EndNowAsync() => SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
+    private Task EndNowAsync() => _last is { ParentLock: not null }
+        ? SendAsync(new IpcRequest { Command = IpcCommands.SetParentLock, Enabled = false }, "Unlocked. The account can be used at its usual times.")
+        : SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
         _last is { Mode: "FreeTime", HomeworkTimeUntil: { } until } ? $"Ended. Homework mode is on until {Format.When(until)}." : "Ended. Normal rules apply again.");
 
     /// <summary>Start now on the Homework page: asks for how long.</summary>
@@ -779,7 +781,13 @@ internal sealed class ParentForm : ChromeForm
         var unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem).ToList();
         string title, sub;
         string? nextText = null;
-        if (s.Mode == "FreeTime")
+        if (s.ParentLock is { } locked)
+        {
+            _statusBadge.Set(Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg);
+            title = "Your child’s account is locked";
+            sub = $"Locked {(locked.By is { Length: > 0 } by ? $"from {by}" : "by a parent")} at {locked.At.ToLocalTime():HH:mm}{(locked.At.ToLocalTime().Date == now.Date ? "" : $" on {locked.At.ToLocalTime():dddd}")}, until a parent unlocks it. Everything open stays open.";
+        }
+        else if (s.Mode == "FreeTime")
         {
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = "Everything allowed";
@@ -847,7 +855,8 @@ internal sealed class ParentForm : ChromeForm
         ShowNotInForce();
         SetHint(_tiles[0], "Only what you’ve chosen");
         if (_statusSub.Text != sub) _statusSub.Text = sub;
-        var overrideRunning = s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
+        var overrideRunning = s.ParentLock is not null || s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
+        _endNow.SetText(s.ParentLock is null ? "End now" : "Unlock it");
         _toggle.Visible = !overrideRunning;
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
@@ -1497,6 +1506,7 @@ internal sealed class ParentForm : ChromeForm
         _last = status;
         _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
+        if (status.PinOff) Lock("The parent PIN was turned off from a phone.");
         ShowGettingStarted(status);
         ShowEmail(status);
         _allSeen = status.SeenApps;

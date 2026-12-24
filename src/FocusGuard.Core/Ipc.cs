@@ -133,6 +133,10 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Lock the limited accounts now, until a parent unlocks them, or unlock them (Enabled). Needs the PIN, or a connected phone.</summary>
+    public const string SetParentLock = "setParentLock";
+    /// <summary>Whether this PC takes the parent PIN (Enabled). Only from a connected phone.</summary>
+    public const string SetPinAtPc = "setPinAtPc";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
     /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
@@ -350,6 +354,10 @@ public sealed record StatusInfo
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>
     public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>Set while a parent has locked the limited accounts.</summary>
+    public ParentLock? ParentLock { get; init; }
+    /// <summary>A parent has stopped this PC taking the parent PIN, from their phone.</summary>
+    public bool PinOff { get; init; }
     /// <summary>App groups on set times that are closed now, and when they open again today.</summary>
     public List<ClosedGroup> ClosedNow { get; init; } = new();
     /// <summary>The next time today that a group's times open or close.</summary>

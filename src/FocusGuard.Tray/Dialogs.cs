@@ -127,6 +127,9 @@ internal sealed class PinPromptDialog : StyledDialog
 
     public string Pin => _pin.Text;
 
+    /// <summary>A parent has stopped this PC taking the PIN, from their phone, so there is no box for it. Kept up to date by the tray.</summary>
+    public static bool PinOff { get; set; }
+
     /// <param name="about">What the PIN allows, so a parent knows before typing it.</param>
     /// <remarks>With no <paramref name="about"/>, one line asks for the PIN to change the rules (the Parent panel).</remarks>
     public PinPromptDialog(string? about, string? error = null)
@@ -134,7 +137,15 @@ internal sealed class PinPromptDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        if (about is null)
+        var off = PinOff;
+        if (off)
+        {
+            var why = Theme.Label("The parent PIN is turned off on this PC. Use the FocusGuard app on your phone, or turn the PIN back on there.", Theme.Body);
+            why.MaximumSize = new Size(DialogWidth - 48, 0);
+            why.Margin = new Padding(0, 0, 0, 10);
+            Body.Controls.Add(why);
+        }
+        else if (about is null)
             Body.Controls.Add(Theme.Label("Type your parent PIN to change the rules.", Theme.Body));
         else
         {
@@ -143,14 +154,14 @@ internal sealed class PinPromptDialog : StyledDialog
             Body.Controls.Add(what);
             Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
         }
-        Body.Controls.Add(_pin);
-        if (!string.IsNullOrEmpty(error))
+        if (!off) Body.Controls.Add(_pin);
+        if (!off && !string.IsNullOrEmpty(error))
         {
             var e = Theme.Label(error, Theme.Body, Theme.Stop);
             e.MaximumSize = new Size(DialogWidth - 48, 0);
             Body.Controls.Add(e);
         }
-        var forgot = new LinkLabel { Text = "Forgot PIN?", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
+        var forgot = new LinkLabel { Text = off ? "I can't use my phone" : "Forgot PIN?", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
         forgot.LinkClicked += (_, _) =>
         {
             using var reset = new ForgotPinDialog();
@@ -159,6 +170,11 @@ internal sealed class PinPromptDialog : StyledDialog
             DialogResult = DialogResult.OK;
         };
         Body.Controls.Add(forgot);
+        if (off)
+        {
+            AcceptButton = CancelButton = AddButton("Close", FlatButton.Kind.Primary, DialogResult.Cancel);
+            return;
+        }
         var ok = AddButton("Unlock", FlatButton.Kind.Primary, DialogResult.OK);
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
         AcceptButton = ok;

@@ -474,6 +474,12 @@ public sealed class LimiterRuntime
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
 
+    /// <summary>
+    /// A parent has stopped this PC taking the parent PIN. Without a phone to turn it back on, the PIN works. Until the
+    /// phone link is ready it isn't known, so a restart is no way round it.
+    /// </summary>
+    public bool PinOff => Config.PinOffSince is not null && PhonesSource?.Invoke() is not { Count: 0 };
+
     private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
 
     /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
@@ -1637,6 +1643,8 @@ public sealed class LimiterRuntime
                 HomeworkWebsites = HomeworkProviders.Current.Providers,
                 SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
                 PcHours = _config.PcHours,
+                ParentLock = _config.ParentLock,
+                PinOff = PinOff,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
                 ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),

@@ -15,6 +15,10 @@ internal static class PcTimeRequests
     public static Task<IpcResponse> AllowAsync(int minutes, string pin) =>
         PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = PcHours.RuleId, Minutes = minutes, Pin = pin });
 
+    /// <summary>Takes off a parent's own lock.</summary>
+    public static Task<IpcResponse> UnlockAsync(string pin) =>
+        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetParentLock, Enabled = false, Pin = pin });
+
     public static string Left(int seconds) => seconds > 90 ? $"{(seconds + 59) / 60} minutes" : seconds == 1 ? "1 second" : $"{seconds} seconds";
 }
 
