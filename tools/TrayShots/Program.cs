@@ -87,7 +87,7 @@ internal static class Program
         var items = new List<FoundItem>
         {
             Item("Dolby Atmos", "Dolby Laboratories, Inc.", "Controls the sound on this PC. It came with the PC.", Advice.LeaveOpen),
-            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen),
+            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen) with { PcMaker = "HP" },
             Item("Armoury Crate", "ASUSTeK COMPUTER INC.", "Controls fans, lights and speed on ASUS gaming PCs. It can also start games, which keep their own rules.", Advice.LeaveOpen),
             Item("7-Zip", "Igor Pavlov", "An everyday tool.", Advice.LeaveOpen, "utilities"),
             Item("OMEN Gaming Hub", "HP Inc", "Controls the speed and lights on an HP gaming PC. It can also open games and play them online.", Advice.SetTimes, "games"),
@@ -99,6 +99,7 @@ internal static class Program
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
         items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
         items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
+        items.Add(Item("Device Platform", "HP Inc.", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, PcMaker = "HP", StaysOpen = true });
         // Less than a day ago, so that where each name waits a day, some still do.
         items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 2), Sent = item.Sent || item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
         SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };

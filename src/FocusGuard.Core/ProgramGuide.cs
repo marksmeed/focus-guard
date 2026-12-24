@@ -68,6 +68,8 @@ public sealed record FoundItem
     public string What { get; init; } = "";
     /// <summary>The company that signed it, if any.</summary>
     public string? Company { get; init; }
+    /// <summary>That company when it also made this PC, in short, such as "HP" (see <see cref="Core.PcMaker"/>).</summary>
+    public string? PcMaker { get; init; }
     public Advice Advice { get; init; }
     public string? GroupId { get; init; }
     public bool Known { get; init; }

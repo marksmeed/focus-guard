@@ -337,7 +337,8 @@ internal sealed class AppList : UserControl
         if (!CanChoose(app)) return item?.What ?? app.ExeName;
         if (Explain != NewKind.None)
         {
-            var about = item is null ? "FocusGuard hasn’t looked at this one yet" : Explain == NewKind.Suggested ? item.What : Format.Short(item, StageOf(item));
+            var about = item is null ? "FocusGuard hasn’t looked at this one yet" : Explain == NewKind.Suggested ? item.What :
+                PcMaker.Short(item) is { } from ? $"{from}. {Format.Short(item, StageOf(item))}" : Format.Short(item, StageOf(item));
             return _sameName.Contains(NameOf(app)) ? $"{app.ExeName} · {about}" : about; // Two of one name: the file tells them apart.
         }
         if (app.StartupStopped) return $"{app.ExeName} · won't start with the PC";
@@ -357,6 +358,7 @@ internal sealed class AppList : UserControl
         if (app.Unchecked) lines.Add("It was running when FocusGuard checked, so it stays open until it’s sorted.");
         if (!Websites && ItemFor(app) is { } item)
         {
+            if (PcMaker.Line(item) is { } from) lines.Insert(0, from);
             if (item.What.Length > 0) lines.Insert(0, item.What);
             if (!item.Decided && UnknownPrograms.Clues(item.Send) is { } clues) lines.Insert(Math.Min(1, lines.Count), clues);
             if (item.Company is { } company) lines.Add($"Signed by {company}");

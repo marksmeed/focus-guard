@@ -60,6 +60,19 @@ internal static class ProgramFiles
         return NativeMethods.TrustedPackageFolder(name) is { } folder && path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? name : null;
     }
 
+    /// <summary>What the PC says its maker is, e.g. "HP". Null when it doesn't say. Never sent anywhere.</summary>
+    public static string? PcManufacturer => Manufacturer.Value;
+
+    private static readonly Lazy<string?> Manufacturer = new(() =>
+    {
+        try
+        {
+            using var bios = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+            return bios?.GetValue("SystemManufacturer") as string;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+    });
+
     private static FileVersionInfo? VersionInfo(string path)
     {
         try { return FileVersionInfo.GetVersionInfo(path); }
