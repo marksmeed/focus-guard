@@ -61,20 +61,19 @@ public sealed class UpdateService : BackgroundService
             var reopenParent = _reopenParent;
             _reopenParent = false;
             var asked = Interlocked.Exchange(ref _listsAsked, 0) == 1;
-            if (!asked || reopenParent) due = Environment.TickCount64 + (long)CheckInterval.TotalMilliseconds;
-            // A parent can still ask for newer lists when automatic updates are off.
-            if (!_runtime.Config.AutoUpdate && asked)
-            {
-                await RefreshListsAsync(asked: true, stoppingToken);
-                continue;
-            }
+            // The full check keeps its own time, whatever else is asked for.
+            var full = reopenParent || Environment.TickCount64 >= due;
+            if (full) due = Environment.TickCount64 + (long)CheckInterval.TotalMilliseconds;
+            if (!full && !asked) continue;
             if (!_runtime.Config.AutoUpdate)
             {
+                // A parent can still ask for newer lists when automatic updates are off.
+                if (asked) await RefreshListsAsync(asked: true, stoppingToken);
                 _runtime.SettleChecked(); // The lists inside a version the parent installed can know more too.
                 continue;
             }
             await RefreshListsAsync(asked || reopenParent, stoppingToken);
-            if (asked && !reopenParent) continue; // Only the lists were asked for: the next full check keeps its time.
+            if (!full) continue;
             try
             {
                 await CheckAndInstallAsync(stoppingToken, reopenParent);

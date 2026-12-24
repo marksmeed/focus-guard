@@ -288,6 +288,8 @@ $lists = @($reply.status.lists | ForEach-Object { "$($_.name) $($_.version)" })
 Check 'the About page has the five lists' ($lists.Count -eq 5 -and -not ($lists -match ' 0$')) ($lists -join ', ')
 # "Check lists now" on the About page answers at once and finishes by itself.
 $reply = Send-FocusGuard @{ command = 'checkLists' }
+Check 'checking the lists needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'checkLists'; pin = '4821' }
 Check 'checking the lists starts straight away' ($reply.ok -and $reply.status.listsChecking) "$($reply.error)"
 for ($i = 0; $i -lt 90 -and $reply.status.listsChecking; $i++) { Start-Sleep 1; $reply = Send-FocusGuard @{ command = 'status' } }
 Check 'the list check finishes and says what it found' (-not $reply.status.listsChecking -and $reply.status.listsResult) "$($reply.status.listsResult) after $i s"

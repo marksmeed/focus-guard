@@ -146,10 +146,6 @@ public sealed class PipeServer : BackgroundService
                 _updates.CheckNow();
                 return IpcResponse.Success(_runtime.BuildStatus(now));
 
-            case IpcCommands.CheckLists:
-                _updates.CheckListsNow();
-                return IpcResponse.Success(_runtime.BuildStatus(now));
-
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:
             case IpcCommands.SetPin:
@@ -176,6 +172,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
+            case IpcCommands.CheckLists:
             case IpcCommands.StartLearning:
             case IpcCommands.EndLearning:
             case IpcCommands.KeepLearning:
@@ -227,6 +224,12 @@ public sealed class PipeServer : BackgroundService
         // A parent who sets a new PIN from their phone shouldn't then be locked out by earlier wrong guesses.
         if (request.Command == IpcCommands.SetPin && response.Ok) _runtime.PinAttempts.RecordResult(true, now);
         return response;
+    }
+
+    private IpcResponse CheckLists(DateTimeOffset now)
+    {
+        _updates.CheckListsNow();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private async Task<IpcResponse> PairPhoneAsync(IpcRequest request, CancellationToken ct)
@@ -315,6 +318,7 @@ public sealed class PipeServer : BackgroundService
             ChildSignedIn = SessionLauncher.AllSessions().Any(id => _runtime.IsSessionLimited(id) == true),
             LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now),
         },
+        IpcCommands.CheckLists => CheckLists(now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
