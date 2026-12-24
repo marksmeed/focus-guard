@@ -121,7 +121,11 @@ internal sealed class HomeworkPage : UserControl
             var room = new Size(Math.Max(200, info.ClientSize.Width - 8), 0);
             _summary.MaximumSize = _hint.MaximumSize = room;
             var height = info.Padding.Vertical + new[] { _summary, _hint }.Sum(l => l.GetPreferredSize(room).Height + l.Margin.Vertical) + LogicalToDeviceUnits(6);
-            if (info.Height != height) info.Height = height;
+            if (info.Height == height) return;
+            info.Height = height;
+            // A page shown while its parent's layout is held (ParentForm.ShowPage) misses this change, so the grid above
+            // would keep its old height and run under these lines. Lay the card out again once that is over.
+            if (info.IsHandleCreated) info.BeginInvoke(() => info.Parent?.PerformLayout());
         };
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
