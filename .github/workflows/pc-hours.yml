@@ -5,11 +5,6 @@ on:
   pull_request:
     paths: ['src/**', 'installer/**', 'tools/TrayShots/**', 'tests/e2e/pc-hours.ps1', '.github/workflows/pc-hours.yml']
   workflow_dispatch:
-    inputs:
-      show:
-        description: More pictures to print into the log, by name, separated by commas
-        required: false
-        default: ''
 
 # A newer push makes an unfinished run pointless.
 concurrency:
@@ -33,17 +28,11 @@ jobs:
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
       - name: Draw the account hours settings
         shell: pwsh
-        env:
-          SHOW: ${{ inputs.show }}
         run: |
           dotnet run --project tools/TrayShots -- out/pictures
           $code = $LASTEXITCODE
           Write-Host "SHOT pctime $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime.png')))"
           Write-Host "SHOT pctime-narrow $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime-narrow.png')))"
-          foreach ($name in "$env:SHOW".Split(',', [StringSplitOptions]::RemoveEmptyEntries)) {
-            $file = "out/pictures/$($name.Trim()).png"
-            if (Test-Path $file) { Write-Host "SHOT $($name.Trim()) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))" }
-          }
           exit $code
       - name: Check the PC's hours
         shell: pwsh
