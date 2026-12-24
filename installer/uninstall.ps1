@@ -84,6 +84,21 @@ if (-not $KeepSettings) {
     Remove-Item -Recurse -Force (Join-Path $env:ProgramData 'FocusGuard') -ErrorAction SilentlyContinue
     Remove-Item -Recurse -Force 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -ErrorAction SilentlyContinue
 }
+# The sign-ins to homework websites, in each account's own folder. A link there could point anywhere, so it is left alone.
+Get-ChildItem 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList' -ErrorAction SilentlyContinue | ForEach-Object {
+    $profileFolder = $_.GetValue('ProfileImagePath')
+    if (-not $profileFolder) { return }
+    $own = Join-Path $profileFolder 'AppData\Local\FocusGuard'
+    $signIns = Join-Path $own 'Homework'
+    if ((Test-Path $signIns) -and -not (@($own, $signIns) | Where-Object { (Get-Item $_ -Force).Attributes -band [IO.FileAttributes]::ReparsePoint })) {
+        # Its browser can take a few seconds to close after the tray has.
+        for ($try = 0; $try -lt 10 -and (Test-Path $signIns); $try++) {
+            if ($try) { Start-Sleep -Seconds 1 }
+            try { [IO.Directory]::Delete($signIns, $true) } catch { }
+        }
+        if (Test-Path $signIns) { Write-Warning "Windows wouldn't delete $signIns. Restart the PC, then delete that folder yourself." }
+    }
+}
 foreach ($mode in 'Minimal', 'Network') {
     foreach ($name in 'FocusGuard', 'FocusGuardGuard') {
         Remove-Item -Recurse -Force "HKLM:\SYSTEM\CurrentControlSet\Control\SafeBoot\$mode\$name" -ErrorAction SilentlyContinue

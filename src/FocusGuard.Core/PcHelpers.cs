@@ -150,6 +150,10 @@ public static class PcHelpers
                 path.StartsWith(Path.Combine(folders.Windows, "ImmersiveControlPanel").Replace('/', '\\') + "\\", StringComparison.OrdinalIgnoreCase));
     }
 
+    /// <summary>True for FocusGuard's own tray program, directly in its install folder.</summary>
+    public static bool IsOwnWebViewHost(string hostPath, SystemFolders folders) =>
+        string.Equals(hostPath.Replace('/', '\\'), folders.InstallDir.Replace('/', '\\').TrimEnd('\\') + @"\FocusGuard.Tray.exe", StringComparison.OrdinalIgnoreCase);
+
     private static string? BelowProgramFiles(string fullPath, SystemFolders folders)
     {
         var path = (fullPath ?? "").Replace('/', '\\');

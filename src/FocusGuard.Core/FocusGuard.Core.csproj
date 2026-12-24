@@ -12,6 +12,7 @@
     <EmbeddedResource Include="known-programs.json" LogicalName="FocusGuard.Core.known-programs.json" />
     <EmbeddedResource Include="school-sites.json" LogicalName="FocusGuard.Core.school-sites.json" />
     <EmbeddedResource Include="ai-sites.json" LogicalName="FocusGuard.Core.ai-sites.json" />
+    <EmbeddedResource Include="homework-providers.json" LogicalName="FocusGuard.Core.homework-providers.json" />
     <EmbeddedResource Include="app-categories.json" LogicalName="FocusGuard.Core.app-categories.json" />
   </ItemGroup>
 

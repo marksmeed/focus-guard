@@ -227,6 +227,9 @@ public sealed class LimiterRuntime
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
         AiSites.Use(store.LoadDownloadedAiSites());
+        HomeworkProviders.Use(store.LoadDownloadedHomeworkProviders());
+        if (_config.HomeworkList is { On: true }) _homework = ChildHomework.Keep(store.LoadHomework(), _config);
+        else if (_owner) SaveHomework(new());
         ProgramAnswers.Use(store.LoadProgramAnswers());
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
@@ -338,6 +341,7 @@ public sealed class LimiterRuntime
             new("App groups", _categories.Version, Downloaded(_categories.Version > AppCategories.BuiltIn.Version, _store.CategoriesPath)),
             new("School websites", SchoolSites.Current.Version, Downloaded(SchoolSites.Current.Version > SchoolSites.BuiltIn.Version, _store.SchoolSitesPath)),
             new("AI helpers", AiSites.Current.Version, Downloaded(AiSites.Current.Version > AiSites.BuiltIn.Version, _store.AiSitesPath)),
+            new("Homework websites", HomeworkProviders.Current.Version, Downloaded(HomeworkProviders.Current.Version > HomeworkProviders.BuiltIn.Version, _store.HomeworkProvidersPath)),
         };
     }
 
@@ -990,6 +994,41 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The homework on the child's page.</summary>
+    private HomeworkBook _homework = new();
+
+    /// <summary>Changes the settings of the homework list, and deletes the homework that no longer belongs on it.</summary>
+    public void UpdateHomeworkSettings(Func<LimiterConfig, LimiterConfig> change)
+    {
+        lock (_gate)
+        {
+            UpdateConfig(change);
+            SaveHomework(ChildHomework.Keep(_config.HomeworkList is { On: true } ? _homework : new(), _config));
+        }
+    }
+
+    public void UpdateHomework(Func<HomeworkBook, LimiterConfig, TimeZoneInfo, HomeworkBook> change)
+    {
+        lock (_gate)
+        {
+            if (_config.HomeworkList is not { On: true }) throw new ArgumentException("The homework list is off.");
+            SaveHomework(change(_homework, _config, RulesZone(_config)));
+        }
+    }
+
+    /// <summary>Why the last look at a homework website didn't work, if it didn't.</summary>
+    public HomeworkProblem? HomeworkProblemOf(string source)
+    {
+        lock (_gate) return _homework.Problems.TryGetValue(source, out var problem) ? problem : null;
+    }
+
+    private void SaveHomework(HomeworkBook book)
+    {
+        _homework = book;
+        try { _store.SaveHomework(_config.HomeworkList is { On: true } ? book : null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save the homework list"); }
+    }
+
     /// <summary>Lets one app, website or group work in homework mode, or not.</summary>
     public void SetHomeworkItem(IpcRequest request, bool allow) => UpdateConfig(c =>
     {
@@ -1594,6 +1633,8 @@ public sealed class LimiterRuntime
                 HomeworkTimeUntil = engine.HomeworkUntil(now),
                 HomeworkStartsAt = engine.HomeworkStartsAt(now),
                 Day = DaySummary.For(_config, _state, now, RulesZone(_config)),
+                HomeworkToDo = ChildHomework.Card(_config, _homework, HomeworkProviders.Current, now, RulesZone(_config)),
+                HomeworkWebsites = HomeworkProviders.Current.Providers,
                 SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
                 PcHours = _config.PcHours,
                 PcAllowed = engine.PcAllowed(now),
