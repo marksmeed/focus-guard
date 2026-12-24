@@ -71,7 +71,7 @@ internal static class Program
             show.Invoke(on, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, value) });
         }
         void Page(string name, string page = "apps") { SaveWindow(name, form, check: false); Check(name, pages[page]); }
-        UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64));
+        UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64), "Example Audio Suite", "exaudhlp.exe", "Example Audio / Telemetry / collectors", "Example Audio Service");
         FoundItem Item(string name, string company, string what, Advice advice, string? group = null, bool known = true) => new()
             { Path = $@"C:\Program Files\{name}\{name}.exe", Name = name, Company = company, What = what, Advice = advice, GroupId = group, Known = known, WouldClose = true, Send = known ? null : Sent(name) };
         var items = new List<FoundItem>
@@ -88,8 +88,9 @@ internal static class Program
         items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
         items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
+        items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
         // Less than a day ago, so that where each name waits a day, some still do.
-        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 2), Sent = item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
+        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 2), Sent = item.Sent || item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
         SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };
         SeenApp Sorted(string name, Group group, string? kind = null) => new()
         {

@@ -26,7 +26,7 @@ days. They can also let the days run. Programs nobody could say anything about s
 programs are checked first, and ones FocusGuard doesn't know stay open until they are sorted.
 
 **Unknown programs.** If the parent says yes in Setup, the PC sends the names of programs it doesn't know to
-`server/api/programs.php` within minutes: name, maker, version, kind of folder and file fingerprint, one program at a
+`server/api/programs.php` within minutes: name, maker, version, kind of folder, file fingerprint, product name, original file name, folder names and what opens it, one program at a
 time, with nothing that says whose PC it is. A name nobody has looked up starts a Claude scheduled task (`server/api/lookups.php`,
 with limits), which finds out what the program does and hands its answers to `server/api/lookup.php`. PCs collect them from
 `server/api/answers.php`. They are signed with a key that is only good for descriptions, and never leave a program open.
