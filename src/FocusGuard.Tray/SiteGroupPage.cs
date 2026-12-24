@@ -67,7 +67,8 @@ internal sealed class SiteGroupPage : UserControl
         foreach (var control in new Control[] { back, _title, _about, find, _answer, _listCard })
         {
             _rows.RowStyles.Add(control == _listCard ? new RowStyle(SizeType.Percent, 100) : new RowStyle(SizeType.AutoSize));
-            _rows.Controls.Add(control);
+            // Each in a row of its own, or a hidden one's row is taken by the next.
+            _rows.Controls.Add(control, 0, _rows.RowStyles.Count - 1);
         }
         // The text wraps at the page's width, however wide the panel is.
         _rows.SizeChanged += (_, _) => _about.MaximumSize = _answer.MaximumSize = new Size(Math.Max(200, _rows.ClientSize.Width), 0);
@@ -140,12 +141,18 @@ internal sealed class SiteGroupPage : UserControl
             .Select(AsRow).ToList());
     }
 
-    private static SeenApp AsRow(SiteSummary s) => new()
+    private static SeenApp AsRow(SiteSummary s)
     {
-        Path = s.Site, DisplayName = s.Name, ExeName = (s.RuleId is null ? "" : "Has its own setting · ") + string.Join(", ", s.Domains),
-        RuleId = s.RuleId ?? WebsitesPage.InList, RuleName = s.Name,
-        Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, InHomework = s.InHomework,
-    };
+        var own = s.ListName is null;
+        // A website whose name is its address doesn't need it twice.
+        var about = s.Domains.Count == 1 && s.Domains[0] == s.Name ? own ? "Has its own setting" : "Uses the group’s setting"
+            : (own ? "Has its own setting · " : "") + string.Join(", ", s.Domains);
+        return new()
+        {
+            Path = s.Site, DisplayName = s.Name, ExeName = about, RuleId = s.RuleId ?? WebsitesPage.InList, RuleName = s.Name,
+            Group = s.Group, GroupId = s.GroupId, GroupName = s.GroupName, GroupAlways = s.GroupAlways, InHomework = s.InHomework,
+        };
+    }
 
     private async Task SetAsync(SeenApp site, Group group, string? groupId)
     {

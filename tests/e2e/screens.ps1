@@ -359,8 +359,12 @@ function OpenSiteGroup([string] $name, [int] $right) {
 }
 Extra 'websites-group-row' { Press $panel 'Search websites'; Keys 'AI helpers' }
 Extra 'site-group-short' { OpenSiteGroup 'AI helpers' 260 }
-Extra 'site-group-short-menu' { Press $panel 'Search this group'; Keys 'chatgpt'; Press $panel 'Search this group' 330 90 }
+Extra 'site-group-short-menu' { Press $panel 'Search this group'; Keys 'chatgpt'; Press $panel 'Search this group' 310 52 }
 Keys '{ESC}'
+Extra 'site-group-short-own' {
+    Send @{ command = 'setSiteGroup'; site = 'claude.ai'; group = 'Always' } | Out-Null
+    OpenSiteGroup 'AI helpers' 260
+}
 Extra 'site-group-long' { OpenSiteGroup 'Dating' 205 }
 Extra 'site-group-long-found' { Press $panel 'Type a website, e.g. example.com'; Keys 'tinder.com'; Press $panel 'Check' }
 Extra 'site-group-long-not' { Press $panel 'Type a website, e.g. example.com'; Keys '^a'; Keys 'chess.com'; Press $panel 'Check' }
