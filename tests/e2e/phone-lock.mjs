@@ -25,6 +25,7 @@ const locked = async since => (await ask({ command: 'activity', pin: PIN })).act
 
 const offer = await ask({ command: 'pairPhone', pin: PIN });
 check('The PC gives a code for the phone', offer.ok, offer.error);
+if (offer.ok && !offer.phoneOffer.link.startsWith('http://localhost:')) { console.log('FAIL  The PC uses the real website, not the one in this test'); process.exit(1); }
 const browser = await chromium.launch({ channel: 'chrome' });
 const page = await (await browser.newContext({ viewport: { width: 390, height: 844 } })).newPage();
 page.setDefaultTimeout(30000);

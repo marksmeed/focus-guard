@@ -16,20 +16,30 @@ export const randomId = (n = 16) => encode(random(n));
 
 // ---------- Storage ----------
 
+const OPEN_WAIT = 3000;
 let opening;
 function database() {
   opening ??= new Promise((done, fail) => {
+    // An iPhone sometimes never answers. Asking again usually works.
+    let late = false;
+    const timer = setTimeout(() => { late = true; opening = null; fail(Object.assign(new Error('Saved data didn’t open'), { code: 'slow' })); }, OPEN_WAIT);
     const request = indexedDB.open('focusguard', 2);
     request.onupgradeneeded = () => {
       for (const name of ['pcs', 'app']) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
     };
-    request.onsuccess = () => done(request.result);
-    request.onerror = () => fail(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      clearTimeout(timer);
+      if (late) { db.close(); return; }
+      db.onclose = () => { opening = null; }; // The phone can cut it off while the app is in the background.
+      done(db);
+    };
+    request.onerror = () => { clearTimeout(timer); if (!late) opening = null; fail(request.error); };
   });
   return opening;
 }
 async function stored(mode, use, store = 'pcs') {
-  const db = await database();
+  const db = await database().catch(e => { if (e.code !== 'slow') throw e; return database(); });
   return new Promise((done, fail) => {
     const tx = db.transaction(store, mode);
     const request = use(tx.objectStore(store));
