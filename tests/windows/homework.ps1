@@ -194,6 +194,9 @@ Check 'no web page of FocusGuard''s own was closed' (-not (ClosedPages)) "$(Clos
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Check 'turning the list off deletes the sign-in' (Until 60 { -not (Test-Path (Join-Path $own 'Homework')) }) "$(Get-ChildItem $own -ErrorAction SilentlyContinue)"
 
+Start-Sleep 3
+Check 'and none of its web pages was closed by force' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
+
 # ---------- Signing in, on a pretend school website ----------
 # This machine now takes three addresses to be a server of its own, which signs a made-up child in the way the real ones do:
 # through Microsoft, which asks to set up a second step, and with a sign-in that ends when the browser closes.
@@ -256,6 +259,8 @@ Check 'and the older homework stays on the list' (@((Send @{ command = 'status' 
 Check 'no web page was closed while signing in' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Check 'turning it off deletes that sign-in' (Until 60 { -not (Test-Path (Join-Path $own 'Homework')) })
+Start-Sleep 3
+Check 'without closing its web pages by force' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
 Set-Content $hosts $hostsBefore -NoNewline
 Clear-DnsClientCache
 $server | Stop-Process -Force -ErrorAction SilentlyContinue
