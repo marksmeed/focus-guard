@@ -186,6 +186,13 @@ internal static class Program
         showPage.Invoke(form, new object[] { "about" });
         SaveWindow("about-lists", form, check: false);
         Check("about-lists", pages["about"]);
+        // After "Check lists now": while it looks, and the longest answer.
+        var five = status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 7, null), new("App groups", 2, null), new("School websites", 1, null), new("AI helpers", 1, null), new("Homework websites", 1, null) } };
+        form.ShowStatus(five with { ListsChecking = true });
+        SaveWindow("about-lists-checking", form, check: false);
+        form.ShowStatus(five with { ListsResult = "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites." });
+        SaveWindow("about-lists-checked", form, check: false);
+        Check("about-lists-checked", pages["about"]);
         form.ShowStatus(learning);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })

@@ -146,6 +146,10 @@ public sealed class PipeServer : BackgroundService
                 _updates.CheckNow();
                 return IpcResponse.Success(_runtime.BuildStatus(now));
 
+            case IpcCommands.CheckLists:
+                _updates.CheckListsNow();
+                return IpcResponse.Success(_runtime.BuildStatus(now));
+
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:
             case IpcCommands.SetPin:

@@ -40,63 +40,41 @@ public sealed class UpdateService : BackgroundService
         try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
 
+    private int _listsAsked;
+
+    /// <summary>Looks for newer lists straight away, and nothing else. Returns at once; the result shows in the status.</summary>
+    public void CheckListsNow()
+    {
+        _runtime.ListsChecking = true;
+        Interlocked.Exchange(ref _listsAsked, 1);
+        try { _wake.Release(); } catch (SemaphoreFullException) { }
+    }
+
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var delay = FirstCheck;
+        var due = Environment.TickCount64 + (long)FirstCheck.TotalMilliseconds;
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await _wake.WaitAsync(delay, stoppingToken); }
+            try { await _wake.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(0, due - Environment.TickCount64)), stoppingToken); }
             catch (OperationCanceledException) { break; }
-            delay = CheckInterval;
 
             var reopenParent = _reopenParent;
             _reopenParent = false;
+            var asked = Interlocked.Exchange(ref _listsAsked, 0) == 1;
+            if (!asked || reopenParent) due = Environment.TickCount64 + (long)CheckInterval.TotalMilliseconds;
+            // A parent can still ask for newer lists when automatic updates are off.
+            if (!_runtime.Config.AutoUpdate && asked)
+            {
+                await RefreshListsAsync(asked: true, stoppingToken);
+                continue;
+            }
             if (!_runtime.Config.AutoUpdate)
             {
                 _runtime.SettleChecked(); // The lists inside a version the parent installed can know more too.
                 continue;
             }
-            try
-            {
-                await RefreshAppListAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _log.LogDebug(ex, "Could not refresh the app list");
-            }
-            try
-            {
-                await RefreshKnownProgramsAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _log.LogWarning(ex, "Could not refresh the list of known programs; keeping the last good one");
-            }
-            _runtime.SettleChecked();
-            try
-            {
-                await RefreshSchoolSitesAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _log.LogWarning(ex, "Could not refresh the list of school sites; keeping the last good one");
-            }
-            try
-            {
-                await RefreshAiSitesAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _log.LogWarning(ex, "Could not refresh the list of AI helpers; keeping the last good one");
-            }
-            try
-            {
-                await RefreshHomeworkProvidersAsync(stoppingToken);
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                _log.LogWarning(ex, "Could not refresh the list of homework websites; keeping the last good one");
-            }
+            await RefreshListsAsync(asked || reopenParent, stoppingToken);
+            if (asked && !reopenParent) continue; // Only the lists were asked for: the next full check keeps its time.
             try
             {
                 await CheckAndInstallAsync(stoppingToken, reopenParent);
@@ -109,100 +87,147 @@ public sealed class UpdateService : BackgroundService
             {
                 _log.LogWarning(ex, "Update check failed");
                 _runtime.UpdateStatus = $"Couldn't check for updates at {DateTime.Now:HH:mm}; will try again later";
-                delay = TimeSpan.FromHours(1);
+                due = Environment.TickCount64 + (long)TimeSpan.FromHours(1).TotalMilliseconds;
             }
         }
     }
 
-    /// <summary>Downloads a newer signed list of games, video and social apps, if there is one.</summary>
-    private async Task RefreshAppListAsync(CancellationToken ct)
+    /// <summary>Looks for a newer version of each list. One that can't be fetched keeps its last good version.</summary>
+    /// <param name="asked">A parent pressed a button, so the About page says what was found.</param>
+    private async Task RefreshListsAsync(bool asked, CancellationToken ct)
+    {
+        var before = _runtime.ListsInUse();
+        var missed = new List<string>();
+        // Someone is waiting for the answer, so a list that fails its check is tried again sooner.
+        _retryWait = TimeSpan.FromSeconds(asked ? 5 : 20);
+
+        async Task LookAsync(string name, Func<CancellationToken, Task<bool>> refresh)
+        {
+            try
+            {
+                if (!await refresh(ct)) missed.Add(name);
+            }
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+            {
+                missed.Add(name);
+                _log.LogWarning(ex, "Could not refresh the list {Name}; keeping the last good one", name);
+            }
+        }
+
+        try
+        {
+            // The names are the ones on the About page.
+            await LookAsync("App groups", RefreshAppListAsync);
+            await LookAsync("Known programs", RefreshKnownProgramsAsync);
+            _runtime.SettleChecked();
+            await LookAsync("School websites", RefreshSchoolSitesAsync);
+            await LookAsync("AI helpers", RefreshAiSitesAsync);
+            await LookAsync("Homework websites", RefreshHomeworkProvidersAsync);
+            _runtime.ListsResult = asked ? ListCheck.Result(before, _runtime.ListsInUse(), missed) : null;
+        }
+        finally
+        {
+            _retryWait = TimeSpan.FromSeconds(20);
+            if (Volatile.Read(ref _listsAsked) == 0) _runtime.ListsChecking = false; // Asked again meanwhile: still checking.
+        }
+    }
+
+    private TimeSpan _retryWait = TimeSpan.FromSeconds(20);
+
+    /// <summary>Downloads a newer signed list of games, video and social apps, if there is one. False if it couldn't look.</summary>
+    private async Task<bool> RefreshAppListAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.CategoriesUrl, Updates.CategoriesUrl + ".sig", "app list", ct);
-        if (signed is null) return; // Not published yet, or not valid: the built-in list is used.
+        if (signed is null) return false; // Not published yet, or not valid: the built-in list is used.
         _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
-        if (data.Length > 1024 * 1024) return;
+        if (data.Length > 1024 * 1024) return false;
         var list = AppCategories.Parse(data);
-        if (list.Version <= _runtime.CategoriesVersion) return;
+        if (list.Version <= _runtime.CategoriesVersion) return true;
         _store.SaveDownloadedCategories(data, sig);
         _runtime.SetCategories(list);
         _log.LogInformation("Using app list version {Version}", list.Version);
+        return true;
     }
 
     /// <summary>Downloads a newer signed list of the programs a PC needs and antivirus makers, if there is one.</summary>
-    private async Task RefreshKnownProgramsAsync(CancellationToken ct)
+    private async Task<bool> RefreshKnownProgramsAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = KnownPrograms.MaxBytes };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.KnownProgramsUrl, Updates.KnownProgramsUrl + ".sig", "list of known programs", ct);
-        if (signed is null) return;
+        if (signed is null) return false;
         _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = KnownPrograms.Parse(data);
         var lastUsed = ConfigVault.LoadKnownProgramsVersion();
-        if (list.Version <= KnownPrograms.Current.Version || list.Version < lastUsed) return;
+        if (list.Version <= KnownPrograms.Current.Version || list.Version < lastUsed) return true;
         _store.SaveDownloadedKnownPrograms(data, sig);
         var (before, open) = (KnownPrograms.Current, _runtime.OpenByOurList());
         if (KnownPrograms.Use(list, lastUsed) == list.Version) ConfigVault.SaveKnownProgramsVersion(list.Version, _log);
         _log.LogInformation("Using version {Version} of the list of known programs", list.Version);
         _runtime.RecordActivity(OwnChanges.NewList(before, KnownPrograms.Current, TrustedClock.Now));
         _runtime.NoteNowOpen(open);
+        return true;
     }
 
     /// <summary>Downloads a newer signed list of the websites schools use, if there is one.</summary>
-    private async Task RefreshSchoolSitesAsync(CancellationToken ct)
+    private async Task<bool> RefreshSchoolSitesAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = SchoolSites.MaxBytes };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.SchoolSitesUrl, Updates.SchoolSitesUrl + ".sig", "list of school sites", ct);
-        if (signed is null) return;
+        if (signed is null) return false;
         _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = SchoolSites.Parse(data);
-        if (list.Version <= SchoolSites.Current.Version) return;
+        if (list.Version <= SchoolSites.Current.Version) return true;
         _store.SaveDownloadedSchoolSites(data, sig);
         var before = SchoolSites.Current;
         SchoolSites.Use(list);
         _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of school sites", list.Version);
+        return true;
     }
 
     /// <summary>Downloads a newer signed list of AI helpers, if there is one.</summary>
-    private async Task RefreshAiSitesAsync(CancellationToken ct)
+    private async Task<bool> RefreshAiSitesAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = AiSites.MaxBytes };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.AiSitesUrl, Updates.AiSitesUrl + ".sig", "list of AI helpers", ct);
-        if (signed is null) return;
+        if (signed is null) return false;
         _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = AiSites.Parse(data);
-        if (list.Version <= AiSites.Current.Version) return;
+        if (list.Version <= AiSites.Current.Version) return true;
         _store.SaveDownloadedAiSites(data, sig);
         var before = AiSites.Current;
         AiSites.Use(list);
         _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of AI helpers", list.Version);
+        return true;
     }
 
     /// <summary>Downloads a newer signed list of homework websites, if there is one.</summary>
-    private async Task RefreshHomeworkProvidersAsync(CancellationToken ct)
+    private async Task<bool> RefreshHomeworkProvidersAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = HomeworkProviders.MaxBytes };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
         var signed = await FetchSignedAsync(http, Updates.HomeworkProvidersUrl, Updates.HomeworkProvidersUrl + ".sig", "list of homework websites", ct);
-        if (signed is null) return;
+        if (signed is null) return false;
         _runtime.ListsCheckedAt = TrustedClock.Now;
         var (data, sig, _) = signed.Value;
         var list = HomeworkProviders.Parse(data);
-        if (list.Version <= HomeworkProviders.Current.Version) return;
+        if (list.Version <= HomeworkProviders.Current.Version) return true;
         _store.SaveDownloadedHomeworkProviders(data, sig);
         var before = HomeworkProviders.Current;
         HomeworkProviders.Use(list);
         _runtime.RecordActivity(OwnChanges.NewList(before, list, TrustedClock.Now));
         _log.LogInformation("Using version {Version} of the list of homework websites", list.Version);
+        return true;
     }
 
     private async Task CheckAndInstallAsync(CancellationToken ct, bool reopenParent)
@@ -337,7 +362,7 @@ public sealed class UpdateService : BackgroundService
 
     /// <summary>
     /// Fetches a file and its signature and checks them. If the check fails (for example the hosting answered with a
-    /// page of its own, or the file was being replaced), it notes what came back and tries twice more, 20 seconds apart.
+    /// page of its own, or the file was being replaced), it notes what came back and tries twice more, a little apart.
     /// Returns null if the file isn't there (unless required) or never passes.
     /// </summary>
     private async Task<(byte[] Data, byte[] Sig, DateTimeOffset? ServerTime)?> FetchSignedAsync(
@@ -360,7 +385,7 @@ public sealed class UpdateService : BackgroundService
                 what, attempt, response.Content.Headers.ContentType?.MediaType, data.Length,
                 (int)sigResponse.StatusCode, sigResponse.Content.Headers.ContentType?.MediaType, sig.Length);
             onlyWebPages &= IsWebPage(response) && IsWebPage(sigResponse);
-            if (attempt < 3) await Task.Delay(TimeSpan.FromSeconds(20), ct);
+            if (attempt < 3) await Task.Delay(_retryWait, ct);
         }
         if (onlyWebPages)
         {
