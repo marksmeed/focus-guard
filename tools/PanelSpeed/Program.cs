@@ -62,7 +62,7 @@ internal static class Program
             for (var i = 0; i < 1500; i++)
             {
                 form.ShowStatus(Status() with { ClosedToday = i, AlertsToday = i % 3, SeenApps = apps.Skip(i % 5).ToList(),
-                    PendingRequests = Enumerable.Range(0, i % 4).Select(n => new TimeRequest(apps[n + 1].RuleId!, apps[n + 1].DisplayName, 30, DateTimeOffset.Now)).ToList() });
+                    PendingRequests = Enumerable.Range(0, i % 4).Select(n => new TimeRequest(DateTimeOffset.Now, apps[n + 1].RuleId!, apps[n + 1].DisplayName, 30)).ToList() });
                 if (i % 50 == 0) Application.DoEvents();
             }
             Console.WriteLine($"1500 statuses: {clock.ElapsedMilliseconds} ms, {GetGuiResources(Process.GetCurrentProcess().Handle, 0)} GDI, {GetGuiResources(Process.GetCurrentProcess().Handle, 1)} windows, {Count(form)} controls");
