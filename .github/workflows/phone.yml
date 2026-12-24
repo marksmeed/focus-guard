@@ -41,6 +41,8 @@ jobs:
         run: php server/programs-test.php
       - name: Check how look-ups are started and answered
         run: php server/lookup-test.php
+      - name: Look-ups of websites
+        run: php server/sites-test.php
 
   line:
     runs-on: ubuntu-latest
