@@ -640,6 +640,7 @@ Start-Sleep 4
 StartBrowser $edge 9333 @("http://other.test:$port/")
 Check 'Edge: an unlisted site is blocked' 40 { HasTab 'other.test' }
 Write-Host "      tab names: $(TabNames)"
+Start-Sleep 4 # FocusGuard reloads the blocked page once. A tab opened at that very moment would get the reload instead and stay empty.
 # Opened as a child would, so its tab is the one showing. (A tab never looked at is dealt with when it is.)
 Open "http://video.test:$port/"
 Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
