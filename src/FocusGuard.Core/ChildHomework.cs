@@ -8,12 +8,27 @@ public sealed record HomeworkListSettings
 {
     public bool On { get; init; }
     public List<HomeworkSource> Sources { get; init; } = new();
+    /// <summary>The children who share this account. Empty while there is only one, who needs no name.</summary>
+    public List<HomeworkChild> Children { get; init; } = new();
+}
+
+/// <summary>One of the children who share the account. The blocking rules are the same for all of them.</summary>
+public sealed record HomeworkChild
+{
+    /// <summary>Empty for the first one, whose homework was there before there were names.</summary>
+    public string Id { get; init; } = "";
+    public string Name { get; init; } = "";
 }
 
 /// <summary>A homework website a parent added.</summary>
 public sealed record HomeworkSource
 {
     public string Id { get; init; } = "";
+    /// <summary>Whose it is: a <see cref="HomeworkChild.Id"/>.</summary>
+    public string Child { get => _child; init => _child = value ?? ""; }
+    private readonly string _child = "";
+    /// <summary>What its homework is kept under: each child has their own from the same website.</summary>
+    [JsonIgnore] public string Key => Child.Length == 0 ? Id : $"{Child}.{Id}";
     /// <summary>
     /// New each time the website is added, and the name of the folder its sign-in is kept in. The tray deletes every folder
     /// that isn't in use, so a sign-in never outlives the parent's choice.
@@ -34,8 +49,11 @@ public sealed record HomeworkTask
 {
     /// <summary>Within its source.</summary>
     public string Key { get; init; } = "";
-    /// <summary>The website it came from. Null when it was typed in.</summary>
+    /// <summary>The <see cref="HomeworkSource.Key"/> it came from. Null when it was typed in.</summary>
     public string? Source { get; init; }
+    /// <summary>Who typed it in.</summary>
+    public string Child { get => _child; init => _child = value ?? ""; }
+    private readonly string _child = ""; // Any program can send one without it.
     public string Subject { get; init; } = "";
     public string Title { get; init; } = "";
     public DateOnly? Due { get; init; }
@@ -62,13 +80,28 @@ public sealed record HomeworkFound
     public string Stamp { get; init; } = "";
     /// <summary>Set instead of <see cref="Tasks"/> when the website couldn't be read.</summary>
     public HomeworkProblem? Problem { get; init; }
+    /// <summary>With a problem: the website it stopped at. Only for the service's log.</summary>
+    public string? StoppedAt { get; init; }
     public List<HomeworkTask> Tasks { get; init; } = new();
+}
+
+/// <summary>What the tray is doing about a website that the child just did something about.</summary>
+public enum HomeworkStep
+{
+    None,
+    /// <summary>They signed in, and the homework is being read.</summary>
+    SignedIn,
+    /// <summary>They pressed Try again.</summary>
+    Checking,
+    /// <summary>They signed in, and the website asked again when the homework was to be read.</summary>
+    AskedAgain,
 }
 
 /// <summary>One line of the list, in the words the child sees.</summary>
 public sealed record HomeworkRow
 {
     public string Id { get; init; } = "";
+    public string Child { get; init; } = "";
     public string Subject { get; init; } = "";
     public string Title { get; init; } = "";
     /// <summary>"Due tomorrow". Null when it has no date.</summary>
@@ -89,6 +122,7 @@ public sealed record HomeworkRow
 public sealed record HomeworkSourceInfo
 {
     public HomeworkProvider Provider { get; init; } = new();
+    public string Child { get; init; } = "";
     public string Stamp { get; init; } = "";
     public DayOfWeek? Day { get; init; }
     public DateTimeOffset? CheckedAt { get; init; }
@@ -102,6 +136,14 @@ public sealed record HomeworkCard
 {
     public List<HomeworkRow> Rows { get; init; } = new();
     public List<HomeworkSourceInfo> Sources { get; init; } = new();
+    /// <summary>Empty while there is only one child.</summary>
+    public List<HomeworkChild> Children { get; init; } = new();
+
+    /// <summary>The one child left after others were removed, who isn't always the first there was. Null when they never had a name.</summary>
+    public HomeworkChild? OnlyChild { get; init; }
+
+    /// <summary>Only what is this child's.</summary>
+    public HomeworkCard For(string child) => this with { Rows = Rows.Where(r => r.Child == child).ToList(), Sources = Sources.Where(s => s.Child == child).ToList() };
 
     [JsonIgnore] public IEnumerable<HomeworkSourceInfo> Read => Sources.Where(s => s.Provider.IsRead);
 }
@@ -109,7 +151,7 @@ public sealed record HomeworkCard
 /// <summary>The list of homework on the child's page.</summary>
 public static class ChildHomework
 {
-    public const int MaxSubject = 40, MaxTitle = 160, MostTyped = 60, MostRead = 100;
+    public const int MaxSubject = 40, MaxTitle = 160, MostTyped = 60, MostRead = 100, MostChildren = 6, MaxChildName = 20;
     /// <summary>Ticked homework that is remembered. Older than these goes first.</summary>
     private const int MostDone = 100;
     /// <summary>What the child ticked stays on the list, with a way back, until the day is over, and is remembered this long.</summary>
@@ -126,23 +168,62 @@ public static class ChildHomework
         config with { HomeworkList = on ? (config.HomeworkList ?? new()) with { On = true } : null };
 
     /// <summary>Adds a website, changes its day, or agrees to its new address.</summary>
-    public static LimiterConfig AddSource(LimiterConfig config, HomeworkProviders providers, string? id, DayOfWeek? day)
+    public static LimiterConfig AddSource(LimiterConfig config, HomeworkProviders providers, string? id, DayOfWeek? day, string child = "")
     {
         if (config.HomeworkList is not { On: true } list) throw new ArgumentException("Turn the homework list on first.");
+        if (!HasChild(list, child)) throw new ArgumentException(NoChild);
         var provider = providers.Find(id) ?? throw new ArgumentException("FocusGuard doesn’t know that website.");
         if (!provider.IsRead && (day is not { } chosen || !Enum.IsDefined(chosen))) throw new ArgumentException("Choose the day it is due.");
-        var before = list.Sources.FirstOrDefault(s => s.Id == id);
+        var before = list.Sources.FirstOrDefault(s => s.Id == id && s.Child == child);
         var source = new HomeworkSource
         {
-            Id = provider.Id, Kind = provider.Kind, Stamp = before?.Stamp ?? Guid.NewGuid().ToString("N"), Day = provider.IsRead ? null : day, Addresses = provider.AllAddresses(),
+            Id = provider.Id, Child = child, Kind = provider.Kind, Stamp = before?.Stamp ?? Guid.NewGuid().ToString("N"), Day = provider.IsRead ? null : day, Addresses = provider.AllAddresses(),
         };
-        return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s.Id != id).Append(source).ToList() } };
+        return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s != before).Append(source).ToList() } };
     }
 
-    public static LimiterConfig RemoveSource(LimiterConfig config, string? id)
+    public static LimiterConfig RemoveSource(LimiterConfig config, string? id, string child = "")
     {
-        if (config.HomeworkList is not { } list || list.Sources.All(s => s.Id != id)) throw new ArgumentException("That is no longer on the list.");
-        return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s.Id != id).ToList() } };
+        if (config.HomeworkList is not { } list || list.Sources.FirstOrDefault(s => s.Id == id && s.Child == child) is not { } source) throw new ArgumentException("That is no longer on the list.");
+        return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s != source).ToList() } };
+    }
+
+    private const string NoChild = "That child is no longer on the list.";
+    private static bool HasChild(HomeworkListSettings list, string child) => list.Children.Count == 0 ? child.Length == 0 : list.Children.Any(c => c.Id == child);
+
+    /// <summary>Adds another child, or changes a name.</summary>
+    /// <param name="id">Null for another child.</param>
+    /// <param name="first">With the second child: the name of the one whose homework is there already.</param>
+    public static LimiterConfig SetChild(LimiterConfig config, string? id, string? name, string? first)
+    {
+        if (config.HomeworkList is not { On: true } list) throw new ArgumentException("Turn the homework list on first.");
+        var children = list.Children.ToList();
+        if (id is not null)
+        {
+            var at = children.FindIndex(c => c.Id == id);
+            if (at < 0) throw new ArgumentException(NoChild);
+            children[at] = children[at] with { Name = Clean(name, int.MaxValue) };
+        }
+        else
+        {
+            if (children.Count >= MostChildren) throw new ArgumentException($"The list is for up to {MostChildren} children.");
+            if (children.Count == 0) children.Add(new HomeworkChild { Name = Clean(first, int.MaxValue) });
+            children.Add(new HomeworkChild { Id = Guid.NewGuid().ToString("N")[..8], Name = Clean(name, int.MaxValue) });
+        }
+        if (children.Any(c => c.Name.Length == 0)) throw new ArgumentException("Type a name for each child.");
+        if (children.Any(c => c.Name.Length > MaxChildName)) throw new ArgumentException($"Use up to {MaxChildName} letters for a name.");
+        if (children.DistinctBy(c => c.Name, StringComparer.CurrentCultureIgnoreCase).Count() != children.Count) throw new ArgumentException("Two children can’t have the same name here.");
+        return config with { HomeworkList = list with { Children = children } };
+    }
+
+    public static string RemoveChildQuestion(HomeworkChild child) =>
+        $"Remove {child.Name} from the homework list? Their homework is deleted from this PC, including what they typed in, and FocusGuard signs out of their school’s websites. The homework on those websites stays.";
+
+    public static LimiterConfig RemoveChild(LimiterConfig config, string? id)
+    {
+        if (config.HomeworkList is not { } list || list.Children.All(c => c.Id != id)) throw new ArgumentException(NoChild);
+        if (list.Children.Count == 1) throw new ArgumentException("This is the only child left. Turn the homework list off instead.");
+        return config with { HomeworkList = list with { Children = list.Children.Where(c => c.Id != id).ToList(), Sources = list.Sources.Where(s => s.Child != id).ToList() } };
     }
 
     /// <summary>The stamps of the websites whose homework is read, for which the tray may show web pages.</summary>
@@ -182,14 +263,15 @@ public static class ChildHomework
         "browser-subprocess-path", "renderer-cmd-prefix", "utility-cmd-prefix", "gpu-launcher", "single-argument",
     };
 
-    /// <summary>Forgets what came from websites that aren't in use any more.</summary>
+    /// <summary>Forgets what came from websites that aren't in use any more, and from children who aren't on the list.</summary>
     public static HomeworkBook Keep(HomeworkBook book, LimiterConfig config)
     {
-        var ids = (config.HomeworkList?.Sources ?? new()).Select(s => s.Id).ToHashSet();
+        var ids = (config.HomeworkList?.Sources ?? new()).Select(s => s.Key).ToHashSet();
+        var gone = book.Tasks.Where(t => t.Source is null && config.HomeworkList is { } list && !HasChild(list, t.Child)).Select(t => t.Key).ToHashSet();
         return book with
         {
-            Tasks = book.Tasks.Where(t => t.Source is null || ids.Contains(t.Source)).ToList(),
-            Done = book.Done.Where(d => SourceOf(d.Key) is not { } source || ids.Contains(source)).ToDictionary(),
+            Tasks = book.Tasks.Where(t => t.Source is null ? !gone.Contains(t.Key) : ids.Contains(t.Source)).ToList(),
+            Done = book.Done.Where(d => !gone.Contains(d.Key)).Where(d => SourceOf(d.Key) is not { } source || ids.Contains(source)).ToDictionary(),
             CheckedAt = book.CheckedAt.Where(c => ids.Contains(c.Key)).ToDictionary(),
             Problems = book.Problems.Where(p => ids.Contains(p.Key)).ToDictionary(),
         };
@@ -198,8 +280,9 @@ public static class ChildHomework
     // ---------- What the child and the tray do ----------
 
     /// <summary>Homework the child typed in.</summary>
-    public static HomeworkBook Add(HomeworkBook book, HomeworkTask typed, DateTimeOffset now, TimeZoneInfo? zone = null)
+    public static HomeworkBook Add(HomeworkBook book, LimiterConfig config, HomeworkTask typed, DateTimeOffset now, TimeZoneInfo? zone = null)
     {
+        if (config.HomeworkList is not { On: true } list || !HasChild(list, typed.Child)) throw new ArgumentException(NoChild);
         var today = Today(now, zone);
         book = Prune(book, now, today);
         var (subject, title) = (Clean(typed.Subject, int.MaxValue), Clean(typed.Title, int.MaxValue));
@@ -207,8 +290,8 @@ public static class ChildHomework
         if (subject.Length > MaxSubject) throw new ArgumentException($"Use up to {MaxSubject} letters for the subject.");
         if (title.Length > MaxTitle) throw new ArgumentException($"Use up to {MaxTitle} letters for what to do.");
         if (typed.Due is { } due && (due < today || due > today.AddYears(1))) throw new ArgumentException("Choose a day from today to a year from now.");
-        if (book.Tasks.Count(t => t.Source is null && !book.Done.ContainsKey(t.Key)) >= MostTyped) throw new ArgumentException("The list is full. Tick what is done first.");
-        return book with { Tasks = book.Tasks.Append(new HomeworkTask { Key = Guid.NewGuid().ToString("N")[..12], Subject = subject, Title = title, Due = typed.Due }).ToList() };
+        if (book.Tasks.Count(t => t.Source is null && t.Child == typed.Child && !book.Done.ContainsKey(t.Key)) >= MostTyped) throw new ArgumentException("The list is full. Tick what is done first.");
+        return book with { Tasks = book.Tasks.Append(new HomeworkTask { Key = Guid.NewGuid().ToString("N")[..12], Child = typed.Child, Subject = subject, Title = title, Due = typed.Due }).ToList() };
     }
 
     /// <summary>The child ticks a line, or takes the tick back.</summary>
@@ -232,22 +315,22 @@ public static class ChildHomework
         var problems = new Dictionary<string, HomeworkProblem>(book.Problems);
         if (found.Problem is { } problem)
         {
-            problems[source.Id] = problem;
+            problems[source.Key] = problem;
             return book with { Problems = problems };
         }
-        problems.Remove(source.Id);
+        problems.Remove(source.Key);
         if (found.Tasks is not { Count: <= MostRead })
         {
-            problems[source.Id] = HomeworkProblem.NotRead; // Part of a list would look like all of it.
+            problems[source.Key] = HomeworkProblem.NotRead; // Part of a list would look like all of it.
             return book with { Problems = problems };
         }
         var tasks = found.Tasks.Where(t => t is not null)
-            .Select(t => new HomeworkTask { Key = Clean(t.Key, 40), Source = source.Id, Subject = Clean(t.Subject, MaxSubject), Title = Clean(t.Title, MaxTitle), Due = t.Due })
+            .Select(t => new HomeworkTask { Key = Clean(t.Key, 40), Source = source.Key, Subject = Clean(t.Subject, MaxSubject), Title = Clean(t.Title, MaxTitle), Due = t.Due })
             .Where(t => t.Key.Length > 0 && t.Subject.Length + t.Title.Length > 0).DistinctBy(t => t.Key).ToList();
         return book with
         {
-            Tasks = book.Tasks.Where(t => t.Source != source.Id).Concat(tasks).ToList(), Problems = problems,
-            CheckedAt = new Dictionary<string, DateTimeOffset>(book.CheckedAt) { [source.Id] = now },
+            Tasks = book.Tasks.Where(t => t.Source != source.Key).Concat(tasks).ToList(), Problems = problems,
+            CheckedAt = new Dictionary<string, DateTimeOffset>(book.CheckedAt) { [source.Key] = now },
         };
     }
 
@@ -260,30 +343,30 @@ public static class ChildHomework
         var today = Today(now, zone);
         var sources = list.Sources.Select(s => (Source: s, Provider: providers.Find(s.Id))).Where(s => s.Provider is not null).Select(s => new HomeworkSourceInfo
         {
-            Provider = s.Provider!, Stamp = s.Source.Stamp, Day = s.Source.Day,
-            CheckedAt = book.CheckedAt.TryGetValue(s.Source.Id, out var at) ? at : null,
-            Problem = !s.Provider!.IsRead ? null : book.Problems.TryGetValue(s.Source.Id, out var problem) ? problem : book.CheckedAt.ContainsKey(s.Source.Id) ? null : HomeworkProblem.SignIn,
+            Provider = s.Provider!, Child = s.Source.Child, Stamp = s.Source.Stamp, Day = s.Source.Day,
+            CheckedAt = book.CheckedAt.TryGetValue(s.Source.Key, out var at) ? at : null,
+            Problem = !s.Provider!.IsRead ? null : book.Problems.TryGetValue(s.Source.Key, out var problem) ? problem : book.CheckedAt.ContainsKey(s.Source.Key) ? null : HomeworkProblem.SignIn,
             ParentNeeded = !s.Source.Agrees(s.Provider),
         }).ToList();
 
         var rows = new List<(DateOnly? Due, HomeworkRow Row)>();
-        void AddRow(string id, string subject, string title, DateOnly? due, string from, string? source, bool canTick)
+        void AddRow(string id, string child, string subject, string title, DateOnly? due, string from, string? source, bool canTick)
         {
             var ticked = canTick && book.Done.TryGetValue(id, out var when) ? when : (DateTimeOffset?)null;
             if (ticked is { } day && Today(day, zone) != today) return; // Ticked on an earlier day.
             if (TooOld(due, today)) return;
             rows.Add((due, new HomeworkRow
             {
-                Id = id, Subject = subject, Title = title, Due = due is { } d ? DueText(d, today) : null, Soon = due is { } s && s >= today && s <= today.AddDays(1), Late = due < today, From = from, Source = source, CanTick = canTick, Done = ticked is not null,
+                Id = id, Child = child, Subject = subject, Title = title, Due = due is { } d ? DueText(d, today) : null, Soon = due is { } s && s >= today && s <= today.AddDays(1), Late = due < today, From = from, Source = source, CanTick = canTick, Done = ticked is not null,
             }));
         }
 
         foreach (var task in book.Tasks)
         {
-            if (task.Source is null) AddRow(task.Key, task.Subject, task.Title, task.Due, "Added by you", null, true);
-            else if (sources.FirstOrDefault(s => s.Provider.Id == task.Source) is { } from)
+            if (task.Source is null) AddRow(task.Key, task.Child, task.Subject, task.Title, task.Due, "Added by you", null, true);
+            else if (sources.FirstOrDefault(s => KeyOf(s) == task.Source) is { } from)
                 // Late there can also mean handed in but never ticked, so it says which it is known to be.
-                AddRow($"{task.Source}|{task.Key}", task.Subject, task.Title, task.Due, task.Due < today ? $"Not ticked on {from.Provider.Name}" : from.Provider.Name, from.ParentNeeded ? null : task.Source, false);
+                AddRow($"{task.Source}|{task.Key}", from.Child, task.Subject, task.Title, task.Due, task.Due < today ? $"Not ticked on {from.Provider.Name}" : from.Provider.Name, from.ParentNeeded ? null : from.Provider.Id, false);
         }
         foreach (var source in sources)
         {
@@ -292,11 +375,11 @@ public static class ChildHomework
             var due = today.AddDays(((int)day - (int)today.DayOfWeek + 7) % 7);
             for (var week = 0; week < 11 && SpecialDays.On(config, due) is not null; week++) due = due.AddDays(7);
             if (due > today.AddDays(6)) continue; // School is out, so there is nothing to remind of yet.
-            AddRow($"{source.Provider.Id}|{due:yyyy-MM-dd}", source.Provider.Subject ?? source.Provider.Name, source.Provider.Name, due, $"Every {English.DateTimeFormat.GetDayName(day)}", source.ParentNeeded ? null : source.Provider.Id, true);
+            AddRow($"{KeyOf(source)}|{due:yyyy-MM-dd}", source.Child, source.Provider.Subject ?? source.Provider.Name, source.Provider.Name, due, $"Every {English.DateTimeFormat.GetDayName(day)}", source.ParentNeeded ? null : source.Provider.Id, true);
         }
         return new HomeworkCard
         {
-            Sources = sources,
+            Sources = sources, Children = list.Children.Count > 1 ? list.Children : new(), OnlyChild = list.Children.Count == 1 ? list.Children[0] : null,
             // What can still be in on time comes before what is late.
             Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Row.Soon ? 0 : r.Row.Late ? 1 : 2).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).ToList(),
         };
@@ -329,12 +412,17 @@ public static class ChildHomework
     }
 
     /// <summary>What the bar on the card says about a website that couldn't be read. It never suggests there is no homework.</summary>
-    public static string? ProblemText(HomeworkSourceInfo source)
+    /// <param name="step">What is happening after something the child did. It goes before how the last try went.</param>
+    public static string? ProblemText(HomeworkSourceInfo source, HomeworkStep step = HomeworkStep.None)
     {
         var name = source.Provider.Name;
         if (source.ParentNeeded) return $"{name} has changed. A parent can allow it again under Homework in the Parent panel.";
+        if (step == HomeworkStep.SignedIn) return $"You’re signed in. Getting your homework from {name} now, which can take a minute.";
+        if (step == HomeworkStep.Checking) return $"Checking {name} for your homework, which can take a minute.";
         return source switch
         {
+            { Problem: HomeworkProblem.SignIn } when step == HomeworkStep.AskedAgain => $"You signed in, but {name} asked again when FocusGuard went to get your homework. Try once more, and tell a parent if it keeps happening.",
+            { Problem: HomeworkProblem.NotRead, CheckedAt: null } => $"FocusGuard couldn’t get your homework from {name} yet. It tries again by itself, or you can press Try again.",
             { Problem: HomeworkProblem.SignIn, CheckedAt: null } => $"Sign in to {name} to see your homework from there.",
             { Problem: HomeworkProblem.SignIn } => $"{name} needs you to sign in again. There may be newer homework that isn’t on this list yet.",
             { Problem: HomeworkProblem.NotRead } => $"{name} couldn’t be checked. There may be newer homework that isn’t on this list yet.",
@@ -366,9 +454,14 @@ public static class ChildHomework
 
     private static HomeworkBook Prune(HomeworkBook book, DateTimeOffset now, DateOnly today)
     {
-        var old = book.Done.OrderByDescending(d => d.Value).Where((d, i) => i >= MostDone || d.Value < now - KeepDone).Select(d => d.Key).ToHashSet();
+        // Counted for each child, so one who ticks a lot doesn't bring back what another has done.
+        var typed = book.Tasks.Where(t => t.Source is null).ToDictionary(t => t.Key, t => t.Child);
+        string Whose(string id) => SourceOf(id) is { } source ? source.Split('.') is [var child, _] ? child : "" : typed.GetValueOrDefault(id, "");
+        var old = book.Done.GroupBy(d => Whose(d.Key)).SelectMany(g => g.OrderByDescending(d => d.Value).Where((d, i) => i >= MostDone || d.Value < now - KeepDone)).Select(d => d.Key).ToHashSet();
         return book with { Done = book.Done.Where(d => !old.Contains(d.Key)).ToDictionary(), Tasks = book.Tasks.Where(t => t.Source is not null || (!old.Contains(t.Key) && !TooOld(t.Due, today))).ToList() };
     }
+
+    private static string KeyOf(HomeworkSourceInfo source) => new HomeworkSource { Id = source.Provider.Id, Child = source.Child }.Key;
 
     private static string? SourceOf(string id) => id.IndexOf('|') is > 0 and var bar ? id[..bar] : null;
 

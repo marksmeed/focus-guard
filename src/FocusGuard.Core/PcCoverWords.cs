@@ -13,8 +13,9 @@ public sealed record PcCoverWords(string Clock, string Date, string Greeting, st
     private static readonly CultureInfo English = CultureInfo.InvariantCulture;
 
     /// <param name="now">In the time zone to show.</param>
+    /// <param name="byParent">A parent locked the account.</param>
     /// <param name="name">Who is signed in, or null to greet nobody by name.</param>
-    public static PcCoverWords For(DateTimeOffset now, DateTimeOffset? opensAt, string? name)
+    public static PcCoverWords For(DateTimeOffset now, DateTimeOffset? opensAt, string? name, bool byParent = false)
     {
         var opens = opensAt?.ToOffset(now.Offset);
         // At or after 6 in the evening with nothing more today, or before 5 in the morning.
@@ -23,9 +24,9 @@ public sealed record PcCoverWords(string Clock, string Date, string Greeting, st
         return new PcCoverWords(
             now.ToString("HH:mm", English), now.ToString("dddd d MMMM", English),
             string.IsNullOrWhiteSpace(name) ? greeting : $"{greeting}, {name.Trim()}",
-            opens is null ? "You can't use your account right now" : "You can use your account from",
+            byParent ? "A parent has locked your account" : opens is null ? "You can't use your account right now" : "You can use your account from",
             opens is { } at ? When(at, now) : "",
-            bed ? "Sleep well" : opens is { } to && to.Date == now.Date ? ToGo(now, to) : "",
+            byParent ? "Talk to them about when you can use it again" : bed ? "Sleep well" : opens is { } to && to.Date == now.Date ? ToGo(now, to) : "",
             Night: now.Hour is < 5 or >= 18);
     }
 

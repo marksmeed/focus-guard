@@ -480,6 +480,12 @@ public sealed class LimiterRuntime
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
 
+    /// <summary>
+    /// A parent has stopped this PC taking the parent PIN. Without a phone to turn it back on, the PIN works. Until the
+    /// phone link is ready it isn't known, so a restart is no way round it.
+    /// </summary>
+    public bool PinOff => Config.PinOffSince is not null && PhonesSource?.Invoke() is not { Count: 0 };
+
     private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
 
     /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
@@ -1217,6 +1223,12 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>Why the last look at a homework website didn't work, if it didn't.</summary>
+    public HomeworkProblem? HomeworkProblemOf(string stamp)
+    {
+        lock (_gate) return _config.HomeworkList?.Sources.FirstOrDefault(s => s.Stamp == stamp) is { } source && _homework.Problems.TryGetValue(source.Key, out var problem) ? problem : null;
+    }
+
     private void SaveHomework(HomeworkBook book)
     {
         _homework = book;
@@ -1612,6 +1624,7 @@ public sealed class LimiterRuntime
 
     /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
     private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(Config.HomeworkList?.Children.Select(c => c.Name) ?? Array.Empty<string>())
         .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
@@ -1872,6 +1885,8 @@ public sealed class LimiterRuntime
                 HomeworkWebsites = HomeworkProviders.Current.Providers,
                 SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
                 PcHours = _config.PcHours,
+                ParentLock = _config.ParentLock,
+                PinOff = PinOff,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
                 ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),

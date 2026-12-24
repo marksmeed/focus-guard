@@ -2,7 +2,7 @@
 .SYNOPSIS
   Checks the homework list's web pages with blocking on, as in a family: the sign-in window stays open, the website is
   looked at afterwards, another program can't open the sign-in folder, and removing FocusGuard deletes the sign-in.
-  It opens GO 4 Schools' public sign-in page and types nothing. Only for a throwaway test machine, and the last thing on
+  It opens GO 4 Schools' public sign-in page and types nothing. A pretend one, on this machine, is signed in to. Only for a throwaway test machine, and the last thing on
   it, because blocking is on.
 .PARAMETER Build
   Folder with the published service, tray, install.ps1 and uninstall.ps1.
@@ -193,6 +193,70 @@ Check 'no web page of FocusGuard''s own was closed' (-not (ClosedPages)) "$(Clos
 # With the list off, the sign-in goes too.
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Check 'turning the list off deletes the sign-in' (Until 60 { -not (Test-Path (Join-Path $own 'Homework')) }) "$(Get-ChildItem $own -ErrorAction SilentlyContinue)"
+
+# ---------- Signing in, on a pretend school website ----------
+# This machine now takes three addresses to be a server of its own, which signs a made-up child in the way the real ones do:
+# through Microsoft, which asks to set up a second step, and with a sign-in that ends when the browser closes.
+$names = 'www.go4schools.com', 'login.microsoftonline.com', 'mysignins.microsoft.com'
+$hosts = Join-Path $env:WINDIR 'System32\drivers\etc\hosts'
+$hostsBefore = Get-Content $hosts -Raw
+$certificate = New-SelfSignedCertificate -DnsName $names -CertStoreLocation Cert:\LocalMachine\My
+$file = Join-Path $env:TEMP 'fg-school.cer'
+Export-Certificate -Cert $certificate -FilePath $file | Out-Null
+Import-Certificate -FilePath $file -CertStoreLocation Cert:\LocalMachine\Root | Out-Null
+netsh http add sslcert ipport=0.0.0.0:443 "certhash=$($certificate.Thumbprint)" "appid={$([Guid]::NewGuid())}" | Out-Host
+$server = Start-Process $shell -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSScriptRoot\homework-school.ps1`"" -PassThru -WindowStyle Hidden
+Add-Content $hosts "`r`n$(($names | ForEach-Object { "127.0.0.1 $_" }) -join "`r`n")`r`n"
+Clear-DnsClientCache
+function Site([string] $ask = 'state') { Invoke-RestMethod "https://www.go4schools.com/test/$ask" -SkipCertificateCheck -TimeoutSec 10 }
+if (-not (Until 30 { try { $null -ne (Site).signIns } catch { $false } })) { throw 'The pretend school website did not start' }
+function ClickPage([string] $page) {
+    if (-not (Until 40 { (Site).page -eq $page })) { throw "The window did not get to '$page', but to '$((Site).page)'" }
+    Start-Sleep 3
+    ClickMiddle ($ui::FromHandle([Win]::Find($signIn)))
+}
+function RestartTray {
+    Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
+    Until 30 { -not (Get-CimInstance Win32_Process -Filter "Name = 'msedgewebview2.exe'" | Where-Object CommandLine -match 'FocusGuard') } | Out-Null
+    if (-not (Until 20 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue })) { Start-Process (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Tray.exe') }
+}
+Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
+Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
+Start-Sleep 5
+OpenSignIn
+ClickPage 'choose'
+ClickPage 'microsoft'
+ClickPage 'second step'
+Check 'the window closes by itself after signing in' (Until 40 { [Win]::Find($signIn) -eq [IntPtr]::Zero }) "at '$((Site).page)'"
+WholeScreen 'signed-in'
+$got = Until 90 { (School).checkedAt }
+$rows = @((Send @{ command = 'status' }).status.homeworkToDo.rows)
+Check 'the homework is there after signing in' ($got -and $rows.Count -eq 2 -and $rows[0].title -eq 'Read chapter two') "$(School | ConvertTo-Json -Compress -Depth 5) $($rows | ConvertTo-Json -Compress) $(Site | ConvertTo-Json -Compress)"
+Check 'without signing in twice' ((Site).signIns -eq 1) "$(Site | ConvertTo-Json -Compress)"
+Start-Sleep 4
+WholeScreen 'homework-read'
+# A new browser is still signed in, although the website's sign-in ends with the browser.
+$checked = [DateTimeOffset] (School).checkedAt
+RestartTray
+$again = Until 120 { [DateTimeOffset] (School).checkedAt -gt $checked }
+Check 'the child is still signed in after the browser was closed' ($again -and (Site).signIns -eq 1 -and (Site).twice -eq 0) "read $again, $(School | ConvertTo-Json -Compress -Depth 5) $(Site | ConvertTo-Json -Compress)"
+# The website ends it, and Microsoft still remembers the child.
+Site 'forget' | Out-Null
+$checked = [DateTimeOffset] (School).checkedAt
+RestartTray
+$again = Until 150 { [DateTimeOffset] (School).checkedAt -gt $checked }
+Check 'when the website has ended the sign-in, Microsoft''s is used' ($again -and (Site).signIns -eq 2) "read $again, $(School | ConvertTo-Json -Compress -Depth 5) $(Site | ConvertTo-Json -Compress)"
+# Microsoft has forgotten them too, so it is up to the child.
+Site 'forget-all' | Out-Null
+RestartTray
+Check 'when both have, the child is asked to sign in' (Until 150 { (School).problem -eq 0 }) "$(School | ConvertTo-Json -Compress -Depth 5) $(Site | ConvertTo-Json -Compress)"
+Check 'and the older homework stays on the list' (@((Send @{ command = 'status' }).status.homeworkToDo.rows).Count -eq 2)
+Check 'no web page was closed while signing in' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
+Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
+Check 'turning it off deletes that sign-in' (Until 60 { -not (Test-Path (Join-Path $own 'Homework')) })
+Set-Content $hosts $hostsBefore -NoNewline
+Clear-DnsClientCache
+$server | Stop-Process -Force -ErrorAction SilentlyContinue
 
 # ---------- Removing FocusGuard while the window is open ----------
 Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null

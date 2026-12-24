@@ -570,9 +570,11 @@ public sealed class RuleEngine
 
     /// <summary>
     /// Whether a limited account can use the PC at this moment. Free time and a parent's extra time count;
-    /// unlocking one app doesn't.
+    /// unlocking one app doesn't. Nothing but unlocking it ends a parent's own lock.
     /// </summary>
-    public bool PcAllowed(DateTimeOffset at) =>
+    public bool PcAllowed(DateTimeOffset at) => _config.ParentLock is null && InPcHours(at);
+
+    private bool InPcHours(DateTimeOffset at) =>
         !_config.Enabled || _config.PcHours is not { On: true } hours || IsInSchedule(hours.Schedule, at) ||
         ActiveMode(at)?.Kind == OverrideKind.FreeTime ||
         _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == PcHours.RuleId);
@@ -591,8 +593,8 @@ public sealed class RuleEngine
         }
     }
 
-    /// <summary>When the PC's hours next start.</summary>
-    public DateTimeOffset? PcOpensAt(DateTimeOffset now) => NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
+    /// <summary>When the PC's hours next start. Null while a parent has locked it: that has no end.</summary>
+    public DateTimeOffset? PcOpensAt(DateTimeOffset now) => _config.ParentLock is not null ? null : NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
 
     /// <summary>End times of the schedule windows that contain <paramref name="now"/>.</summary>
     private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now, bool homework = false)

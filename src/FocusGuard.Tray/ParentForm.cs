@@ -375,15 +375,28 @@ internal sealed class ParentForm : ChromeForm
     private void ShowPage(string key)
     {
         _idle.Reset();
-        foreach (var (k, page) in _pages) page.Visible = k == key;
-        _donateBar.Visible = key == "now";
-        _page = key;
-        if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
-        ShowNotInForce();
+        using (DrawnTogether.Begin(_contentHost))
+        {
+            // The old page goes first, so the two are never laid out side by side, and the page area is laid out once.
+            _content.SuspendLayout();
+            try
+            {
+                foreach (var (k, page) in _pages) if (k != key) page.Visible = false;
+                _pages[key].Visible = true;
+                _donateBar.Visible = key == "now";
+                _page = key;
+                if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
+                ShowNotInForce();
+                if (key == "handling") _checkHint.Text = CheckHint;
+            }
+            finally
+            {
+                _content.ResumeLayout();
+            }
+        }
         foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key is "webrules" or "sitegroup" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "handling") _checkHint.Text = CheckHint;
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -762,7 +775,9 @@ internal sealed class ParentForm : ChromeForm
         await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleIds?.FirstOrDefault(), RuleIds = ruleIds is { Count: > 1 } ? ruleIds : null, Minutes = MinutesOf(time) }, done);
     }
 
-    private Task EndNowAsync() => SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
+    private Task EndNowAsync() => _last is { ParentLock: not null }
+        ? SendAsync(new IpcRequest { Command = IpcCommands.SetParentLock, Enabled = false }, "Unlocked. The account can be used at its usual times.")
+        : SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
         _last is { Mode: "FreeTime", HomeworkTimeUntil: { } until } ? $"Ended. Homework mode is on until {Format.When(until)}." : "Ended. Normal rules apply again.");
 
     /// <summary>Start now on the Homework page: asks for how long.</summary>
@@ -789,7 +804,13 @@ internal sealed class ParentForm : ChromeForm
         var unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem).ToList();
         string title, sub;
         string? nextText = null;
-        if (s.Mode == "FreeTime")
+        if (s.ParentLock is { } locked)
+        {
+            _statusBadge.Set(Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg);
+            title = "Your child’s account is locked";
+            sub = $"Locked {(locked.By is { Length: > 0 } by ? $"from {by}" : "by a parent")} at {locked.At.ToLocalTime():HH:mm}{(locked.At.ToLocalTime().Date == now.Date ? "" : $" on {locked.At.ToLocalTime():ddd}")}.";
+        }
+        else if (s.Mode == "FreeTime")
         {
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = "Everything allowed";
@@ -858,7 +879,8 @@ internal sealed class ParentForm : ChromeForm
         ShowNotInForce();
         SetHint(_tiles[0], "Only what you’ve chosen");
         if (_statusSub.Text != sub) _statusSub.Text = sub;
-        var overrideRunning = s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
+        var overrideRunning = s.ParentLock is not null || s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
+        _endNow.SetText(s.ParentLock is null ? "End now" : "Unlock it");
         _toggle.Visible = !overrideRunning;
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
@@ -979,7 +1001,7 @@ internal sealed class ParentForm : ChromeForm
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
-        foreach (Control c in panel.Controls) c.Dispose();
+        foreach (var c in panel.Controls.Cast<Control>().ToList()) c.Dispose(); // A copy: disposing removes them from the list.
         panel.Controls.Clear();
         if (asks.Count + questions.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
@@ -1010,7 +1032,7 @@ internal sealed class ParentForm : ChromeForm
             }
             var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
-            var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32), IsSite(r.RuleId)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+            var row = new RequestRow(r, path, IsSite(r.RuleId)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
                 new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
                 $"{r.ItemName} is allowed for {r.Minutes} minutes.");
@@ -1562,6 +1584,7 @@ internal sealed class ParentForm : ChromeForm
         _last = status;
         _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
+        if (status.PinOff) Lock("The parent PIN was turned off from a phone.");
         ShowGettingStarted(status);
         ShowEmail(status);
         _allSeen = status.SeenApps;
@@ -2382,7 +2405,7 @@ internal sealed class ParentForm : ChromeForm
     private sealed class RequestRow : Panel
     {
         /// <param name="isSite">It is about one website, whose front page can be looked at first.</param>
-        public RequestRow(TimeRequest r, Image icon, bool isSite = false)
+        public RequestRow(TimeRequest r, string path, bool isSite = false)
         {
             Height = 52;
             BackColor = Theme.CardBg;
@@ -2391,7 +2414,8 @@ internal sealed class ParentForm : ChromeForm
             var decline = new FlatButton("Not now");
             allow.Click += (_, _) => Allow?.Invoke(this, EventArgs.Empty);
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
-            var pic = new PictureBox { Image = icon, Size = new Size(32, 32), Location = new Point(4, 10), SizeMode = PictureBoxSizeMode.Zoom };
+            var pic = new PictureBox { Size = new Size(32, 32), Location = new Point(4, 10) };
+            pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = new Point(48, 15);
             var detail = Theme.Label($" · {r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);

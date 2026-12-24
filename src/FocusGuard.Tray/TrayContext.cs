@@ -44,7 +44,7 @@ internal sealed class TrayContext : ApplicationContext
         // A double-click starts with a click, so both open the same window.
         _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowDay(); };
 
-        _homework.Finished += () => _day?.Redraw(_status);
+        _homework.Finished += status => _day?.Redraw(_status = status ?? _status);
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
@@ -150,6 +150,7 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         _status = response.Status;
+        PinPromptDialog.PinOff = _status.PinOff;
         _day?.ShowStatus(_status);
         ShowHomework(_status.HomeworkToDo);
         _pictures.Take(_status.PreviewWanted);
@@ -196,16 +197,28 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_homeworkSignIn is { IsDisposed: false } open)
         {
-            open.BringToForeground();
-            return;
+            if (open.Stamp == source.Stamp)
+            {
+                open.BringToForeground();
+                return;
+            }
+            open.Close(); // It was for another website, or another child.
         }
-        var window = _homeworkSignIn = new HomeworkSignIn(source);
+        var window = _homeworkSignIn = new HomeworkSignIn(source, _status?.HomeworkToDo?.Children.FirstOrDefault(c => c.Id == source.Child)?.Name);
         window.FormClosed += (_, _) =>
         {
             if (_homeworkSignIn == window) _homeworkSignIn = null;
-            if (window.SignedIn) _homework.Again(source.Stamp);
+            if (window.SignedIn) ReadHomeworkAgain(source, signedIn: true);
         };
         window.Show();
+    }
+
+    /// <summary>Reads a website now, and says so on the child's page.</summary>
+    private void ReadHomeworkAgain(HomeworkSourceInfo source, bool signedIn)
+    {
+        _homework.Again(source.Stamp, signedIn);
+        _day?.Redraw(_status);
+        _homework.Update(_status?.HomeworkToDo, looking: true, signingIn: null);
     }
 
     /// <returns>What went wrong, or null.</returns>
@@ -236,7 +249,7 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         var day = _day = new DayWindow(SignInFromDayAsync, AskFromDay,
-            new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => _homework.Again(source.Stamp), source => OpenInBrowser(source.Provider.Start)));
+            new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => ReadHomeworkAgain(source, signedIn: false), _homework.Step, source => OpenInBrowser(source.Provider.Start)));
         day.FormClosed += (_, _) => { if (_day == day) _day = null; };
         day.ShowStatus(_status);
         day.Show();
@@ -336,7 +349,7 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
     private void ShowPcTime(PcTimeLeft? time)
     {
-        if (time is not { SignedInOutside: true })
+        if (time is not { SignedInOutside: true } || _pcCover?.IsAbout(time) == false)
         {
             _pcCover?.Finish();
             _pcCover = null;
@@ -427,7 +440,7 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            _status is { PinOff: true } ? why : $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }

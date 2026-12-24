@@ -42,6 +42,11 @@ public sealed record HomeworkProvider
     [JsonPropertyName("signIn")] public List<string> SignIn { get; init; } = new();
     /// <summary>The part of the provider's own site that asks to sign in.</summary>
     [JsonPropertyName("signInPath")] public string? SignInPath { get; init; }
+    /// <summary>
+    /// The button there that goes on to Microsoft, which may still remember the child. The tray presses it when the website
+    /// has ended a sign-in, and only a button that sends nothing the child would type.
+    /// </summary>
+    [JsonPropertyName("signInAgain")] public string? SignInAgain { get; init; }
     [JsonPropertyName("read")] public HomeworkReading? Reading { get; init; }
 
     [JsonIgnore] public bool IsRead => Kind == Read;
@@ -53,6 +58,14 @@ public sealed record HomeworkProvider
     public bool MayOpen(string? address) =>
         Uri.TryCreate(address, UriKind.Absolute, out var uri) && uri.Scheme == Uri.UriSchemeHttps && uri.IsDefaultPort && uri.UserInfo.Length == 0
         && AllAddresses().Contains(uri.IdnHost.ToLowerInvariant());
+
+    /// <summary>The provider's own site is asking to sign in.</summary>
+    public bool AsksToSignIn(string? address) =>
+        SignInPath is not null && MayOpen(address) && new Uri(address!) is var uri && Addresses.Contains(uri.IdnHost.ToLowerInvariant()) && uri.AbsolutePath.StartsWith(SignInPath, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether a cookie for this domain is one of the provider's own, and not Microsoft's.</summary>
+    public bool OwnsCookie(string? domain) =>
+        domain?.TrimStart('.').ToLowerInvariant() is { Length: > 0 } site && Addresses.Any(a => a == site || a.EndsWith("." + site, StringComparison.Ordinal));
 
     /// <summary>The provider's own page is showing, so the child is signed in.</summary>
     public bool IsSignedIn(string? address) =>
@@ -75,6 +88,7 @@ public sealed record HomeworkProviders
     public static readonly HashSet<string> SignInAddresses = new(StringComparer.Ordinal)
     {
         "login.microsoftonline.com", "login.microsoft.com", "device.login.microsoftonline.com", "autologon.microsoftazuread-sso.com", "login.live.com",
+        "mysignins.microsoft.com", // Where a school's pupils are asked to set up a second step, or skip it.
     };
 
     /// <summary>Sites with everything on them. No list can make one of these a homework website.</summary>
@@ -139,6 +153,7 @@ public sealed record HomeworkProviders
         if (p.SignIn.Any(a => a is null || !SignInAddresses.Contains(a))) return "not a sign-in address";
         if (!p.MayOpen(p.Start) || !p.Addresses.Contains(new Uri(p.Start).IdnHost)) return "bad start page";
         if (p.SignInPath is { } path && (path.Length is < 2 or > 100 || path[0] != '/' || new Uri(p.Start).AbsolutePath.StartsWith(path, StringComparison.OrdinalIgnoreCase))) return "bad sign-in path";
+        if (p.SignInAgain is { } again && (!p.IsRead || p.SignInPath is null || p.SignIn.Count == 0 || !IsText(again, MaxText))) return "bad sign-in button";
         if (!p.IsRead) return p.Reading is null && p.SignIn.Count == 0 && IsText(p.Subject, ChildHomework.MaxSubject) ? null : "a reminder has a subject and nothing to read";
         if (p.Reading is not { } r) return "nothing to read";
         if (new[] { r.Ready, r.Rows, r.Subject, r.Title, r.Due, r.DueFormat, r.Key, r.KeyAttribute, r.Tab ?? "x", r.Done ?? "x" }.Any(t => !IsText(t, MaxText))) return "bad part of the page";

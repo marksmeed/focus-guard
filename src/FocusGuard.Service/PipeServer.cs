@@ -195,6 +195,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.MakeReport:
             case IpcCommands.RemovePhone:
             case IpcCommands.SetPcHours:
+            case IpcCommands.SetParentLock:
             case IpcCommands.SetHomeworkTimes:
             case IpcCommands.SetHomeworkItem:
             case IpcCommands.AddSpecialDay:
@@ -202,6 +203,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetHomeworkList:
             case IpcCommands.AddHomeworkSource:
             case IpcCommands.RemoveHomeworkSource:
+            case IpcCommands.SetHomeworkChild:
+            case IpcCommands.RemoveHomeworkChild:
             case IpcCommands.CancelPinReset:
             case IpcCommands.SetWord:
             case IpcCommands.NewAuthenticator:
@@ -359,11 +362,14 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.MakeReport => new IpcResponse { Ok = true, Report = _report = _runtime.MakeReport(now) },
         IpcCommands.Maintenance => Maintenance(request, now),
         IpcCommands.SetPcHours => SetPcHours(request, now, phone),
+        IpcCommands.SetParentLock => SetParentLock(request, now, phone),
+        IpcCommands.SetPinAtPc when phone is not null => SetPinAtPc(request, now, phone),
         IpcCommands.SetHomeworkTimes => SetHomeworkTimes(request, now, phone),
         IpcCommands.SetHomeworkItem => SetHomeworkItem(request, now, phone),
         IpcCommands.AddSpecialDay or IpcCommands.RemoveSpecialDay => ChangeSpecialDays(request, now, phone),
         IpcCommands.SetHomeworkList => SetHomeworkList(request, now, phone),
         IpcCommands.AddHomeworkSource or IpcCommands.RemoveHomeworkSource => ChangeHomeworkSources(request, now, phone),
+        IpcCommands.SetHomeworkChild or IpcCommands.RemoveHomeworkChild => ChangeHomeworkChildren(request, now, phone),
         _ => IpcResponse.Fail("Unknown command"),
     };
 
@@ -385,6 +391,8 @@ public sealed class PipeServer : BackgroundService
             return "FocusGuard's settings were lost, so blocking stays on. To set a new PIN, run FocusGuard Setup again.";
         if (stored is null)
             return allowWhenUnset ? null : "No parent PIN has been set yet.";
+        if (_runtime.PinOff)
+            return "The parent PIN is turned off on this PC. Turn it back on in the FocusGuard app on your phone."; // Not looked at, so guessing is no use.
         if (string.IsNullOrEmpty(pin))
             return "Enter the parent PIN."; // Not a guess, so it doesn't count towards the lockout.
         var (ok, lockedUntil) = _runtime.PinAttempts.Check(() => PinHasher.Verify(pin, stored), now);
@@ -449,6 +457,8 @@ public sealed class PipeServer : BackgroundService
                 ? new List<TimeRequest>()
                 : s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList(),
         });
+        // Allowing time on the account is a parent saying that it can be used.
+        if (unlock && ruleIds.Contains(PcHours.RuleId) && _runtime.Config.ParentLock is not null) SetParentLock(new IpcRequest { Enabled = false }, now, phone);
         var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)).Distinct() : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
         foreach (var what in names) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
         _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, string.Join(", ", ruleIds), request.Minutes);
@@ -653,7 +663,7 @@ public sealed class PipeServer : BackgroundService
                 Phones?.CheckNow();
                 return new IpcResponse { Ok = true, PinAskId = id, Status = _runtime.BuildStatus(now) };
             }
-            _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null });
+            _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null, PinOffSince = null });
             _runtime.PinApproval.Refuse(now);
             _runtime.PinAttempts.RecordResult(true, now);
             _log.LogInformation("Parent PIN reset with an emailed code");
@@ -684,7 +694,7 @@ public sealed class PipeServer : BackgroundService
         }
         lock (_reset) _reset.Forget();
         _runtime.PinApproval.Refuse(now);
-        _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null });
+        _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null, PinOffSince = null });
         _runtime.PinAttempts.RecordResult(true, now);
         _log.LogInformation("Parent PIN reset with the memorable word");
         NoteSetting("Parent PIN", "Changed with the memorable word", "The parent PIN was changed with the memorable word", now, null);
@@ -739,7 +749,7 @@ public sealed class PipeServer : BackgroundService
         if (_runtime.PinApproval.Allow(request.Code, now) is not { } hash)
             return IpcResponse.Fail("That took too long, so the PIN hasn't changed. Press Forgot PIN on the PC again.");
         lock (_reset) _reset.Forget();
-        _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null });
+        _runtime.UpdateConfig(c => c with { ParentPin = hash, PinReset = null, PinOffSince = null });
         _runtime.PinAttempts.RecordResult(true, now);
         _log.LogInformation("Parent PIN reset with an emailed code, allowed on a phone");
         NoteSetting("Parent PIN", "Changed with an emailed code and allowed", "The parent PIN was changed", now, phone);
@@ -1129,6 +1139,28 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse SetParentLock(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to lock or unlock it.");
+        if (on) EndPause(now);
+        if (on == (_runtime.Config.ParentLock is not null)) return IpcResponse.Success(_runtime.BuildStatus(now));
+        _runtime.UpdateConfig(c => c with { ParentLock = on ? new ParentLock(now, phone?.Name) : null });
+        _log.LogInformation("The limited accounts were {State} {From}", on ? "locked" : "unlocked", phone is null ? "at the PC" : "from a phone");
+        NoteSetting("PC lock", on ? "Locked" : "Unlocked", $"The PC was {(on ? "locked" : "unlocked")}", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetPinAtPc(IpcRequest request, DateTimeOffset now, PhoneSummary phone)
+    {
+        if (request.Enabled is not { } works) return IpcResponse.Fail("Say whether the PIN works on the PC.");
+        if (!works) EndPause(now);
+        if (works == _runtime.Config.PinOffSince is null) return IpcResponse.Success(_runtime.BuildStatus(now));
+        _runtime.UpdateConfig(c => c with { PinOffSince = works ? null : now });
+        _log.LogWarning("The parent PIN was turned {State} at the PC from a phone", works ? "on" : "off");
+        NoteSetting("Parent PIN", works ? "Turned back on" : "Turned off", $"The parent PIN {(works ? "works on the PC again" : "was turned off on the PC")}", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private IpcResponse SetHomeworkTimes(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
         if (request.HomeworkTimes is not { } times) return IpcResponse.Fail("Choose the homework times.");
@@ -1181,27 +1213,50 @@ public sealed class PipeServer : BackgroundService
         var adding = request.Command == IpcCommands.AddHomeworkSource;
         try
         {
-            _runtime.UpdateHomeworkSettings(c => adding ? ChildHomework.AddSource(c, HomeworkProviders.Current, source.Id, source.Day) : ChildHomework.RemoveSource(c, source.Id));
+            _runtime.UpdateHomeworkSettings(c => adding ? ChildHomework.AddSource(c, HomeworkProviders.Current, source.Id, source.Day, source.Child) : ChildHomework.RemoveSource(c, source.Id, source.Child));
         }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         var name = HomeworkProviders.Current.Find(source.Id)?.Name ?? "A website";
+        if (_runtime.Config.HomeworkList?.Children is { Count: > 1 } children && children.FirstOrDefault(c => c.Id == source.Child) is { } child) name += $" for {child.Name}";
         NoteSetting("Homework list", $"{name} {(adding ? "added" : "removed")}", $"{name} was {(adding ? "added to" : "removed from")} the homework list", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ChangeHomeworkChildren(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        var before = _runtime.Config.HomeworkList?.Children ?? new();
+        var known = before.FirstOrDefault(c => c.Id == request.HomeworkChildId);
+        var removing = request.Command == IpcCommands.RemoveHomeworkChild;
+        if (removing && known is not null && !request.Confirmed) return new IpcResponse { Ok = true, Confirm = ChildHomework.RemoveChildQuestion(known) };
+        try
+        {
+            _runtime.UpdateHomeworkSettings(c => removing ? ChildHomework.RemoveChild(c, request.HomeworkChildId) : ChildHomework.SetChild(c, request.HomeworkChildId, request.ChildName, request.FirstChildName));
+        }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        var name = removing ? known!.Name : _runtime.Config.HomeworkList!.Children.First(c => known is null ? before.All(b => b.Id != c.Id) && c.Id.Length > 0 : c.Id == known.Id).Name;
+        NoteSetting("Homework list", removing ? $"{name} removed" : known is null ? $"{name} added" : $"{known.Name} renamed",
+            known is not null && !removing ? $"{known.Name} is now {name} on the homework list" : $"{name} was {(removing ? "removed from" : "added to")} the homework list", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private IpcResponse ChangeHomework(IpcRequest request, DateTimeOffset now)
     {
+        HomeworkProblem? before = null;
         try
         {
+            if (request.HomeworkFound is { } told) before = _runtime.HomeworkProblemOf(told.Stamp);
             _runtime.UpdateHomework((book, config, zone) => request switch
             {
-                { Command: IpcCommands.AddHomework, HomeworkTask: { } task } => ChildHomework.Add(book, task, now, zone),
+                { Command: IpcCommands.AddHomework, HomeworkTask: { } task } => ChildHomework.Add(book, config, task, now, zone),
                 { Command: IpcCommands.TickHomework } => ChildHomework.Tick(book, config, HomeworkProviders.Current, request.ItemId, request.Enabled != false, now, zone),
                 { Command: IpcCommands.HomeworkFound, HomeworkFound: { } found } => ChildHomework.Take(book, config, HomeworkProviders.Current, found, now),
                 _ => throw new ArgumentException("Nothing to change."),
             });
         }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        // Any program can send this, so only a website's name goes in the log, and only when something changed.
+        if (request.HomeworkFound is { Problem: { } problem } failed && problem != before)
+            _log.LogInformation("Homework from {Source} couldn't be read: {Problem}, at {At}", failed.Source, problem, failed.StoppedAt is { Length: <= 60 } at && at.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-') ? at : "an unknown page");
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -1217,6 +1272,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>The child asks for more time on the PC itself. Asking again within a minute changes nothing.</summary>
     private IpcResponse AskForPcTime(IpcRequest request, DateTimeOffset now)
     {
+        if (_runtime.Config.ParentLock is not null) return IpcResponse.Fail("A parent has locked this account. Talk to them.");
         if (_runtime.Config.PcHours is not { On: true }) return IpcResponse.Fail("This account has no set hours.");
         if (_runtime.LatestRequestAt(PcHours.RuleId) is { } last && now - last < TimeSpan.FromMinutes(1)) return IpcResponse.Success(_runtime.BuildStatus(now));
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
@@ -1275,6 +1331,15 @@ public sealed class PipeServer : BackgroundService
         foreach (var declined in turnedDown)
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Declined, declined.ItemName, $"Asked for {ActivityLog.Duration(declined.Minutes)}{(phone is null ? "" : $", answered from {phone.Name}")}"));
         _log.LogInformation("Request for {Rules} declined", string.Join(", ", ruleIds));
+    }
+
+    /// <summary>
+    /// A pause would leave the lock without effect, and one started with a guessed PIN would carry on after the PIN is turned
+    /// off. An update needs its pause, which it ends itself within a minute or so.
+    /// </summary>
+    private void EndPause(DateTimeOffset now)
+    {
+        if (_runtime.InMaintenance(now) && _runtime.UpdatingTo is null) EndMaintenance(now);
     }
 
     private IpcResponse EndMaintenance(DateTimeOffset now)

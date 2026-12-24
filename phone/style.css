@@ -183,6 +183,9 @@ fieldset.card legend { float: left; width: 100%; margin-bottom: .25rem; font-siz
 .steps div { padding-top: .25rem; }
 .camera { display: block; width: 100%; aspect-ratio: 1; margin-bottom: .75rem; border-radius: 1rem; background: #1F2A2A; object-fit: cover; }
 
+#opening { padding-top: 40vh; text-align: center; color: var(--quiet); }
+#stuck { max-width: 24rem; margin: auto; padding: calc(12vh + env(safe-area-inset-top)) 1.25rem 2rem; }
+#stuck p { margin-top: .75rem; }
 #lock { max-width: 24rem; margin: auto; padding: calc(12vh + env(safe-area-inset-top)) 1.25rem 2rem; text-align: center; }
 main.setup > p + .note, main.setup > .quiet + .quiet { margin-top: 1rem; }
 main.setup form > .quiet { margin-bottom: 1rem; }

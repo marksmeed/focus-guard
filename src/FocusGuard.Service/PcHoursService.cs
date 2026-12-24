@@ -5,7 +5,7 @@ using Microsoft.Win32;
 namespace FocusGuard.Service;
 
 /// <summary>
-/// Locks a limited account's session outside the hours a parent has set (see <see cref="PcLockTracker"/>). The session
+/// Locks a limited account's session outside the hours a parent has set, or once a parent has locked it by hand (see <see cref="PcLockTracker"/>). The session
 /// is disconnected, which puts Windows' sign-in screen up and leaves every program running. Accounts that
 /// aren't limited can sign in there as usual.
 /// </summary>
@@ -45,7 +45,8 @@ public sealed class PcHoursService : BackgroundService
         var now = TrustedClock.Now;
         var config = _runtime.Config;
         var tick = Environment.TickCount64;
-        var off = !config.Enabled || config.PcHours is not { On: true };
+        var byParent = config.ParentLock is not null;
+        var off = !byParent && (!config.Enabled || config.PcHours is not { On: true });
         if (off || _runtime.InMaintenance(now))
         {
             if (!_watch.NotInForce(paused: !off)) return;
@@ -61,6 +62,7 @@ public sealed class PcHoursService : BackgroundService
         var allowed = engine.PcAllowed(now);
         var ends = engine.PcAllowedUntil(now, PcLockTracker.WarnTime);
         var opens = allowed && ends is null ? null : engine.PcOpensAt(ends ?? now);
+        var pinOff = _runtime.PinOff;
         var told = new Dictionary<int, PcTimeLeft>();
         // One person can have two sessions (at the PC and over Remote Desktop), so each account is looked at once.
         var people = new Dictionary<string, List<int>>();
@@ -78,15 +80,15 @@ public sealed class PcHoursService : BackgroundService
         {
             // With two sessions, both have to be covered.
             var seen = sessions.Count > 0 ? sessions.Min(id => _runtime.CoverSeen(id) ?? long.MinValue) : long.MinValue;
-            var state = _tracker.Check(who, sessions.Count > 0, allowed, ends is { } end ? end - now : null, tick, seen == long.MinValue ? null : seen);
+            var state = _tracker.Check(who, sessions.Count > 0, allowed, ends is { } end ? end - now : null, tick, seen == long.MinValue ? null : seen, atOnce: byParent);
             covered |= state is { Step: PcLockStep.Cover, Changed: true };
             var left = 0;
             foreach (var session in sessions)
             {
-                if (state.Step == PcLockStep.Lock) left += Lock(session, state, opens, now) ? 0 : 1;
+                if (state.Step == PcLockStep.Lock) left += Lock(session, state, opens, now, config) ? 0 : 1;
                 else if (allowed) _tries.Forget(session);
                 if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.Left is { } time)
-                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(time.TotalSeconds)), state.Step == PcLockStep.Cover, opens);
+                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(time.TotalSeconds)), state.Step == PcLockStep.Cover, opens, byParent, pinOff);
             }
             // Every screen is locked now. Say so at once: someone could be back before the next look, and would then find no cover.
             if (state.Step == PcLockStep.Lock && left == 0 && sessions.Count > 0)
@@ -117,23 +119,24 @@ public sealed class PcHoursService : BackgroundService
     }
 
     /// <summary>Locks one session. True when its screen really is locked afterwards.</summary>
-    private bool Lock(int session, PcLockState state, DateTimeOffset? opens, DateTimeOffset now)
+    private bool Lock(int session, PcLockState state, DateTimeOffset? opens, DateTimeOffset now, LimiterConfig config)
     {
         var tick = Environment.TickCount64;
         // Locking from inside takes a moment, and disconnecting meanwhile would stop it.
         if (_lockingInside.TryGetValue(session, out var since) && tick - since < InsideTime) return false;
         var name = NativeMethods.GetSessionUserName(session) ?? "The account";
+        var byParent = config.ParentLock is not null;
         var tries = _tries.Add(session, tick);
         if (state.Changed && tries == 1)
         {
             var until = opens is { } o ? $" until {(o.Date == now.Date ? o.ToString("HH:mm") : o.ToString("ddd HH:mm"))}" : "";
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", $"Outside the account hours{until}"));
-            _log.LogInformation("Locking session {Session}: outside the PC's hours", session);
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", byParent ? "A parent has locked it" : $"Outside the account hours{until}"));
+            _log.LogInformation("Locking session {Session}: {Why}", session, byParent ? "a parent locked it" : "outside the PC's hours");
         }
         if (state is { Changed: true, TooMany: true } && tries < TriesBeforeSecondWay)
-            _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.", TimeSpan.FromHours(1));
+            _runtime.Alert("pc-hours-tries", PcHours.Name, $"Someone keeps signing in to {name}'s account {(byParent ? "while it is locked" : "outside the hours you set")}. It is locked again each time.", TimeSpan.FromHours(1));
         if (tries == TriesBeforeClosing)
-            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account, so apps that aren't always allowed are closed instead. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+            _runtime.Alert("pc-hours-failed", PcHours.Name, $"Windows didn't let FocusGuard lock {name}'s account{(config.Enabled ? ", so apps that aren't always allowed are closed instead" : "")}. FocusGuard keeps trying.", TimeSpan.FromHours(1));
         // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): lock it from
         // inside the session instead, which Windows doesn't undo.
         if (tries % TriesBeforeSecondWay == 0)

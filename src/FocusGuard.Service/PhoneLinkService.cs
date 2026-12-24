@@ -180,6 +180,10 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         NoteHadPhone();
         if (what == PhoneLink.LeftByItself && _link.Phones.Count == 0) _ = Task.Run(() => _commands.LastPhoneLeftAsync());
         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Phone, phoneName, what));
+        if (_link.Phones.Count > 0 || _runtime.Config.PinOffSince is null) return;
+        // Taken out of the settings as well, or connecting a phone later would turn the PIN off again.
+        _runtime.UpdateConfig(c => c with { PinOffSince = null });
+        _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, "Parent PIN", "Works at this PC again, because no phone is connected"));
     }
 
     private void NoteHadPhone()

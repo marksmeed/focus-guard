@@ -16,6 +16,8 @@ internal static class HomeworkWeb
     /// <summary>One folder for each website in use, named by its <see cref="HomeworkSource.Stamp"/>.</summary>
     private static readonly string Root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FocusGuard", "Homework");
     private static readonly Dictionary<string, CoreWebView2Environment> Environments = new();
+    /// <summary>Pages opened when the child signed in, for the first look at the homework. A browser with no page left closes.</summary>
+    private static readonly Dictionary<string, CoreWebView2Controller> Held = new();
 
     public const string GetWebView = "https://developer.microsoft.com/microsoft-edge/webview2/";
 
@@ -26,7 +28,8 @@ internal static class HomeworkWeb
     public static bool HasSignIn(string stamp) => Directory.Exists(FolderFor(stamp));
 
     /// <summary>Deletes the sign-ins of websites that aren't in use. One still being closed goes at the next look.</summary>
-    public static void DeleteOthers(IEnumerable<string> inUse)
+    /// <param name="off">The list itself is off, so nothing stays.</param>
+    public static void DeleteOthers(IEnumerable<string> inUse, bool off)
     {
         try
         {
@@ -35,9 +38,11 @@ internal static class HomeworkWeb
             foreach (var folder in Directory.GetDirectories(Root).Where(f => !keep.Contains(Path.GetFileName(f))))
             {
                 Environments.Remove(Path.GetFileName(folder));
+                if (Held.Remove(Path.GetFileName(folder), out var held)) Close(held);
                 try { Directory.Delete(folder, recursive: true); }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
             }
+            if (off) File.Delete(Path.Combine(Root, DayWindow.ChildFileName));
             if (!Directory.EnumerateFileSystemEntries(Root).Any()) Directory.Delete(Root);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
@@ -77,6 +82,42 @@ internal static class HomeworkWeb
         // its memory isn't sent to Microsoft: that could be the child's homework.
         var options = new CoreWebView2EnvironmentOptions { AllowSingleSignOnUsingOSPrimaryAccount = false, AreBrowserExtensionsEnabled = false, ExclusiveUserDataFolderAccess = true, IsCustomCrashReportingEnabled = true };
         return Environments[stamp] = await CoreWebView2Environment.CreateAsync(null, FolderFor(stamp), options);
+    }
+
+    /// <summary>
+    /// The child has signed in: keeps that, and holds the browser open until the homework has been read. Closing it is how
+    /// some websites know that someone has gone.
+    /// </summary>
+    public static async Task HoldAsync(CoreWebView2 web, HomeworkSourceInfo source)
+    {
+        await KeepAsync(web, source.Provider);
+        var page = await (await EnvironmentAsync(source.Stamp)).CreateCoreWebView2ControllerAsync(HiddenWindow);
+        if (Held.Remove(source.Stamp, out var before)) Close(before);
+        Held[source.Stamp] = page;
+    }
+
+    /// <summary>
+    /// Keeps the website's own sign-in when the browser closes, as the child was told it would. It stays in the sign-in's
+    /// folder. What Microsoft keeps is left as the child chose on its page.
+    /// </summary>
+    private static async Task KeepAsync(CoreWebView2 web, HomeworkProvider provider)
+    {
+        try
+        {
+            foreach (var cookie in await web.CookieManager.GetCookiesAsync(null))
+            {
+                if (!cookie.IsSession || !provider.OwnsCookie(cookie.Domain)) continue;
+                cookie.Expires = DateTime.Now.AddDays(30);
+                web.CookieManager.AddOrUpdateCookie(cookie);
+            }
+        }
+        catch (Exception ex) when (ex is COMException or ArgumentException or InvalidOperationException) { } // They sign in again.
+    }
+
+    private static void Close(CoreWebView2Controller page)
+    {
+        try { page.Close(); }
+        catch (Exception) { } // It had already gone.
     }
 
     /// <summary>Closes everything but the provider's own pages and its sign-in.</summary>
@@ -123,6 +164,19 @@ internal static class HomeworkWeb
         public List<HomeworkPageRow> Rows { get; init; } = new();
     }
 
+    // Goes on to Microsoft from the website's sign-in page. Only a button of a form with nothing to type or tick in it.
+    private const string SignInAgain = """
+        (function (s) {
+          try {
+            const button = document.querySelector(s);
+            if (!button || button.tagName !== 'BUTTON' || button.type !== 'submit' || !button.form) return false;
+            if ([...button.form.elements].some(e => e.tagName !== 'BUTTON' && e.type !== 'hidden')) return false;
+            button.click();
+            return true;
+          } catch { return false; }
+        })
+        """;
+
     // Everything from the provider's definition goes in as text for querySelector, never as code. The only thing it ever
     // clicks is an element the page itself marks as a tab, so it can't tick, send or change anything.
     private const string Script = """
@@ -155,14 +209,17 @@ internal static class HomeworkWeb
     private static readonly IntPtr HiddenWindow = new(-3); // HWND_MESSAGE: a window that never shows.
 
     /// <summary>Reads the homework from a website the child has signed in to. Nothing is shown.</summary>
-    public static async Task<HomeworkFound> ReadAsync(HomeworkSourceInfo source, CancellationToken stop)
+    /// <param name="hasSignedIn">The child got in last time, so when the website has ended that, Microsoft may still remember them.</param>
+    public static async Task<HomeworkFound> ReadAsync(HomeworkSourceInfo source, bool hasSignedIn, CancellationToken stop)
     {
         var provider = source.Provider;
         var found = new HomeworkFound { Source = provider.Id, Stamp = source.Stamp };
         CoreWebView2Controller? controller = null;
+        HomeworkFound Failed(HomeworkProblem problem) =>
+            found with { Problem = problem, StoppedAt = Uri.TryCreate(controller?.CoreWebView2?.Source, UriKind.Absolute, out var at) ? at.IdnHost : null };
         try
         {
-            controller = await (await EnvironmentAsync(source.Stamp)).CreateCoreWebView2ControllerAsync(HiddenWindow);
+            controller = Held.Remove(source.Stamp, out var held) ? held : await (await EnvironmentAsync(source.Stamp)).CreateCoreWebView2ControllerAsync(HiddenWindow);
             var web = controller.CoreWebView2;
             web.IsMuted = true;
             Restrict(web, provider);
@@ -174,13 +231,18 @@ internal static class HomeworkWeb
             web.Navigate(provider.Start);
 
             // Signed out, the website moves on to its sign-in page and stays there. It may also come straight back by itself.
-            var elsewhere = 0;
-            for (var second = 0; second < 45 && !(loaded && provider.IsSignedIn(web.Source)); second++)
+            var (elsewhere, again) = (0, hasSignedIn ? provider.SignInAgain : null);
+            for (var second = 0; second < 60 && !(loaded && provider.IsSignedIn(web.Source)); second++)
             {
                 await Task.Delay(1000, stop);
-                if (failed) return found with { Problem = HomeworkProblem.NotRead };
+                if (failed) return Failed(HomeworkProblem.NotRead);
                 elsewhere = loaded && !provider.IsSignedIn(web.Source) ? elsewhere + 1 : 0;
-                if (elsewhere >= 6) return found with { Problem = HomeworkProblem.SignIn };
+                if (elsewhere >= 2 && again is not null && provider.AsksToSignIn(web.Source))
+                {
+                    if (await web.ExecuteScriptAsync($"{SignInAgain}({JsonSerializer.Serialize(again)})") == "true") elsewhere = 0;
+                    again = null; // Once is enough: after that, it is up to the child.
+                }
+                if (elsewhere >= 8) return Failed(HomeworkProblem.SignIn);
             }
 
             var (choose, before) = (true, "");
@@ -188,7 +250,7 @@ internal static class HomeworkWeb
             for (var second = 0; second < 40; second++)
             {
                 await Task.Delay(1000, stop);
-                if (!provider.IsSignedIn(web.Source)) return found with { Problem = HomeworkProblem.SignIn };
+                if (!provider.IsSignedIn(web.Source)) return Failed(HomeworkProblem.SignIn);
                 var answer = await web.ExecuteScriptAsync($"{Script}({definition}, {(choose && provider.Reading!.Tab is not null ? "true" : "false")})");
                 var page = Ipc.Deserialize<PageRead>(answer);
                 if (page?.State == "changed") break;
@@ -196,9 +258,10 @@ internal static class HomeworkWeb
                 if (page?.State != "read") continue;
                 // The same twice running, so the page has finished filling it in.
                 if (answer != before) { before = answer; continue; }
-                return ChildHomework.FromPage(provider, page.Rows, DateOnly.FromDateTime(DateTime.Now)) is { } tasks ? found with { Tasks = tasks } : found with { Problem = HomeworkProblem.NotRead };
+                await KeepAsync(web, provider);
+                return ChildHomework.FromPage(provider, page.Rows, DateOnly.FromDateTime(DateTime.Now)) is { } tasks ? found with { Tasks = tasks } : Failed(HomeworkProblem.NotRead);
             }
-            return found with { Problem = HomeworkProblem.NotRead };
+            return Failed(HomeworkProblem.NotRead);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -207,8 +270,7 @@ internal static class HomeworkWeb
         }
         finally
         {
-            try { controller?.Close(); }
-            catch (Exception) { } // It had already gone.
+            if (controller is not null) Close(controller);
         }
     }
 }
@@ -224,6 +286,7 @@ internal sealed class HomeworkReader : IDisposable
 {
     private static readonly TimeSpan Often = TimeSpan.FromMinutes(60), AfterTrouble = TimeSpan.FromMinutes(15), WhenLookedAt = TimeSpan.FromMinutes(10);
     private readonly Dictionary<string, (DateTime At, HomeworkProblem? Problem)> _tried = new();
+    private readonly Dictionary<string, HomeworkStep> _steps = new();
     private readonly CancellationTokenSource _stop = new();
     private string? _reading;
     private CancellationTokenSource? _current;
@@ -235,7 +298,8 @@ internal sealed class HomeworkReader : IDisposable
     {
         var sources = card?.Read.Where(s => !s.ParentNeeded).ToList() ?? new();
         if (_reading is not null && sources.All(s => s.Stamp != _reading)) _current?.Cancel();
-        HomeworkWeb.DeleteOthers(card?.Read.Select(s => s.Stamp) ?? Array.Empty<string>());
+        HomeworkWeb.DeleteOthers(card?.Read.Select(s => s.Stamp) ?? Array.Empty<string>(), off: card is null);
+        foreach (var gone in _steps.Keys.Where(k => sources.All(s => s.Stamp != k)).ToList()) _steps.Remove(gone);
         if (_reading is not null) return;
         // Without a sign-in from this Windows account there is nothing to read, and it says nothing about anyone else's.
         if (sources.FirstOrDefault(s => s.Stamp != signingIn && HomeworkWeb.HasSignIn(s.Stamp) && IsTime(s, looking)) is { } next) _ = ReadAsync(next);
@@ -249,33 +313,46 @@ internal sealed class HomeworkReader : IDisposable
         return DateTime.UtcNow - last.At >= gap;
     }
 
+    /// <summary>What to tell the child about a website they just did something about.</summary>
+    public HomeworkStep Step(string stamp) => _steps.GetValueOrDefault(stamp);
+
     /// <summary>The child just signed in, or pressed Try again.</summary>
-    public void Again(string stamp)
+    public void Again(string stamp, bool signedIn)
     {
+        _steps[stamp] = signedIn ? HomeworkStep.SignedIn : HomeworkStep.Checking;
         _tried.Remove(stamp);
         if (_reading == stamp) _current?.Cancel(); // It started before they did.
     }
 
-    /// <summary>A website was tried, whether or not anything changed.</summary>
-    public event Action? Finished;
+    /// <summary>A website was tried, whether or not anything changed. With how things stand now, if the service said.</summary>
+    public event Action<StatusInfo?>? Finished;
 
     private async Task ReadAsync(HomeworkSourceInfo source)
     {
         _reading = source.Stamp;
         _tried[source.Stamp] = (DateTime.UtcNow, HomeworkProblem.NotRead); // Until it has worked.
         using var current = _current = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
+        StatusInfo? status = null;
         try
         {
-            var found = await HomeworkWeb.ReadAsync(source, current.Token);
+            var signedIn = Step(source.Stamp) == HomeworkStep.SignedIn;
+            // Once Microsoft has forgotten them too, it isn't asked again until they have signed in.
+            var remembered = signedIn || (source.CheckedAt is not null && source.Problem != HomeworkProblem.SignIn);
+            var found = await HomeworkWeb.ReadAsync(source, remembered, current.Token);
+            current.Token.ThrowIfCancellationRequested(); // They signed in, or it was turned off, just as it ended.
             _tried[source.Stamp] = (DateTime.UtcNow, found.Problem);
-            await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.HomeworkFound, HomeworkFound = found });
+            var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.HomeworkFound, HomeworkFound = found });
+            if (response.Ok) status = response.Status;
+            if (current.IsCancellationRequested) return;
+            if (found.Problem != HomeworkProblem.SignIn) _steps.Remove(source.Stamp);
+            else if (Step(source.Stamp) is not HomeworkStep.None) _steps[source.Stamp] = signedIn || Step(source.Stamp) == HomeworkStep.AskedAgain ? HomeworkStep.AskedAgain : HomeworkStep.None;
         }
         catch (OperationCanceledException) { }
         finally
         {
             _reading = null;
             _current = null;
-            if (!_stop.IsCancellationRequested) Finished?.Invoke();
+            if (!_stop.IsCancellationRequested) Finished?.Invoke(status);
         }
     }
 
@@ -294,10 +371,11 @@ internal sealed class HomeworkSignIn : ChromeForm
     /// <summary>The website let the child in.</summary>
     public bool SignedIn { get; private set; }
 
-    public HomeworkSignIn(HomeworkSourceInfo source)
+    /// <param name="child">Whose sign-in it is, when more than one child uses this account.</param>
+    public HomeworkSignIn(HomeworkSourceInfo source, string? child)
     {
         _source = source;
-        Text = $"Sign in to {source.Provider.Name}";
+        Text = $"Sign in to {source.Provider.Name}{(child is null ? "" : $" for {child}")}";
         Icon = SystemIcons.Shield;
         Font = Theme.Body;
         AutoScaleMode = AutoScaleMode.Dpi;
@@ -328,11 +406,14 @@ internal sealed class HomeworkSignIn : ChromeForm
             if (IsDisposed) return;
             HomeworkWeb.Restrict(_web.CoreWebView2, _source.Provider, Refused);
             _web.CoreWebView2.SourceChanged += (_, _) => _address.Text = Uri.TryCreate(_web.CoreWebView2.Source, UriKind.Absolute, out var at) ? at.Host : "";
-            _web.CoreWebView2.NavigationCompleted += (_, e) =>
+            _web.CoreWebView2.NavigationCompleted += async (_, e) =>
             {
-                if (!e.IsSuccess || !_source.Provider.IsSignedIn(_web.CoreWebView2.Source)) return;
+                if (SignedIn || !e.IsSuccess || !_source.Provider.IsSignedIn(_web.CoreWebView2.Source)) return;
                 SignedIn = true;
-                BeginInvoke(Close);
+                _note.Text = "You’re signed in. This window closes by itself.";
+                try { await HomeworkWeb.HoldAsync(_web.CoreWebView2, _source).WaitAsync(TimeSpan.FromSeconds(15)); }
+                catch (Exception) { } // The homework is read all the same, in a new browser.
+                if (!IsDisposed) BeginInvoke(Close);
             };
             _web.CoreWebView2.Navigate(_source.Provider.Start);
         }

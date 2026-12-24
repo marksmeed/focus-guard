@@ -143,6 +143,10 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Lock the limited accounts now, until a parent unlocks them, or unlock them (Enabled). Needs the PIN, or a connected phone.</summary>
+    public const string SetParentLock = "setParentLock";
+    /// <summary>Whether this PC takes the parent PIN (Enabled). Only from a connected phone.</summary>
+    public const string SetPinAtPc = "setPinAtPc";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
     /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
@@ -153,9 +157,13 @@ public static class IpcCommands
     public const string SetHomeworkItem = "setHomeworkItem";
     /// <summary>Turn the homework list on the child's page on or off (Enabled). Off deletes it, after a question. Needs the PIN.</summary>
     public const string SetHomeworkList = "setHomeworkList";
-    /// <summary>Add a homework website (HomeworkSource: Id and Day), change it, or agree to its new address. Needs the PIN.</summary>
+    /// <summary>Add a child who shares the account (ChildName, and FirstChildName with the second one), or change a name (with HomeworkChildId). Needs the PIN.</summary>
+    public const string SetHomeworkChild = "setHomeworkChild";
+    /// <summary>Remove one (HomeworkChildId), which deletes their homework. Needs the PIN, and Confirmed.</summary>
+    public const string RemoveHomeworkChild = "removeHomeworkChild";
+    /// <summary>Add a homework website (HomeworkSource: Id, Child and Day), change it, or agree to its new address. Needs the PIN.</summary>
     public const string AddHomeworkSource = "addHomeworkSource";
-    /// <summary>Stop using one (HomeworkSource: Id), which deletes what came from it. Needs the PIN.</summary>
+    /// <summary>Stop using one (HomeworkSource: Id and Child), which deletes what came from it. Needs the PIN.</summary>
     public const string RemoveHomeworkSource = "removeHomeworkSource";
     /// <summary>The child types homework in (HomeworkTask). No PIN: it changes nothing but the list.</summary>
     public const string AddHomework = "addHomework";
@@ -221,6 +229,12 @@ public sealed record IpcRequest
     public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
     public SpecialDay? SpecialDay { get; init; }
+    /// <summary>For SetHomeworkChild and RemoveHomeworkChild. Only a new child has no Id.</summary>
+    public string? HomeworkChildId { get; init; }
+    /// <summary>For SetHomeworkChild.</summary>
+    public string? ChildName { get; init; }
+    /// <summary>For SetHomeworkChild with the second child: the name of the first.</summary>
+    public string? FirstChildName { get; init; }
     /// <summary>For AddHomeworkSource and RemoveHomeworkSource.</summary>
     public HomeworkSource? HomeworkSource { get; init; }
     /// <summary>For AddHomework.</summary>
@@ -373,6 +387,10 @@ public sealed record StatusInfo
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>
     public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>Set while a parent has locked the limited accounts.</summary>
+    public ParentLock? ParentLock { get; init; }
+    /// <summary>A parent has stopped this PC taking the parent PIN, from their phone.</summary>
+    public bool PinOff { get; init; }
     /// <summary>App groups on set times that are closed now, and when they open again today.</summary>
     public List<ClosedGroup> ClosedNow { get; init; } = new();
     /// <summary>The next time today that a group's times open or close.</summary>

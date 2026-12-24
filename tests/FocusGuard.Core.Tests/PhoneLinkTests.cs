@@ -120,6 +120,19 @@ public class PhoneLinkTests
         Assert.True(result.GetProperty("ok").GetBoolean());
     }
 
+    [Theory]
+    [InlineData("setParentLock", true)]
+    [InlineData("setPinAtPc", false)]
+    public async Task A_phone_can_lock_the_PC_and_turn_off_its_PIN(string command, bool on)
+    {
+        var phone = await ConnectAsync();
+        Assert.False(phone.Read("now").GetProperty("parentLock").GetProperty("on").GetBoolean()); // Says that this PC can do it.
+        phone.Send(new { @do = command, on, id = "a" });
+        await _link.StepAsync(default);
+        var ran = Assert.Single(_host.Ran);
+        Assert.Equal((command, (bool?)on), (ran.Command, ran.Enabled));
+    }
+
     [Fact]
     public async Task An_app_is_found_by_its_id()
     {

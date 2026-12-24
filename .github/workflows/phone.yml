@@ -2,7 +2,7 @@ name: Phone link
 
 on:
   pull_request:
-    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', '.github/workflows/phone.yml']
+    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', '.github/workflows/phone.yml']
   workflow_dispatch:
 
 jobs:
@@ -60,6 +60,15 @@ jobs:
           for i in $(seq 60); do curl -s -o /dev/null localhost:8787 && break; sleep 1; done
           node test.mjs http://localhost:8787 test || { cat worker.log; exit 1; }
 
+  opening:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Open the phone app while things go wrong
+        run: |
+          npm install --no-save --prefix tests/e2e playwright-core@1
+          node tests/e2e/phone-opening.mjs
+
   pictures:
     runs-on: windows-latest
     steps:
@@ -73,3 +82,24 @@ jobs:
         with:
           name: phones-page
           path: pictures
+
+  # The installed services on real Windows, with the phone app in Chrome.
+  lock:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -p:DefineConstants=DEBUG -o out/FocusGuard # Released versions only talk to focusguard.uk.
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Lock the PC and turn its PIN off from a phone
+        shell: pwsh
+        run: |
+          npm install --no-save --prefix tests/e2e playwright-core@1
+          tests/e2e/phone-lock.ps1 -Build out/FocusGuard
