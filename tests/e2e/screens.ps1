@@ -362,6 +362,13 @@ Extra 'homework-list' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
+Extra 'homework-list-add-child' { Press $panel 'Add a child' } 'FocusGuard'
+Keys '{ESC}'
+Extra 'homework-list-children' {
+    $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
+    Start-Sleep 5
+}
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Extra 'holidays-empty' { Press $panel 'Holidays' }
 $today = (Get-Date).ToString('yyyy-MM-dd')
@@ -467,6 +474,11 @@ Extra 'day-homework-list' {
 } $day
 Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
 Keys '{ESC}'
+Extra 'day-homework-children' {
+    $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
+    Start-Sleep 5
+} $day
 # ---- Setup removes FocusGuard, with a sign-in to a homework website still there
 [Win]::Close([Win]::Find($day))
 $signIns = Join-Path $env:LOCALAPPDATA 'FocusGuard\Homework'
