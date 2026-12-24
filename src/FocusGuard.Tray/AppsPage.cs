@@ -381,7 +381,7 @@ internal sealed class AppsPage : UserControl
         if (learning is not { Finished: true } && !(OnSuggestions && ready > 0) && !(_view == View.Unsorted && _showOthers) && WaitingADay is > 0 and var waiting)
         {
             _offersSending = true;
-            _next.Say(waiting == 1 ? "1 app is waiting to be looked up" : $"{waiting} apps are waiting to be looked up", "Their names wait a day before they’re sent to us. You can send them now instead, and new ones within minutes.", "See what’s sent");
+            _next.Say(waiting == 1 ? "1 name waits a day" : $"{waiting} names wait a day", "Their names wait a day before they’re sent to us. You can send them now instead, and new ones within minutes.", "See what’s sent");
             _next.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync, ready == 0 ? null : ready == 1 ? "Accept 1 suggestion" : $"Accept all {ready}", AcceptAsync);
             return true;
         }
