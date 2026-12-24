@@ -638,10 +638,10 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
-    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName, bool keptOpen = false)
+    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName, bool keptOpen = false, string? partOf = null)
     {
         if (OperatingSystem.IsWindows() && ProgramFiles.IsAnyOwnSetup(path)) return;
-        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName, keptOpen);
+        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName, keptOpen, partOf);
     }
 
     private List<ClosingSoon> _closingSoon = new();
@@ -831,6 +831,8 @@ public sealed class LimiterRuntime
     private SeenApp WithGroup(SeenApp app)
     {
         var own = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
+        // A part with a rule of its own or a place in the Start menu, or whose app has no rule any more, is an app like any other.
+        if (app.PartOf is not null && (own is not null || app.Installed || _config.Rules.All(r => r.Id != app.PartOf))) app = app with { PartOf = null };
         app = app with { InHomework = own is null ? app.Group == Group.Always : HomeworkRules.Works(_config, own) };
         app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
@@ -1438,7 +1440,7 @@ public sealed class LimiterRuntime
         {
             (config, categories) = (_config, _categories);
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
-            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).ToList();
+            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).Where(a => a.PartOf is null).ToList();
         }
         var (sent, people) = (SentPrograms, People());
         var afterLearning = WithoutLearning(config, new LimiterState());
@@ -1573,6 +1575,7 @@ public sealed class LimiterRuntime
         var apps = new List<SeenApp>();
         foreach (var app in status.SeenApps)
         {
+            if (app.PartOf is not null) continue; // Goes with its app, so there is nothing to choose.
             if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !ProgramFiles.IsShown(app.Path))) continue;
             if ((app.RuleId is null || app.Unchecked) && !app.OpenedLately(now) && ProgramFiles.IsGone(app.Path)) continue; // Nothing left to sort.
             if (app.RuleId is not null || !ProgramFiles.StaysOpen(app.Path)) apps.Add(app);

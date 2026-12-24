@@ -191,6 +191,8 @@ public static class CliCommands
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
+        Console.WriteLine($"details={NativeMethods.OwnDetails(path)}");
+        Console.WriteLine($"part={ProgramFiles.IsAppPart(path)}");
         Console.WriteLine($"setup={ProgramFiles.IsOwnSetup(path)}");
         Console.WriteLine($"stamp={NativeMethods.FileStamp(path) ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
