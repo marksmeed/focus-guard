@@ -425,6 +425,8 @@ public sealed class PipeServer : BackgroundService
         var unlock = kind == OverrideKind.UnlockItem;
         var ruleIds = unlock ? request.Targets() : new List<string>();
         if (unlock && ruleIds.Count == 0) return IpcResponse.Fail("Choose an app or website.");
+        // A yes for one copy of an app is a yes for the app, whichever copy the child starts.
+        if (unlock) ruleIds = _runtime.WithSameApp(ruleIds);
 
         var entry = new Override { Kind = kind, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
         var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id }) : new[] { entry };
@@ -438,7 +440,7 @@ public sealed class PipeServer : BackgroundService
                 ? new List<TimeRequest>()
                 : s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList(),
         });
-        var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)) : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
+        var names = unlock ? ruleIds.Select(id => _runtime.NameForRule(id)).Distinct() : new[] { kind == OverrideKind.FreeTime ? "Everything" : "Homework mode" };
         foreach (var what in names) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, what, $"{ActivityLog.Duration(request.Minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
         _log.LogInformation("Override started {From}: {Kind} {Rule} for {Minutes} minutes", phone is null ? "at the PC" : "from a phone", kind, string.Join(", ", ruleIds), request.Minutes);
         if (unlock && request.DeclineRuleIds is { Count: > 0 } not) Decline(not.Except(ruleIds).ToList(), now, phone);
