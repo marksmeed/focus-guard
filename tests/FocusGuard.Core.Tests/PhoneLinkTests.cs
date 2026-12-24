@@ -367,6 +367,26 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task A_picture_of_a_website_reaches_only_the_phone_that_asked_and_is_taken_away_again()
+    {
+        _host.Link = _link;
+        _host.Clock = DateTimeOffset.Now;
+        var phone = await ConnectAsync();
+        phone.Send(new { @do = "previewSite", rule = "site:maths.org", id = "p1" });
+        await _link.StepAsync(default); // Doesn't wait for it.
+        _host.Preview.SetResult(new SitePreview { Site = "maths.org", Picture = new byte[SitePreviews.MostBytes], Blurred = true });
+        Assert.True(await _host.Checks.WaitAsync(TimeSpan.FromSeconds(5)));
+        await _link.StepAsync(default);
+        var got = phone.Read("preview");
+        Assert.Equal(("p1", "maths.org", true), (got.GetProperty("id").GetString(), got.GetProperty("site").GetString(), got.GetProperty("blurred").GetBoolean()));
+        Assert.Equal(SitePreviews.MostBytes, got.GetProperty("picture").GetBytesFromBase64().Length);
+
+        _host.Clock += TimeSpan.FromMinutes(3);
+        await _link.StepAsync(default);
+        Assert.False(phone.Read("preview").TryGetProperty("picture", out _));
+    }
+
+    [Fact]
     public async Task A_report_is_read_on_the_phone_and_only_that_one_is_sent()
     {
         _host.Link = _link;
@@ -590,6 +610,8 @@ public class PhoneLinkTests
         public List<ActivityEntry> Activity(DateTimeOffset now) => new();
         public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
         public TaskCompletionSource<string> Report = new();
+        public readonly TaskCompletionSource<SitePreview> Preview = new();
+        public Task<SitePreview> PreviewAsync(string? rule, string? site) => Preview.Task;
         public readonly List<string> Reports = new();
         public string? ReportError;
         public Task<string> MakeReportAsync() => Report.Task;

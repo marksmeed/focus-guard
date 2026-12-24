@@ -68,9 +68,9 @@ public sealed class FoundSites
 
     /// <summary>False for websites that no guess may ever close, and names that aren't on the internet.</summary>
     public static bool CanBeFound(string site) =>
-        site.Any(char.IsLetter) && !Private.IsMatch(site) && SiteLists.CanBeListed(site) && SiteCatalog.Find(site) is null && SchoolSites.Current.EntryFor(site) is null && !SchoolSites.Current.IsSignIn(site);
+        site.Any(char.IsLetter) && PageLook.IsPublicName(site) && !Official.IsMatch(site) && SiteLists.CanBeListed(site) && SiteCatalog.Find(site) is null && SchoolSites.Current.EntryFor(site) is null && !SchoolSites.Current.IsSignIn(site);
 
-    private static readonly Regex Private = new(@"\.(local|lan|home|internal|localdomain|arpa|test|example|invalid|localhost|corp|onion)$|\.(sch|ac|gov|nhs|police|mod)\.uk$|\.(gov|edu|mil)$|^(gov|nhs|police)\.uk$", RegexOptions.CultureInvariant);
+    private static readonly Regex Official = new(@"\.(sch|ac|gov|nhs|police|mod)\.uk$|\.(gov|edu|mil)$|^(gov|nhs|police)\.uk$", RegexOptions.CultureInvariant);
 
     public void CouldNotLook(string site, DateTimeOffset now) => _failed[site] = now;
 
@@ -97,6 +97,11 @@ public static class PageLook
     /// <summary>As much of a front page as is read. The label is near the top.</summary>
     public const int MostRead = 512 * 1024;
     private const string Porn = "porn";
+
+    private static readonly Regex Private = new(@"\.(local|lan|home|internal|localdomain|arpa|test|example|invalid|localhost|corp|onion)$", RegexOptions.CultureInvariant);
+
+    /// <summary>False for names that only mean something on a home, school or office network, and for bare numbers.</summary>
+    public static bool IsPublicName(string host) => host.Any(char.IsLetter) && !Private.IsMatch(host);
 
     private static readonly Regex Meta = new(@"<meta\b[^>]{0,2000}>", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
     private static readonly Regex Attribute = new(@"\b(name|http-equiv|content)\s*=\s*(""([^""]*)""|'([^']*)'|([^\s""'>]+))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));

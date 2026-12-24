@@ -137,6 +137,7 @@ public static class PhoneSnapshots
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
         maxMinutes = Override.MaxMinutes,
+        previews = true, // This PC can send pictures of websites ("previewSite").
         pinResetAt = s.PinResetAt,
         pinResetReady = s.PinResetReady,
         // The other ways to change the PC PIN, so a parent notices one they didn't set up.

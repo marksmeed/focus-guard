@@ -38,7 +38,7 @@ async function stored(mode, use, store = 'pcs') {
   });
 }
 export const loadPcs = () => stored('readonly', s => s.getAll());
-const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put(pc));
+const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put({ ...pc, data: { ...pc.data, preview: undefined } })); // Pictures of websites aren't kept on the phone.
 const deletePc = id => stored('readwrite', s => s.delete(id));
 /** For the app's own settings (see lock.js). Kept beside the keys, so one can't be cleared without the other. */
 export const appStore = {

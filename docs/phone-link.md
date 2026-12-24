@@ -51,7 +51,7 @@ name.
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
   nothing. The relay's clock is used because the child can change the PC's.
-- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, and `report` when one was asked for). A newer one replaces the older one.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, and `report` or `preview` when one was asked for). A newer one replaces the older one.
   Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
 
 ## What the relay stores
@@ -111,6 +111,13 @@ every 10 seconds, or 1.5 while it waits for an answer.
 
 The app stops when it is locked or out of sight. A request from the child is sent straight away.
 A PC with no phone connected and no code showing never contacts the relay or Cloudflare.
+
+## Pictures of websites
+
+When a child asks for one website, the phone app can ask the PC for a picture of its front page (`previewSite`). FocusGuard on the PC
+opens the page in a hidden browser with nothing saved in it, takes a picture of at most 100 KB, and sends it sealed in the `preview` slot. The PC
+takes it away again after two minutes. The relay can't see the picture or which website it is. A website FocusGuard doesn't know is blurred until the
+parent taps it, and one that is known to be for adults has no picture.
 
 ## What a phone can do
 

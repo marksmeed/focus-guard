@@ -489,6 +489,34 @@ public sealed class LimiterRuntime
 
     public long? CoverSeen(int session) => _coverSeen.TryGetValue(session, out var at) ? at : null;
 
+    // ---------- Pictures of websites ----------
+
+    public SitePreviews Previews { get; } = new();
+    /// <summary>When a tray last asked for the status, so when there is one to take a picture.</summary>
+    private long _statusAskedAt = long.MinValue;
+
+    public PreviewAsk? PreviewFor(int? session, DateTimeOffset now)
+    {
+        if (session is null or 0) return null;
+        Interlocked.Exchange(ref _statusAskedAt, Environment.TickCount64);
+        return Previews.Wanted(now);
+    }
+
+    public async Task<SitePreview> PreviewAsync(string? ruleId, string? wanted)
+    {
+        var now = TrustedClock.Now;
+        string? site;
+        RuleEngine engine;
+        lock (_gate)
+        {
+            site = SitePreviews.SiteOf(_config, ruleId) ?? SiteNames.FromAddress(wanted);
+            engine = new RuleEngine(_config, _state, RulesZone(_config), _siteLists);
+        }
+        if (site is null) return new SitePreview { Problem = SitePreviews.NotOnTheInternet };
+        if (SitePreviews.WhyNot(site, engine) is { } problem) return new SitePreview { Site = site, Problem = problem };
+        return await Previews.AskAsync(site, Environment.TickCount64 - Interlocked.Read(ref _statusAskedAt) is >= 0 and < 20_000, now);
+    }
+
     private volatile HashSet<int> _cannotLock = new();
 
     /// <summary>

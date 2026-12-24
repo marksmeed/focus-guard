@@ -6,6 +6,7 @@ import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, f
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
 const RESULT_WAIT = 45_000;
+const PREVIEW_WAIT = 45_000; // the PC opens the website first
 const REPORT_WAIT = 180_000; // the PC checks who made each program it closed
 const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
 const ALL_DAY = -1; // until midnight tonight
@@ -255,6 +256,8 @@ async function check(target) {
   }
   const report = target.data.report;
   if (report?.id) { waiting.get(`report ${report.id}`)?.done(report); waiting.delete(`report ${report.id}`); }
+  const preview = target.data.preview;
+  if (preview?.id) { waiting.get(`preview ${preview.id}`)?.done(preview); waiting.delete(`preview ${preview.id}`); }
   if ((target === pc && changed.length) || before !== look()) refresh();
   if (changed.includes('now')) { badge(); keepAlerts(target); }
 }
@@ -642,6 +645,47 @@ function forgetAnswered() {
 }
 
 /** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
+/** Pictures of websites' front pages, by PC and item. Kept only while the app is open. */
+const previews = new Map();
+const PREVIEW_AGAIN = 10 * 60_000;
+
+/** Asks the PC for a picture of a website, and draws it where the page has room for it. */
+async function loadPreview(target, rule) {
+  const key = `${target.id} ${rule}`;
+  const mine = { at: Date.now() };
+  previews.set(key, mine);
+  const asked = await tell({ do: 'previewSite', rule }, null, target, () => {});
+  let got = null;
+  if (asked) {
+    const id = asked.id;
+    got = target.data.preview?.id === id ? target.data.preview : await new Promise(resolve => {
+      waiting.set(`preview ${id}`, { target, done: resolve, until: Date.now() + PREVIEW_WAIT });
+      wake();
+    });
+  }
+  Object.assign(mine, got ? { site: got.site, picture: got.picture, problem: got.problem, blurred: !!got.blurred } : { problem: 'the PC didn’t send one' });
+  document.querySelectorAll('.preview').forEach(box => { if (box.dataset.for === key) box.replaceWith(previewBox(target, rule)); });
+}
+
+function previewBox(target, rule) {
+  const key = `${target.id} ${rule}`;
+  const old = previews.get(key);
+  if (!old || Date.now() - old.at > PREVIEW_AGAIN) loadPreview(target, rule);
+  const p = previews.get(key);
+  const box = (...content) => h('div', { class: 'preview', 'data-for': key }, content.filter(Boolean));
+  if (!p.picture && !p.problem) return box(h('p', { class: 'no-picture', role: 'status' }, 'Opening its front page on the PC…'));
+  const site = p.site || rule.replace(/^site:/, '');
+  const open = /^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(site.split('/')[0]) && h('a', { class: 'open-here', href: `https://${site}`, target: '_blank', rel: 'noopener noreferrer', 'data-key': `open-${rule}` }, 'Open it on this phone');
+  if (!p.picture) return box(h('p', { class: 'no-picture' }, `There’s no picture of this one, because ${p.problem}.`), open);
+  const picture = h('img', { src: `data:image/jpeg;base64,${p.picture}`, alt: p.blurred ? '' : `The front page of ${site}`, class: p.blurred ? 'blurred' : '' });
+  return box(h('div', { class: 'picture' }, h('p', { class: 'address' }, site), h('div', { class: 'inside' }, picture,
+    p.blurred && h('button', { class: 'reveal', 'data-key': `reveal-${rule}`, onclick: () => { p.blurred = false; document.querySelectorAll('.preview').forEach(b => { if (b.dataset.for === key) b.replaceWith(previewBox(target, rule)); }); } }, 'Tap to show'))),
+    h('p', { class: 'quiet' }, 'Its front page today, seen from the PC and signed out.'), open);
+}
+
+/** One website, not a group of them. PCs from before pictures don't say they can take them. */
+const canPreview = rule => !!now()?.previews && (rule.startsWith('site:') || !!pc.data.sites?.sites.find(s => s.rule === rule));
+
 function askCard(g) {
   const other = g[0].minutes === 15 ? 30 : 15;
   const allow = m => busy(async () => {
@@ -683,6 +727,7 @@ function requests() {
         h('div', { class: 'glyph' }, icon('clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
         group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
+        canPreview(r.rule) && previewBox(pc, r.rule),
         h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
         h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),
         h('button', { class: 'secondary', 'data-key': `day-${r.rule}`, onclick: allow(ALL_DAY) }, 'Allow until midnight'),

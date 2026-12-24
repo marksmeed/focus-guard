@@ -152,6 +152,7 @@ internal sealed class TrayContext : ApplicationContext
         _status = response.Status;
         _day?.ShowStatus(_status);
         ShowHomework(_status.HomeworkToDo);
+        _pictures.Take(_status.PreviewWanted);
         _historyItem.Visible = _status.SiteHistoryOn;
         _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
@@ -181,6 +182,7 @@ internal sealed class TrayContext : ApplicationContext
     }
 
     private readonly HomeworkReader _homework = new();
+    private readonly SitePicture _pictures = new();
     private HomeworkSignIn? _homeworkSignIn;
 
     private void ShowHomework(HomeworkCard? card)
@@ -439,6 +441,7 @@ internal sealed class TrayContext : ApplicationContext
             _poll.Dispose();
             _browsers.Dispose();
             _homework.Dispose();
+            _pictures.Dispose();
             _homeworkSignIn?.Dispose();
             _day?.Dispose();
             _dayAsk?.Dispose();

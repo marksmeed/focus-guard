@@ -1008,17 +1008,24 @@ internal sealed class ParentForm : ChromeForm
             }
             var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
-            var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+            var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32), IsSite(r.RuleId)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
                 new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
                 $"{r.ItemName} is allowed for {r.Minutes} minutes.");
             row.Decline += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.DeclineRequest, RuleId = r.RuleId }, $"Request for {r.ItemName} turned down.");
+            row.See += (_, _) =>
+            {
+                using var window = new SitePreviewWindow(r.ItemName, () => SendChecked(new IpcRequest { Command = IpcCommands.PreviewSite, RuleId = r.RuleId, Pin = _pin }));
+                window.ShowDialog(this);
+            };
             panel.Controls.Add(row);
         }
         panel.ResumeLayout();
         panel.Resize -= ResizeRows;
         panel.Resize += ResizeRows;
     }
+
+    private bool IsSite(string ruleId) => SiteNames.FromId(ruleId) is not null || _last?.Rules.Any(x => x.Id == ruleId && x.Kind == RuleKind.Site) == true;
 
     private static Size EmptySize(Control panel) => new(Math.Max(300, panel.ClientSize.Width - 8), Math.Max(240, panel.ClientSize.Height - 8));
 
@@ -2325,7 +2332,8 @@ internal sealed class ParentForm : ChromeForm
 
     private sealed class RequestRow : Panel
     {
-        public RequestRow(TimeRequest r, Image icon)
+        /// <param name="isSite">It is about one website, whose front page can be looked at first.</param>
+        public RequestRow(TimeRequest r, Image icon, bool isSite = false)
         {
             Height = 52;
             BackColor = Theme.CardBg;
@@ -2338,18 +2346,23 @@ internal sealed class ParentForm : ChromeForm
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = new Point(48, 15);
             var detail = Theme.Label($" · {r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
-            Controls.AddRange(new Control[] { pic, name, detail, allow, decline });
+            var see = new LinkLabel { Text = "See the page", AutoSize = true, Visible = isSite, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, AccessibleName = $"See the front page of {r.ItemName}" };
+            see.LinkClicked += (_, _) => See?.Invoke(this, EventArgs.Empty);
+            Controls.AddRange(new Control[] { pic, name, detail, see, allow, decline });
             Layout += (_, _) =>
             {
                 detail.Location = new Point(name.Right, 15);
                 decline.Location = new Point(Width - decline.Width - 4, 9);
                 allow.Location = new Point(decline.Left - allow.Width - 8, 9);
+                see.Location = new Point(Math.Min(detail.Right + 4, allow.Left - see.Width - 8), 15);
+                if (isSite) see.BringToFront(); // Over the end of a long name, never under it.
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
         }
 
         public event EventHandler? Allow;
         public event EventHandler? Decline;
+        public event EventHandler? See;
     }
 
     /// <summary>Several apps asked for in one go, each with a tick so the parent can leave some out.</summary>

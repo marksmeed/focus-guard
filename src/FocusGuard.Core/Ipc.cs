@@ -155,6 +155,10 @@ public static class IpcCommands
     public const string AddHomework = "addHomework";
     /// <summary>The child ticks a line of the list (ItemId), or takes the tick back (Enabled = false). No PIN.</summary>
     public const string TickHomework = "tickHomework";
+    /// <summary>A picture of the front page of the website a request is about (RuleId), or of any website (Site). Needs the PIN.</summary>
+    public const string PreviewSite = "previewSite";
+    /// <summary>The tray took the picture it was asked for, or couldn't (Preview). No PIN: only one the service is waiting for is used.</summary>
+    public const string PreviewTaken = "previewTaken";
     /// <summary>The tray read a homework website, or couldn't (HomeworkFound). No PIN: it changes nothing but the list.</summary>
     public const string HomeworkFound = "homeworkFound";
 }
@@ -215,6 +219,8 @@ public sealed record IpcRequest
     public HomeworkSource? HomeworkSource { get; init; }
     /// <summary>For AddHomework.</summary>
     public HomeworkTask? HomeworkTask { get; init; }
+    /// <summary>For PreviewTaken.</summary>
+    public SitePreview? Preview { get; init; }
     /// <summary>For HomeworkFound.</summary>
     public HomeworkFound? HomeworkFound { get; init; }
     /// <summary>For TickHomework.</summary>
@@ -258,6 +264,8 @@ public sealed record IpcResponse
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
     public List<FoundItem>? Found { get; init; }
+    /// <summary>For PreviewSite.</summary>
+    public SitePreview? Preview { get; init; }
     /// <summary>For LookInGroup.</summary>
     public SiteListContents? Contents { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
@@ -366,6 +374,9 @@ public sealed record StatusInfo
     public bool SeriousBlocked { get; init; }
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
+
+    /// <summary>A website the tray should take a picture of now.</summary>
+    public PreviewAsk? PreviewWanted { get; init; }
 
     /// <summary>Website rules are applied in Chrome and Edge.</summary>
     public bool WebsitesOn { get; init; }

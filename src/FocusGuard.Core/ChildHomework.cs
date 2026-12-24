@@ -154,21 +154,26 @@ public static class ChildHomework
     /// switches that would let it show something else.
     /// </summary>
     /// <param name="words">The parts of its command line, as Windows splits them. The first is the program.</param>
-    public static bool IsOwnBrowser(IReadOnlyList<string>? words, IReadOnlyCollection<string> stamps)
+    public static bool IsOwnBrowser(IReadOnlyList<string>? words, IReadOnlyCollection<string> stamps) =>
+        OwnFolder(words) is { } path && stamps.Any(s => s.Length > 0 && path.EndsWith($@"\AppData\Local\FocusGuard\Homework\{s}\EBWebView", StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>The folder a WebView2 keeps its files in, or null when it was given a switch that FocusGuard's own never have.</summary>
+    /// <param name="alsoFine">Lets through a switch, by its name and value, that would otherwise not be one of FocusGuard's.</param>
+    internal static string? OwnFolder(IReadOnlyList<string>? words, Func<string, string, bool>? alsoFine = null)
     {
         string? path = null;
         foreach (var word in (words ?? Array.Empty<string>()).Skip(1).Select(w => w.Trim()))
         {
             // A switch can start in three ways, and they mean the same.
             var start = new[] { "--", "-", "/" }.FirstOrDefault(p => word.StartsWith(p, StringComparison.Ordinal));
-            if (start is null || word.Length == start.Length) return false; // An address or a file, or the end of the switches.
+            if (start is null || word.Length == start.Length) return null; // An address or a file, or the end of the switches.
             var (name, value) = word[start.Length..].Split('=', 2) is [var n, var v] ? (n, v) : (word[start.Length..], "");
-            if (NotOurs.Any(n => name.StartsWith(n, StringComparison.OrdinalIgnoreCase))) return false;
+            if (NotOurs.Any(n => name.StartsWith(n, StringComparison.OrdinalIgnoreCase)) && alsoFine?.Invoke(name, value) != true) return null;
             if (!name.Equals("user-data-dir", StringComparison.OrdinalIgnoreCase)) continue;
-            if (path is not null) return false;
+            if (path is not null) return null;
             path = value.Replace('/', '\\').TrimEnd('\\');
         }
-        return path is not null && !path.Contains("..") && stamps.Any(s => s.Length > 0 && path.EndsWith($@"\AppData\Local\FocusGuard\Homework\{s}\EBWebView", StringComparison.OrdinalIgnoreCase));
+        return path?.Contains("..") == false ? path : null;
     }
 
     private static readonly string[] NotOurs =

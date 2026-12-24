@@ -54,7 +54,7 @@ internal static class HomeworkWeb
     /// Windows settings can hand every WebView2 extra switches or another browser, which could open what this window is
     /// closed to. It isn't used on a PC where someone set those.
     /// </summary>
-    private static bool ChangedFromOutside()
+    internal static bool ChangedFromOutside()
     {
         foreach (System.Collections.DictionaryEntry variable in Environment.GetEnvironmentVariables())
             if (variable.Key is string name && name.StartsWith("WEBVIEW2_", StringComparison.OrdinalIgnoreCase)) return true;
@@ -111,7 +111,7 @@ internal static class HomeworkWeb
         IfItCan(() => web.BasicAuthenticationRequested += (_, e) => e.Cancel = true);
     }
 
-    private static void IfItCan(Action action)
+    internal static void IfItCan(Action action)
     {
         try { action(); }
         catch (Exception ex) when (ex is NotImplementedException or InvalidCastException) { }
