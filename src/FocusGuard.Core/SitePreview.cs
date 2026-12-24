@@ -12,6 +12,8 @@ public sealed record SitePreview
     public string? Problem { get; init; }
     /// <summary>FocusGuard doesn't know what this website is, so the picture is blurred until the parent asks to see it.</summary>
     public bool Blurred { get; init; }
+    /// <summary>What the look-up says about the website, if it has said anything.</summary>
+    public string? About { get; init; }
 }
 
 /// <summary>
@@ -56,7 +58,7 @@ public sealed class SitePreviews
     public static bool IsKnown(string site) => SchoolSites.Current.EntryFor(site) is not null || SiteCatalog.Find(site) is not null;
 
     /// <summary>Asks the tray for a picture. A second question about the same website gets the same one.</summary>
-    public async Task<SitePreview> AskAsync(string site, bool trayIsThere, DateTimeOffset now, TimeSpan? wait = null, CancellationToken ct = default)
+    public async Task<SitePreview> AskAsync(string site, bool trayIsThere, DateTimeOffset now, TimeSpan? wait = null, bool looksFine = false, CancellationToken ct = default)
     {
         Asked asked;
         lock (_gate)
@@ -67,7 +69,7 @@ public sealed class SitePreviews
             {
                 if (!trayIsThere) return new SitePreview { Site = site, Problem = NobodyHere };
                 if (_asked.Count(a => a.DoneAt is null) >= MostAtOnce) return new SitePreview { Site = site, Problem = "others are being made. Try again in a moment" };
-                _asked.Add(known = new Asked { Ask = new PreviewAsk(Guid.NewGuid().ToString("N"), site), Blurred = !IsKnown(site), At = now });
+                _asked.Add(known = new Asked { Ask = new PreviewAsk(Guid.NewGuid().ToString("N"), site), Blurred = !looksFine && !IsKnown(site), At = now });
             }
             asked = known;
         }

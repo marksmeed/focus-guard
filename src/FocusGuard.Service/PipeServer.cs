@@ -172,6 +172,9 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
             case IpcCommands.SetSafeSearch:
+            case IpcCommands.SetSendSites:
+            case IpcCommands.SitesSent:
+            case IpcCommands.DismissSite:
             case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
@@ -343,6 +346,9 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
         IpcCommands.SetSafeSearch => SetSafeSearch(request, now),
+        IpcCommands.SetSendSites => SetSendSites(request, now),
+        IpcCommands.SitesSent => new IpcResponse { Ok = true, SentSites = _runtime.SentSites },
+        IpcCommands.DismissSite => _runtime.DismissSite(request.Site) ? IpcResponse.Success(_runtime.BuildStatus(now)) : IpcResponse.Fail("That website isn't waiting for an answer any more."),
         IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.CancelPinReset => CancelPinReset(now, phone),
@@ -1001,6 +1007,16 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse SetSendSites(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to look up unknown websites.");
+        var changed = (_runtime.Config.SendSites == true) != on;
+        _runtime.UpdateConfig(c => c with { SendSites = on });
+        if (!on) _runtime.StopSendingSites();
+        if (changed) NoteSetting("Looking up unknown websites", on ? "Turned on" : "Turned off", $"Looking up unknown websites was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private IpcResponse AlertsSeen(IpcRequest request, DateTimeOffset now)
     {
         if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the things to check were seen.");
@@ -1017,6 +1033,11 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse UndoChange(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
+        if (SiteNames.FromId(request.RuleId) is { } site)
+        {
+            try { return _runtime.SayWrong(site, now) is { } said ? IpcResponse.Success(_runtime.BuildStatus(now)) with { Said = said } : IpcResponse.Fail("That has already been changed. Look for it on the Websites page."); }
+            catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); } // The list is full.
+        }
         Rule undone = new();
         try { _runtime.UpdateConfig(c => { (c, undone) = OwnChanges.Undo(c, request.RuleId); return c; }); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }

@@ -414,6 +414,7 @@ public sealed class PhoneLink
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
             case IpcCommands.SetSiteDefault:
+            case IpcCommands.DismissSite:
             case IpcCommands.ChangesSeen:
             case IpcCommands.UndoChange:
             case IpcCommands.CancelPinReset:
@@ -533,7 +534,7 @@ public sealed class PhoneLink
             if (preview is not null) view.PreviewShown = true;
             try
             {
-                await SendAsync("preview", new { id = preview?.Id, site = preview?.What.Site, picture = preview?.What.Picture, problem = preview?.What.Problem, blurred = preview?.What.Blurred });
+                await SendAsync("preview", new { id = preview?.Id, site = preview?.What.Site, picture = preview?.What.Picture, problem = preview?.What.Problem, blurred = preview?.What.Blurred, about = preview?.What.About });
                 view.PreviewShown = preview is not null;
             }
             catch (RelayException ex) when (ex.Code == "bad slot")

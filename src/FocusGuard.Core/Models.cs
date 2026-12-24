@@ -260,6 +260,9 @@ public sealed record LimiterConfig
     /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results. On by default.</summary>
     public bool SafeSearchOn { get; init; } = true;
 
+    /// <summary>Send the names of websites on no list, so they can be looked up (see <see cref="UnknownSites"/>). Null until a parent chooses; only yes sends.</summary>
+    public bool? SendSites { get; init; }
+
     /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
     public bool BrowserGamesOff { get; init; }
 

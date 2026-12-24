@@ -477,6 +477,23 @@ internal static class Program
         SaveWindow("requests-several", form, check: false);
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
+        form.ShowStatus(status with
+        {
+            PendingRequests = new() { new(asked, "d", "Minecraft", 15) },
+            SiteQuestions = new() { new("mathsmill.example", SiteKinds.About("learning")!), new("puzzleyard.example", SiteKinds.About("games")!, "games", "Games") },
+        });
+        SaveWindow("now-allow-website", form, check: false);
+        showPage.Invoke(form, new object[] { "requests" });
+        SaveWindow("requests-allow-website", form, check: false);
+        using (var sent = new SentSitesDialog(new SentSite[]
+               {
+                   new("mathsmill.example", asked, "learning"), new("luckyspins.example", asked.AddMinutes(-20), "gambling"),
+                   new("newplace.example", asked.AddMinutes(-31)), new("oddcorner.example", asked.AddDays(-1), SiteKinds.Unclear),
+               }))
+        {
+            sent.Show();
+            SaveWindow("websites-sent", sent);
+        }
         return faults == 0 ? 0 : 1;
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }

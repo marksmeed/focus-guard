@@ -83,6 +83,10 @@ public static class UnknownPrograms
     public static bool IsPersonal(string text, IEnumerable<string> people) =>
         text.Contains('@') || PartsOf(people).Any(p => Regex.IsMatch(text, $@"(?<![\p{{L}}\p{{N}}]){Regex.Escape(p)}(?![\p{{L}}\p{{N}}])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant));
 
+    /// <summary>The same for a website's name, where words aren't kept apart: also true for "samsmithphotos.com".</summary>
+    public static bool HasNameIn(string site, IReadOnlyCollection<string> people) =>
+        IsPersonal(site, people) || PartsOf(people).Any(p => p.Length > 3 && site.Replace("-", "").Contains(p.Replace(" ", ""), StringComparison.OrdinalIgnoreCase));
+
     /// <summary>
     /// The names, and each longer word of them. Windows calls most PCs "DESKTOP-" or "LAPTOP-" and a code, and those two words
     /// say nothing about anyone.

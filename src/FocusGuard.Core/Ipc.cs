@@ -109,6 +109,12 @@ public static class IpcCommands
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
     /// <summary>Safe search in the search engines and YouTube (Enabled). Needs the PIN.</summary>
     public const string SetSafeSearch = "setSafeSearch";
+    /// <summary>Whether the names of websites on no list may be sent to be looked up.</summary>
+    public const string SetSendSites = "setSendSites";
+    /// <summary>The websites whose names were sent.</summary>
+    public const string SitesSent = "sitesSent";
+    /// <summary>"Not now" to allowing a website that looks fine.</summary>
+    public const string DismissSite = "dismissSite";
     /// <summary>Block browsers the website rules can't reach (Enabled). Needs the PIN.</summary>
     public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
@@ -279,6 +285,7 @@ public sealed record IpcResponse
     public string? PinAskId { get; init; }
     /// <summary>For PinResetAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
+    public List<SentSite>? SentSites { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 
@@ -385,6 +392,9 @@ public sealed record StatusInfo
     public bool BrowserGamesOff { get; init; }
     /// <summary>Search engines and YouTube leave out adult results, while the website rules are on.</summary>
     public bool SafeSearchOn { get; init; } = true;
+    public bool? SendSites { get; init; }
+    /// <summary>Websites that look fine but are blocked, to ask a parent about.</summary>
+    public List<SiteQuestion> SiteQuestions { get; init; } = new();
     /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
     public bool OtherBrowsersBlocked { get; init; } = true;
     /// <summary>Settings from before the switch: other browsers follow the website rules switch, so turning rules on blocks them.</summary>

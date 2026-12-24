@@ -233,6 +233,8 @@ public sealed class LimiterRuntime
         if (_config.HomeworkList is { On: true }) _homework = ChildHomework.Keep(store.LoadHomework(), _config);
         else if (_owner) SaveHomework(new());
         ProgramAnswers.Use(store.LoadProgramAnswers());
+        try { _unknownSites = new UnknownSites(store.LoadSentSites()); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read which websites were sent; starting again"); _unknownSites = new(); }
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
@@ -446,6 +448,7 @@ public sealed class LimiterRuntime
                 verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
             }
             QueueLooks(engine, verdicts.Where(v => v.Allowed).Select(v => v.Page), now);
+            if (_config.SendSites == true) foreach (var v in verdicts) _unknownSites.Saw(v.Page, engine);
         }
         foreach (var block in scan.Blocked)
         {
@@ -507,14 +510,17 @@ public sealed class LimiterRuntime
         var now = TrustedClock.Now;
         string? site;
         RuleEngine engine;
+        string? kind;
         lock (_gate)
         {
             site = SitePreviews.SiteOf(_config, ruleId) ?? SiteNames.FromAddress(wanted);
             engine = new RuleEngine(_config, _state, RulesZone(_config), _siteLists);
+            kind = site is null ? null : _unknownSites.KindOf(SiteNames.MainSite(SiteNames.HostOf(site)));
         }
         if (site is null) return new SitePreview { Problem = SitePreviews.NotOnTheInternet };
         if (SitePreviews.WhyNot(site, engine) is { } problem) return new SitePreview { Site = site, Problem = problem };
-        return await Previews.AskAsync(site, Environment.TickCount64 - Interlocked.Read(ref _statusAskedAt) is >= 0 and < 20_000, now);
+        var picture = await Previews.AskAsync(site, Environment.TickCount64 - Interlocked.Read(ref _statusAskedAt) is >= 0 and < 20_000, now, looksFine: SiteKinds.CanAsk(kind));
+        return picture with { About = SiteKinds.About(kind) };
     }
 
     private volatile HashSet<int> _cannotLock = new();
@@ -660,13 +666,100 @@ public sealed class LimiterRuntime
         lock (_gate)
         {
             found = _foundSites.Note(site, what, TrustedClock.Now);
-            if (found is not null && _siteLists is { } lists) _siteLists = lists.WithFound(_foundSites.Keys());
-            try { _store.SaveFoundSites(_foundSites.Snapshot()); }
-            catch (Exception ex) { _log.LogWarning(ex, "Could not save what was found out about websites"); }
+            FoundSitesChanged();
         }
         if (found is null) return;
         RecordActivity(FoundSites.Entry(found));
         _log.LogInformation("Found what {Site} is: {Group}, by its {How}", found.Site, found.Group, found.By);
+    }
+
+    private readonly UnknownSites _unknownSites;
+
+    /// <summary>The next website whose name may be sent, or null. Never one with the name of somebody here or of the PC in it.</summary>
+    public (string Site, bool Again)? NextSiteToSend(DateTimeOffset now)
+    {
+        lock (_gate) if (_config.SendSites != true || !_unknownSites.HasNext) return null;
+        var people = People();
+        lock (_gate) return _config.SendSites == true ? _unknownSites.Next(people, now) : null;
+    }
+
+    public void NoteSiteSent(string site, DateTimeOffset now)
+    {
+        lock (_gate) { _unknownSites.NoteSent(site, now); SaveSentSites(); }
+    }
+
+    /// <summary>Names were sent that have no answer yet.</summary>
+    public bool SitesWaiting { get { lock (_gate) return _unknownSites.Waiting; } }
+
+    public List<SentSite> SentSites { get { lock (_gate) return _unknownSites.List(); } }
+
+    /// <summary>Uses the answers about websites. One in a group a parent blocks closes at the tray's next look.</summary>
+    public void TakeSiteAnswers(SiteAnswers answers)
+    {
+        List<SentSite> news;
+        lock (_gate)
+        {
+            news = _unknownSites.Take(answers);
+            if (news.Count == 0) return;
+            SaveSentSites();
+        }
+        foreach (var s in news)
+        {
+            // What the website says about itself, or its plain address, counts for more than the look-up.
+            lock (_gate)
+            {
+                if (_foundSites.Forget(s.Site, FoundBy.LookUp)) FoundSitesChanged();
+                if (_foundSites.Find(s.Site) is not null) continue;
+            }
+            if (SiteKinds.GroupOf(s.Kind) is { } group) NoteLook(s.Site, (group.Id, FoundBy.LookUp));
+        }
+        _log.LogInformation("Collected answers about {Count} websites", news.Count);
+    }
+
+    /// <summary>A parent says that a website isn't what FocusGuard found it to be: it is allowed here, and looked up once more.</summary>
+    public string? SayWrong(string site, DateTimeOffset now)
+    {
+        string? group;
+        lock (_gate) group = SiteListGroups.Find(_foundSites.Find(site)?.Group)?.OneOf;
+        if (group is null) return null;
+        UpdateConfig(c => SiteRules.Set(c, site, Group.Always));
+        lock (_gate)
+        {
+            _foundSites.Forget(site);
+            FoundSitesChanged();
+            _unknownSites.SayWrong(site, _config.SendSites == true);
+            SaveSentSites();
+        }
+        RecordActivity(new ActivityEntry(now, ActivityType.Setting, SiteNames.Display(site), $"A parent said it isn’t {group}. It’s always allowed now", Site: true));
+        return $"{SiteNames.Display(site)} is always allowed now. You can change that on the Websites page.";
+    }
+
+    public bool DismissSite(string? site)
+    {
+        lock (_gate)
+        {
+            if (!_unknownSites.Decide(site)) return false;
+            SaveSentSites();
+            return true;
+        }
+    }
+
+    public void StopSendingSites()
+    {
+        lock (_gate) _unknownSites.Stop();
+    }
+
+    private void SaveSentSites()
+    {
+        try { _store.SaveSentSites(_unknownSites.Snapshot()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which websites were sent"); }
+    }
+
+    private void FoundSitesChanged()
+    {
+        if (_siteLists is { } lists) _siteLists = lists.WithFound(_foundSites.Keys());
+        try { _store.SaveFoundSites(_foundSites.Snapshot()); }
+        catch (Exception ex) { _log.LogWarning(ex, "Could not save what was found out about websites"); }
     }
 
     public void UseChecker(SiteChecker checker)
@@ -1607,7 +1700,11 @@ public sealed class LimiterRuntime
     /// <summary>The installed Store apps have been looked up since FocusGuard started.</summary>
     public bool StoreAsked { get; set; }
 
-    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
+    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max)
+    {
+        var entries = OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
+        lock (_gate) return _foundSites.MarkUndoable(entries, _config);
+    }
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
     public string NameForRule(string? ruleId)
@@ -1736,6 +1833,8 @@ public sealed class LimiterRuntime
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
                 SafeSearchOn = _config.SafeSearchOn,
+                SendSites = _config.SendSites,
+                SiteQuestions = _unknownSites.Questions(_config, new RuleEngine(_config, _state, RulesZone(_config), _siteLists)),
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
                 OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,

@@ -99,6 +99,7 @@ meter { flex: 1; min-width: 3rem; height: .75rem; }
 main > .card { margin-top: 1rem; }
 .request { text-align: center; padding: 1.5rem 1.125rem 1rem; }
 .preview { margin: 1rem 0; text-align: left; }
+.preview .about { margin: 0 0 .75rem; text-align: center; }
 .preview .picture { border: 1px solid var(--line); border-radius: .75rem; overflow: hidden; margin-bottom: .5rem; }
 .preview .address { padding: .375rem .875rem; font-size: .875rem; color: var(--quiet); background: var(--bg); border-bottom: 1px solid var(--line); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .preview .inside { position: relative; overflow: hidden; aspect-ratio: 4 / 3; }

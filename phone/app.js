@@ -113,7 +113,9 @@ const askGroups = (p = pc) => {
   for (const r of p?.data.now?.requests ?? []) groups.set(r.at, [...(groups.get(r.at) ?? []), r]);
   return [...groups.values()];
 };
-const asks = p => askGroups(p).length;
+/** Websites that were looked up, look fine and are blocked: the PC asks whether to allow them. */
+const questions = p => p?.data.now?.questions ?? [];
+const asks = p => askGroups(p).length + questions(p).length;
 const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
@@ -504,7 +506,7 @@ function home() {
     title('Home'),
     h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
     s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
-      h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
+      h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
     elsewhere(),
     forgotPin(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
@@ -553,7 +555,7 @@ function timeline(items, empty, review) {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
     return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
       review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end')),
-      review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, 'Undo')));
+      review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': i.notThis ? `${i.name}: ${i.notThis}` : `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, i.notThis ?? 'Undo')));
   }));
 }
 
@@ -579,6 +581,11 @@ function noteSeen(items) {
 
 /** Undoing can let an app work that was limited, so it needs the PIN. */
 async function undo(item) {
+  if (item.notThis) {
+    if (await sure(`Allow ${item.name}?`, `${item.notThis}? Then it’s always allowed on ${pcName()}, and we look at it again if you said yes to looking up websites.`, 'Allow it', false))
+      await tell({ do: 'undoChange', rule: item.undo }, `${item.name} is always allowed. You can change that on the Websites page.`);
+    return;
+  }
   if (await sure(`Undo this for ${item.name}?`, `${item.name} leaves the group FocusGuard put it in, and won’t be put back. You can choose its place on the Apps page.`, 'Undo', false))
     await tell({ do: 'undoChange', rule: item.undo }, `Undone. ${item.name} is on the Apps page if you want to move it.`);
 }
@@ -663,7 +670,7 @@ async function loadPreview(target, rule) {
       wake();
     });
   }
-  Object.assign(mine, got ? { site: got.site, picture: got.picture, problem: got.problem, blurred: !!got.blurred } : { problem: 'the PC didn’t send one' });
+  Object.assign(mine, got ? { site: got.site, picture: got.picture, problem: got.problem, blurred: !!got.blurred, about: got.about } : { problem: 'the PC didn’t send one' });
   document.querySelectorAll('.preview').forEach(box => { if (box.dataset.for === key) box.replaceWith(previewBox(target, rule)); });
 }
 
@@ -672,7 +679,9 @@ function previewBox(target, rule) {
   const old = previews.get(key);
   if (!old || Date.now() - old.at > PREVIEW_AGAIN) loadPreview(target, rule);
   const p = previews.get(key);
-  const box = (...content) => h('div', { class: 'preview', 'data-for': key }, content.filter(Boolean));
+  // A question says it above the picture already.
+  const about = p.about && !questions(target).some(q => rule === `site:${q.site}`) && h('p', { class: 'about' }, p.about);
+  const box = (...content) => h('div', { class: 'preview', 'data-for': key }, [about, ...content].filter(Boolean));
   if (!p.picture && !p.problem) return box(h('p', { class: 'no-picture', role: 'status' }, 'Opening its front page on the PC…'));
   const site = p.site || rule.replace(/^site:/, '');
   const open = /^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(site.split('/')[0]) && h('a', { class: 'open-here', href: `https://${site}`, target: '_blank', rel: 'noopener noreferrer', 'data-key': `open-${rule}` }, 'Open it on this phone');
@@ -707,14 +716,26 @@ function askCard(g) {
     h('button', { class: 'secondary', 'data-key': `no-${g[0].at}`, onclick: busy(() => tell({ do: 'declineRequest', rules: g.map(r => r.rule) }, 'Request turned down.')) }, 'Not now'));
 }
 
+function questionCard(q) {
+  const rule = `site:${q.site}`;
+  return h('section', { class: 'card request' },
+    h('div', { class: 'glyph' }, icon('globe')),
+    h('h2', {}, `Allow ${q.site}?`), h('p', { class: 'quiet' }, `${q.about} It’s blocked on ${pcName()} until you choose.`),
+    canPreview(rule) && previewBox(pc, rule),
+    h('button', { class: 'primary', 'data-key': `yes-${q.site}`, onclick: busy(() => tell({ do: 'setSiteGroup', site: q.site, group: q.groupId ? 'Scheduled' : 'Always', groupId: q.groupId ?? undefined },
+      q.groupId ? `${q.site} can be opened at ${q.group} times.` : `${q.site} is always allowed.`)) }, q.groupId ? `Allow at ${q.group} times` : 'Allow'),
+    !q.groupId && h('button', { class: 'secondary', 'data-key': `group-${q.site}`, onclick: () => chooseSite({ site: q.site, name: q.site, group: 'Blocked' }) }, 'Put it in a group with times'),
+    h('button', { class: 'secondary', 'data-key': `keep-${q.site}`, onclick: busy(() => tell({ do: 'dismissSite', site: q.site }, `${q.site} stays blocked.`)) }, 'Keep it blocked'));
+}
+
 function requests() {
   const s = now();
   const list = askGroups();
   return [
-    title(list.length === 1 ? 'Request' : 'Requests'),
+    title(asks(pc) === 1 ? 'Request' : 'Requests'),
     elsewhere(),
     s.pinAsk && forgotPin(s), // An alert opens this page.
-    list.length === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
+    asks(pc) === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(g => {
       if (g.length > 1) return askCard(g);
@@ -733,6 +754,7 @@ function requests() {
         h('button', { class: 'secondary', 'data-key': `day-${r.rule}`, onclick: allow(ALL_DAY) }, 'Allow until midnight'),
         h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'));
     }),
+    questions(pc).map(questionCard),
   ];
 }
 

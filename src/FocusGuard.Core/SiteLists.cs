@@ -11,6 +11,13 @@ public sealed record SiteListGroup(string Id, string Name, string[] Sources, str
 {
     /// <summary>What applies until a parent changes it.</summary>
     public Group StartsAs { get; init; } = GroupId is null ? Group.Blocked : Group.Scheduled;
+
+    /// <summary>One website in it, e.g. "a gambling website".</summary>
+    public string OneOf => Id switch
+    {
+        "porn" => "a porn website", "gambling" => "a gambling website", "dating" => "a dating website", "violence" => "a violent website", "piracy" => "a website for pirated films or games",
+        "vpn" => "a VPN or proxy", "games" => "a games website", "streaming" => "a website for video or music", "social" => "a social website", _ => $"in {Name}",
+    };
 }
 
 /// <summary>What a parent chose for a ready-made group. One that isn't here is still as it started.</summary>

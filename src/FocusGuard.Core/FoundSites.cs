@@ -11,6 +11,8 @@ public enum FoundBy
     Label,
     /// <summary>Its address says it plainly.</summary>
     Name,
+    /// <summary>Its name was looked up, as a parent said yes to that (see <see cref="UnknownSites"/>).</summary>
+    LookUp,
 }
 
 /// <summary>A website on none of the downloaded lists that was found to belong in a ready-made group.</summary>
@@ -86,9 +88,27 @@ public sealed class FoundSites
         return found;
     }
 
+    public FoundSite? Find(string? site) => site is null ? null : _found.GetValueOrDefault(site);
+
+    /// <summary>Takes back what was found out about a website. Given a way it was found, only when it was found that way.</summary>
+    public bool Forget(string site, FoundBy? by = null) => _found.TryGetValue(site, out var found) && (by is null || found.By == by) && _found.Remove(site);
+
     /// <summary>Its line on the Activity page.</summary>
     public static ActivityEntry Entry(FoundSite found) => new(found.At, ActivityType.Sorted, found.Site,
-        $"Put in {SiteListGroups.Find(found.Group)?.Name}, because " + (found.By == FoundBy.Label ? "the website says it’s for adults only" : "of its address"), Site: true);
+        $"Put in {SiteListGroups.Find(found.Group)?.Name}, because " + (found.By switch
+        {
+            FoundBy.Label => "the website says it’s for adults only",
+            FoundBy.Name => "of its address",
+            _ => "we looked it up",
+        }), Site: true) { RuleId = SiteNames.IdFor(found.Site) };
+
+    /// <summary>Marks the newest entry about each website whose finding still counts, so that a parent can say it is wrong.</summary>
+    public List<ActivityEntry> MarkUndoable(IEnumerable<ActivityEntry> newestFirst, LimiterConfig config)
+    {
+        var done = new HashSet<string>();
+        return newestFirst.Select(e => e is { Kind: ActivityType.Sorted, Site: true, RuleId: { } id } && done.Add(id) && Find(SiteNames.FromId(id)) is { } found && SiteRules.Find(config, found.Site) is null
+            ? e with { CanUndo = true, NotThis = $"It isn’t {SiteListGroups.Find(found.Group)!.OneOf}" } : e).ToList();
+    }
 }
 
 /// <summary>What a website says about itself, worked out on this PC. Nothing is sent to FocusGuard for it.</summary>

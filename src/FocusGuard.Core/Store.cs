@@ -124,6 +124,13 @@ public sealed class Store
 
     public void SaveSeenSites(List<SeenSite> sites) => Save(SeenSitesPath, sites);
 
+    /// <summary>The websites whose names were sent to be looked up (see <see cref="UnknownSites"/>).</summary>
+    public string SentSitesPath => Path.Combine(Directory, "sent-sites.json");
+
+    public SentSitesData LoadSentSites() => Load(SentSitesPath, () => new SentSitesData());
+
+    public void SaveSentSites(SentSitesData sites) => Save(SentSitesPath, sites);
+
     /// <summary>What this PC worked out about websites on no list (see <see cref="FoundSites"/>).</summary>
     public FoundSitesData LoadFoundSites() => Load(FoundSitesPath, () => new FoundSitesData());
 
