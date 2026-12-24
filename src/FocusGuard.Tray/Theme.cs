@@ -466,28 +466,26 @@ internal static class AppIcons
         ColorTranslator.FromHtml("#DB2777"), ColorTranslator.FromHtml("#EA580C"), ColorTranslator.FromHtml("#4D7C0F"),
     };
 
-    public static Image For(string path, string name, int size = 32)
-    {
-        var key = path + "|" + size;
-        return Cache.TryGetValue(key, out var cached) ? cached : Cache[key] = Read(path, size) ?? Lettered(name, size);
-    }
+    // Everything on show that draws icons: each may be showing the tile of an icon that another one asked for first.
+    private static readonly HashSet<Control> Showing = new();
 
     // The newest first: those are the rows on show now, not the ones already scrolled past.
-    private static readonly ConcurrentStack<(string Key, string Path, int Size, Control Owner, SynchronizationContext Ui)> Waiting = new();
+    private static readonly ConcurrentStack<(string Key, string Path, int Size, SynchronizationContext Ui)> Waiting = new();
     private static readonly SemaphoreSlim Readers = new(3);
 
     /// <summary>
-    /// For lists, which ask while they draw: a lettered tile at once, and the icon as soon as it has been read. Opening a
+    /// For controls that ask while they draw: a lettered tile at once, and the icon as soon as it has been read. Opening a
     /// program's file can take long (a virus check, a drive that has gone to sleep or isn't there), and the page mustn't wait for it.
     /// </summary>
     public static Image Soon(string path, string name, Control owner, int size = 32)
     {
+        if (Showing.Add(owner)) owner.Disposed += (_, _) => Showing.Remove(owner);
         var key = path + "|" + size;
         if (Cache.TryGetValue(key, out var cached)) return cached;
-        if (SynchronizationContext.Current is not { } ui) return For(path, name, size);
+        if (SynchronizationContext.Current is not { } ui) return Cache[key] = Read(path, size) ?? Lettered(name, size);
         // The tile is kept until the icon takes its place. A program without one keeps the tile.
         var tile = Cache[key] = Lettered(name, size);
-        Waiting.Push((key, path, size, owner, ui));
+        Waiting.Push((key, path, size, ui));
         _ = Task.Run(ReadNextAsync);
         return tile;
     }
@@ -502,7 +500,7 @@ internal static class AppIcons
             next.Ui.Post(_ =>
             {
                 Cache[next.Key] = icon;
-                if (!next.Owner.IsDisposed) next.Owner.Invalidate();
+                foreach (var control in Showing) control.Invalidate();
             }, null);
         }
         finally
