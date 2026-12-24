@@ -68,6 +68,13 @@ internal static class Program
             Console.WriteLine($"1500 statuses: {clock.ElapsedMilliseconds} ms, {GetGuiResources(Process.GetCurrentProcess().Handle, 0)} GDI, {GetGuiResources(Process.GetCurrentProcess().Handle, 1)} windows, {Count(form)} controls");
         }
         Console.WriteLine($"accessibility clients listening: {UiaClientsAreListening()}");
+        if (args.Contains("stay"))
+        {
+            using var end = new System.Windows.Forms.Timer { Interval = 25_000, Enabled = true };
+            end.Tick += (_, _) => Application.Exit();
+            Application.Run(form);
+            return 0;
+        }
         var keys = pages.Keys.ToList();
         Console.WriteLine($"{"page",-12}{"first: switch",14}{"draw",7}{"  again: switch",15}{"draw",7}{"status",9}{"draw",7}");
         var first = new Dictionary<string, (double, double)>();

@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 15
     strategy:
       fail-fast: false
-      matrix: { v: [here, aged, listen] }
+      matrix: { v: [watch] }
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
@@ -17,8 +17,12 @@ jobs:
       - shell: pwsh
         run: |
           $v = '${{ matrix.v }}'; $src = '.'
-          if ($v -notin 'here','aged','listen') { $src = "../w"; git worktree add -q $src $v; Copy-Item -Recurse tools/PanelSpeed "$src/tools/PanelSpeed" }
+          if ($v -notin 'watch') { $src = "../w"; git worktree add -q $src $v; Copy-Item -Recurse tools/PanelSpeed "$src/tools/PanelSpeed" }
           dotnet build "$src/tools/PanelSpeed" -c Release -o ../b -v q -nologo 2>&1 | Select-String 'error' | Select-Object -First 8
           "===== $v"
-          if ($v -eq 'listen') { Start-Process ../b/PanelSpeed.exe listen; Start-Sleep 5 }
-          if ($v -eq 'aged') { ../b/PanelSpeed.exe aged | Out-Host } else { ../b/PanelSpeed.exe | Out-Host }
+          Start-Process (Resolve-Path ../b/PanelSpeed.exe) stay
+          $job = Start-Process powershell -PassThru -NoNewWindow -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','tools/PanelSpeed/watch-panel.ps1','-Name','PanelSpeed','-Wait','20','-For','15','-Out','out.txt'
+          Start-Sleep 7
+          Add-Type 'using System;using System.Runtime.InteropServices;public class M{[DllImport("user32.dll")]public static extern bool SetCursorPos(int x,int y);[DllImport("user32.dll")]public static extern void mouse_event(uint f,int x,int y,uint d,IntPtr e);}'
+          foreach ($y in 180, 290, 330, 420, 180) { [void][M]::SetCursorPos(160, $y); [M]::mouse_event(2,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 80; [M]::mouse_event(4,0,0,0,[IntPtr]::Zero); Start-Sleep -Milliseconds 1200 }
+          $job.WaitForExit(); Get-Content out.txt
