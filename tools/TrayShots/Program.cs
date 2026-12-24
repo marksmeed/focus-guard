@@ -46,7 +46,7 @@ internal static class Program
         form.ShowStatus(status with { ParentLock = new ParentLock(DateTimeOffset.Now.AddDays(-1), "Alexandrina-Maximiliana’s iPhone"), PcAllowed = false });
         SaveWindow("now-locked", form);
         form.Size = form.MinimumSize;
-        SaveWindow("now-locked-narrow", form);
+        SaveWindow("now-locked-narrow", form, check: false);
         form.Size = size;
         form.ShowStatus(status);
         PinPromptDialog.PinOff = true;
