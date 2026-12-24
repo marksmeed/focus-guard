@@ -630,10 +630,23 @@ function chooseUnlock() {
   const rules = pc.data.apps?.rules;
   let query = '';
   const list = h('ul', { class: 'pick' });
+  // One line per app: the PC says which rules are copies or helpers of the same app, and they are unlocked together.
+  const lines = [];
+  for (const r of rules ?? []) {
+    const key = `${r.name.toLowerCase()}\n${r.same ?? `rule:${r.id}`}`;
+    const line = lines.find(l => l.key === key);
+    if (line) line.ids.push(r.id); else lines.push({ key, name: r.name, ids: [r.id] });
+  }
   const fill = () => {
-    const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
-    list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
-      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); if (await sureOf([r.id], minutes)) await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
+    const found = lines.filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
+    list.replaceChildren(...[...found, ...(query ? [] : [{ ids: [UNLISTED], name: 'Anything not on a list' }])].map(r =>
+      h('li', {}, h('button', { onclick: busy(async () => {
+        closeSheet();
+        const done = `${r.name} allowed until ${until(minutes)}.`;
+        if (!await sureOf(r.ids, minutes)) return;
+        if (r.ids.length === 1) await start('UnlockItem', minutes, r.ids[0], done);
+        else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(minutes), rule: r.ids[0], rules: r.ids }, done);
+      }) }, r.name))));
     if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
