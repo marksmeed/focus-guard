@@ -1,6 +1,6 @@
 {
   "kind": "known-programs",
-  "version": 6,
+  "version": 7,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
     {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
@@ -12,6 +12,7 @@
     {"folder": "Microsoft Office\\", "companies": ["Microsoft Corporation"], "details": ["Send to OneNote", "Artificial Intelligence (AI)"]},
     {"folder": "NVIDIA Corporation\\", "companies": ["NVIDIA Corporation"]},
     {"folder": "Realtek\\", "companies": ["Realtek Semiconductor Corp", "Realtek Semiconductor Corporation"]},
+    {"folder": "VIA\\VIAudioi\\", "companies": ["VIA Technologies Inc."], "details": ["VIA HD Audio CPL"]},
     {"folder": "Synaptics\\", "companies": ["Synaptics Incorporated", "Synaptics Inc"]},
     {"folder": "Elantech\\", "companies": ["ELAN Microelectronics Corp", "ELAN Microelectronics Corporation"]},
     {"folder": "Dolby\\", "companies": ["Dolby Laboratories, Inc."]},
@@ -134,6 +135,7 @@
     {"name": "Dolby Atmos", "what": "Controls the sound on this PC. It came with the PC.", "suggest": "open", "companies": ["Dolby Laboratories, Inc."], "details": ["Dolby"], "source": "https://apps.microsoft.com/detail/9ndmkw4871m4"},
     {"name": "Dolby Access", "what": "Sets up Dolby sound for headphones and speakers.", "suggest": "open", "packages": ["DolbyLaboratories.DolbyAccess_rz1tebttyb220"], "source": "https://apps.microsoft.com/detail/9n0866fs04w8"},
     {"name": "Realtek Audio Control", "what": "Changes the sound and microphone settings on this PC.", "suggest": "open", "packages": ["RealtekSemiconductorCorp.RealtekAudioControl_dt26b99r8h8gj"], "source": "https://apps.microsoft.com/detail/9p2b8mcsvpln"},
+    {"name": "VIA HD Audio", "what": "Changes the sound and microphone settings on this PC.", "suggest": "open", "companies": ["VIA Technologies Inc."], "details": ["VIA HD Audio CPL"], "source": "https://dlcdnets.asus.com/pub/ASUS/mb/socket775/P5KPL-AM/VIA_HD_AudioDeck_User_Guide_e.pdf"},
     {"name": "Waves MaxxAudio", "what": "Improves the sound on this PC. It came with the PC.", "suggest": "open", "companies": ["Waves Inc", "Waves Audio Ltd"], "details": ["Waves", "MaxxAudio"], "packages": ["WavesAudio.MaxxAudioProforDell2019_fh4rh281wavaa"], "source": "https://apps.microsoft.com/detail/9nb9srtl2kpt"},
     {"name": "DTS:X Ultra", "what": "Controls the sound effects on this PC.", "suggest": "open", "packages": ["DTSInc.DTSXUltra_t5j2fzbtdg37r"], "source": "https://apps.microsoft.com/detail/9n0h1m8j1308"},
     {"name": "DTS Audio Processing", "what": "Improves the sound on this PC.", "suggest": "open", "packages": ["DTSInc.DTSAudioProcessing_t5j2fzbtdg37r"], "source": "https://apps.microsoft.com/detail/9p2klrftzqhq"},
