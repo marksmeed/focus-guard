@@ -978,7 +978,7 @@ internal sealed class ParentForm : ChromeForm
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
-        foreach (Control c in panel.Controls) c.Dispose();
+        foreach (var c in panel.Controls.Cast<Control>().ToList()) c.Dispose(); // A copy: disposing removes them from the list.
         panel.Controls.Clear();
         if (asks.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
