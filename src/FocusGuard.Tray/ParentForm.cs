@@ -98,6 +98,7 @@ internal sealed class ParentForm : ChromeForm
     private TableLayoutPanel _handlingPage = null!;
     private readonly NamesPage _names;
     private readonly WebsitesPage _websites;
+    private readonly SiteGroupPage _siteGroup;
     private readonly ActivityList _activity = new() { Dock = DockStyle.Fill };
     private readonly Label _activitySummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary, Margin = new Padding(0, 0, 0, 10) };
     private DateTime _activityLoaded = DateTime.MinValue;
@@ -216,6 +217,10 @@ internal sealed class ParentForm : ChromeForm
         _pages["webrules"] = _websites.RulesPage;
         _websites.OpenRules += (_, _) => ShowPage("webrules");
         _websites.Back += (_, _) => ShowPage("websites");
+        _siteGroup = new SiteGroupPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, SendAsync);
+        _pages["sitegroup"] = _siteGroup;
+        _siteGroup.Back += (_, _) => ShowPage("websites");
+        _websites.LookInside += (_, group) => { ShowPage("sitegroup"); _siteGroup.Open(group); };
         _pages["requests"] = BuildRequestsPage();
         _pages["activity"] = BuildActivityPage();
         _pages["schedule"] = BuildSchedulePage();
@@ -369,15 +374,28 @@ internal sealed class ParentForm : ChromeForm
     private void ShowPage(string key)
     {
         _idle.Reset();
-        foreach (var (k, page) in _pages) page.Visible = k == key;
-        _donateBar.Visible = key == "now";
-        _page = key;
-        if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
-        ShowNotInForce();
-        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key == "webrules" ? "websites" : key);
+        using (DrawnTogether.Begin(_contentHost))
+        {
+            // The old page goes first, so the two are never laid out side by side, and the page area is laid out once.
+            _content.SuspendLayout();
+            try
+            {
+                foreach (var (k, page) in _pages) if (k != key) page.Visible = false;
+                _pages[key].Visible = true;
+                _donateBar.Visible = key == "now";
+                _page = key;
+                if (key == "schedule" && !StartFlags.Has("times-seen")) { StartFlags.Add("times-seen"); if (_last is not null) ShowGettingStarted(_last); }
+                ShowNotInForce();
+                if (key == "handling") _checkHint.Text = CheckHint;
+            }
+            finally
+            {
+                _content.ResumeLayout();
+            }
+        }
+        foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key is "webrules" or "sitegroup" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "handling") _checkHint.Text = CheckHint;
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -533,7 +551,7 @@ internal sealed class ParentForm : ChromeForm
         _start.Height = 36;
         startRow.Controls.Add(_start);
         startRow.Resize += (_, _) => _start.Location = new Point(startRow.ClientSize.Width - _start.Width - 2, 10);
-        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleId, _choice.Name, _duration.SelectedValue);
+        _start.Click += async (_, _) => await StartOverrideAsync(_choice.Kind, _choice.RuleIds, _choice.Name, _duration.SelectedValue);
         extra.Controls.Add(startRow);
         extra.Controls.Add(durationRow);
         extra.Controls.Add(tiles);
@@ -694,11 +712,13 @@ internal sealed class ParentForm : ChromeForm
 
     private readonly List<Tile> _tiles = new();
     private readonly FlatButton _start = new("Start", FlatButton.Kind.Primary);
-    private (OverrideKind Kind, string? RuleId, string? Name) _choice = (OverrideKind.FreeTime, null, null);
+    private (OverrideKind Kind, List<string>? RuleIds, string? Name) _choice = (OverrideKind.FreeTime, null, null);
 
-    private void Choose(Tile tile, OverrideKind kind, string? ruleId, string? name)
+    private void Choose(Tile tile, OverrideKind kind, string? ruleId, string? name) => ChooseItems(tile, kind, ruleId is null ? null : new List<string> { ruleId }, name);
+
+    private void ChooseItems(Tile tile, OverrideKind kind, List<string>? ruleIds, string? name)
     {
-        _choice = (kind, ruleId, name);
+        _choice = (kind, ruleIds, name);
         foreach (var t in _tiles) t.Selected = t == tile;
         if (kind == OverrideKind.UnlockItem) tile.Hint = $"Chosen: {name}";
         else _tiles[2].Hint = "Pick an app or website";
@@ -727,7 +747,9 @@ internal sealed class ParentForm : ChromeForm
         var rules = _last?.Rules.Where(r => !_last.NeverCloses(r)).OrderBy(r => r.Name).ToList() ?? new();
         void Add(ToolStripItemCollection to, string id, string name) =>
             to.Add(name, null, (_, _) => Choose((Tile)anchor, OverrideKind.UnlockItem, id, name));
-        foreach (var rule in rules.Where(r => r.Kind == RuleKind.App)) Add(menu.Items, rule.Id, rule.Name);
+        // One line per app, which unlocks all its copies and helpers.
+        foreach (var (name, ids) in SameApp.Lines(rules.Where(r => r.Kind == RuleKind.App)))
+            menu.Items.Add(name, null, (_, _) => ChooseItems((Tile)anchor, OverrideKind.UnlockItem, ids, name));
         var sites = (_last?.Sites ?? new List<SiteSummary>()).Where(s => s.Group != Group.Always && !s.GroupAlways).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
         if (_last is { WebsitesOn: true } && sites.Count > 0)
         {
@@ -741,7 +763,7 @@ internal sealed class ParentForm : ChromeForm
         menu.Show(anchor, new Point(0, anchor.Height));
     }
 
-    private async Task StartOverrideAsync(OverrideKind kind, string? ruleId, string? name, object? time)
+    private async Task StartOverrideAsync(OverrideKind kind, List<string>? ruleIds, string? name, object? time)
     {
         var done = kind switch
         {
@@ -749,10 +771,12 @@ internal sealed class ParentForm : ChromeForm
             OverrideKind.HomeworkMode => $"Homework mode is on for {DurationOf(time)}." + (_last?.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open."),
             _ => $"{name} is allowed for {DurationOf(time)}.",
         };
-        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleId, Minutes = MinutesOf(time) }, done);
+        await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleIds?.FirstOrDefault(), RuleIds = ruleIds is { Count: > 1 } ? ruleIds : null, Minutes = MinutesOf(time) }, done);
     }
 
-    private Task EndNowAsync() => SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
+    private Task EndNowAsync() => _last is { ParentLock: not null }
+        ? SendAsync(new IpcRequest { Command = IpcCommands.SetParentLock, Enabled = false }, "Unlocked. The account can be used at its usual times.")
+        : SendAsync(new IpcRequest { Command = IpcCommands.ClearOverrides },
         _last is { Mode: "FreeTime", HomeworkTimeUntil: { } until } ? $"Ended. Homework mode is on until {Format.When(until)}." : "Ended. Normal rules apply again.");
 
     /// <summary>Start now on the Homework page: asks for how long.</summary>
@@ -779,7 +803,13 @@ internal sealed class ParentForm : ChromeForm
         var unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem).ToList();
         string title, sub;
         string? nextText = null;
-        if (s.Mode == "FreeTime")
+        if (s.ParentLock is { } locked)
+        {
+            _statusBadge.Set(Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg);
+            title = "Your child’s account is locked";
+            sub = $"Locked {(locked.By is { Length: > 0 } by ? $"from {by}" : "by a parent")} at {locked.At.ToLocalTime():HH:mm}{(locked.At.ToLocalTime().Date == now.Date ? "" : $" on {locked.At.ToLocalTime():ddd}")}.";
+        }
+        else if (s.Mode == "FreeTime")
         {
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = "Everything allowed";
@@ -800,7 +830,8 @@ internal sealed class ParentForm : ChromeForm
                 : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
-            sub = unlocks.Count > 1 ? $"And {unlocks.Count - 1} more unlocked. Normal rules for everything else." : "Normal rules for everything else.";
+            var others = unlocks.Select(u => s.Rules.FirstOrDefault(r => r.Id == u.RuleId) is { } r ? $"{r.Name.ToLowerInvariant()}\n{r.Same ?? r.Id}" : u.RuleId).Distinct().Count() - 1;
+            sub = others > 0 ? $"And {others} more unlocked. Normal rules for everything else." : "Normal rules for everything else.";
         }
         else if (!s.Enabled)
         {
@@ -847,7 +878,8 @@ internal sealed class ParentForm : ChromeForm
         ShowNotInForce();
         SetHint(_tiles[0], "Only what you’ve chosen");
         if (_statusSub.Text != sub) _statusSub.Text = sub;
-        var overrideRunning = s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
+        var overrideRunning = s.ParentLock is not null || s.ActiveOverrides.Count > 0 || s.Mode != "Normal";
+        _endNow.SetText(s.ParentLock is null ? "End now" : "Unlock it");
         _toggle.Visible = !overrideRunning;
         _toggle.Checked = s.Enabled;
         _endNow.Visible = overrideRunning;
@@ -967,7 +999,7 @@ internal sealed class ParentForm : ChromeForm
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
-        foreach (Control c in panel.Controls) c.Dispose();
+        foreach (var c in panel.Controls.Cast<Control>().ToList()) c.Dispose(); // A copy: disposing removes them from the list.
         panel.Controls.Clear();
         if (asks.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
@@ -998,7 +1030,7 @@ internal sealed class ParentForm : ChromeForm
             }
             var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
-            var row = new RequestRow(r, AppIcons.For(path, r.ItemName, 32)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+            var row = new RequestRow(r, path) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             row.Allow += async (_, _) => await SendAsync(
                 new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
                 $"{r.ItemName} is allowed for {r.Minutes} minutes.");
@@ -1497,12 +1529,14 @@ internal sealed class ParentForm : ChromeForm
         _last = status;
         _leftOut.Update(status.PendingRequests);
         ShowNowStatus(status);
+        if (status.PinOff) Lock("The parent PIN was turned off from a phone.");
         ShowGettingStarted(status);
         ShowEmail(status);
         _allSeen = status.SeenApps;
         _apps.ShowStatus(status);
         _names.ShowStatus(status);
         _websites.ShowStatus(status);
+        _siteGroup.ShowStatus(status);
         foreach (var item in _nav) if (item.Key == "apps") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
         _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
             : plan.Early ? "FocusGuard has checked the apps on this PC. Unsorted programs stay open until you press Start blocking on the Now page."
@@ -2314,7 +2348,7 @@ internal sealed class ParentForm : ChromeForm
 
     private sealed class RequestRow : Panel
     {
-        public RequestRow(TimeRequest r, Image icon)
+        public RequestRow(TimeRequest r, string path)
         {
             Height = 52;
             BackColor = Theme.CardBg;
@@ -2323,7 +2357,8 @@ internal sealed class ParentForm : ChromeForm
             var decline = new FlatButton("Not now");
             allow.Click += (_, _) => Allow?.Invoke(this, EventArgs.Empty);
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
-            var pic = new PictureBox { Image = icon, Size = new Size(32, 32), Location = new Point(4, 10), SizeMode = PictureBoxSizeMode.Zoom };
+            var pic = new PictureBox { Size = new Size(32, 32), Location = new Point(4, 10) };
+            pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = new Point(48, 15);
             var detail = Theme.Label($" · {r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);

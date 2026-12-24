@@ -474,6 +474,12 @@ public sealed class LimiterRuntime
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
 
+    /// <summary>
+    /// A parent has stopped this PC taking the parent PIN. Without a phone to turn it back on, the PIN works. Until the
+    /// phone link is ready it isn't known, so a restart is no way round it.
+    /// </summary>
+    public bool PinOff => Config.PinOffSince is not null && PhonesSource?.Invoke() is not { Count: 0 };
+
     private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
 
     /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
@@ -1019,9 +1025,9 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Why the last look at a homework website didn't work, if it didn't.</summary>
-    public HomeworkProblem? HomeworkProblemOf(string source)
+    public HomeworkProblem? HomeworkProblemOf(string stamp)
     {
-        lock (_gate) return _homework.Problems.TryGetValue(source, out var problem) ? problem : null;
+        lock (_gate) return _config.HomeworkList?.Sources.FirstOrDefault(s => s.Stamp == stamp) is { } source && _homework.Problems.TryGetValue(source.Key, out var problem) ? problem : null;
     }
 
     private void SaveHomework(HomeworkBook book)
@@ -1419,6 +1425,7 @@ public sealed class LimiterRuntime
 
     /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
     private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(Config.HomeworkList?.Children.Select(c => c.Name) ?? Array.Empty<string>())
         .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
@@ -1530,7 +1537,7 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return SameApp.Name(rule);
             if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
@@ -1583,7 +1590,35 @@ public sealed class LimiterRuntime
         }
         if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
             apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();
-        return status with { SeenApps = apps };
+        return status with { SeenApps = apps, Rules = WithMakers(status.Rules, status.SeenApps, Config) };
+    }
+
+    /// <summary>
+    /// Adds the maker to rules that share a name with another and have nothing else in common with it (<see cref="SameApp"/>):
+    /// a parent's choice keeps no maker on the rule, so it comes from the copies of the program on this PC, when they all agree.
+    /// </summary>
+    private static List<RuleSummary> WithMakers(List<RuleSummary> rules, IReadOnlyList<SeenApp> seen, LimiterConfig config)
+    {
+        var shared = rules.Where(r => r.Kind == RuleKind.App).GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+            .SelectMany(g => g).Where(r => r.Same is null).Select(r => r.Id).ToHashSet();
+        if (shared.Count == 0) return rules;
+        var byId = config.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
+        string? MakerOfCopies(string id)
+        {
+            // A copy that has gone has no maker to read, and says nothing either way.
+            var makers = seen.Where(a => a.RuleId == id && !ProgramFiles.IsGone(a.Path)).Select(a => Signers.Organisation(ProgramFiles.Publisher(a.Path))).Distinct().ToList();
+            return makers is [{ } one] ? one : null;
+        }
+        return rules.Select(r => shared.Contains(r.Id) && byId.TryGetValue(r.Id, out var rule) && MakerOfCopies(r.Id) is { } maker ? r with { Same = SameApp.Key(rule, maker) } : r).ToList();
+    }
+
+    /// <summary>These rules and the other copies of the same apps, so unlocking one opens the app whichever copy starts.</summary>
+    public List<string> WithSameApp(List<string> ids)
+    {
+        var rules = BuildStatus(TrustedClock.Now).Rules;
+        var more = ids.Select(id => rules.FirstOrDefault(r => r.Id == id)).Where(r => r?.Same is not null)
+            .SelectMany(r => rules.Where(o => o.Same == r!.Same && string.Equals(o.Name, r.Name, StringComparison.OrdinalIgnoreCase)).Select(o => o.Id));
+        return ids.Concat(more).Distinct().Take(Asks.MaxItems).ToList();
     }
 
     private StatusInfo StatusWithHelpers(DateTimeOffset now)
@@ -1602,7 +1637,8 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework }).ToList(),
+                // Makers read from the programs' files are added in BuildStatus, outside the lock.
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, SameApp.Name(r), r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework, Same = SameApp.Key(r) }).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
@@ -1644,6 +1680,8 @@ public sealed class LimiterRuntime
                 HomeworkWebsites = HomeworkProviders.Current.Providers,
                 SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
                 PcHours = _config.PcHours,
+                ParentLock = _config.ParentLock,
+                PinOff = PinOff,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
                 ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),

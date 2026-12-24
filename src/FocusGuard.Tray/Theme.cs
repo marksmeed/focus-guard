@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using FocusGuard.Core;
@@ -465,22 +466,64 @@ internal static class AppIcons
         ColorTranslator.FromHtml("#DB2777"), ColorTranslator.FromHtml("#EA580C"), ColorTranslator.FromHtml("#4D7C0F"),
     };
 
-    public static Image For(string path, string name, int size = 32)
+    // Everything on show that draws icons: each may be showing the tile of an icon that another one asked for first.
+    private static readonly HashSet<Control> Showing = new();
+
+    // The newest first: those are the rows on show now, not the ones already scrolled past.
+    private static readonly ConcurrentStack<(string Key, string Path, int Size, SynchronizationContext Ui)> Waiting = new();
+    private static readonly SemaphoreSlim Readers = new(3);
+
+    /// <summary>
+    /// For controls that ask while they draw: a lettered tile at once, and the icon as soon as it has been read. Opening a
+    /// program's file can take long (a virus check, a drive that has gone to sleep or isn't there), and the page mustn't wait for it.
+    /// </summary>
+    public static Image Soon(string path, string name, Control owner, int size = 32)
     {
+        if (Showing.Add(owner)) owner.Disposed += (_, _) => Showing.Remove(owner);
         var key = path + "|" + size;
         if (Cache.TryGetValue(key, out var cached)) return cached;
-        Image? image = null;
+        if (SynchronizationContext.Current is not { } ui) return Cache[key] = Read(path, size) ?? Lettered(name, size);
+        // The tile is kept until the icon takes its place. A program without one keeps the tile.
+        var tile = Cache[key] = Lettered(name, size);
+        Waiting.Push((key, path, size, ui));
+        _ = Task.Run(ReadNextAsync);
+        return tile;
+    }
+
+    private static async Task ReadNextAsync()
+    {
+        await Readers.WaitAsync();
         try
         {
-            if (File.Exists(path))
-                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(path))
-                    if (icon is not null) image = new Bitmap(icon.ToBitmap(), size, size);
+            if (!Waiting.TryPop(out var next) || Read(next.Path, next.Size) is not { } icon) return;
+            // The cache belongs to the thread that draws.
+            next.Ui.Post(_ =>
+            {
+                Cache[next.Key] = icon;
+                foreach (var control in Showing) control.Invalidate();
+            }, null);
+        }
+        finally
+        {
+            Readers.Release();
+        }
+    }
+
+    /// <summary>The program's own icon, or null when its file has none or can't be read.</summary>
+    private static Image? Read(string path, int size)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            if (icon is null) return null;
+            using var full = icon.ToBitmap();
+            return new Bitmap(full, size, size);
         }
         catch
         {
-            // Not readable by this user: fall back to a lettered tile.
+            return null; // Not readable by this user.
         }
-        return Cache[key] = image ?? Lettered(name, size);
     }
 
     private static Image Lettered(string name, int size)

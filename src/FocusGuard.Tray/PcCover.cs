@@ -6,7 +6,7 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>
-/// Covers every screen for someone who signed in outside the account hours, until it locks again: a clock, a morning or
+/// Covers every screen for someone who signed in outside the account hours, or while a parent has it locked, until it locks again: a clock, a morning or
 /// night sky, and when the account can be used. A parent can type the PIN here. The service does the locking, so closing
 /// this window gains nothing.
 /// </summary>
@@ -22,6 +22,7 @@ internal sealed class PcCover : Form
 
     private readonly Countdown _countdown;
     private readonly DateTimeOffset? _opensAt;
+    private readonly bool _byParent, _pinOff;
     private readonly string _who;
     private readonly Func<DateTimeOffset> _now;
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
@@ -32,12 +33,18 @@ internal sealed class PcCover : Form
     private readonly Label _title = Theme.Label("", Theme.PageTitle);
     private readonly Label _detail = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Segmented _minutes = new() { Width = Inside, Height = 40, Margin = new Padding(0, 6, 0, 16) };
+    private readonly Label _minutesLabel = Theme.Label("For how long", Theme.BodyBold);
     private readonly Label _pinLabel = Theme.Label("Parent PIN", Theme.BodyBold);
     private readonly FlowLayoutPanel _pinRow = new() { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 6, 0, 8) };
     private readonly PinBox _pin = new PinBox { Margin = Padding.Empty }.SayWhenNotReady();
     private readonly FlatButton _allow = new("Allow", FlatButton.Kind.Primary) { Width = Inside - 292 - 12, Height = 40, Margin = new Padding(12, 0, 0, 0) };
     private readonly FlatButton _ask = new("Ask a parent", FlatButton.Kind.Primary) { Height = 40, Margin = new Padding(0, 0, 0, 8) };
     private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(Inside, 0), Font = Theme.Body, Margin = new Padding(0, 0, 0, 8), Visible = false };
+    /// <summary>In place of the PIN box while the PIN is turned off here.</summary>
+    private readonly LinkLabel _cannot = new()
+    {
+        Text = "I can't use my phone", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0, 0, 0, 8),
+    };
     private readonly LinkLabel _back = new()
     {
         Text = "Back", AutoSize = true, Font = Theme.BodyBold, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0, 8, 0, 0),
@@ -58,10 +65,12 @@ internal sealed class PcCover : Form
     {
         _countdown = new Countdown(time.SecondsLeft);
         _opensAt = time.OpensAt;
+        _byParent = time.ByParent;
+        _pinOff = time.PinOff;
         _who = who ?? SignedInName.Get();
         _zoom = zoom ?? DeviceDpi / 96f;
         _now = now ?? (() => DateTimeOffset.Now);
-        _words = PcCoverWords.For(_now(), _opensAt, _who);
+        _words = PcCoverWords.For(_now(), _opensAt, _who, _byParent);
         Text = "FocusGuard account hours";
         AutoScaleMode = AutoScaleMode.None; // It is laid out from the size of the screen instead.
         FormBorderStyle = FormBorderStyle.None;
@@ -92,7 +101,7 @@ internal sealed class PcCover : Form
         _pinRow.Controls.AddRange(new Control[] { _pin, _allow });
         _card = new SkyCard(this) { Padding = new Padding(Side, 28, Side, 24), Visible = false };
         // Each in its own row: Windows can change the order of controls that are hidden and shown again.
-        var rows = new Control[] { _title, _detail, Theme.Label("For how long", Theme.BodyBold), _minutes, _pinLabel, _pinRow, _ask, _result, _back };
+        var rows = new Control[] { _title, _detail, _minutesLabel, _minutes, _pinLabel, _pinRow, _cannot, _ask, _result, _back };
         for (var i = 0; i < rows.Length; i++) _card.Controls.Add(rows[i], 0, i);
         foreach (Control c in _card.Controls) c.Margin = new Padding(0, c.Margin.Top, 0, c.Margin.Bottom);
         // Windows' scaling makes its fonts bigger, so everything else in it has to grow as much.
@@ -102,9 +111,15 @@ internal sealed class PcCover : Form
 
         _allow.Click += async (_, _) => await AllowAsync();
         _ask.Click += async (_, _) => await AskAsync();
+        _cannot.LinkClicked += async (_, _) => await ForgotPinAsync();
         _back.LinkClicked += (_, _) => Go(View.Clock);
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape && _view != View.Clock) Go(View.Clock); };
         FormClosing += (_, e) => { if (!_done && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
+        if (_byParent)
+        {
+            _askForMore.Visible = false;
+            _allow.Text = "Unlock";
+        }
         Say();
         Arrange();
         _tick.Tick += (_, _) => Tick();
@@ -118,11 +133,15 @@ internal sealed class PcCover : Form
 
     private static Rectangle Area => SystemInformation.VirtualScreen;
 
+    /// <summary>False when the reason for the lock has changed, or whether the PIN works, so another cover is needed.</summary>
+    public bool IsAbout(PcTimeLeft time) => time.ByParent == _byParent && time.PinOff == _pinOff;
+
     public void SetLeft(int seconds) => _countdown.Set(seconds);
 
     public void Finish()
     {
         _done = true;
+        foreach (var open in OwnedForms) open.Close();
         Close();
     }
 
@@ -138,13 +157,13 @@ internal sealed class PcCover : Form
             Arrange();
             Invalidate(true);
         }
-        if (ActiveForm != this) BringToFront(); // A game or the taskbar may have come up in front.
+        if (ActiveForm != this && !OwnedForms.Any(f => f.Visible)) BringToFront(); // A game or the taskbar may have come up in front.
         Say();
     }
 
     private void Say()
     {
-        _words = PcCoverWords.For(_now(), _opensAt, _who);
+        _words = PcCoverWords.For(_now(), _opensAt, _who, _byParent);
         var night = _words.Night;
         var ink = ColorTranslator.FromHtml(night ? "#F3FBF9" : "#0B3B38");
         var soft = ColorTranslator.FromHtml(night ? "#C4E2DC" : "#1F5450");
@@ -164,22 +183,28 @@ internal sealed class PcCover : Form
         _view = view;
         SuspendLayout();
         var front = view == View.Clock;
-        foreach (var c in new Control[] { _date, _hello, _opens, _note, _askForMore, _parent }) c.Visible = front;
-        _title.Text = view == View.Allow ? $"Let {_who} use the account now?" : "How much more time?";
-        _detail.Text = view == View.Ask ? "A parent can say yes on their phone, or here with the PIN."
+        foreach (var c in new Control[] { _date, _hello, _opens, _note, _parent }) c.Visible = front;
+        _askForMore.Visible = front && !_byParent; // More time doesn't end a parent's own lock.
+        _title.Text = view == View.Allow && _byParent ? $"Unlock the account for {_who}?" : view == View.Allow ? $"Let {_who} use the account now?" : "How much more time?";
+        _detail.Text = view == View.Allow && _pinOff ? "The parent PIN is turned off on this PC. Use the FocusGuard app on your phone instead."
+            : view == View.Allow && _byParent ? "It stays locked until a parent unlocks it, here or on their phone."
+            : view == View.Ask ? "A parent can say yes on their phone, or here with the PIN."
             : _words.OpensAt.Length > 0 ? $"Otherwise it can be used from {_words.OpensAt}." : "Otherwise it stays locked.";
-        _pinLabel.Visible = _pinRow.Visible = view == View.Allow;
+        _pinLabel.Visible = _pinRow.Visible = view == View.Allow && !_pinOff;
+        _cannot.Visible = view == View.Allow && _pinOff;
+        _minutesLabel.Visible = _minutes.Visible = view == View.Ask || view == View.Allow && !_pinOff && !_byParent;
         _ask.Visible = view == View.Ask;
         _result.Visible = false;
         _pin.Text = "";
-        AcceptButton = view switch { View.Allow => _allow, View.Ask => _ask, _ => null };
+        AcceptButton = view switch { View.Allow when !_pinOff => _allow, View.Ask => _ask, _ => null };
         _card.Visible = !front;
         ResumeLayout();
         Arrange();
         Invalidate(true);
-        if (view == View.Allow) _pin.Box.Focus();
+        if (view == View.Allow && !_pinOff) _pin.Box.Focus();
+        else if (view == View.Allow) _back.Focus();
         else if (view == View.Ask) _ask.Focus();
-        else _askForMore.Focus();
+        else (_byParent ? _parent : _askForMore).Focus();
     }
 
     // ---------- Where it goes ----------
@@ -227,10 +252,11 @@ internal sealed class PcCover : Form
         var tall = Px(48);
         foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(26), tall);
         var gap = Px(14);
-        var x = main.X + (main.Width - _askForMore.Width - gap - _parent.Width) / 2;
+        var ask = _byParent ? 0 : _askForMore.Width + gap;
+        var x = main.X + (main.Width - ask - _parent.Width) / 2;
         var y = _lock.Top - Px(16) - tall;
         _askForMore.Location = new Point(x, y);
-        _parent.Location = new Point(x + _askForMore.Width + gap, y);
+        _parent.Location = new Point(x + ask, y);
         PlaceCard();
         ResumeLayout();
     }
@@ -309,16 +335,30 @@ internal sealed class PcCover : Form
         Result(response.Ok, response.Ok ? $"\u2713 Asked for {PcTimeRequests.Length(Minutes)}. Sign in again once a parent allows it." : response.Error ?? "The request didn't go through.");
     }
 
-    private async Task AllowAsync()
+    /// <summary>For a parent without their phone: a new PIN set this way works here again, and unlocks the account.</summary>
+    private async Task ForgotPinAsync()
+    {
+        string pin;
+        using (var reset = new ForgotPinDialog())
+        {
+            if (reset.ShowDialog(this) != DialogResult.OK || IsDisposed) return;
+            pin = reset.NewPin;
+        }
+        await AllowAsync(pin);
+    }
+
+    private async Task AllowAsync(string? pin = null)
     {
         _allow.Enabled = false;
-        var response = await PcTimeRequests.AllowAsync(Minutes, _pin.Text);
+        pin ??= _pin.Text;
+        var response = _byParent ? await PcTimeRequests.UnlockAsync(pin) : await PcTimeRequests.AllowAsync(Minutes, pin);
         if (IsDisposed) return;
         _allow.Enabled = true;
         if (response.Ok)
         {
             Finish();
-            Toast.Pop("The account can be used", $"For {PcTimeRequests.Length(Minutes)}.");
+            if (_byParent) Toast.Pop("The account is unlocked", "It can be used at its usual times.");
+            else Toast.Pop("The account can be used", $"For {PcTimeRequests.Length(Minutes)}.");
             return;
         }
         _pin.Text = "";

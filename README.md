@@ -117,6 +117,14 @@ A parent can set when the child's account can be used, on the Parent panel's **A
 - If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
 - Free time also opens the account. Unlocking one app doesn't.
 
+### Locking it now, and turning off the PIN
+
+- **Lock the PC now** in the phone app locks the same accounts at once, with no notice, until a parent unlocks them. It needs no
+  account hours, and holds while blocking is off and after a restart. Signing in again gives the same covered screen, where the PIN unlocks it.
+- **Turn off the PC PIN** in the phone app stops the PC taking the parent PIN, for when a child is trying to guess it. The PIN isn't even
+  checked, so guesses say nothing. Only a phone can turn it off or back on. For a parent without their phone, **Forgot PIN** still
+  works, and a new PIN set that way turns it back on. So does disconnecting the last phone.
+
 ## The child's day and holidays
 
 Clicking the shield icon opens a page with the child's day: the mode, the time left in each group, what changes next, and what a parent can see.
@@ -191,7 +199,7 @@ it works. Connecting a phone includes choosing a PIN for the app on that phone, 
 
 Commands arrive in about a second through `cloudflare/worker.js`, which is optional ([cloudflare/README.md](cloudflare/README.md)).
 
-To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
+To put it on a server: copy `phone/` to `public_html/app` (`sw.js` last: phones only fetch the other files again when it changes, so give `CACHE` in it a new number each time), `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
 `server/relay-setup.php` once with PHP 8.1 or later. Run `php public_html/api/relay.php watch` every 5 minutes with cron, for
 the alert when a PC goes quiet. `server/relay-test.php` checks the relay against an empty test database, and
 `tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.

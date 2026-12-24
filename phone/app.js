@@ -158,7 +158,7 @@ async function tell(command, done, target = pc, toast = say) {
   clearTimeout(slow);
   if (!result) toast(`No answer from ${pcName(target)} yet. Check it’s on and online.`, true);
   else if (!result.ok) toast(result.error ?? 'That didn’t work. Try again.', true);
-  else if (done) toast(done);
+  else if (done) toast(typeof done === 'function' ? done(target.data.now) : done);
   return result?.ok ? result : null;
 }
 
@@ -440,8 +440,13 @@ function startBlocking() {
     h('button', { class: 'primary', onclick: busy(async () => { closeSheet(); await tell({ do: 'endLearning' }, 'Blocking has started.', target); }) }, 'Start blocking')]);
 }
 
+const paused = s => !!s.paused && new Date(s.paused.until) > new Date();
+
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
+  if (s.parentLock?.on && paused(s)) return ['amber', 'lock', 'PC not locked yet', s.paused.updating ? `FocusGuard is updating itself on ${pcName()}. It locks as soon as that’s done, in a minute or two.`
+    : `FocusGuard was paused on ${pcName()}, for Setup or to remove it. It locks again at ${time(s.paused.until)}, or now if you press Lock it now.`];
+  if (s.parentLock?.on) return ['amber', 'lock', 'PC locked', `${child() ? `${child()}’s account` : 'Your child’s account'} has been locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}, and stays locked until you unlock it. Everything open stays open.`];
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `Account locked until ${opensAt(s.pcHours.opens)}` : 'Account locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
@@ -464,7 +469,7 @@ function normalLine(closed) {
 }
 
 // "Next: Games times at 16:00", only under normal rules. Homework mode's next start can be on another day.
-const nextLine = s => !s.enabled || s.mode !== 'Normal' || s.unlocks.length || s.learning || pcLocked(s) ? null
+const nextLine = s => s.parentLock?.on || !s.enabled || s.mode !== 'Normal' || s.unlocks.length || s.learning || pcLocked(s) ? null
   : s.next && !s.next.homework ? `Next: ${s.next.name} times ${s.next.opens ? 'at' : 'end at'} ${endTime(s.next.at)}`
   : s.homeworkTimes?.next ? `Next: homework mode ${day(s.homeworkTimes.next) === 'Today' ? 'at ' : ''}${opensAt(s.homeworkTimes.next)}` : null;
 
@@ -509,20 +514,40 @@ function home() {
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
         canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
           h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
-      pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
+      s.parentLock?.on && paused(s) && !s.paused.updating ? h('button', { class: 'small', 'data-key': 'lock-again', onclick: busy(lockPc) }, 'Lock it now')
+      : s.parentLock?.on ? h('button', { class: 'small', 'data-key': 'unlock-pc', onclick: busy(unlockPc) }, 'Unlock the PC')
+      : pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
         if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
       })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
-      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
+      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock),
+      s.parentLock && action('lock-pc', 'lock', s.parentLock.on && !paused(s) ? 'PC locked' : 'Lock the PC now', s.parentLock.on && !paused(s), busy(s.parentLock.on && !paused(s) ? unlockPc : lockPc)),
+      s.parentLock && action('pin-off', 'blocked', s.pinOff ? 'PC PIN turned off' : 'Turn off the PC PIN', s.pinOff, busy(s.pinOff ? pinOn : pinOff)))),
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
       usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
     h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
   ];
+}
+
+/** One tap, because it may be urgent, and it only makes things stricter. Unlocking needs the phone PIN. */
+const lockPc = () => tell({ do: 'setParentLock', on: true }, s => paused(s) ? `${pcName()} locks when FocusGuard has updated.` : `${pcName()} is locked.`);
+async function unlockPc() {
+  const target = pc;
+  if (await sure('Unlock the PC?', `${child() ?? 'Your child'} can use ${pcName(target)} again, with your usual rules.`, 'Unlock it', false)) await tell({ do: 'setParentLock', on: false }, `${pcName(target)} is unlocked.`, target);
+}
+async function pinOff() {
+  const target = pc;
+  if (await confirm('Turn off the PC PIN?', `Nobody can use the parent PIN on ${pcName(target)}, not even with the right number, until you turn it back on here. Your phone keeps working.`, 'Turn it off'))
+    await tell({ do: 'setPinAtPc', on: false }, 'The PC PIN is turned off.', target);
+}
+async function pinOn() {
+  const target = pc;
+  if (await sure('Turn the PC PIN back on?', `The parent PIN works on ${pcName(target)} again.`, 'Turn it on', false)) await tell({ do: 'setPinAtPc', on: true }, 'The PC PIN works again.', target);
 }
 
 const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
@@ -605,10 +630,23 @@ function chooseUnlock() {
   const rules = pc.data.apps?.rules;
   let query = '';
   const list = h('ul', { class: 'pick' });
+  // One line per app: the PC says which rules are copies or helpers of the same app, and they are unlocked together.
+  const lines = [];
+  for (const r of rules ?? []) {
+    const key = `${r.name.toLowerCase()}\n${r.same ?? `rule:${r.id}`}`;
+    const line = lines.find(l => l.key === key);
+    if (line) line.ids.push(r.id); else lines.push({ key, name: r.name, ids: [r.id] });
+  }
   const fill = () => {
-    const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
-    list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
-      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); if (await sureOf([r.id], minutes)) await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
+    const found = lines.filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
+    list.replaceChildren(...[...found, ...(query ? [] : [{ ids: [UNLISTED], name: 'Anything not on a list' }])].map(r =>
+      h('li', {}, h('button', { onclick: busy(async () => {
+        closeSheet();
+        const done = `${r.name} allowed until ${until(minutes)}.`;
+        if (!await sureOf(r.ids, minutes)) return;
+        if (r.ids.length === 1) await start('UnlockItem', minutes, r.ids[0], done);
+        else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(minutes), rule: r.ids[0], rules: r.ids }, done);
+      }) }, r.name))));
     if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
@@ -1401,12 +1439,19 @@ function go(hash) {
 }
 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (screen === 'welcome' || (screen === 'setup' && !pcs.length && root.querySelector('.steps'))) welcome(); });
+let ready = false; // Until the lock is up, nothing else may put a screen up. begin() reads the address itself.
 addEventListener('hashchange', () => {
+  if (!ready) return;
   const code = readCode(location.hash);
   if (code && iPhone && !installed) location.reload(); // for manifest.js
   else if (code) arrive(code); else go(location.hash);
 });
-navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string') { closeSheet(); go(e.data.go); } });
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (typeof e.data?.go !== 'string') return;
+  if (!ready) { history.replaceState(null, '', e.data.go); return; }
+  closeSheet();
+  go(e.data.go);
+});
 
 /**
  * Opened by the phone's own camera app, or from an iPhone's Home Screen with the code that was scanned before (manifest.js).
@@ -1422,20 +1467,30 @@ const usedUp = code => installed && (localStorage.usedCode === code.pcPublic || 
 
 async function begin() {
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e));
-  faceReady = await canUseFace();
-  try { pcs = await loadPcs(); await loadLock(); }
-  catch {
+  canUseFace().then(yes => { faceReady = yes; if (screen === 'settings') refresh(); }); // Not waited for: some phones are slow to say.
+  window.opening?.step('opening your saved PCs');
+  try {
+    const saved = await loadPcs();
+    await loadLock(); // Before the PCs are used, or it looks as if no phone PIN has been chosen yet.
+    pcs = saved;
+  }
+  catch (e) {
+    if (e.code === 'slow') throw e;
+    window.opening?.done();
     page(title('FocusGuard can’t save anything here'), h('p', {}, 'Private browsing stops it remembering your PC. Open this page in a normal tab.'));
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();
   faceDropped = await dropOldFace().catch(() => true); // It isn't used either way.
+  window.opening?.step('drawing the screen');
   lockApp();
+  ready = true;
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
   if (code && !usedUp(code)) arrive(code);
   else if (pc) go(code ? '' : location.hash);
   else welcome();
+  window.opening?.done();
   follow();
 }
-begin();
+begin().catch(e => { if (!window.opening) throw e; window.opening.failed(e); });

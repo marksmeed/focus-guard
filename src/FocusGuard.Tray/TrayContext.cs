@@ -150,6 +150,7 @@ internal sealed class TrayContext : ApplicationContext
         }
 
         _status = response.Status;
+        PinPromptDialog.PinOff = _status.PinOff;
         _day?.ShowStatus(_status);
         ShowHomework(_status.HomeworkToDo);
         _historyItem.Visible = _status.SiteHistoryOn;
@@ -194,10 +195,14 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_homeworkSignIn is { IsDisposed: false } open)
         {
-            open.BringToForeground();
-            return;
+            if (open.Stamp == source.Stamp)
+            {
+                open.BringToForeground();
+                return;
+            }
+            open.Close(); // It was for another website, or another child.
         }
-        var window = _homeworkSignIn = new HomeworkSignIn(source);
+        var window = _homeworkSignIn = new HomeworkSignIn(source, _status?.HomeworkToDo?.Children.FirstOrDefault(c => c.Id == source.Child)?.Name);
         window.FormClosed += (_, _) =>
         {
             if (_homeworkSignIn == window) _homeworkSignIn = null;
@@ -270,7 +275,9 @@ internal sealed class TrayContext : ApplicationContext
         items.Clear();
         var rules = _status?.Rules.Where(r => !_status.NeverCloses(r)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
-        foreach (var rule in rules)
+        // One line per app: a parent's yes for it opens every copy of it.
+        var copies = SameApp.Lines(rules.Where(r => r.Kind == RuleKind.App)).SelectMany(l => l.Ids.Skip(1)).ToHashSet();
+        foreach (var rule in rules.Where(r => !copies.Contains(r.Id)))
         {
             if (rule.Kind == RuleKind.Site && _status is { WebsitesOn: false }) continue; // Nothing to ask for.
             var item = new ToolStripMenuItem(rule.Name);
@@ -340,7 +347,7 @@ internal sealed class TrayContext : ApplicationContext
     /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
     private void ShowPcTime(PcTimeLeft? time)
     {
-        if (time is not { SignedInOutside: true })
+        if (time is not { SignedInOutside: true } || _pcCover?.IsAbout(time) == false)
         {
             _pcCover?.Finish();
             _pcCover = null;
@@ -431,7 +438,7 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            _status is { PinOff: true } ? why : $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }

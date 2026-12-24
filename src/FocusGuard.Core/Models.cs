@@ -230,6 +230,15 @@ public sealed record LimiterConfig
     /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
     public PcHours? PcHours { get; init; }
 
+    /// <summary>A parent locked the limited accounts by hand. Null when they aren't. Holds while blocking is off too.</summary>
+    public ParentLock? ParentLock { get; init; }
+
+    /// <summary>
+    /// Since when a parent has stopped this PC taking the parent PIN, from their phone. Null while it is taken. Only holds
+    /// while a phone is connected, and a new PIN set with Forgot PIN ends it, so a parent always has a way in.
+    /// </summary>
+    public DateTimeOffset? PinOffSince { get; init; }
+
     /// <summary>When homework mode starts and ends by itself. Null until a parent sets it: then it only runs when started by hand.</summary>
     public HomeworkTimes? Homework { get; init; }
 

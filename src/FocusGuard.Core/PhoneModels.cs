@@ -121,8 +121,10 @@ public static class PhoneSnapshots
         enabled = s.Enabled,
         mode = s.Mode,
         until = s.ModeUntil,
+        // One app's copies and helpers are unlocked together, so they show once.
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
-            .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
+            .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until, same = s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Same ?? o.RuleId })
+            .GroupBy(u => (u.name.ToLowerInvariant(), u.same)).Select(g => g.OrderBy(u => u.until).First()).Select(u => new { u.rule, u.name, u.until }).ToList(),
         requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
         // When homework mode runs by itself: until when it does now (also under free time), and when it next starts.
@@ -131,6 +133,11 @@ public static class PhoneSnapshots
         homeworkChoices = HomeworkRules.HasChoices(config) ? true : (bool?)null,
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
+        // Always there, so the app knows that this PC can do it.
+        parentLock = new { on = s.ParentLock is not null, at = s.ParentLock?.At, by = s.ParentLock?.By },
+        pinOff = s.PinOff,
+        // Nothing is enforced meanwhile, not even that lock.
+        paused = s.MaintenanceUntil is { } paused ? new { until = paused, updating = s.UpdatingTo is not null } : null,
         seriousBlocked = s.SeriousBlocked ? true : (bool?)null,
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
@@ -161,7 +168,7 @@ public static class PhoneSnapshots
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
         }).ToList(),
-        rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
+        rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null, same = r.Same }).ToList(),
     };
 
     /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>

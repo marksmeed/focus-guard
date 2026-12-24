@@ -44,11 +44,17 @@ public sealed record PcHours
     }
 }
 
+/// <summary>A lock put on by a parent, until a parent takes it off.</summary>
+/// <param name="By">The phone it came from. Null at the PC.</param>
+public sealed record ParentLock(DateTimeOffset At, string? By = null);
+
 /// <summary>What the person at the PC should be told about its hours right now. Only for an account that is limited.</summary>
 /// <param name="SecondsLeft">Until the PC locks. Not a time, because the person can change Windows' clock.</param>
 /// <param name="SignedInOutside">They signed in outside the hours, so the screen is covered until it locks.</param>
 /// <param name="OpensAt">When the PC can next be used.</param>
-public sealed record PcTimeLeft(int SecondsLeft, bool SignedInOutside, DateTimeOffset? OpensAt);
+/// <param name="ByParent">A parent locked the account, so it isn't about the hours.</param>
+/// <param name="PinOff">The parent PIN isn't taken here (<see cref="LimiterConfig.PinOffSince"/>).</param>
+public sealed record PcTimeLeft(int SecondsLeft, bool SignedInOutside, DateTimeOffset? OpensAt, bool ByParent = false, bool PinOff = false);
 
 public enum PcLockStep
 {
@@ -169,7 +175,8 @@ public sealed class PcLockTracker
     /// <param name="inUse">The account's session is on the screen and not locked.</param>
     /// <param name="endsIn">How soon the hours end, if that is within <see cref="WarnTime"/>.</param>
     /// <param name="coverSeen">When the tray last said that the cover is on this person's screen.</param>
-    public PcLockState Check(string person, bool inUse, bool allowed, TimeSpan? endsIn, long now, long? coverSeen = null)
+    /// <param name="atOnce">A parent locked it, so whoever is using the PC gets no notice. Signing in again is as usual.</param>
+    public PcLockState Check(string person, bool inUse, bool allowed, TimeSpan? endsIn, long now, long? coverSeen = null, bool atOnce = false)
     {
         var p = Of(person);
         var before = p.Step;
@@ -204,6 +211,11 @@ public sealed class PcLockTracker
             return Now(PcLockStep.Warn, endsIn);
         }
 
+        if (atOnce && (p.WasAllowed || p.Step is PcLockStep.Warn))
+        {
+            p.WasAllowed = false;
+            return Now(PcLockStep.Lock);
+        }
         if (p.WasAllowed)
         {
             // The time ran out while they were using the PC.

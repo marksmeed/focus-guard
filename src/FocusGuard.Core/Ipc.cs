@@ -123,6 +123,8 @@ public static class IpcCommands
     public const string SetWebsites = "setWebsites";
     /// <summary>Put a website (Site), or a ready-made group of them ("group:porn"), into a group. Needs the PIN.</summary>
     public const string SetSiteGroup = "setSiteGroup";
+    /// <summary>What is in a ready-made group (Site, "group:ai"), or whether one website (ItemName) is. Changes nothing. Needs the PIN.</summary>
+    public const string LookInGroup = "lookInGroup";
     /// <summary>Take a website off the list (RuleId). Needs the PIN.</summary>
     public const string RemoveSite = "removeSite";
     /// <summary>Choose what happens to websites on no list: Blocked (default) or Always. Needs the PIN.</summary>
@@ -133,6 +135,10 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Lock the limited accounts now, until a parent unlocks them, or unlock them (Enabled). Needs the PIN, or a connected phone.</summary>
+    public const string SetParentLock = "setParentLock";
+    /// <summary>Whether this PC takes the parent PIN (Enabled). Only from a connected phone.</summary>
+    public const string SetPinAtPc = "setPinAtPc";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
     /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
@@ -143,9 +149,13 @@ public static class IpcCommands
     public const string SetHomeworkItem = "setHomeworkItem";
     /// <summary>Turn the homework list on the child's page on or off (Enabled). Off deletes it, after a question. Needs the PIN.</summary>
     public const string SetHomeworkList = "setHomeworkList";
-    /// <summary>Add a homework website (HomeworkSource: Id and Day), change it, or agree to its new address. Needs the PIN.</summary>
+    /// <summary>Add a child who shares the account (ChildName, and FirstChildName with the second one), or change a name (with HomeworkChildId). Needs the PIN.</summary>
+    public const string SetHomeworkChild = "setHomeworkChild";
+    /// <summary>Remove one (HomeworkChildId), which deletes their homework. Needs the PIN, and Confirmed.</summary>
+    public const string RemoveHomeworkChild = "removeHomeworkChild";
+    /// <summary>Add a homework website (HomeworkSource: Id, Child and Day), change it, or agree to its new address. Needs the PIN.</summary>
     public const string AddHomeworkSource = "addHomeworkSource";
-    /// <summary>Stop using one (HomeworkSource: Id), which deletes what came from it. Needs the PIN.</summary>
+    /// <summary>Stop using one (HomeworkSource: Id and Child), which deletes what came from it. Needs the PIN.</summary>
     public const string RemoveHomeworkSource = "removeHomeworkSource";
     /// <summary>The child types homework in (HomeworkTask). No PIN: it changes nothing but the list.</summary>
     public const string AddHomework = "addHomework";
@@ -207,6 +217,12 @@ public sealed record IpcRequest
     public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
     public SpecialDay? SpecialDay { get; init; }
+    /// <summary>For SetHomeworkChild and RemoveHomeworkChild. Only a new child has no Id.</summary>
+    public string? HomeworkChildId { get; init; }
+    /// <summary>For SetHomeworkChild.</summary>
+    public string? ChildName { get; init; }
+    /// <summary>For SetHomeworkChild with the second child: the name of the first.</summary>
+    public string? FirstChildName { get; init; }
     /// <summary>For AddHomeworkSource and RemoveHomeworkSource.</summary>
     public HomeworkSource? HomeworkSource { get; init; }
     /// <summary>For AddHomework.</summary>
@@ -254,6 +270,8 @@ public sealed record IpcResponse
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
     public List<FoundItem>? Found { get; init; }
+    /// <summary>For LookInGroup.</summary>
+    public SiteListContents? Contents { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
     /// <summary>For RequestPinReset: a code was emailed. False when the wait was started instead.</summary>
@@ -295,6 +313,8 @@ public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Gr
 {
     /// <summary>What the parent chose for this one thing on the Homework page. Null when it goes by its group.</summary>
     public bool? AllowInHomework { get; init; }
+    /// <summary>Rules with the same name and this are one app to a parent (<see cref="SameApp"/>). Null when only this rule is.</summary>
+    public string? Same { get; init; }
 }
 
 public sealed record StatusInfo
@@ -350,6 +370,10 @@ public sealed record StatusInfo
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>
     public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>Set while a parent has locked the limited accounts.</summary>
+    public ParentLock? ParentLock { get; init; }
+    /// <summary>A parent has stopped this PC taking the parent PIN, from their phone.</summary>
+    public bool PinOff { get; init; }
     /// <summary>App groups on set times that are closed now, and when they open again today.</summary>
     public List<ClosedGroup> ClosedNow { get; init; } = new();
     /// <summary>The next time today that a group's times open or close.</summary>

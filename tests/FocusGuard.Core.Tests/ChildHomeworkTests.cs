@@ -67,7 +67,7 @@ public class ChildHomeworkTests
     public void RemovingAWebsiteForgetsOnlyWhatCameFromIt()
     {
         var config = On(("go4schools", null), ("sparxmaths", DayOfWeek.Wednesday));
-        var book = ChildHomework.Add(ChildHomework.Take(new(), config, Known, Found(config, Task("1", "Science")), At(16)), Task("", "French"), At(16), Utc);
+        var book = ChildHomework.Add(ChildHomework.Take(new(), config, Known, Found(config, Task("1", "Science")), At(16)), config, Task("", "French"), At(16), Utc);
         book = ChildHomework.Tick(book, config, Known, "sparxmaths|2026-12-23", true, At(16), Utc);
         var kept = ChildHomework.Keep(book, ChildHomework.RemoveSource(config, "go4schools"));
         Assert.Equal("French", Assert.Single(kept.Tasks).Subject);
@@ -102,8 +102,8 @@ public class ChildHomeworkTests
     {
         var config = On(("go4schools", null), ("sparxmaths", DayOfWeek.Friday));
         var book = ChildHomework.Take(new(), config, Known, Found(config, Task("1", "Science", Dec(24)), Task("2", "History", new(2027, 1, 4))), At(16));
-        book = ChildHomework.Add(book, Task("", "French", Dec(27)), At(16), Utc);
-        book = ChildHomework.Add(book, Task("", "Art"), At(16), Utc);
+        book = ChildHomework.Add(book, On(), Task("", "French", Dec(27)), At(16), Utc);
+        book = ChildHomework.Add(book, On(), Task("", "Art"), At(16), Utc);
         var card = Card(config, book)!;
         Assert.Equal(new[] { "Due tomorrow: Science, GO 4 Schools", "Due Friday: Maths, Every Friday", "Due Sunday: French, Added by you", "Due 4 January: History, GO 4 Schools", ": Art, Added by you" }, Lines(card));
         Assert.Equal(new[] { true, false, false, false, false }, card.Rows.Select(r => r.Soon));
@@ -115,8 +115,8 @@ public class ChildHomeworkTests
     public void LateHomeworkShowsForAWeek()
     {
         var config = On(("go4schools", null));
-        var typed = ChildHomework.Add(new(), Task("", "French", Dec(15)), At(16, 15), Utc);
-        typed = ChildHomework.Add(typed, Task("", "Art", Dec(16)), At(16, 15), Utc);
+        var typed = ChildHomework.Add(new(), On(), Task("", "French", Dec(15)), At(16, 15), Utc);
+        typed = ChildHomework.Add(typed, On(), Task("", "Art", Dec(16)), At(16, 15), Utc);
         var book = ChildHomework.Take(typed, config, Known, Found(config, Task("1", "Science", Dec(29)), Task("2", "History", Dec(22)), Task("3", "Maths", Dec(24)), Task("4", "Music", Dec(15))), At(16));
         var card = Card(config, book)!;
         // First what can still be in on time.
@@ -143,14 +143,14 @@ public class ChildHomeworkTests
     public void WhatIsTickedStaysUntilTheEndOfTheDay()
     {
         var config = On();
-        var book = ChildHomework.Add(new(), Task("", "French", Dec(27)), At(16), Utc);
+        var book = ChildHomework.Add(new(), On(), Task("", "French", Dec(27)), At(16), Utc);
         var id = Card(config, book)!.Rows[0].Id;
         var ticked = ChildHomework.Tick(book, config, Known, id, true, At(16), Utc);
         Assert.True(Card(config, ticked, At(23))!.Rows[0].Done);
         Assert.False(Card(config, ChildHomework.Tick(ticked, config, Known, id, false, At(17), Utc))!.Rows[0].Done);
         Assert.Empty(Card(config, ticked, At(1, 24))!.Rows);
         // And is forgotten altogether later.
-        Assert.Equal("Art", Assert.Single(ChildHomework.Add(ticked, Task("", "Art"), At(16).AddDays(30), Utc).Tasks).Subject);
+        Assert.Equal("Art", Assert.Single(ChildHomework.Add(ticked, On(), Task("", "Art"), At(16).AddDays(30), Utc).Tasks).Subject);
     }
 
     [Fact]
@@ -230,6 +230,111 @@ public class ChildHomeworkTests
     [InlineData("", false)]
     public void ItKnowsTheWebsitesSignInPage(string address, bool asks) => Assert.Equal(asks, Go.AsksToSignIn(address));
 
+    // ---------- Two children on one account ----------
+
+    private static LimiterConfig Two(LimiterConfig config, out string ben)
+    {
+        var both = ChildHomework.SetChild(config, null, "Ben", "Sam");
+        ben = both.HomeworkList!.Children[1].Id;
+        return both;
+    }
+
+    [Fact]
+    public void EachChildHasTheirOwnHomework()
+    {
+        var one = On(("go4schools", null), ("sparxmaths", DayOfWeek.Thursday));
+        var book = ChildHomework.Add(ChildHomework.Take(new(), one, Known, Found(one, Task("1", "Science")), At(16)), one, Task("", "Art"), At(16), Utc);
+        Assert.Empty(Card(one, book)!.Children);
+
+        var config = ChildHomework.AddSource(Two(one, out var ben), Known, "go4schools", null, ben);
+        var bens = config.HomeworkList!.Sources.Single(s => s.Child == ben);
+        Assert.Equal(2, ChildHomework.ReadStamps(config, Known).Distinct().Count());
+        // The same website, and homework that has the same number there.
+        book = ChildHomework.Take(ChildHomework.Keep(book, config), config, Known, new() { Source = "go4schools", Stamp = bens.Stamp, Tasks = { Task("1", "Music") } }, At(17));
+        book = ChildHomework.Add(book, config, Task("", "Drama") with { Child = ben }, At(17), Utc);
+
+        var card = Card(config, book, At(18))!;
+        Assert.Equal(new[] { "Sam", "Ben" }, card.Children.Select(c => c.Name));
+        Assert.Equal(new[] { "Art", "Maths", "Science" }, card.For("").Rows.Select(r => r.Subject).Order());
+        Assert.Equal(new[] { "Drama", "Music" }, card.For(ben).Rows.Select(r => r.Subject).Order());
+        Assert.Equal("Checked today at 16:00", ChildHomework.CheckedText(card.For(""), At(18), Utc));
+        Assert.Equal("Checked today at 17:00", ChildHomework.CheckedText(card.For(ben), At(18), Utc));
+        Assert.All(card.For(ben).Rows.Where(r => !r.CanTick), r => Assert.Equal("go4schools", r.Source));
+
+        // A problem with one sign-in says nothing about the other.
+        var failed = ChildHomework.Take(book, config, Known, new() { Source = "go4schools", Stamp = bens.Stamp, Problem = HomeworkProblem.SignIn }, At(18));
+        Assert.Null(Card(config, failed)!.For("").Sources[0].Problem);
+        Assert.Equal(HomeworkProblem.SignIn, Assert.Single(Card(config, failed)!.For(ben).Sources).Problem);
+    }
+
+    [Fact]
+    public void RemovingAChildLeavesTheOther()
+    {
+        var one = On(("go4schools", null));
+        var config = ChildHomework.AddSource(Two(one, out var ben), Known, "go4schools", null, ben);
+        var stamps = config.HomeworkList!.Sources.ToDictionary(s => s.Child, s => s.Stamp);
+        HomeworkBook book = new();
+        foreach (var child in new[] { "", ben })
+        {
+            book = ChildHomework.Take(book, config, Known, new() { Source = "go4schools", Stamp = stamps[child], Tasks = { Task("1", "Read") } }, At(16));
+            book = ChildHomework.Add(book, config, Task("", "Typed") with { Child = child }, At(16), Utc);
+        }
+        foreach (var (gone, left) in new[] { ("", ben), (ben, "") })
+        {
+            var after = ChildHomework.RemoveChild(config, gone);
+            var kept = ChildHomework.Keep(book, after);
+            Assert.Equal(stamps[left], Assert.Single(ChildHomework.ReadStamps(after, Known)));
+            Assert.Equal(2, kept.Tasks.Count);
+            var card = Card(after, kept)!;
+            Assert.Empty(card.Children);
+            Assert.Equal(left == ben ? "Ben" : "Sam", card.OnlyChild!.Name);
+            Assert.Equal(left, card.OnlyChild.Id);
+            Assert.All(card.Rows, r => Assert.Equal(left, r.Child));
+            Assert.Equal(3, ChildHomework.Add(kept, after, Task("", "More") with { Child = left }, At(16), Utc).Tasks.Count);
+            Assert.Throws<ArgumentException>(() => ChildHomework.Add(kept, after, Task("", "More") with { Child = gone }, At(16), Utc));
+            Assert.Throws<ArgumentException>(() => ChildHomework.AddSource(after, Known, "go4schools", null, gone));
+            Assert.Throws<ArgumentException>(() => ChildHomework.RemoveChild(after, left));
+            // There is one name already, so only the new one is needed.
+            Assert.Equal(2, ChildHomework.SetChild(after, null, "Zoe", null).HomeworkList!.Children.Count);
+        }
+    }
+
+    [Fact]
+    public void OneChildsTicksDontPushOutTheOthers()
+    {
+        var config = ChildHomework.AddSource(Two(On(), out var ben), Known, "sparxmaths", DayOfWeek.Wednesday, ben);
+        var sparx = Assert.Single(Card(config, new())!.For(ben).Rows);
+        var book = ChildHomework.Tick(new(), config, Known, sparx.Id, true, At(9), Utc);
+        for (var i = 0; i < 120; i++)
+        {
+            book = ChildHomework.Add(book, config, Task("", $"Art {i}"), At(10), Utc);
+            book = ChildHomework.Tick(book, config, Known, book.Tasks[^1].Key, true, At(10).AddSeconds(i), Utc);
+        }
+        Assert.True(Assert.Single(Card(config, book)!.For(ben).Rows).Done);
+        Assert.Equal(101, book.Done.Count);
+    }
+
+    [Fact]
+    public void HomeworkSentWithoutAChildIsTheFirstOnes()
+    {
+        var task = Ipc.Deserialize<HomeworkTask>("""{"subject":"Art","child":null}""")!;
+        Assert.Equal("", Assert.Single(ChildHomework.Add(new(), On(), task, At(16), Utc).Tasks).Child);
+    }
+
+    [Fact]
+    public void NamesAreChecked()
+    {
+        var config = Two(On(), out var ben);
+        Assert.Equal("Benjamin", ChildHomework.SetChild(config, ben, " Benjamin ", null).HomeworkList!.Children[1].Name);
+        foreach (var (id, name, first) in new (string?, string?, string?)[] { (ben, "sam", null), (ben, "", null), (ben, new string('a', 21), null), ("other", "Zoe", null), (null, "Ben", null), (null, null, null) })
+            Assert.Throws<ArgumentException>(() => ChildHomework.SetChild(config, id, name, first));
+        Assert.Throws<ArgumentException>(() => ChildHomework.SetChild(On(), null, "Ben", null));
+        Assert.Throws<ArgumentException>(() => ChildHomework.SetChild(new LimiterConfig(), null, "Ben", "Sam"));
+        for (var i = 3; i <= ChildHomework.MostChildren; i++) config = ChildHomework.SetChild(config, null, $"Child {i}", null);
+        Assert.Throws<ArgumentException>(() => ChildHomework.SetChild(config, null, "One more", null));
+        Assert.Null(ChildHomework.SetOn(config, false).HomeworkList);
+    }
+
     [Fact]
     public void ANewAddressWaitsForAParent()
     {
@@ -263,14 +368,14 @@ public class ChildHomeworkTests
     [Fact]
     public void TypedHomeworkIsChecked()
     {
-        void Refused(HomeworkTask task) => Assert.Throws<ArgumentException>(() => ChildHomework.Add(new(), task, At(16), Utc));
+        void Refused(HomeworkTask task) => Assert.Throws<ArgumentException>(() => ChildHomework.Add(new(), On(), task, At(16), Utc));
         Refused(Task("", "  "));
         Refused(Task("", new string('a', ChildHomework.MaxSubject + 1)));
         Refused(Task("", "Art", null, new string('a', ChildHomework.MaxTitle + 1)));
         Refused(Task("", "Art", Dec(22)));
         Refused(Task("", "Art", new(2036, 1, 1)));
-        var full = Enumerable.Range(0, ChildHomework.MostTyped).Aggregate(new HomeworkBook(), (b, i) => ChildHomework.Add(b, Task("", $"Art {i}"), At(16), Utc));
-        Assert.Throws<ArgumentException>(() => ChildHomework.Add(full, Task("", "Art"), At(16), Utc));
+        var full = Enumerable.Range(0, ChildHomework.MostTyped).Aggregate(new HomeworkBook(), (b, i) => ChildHomework.Add(b, On(), Task("", $"Art {i}"), At(16), Utc));
+        Assert.Throws<ArgumentException>(() => ChildHomework.Add(full, On(), Task("", "Art"), At(16), Utc));
     }
 
     [Fact]
@@ -289,7 +394,7 @@ public class ChildHomeworkTests
         var (config, book) = (On(), new HomeworkBook());
         for (var i = 0; i < 400; i++)
         {
-            book = ChildHomework.Add(book, Task("", $"Art {i}"), At(9).AddMinutes(i), Utc);
+            book = ChildHomework.Add(book, On(), Task("", $"Art {i}"), At(9).AddMinutes(i), Utc);
             book = ChildHomework.Tick(book, config, Known, book.Tasks[^1].Key, true, At(9).AddMinutes(i), Utc);
         }
         Assert.InRange(book.Tasks.Count, 1, 101);
