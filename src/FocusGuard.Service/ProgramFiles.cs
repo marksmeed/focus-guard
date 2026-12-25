@@ -38,17 +38,27 @@ internal static class ProgramFiles
     public static bool Unchanged(string path)
     {
         if (_look is not { } look || !look.Keys.TryGetValue(path, out var known) || KeyNow(path) == known) return true;
+        Drop(look, path);
+        return false;
+    }
+
+    private static void Drop(OneLook look, string path)
+    {
         look.Keys.Remove(path);
         look.Engines.Remove(path);
-        return false;
     }
 
     /// <summary>
     /// <see cref="Unchanged"/>, for a program whose own file was just seen to be at its path. The stamp comes from the file
-    /// that was opened for that, so it needn't be opened again. Without one the file is read again.
+    /// that was opened for that, so the two are compared and it needn't be opened again. Without one the file is read again.
     /// </summary>
-    public static bool IsWhatWasRead(string path, string? stamp) =>
-        (stamp is not null && _look?.Keys.GetValueOrDefault(path)?.EndsWith("|" + stamp, StringComparison.Ordinal) == true) || Unchanged(path);
+    public static bool IsWhatWasRead(string path, string? stamp)
+    {
+        if (stamp is null || _look is not { } look || look.Keys.GetValueOrDefault(path) is not { } known) return Unchanged(path);
+        if (known.EndsWith("|" + stamp, StringComparison.Ordinal)) return true;
+        Drop(look, path);
+        return false;
+    }
 
     /// <summary>Every running program and the one that started it.</summary>
     public static Dictionary<int, int> ParentIds() => _look is { } look ? look.Parents ??= NativeMethods.ParentIds() : NativeMethods.ParentIds();
