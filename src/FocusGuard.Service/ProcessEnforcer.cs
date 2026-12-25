@@ -326,6 +326,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _grace.EndScan(now);
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
+        _refusals.KeepOnly(running);
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         foreach (var id in _webViews.Keys.Where(k => !running.Contains(k)).ToList()) _webViews.Remove(id);
         _runtime.EndScan(running, now);
@@ -366,20 +367,18 @@ public sealed class ProcessEnforcer : BackgroundService
         closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at);
     }
 
-    private readonly Dictionary<int, int> _refusals = new();
+    private readonly CloseRefusals _refusals = new();
 
     /// <summary>
-    /// Puts a program that can't be closed in the history, at most once an hour. Only after five tries, because Windows also
-    /// refuses for a moment while a program is closing.
+    /// Notes a program FocusGuard was stopped from closing: in Activity after a few refused tries, and on the parent's phone
+    /// if the tries keep coming, because something (most often the antivirus set to protect the app) is blocking the close.
     /// </summary>
     private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
     {
-        if (_refusals.Count > 1000) _refusals.Clear();
-        if ((_refusals[processId] = _refusals.GetValueOrDefault(processId) + 1) < 5) return;
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
-        if (_lastLogged.TryGetValue("refused:" + name, out var last) && now - last < TimeSpan.FromHours(1)) return;
-        _lastLogged["refused:" + name] = now;
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
+        var (note, alert) = _refusals.Refused(processId, name, now);
+        if (note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
+        if (alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
     }
 
     /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>
@@ -402,6 +401,7 @@ public sealed class ProcessEnforcer : BackgroundService
             NoteRefused(process.Id, app, decision, now);
             return; // Windows refused; try again next scan.
         }
+        _refusals.Closed(process.Id); // The close went through, so stop counting it as stuck.
 
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         if (_lastLogged.TryGetValue(name, out var last) && now - last < RepeatLogWindow) return;

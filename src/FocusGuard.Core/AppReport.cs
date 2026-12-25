@@ -23,6 +23,9 @@ public static class AppReport
     /// <summary>What the history says about a program that Windows or the program itself didn't let FocusGuard close.</summary>
     public const string CouldNotClose = "FocusGuard tried to close it, but it is protected, so it stayed open";
 
+    /// <summary>The "Check this" alert sent to the parent's phone when FocusGuard keeps being stopped from closing a blocked app.</summary>
+    public const string CannotCloseAlert = "FocusGuard kept trying to close it but was stopped, so it stayed open. Something on this PC is blocking FocusGuard from closing apps \u2014 check your antivirus isn\u2019t set to protect it.";
+
     /// <summary>The closed programs that belong in a report, most often closed first.</summary>
     public static List<ClosedApp> Closed(IEnumerable<SeenApp> apps, IEnumerable<ActivityEntry> activity)
     {
