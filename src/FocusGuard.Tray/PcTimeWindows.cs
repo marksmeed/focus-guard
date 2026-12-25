@@ -95,6 +95,10 @@ internal sealed class PcLocksSoonDialog : StyledDialog
 
     public void SetLeft(int seconds) => _countdown.Set(seconds);
 
+    /// <summary>Whether an open warning is still about the same thing (same reason, and for a stuck app the same app), so it can
+    /// be reused. When it isn't — the hours' warning while an app sticks, or the other way round — the caller starts a fresh one (SD2).</summary>
+    public bool IsAbout(PcTimeLeft time) => _stuck == (time.Reason == PcLockReason.Stuck) && (!_stuck || _app == App(time));
+
     private void ShowLeft() => _left.Text = _countdown.Seconds == 0
         ? (_stuck ? "Covering the screen now" : "Locking now")
         : _stuck ? $"The screen is covered in {PcTimeRequests.Left(_countdown.Seconds)}" : $"Locks in {PcTimeRequests.Left(_countdown.Seconds)}";

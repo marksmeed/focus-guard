@@ -22,4 +22,26 @@ public static class StuckCover
         var reason = stuckNow && hoursAllow ? PcLockReason.Stuck : byParent ? PcLockReason.Parent : PcLockReason.Hours;
         return (allowed, reason);
     }
+
+    /// <summary>
+    /// One person's whole look, in a single place the service and the tests both take: fold the stuck app into the hours
+    /// (<see cref="Combine"/>), skip the one-minute warning when a stuck app was just reopened, start the app's name afresh on
+    /// a fresh stick, run the lock tracker, and record the warning for next time. Keeping this here lets a test drive it with
+    /// the account hours on AND off, which is where the joins between the pieces slipped before.
+    /// </summary>
+    /// <returns>The lock state from the tracker, why it is covered, and whether the session ended up allowed.</returns>
+    public static (PcLockState State, PcLockReason Reason, bool Allowed) Look(
+        PcLockTracker tracker, StuckWarnings warnings, string who, bool present,
+        bool hoursAllow, bool byParent, bool stuck, bool reprieved, TimeSpan? endsIn, long now, long? coverSeen)
+    {
+        var (allowed, reason) = Combine(hoursAllow, byParent, stuck, reprieved);
+        var isStuck = reason == PcLockReason.Stuck;
+        // Skip the minute's warning only when a stuck app was closed and reopened within the last 30 minutes (not during one
+        // episode, not when a reprieve ends). On a fresh stick, forget any hours notice so the app is still named (SC12).
+        var skip = isStuck && warnings.SkipWarning(who, stuck, now);
+        if (isStuck && !skip && warnings.JustStuck(who, stuck)) tracker.FreshNotice(who);
+        var state = tracker.Check(who, present, allowed, endsIn, now, coverSeen, atOnce: byParent || skip);
+        warnings.Note(who, stuck, isStuck && state.Step is PcLockStep.Warn or PcLockStep.Cover, now);
+        return (state, reason, allowed);
+    }
 }

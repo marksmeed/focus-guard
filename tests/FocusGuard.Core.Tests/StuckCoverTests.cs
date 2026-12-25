@@ -108,4 +108,80 @@ public class StuckCoverTests
         Assert.Equal(PcLockStep.Warn, t.Check("A", true, StuckCover.Combine(true, false, true, false).Allowed, null, now).Step);
         Assert.Equal(PcLockStep.None, t.Check("B", true, StuckCover.Combine(true, false, false, false).Allowed, null, now).Step);
     }
+
+    // ---------- SD5: one person's whole look through StuckCover.Look, the exact path PcHoursService takes, hours on AND off ----------
+
+    private static (PcLockState State, PcLockReason Reason, bool Allowed) Look(
+        PcLockTracker t, StuckWarnings w, long now, bool hoursAllow, bool stuck, bool reprieved = false, long? coverSeen = null) =>
+        StuckCover.Look(t, w, Who, present: true, hoursAllow, byParent: false, stuck, reprieved, endsIn: null, now, coverSeen);
+
+    [Fact]
+    public void HoursOffThenAStickWarnsFirstNotCovers() // SD1
+    {
+        var t = new PcLockTracker();
+        var w = new StuckWarnings();
+        long now = 1000;
+        // Account hours off: the loop still runs every second with allowed = true, so the tracker hears the person is allowed.
+        for (var i = 0; i < 5; i++, now += 1000)
+        {
+            var ok = Look(t, w, now, hoursAllow: true, stuck: false);
+            Assert.Equal(PcLockStep.None, ok.State.Step);
+            Assert.Equal(PcLockReason.Hours, ok.Reason);
+            Assert.True(ok.Allowed);
+        }
+        // Now a blocked app sticks: a one-minute WARNING comes first, not the full cover at once.
+        var look = Look(t, w, now, hoursAllow: true, stuck: true);
+        Assert.Equal(PcLockStep.Warn, look.State.Step);
+        Assert.Equal(PcLockReason.Stuck, look.Reason);
+        Assert.False(look.Allowed);
+    }
+
+    [Fact]
+    public void HoursOffAStuckWarningLastsAMinuteNotTwoSeconds() // SC2 through Look
+    {
+        var t = new PcLockTracker();
+        var w = new StuckWarnings();
+        long now = 1000;
+        Look(t, w, now, hoursAllow: true, stuck: false); // allowed
+        now += 1000;
+        Assert.Equal(PcLockStep.Warn, Look(t, w, now, hoursAllow: true, stuck: true).State.Step); // sticks -> warning
+        now += 2000; // two seconds on
+        Assert.Equal(PcLockStep.Warn, Look(t, w, now, hoursAllow: true, stuck: true).State.Step); // still a warning, not locked
+        now += (long)PcLockTracker.ShortNotice.TotalMilliseconds;
+        Assert.Equal(PcLockStep.Lock, Look(t, w, now, hoursAllow: true, stuck: true).State.Step); // after the minute, the lock
+    }
+
+    [Fact]
+    public void HoursOnOutsideTheHoursWinsOverAStuckApp() // hours-on path through Look (PD13)
+    {
+        var t = new PcLockTracker();
+        var w = new StuckWarnings();
+        long now = 1000;
+        Assert.Equal(PcLockStep.None, Look(t, w, now, hoursAllow: true, stuck: false).State.Step);
+        now += 1000;
+        // Outside the hours AND an app is stuck: the hours own it, so the reason is Hours, not Stuck.
+        var outside = Look(t, w, now, hoursAllow: false, stuck: true);
+        Assert.Equal(PcLockReason.Hours, outside.Reason);
+        Assert.False(outside.Allowed);
+    }
+
+    [Fact]
+    public void HoursOffAQuickReopenSkipsTheRepeatWarning() // SC2/SD1 join: reopen within 30 min goes straight to the cover
+    {
+        var t = new PcLockTracker();
+        var w = new StuckWarnings();
+        long now = 1000;
+        Look(t, w, now, hoursAllow: true, stuck: false); // allowed
+        now += 1000;
+        Look(t, w, now, hoursAllow: true, stuck: true); // sticks -> warning (warned recorded)
+        now += 1000;
+        Look(t, w, now, hoursAllow: true, stuck: false); // app closed within the episode
+        now += 60_000; // a minute later, well within 30 minutes
+        // Reopened: the minute's warning is skipped (atOnce), so it locks at once instead of warning again...
+        Assert.Equal(PcLockStep.Lock, Look(t, w, now, hoursAllow: true, stuck: true).State.Step);
+        t.Check(Who, inUse: false, allowed: false, endsIn: null, now); // screen locked
+        now += 1000;
+        // ...and signing back in brings the cover straight up.
+        Assert.Equal(PcLockStep.Cover, Look(t, w, now, hoursAllow: true, stuck: true).State.Step);
+    }
 }

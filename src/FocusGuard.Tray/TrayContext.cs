@@ -375,6 +375,14 @@ internal sealed class TrayContext : ApplicationContext
             else (_pcCover = new PcCover(time, _status?.HomeworkToDo, onCloseApp: CloseStuckApp, onSignOut: SignOutStuck)).Show();
             return;
         }
+        // The warning changed what it's about (an app stuck while the hours were warning, or the app closed): drop the old one
+        // so a fresh warning with the right words and the right PIN action is made (SD2).
+        if (_pcSoon is { IsDisposed: false } open && !open.IsAbout(time))
+        {
+            _pcSoon.Close();
+            _pcSoon = null;
+            _pcStage = 0;
+        }
         if (_pcSoon is { IsDisposed: false }) _pcSoon.SetLeft(time.SecondsLeft);
         var stage = time.SecondsLeft <= 75 ? 1 : 10;
         if (stage == _pcStage) return;
