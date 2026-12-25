@@ -477,7 +477,7 @@ internal static class NativeMethods
             var handle = file.DangerousGetHandle();
             return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch
             {
-                // One that is just closing has let go of its file, and Windows then answers as if it were another one.
+                // One that is just closing may already have let go of its file, which could look the same. Not seen for certain.
                 0 => OwnFile.Yes, notTheSame when !HasEnded(process) => OwnFile.No, _ => OwnFile.NotConfirmed,
             };
         }
