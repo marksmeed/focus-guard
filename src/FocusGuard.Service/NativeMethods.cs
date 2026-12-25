@@ -20,7 +20,7 @@ internal static class NativeMethods
     private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
 
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, [Out] char[] name, ref int size);
 
     [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
@@ -400,6 +400,8 @@ internal static class NativeMethods
         }
     }
 
+    [ThreadStatic] private static char[]? _path; // Kept, because every program is asked for its path each second.
+
     /// <summary>Full path of a process's program, or null if it cannot be read (it exited, or it is protected).</summary>
     public static string? GetProcessPath(int processId)
     {
@@ -407,9 +409,9 @@ internal static class NativeMethods
         if (handle == IntPtr.Zero) return null;
         try
         {
-            var size = 32768;
-            var sb = new StringBuilder(size);
-            return QueryFullProcessImageName(handle, 0, sb, ref size) ? sb.ToString(0, size) : null;
+            var name = _path ??= new char[32768];
+            var size = name.Length;
+            return QueryFullProcessImageName(handle, 0, name, ref size) ? new string(name, 0, size) : null;
         }
         finally
         {
