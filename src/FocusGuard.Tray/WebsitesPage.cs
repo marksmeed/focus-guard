@@ -24,6 +24,8 @@ internal sealed class WebsitesPage : UserControl
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _noAiAnswers = new() { Anchor = AnchorStyles.Right };
+    private readonly Card _noAiCard;
     private readonly ToggleSwitch _safeSearch = new() { Anchor = AnchorStyles.Right };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly List<ParentForm.FilterPill> _filters = new();
@@ -125,6 +127,17 @@ internal sealed class WebsitesPage : UserControl
                     : status.WebsitesOn ? "Safe search is on. Pages already open change when they're next loaded."
                     : "Safe search will work once website rules are on.")) ShowStatus(_status);
         };
+        _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", "Puts our extension in Chrome and Brave, where a child can't remove it. While it's on,\nIncognito windows, other search engines and searching Google in Edge are blocked.", new Padding(0, 0, 0, 8));
+        _noAiAnswers.AccessibleName = "Google without AI answers";
+        _noAiAnswers.Toggled += async (_, _) =>
+        {
+            if (_status is not { } status) return;
+            var on = !status.NoAiAnswersOn;
+            if (!await _send(new IpcRequest { Command = IpcCommands.SetNoAiAnswers, Enabled = on },
+                    !on ? "Google can show AI answers again."
+                    : status.WebsitesOn ? "Google's AI answers are off once Chrome has added the extension, which needs the internet."
+                    : "AI answers will be off once website rules are on.")) ShowStatus(_status);
+        };
         BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", new Padding(0, 0, 4, 8));
         BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", new Padding(4, 0, 0, 8));
         _othersBlocked.AccessibleName = "Block other browsers";
@@ -224,7 +237,7 @@ internal sealed class WebsitesPage : UserControl
         var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
         var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 144), (switchCard, SizeType.Absolute, 102),
-            (safeCard, SizeType.Absolute, 82), (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (safeCard, SizeType.Absolute, 82), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         rulesPage.AutoScroll = true;
         rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(542));
         RulesPage = rulesPage;
@@ -276,6 +289,8 @@ internal sealed class WebsitesPage : UserControl
         _allowSites.Checked = status.SiteDefaultGroup == Group.Always;
         _gamesOff.Checked = status.BrowserGamesOff;
         _safeSearch.Checked = status.SafeSearchOn;
+        _noAiAnswers.Checked = status.NoAiAnswersOn;
+        ShowNoAiCard(status.NoAiAnswersReady || status.NoAiAnswersOn);
         _othersBlocked.Checked = status.OtherBrowsersBlocked;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
@@ -288,6 +303,18 @@ internal sealed class WebsitesPage : UserControl
         _list.SetGroups(status.Groups);
         _list.NewFirst = _filter == 0;
         Fill();
+    }
+
+    /// <summary>The card for AI answers, once there is something to turn on.</summary>
+    private void ShowNoAiCard(bool show)
+    {
+        var page = (TableLayoutPanel)RulesPage;
+        var row = page.RowStyles[page.GetRow(_noAiCard)];
+        var height = show ? LogicalToDeviceUnits(102) : 0;
+        if (row.Height == height) return;
+        _noAiCard.Visible = show;
+        row.Height = height;
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(542) + height);
     }
 
     /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>

@@ -671,8 +671,45 @@ Check 'Locked for two minutes: the browser stays open' 1 { @(Tabs).Count -ge $ta
 Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
+# Google without AI answers. Our own extension isn't in the store yet, so the workflow puts another one's id in the list, one of Google's own.
+$forced = 'aapbdbdomjkkjkaonfhkkikfgjllcleb'
+$installKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist'
+$forcedKey = "HKLM:\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\$forced\policy"
+function ForcedInstalled { [bool](Get-ChildItem (Join-Path $userData "Default\Extensions\$forced") -ErrorAction SilentlyContinue) }
+New-Item $installKey -Force | Out-Null
+Set-ItemProperty $installKey -Name 1 -Value 'ghbmnnjooekpmoecnnnilnnbdlolhkhi' # An extension this PC installs by itself, which has to stay.
+Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
+Send @{ command = 'setNoAiAnswers'; enabled = $true } | Out-Null
+Check 'No AI answers: Chrome is told to install the extension, beside the PC''s own' 10 { $key = Get-Item $installKey; $key.ValueCount -eq 2 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -like "$forced;*" }) }
+Check 'No AI answers: the extension''s own switch is set' 5 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
+Check 'No AI answers: Incognito and Guest windows are off' 5 { (SafeSetting 'IncognitoModeAvailability') -eq 1 -and (SafeSetting 'BrowserGuestModeEnabled') -eq 0 }
+StartBrowser $chrome 9225 @('https://example.com/')
+Check 'No AI answers: Chrome opens' 30 { OpenPage 'example.com' }
+Check 'No AI answers: Chrome installs the extension by itself' 90 { ForcedInstalled }
+Open 'https://www.bing.com/search?q=volcano'
+Check 'No AI answers: Bing''s results are blocked' 30 { BlockedPage 'bing.com' }
+Open 'https://www.google.com/search?q=volcano'
+Check 'No AI answers: Google opens in Chrome' 40 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/' -and $_.title -and $_.title -notmatch '^(www\.)?google\.com$' } }
+Remove-ItemProperty $forcedKey -Name WebResultsOnly
+Check 'No AI answers: a deleted setting comes back' 5 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
+& $browser "--user-data-dir=$userData" --incognito 'https://example.org/'
+Start-Sleep 5
+Shot 'incognito'
+Write-Host "      tabs: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
+Send @{ command = 'setNoAiAnswers'; enabled = $false } | Out-Null
+Check 'No AI answers: turning it off puts back what the PC had' 10 { $key = Get-Item $installKey; $key.ValueCount -eq 1 -and $key.GetValue('1') -like 'ghbm*' -and $null -eq (SafeSetting 'IncognitoModeAvailability') -and $null -eq (Get-Item $forcedKey -ErrorAction SilentlyContinue)?.GetValue('WebResultsOnly') }
+Check 'No AI answers: Chrome takes the extension out again' 60 { -not (ForcedInstalled) }
+Send @{ command = 'setNoAiAnswers'; enabled = $true } | Out-Null # Left on, so that removal has something to put back.
+Check 'No AI answers: and on again' 10 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
+Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+# Edge can't have the extension on a home PC.
+StartBrowser $edge 9335 @('https://www.google.com/search?q=volcano')
+Check 'No AI answers: Edge doesn''t search Google' 40 { BlockedPage 'google.com' }
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
+Check 'Removal: the extension''s settings are gone' 5 { (Get-Item $installKey).ValueCount -eq 1 -and $null -eq (Get-Item $forcedKey -ErrorAction SilentlyContinue)?.GetValue('WebResultsOnly') -and $null -eq (SafeSetting 'IncognitoModeAvailability') }
 Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
 Check 'Removal: the PC''s own setting for Edge''s game is back' 5 { (EdgeGame) -eq 1 }
 Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"direct"}' }

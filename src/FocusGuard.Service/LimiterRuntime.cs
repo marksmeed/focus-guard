@@ -1862,6 +1862,8 @@ public sealed class LimiterRuntime
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
                 SafeSearchOn = _config.SafeSearchOn,
+                NoAiAnswersOn = _config.NoAiAnswersOn,
+                NoAiAnswersReady = NoAiAnswers.Extension is not null,
                 SendSites = _config.SendSites,
                 SiteQuestions = SiteQuestionsNow(),
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,

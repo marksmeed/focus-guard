@@ -269,6 +269,9 @@ public sealed record LimiterConfig
     /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results. On by default.</summary>
     public bool SafeSearchOn { get; init; } = true;
 
+    /// <summary>With the website rules on, Google shows no AI answers (see <see cref="NoAiAnswers"/>). Off by default, because it also closes Incognito windows.</summary>
+    public bool NoAiAnswersOn { get; init; }
+
     /// <summary>Send the names of websites on no list, so they can be looked up (see <see cref="UnknownSites"/>). Null until a parent chooses; only yes sends.</summary>
     public bool? SendSites { get; init; }
 

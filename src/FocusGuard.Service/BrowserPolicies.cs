@@ -14,6 +14,8 @@ public static class BrowserPolicies
     private const string PoliciesRoot = @"SOFTWARE\Policies";
     /// <summary>One value per list FocusGuard has written, holding what was in it before.</summary>
     private const string NotesKey = @"SOFTWARE\FocusGuard\BrowserLists";
+    /// <summary>The browsers' list of extensions that install by themselves and can't be removed.</summary>
+    private const string InstallList = "ExtensionInstallForcelist";
     private static readonly HashSet<string> Written = new();
 
     /// <summary>Makes every browser's lists match. <see cref="SitePolicy.None"/> takes FocusGuard's own lists out.</summary>
@@ -22,28 +24,47 @@ public static class BrowserPolicies
         var changed = false;
         Exception? failed = null;
         foreach (var browser in Browsers.PolicyKeys)
-            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.Blocklist), ("URLAllowlist", policy.Allowlist) })
+            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.BlocklistFor(browser)), ("URLAllowlist", policy.Allowlist), (InstallList, Installs(policy, browser)) })
             {
-                // What the PC already blocked stays blocked, unless a parent has said otherwise about the same site.
-                try { changed |= SetList(browser, name, wanted, own => name == "URLBlocklist" ? own.Except(policy.Allowlist) : own.Take(0)); }
+                // What the PC already blocked stays blocked, unless a parent has said otherwise about the same site. Extensions it installs stay too.
+                try { changed |= SetList(browser, name, wanted, own => name switch { "URLBlocklist" => own.Except(policy.Allowlist), InstallList => own, _ => own.Take(0) }); }
                 catch (Exception ex) { failed ??= ex; } // The other browsers still get theirs.
             }
         foreach (var browser in Browsers.PolicyKeys)
         {
             foreach (var (name, wanted) in new (string, object?)[] { ("ProxySettings", policy.ProxySettings), (Browsers.GameSetting(browser), policy.GamesOff ? 0 : null) }
                 .Concat(Browsers.AiSettings(browser).Select(s => (s.Name, (object?)(policy.AiOff ? s.Off : null))))
-                .Concat(SafeSearch.Settings(browser).Select(s => (s.Name, (object?)(policy.SafeSearch ? s.On : null)))))
+                .Concat(SafeSearch.Settings(browser).Select(s => (s.Name, (object?)(policy.SafeSearch ? s.On : null))))
+                .Concat(NoAiAnswers.PrivateWindows(browser).Select(s => (s.Name, (object?)(policy.NoAiExtension is null ? null : s.Off)))))
             {
                 try { changed |= Repaired(browser, "", () => SetValue(browser, name, wanted)); }
                 catch (Exception ex) { failed ??= ex; }
             }
         }
+        try { changed |= SetExtension(policy.NoAiExtension); }
+        catch (Exception ex) { failed ??= ex; }
         if (changed)
         {
             log?.LogInformation("Website rules updated: {Blocked} blocked, {Allowed} allowed", policy.Blocklist.Count, policy.Allowlist.Count);
             if (!NativeMethods.AnnouncePolicyChange()) log?.LogWarning("Windows did not announce the policy change; browsers may take 15 minutes to notice");
         }
         if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+    }
+
+    private static IReadOnlyList<string> Installs(SitePolicy policy, string browser) =>
+        policy.NoAiExtension is { } id && NoAiAnswers.Installs(browser) ? new[] { NoAiAnswers.InstallEntry(id) } : Array.Empty<string>();
+
+    /// <summary>The extension's own setting, which greys out its switch. Null takes it out, whichever id it was written for.</summary>
+    private static bool SetExtension(string? id)
+    {
+        var wanted = id is null ? new HashSet<string>() : Browsers.PolicyKeys.Where(NoAiAnswers.Installs).Select(b => NoAiAnswers.SettingsKey(b, id)).ToHashSet();
+        var changed = false;
+        foreach (var key in wanted) changed |= Repaired(key, "", () => SetValue(key, NoAiAnswers.Setting, 1));
+        string[] written;
+        using (var notes = Registry.LocalMachine.OpenSubKey(NotesKey)) written = notes?.GetValueNames() ?? Array.Empty<string>();
+        foreach (var key in written.Where(n => n.EndsWith("|" + NoAiAnswers.Setting, StringComparison.Ordinal)).Select(n => n.Split('|')[0]).Except(wanted))
+            changed |= Repaired(key, "", () => SetValue(key, NoAiAnswers.Setting, null));
+        return changed;
     }
 
     /// <summary>Makes a list policy (values named 1, 2, 3...) match exactly. Returns true if it had to change anything.</summary>

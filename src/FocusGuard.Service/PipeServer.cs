@@ -172,6 +172,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
             case IpcCommands.SetSafeSearch:
+            case IpcCommands.SetNoAiAnswers:
             case IpcCommands.SetSendSites:
             case IpcCommands.SitesSent:
             case IpcCommands.DismissSite:
@@ -349,6 +350,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
         IpcCommands.SetSafeSearch => SetSafeSearch(request, now),
+        IpcCommands.SetNoAiAnswers => SetNoAiAnswers(request, now),
         IpcCommands.SetSendSites => SetSendSites(request, now),
         IpcCommands.SitesSent => new IpcResponse { Ok = true, SentSites = _runtime.SentSites },
         IpcCommands.DismissSite => _runtime.DismissSite(request.Site) ? IpcResponse.Success(_runtime.BuildStatus(now)) : IpcResponse.Fail("That website isn't waiting for an answer any more."),
@@ -1014,6 +1016,16 @@ public sealed class PipeServer : BackgroundService
         var changed = _runtime.Config.SafeSearchOn != on;
         _runtime.UpdateConfig(c => c with { SafeSearchOn = on });
         if (changed) NoteSetting("Safe search", on ? "Turned on" : "Turned off", $"Safe search was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetNoAiAnswers(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn Google without AI answers on or off.");
+        if (on && NoAiAnswers.Extension is null) return IpcResponse.Fail("Google without AI answers isn't ready yet.");
+        var changed = _runtime.Config.NoAiAnswersOn != on;
+        _runtime.UpdateConfig(c => c with { NoAiAnswersOn = on });
+        if (changed) NoteSetting("Google without AI answers", on ? "Turned on" : "Turned off", $"Google without AI answers was turned {(on ? "on" : "off")}", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

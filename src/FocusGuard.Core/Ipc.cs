@@ -109,6 +109,8 @@ public static class IpcCommands
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
     /// <summary>Safe search in the search engines and YouTube (Enabled). Needs the PIN.</summary>
     public const string SetSafeSearch = "setSafeSearch";
+    /// <summary>Google without AI answers (Enabled). Needs the PIN.</summary>
+    public const string SetNoAiAnswers = "setNoAiAnswers";
     /// <summary>Whether the names of websites on no list may be sent to be looked up.</summary>
     public const string SetSendSites = "setSendSites";
     /// <summary>The websites whose names were sent.</summary>
@@ -410,6 +412,9 @@ public sealed record StatusInfo
     public bool BrowserGamesOff { get; init; }
     /// <summary>Search engines and YouTube leave out adult results, while the website rules are on.</summary>
     public bool SafeSearchOn { get; init; } = true;
+    public bool NoAiAnswersOn { get; init; }
+    /// <summary>The extension it needs is in Chrome's store, so a parent can turn it on.</summary>
+    public bool NoAiAnswersReady { get; init; }
     public bool? SendSites { get; init; }
     /// <summary>Websites that look fine but are blocked, to ask a parent about.</summary>
     public List<SiteQuestion> SiteQuestions { get; init; } = new();
