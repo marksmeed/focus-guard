@@ -1891,6 +1891,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly FlatButton _saveGroup = new("Save changes", FlatButton.Kind.Primary);
+    private readonly FlatButton _copyTimes = new("Copy from…");
     private readonly Segmented _limit = new() { Width = 490 };
     private readonly ToolTip _limitTip = new();
     private readonly Segmented _weekendLimit = new() { Width = 490 };
@@ -1946,7 +1947,9 @@ internal sealed class ParentForm : ChromeForm
         new ToolTip().SetToolTip(weekends, "Adds Saturday and Sunday, 09:00 to 20:00");
         allDay.Click += (_, _) => _grid.Fill(WeekGrid.AllWeek.Days, TimeOnly.MinValue, TimeOnly.MinValue);
         new ToolTip().SetToolTip(allDay, "Fills the whole week. With no daily limit, the group is always allowed");
-        presets.Controls.AddRange(new Control[] { clear, allDay, weekends, afterSchool });
+        _copyTimes.Click += (_, _) => { _idle.Reset(); CopyMenu().Show(_copyTimes, new Point(0, _copyTimes.Height)); };
+        new ToolTip().SetToolTip(_copyTimes, "Uses another group's times and daily limits for this one");
+        presets.Controls.AddRange(new Control[] { clear, allDay, weekends, afterSchool, _copyTimes });
         top.Controls.Add(nameRow, 0, 0);
 
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
@@ -2021,6 +2024,7 @@ internal sealed class ParentForm : ChromeForm
         {
             LoadGroup(groups.First(g => g.Id == _groupId));
         }
+        _copyTimes.Enabled = groups.Count > 1;
         UpdateGroupSummary();
     }
 
@@ -2039,11 +2043,41 @@ internal sealed class ParentForm : ChromeForm
     private void LoadGroup(AppGroup group)
     {
         if (!_groupName.Focused) _groupName.Text = group.Name;
+        ShowTimes(group);
+        UpdateGroupSummary();
+    }
+
+    /// <summary>Puts a group's times and daily limits on the page.</summary>
+    private void ShowTimes(AppGroup group)
+    {
         // One that is always allowed can have older times and limits saved, which don't count.
         _grid.SetWindows(group.AlwaysAllowed ? new() { WeekGrid.AllWeek } : group.Schedule);
         SetLimitItems(_limit, Limits, group.AlwaysAllowed ? 0 : group.DailyLimitMinutes ?? 0);
         SetLimitItems(_weekendLimit, WeekendLimits, group.AlwaysAllowed ? SameAsSchoolDays : group.WeekendLimitMinutes ?? SameAsSchoolDays);
+    }
+
+    /// <summary>The other groups, to copy the times and daily limits of one to the open group.</summary>
+    private ContextMenuStrip CopyMenu()
+    {
+        var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
+        foreach (var group in (_last?.Groups ?? new List<AppGroup>()).Where(g => g.Id != _groupId))
+            menu.Items.Add(group.Name.Replace("&", "&&"), null, (_, _) => CopyTimesFrom(group.Id));
+        return menu;
+    }
+
+    /// <summary>
+    /// Copies another group's saved times and daily limits to the open group. Nothing changes until the parent saves, and
+    /// the group keeps its own name, apps and homework choice.
+    /// </summary>
+    private void CopyTimesFrom(string id)
+    {
+        if (id == _groupId || _last?.Groups.FirstOrDefault(g => g.Id == id) is not { } from) return;
+        _idle.Reset();
+        ShowTimes(from);
+        _groupDirty = true;
         UpdateGroupSummary();
+        ShowMessage(true, $"Times and limits copied from {from.Name}. Press Save changes to keep them.");
     }
 
     /// <summary>

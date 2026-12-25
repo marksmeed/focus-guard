@@ -407,6 +407,7 @@ internal static class Program
             SaveWindow("schedule-" + group, form, check: false);
             Check("schedule-" + group, pages["schedule"]);
         }
+        CheckCopyTimes();
         // Homework times on a group's chart, then the Homework page's three views, also at the narrowest window.
         var homework = status with
         {
@@ -738,6 +739,72 @@ internal static class Program
                 if (w == first) return true;
                 else if (w == second) return false;
             return false;
+        }
+
+        // Copying another group's times: shown but not saved, with the open group's own name, and a refresh keeps it.
+        void CheckCopyTimes()
+        {
+            const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;
+            object Field(string name) => typeof(ParentForm).GetField(name, inside)!.GetValue(form)!;
+            object? Call(string name, params object[] with) => typeof(ParentForm).GetMethod(name, inside)!.Invoke(form, with);
+            void Expect(bool ok, string what)
+            {
+                Console.WriteLine($"{(ok ? "PASS" : "FAULT")} copy times: {what}");
+                if (!ok) faults++;
+            }
+            var games = new AppGroup
+            {
+                Id = "games", Name = "Games", DailyLimitMinutes = 45, WeekendLimitMinutes = 180,
+                Schedule = new()
+                {
+                    new() { Days = new() { DayOfWeek.Monday, DayOfWeek.Wednesday }, Start = new(16, 0), End = new(18, 0) },
+                    new() { Days = new() { DayOfWeek.Saturday }, Start = new(10, 0), End = new(20, 0) },
+                },
+            };
+            var social = new AppGroup { Id = "social", Name = "Social", Schedule = AppGroups.StarterSchedule() };
+            var tools = new AppGroup { Id = "tools", Name = "Tools & more", AlwaysAllowed = true, DailyLimitMinutes = 30 };
+            var three = status with { Groups = new() { games, social, tools } };
+            form.ShowStatus(three);
+            Call("SelectGroup", "social");
+            var grid = (WeekGrid)Field("_grid");
+            var expected = new WeekGrid();
+            expected.SetWindows(games.Schedule);
+            string Times(WeekGrid g) => string.Join("; ", g.GetWindows().Select(w => $"{string.Join(",", w.Days)} {w.Start}-{w.End}"));
+
+            using (var menu = (ContextMenuStrip)Call("CopyMenu")!)
+            {
+                Expect(menu.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(new[] { "Games", "Tools && more" }), "the menu lists the other groups");
+                menu.Show(form, new Point(300, 300));
+                Application.DoEvents();
+                using (var picture = new Bitmap(menu.Width, menu.Height))
+                {
+                    menu.DrawToBitmap(picture, new Rectangle(Point.Empty, menu.Size));
+                    picture.Save(Path.Combine(folder, "schedule-copy-menu.png"), ImageFormat.Png);
+                }
+                menu.Close();
+                menu.Items[0].PerformClick();
+            }
+            Expect(Times(grid) == Times(expected), "the chart shows the other group's times");
+            Expect(((Segmented)Field("_limit")).SelectedValue is 45 && ((Segmented)Field("_weekendLimit")).SelectedValue is 180, "both daily limits are copied, a custom one too");
+            Expect(((TextBox)Field("_groupName")).Text == "Social" && (string)Field("_groupId") == "social", "the open group keeps its name");
+            Expect(((FlatButton)Field("_saveGroup")).Enabled, "it waits for Save changes");
+            form.ShowStatus(three);
+            Expect(Times(grid) == Times(expected), "a refresh keeps the copied times");
+            SaveWindow("schedule-copied", form, check: false);
+            Check("schedule-copied", pages["schedule"]);
+            var wide = form.Size;
+            form.Size = form.MinimumSize;
+            SaveWindow("schedule-copied-narrow", form, check: false);
+            Check("schedule-copied-narrow", pages["schedule"]);
+            form.Size = wide;
+
+            Call("CopyTimesFrom", "tools");
+            Expect(grid.IsFull && ((Segmented)Field("_limit")).SelectedValue is 0, "an always-allowed group copies as all day with no limit");
+
+            // Put the page back as it was, with nothing waiting to be saved.
+            typeof(ParentForm).GetField("_groupDirty", inside)!.SetValue(form, false);
+            form.ShowStatus(status with { Groups = new() { games } });
+            Expect(!((FlatButton)Field("_copyTimes")).Enabled, "nothing to copy from when there is only one group");
         }
 
         void SaveWindow(string name, Form window, bool check = true)
