@@ -74,8 +74,8 @@ public static class NoAiAnswers
     /// <summary>Other names Google's search answers to, which the extension doesn't work on.</summary>
     internal static IReadOnlyList<string> OtherHosts { get; } = new[] { "images.google.com", "ipv4.google.com", "ipv6.google.com" };
 
-    /// <summary>What stays open on www.google.com while its search is blocked: maps, and the check that someone isn't a robot.</summary>
-    internal static IReadOnlyList<string> NotSearch { get; } = new[] { "/maps", "/recaptcha", "/sorry" };
+    /// <summary>What stays open on www.google.com while its search is blocked: maps, links from Gmail and Docs, and the check that someone isn't a robot.</summary>
+    internal static IReadOnlyList<string> NotSearch { get; } = new[] { "/maps", "/recaptcha", "/sorry", "/url" };
 
     /// <summary>Every Google site with results.</summary>
     public static IReadOnlyList<string> GoogleSites { get; } = Handled.Union(Sites(
