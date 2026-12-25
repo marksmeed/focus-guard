@@ -86,6 +86,7 @@ public sealed class PipeServer : BackgroundService
                 var response = request is null ? IpcResponse.Fail("Bad request")
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
                     : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
+                    : request.Command == IpcCommands.ReprieveStuck ? ReprieveStuck(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : request.Command == IpcCommands.PreviewTaken ? new IpcResponse { Ok = IsTray(pipe) && _runtime.Previews.Take(request.Preview, TrustedClock.Now) }
                     : await AnswerAsync(request, ct);
@@ -1191,6 +1192,16 @@ public sealed class PipeServer : BackgroundService
         return new IpcResponse { Ok = true, Verdicts = verdicts };
     }
 
+    /// <summary>A parent typed the PIN at the stuck-app cover: this session gets 10 minutes free of that cover (the app stays blocked).</summary>
+    private IpcResponse ReprieveStuck(NamedPipeServerStream pipe, IpcRequest request)
+    {
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusGuard's own icon by the clock can do this.");
+        if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session)
+            _runtime.ReprieveStuck(NativeMethods.GetSessionUserSid(session));
+        return IpcResponse.Success();
+    }
+
     /// <summary>The status, with whether this person's own screen is about to lock.</summary>
     private IpcResponse StatusFor(NamedPipeServerStream pipe, IpcRequest request)
     {
@@ -1198,7 +1209,7 @@ public sealed class PipeServer : BackgroundService
         var now = TrustedClock.Now;
         if (request.CoverUp && session is { } id && IsTray(pipe)) _runtime.CoverUp(id);
         var preview = _runtime.PreviewFor(session, now);
-        return IpcResponse.Success(_runtime.BuildStatus(now) with { PcTime = _runtime.PcTimeFor(session), PreviewWanted = preview is not null && IsTray(pipe) ? preview : null });
+        return IpcResponse.Success(_runtime.BuildStatus(now) with { PcTime = _runtime.PcTimeFor(session), CloseNormally = _runtime.CloseNormallyFor(session), PreviewWanted = preview is not null && IsTray(pipe) ? preview : null });
     }
 
     /// <summary>A question for the parent when the hours would lock every account on the PC, or null.</summary>

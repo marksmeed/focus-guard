@@ -51,6 +51,16 @@ public sealed class CloseRefusals
         return true;
     }
 
+    /// <summary>
+    /// How hard to ask the tray to close this program the normal way: 0 not yet, 1 once it is refusing, 2 once it is stuck
+    /// enough to cover the screen. The tray asks once at each level, so no "save your work?" prompt is re-shown endlessly.
+    /// </summary>
+    public int ClosePhase(int processId)
+    {
+        var tries = _tries.GetValueOrDefault(processId);
+        return tries >= _coverAfter ? 2 : tries >= 1 ? 1 : 0;
+    }
+
     /// <summary>The close worked, the program is allowed again, or it is gone, so the count starts afresh. Tries only count when they come in a row.</summary>
     public void Closed(int processId) => _tries.Remove(processId);
 

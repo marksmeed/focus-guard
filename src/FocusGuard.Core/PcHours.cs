@@ -65,13 +65,40 @@ public sealed record ParentLock(DateTimeOffset At, string? By = null, DateTimeOf
     }
 }
 
+/// <summary>Why a session is being covered or locked, which changes what the cover and the alerts say.</summary>
+public enum PcLockReason
+{
+    /// <summary>Outside the account's hours.</summary>
+    Hours,
+    /// <summary>A parent locked the account by hand.</summary>
+    Parent,
+    /// <summary>A blocked app kept refusing to close (an antivirus is stopping FocusGuard), so the screen is covered instead.</summary>
+    Stuck,
+}
+
 /// <summary>What the person at the PC should be told about its hours right now. Only for an account that is limited.</summary>
 /// <param name="SecondsLeft">Until the PC locks. Not a time, because the person can change Windows' clock.</param>
 /// <param name="SignedInOutside">They signed in outside the hours, so the screen is covered until it locks.</param>
 /// <param name="OpensAt">When the PC can next be used.</param>
 /// <param name="ByParent">A parent locked the account, so it isn't about the hours.</param>
 /// <param name="PinOff">The parent PIN isn't taken here (<see cref="LimiterConfig.PinOffSince"/>).</param>
-public sealed record PcTimeLeft(int SecondsLeft, bool SignedInOutside, DateTimeOffset? OpensAt, bool ByParent = false, bool PinOff = false);
+/// <param name="Reason">Why the screen is covered. <see cref="PcLockReason.Stuck"/> uses different words and buttons.</param>
+/// <param name="StuckApp">The blocked app that couldn't be closed, named on the cover. Only with <see cref="PcLockReason.Stuck"/>.</param>
+/// <param name="StuckRuleId">That app's rule id (or unlisted id), so "Ask a parent" frees the app, not the account's hours.</param>
+public sealed record PcTimeLeft(
+    int SecondsLeft, bool SignedInOutside, DateTimeOffset? OpensAt, bool ByParent = false, bool PinOff = false,
+    PcLockReason Reason = PcLockReason.Hours, string? StuckApp = null, string? StuckRuleId = null)
+{
+    /// <summary>The full-screen cover is up: outside the hours, a parent lock, or a stuck app (which always covers, warning included).</summary>
+    public bool Covered => SignedInOutside || Reason == PcLockReason.Stuck;
+}
+
+/// <summary>
+/// A blocked app the tray in that session should ask to close the normal way (WM_CLOSE), which an antivirus rule
+/// against "Terminate/suspend" does not block. Matched by id AND start time so a reused id can't close the wrong program.
+/// </summary>
+/// <param name="Attempt">Rises each time the service wants the tray to ask again (once when it first sticks, once when the warning starts), so the tray asks at most that many times and no "save your work?" prompt is re-shown endlessly.</param>
+public sealed record CloseNormally(int Pid, long StartTicks, string Name, int Attempt);
 
 public enum PcLockStep
 {
