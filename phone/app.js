@@ -692,18 +692,18 @@ function forgetAnswered() {
   if (!now()) return;
   const waiting = new Set(now().requests.map(tickKey));
   for (const key of unticked) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) unticked.delete(key);
-  const groups = new Set(askGroups().map(timeKey));
-  for (const key of chosenTimes.keys()) if (key.startsWith(`${pc.id} `) && !groups.has(key)) chosenTimes.delete(key);
+  for (const key of chosenTimes.keys()) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) chosenTimes.delete(key);
 }
 
-/** The time the parent picked for a request, when it isn't what was asked for, as "PC time of asking". */
+/** The time the parent picked for each waiting request, by "PC rule". Like the ticks, it stays until that is answered, even if the child asks again. */
 const chosenTimes = new Map();
-const timeKey = g => `${pc.id} ${g[0].at}`;
+/** Requests that had their own times and are now asked for together get the shortest of them. */
+const chosenTime = g => g.map(r => chosenTimes.get(tickKey(r))).filter(m => m !== undefined).sort((a, b) => lengthOf(a) - lengthOf(b))[0];
 
 /** How long to allow, starting at what was asked for, and the button that allows it. */
 function answerTime(g, allowed, allow) {
-  const key = timeKey(g), asked = g[0].minutes, m = chosenTimes.get(key) ?? asked;
-  const pick = value => { chosenTimes.set(key, value); refresh(); };
+  const asked = g[0].minutes, m = chosenTime(g) ?? asked;
+  const pick = value => { for (const r of g) chosenTimes.set(tickKey(r), value); refresh(); };
   const times = DURATIONS.some(([d]) => d === asked) ? DURATIONS : [...DURATIONS, [asked, short(asked).replace(' min', 'm')]].sort(([a], [b]) => (a === ALL_DAY) - (b === ALL_DAY) || a - b);
   const other = !times.some(([d]) => d === m);
   const chip = (on, label, name, id, onclick) => h('button', { class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), 'aria-label': name, 'data-key': `${id}-${g[0].at}`, onclick }, label);

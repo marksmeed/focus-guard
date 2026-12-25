@@ -149,6 +149,9 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
 
+        // The covered screen says for itself that the account can be used.
+        if (_pcCover is not { IsDisposed: false }) foreach (var answer in AskAnswer.Between(_status, response.Status, DateTimeOffset.Now)) _answers.Enqueue(answer);
+        if (_answers.TryDequeue(out var told)) Toast.Pop(told.Title, told.Text); // One at a time, as they show in the same place.
         _status = response.Status;
         PinPromptDialog.PinOff = _status.PinOff;
         _day?.ShowStatus(_status);
@@ -180,6 +183,9 @@ internal sealed class TrayContext : ApplicationContext
         ShowExampleIfSetupAsked();
         await OpenParentIfSetupAskedAsync();
     }
+
+    /// <summary>What a parent allowed from their phone and the child hasn't been told yet.</summary>
+    private readonly Queue<AskAnswer> _answers = new();
 
     private readonly HomeworkReader _homework = new();
     private HomeworkSignIn? _homeworkSignIn;

@@ -604,6 +604,15 @@ internal static class Program
         }
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
+        var asking = new StatusInfo { PendingRequests = new() { new(asked, "d", "Minecraft", 60), new(asked.AddMinutes(-1), "e", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", 60) } };
+        var allowed = new StatusInfo { ActiveOverrides = new() { new() { Kind = OverrideKind.UnlockItem, RuleId = "d", Until = asked.AddMinutes(15), Source = "phone" }, new() { Kind = OverrideKind.UnlockItem, RuleId = "e", Until = asked.AddMinutes(90), Source = "phone" } } };
+        foreach (var answer in AskAnswer.Between(asking, allowed, DateTimeOffset.Now))
+        {
+            Toast.Pop(answer.Title, answer.Text);
+            var toast = Application.OpenForms.OfType<Toast>().Last();
+            SaveWindow(answer.Title.StartsWith('M') ? "child-allowed" : "child-allowed-long", toast);
+            toast.Close();
+        }
         return faults == 0 ? 0 : 1;
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }

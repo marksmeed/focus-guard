@@ -13,7 +13,15 @@ const TYPES = { '.js': 'text/javascript', '.css': 'text/css', '.html': 'text/htm
 /** Stands in for the PC: always online, and it does whatever it is told. */
 const FAKE = `
 window.sent = [];
-export async function poll(pc) { pc.seenAt = Date.now(); return ['now']; }
+window.askAgain = null; // Requests the child makes again, with a new time of asking.
+export async function poll(pc) {
+  pc.seenAt = Date.now();
+  if (window.askAgain) {
+    pc.data.now = { ...pc.data.now, requests: [...pc.data.now.requests.filter(r => !window.askAgain.some(a => a.rule === r.rule)), ...window.askAgain] };
+    window.askAgain = null;
+  }
+  return ['now'];
+}
 export async function send(pc, command) {
   sent.push(command);
   const id = String(sent.length), rules = [...(command.rules ?? [command.rule]), ...(command.notRules ?? [])];
@@ -80,6 +88,14 @@ await page.waitForTimeout(2500); // The screen is drawn again with news from the
 check('It stays picked when the screen is drawn again', await chosen(minecraft) === '15m');
 await picture('requests-15');
 check('Nothing is sent before Allow is pressed', !await last());
+const again = async (...requests) => {
+  await page.evaluate(list => { window.askAgain = list; }, requests);
+  await page.waitForFunction(() => window.askAgain === null, null, { timeout: 40_000 });
+  await page.waitForTimeout(200);
+};
+await again({ rule: 'minecraft', name: 'Minecraft', minutes: 120, at: at(0) });
+await card('asked for 2h of Minecraft').waitFor();
+check('It stays picked when the child asks again for longer', await chosen(minecraft) === '15m' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
 await minecraft.locator('.primary').click();
 await gone(minecraft);
 let s = await last();
@@ -98,6 +114,10 @@ await box.fill('20');
 await picture('requests-other');
 await page.click('dialog .primary');
 check('A typed time is picked', await chosen(group) === '20 min' && await group.locator('.primary').innerText() === 'Allow ticked for 20 min', await group.innerText());
+const now2 = at(0);
+await again({ rule: 'steam', name: 'Steam', minutes: 60, at: now2 }, { rule: 'cs2', name: 'Counter-Strike 2', minutes: 60, at: now2 });
+await card('asked for 1h of 2 apps').waitFor();
+check('A typed time stays when the child asks again', await chosen(group) === '20 min', await group.innerText());
 await group.locator('label', { hasText: 'Steam' }).click();
 await picture('requests-several');
 await group.locator('.primary').click();
@@ -119,6 +139,9 @@ await spotify.locator('text=Not now').click();
 await gone(spotify);
 s = await last();
 check('Not now still turns it down', s.do === 'declineRequest' && s.rule === 'spotify', s);
+await again({ rule: 'minecraft', name: 'Minecraft', minutes: 30, at: at(0) });
+await minecraft.waitFor();
+check('Once answered, the next request starts at what was asked for', await chosen(minecraft) === '30m', await minecraft.innerText());
 await browser.close();
 server.close();
 process.exitCode = bad ? 1 : 0;

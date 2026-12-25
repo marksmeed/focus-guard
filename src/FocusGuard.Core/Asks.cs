@@ -106,3 +106,36 @@ public sealed class LeftOut
     /// <summary>Forgets the ones that are no longer waiting. Called with every new list.</summary>
     public void Update(IEnumerable<TimeRequest> waiting) => _rules.IntersectWith(waiting.Select(r => r.RuleId));
 }
+
+/// <summary>A yes from a parent's phone, for the message on the child's screen.</summary>
+public sealed record AskAnswer(string Title, string Text)
+{
+    private const int MaxTitleName = 24;
+
+    /// <summary>
+    /// What was allowed between two looks at the PC. Only from a phone: with the PIN at this PC, the parent is there to say so.
+    /// The time can be shorter than was asked for, so it is always given.
+    /// </summary>
+    public static List<AskAnswer> Between(StatusInfo? before, StatusInfo after, DateTimeOffset now)
+    {
+        if (before is null) return new();
+        var waiting = after.PendingRequests.Select(r => r.RuleId).ToHashSet();
+        var answers = new List<AskAnswer>();
+        foreach (var ask in Asks.From(before.PendingRequests))
+        {
+            var yes = ask.Items.Where(r => !waiting.Contains(r.RuleId))
+                .Select(r => (Request: r, Until: after.ActiveOverrides.LastOrDefault(o => o.Kind == OverrideKind.UnlockItem && o.RuleId == r.RuleId && o.Source == "phone"
+                    && o.Until > now && !before.ActiveOverrides.Any(b => b.RuleId == o.RuleId && b.Until == o.Until))?.Until))
+                .Where(y => y.Until is not null).ToList();
+            if (yes.Count == 0) continue;
+            var allowed = ask with { Items = yes.Select(y => y.Request).ToList() };
+            var name = allowed.What.Length <= MaxTitleName ? allowed.What : allowed.What[..(MaxTitleName - 1)].TrimEnd() + "…";
+            var until = yes[0].Until!.Value;
+            var minutes = Math.Max(1, (int)Math.Ceiling((until - now).TotalMinutes - 0.05)); // The PC's clock and this moment differ a little.
+            var local = until.ToLocalTime();
+            var midnight = local.AddMinutes(1).Date > now.ToLocalTime().Date && (local.TimeOfDay < TimeSpan.FromMinutes(1) || local.TimeOfDay > new TimeSpan(23, 59, 0));
+            answers.Add(new($"{name} {(yes.Count == 1 ? "is" : "are")} allowed", midnight ? "Until midnight." : $"For {ActivityLog.Duration(minutes)}, until {local:HH:mm}."));
+        }
+        return answers;
+    }
+}
