@@ -2423,7 +2423,13 @@ internal sealed class ParentForm : ChromeForm
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Resize(); Invalidate(); }
 
-        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + 32;
+        private bool _tight;
+        /// <summary>With less space beside the text, for a narrow window.</summary>
+        public bool Tight { get => _tight; set { if (_tight == value) return; _tight = value; Margin = new Padding(0, 0, value ? 5 : 8, 0); Resize(); Invalidate(); } }
+        /// <summary>The width with its margin when it isn't tight.</summary>
+        public int FullWidth => TextRenderer.MeasureText(Text, Theme.Body).Width + 32 + 8;
+
+        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + (_tight ? 18 : 32);
 
         protected override void OnPaint(PaintEventArgs e)
         {

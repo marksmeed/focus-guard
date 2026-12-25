@@ -41,8 +41,8 @@ internal sealed class UninstallList : Panel
         _empty.Visible = offers.Count == 0;
         Add("You can probably remove these", offers.Where(o => o.NotNeeded).ToList(), FlatButton.Kind.Primary);
         Add("It depends on your family", offers.Where(o => !o.NotNeeded).ToList(), FlatButton.Kind.Secondary);
-        ResumeLayout();
-        PlaceSections();
+        ResumeLayout(false);
+        PerformLayout();
 
         void Add(string title, List<UninstallOffer> some, FlatButton.Kind kind)
         {
@@ -59,27 +59,23 @@ internal sealed class UninstallList : Panel
         }
     }
 
-    protected override void OnClientSizeChanged(EventArgs e)
+    protected override void OnLayout(LayoutEventArgs e)
     {
-        base.OnClientSizeChanged(e);
+        if (_placing) return;
         PlaceSections();
+        base.OnLayout(e); // Shows or hides the scroll bar. If that changes the width, this runs again.
     }
 
     private void PlaceSections()
     {
         if (_placing || ClientSize.Width < 100) return;
-        _placing = true; // The scroll bar that this may show changes the width, which is dealt with here.
-        for (var pass = 0; pass < 2; pass++)
+        _placing = true;
+        var y = AutoScrollPosition.Y;
+        _empty.SetBounds(0, y, ClientSize.Width, LogicalToDeviceUnits(80));
+        foreach (var section in Controls.OfType<Section>())
         {
-            var width = ClientSize.Width;
-            var y = AutoScrollPosition.Y;
-            _empty.SetBounds(0, y, width, LogicalToDeviceUnits(80));
-            foreach (var section in Controls.OfType<Section>())
-            {
-                section.SetBounds(0, y, width, section.Place(width));
-                y = section.Bottom + LogicalToDeviceUnits(12);
-            }
-            if (ClientSize.Width == width) break;
+            section.SetBounds(0, y, ClientSize.Width, section.Place(ClientSize.Width));
+            y = section.Bottom + LogicalToDeviceUnits(12);
         }
         _placing = false;
     }

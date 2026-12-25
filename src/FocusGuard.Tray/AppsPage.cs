@@ -515,6 +515,8 @@ internal sealed class AppsPage : UserControl
     private void PlaceFilters()
     {
         if (Width < 50) return;
+        var tight = _pills.Values.Sum(p => p.FullWidth) + _groups.Width > Width;
+        foreach (var pill in _pills.Values) pill.Tight = tight;
         _pillFlow.Location = new Point(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
         _groups.Location = fits ? new Point(Width - _groups.Width, LogicalToDeviceUnits(6)) : new Point(0, LogicalToDeviceUnits(46));
