@@ -150,7 +150,8 @@ Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
 Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
 $stamp = (School).stamp
 $folder = Join-Path $own "Homework\$stamp"
-Start-Sleep 5
+# The message about the closed program doesn't always show, and would lie over the pages that are clicked below.
+if (Until 10 { [Win]::Find('FocusGuard') -ne [IntPtr]::Zero }) { [Win]::Close([Win]::Find('FocusGuard')); Start-Sleep 1 }
 OpenSignIn
 $first = @(Browser)
 Write-Host "NOTE  the tray's browser: $($first -join ', ')"
