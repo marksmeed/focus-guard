@@ -44,9 +44,7 @@ public static class UpdateApplier
             TryDeleteFile(Path.Combine(updatesDir, FailedNoteFile)); // About an earlier try.
             Thread.Sleep(TimeSpan.FromSeconds(5)); // Let both watchdogs see maintenance mode.
             StopTrayIcons();
-            StopService(ServiceRoles.GuardServiceName);
-            StopService(ServiceRoles.EnforcerServiceName);
-            WaitForOldProcesses(target);
+            StopServices(target);
 
             if (Directory.Exists(backup)) Directory.Delete(backup, recursive: true);
             var oldFiles = UpdateFiles.In(target);
@@ -68,9 +66,7 @@ public static class UpdateApplier
                 Log($"New version failed ({ex.Message}); putting the previous version back");
                 NoteFailed(updatesDir, ex);
                 whole = false;
-                StopService(ServiceRoles.GuardServiceName);
-                StopService(ServiceRoles.EnforcerServiceName);
-                WaitForOldProcesses(target);
+                StopServices(target);
                 UpdateFiles.Copy(oldFiles, backup, target);
                 whole = true;
                 // The older program may not know the health check's command; the older version makes its own if it has one.
@@ -152,6 +148,18 @@ public static class UpdateApplier
         }
     }
 
+    /// <summary>Stops both. Windows starts one that had to be ended again after a second, so then they are stopped once more.</summary>
+    private static void StopServices(string target)
+    {
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            StopService(ServiceRoles.GuardServiceName);
+            StopService(ServiceRoles.EnforcerServiceName);
+            if (WaitForOldProcesses(target)) return;
+            Thread.Sleep(3000);
+        }
+    }
+
     private static void StopService(string name)
     {
         using var sc = new ServiceController(name);
@@ -162,26 +170,34 @@ public static class UpdateApplier
             sc.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
             Log($"Stopped {name}");
         }
-        catch (InvalidOperationException ex)
+        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
         {
             Log($"Could not stop {name}: {ex.Message}");
         }
     }
 
-    /// <summary>Waits until nothing runs from the install folder, so its files can be replaced.</summary>
-    private static void WaitForOldProcesses(string target)
+    /// <summary>
+    /// Waits until nothing runs from the install folder, so its files can be replaced. False when something had to be ended.
+    /// </summary>
+    private static bool WaitForOldProcesses(string target)
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
         var self = Environment.ProcessId;
+        var ended = false;
         while (DateTime.UtcNow < deadline)
         {
             var running = Process.GetProcessesByName("FocusGuard.Service").Concat(Process.GetProcessesByName("FocusGuard.Tray"))
                 .Where(p => p.Id != self && IsUnder(NativeMethods.GetProcessPath(p.Id), target)).ToList();
-            if (running.Count == 0) return;
+            if (running.Count == 0) return !ended;
             if (DateTime.UtcNow > deadline.AddSeconds(-10))
-                foreach (var p in running) { try { p.Kill(); } catch { /* already gone */ } }
+                foreach (var p in running)
+                {
+                    try { p.Kill(); if (!ended) Log($"{p.ProcessName} was still running, so it was ended"); ended = true; }
+                    catch (Exception ex) { Log($"Could not end {p.Id}: {ex.Message}"); }
+                }
             Thread.Sleep(500);
         }
+        return false;
     }
 
     private static bool IsUnder(string? path, string folder) =>

@@ -468,20 +468,37 @@ internal sealed class Installer
         string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f)));
 
     /// <summary>
-    /// Ends a FocusGuard program that still runs from the program folder once its services have stopped, such as one that
+    /// Ends a FocusGuard program that still runs from the program folder after it was asked to stop, such as one that
     /// hangs. It would keep its own file in use, so that it couldn't be replaced.
     /// </summary>
-    private static void EndLeftOver()
+    private void EndLeftOver()
     {
         var program = InstallDir + Path.DirectorySeparatorChar;
-        foreach (var name in new[] { "FocusGuard.Service", "FocusGuard.Tray" })
-            foreach (var p in Process.GetProcessesByName(name))
-                using (p)
-                {
-                    if (PathOf(p.Id)?.StartsWith(program, StringComparison.OrdinalIgnoreCase) != true) continue;
-                    try { if (!p.WaitForExit(5000)) { p.Kill(); p.WaitForExit(5000); } }
-                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { /* closed already, or not allowed */ }
-                }
+        // The services run as SYSTEM, and Windows only lets an administrator end those with this right turned on.
+        try { Process.EnterDebugMode(); }
+        catch (System.ComponentModel.Win32Exception ex) { Step($"Note: Setup may not end what hangs ({ex.Message})."); }
+        try
+        {
+            foreach (var name in new[] { "FocusGuard.Service", "FocusGuard.Tray" })
+                foreach (var p in Process.GetProcessesByName(name))
+                    using (p)
+                    {
+                        if (PathOf(p.Id)?.StartsWith(program, StringComparison.OrdinalIgnoreCase) != true) continue;
+                        try
+                        {
+                            if (p.WaitForExit(5000)) continue;
+                            p.Kill();
+                            Step($"Note: {name} was still running, so Setup ended it.");
+                            p.WaitForExit(5000);
+                        }
+                        catch (InvalidOperationException) { /* closed already */ }
+                        catch (System.ComponentModel.Win32Exception ex) { Step($"Note: {name} is still running, and Setup couldn't end it ({ex.Message})."); }
+                    }
+        }
+        finally
+        {
+            try { Process.LeaveDebugMode(); } catch (System.ComponentModel.Win32Exception) { /* it wasn't on */ }
+        }
     }
 
     /// <summary>FocusGuard may be installing an update itself. Two at once would leave parts of both.</summary>
@@ -766,19 +783,36 @@ internal sealed class Installer
         sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(45));
     }
 
-    private static void StopService(string name)
+    /// <summary>
+    /// Stops a service. One that hangs is ended instead. Windows starts an ended service again after a second, so it is
+    /// looked at again then. If nothing helps, copying says which file is in use.
+    /// </summary>
+    private void StopService(string name)
     {
-        if (!ServiceExists(name)) return;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (!ServiceExists(name) || TryStop(name)) return;
+            EndLeftOver();
+            Thread.Sleep(3000);
+        }
+    }
+
+    private static bool TryStop(string name)
+    {
         using var sc = new ServiceController(name);
-        if (sc.Status == ServiceControllerStatus.Stopped) return;
+        var limit = TimeSpan.FromSeconds(45);
         try
         {
-            if (sc.Status != ServiceControllerStatus.StopPending) sc.Stop();
-            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(45));
+            if (sc.Status == ServiceControllerStatus.StartPending) sc.WaitForStatus(ServiceControllerStatus.Running, limit);
+            if (sc.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending)) sc.Stop();
+            sc.WaitForStatus(ServiceControllerStatus.Stopped, limit);
+            return true;
         }
-        catch (InvalidOperationException)
+        // It hangs, or stopped by its own failure in between.
+        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
         {
-            // Already stopping or stopped by its own failure; carry on.
+            try { sc.Refresh(); return sc.Status == ServiceControllerStatus.Stopped; }
+            catch (InvalidOperationException) { return false; }
         }
     }
 
