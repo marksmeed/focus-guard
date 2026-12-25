@@ -55,7 +55,7 @@ function Invoke-Setup([string] $method, [object[]] $arguments, [string] $hangAt 
 function Test-Running { @(Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running').Count -eq 2 }
 function Get-Ids { @(Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | ForEach-Object Id | Sort-Object) }
 
-$options = [Activator]::CreateInstance($assembly.GetType('FocusGuard.Setup.InstallOptions', $true), $all, $null, [object[]]($pin, $null, $false, $true, $null, $false), $null)
+$options = [Activator]::CreateInstance($assembly.GetType('FocusGuard.Setup.InstallOptions', $true), $all, $null, [object[]]($pin, $null, $false, $true, $null, $false, $false), $null)
 
 # ---- A first install with one file in use
 New-Item -ItemType Directory -Force $program | Out-Null
