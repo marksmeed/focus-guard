@@ -47,6 +47,10 @@ public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string 
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanUndo { get; init; }
 
+    /// <summary>For a website FocusGuard put in a group: what a parent says to undo it, e.g. "It isn't a gambling website".</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotThis { get; init; }
+
     /// <summary>A website was closed, not an app. Entries from before <see cref="Site"/> was kept are known by their text.</summary>
     [JsonIgnore]
     public bool IsClosedSite => Kind == ActivityType.Blocked && (Site || Detail?.EndsWith("Websites page", StringComparison.Ordinal) == true);

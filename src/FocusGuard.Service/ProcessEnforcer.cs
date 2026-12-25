@@ -47,8 +47,13 @@ public sealed class ProcessEnforcer : BackgroundService
                 : !Signers.IsBy(ProgramFiles.Publisher(path), "Microsoft Corporation")) return false;
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
-            // FocusGuard's own window for signing in to a homework website, which opens nothing else. Only while that is in use.
-            if (PcHelpers.IsOwnWebViewHost(host, ProgramFiles.Folders)) return ChildHomework.IsOwnBrowser(NativeMethods.CommandLineParts(ProgramFiles.FirstPart(processId, PcHelpers.IsWebView)), ChildHomework.ReadStamps(config, HomeworkProviders.Current));
+            // FocusGuard's own window for signing in to a homework website, which opens nothing else, and the hidden one that
+            // takes a picture of a website for a parent. Only while they are in use.
+            if (PcHelpers.IsOwnWebViewHost(host, ProgramFiles.Folders))
+            {
+                var words = NativeMethods.CommandLineParts(ProgramFiles.FirstPart(processId, PcHelpers.IsWebView));
+                return ChildHomework.IsOwnBrowser(words, ChildHomework.ReadStamps(config, HomeworkProviders.Current)) || SitePreviews.IsOwnBrowser(words, _runtime.Previews.InUse(now));
+            }
             var app = ProgramFiles.AppFor(host, config);
             return engine.MatchApp(app) is not null ? engine.EvaluateApp(app, now).Allowed : config.Learning is not null && KnownToBeNeeded(host);
         }) is not null;

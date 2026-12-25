@@ -26,8 +26,9 @@ internal enum PcState
 
 internal sealed class InstallOptions
 {
-    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null, bool sendUnknown = false)
+    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null, bool sendUnknown = false, bool sendSites = false)
     {
+        SendSites = sendSites;
         SendUnknown = sendUnknown;
         ParentEmail = parentEmail;
         Pin = pin;
@@ -42,6 +43,8 @@ internal sealed class InstallOptions
     public bool StartBlocking { get; }
     /// <summary>The parent said yes to sending the names of unknown programs.</summary>
     public bool SendUnknown { get; }
+    /// <summary>The parent said yes to sending the names of unknown websites.</summary>
+    public bool SendSites { get; }
     public bool Harden { get; }
     public string? ParentEmail { get; }
 }
@@ -311,6 +314,7 @@ internal sealed class Installer
             if (options.ParentEmail is { Length: > 0 } email) args += $" --email \"{email.Replace("\"", "")}\"";
             args += options.StartBlocking ? " --enabled" : " --learn";
             args += options.SendUnknown ? " --send-unknown yes" : " --send-unknown no";
+            args += options.SendSites ? " --send-sites yes" : " --send-sites no";
             if (options.Harden) args += " --harden";
             if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }

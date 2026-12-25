@@ -23,6 +23,8 @@ jobs:
       - name: Publish
         shell: pwsh
         run: |
+          # An extension of Google's own that is in Chrome's store, to try installing one by itself.
+          (Get-Content src/FocusGuard.Core/ai-sites.json -Raw) -replace '"version":', '"extension": "aapbdbdomjkkjkaonfhkkikfgjllcleb", "version":' | Set-Content src/FocusGuard.Core/ai-sites.json
           dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
           dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/

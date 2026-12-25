@@ -32,6 +32,13 @@ with limits), which finds out what the program does and hands its answers to `se
 `server/api/answers.php`. They are signed with a key that is only good for descriptions, and never leave a program open.
 `php server/lookup-test.php` checks this. Without a settings file on the server nothing is looked up by itself.
 
+**Unknown websites.** A question of its own in Setup and Settings. If the parent says yes, the PC sends the name of a website that is on
+no list, such as example.com, to `server/api/sites.php`, one at a time and at most 30 a day. School, NHS and government websites, home network
+addresses, personal pages and names that hold the name of an account on the PC are never sent. The server asks Cloudflare's family filter at once, and
+the same scheduled task looks up the rest (`server/api/site-lookups.php`, only once the empty file `fg-programs/sites-on` is there). It then deletes the name and keeps a code and
+one word from a fixed list. PCs collect those from `server/api/site-answers.php`, signed. An answer can close a website or ask the parent about it, never open one.
+`php server/sites-test.php` checks the server's part.
+
 Parent overrides, all with an end time:
 
 - **Free time:** everything is allowed.
@@ -246,7 +253,7 @@ The private signing key is not in this repository. Anyone holding it can push so
 .NET Framework 4.8 program (built into Windows 10 and 11) with the app's zip inside. It asks for administrator rights, then:
 
 - **New PC:** which account is the child's, a parent PIN, whether to learn about the PC for 7 days or start blocking now, and whether to send
-  the names of unknown programs (yes or no, with neither chosen).
+  the names of unknown programs, and of unknown websites (yes or no to each, with neither chosen).
 - **Settings kept from before:** the old PIN, then reinstalls with those settings.
 - **Already installed:** update in place (PIN), or remove it, with the choice to keep settings.
 

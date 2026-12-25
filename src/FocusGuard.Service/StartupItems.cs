@@ -156,7 +156,8 @@ internal static class StartupItems
         }
     }
 
-    private static string? ProfileFolder(string sid)
+    /// <summary>The folder of an account on this PC, such as C:\Users\Sam.</summary>
+    internal static string? ProfileFolder(string sid)
     {
         using var key = Registry.LocalMachine.OpenSubKey($@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}");
         return key?.GetValue("ProfileImagePath") as string;

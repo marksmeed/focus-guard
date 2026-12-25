@@ -4,6 +4,11 @@ on:
   pull_request:
     paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', '.github/workflows/phone.yml']
   workflow_dispatch:
+    inputs:
+      show:
+        description: Pictures of the Parent panel to print into the log, by name, separated by commas
+        required: false
+        default: ''
 
 jobs:
   relay:
@@ -41,6 +46,8 @@ jobs:
         run: php server/programs-test.php
       - name: Check how look-ups are started and answered
         run: php server/lookup-test.php
+      - name: Look-ups of websites
+        run: php server/sites-test.php
 
   line:
     runs-on: ubuntu-latest
@@ -76,6 +83,15 @@ jobs:
           dotnet-version: 8.0.x
       - name: Draw the Phones page
         run: dotnet run --project tools/TrayShots -- pictures
+      # The same as in screens.yml: for reading where artifacts can't be downloaded.
+      - name: Pictures in the log
+        if: always() && github.event_name == 'workflow_dispatch' && inputs.show != ''
+        shell: pwsh
+        run: |
+          foreach ($name in '${{ inputs.show }}'.Split(',')) {
+            $file = Join-Path pictures "$($name.Trim()).png"
+            if (Test-Path $file) { "PICTURE $($name.Trim()) $([Convert]::ToBase64String([IO.File]::ReadAllBytes($file)))" }
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: phones-page

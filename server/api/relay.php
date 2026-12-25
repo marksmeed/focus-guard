@@ -32,7 +32,7 @@ const QUIET_AGAIN_SECONDS = 3600; // between two of those alerts to one phone
 const QUIET_KEEP_SECONDS = 86400; // a phone that is off still gets one when it is next on
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
-const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144, 'report' => 262144];
+const SLOTS = ['now' => 65536, 'apps' => 262144, 'activity' => 131072, 'sites' => 262144, 'report' => 262144, 'preview' => 204800];
 const PUSH_HOSTS = '/^(web\.push\.apple\.com|fcm\.googleapis\.com|updates\.push\.services\.mozilla\.com|[a-z0-9-]+(\.[a-z0-9-]+)?\.notify\.windows\.com)$/';
 
 final class Refusal extends Exception {

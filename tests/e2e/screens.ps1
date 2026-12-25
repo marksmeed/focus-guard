@@ -206,6 +206,11 @@ Press $wizard 'Next' # Neither answer is chosen yet, so this must not carry on.
 if ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Install')))) { throw 'Setup went on without an answer about unknown programs' }
 Press $wizard 'No, send nothing'
 Press $wizard 'Next'
+Shot 'setup-5-unknown-websites' $wizard
+Press $wizard 'Next' # The same here.
+if ($ui::FromHandle((Window $wizard)).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Install')))) { throw 'Setup went on without an answer about unknown websites' }
+Press $wizard 'No, thank you'
+Press $wizard 'Next'
 Shot 'setup-6-ready' $wizard
 Press $wizard 'Install'
 Shot 'setup-7-installing' $wizard
@@ -521,6 +526,7 @@ Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusGuard'
 Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusGuard'
 Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusGuard'
 Extra 'settings-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
+Extra 'settings-websites-sent' { Press $panel 'See the names of the websites that were sent' } 'FocusGuard'
 Extra 'settings-see-the-names' { Press $panel "See what$([char]0x2019)s sent" }
 
 # Forgot PIN, from the box that asks for it. No email is set, so nothing is sent.

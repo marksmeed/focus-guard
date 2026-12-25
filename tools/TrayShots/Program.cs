@@ -346,6 +346,7 @@ internal static class Program
         Check("handling", pages["handling"]);
         ((ScrollableControl)pages["handling"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("handling-bottom", form, check: false);
+        form.ShowStatus(status with { NoAiAnswersReady = true, NoAiAnswersOn = true });
         showPage.Invoke(form, new object[] { "webrules" });
         Save("webrules");
         Check("webrules", pages["webrules"]);
@@ -629,6 +630,46 @@ internal static class Program
         SaveWindow("requests-several", form, check: false);
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
+        form.ShowStatus(status with
+        {
+            PendingRequests = new() { new(asked, "d", "Minecraft", 15) },
+            SiteQuestions = new() { new("mathsmill.example", SiteKinds.About("learning")!), new("puzzleyard.example", SiteKinds.About("games")!, "games", "Games"), new("a-rather-long-name-for-videos.example", SiteKinds.About("streaming")!, "games", "Games") },
+        });
+        SaveWindow("now-allow-website", form, check: false);
+        showPage.Invoke(form, new object[] { "requests" });
+        SaveWindow("requests-allow-website", form, check: false);
+        using (var sent = new SentSitesDialog(new SentSite[]
+               {
+                   new("mathsmill.example", asked, "learning"), new("luckyspins.example", asked.AddMinutes(-20), "gambling"),
+                   new("newplace.example", asked.AddMinutes(-31)), new("oddcorner.example", asked.AddDays(-1), SiteKinds.Unclear),
+               }))
+        {
+            sent.Show();
+            SaveWindow("websites-sent", sent);
+        }
+        byte[] page;
+        using (var drawn = new Bitmap(640, 480))
+        using (var bytes = new MemoryStream())
+        {
+            using (var g = Graphics.FromImage(drawn))
+            {
+                g.Clear(Color.FromArgb(234, 241, 255));
+                using var heading = new Font("Segoe UI", 34, FontStyle.Bold, GraphicsUnit.Pixel);
+                using var text = new Font("Segoe UI", 20, GraphicsUnit.Pixel);
+                g.DrawString("Maths Mill", heading, Brushes.RoyalBlue, 36, 36);
+                g.DrawString("Practise maths, a little every day", text, Brushes.Black, 38, 96);
+                for (var i = 0; i < 3; i++) g.FillRectangle(Brushes.RoyalBlue, 40 + i * 190, 170, 170, 130);
+            }
+            drawn.Save(bytes, System.Drawing.Imaging.ImageFormat.Jpeg);
+            page = bytes.ToArray();
+        }
+        foreach (var blurred in new[] { false, true })
+        {
+            var answer = new IpcResponse { Ok = true, Preview = new SitePreview { Site = "mathsmill.example", Picture = page, Blurred = blurred, About = blurred ? null : SiteKinds.About("learning") } };
+            using var window = new SitePreviewWindow("mathsmill.example", () => Task.FromResult(answer));
+            window.Show();
+            SaveWindow(blurred ? "website-preview-blurred" : "website-preview", window, check: false);
+        }
         return faults == 0 ? 0 : 1;
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
