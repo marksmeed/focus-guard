@@ -56,6 +56,8 @@ try {
   const ends = new Date(s.parentLock?.until);
   check('The phone sets when the lock ends', Math.abs(ends - Date.now() - 3600_000) < 90_000 && ends.getSeconds() === 0, s.parentLock?.until);
   check('The PC says when it opens', s.pcOpensAt && new Date(s.pcOpensAt).getTime() === ends.getTime(), s.pcOpensAt);
+  // The phone hears of it a moment after the PC does. Until then it still shows the old choice, and pressing that does nothing.
+  await page.waitForSelector('button[data-key=end-1h][aria-pressed=true]');
   await row('end-me', 'When I unlock it');
   s = await until(s => !s.parentLock?.until);
   check('The phone takes the end time off, and it stays locked', !!s.parentLock && !s.parentLock.until && !s.pcAllowed);
