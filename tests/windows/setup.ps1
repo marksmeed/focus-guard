@@ -16,6 +16,8 @@ $type = $assembly.GetType('FocusGuard.Setup.Installer', $true)
 
 # PowerShell turns this right on for itself, but Setup is started without it.
 [Diagnostics.Process]::LeaveDebugMode()
+# This machine's console adds a mark before the PIN that Setup hands on, in a code page the service's own console doesn't use.
+[Console]::InputEncoding = New-Object Text.UTF8Encoding $false
 
 # Suspends both services' processes, from another program so that this one's rights stay as Setup's are.
 $suspend = Join-Path $env:TEMP 'suspend.ps1'
@@ -64,6 +66,7 @@ Check 'and makes no services' (-not (Get-Service FocusGuard -ErrorAction Silentl
 $held.Dispose()
 $why = Invoke-Setup 'Install' @($options, $false)
 Check 'it installs once the file is free' ($why -eq '' -and (Test-Running)) $why
+if ($failures) { exit 1 } # The rest needs it.
 Start-Sleep 60 # The services settle, and make their second copy.
 
 # ---- An update while both services hang
