@@ -181,8 +181,10 @@ Check 'Signed in again with locking turned off: the screen is covered' 15 { (Ses
 $signedIn = Get-Date
 $script:steps = ''
 $locks = LocksSeen
-# This cover is for 30 seconds, so the limit is below that.
-Check 'Without the cover it locks early' 25 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; LockedSince $locks }
+# This cover is for 30 seconds, and a missing one is noticed after 20. So there must have been time left on it: at 0 it ends by itself.
+# (It is that short because three were used by now. That needs this machine to have signed itself in during the lock with an end time.)
+$script:lastLeft = 0
+Check 'Without the cover it locks early' 25 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; if ($left) { $script:lastLeft = $left }; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; (LockedSince $locks) -and $script:lastLeft -gt 4 }
 Write-Host "NOTE  time since signing in, and seconds the cover had left:$steps"
 Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
 
