@@ -808,12 +808,22 @@ internal sealed class Installer
         try
         {
             if (sc.Status == ServiceControllerStatus.StartPending) sc.WaitForStatus(ServiceControllerStatus.Running, limit);
-            if (sc.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending)) sc.Stop();
+            if (sc.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
+            {
+                // A service that works takes the request at once. Windows waits for one that hangs, on some PCs for
+                // minutes, so that wait is left behind; it ends when the service is ended.
+                var asked = System.Threading.Tasks.Task.Run(() =>
+                {
+                    using var own = new ServiceController(name);
+                    own.Stop();
+                });
+                if (!asked.Wait(TimeSpan.FromSeconds(20))) return false;
+            }
             sc.WaitForStatus(ServiceControllerStatus.Stopped, limit);
             return true;
         }
         // It hangs, or stopped by its own failure in between.
-        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
+        catch (Exception ex) when (ex is InvalidOperationException or AggregateException or System.ServiceProcess.TimeoutException)
         {
             try { sc.Refresh(); return sc.Status == ServiceControllerStatus.Stopped; }
             catch (InvalidOperationException) { return false; }
