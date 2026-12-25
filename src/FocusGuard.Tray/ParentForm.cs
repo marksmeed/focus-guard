@@ -713,6 +713,7 @@ internal sealed class ParentForm : ChromeForm
 
     private static string DurationOf(object? choice) => choice is AllDay ? "the rest of today" : MinutesOf(choice) switch
     {
+        1 => "1 minute",
         < 60 and var m => $"{m} minutes",
         60 => "1 hour",
         var m when m % 60 == 0 => $"{m / 60} hours",
@@ -1022,16 +1023,18 @@ internal sealed class ParentForm : ChromeForm
                 // The Now page has no room to list them, and nothing should be allowed without being seen.
                 var group = new AskRow(ask, panel == _requestRows, _leftOut) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
                 group.Review += (_, _) => ShowPage("requests");
-                group.Allow += async (_, _) =>
+                async Task AllowGroup(object? time)
                 {
                     var (yes, no) = group.Choice();
                     if (yes.Count == 0) { ShowMessage(false, "Tick at least one, or press Not now."); return; }
                     await SendAsync(new IpcRequest
                     {
-                        Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, Minutes = ask.Minutes,
+                        Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, Minutes = MinutesOf(time),
                         RuleIds = yes.Select(r => r.RuleId).ToList(), DeclineRuleIds = no.Select(r => r.RuleId).ToList(),
-                    }, $"{Asks.Names(yes.Select(r => r.ItemName))} {(yes.Count == 1 ? "is" : "are")} allowed for {ActivityLog.Duration(ask.Minutes)}.");
-                };
+                    }, $"{Asks.Names(yes.Select(r => r.ItemName))} {(yes.Count == 1 ? "is" : "are")} allowed for {DurationOf(time)}.");
+                }
+                group.Allow += async (_, _) => await AllowGroup(ask.Minutes);
+                group.ChangeTime += (_, _) => ShowTimeMenu(group.TimeButton, ask.Names, ask.Minutes, AllowGroup);
                 group.Decline += async (_, _) => await SendAsync(
                     new IpcRequest { Command = IpcCommands.DeclineRequest, RuleIds = ask.Items.Select(r => r.RuleId).ToList() }, $"Request for {ask.Names} turned down.");
                 panel.Controls.Add(group);
@@ -1040,15 +1043,32 @@ internal sealed class ParentForm : ChromeForm
             var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
             var row = new RequestRow(r, path) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
-            row.Allow += async (_, _) => await SendAsync(
-                new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = r.RuleId, Minutes = r.Minutes },
-                $"{r.ItemName} is allowed for {r.Minutes} minutes.");
+            Task AllowOne(object? time) => StartOverrideAsync(OverrideKind.UnlockItem, new List<string> { r.RuleId }, r.ItemName, time);
+            row.Allow += async (_, _) => await AllowOne(r.Minutes);
+            row.ChangeTime += (_, _) => ShowTimeMenu(row.TimeButton, r.ItemName, r.Minutes, AllowOne);
             row.Decline += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.DeclineRequest, RuleId = r.RuleId }, $"Request for {r.ItemName} turned down.");
             panel.Controls.Add(row);
         }
         panel.ResumeLayout();
         panel.Resize -= ResizeRows;
         panel.Resize += ResizeRows;
+    }
+
+    /// <summary>Allows a request for a different time than was asked for. Picking a time is the answer.</summary>
+    private ContextMenuStrip ShowTimeMenu(Control anchor, string name, int asked, Func<object?, Task> allow)
+    {
+        var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
+        foreach (var (_, minutes) in Durations)
+            if (minutes != asked) menu.Items.Add($"Allow for {DurationOf(minutes)}", null, async (_, _) => await allow(minutes));
+        menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add("Another time…", null, async (_, _) =>
+        {
+            using var dialog = new LimitDialog("How long to allow", $"{name}. The time starts now.", asked);
+            if (dialog.ShowDialog(this) == DialogResult.OK) await allow(dialog.Minutes);
+        });
+        menu.Show(anchor, new Point(0, anchor.Height));
+        return menu;
     }
 
     private static Size EmptySize(Control panel) => new(Math.Max(300, panel.ClientSize.Width - 8), Math.Max(240, panel.ClientSize.Height - 8));
@@ -2402,23 +2422,31 @@ internal sealed class ParentForm : ChromeForm
             var allow = new FlatButton("Allow", FlatButton.Kind.Primary);
             var decline = new FlatButton("Not now");
             allow.Click += (_, _) => Allow?.Invoke(this, EventArgs.Empty);
+            TimeButton.Click += (_, _) => ChangeTime?.Invoke(this, EventArgs.Empty);
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
             var pic = new PictureBox { Size = new Size(32, 32), Location = new Point(4, 10) };
             pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = new Point(48, 15);
             var detail = Theme.Label($" · {r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
-            Controls.AddRange(new Control[] { pic, name, detail, allow, decline });
+            var nameSize = name.PreferredSize;
+            (name.AutoSize, name.AutoEllipsis) = (false, true);
+            Controls.AddRange(new Control[] { pic, name, detail, allow, TimeButton, decline });
             Layout += (_, _) =>
             {
-                detail.Location = new Point(name.Right, 15);
                 decline.Location = new Point(Width - decline.Width - 4, 9);
-                allow.Location = new Point(decline.Left - allow.Width - 8, 9);
+                TimeButton.Location = new Point(decline.Left - TimeButton.Width - 8, 9);
+                allow.Location = new Point(TimeButton.Left - allow.Width - 8, 9);
+                // A long name is cut short, never the time or the buttons.
+                name.Size = new Size(Math.Clamp(allow.Left - 8 - detail.Width - name.Left, 40, nameSize.Width), nameSize.Height);
+                detail.Location = new Point(name.Right, 15);
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
         }
 
+        public FlatButton TimeButton { get; } = new("Change time");
         public event EventHandler? Allow;
+        public event EventHandler? ChangeTime;
         public event EventHandler? Decline;
     }
 
@@ -2435,12 +2463,14 @@ internal sealed class ParentForm : ChromeForm
             Margin = new Padding(0, 0, 0, 2);
             var allow = new FlatButton(listed ? "Allow ticked" : "Review", FlatButton.Kind.Primary);
             allow.Click += (_, _) => (listed ? Allow : Review)?.Invoke(this, EventArgs.Empty);
+            TimeButton.Visible = listed;
+            TimeButton.Click += (_, _) => ChangeTime?.Invoke(this, EventArgs.Empty);
             var decline = new FlatButton("Not now") { Visible = listed };
             decline.Click += (_, _) => Decline?.Invoke(this, EventArgs.Empty);
             var name = Theme.Label(ask.What, Theme.BodyBold);
             name.Location = new Point(8, 15);
             var detail = Theme.Label($" · {ask.Minutes} min · asked {ask.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
-            Controls.AddRange(new Control[] { name, detail, allow, decline });
+            Controls.AddRange(new Control[] { name, detail, allow, TimeButton, decline });
             if (listed)
                 foreach (var r in ask.Items)
                 {
@@ -2457,7 +2487,8 @@ internal sealed class ParentForm : ChromeForm
             {
                 detail.Location = new Point(name.Right, 15);
                 decline.Location = new Point(Width - decline.Width - 4, 9);
-                allow.Location = new Point((listed ? decline.Left - 8 : Width - 4) - allow.Width, 9);
+                TimeButton.Location = new Point(decline.Left - TimeButton.Width - 8, 9);
+                allow.Location = new Point((listed ? TimeButton.Left - 8 : Width - 4) - allow.Width, 9);
                 foreach (var (tick, _) in _ticks) tick.Width = Width - 24;
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
@@ -2467,7 +2498,9 @@ internal sealed class ParentForm : ChromeForm
         public (List<TimeRequest> Yes, List<TimeRequest> No) Choice() =>
             (_ticks.Where(t => t.Tick.Checked).Select(t => t.Request).ToList(), _ticks.Where(t => !t.Tick.Checked).Select(t => t.Request).ToList());
 
+        public FlatButton TimeButton { get; } = new("Change time");
         public event EventHandler? Allow;
+        public event EventHandler? ChangeTime;
         public event EventHandler? Decline;
         public event EventHandler? Review;
     }

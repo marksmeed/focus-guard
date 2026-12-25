@@ -584,10 +584,24 @@ internal static class Program
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with
         {
-            PendingRequests = new() { new(asked, "a", "Steam", 30), new(asked, "b", "Steam Client WebHelper", 30), new(asked, "c", "Counter-Strike 2", 30), new(asked.AddMinutes(-3), "d", "Minecraft", 15) },
+            PendingRequests = new() { new(asked, "a", "Steam", 30), new(asked, "b", "Steam Client WebHelper", 30), new(asked, "c", "Counter-Strike 2", 30), new(asked.AddMinutes(-3), "d", "Minecraft", 60), new(asked.AddMinutes(-9), "e", "A program with a name too long to fit beside the buttons on its row", 45) },
         });
         showPage.Invoke(form, new object[] { "requests" });
         SaveWindow("requests-several", form, check: false);
+        using (var menu = (ContextMenuStrip)typeof(ParentForm).GetMethod("ShowTimeMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { form, "Minecraft", 60, (Func<object?, Task>)(_ => Task.CompletedTask) })!)
+        {
+            Application.DoEvents();
+            using var picture = new Bitmap(menu.Width, menu.Height);
+            menu.DrawToBitmap(picture, new Rectangle(Point.Empty, menu.Size));
+            var file = Path.Combine(folder, "requests-time.png");
+            picture.Save(file, ImageFormat.Png);
+            Console.WriteLine($"SHOT requests-time {Convert.ToBase64String(File.ReadAllBytes(file))}");
+        }
+        using (var time = new LimitDialog("How long to allow", "Minecraft. The time starts now.", 60))
+        {
+            time.Show();
+            SaveWindow("requests-other-time", time);
+        }
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
         return faults == 0 ? 0 : 1;

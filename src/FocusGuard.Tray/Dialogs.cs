@@ -726,11 +726,13 @@ internal sealed class LimitDialog : StyledDialog
 
     public int Minutes { get; private set; }
 
-    public LimitDialog(string groupName, int? current)
-        : base("FocusGuard", "Daily limit", "\uE916", Theme.Accent, Theme.AccentLight)
+    public LimitDialog(string groupName, int? current) : this("Daily limit", $"The most time the apps in {groupName} can be used each day.", current) { }
+
+    public LimitDialog(string title, string explanation, int? current)
+        : base("FocusGuard", title, "\uE916", Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
-        var hint = Theme.Label($"The most time the apps in {groupName} can be used each day.", Theme.Body, Theme.TextSecondary);
+        var hint = Theme.Label(explanation, Theme.Body, Theme.TextSecondary);
         hint.MaximumSize = new Size(DialogWidth - 48, 0);
         hint.Margin = new Padding(0, 0, 0, 10);
         Body.Controls.Add(hint);

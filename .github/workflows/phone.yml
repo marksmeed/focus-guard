@@ -66,6 +66,8 @@ jobs:
         run: |
           npm install --no-save --prefix tests/e2e playwright-core@1
           node tests/e2e/phone-opening.mjs
+      - name: Answer requests for more time
+        run: node tests/e2e/phone-requests.mjs
 
   pictures:
     runs-on: windows-latest

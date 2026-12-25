@@ -692,11 +692,44 @@ function forgetAnswered() {
   if (!now()) return;
   const waiting = new Set(now().requests.map(tickKey));
   for (const key of unticked) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) unticked.delete(key);
+  const groups = new Set(askGroups().map(timeKey));
+  for (const key of chosenTimes.keys()) if (key.startsWith(`${pc.id} `) && !groups.has(key)) chosenTimes.delete(key);
+}
+
+/** The time the parent picked for a request, when it isn't what was asked for, as "PC time of asking". */
+const chosenTimes = new Map();
+const timeKey = g => `${pc.id} ${g[0].at}`;
+
+/** How long to allow, starting at what was asked for, and the button that allows it. */
+function answerTime(g, allowed, allow) {
+  const key = timeKey(g), asked = g[0].minutes, m = chosenTimes.get(key) ?? asked;
+  const pick = value => { chosenTimes.set(key, value); refresh(); };
+  const times = DURATIONS.some(([d]) => d === asked) ? DURATIONS : [...DURATIONS, [asked, short(asked).replace(' min', 'm')]].sort(([a], [b]) => (a === ALL_DAY) - (b === ALL_DAY) || a - b);
+  const other = !times.some(([d]) => d === m);
+  const chip = (on, label, name, id, onclick) => h('button', { class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), 'aria-label': name, 'data-key': `${id}-${g[0].at}`, onclick }, label);
+  return [
+    h('fieldset', { class: 'chips' }, h('legend', {}, 'How long to allow'),
+      times.map(([d, label]) => chip(d === m, label, long(d), `time${d}`, () => pick(d))),
+      chip(other, other ? short(m) : 'Other…', other ? `Another time, now ${long(m)}` : 'Another time', 'time-other', () => askMinutes(m, pick))),
+    h('button', { class: 'primary', 'data-key': `allow-${g[0].at}`, onclick: allow(m) }, m === ALL_DAY ? `${allowed} until midnight` : `${allowed} ${allowed === 'Allow' ? '' : 'for '}${short(m)}`),
+  ];
+}
+
+function askMinutes(current, done) {
+  const most = now()?.maxMinutes ?? 720;
+  const error = h('p', { class: 'error', role: 'alert' });
+  sheet('How long to allow', h('form', { novalidate: true, onsubmit: e => {
+    e.preventDefault();
+    const typed = e.target.elements.minutes.value.trim(), value = Number(typed);
+    if (!/^\d+$/.test(typed) || value < 1 || value > most) { error.textContent = `Type a number of minutes from 1 to ${most}.`; return; }
+    closeSheet();
+    done(value);
+  } }, h('label', { class: 'field' }, 'Minutes', h('input', { name: 'minutes', inputmode: 'numeric', maxlength: '4', autocomplete: 'off', value: current === ALL_DAY ? '' : String(current) })),
+    error, h('button', { class: 'primary' }, 'Use this time')));
 }
 
 /** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
 function askCard(g) {
-  const other = g[0].minutes === 15 ? 30 : 15;
   const allow = m => busy(async () => {
     const yes = g.filter(r => !unticked.has(tickKey(r)));
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
@@ -710,9 +743,7 @@ function askCard(g) {
     h('ul', { class: 'ticks', 'aria-label': 'Allow these' }, g.map(r => h('li', {}, h('label', {},
       h('input', { type: 'checkbox', checked: !unticked.has(tickKey(r)), 'data-key': `tick-${tickKey(r)}`, onchange: e => e.target.checked ? unticked.delete(tickKey(r)) : unticked.add(tickKey(r)) }),
       h('span', {}, itemName(r)))))),
-    h('button', { class: 'primary', 'data-key': `allow-${g[0].at}`, onclick: allow(g[0].minutes) }, `Allow ticked for ${short(g[0].minutes)}`),
-    h('button', { class: 'secondary', 'data-key': `other-${g[0].at}`, onclick: allow(other) }, `Allow ticked for ${short(other)}`),
-    h('button', { class: 'secondary', 'data-key': `day-${g[0].at}`, onclick: allow(ALL_DAY) }, 'Allow ticked until midnight'),
+    answerTime(g, 'Allow ticked', allow),
     h('button', { class: 'secondary', 'data-key': `no-${g[0].at}`, onclick: busy(() => tell({ do: 'declineRequest', rules: g.map(r => r.rule) }, 'Request turned down.')) }, 'Not now'));
 }
 
@@ -728,7 +759,6 @@ function requests() {
     list.map(g => {
       if (g.length > 1) return askCard(g);
       const [r] = g;
-      const other = r.minutes === 15 ? 30 : 15;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
       const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
@@ -736,9 +766,7 @@ function requests() {
         h('div', { class: 'glyph' }, icon('clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
         group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
-        h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
-        h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),
-        h('button', { class: 'secondary', 'data-key': `day-${r.rule}`, onclick: allow(ALL_DAY) }, 'Allow until midnight'),
+        answerTime(g, 'Allow', allow),
         h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'));
     }),
   ];
