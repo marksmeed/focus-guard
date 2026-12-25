@@ -71,10 +71,13 @@ Start-Sleep 60 # The services settle, and make their second copy.
 
 # ---- An update while both services hang
 $before = Get-Ids
+$began = Get-Date
 $why = Invoke-Setup 'Update' @($pin) 'Stopping FocusGuard'
 Check 'both services hung for the update' (@($hung -like '*: 0').Count -eq 2) "$hung"
 Check 'the update installs although FocusGuard hangs' ($why -eq '' -and (Test-Running)) $why
 Check 'Setup ended what hung' (@($said -like '*so Setup ended it*').Count -ge 1)
+$took = [int]((Get-Date) - $began).TotalSeconds
+Check 'and in a few minutes, well inside the pause' ($took -lt 240) "$took s"
 $after = Get-Ids
 Check 'nothing that hung is left' ($after.Count -eq 2 -and -not ($after | Where-Object { $_ -in $before })) "before $before, after $after"
 Start-Sleep 60
@@ -85,6 +88,10 @@ Check 'both services hung for the removal' (@($hung -like '*: 0').Count -eq 2) "
 Check 'FocusGuard is removed although it hangs' ($why -eq '' -and -not (Test-Path $program)) $why
 Start-Sleep 10
 Check 'no service and no program is left' (-not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and (Get-Ids).Count -eq 0) "$(Get-Ids)"
+
+# What Windows says about the services, to tell who ended them.
+Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7000, 7009, 7011, 7031, 7034 } -ErrorAction SilentlyContinue |
+    Where-Object Message -like '*FocusGuard*' | Sort-Object TimeCreated | ForEach-Object { Write-Host "EVENT $($_.TimeCreated.ToString('HH:mm:ss')) $($_.Id) $(($_.Message -split "`n")[0])" }
 
 if ($failures) { Write-Host "$($failures.Count) check(s) failed: $($failures -join '; ')"; exit 1 }
 Write-Host 'All checks passed.'
