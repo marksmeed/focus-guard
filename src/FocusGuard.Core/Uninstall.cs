@@ -8,7 +8,13 @@ namespace FocusGuard.Core;
 /// <param name="File">Its uninstaller. Empty for a Store app, which Windows removes itself.</param>
 /// <param name="Package">The full name of a Store app's package.</param>
 /// <param name="Key">Its registry key, so it can be seen that it has gone.</param>
-public sealed record InstalledProgram(string Name, string? Publisher, IReadOnlyList<string> Folders, string File, string Arguments, string? Package = null, string? Key = null);
+public sealed record InstalledProgram(string Name, string? Publisher, IReadOnlyList<string> Folders, string File, string Arguments, string? Package = null, string? Key = null)
+{
+    /// <summary>On the list of one account only, which that person can write without being an administrator.</summary>
+    public bool OneAccount => Key?.StartsWith("User|", StringComparison.Ordinal) == true;
+    /// <summary>A game launcher, such as Steam, that is asked to remove one of its games. It is no uninstaller, so it keeps to its own rules.</summary>
+    public bool ByLauncher => Arguments.Contains("://", StringComparison.Ordinal);
+}
 
 /// <summary>One app a parent can uninstall, with the advice about it.</summary>
 /// <param name="App">Its main program on the apps list.</param>
@@ -94,7 +100,7 @@ public static class Uninstall
     }
 
     /// <summary>The advice for an app that is known by the name and maker Windows lists it under, as its programs may never have been seen.</summary>
-    private static GuideEntry? AdviceFor(InstalledProgram program, IEnumerable<GuideEntry> advice) => program.Publisher is not { Length: > 1 } publisher ? null :
+    private static GuideEntry? AdviceFor(InstalledProgram program, IEnumerable<GuideEntry> advice) => program.OneAccount || program.Publisher is not { Length: > 1 } publisher ? null :
         advice.FirstOrDefault(e => e.Need is not null &&
             e.Installed.Any(n => program.Name.StartsWith(n, StringComparison.OrdinalIgnoreCase) && (program.Name.Length == n.Length || !char.IsLetterOrDigit(program.Name[n.Length]))) &&
             e.Companies.Any(c => FirstWord(c).Equals(FirstWord(publisher), StringComparison.OrdinalIgnoreCase)));
@@ -116,26 +122,28 @@ public static class Uninstall
             var paths = parts[program].ToList();
             var known = paths.Where(items.ContainsKey).Select(p => items[p]).ToList();
             var named = AdviceFor(program, advice);
-            var item = known.FirstOrDefault(i => i.Need is not null);
-            var need = named?.Need ?? item?.Need;
-            // What the PC needs is never offered, unless the list says something about this very app.
-            if (need is null && (paths.Count == 0 || known.Any(i => i.AlwaysOpen || (i is { Known: true, Advice: Advice.LeaveOpen, GroupId: null })))) continue;
+            // One program can be a small part of a bigger app, so what is said about it only counts for the whole of a Store app.
+            var item = program.Package is null ? null : known.FirstOrDefault(i => i.Need is not null);
+            var (need, reason) = (named?.Need ?? item?.Need, named?.Why ?? item?.Why);
+            if (need is null && paths.Count == 0) continue;
+            // What the PC needs, and antivirus, is never offered. Only the programs that the advice itself is about don't count.
+            if (known.Any(i => !(need is not null && i.Need is not null && i.Why == reason) && (i.AlwaysOpen || i is { Known: true, Advice: Advice.LeaveOpen, GroupId: null }))) continue;
 
             // The one most like the app's own name stands for it.
             var mine = paths.Where(seen.ContainsKey).Select(p => seen[p]).ToList();
             var app = mine.OrderByDescending(a => a.Path.Equals(item?.Path, StringComparison.OrdinalIgnoreCase)).ThenByDescending(a => program.Name.StartsWith(a.DisplayName, StringComparison.CurrentCultureIgnoreCase))
                 .ThenByDescending(a => a.Installed).ThenByDescending(a => a.Starts).ThenBy(a => a.Path, StringComparer.OrdinalIgnoreCase).FirstOrDefault();
-            item ??= app is not null && items.TryGetValue(app.Path, out var about) ? about : null;
+            item ??= app is not null && items.TryGetValue(app.Path, out var about) && (about.Need is null || need is not null) ? about : null;
             app ??= new SeenApp { Path = item?.Path ?? program.File, ExeName = (item?.Path ?? program.File).Split('\\').Last(), DisplayName = program.Name, Group = Group.Always, KeptOpen = true };
 
             var game = known.Any(i => i.GroupId == "games") || mine.Any(a => a.GroupId == "games");
             var unused = NotOpened(mine, others, now);
-            var why = named?.Why ?? item?.Why;
+            var why = reason;
             if (need != GuideEntry.NotNeeded && unused is not null) why = why is null ? unused : $"{why} {unused}";
             if (game) why = $"{why} Uninstalling it may delete saved games.".Trim();
             offers.Add(new(program, app, named?.Name ?? (item is { Need: not null } ? item.Name : program.Package is null ? program.Name : app.DisplayName), named?.What ?? item?.What ?? "", why ?? "",
                 Listed: need is not null || (unused is not null && item is { Known: true } && item.What != ProgramGuide.NotFoundOutText),
-                NotNeeded: need == GuideEntry.NotNeeded, game, named?.After ?? item?.After));
+                NotNeeded: need == GuideEntry.NotNeeded, game, named?.After ?? (program.Package is null ? null : item?.After)));
         }
         return offers.OrderByDescending(o => o.NotNeeded).ThenBy(o => o.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
     }
@@ -157,6 +165,7 @@ public static class Uninstall
         if (offer.After is { } after) lines.Add(after);
         if (!offer.Game && offer.After is null) lines.Add("What it has saved for itself, such as its settings, may be deleted.");
         lines.Add(offer.Program.Package is not null ? "Windows removes it from this account, with what the app has saved on this PC."
+            : offer.Program.ByLauncher ? "Its game launcher will open and ask you to confirm. If the launcher is blocked just now, allow it first."
             : "Its own uninstaller will open. Follow its steps, and FocusGuard will check that it has gone.");
         return lines;
     }
@@ -169,7 +178,7 @@ public static class Uninstall
 public sealed class UninstallWatch
 {
     public static readonly TimeSpan Longest = TimeSpan.FromMinutes(15);
-    /// <summary>One that has started nothing by then was cancelled.</summary>
+    /// <summary>How long its file may run before the Parent panel has said which process it is.</summary>
     private static readonly TimeSpan ToStart = TimeSpan.FromMinutes(2);
     /// <summary>Between one part ending and the next being seen.</summary>
     private static readonly TimeSpan Between = TimeSpan.FromSeconds(15);
@@ -177,19 +186,29 @@ public sealed class UninstallWatch
     private readonly object _gate = new();
     private readonly Dictionary<int, DateTime> _parts = new();
     private string? _id, _file;
+    /// <summary>The process that the Parent panel started.</summary>
+    private int? _main;
     private DateTimeOffset _from, _lastRunning;
+    /// <summary>When it began by Windows' own clock, which programs' start times go by and which can be wrong.</summary>
+    private DateTime _clock;
 
     /// <summary>The name of the app being removed.</summary>
     public string? Name { get; private set; }
 
+    /// <summary>Whether any program could be covered, so that nothing is looked up when no app is being removed.</summary>
+    public bool On { get { lock (_gate) return _file is not null; } }
+
     /// <param name="file">The uninstaller. Null when Windows itself removes the app.</param>
+    /// <param name="now">For how long it may take.</param>
+    /// <param name="clock">What Windows' clock says.</param>
     /// <returns>What the Parent panel must give to say more about it.</returns>
-    public string Begin(string name, string? file, DateTimeOffset now)
+    public string Begin(string name, string? file, DateTimeOffset now, DateTime clock)
     {
         lock (_gate)
         {
             _parts.Clear();
-            (_id, _file, Name, _from, _lastRunning) = (Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)), file, name, now, DateTimeOffset.MinValue);
+            (_id, _file, _main, Name) = (Convert.ToHexString(System.Security.Cryptography.RandomNumberGenerator.GetBytes(16)), file, null, name);
+            (_from, _clock, _lastRunning) = (now, clock, now);
             return _id;
         }
     }
@@ -202,10 +221,19 @@ public sealed class UninstallWatch
     /// <summary>It never started.</summary>
     public void End() { lock (_gate) { (_id, _file, Name) = (null, null, null); _parts.Clear(); } }
 
-    /// <summary>The Parent panel has started it. Some end within a second, after starting a copy of themselves that does the work.</summary>
+    /// <summary>
+    /// The Parent panel has started it, perhaps long after asking, when Windows' own question was left open. From here only
+    /// this process and what it starts count. Some end within a second, after starting a copy of themselves that does the work.
+    /// </summary>
     public void NoteStarted(int processId, DateTime started, DateTimeOffset now)
     {
-        lock (_gate) { if (_file is not null && started >= _from.UtcDateTime.AddSeconds(-5)) { _parts[processId] = started; _lastRunning = now; } }
+        lock (_gate)
+        {
+            if (_file is null || _main is not null || started < _clock.AddSeconds(-5)) return;
+            _parts.Clear();
+            _parts[processId] = started;
+            (_main, _from, _lastRunning) = (processId, now, now);
+        }
     }
 
     /// <summary>Whether a running program is part of the uninstall.</summary>
@@ -216,15 +244,24 @@ public sealed class UninstallWatch
         lock (_gate)
         {
             if (_file is null || started is not { } start) return false;
-            // Windows Installer is part of Windows, so nobody asks about it. What it starts can come long after.
-            if (_lastRunning != DateTimeOffset.MinValue && now - _lastRunning > Between && _parts.Any(p => startOf(p.Key) == p.Value)) _lastRunning = now;
-            if (now - _from > Longest || now < _from.AddMinutes(-1) || (_lastRunning == DateTimeOffset.MinValue ? now - _from > ToStart : now - _lastRunning > Between)) { _file = null; return false; }
-            if (start < _from.UtcDateTime.AddSeconds(-5)) return false;
+            if (now - _from > Longest || now < _from.AddMinutes(-1)) { _file = null; return false; }
+            if (_main is null)
+            {
+                if (now - _from > ToStart) return false; // The panel may still say that it has started.
+            }
+            else if (now - _lastRunning > Between)
+            {
+                // Windows Installer is part of Windows, so nobody asks about it. What it starts can come long after.
+                if (!_parts.Any(p => startOf(p.Key) == p.Value)) { _file = null; return false; }
+                _lastRunning = now;
+            }
+            if (start < _clock.AddSeconds(-5)) return false;
             var exe = path.Replace('/', '\\').Split('\\').Last();
             if (Browsers.IsControlled(exe) || Browsers.IsUncontrolled(exe)) return false;
-            var itself = path.Equals(_file, StringComparison.OrdinalIgnoreCase);
-            if (!itself && !onNoList) return false;
-            if (!itself && !(_parts.TryGetValue(processId, out var known) && known == start) && !StartedByPart()) return false;
+            var isPart = _parts.TryGetValue(processId, out var known) && known == start;
+            var itsFile = path.Equals(_file, StringComparison.OrdinalIgnoreCase) || (isPart && processId == _main);
+            if (!itsFile && !onNoList) return false;
+            if (!isPart && !(itsFile && _main is null) && !StartedByPart()) return false;
             _parts[processId] = start;
             _lastRunning = now;
             return true;

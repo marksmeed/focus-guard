@@ -236,7 +236,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     rule = engine.MatchApp(app);
                 }
                 // A parent is uninstalling an app: closing its uninstaller would leave that half done.
-                if (_runtime.Uninstalling.Covers(process.Id, path, rule is null, NativeMethods.GetProcessStart(process.Id),
+                if (_runtime.Uninstalling.On && _runtime.Uninstalling.Covers(process.Id, path, rule is null, NativeMethods.GetProcessStart(process.Id),
                         () => parents.Value.TryGetValue(process.Id, out var parent) ? parent : null, NativeMethods.GetProcessStart, now))
                 {
                     _quiet.NoteOpen(process.Id);

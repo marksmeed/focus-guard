@@ -427,7 +427,7 @@ internal sealed class AppsPage : UserControl
     /// <summary>Works out what the bar at the bottom says. False when there is nothing to say.</summary>
     private bool NextStep()
     {
-        if (_found is null || _status is not { } status) return false;
+        if (_found is null || _status is not { } status || _view == View.NotNeeded) return false; // Accepting there would look like removing.
         var ready = ToAccept().Count;
         var learning = status.Learning;
         _offersSending = false;

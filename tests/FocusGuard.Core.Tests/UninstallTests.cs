@@ -86,7 +86,9 @@ public class UninstallTests
     [Fact]
     public void OnlyTheCheckedListSaysAnAppCanProbablyGo()
     {
-        var sure = Assert.Single(Offers(Program("Old"), App("Old"), Item("Old", need: GuideEntry.NotNeeded)));
+        var store = new InstalledProgram("Maps", null, Array.Empty<string>(), "", "", "Microsoft.WindowsMaps_1.0.0.0_x64__8wekyb3d8bbwe");
+        const string maps = @"C:\Program Files\WindowsApps\Microsoft.WindowsMaps_1.0.0.0_x64__8wekyb3d8bbwe\Maps.exe";
+        var sure = Assert.Single(Offers(store, App("Maps") with { Path = maps }, Item("Maps", need: GuideEntry.NotNeeded) with { Path = maps }));
         Assert.True(sure is { Listed: true, NotNeeded: true, Why: "A good reason." });
         // Not opened for weeks: it depends.
         var idle = Assert.Single(Offers(Program("Idle"), App("Idle", usedDaysAgo: 24), Item("Idle")));
@@ -109,6 +111,44 @@ public class UninstallTests
         Assert.Empty(Offers(Program("Sound"), App("Sound", usedDaysAgo: 90), Item("Sound", always: true)));
         Assert.Empty(Offers(Program("Lights"), App("Lights", usedDaysAgo: 90), Item("Lights", advice: Advice.LeaveOpen)));
         Assert.Empty(Offers(Program("Driver"), null, null)); // Nothing is known about it.
+    }
+
+    [Fact]
+    public void AdviceAboutAPartIsNotAboutTheWholeApp()
+    {
+        // A Flash player inside another app of Adobe's.
+        var animate = Program("Adobe Animate 2024", "Adobe Inc.");
+        var part = App("Adobe Animate 2024", usedDaysAgo: 60) with { Path = @"C:\Program Files\Adobe Animate 2024\Players\FlashPlayer.exe", DisplayName = "Adobe Flash Player" };
+        var offer = Assert.Single(Offers(animate, part, Item("Adobe Flash Player", need: GuideEntry.NotNeeded) with { Path = part.Path }));
+        Assert.True(offer is { Name: "Adobe Animate 2024", Listed: false, NotNeeded: false, After: null });
+        // WebAdvisor's program in the folder of the antivirus.
+        var antivirus = Program("McAfee Total Protection", "McAfee, LLC", @"C:\Program Files\McAfee");
+        var advisor = App("x") with { Path = @"C:\Program Files\McAfee\WebAdvisor\UIHost.exe" };
+        Assert.Empty(Offers(antivirus, advisor, Item("McAfee WebAdvisor", need: GuideEntry.Depends, always: true) with { Path = advisor.Path }));
+        Assert.Empty(Offers(antivirus, advisor, Item("McAfee WebAdvisor", need: GuideEntry.Depends) with { Path = advisor.Path }).Where(o => o.Listed));
+    }
+
+    [Fact]
+    public void WebAdvisorCanGoButNotWithAnAntivirusInItsFolder()
+    {
+        var why = KnownPrograms.BuiltIn.Guide.Single(e => e.Name == "McAfee WebAdvisor").Why;
+        var program = Program("WebAdvisor by McAfee", "McAfee, LLC", @"C:\Program Files\McAfee");
+        var host = Item("McAfee WebAdvisor", need: GuideEntry.Depends, always: true) with { Path = @"C:\Program Files\McAfee\UIHost.exe", Why = why };
+        var antivirus = Item("McAfee", always: true) with { Path = @"C:\Program Files\McAfee\MfeAVSvc.exe" };
+        List<UninstallOffer> With(params FoundItem[] items) => Uninstall.Offers(new[] { program }, Array.Empty<SeenApp>(), items, KnownPrograms.BuiltIn.Guide, false, Now);
+        Assert.Equal("McAfee WebAdvisor", Assert.Single(With(host)).Name);
+        Assert.Empty(With(host, antivirus));
+    }
+
+    [Fact]
+    public void OneAccountsOwnEntryGetsNoAdvice() => Assert.Empty(Offers(Program("QuickTime 7", "Apple Inc.") with { Key = "User|QuickTime" }, null, null));
+
+    [Fact]
+    public void ALauncherIsNotAnUninstaller()
+    {
+        var game = Program("Blocks") with { File = @"C:\Steam\steam.exe", Arguments = "steam://uninstall/1" };
+        Assert.True(game.ByLauncher);
+        Assert.Contains(Uninstall.Before(Assert.Single(Offers(game, App("Blocks", group: "games"), Item("Blocks", group: "games")))), l => l.Contains("launcher"));
     }
 
     [Fact]
@@ -148,7 +188,7 @@ public class UninstallTests
         var watch = new UninstallWatch();
         _running[1] = Now.UtcDateTime.AddSeconds(1);
         Assert.False(Covers(watch, 1, Remover, 99, Now.AddSeconds(1)));
-        watch.Begin("Old", Remover, Now);
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
         Assert.True(Covers(watch, 1, Remover, 99, Now.AddSeconds(1), onNoList: false)); // Its app may be blocked.
         _running[2] = Now.UtcDateTime.AddSeconds(2);
         _running.Remove(1); // It ends once its copy runs.
@@ -164,7 +204,7 @@ public class UninstallTests
     {
         var watch = new UninstallWatch();
         _running[1] = Now.UtcDateTime.AddMinutes(-5);
-        watch.Begin("Old", Remover, Now);
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
         Assert.False(Covers(watch, 1, Remover, 99, Now.AddSeconds(1)));
         // Another program with the number of one that has ended.
         _running[2] = Now.UtcDateTime.AddSeconds(1);
@@ -179,19 +219,19 @@ public class UninstallTests
     {
         var watch = new UninstallWatch();
         _running[1] = Now.UtcDateTime.AddSeconds(1);
-        watch.Begin("Old", Remover, Now);
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
         Assert.True(Covers(watch, 1, Remover, 99, Now.AddSeconds(1)));
         watch.Finish(); // Gone from the list, with its last page still open.
         Assert.True(Covers(watch, 1, Remover, 99, Now.AddSeconds(5)));
         _running.Clear();
-        _running[2] = Now.UtcDateTime.AddSeconds(40);
-        Assert.False(Covers(watch, 2, Remover, 99, Now.AddSeconds(40)));
-
-        // Never started, or running for too long.
-        watch.Begin("Old", Remover, Now);
         _running[2] = Now.UtcDateTime.AddMinutes(3);
         Assert.False(Covers(watch, 2, Remover, 99, Now.AddMinutes(3)));
-        watch.Begin("Old", Remover, Now);
+
+        // Never started, or running for too long.
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
+        _running[2] = Now.UtcDateTime.AddMinutes(3);
+        Assert.False(Covers(watch, 2, Remover, 99, Now.AddMinutes(3)));
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
         _running[2] = Now.UtcDateTime.AddSeconds(1);
         Assert.True(Covers(watch, 2, Remover, 99, Now.AddSeconds(1)));
         Assert.False(Covers(watch, 2, Remover, 99, Now + UninstallWatch.Longest + TimeSpan.FromSeconds(1)));
@@ -201,7 +241,7 @@ public class UninstallTests
     public void WindowsInstallerCanTakeItsTime()
     {
         var watch = new UninstallWatch();
-        watch.Begin("Old", @"C:\Windows\System32\msiexec.exe", Now);
+        watch.Begin("Old", @"C:\Windows\System32\msiexec.exe", Now, Now.UtcDateTime);
         _running[5] = Now.UtcDateTime.AddSeconds(1);
         watch.NoteStarted(5, _running[5], Now.AddSeconds(1));
         _running[6] = Now.UtcDateTime.AddMinutes(4);
@@ -209,11 +249,57 @@ public class UninstallTests
     }
 
     [Fact]
+    public void OnceItHasStartedAnotherCopyIsNotPartOfIt()
+    {
+        var watch = new UninstallWatch();
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
+        _running[1] = Now.UtcDateTime.AddSeconds(1);
+        watch.NoteStarted(1, _running[1], Now.AddSeconds(1));
+        _running[2] = Now.UtcDateTime.AddSeconds(3);
+        Assert.False(Covers(watch, 2, Remover, 99, Now.AddSeconds(3)));
+        Assert.True(Covers(watch, 1, Remover, 99, Now.AddSeconds(3), onNoList: false));
+        Assert.True(Covers(watch, 2, Remover, 1, Now.AddSeconds(3), onNoList: false)); // Unless it started that itself.
+        // Saying so again changes nothing.
+        _running[3] = Now.UtcDateTime.AddSeconds(4);
+        watch.NoteStarted(3, _running[3], Now.AddSeconds(4));
+        Assert.False(Covers(watch, 3, Remover, 99, Now.AddSeconds(4)));
+    }
+
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(10)]
+    public void AWrongClockChangesNothing(int minutes)
+    {
+        var watch = new UninstallWatch();
+        var clock = Now.UtcDateTime.AddMinutes(minutes);
+        watch.Begin("Old", Remover, Now, clock);
+        _running[1] = clock.AddSeconds(1);
+        Assert.True(Covers(watch, 1, Remover, 99, Now.AddSeconds(1)));
+        watch.NoteStarted(1, _running[1], Now.AddSeconds(1));
+        Assert.True(Covers(watch, 1, Remover, 99, Now.AddSeconds(2)));
+    }
+
+    [Fact]
+    public void WindowsQuestionCanBeLeftOpen()
+    {
+        var watch = new UninstallWatch();
+        watch.Begin("Old", Remover, Now, Now.UtcDateTime);
+        _running[9] = Now.UtcDateTime.AddMinutes(3);
+        Assert.False(Covers(watch, 9, @"C:\x\y.exe", 99, Now.AddMinutes(3)));
+        _running[1] = Now.UtcDateTime.AddMinutes(6);
+        watch.NoteStarted(1, _running[1], Now.AddMinutes(6));
+        Assert.True(Covers(watch, 1, Remover, 99, Now.AddMinutes(6)));
+        Assert.True(watch.On);
+        watch.End();
+        Assert.False(watch.On);
+    }
+
+    [Fact]
     public void OnlyWhoBeganItCanSayMore()
     {
         var watch = new UninstallWatch();
         Assert.False(watch.Is(null));
-        var id = watch.Begin("Old", null, Now);
+        var id = watch.Begin("Old", null, Now, Now.UtcDateTime);
         Assert.True(watch.Is(id) && !watch.Is("x") && !watch.Is(null));
         watch.Finish();
         Assert.False(watch.Is(id));

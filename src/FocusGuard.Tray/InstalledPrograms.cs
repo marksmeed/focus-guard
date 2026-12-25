@@ -59,7 +59,8 @@ internal static class InstalledPrograms
         if (Text("DisplayName")?.Trim() is not { Length: > 0 } name || key.Equals("FocusGuard", StringComparison.OrdinalIgnoreCase) || On("SystemComponent") || On("NoRemove") || Text("ParentKeyName") is not null) return null;
         if (Uninstall.Command(Text("UninstallString"), On("WindowsInstaller"), key, Path.Combine(windows, "System32"), File.Exists) is not var (file, arguments)) return null;
         var icon = Text("DisplayIcon")?.Trim().Trim('"').Split(',')[0].Trim('"');
-        var folders = new[] { Text("InstallLocation"), FolderOf(icon), FolderOf(file) }.Select(f => Uninstall.OwnFolder(f, shared))
+        // A launcher's own folder isn't the folder of the games it removes.
+        var folders = (arguments.Contains("://", StringComparison.Ordinal) ? new[] { Text("InstallLocation") } : new[] { Text("InstallLocation"), FolderOf(icon), FolderOf(file) }).Select(f => Uninstall.OwnFolder(f, shared))
             .Where(f => f is not null && !(f + "\\").StartsWith(windows + "\\", StringComparison.OrdinalIgnoreCase)).Select(f => f!).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         return new(name, Text("Publisher")?.Trim(), folders, file, arguments);
     }
@@ -111,6 +112,12 @@ internal static class InstalledPrograms
             foreach (var part in new[] { "-NoProfile", "-NonInteractive", "-Command", $"$ProgressPreference = 'SilentlyContinue'; Remove-AppxPackage -Package '{package}'" }) start.ArgumentList.Add(part);
         }
         // Through the shell, so that Windows asks when it needs an administrator.
+        else if (program.OneAccount)
+        {
+            // For this account alone, so it never needs an administrator.
+            start = new(program.File, program.Arguments) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(program.File) };
+            start.Environment["__COMPAT_LAYER"] = "RunAsInvoker";
+        }
         else start = new(program.File, program.Arguments) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(program.File) };
         try { return Process.Start(start) ?? throw new InvalidOperationException("It didn’t start."); }
         catch (Win32Exception ex) when (ex.NativeErrorCode == 1223) { return null; }

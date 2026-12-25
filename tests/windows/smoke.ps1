@@ -393,12 +393,15 @@ $id = $reply.uninstallId
 Check 'uninstalling: a parent can begin it' ($reply.ok -and $id) "$($reply.error)"
 $remove = Start-Process "$scan\old\remove.exe" -ArgumentList "`"$scan\old\part.exe`"" -PassThru -WindowStyle Hidden
 Send-FocusGuard @{ command = 'uninstallStarted'; uninstallId = $id; processId = $remove.Id } | Out-Null
+# Another copy, which the panel didn't start.
+$null = Start-Process "$scan\old\remove.exe" -ArgumentList "`"$scan\old\part.exe`"" -PassThru -WindowStyle Hidden
 $other = Start-Process "$scan\other.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
-for ($i = 0; $i -lt 60 -and -not $other.HasExited; $i++) { Start-Sleep 1 }
+Start-Sleep 2
+for ($i = 0; $i -lt 60 -and (-not $other.HasExited -or @(Get-Process part -ErrorAction SilentlyContinue).Count -gt 1); $i++) { Start-Sleep 1 }
 Start-Sleep 5
 $part = @(Get-Process part -ErrorAction SilentlyContinue)
 Check 'uninstalling: another program is still closed' $other.HasExited
-Check 'uninstalling: what the uninstaller started stays open' ($remove.HasExited -and $part.Count -eq 1) "uninstaller ended: $($remove.HasExited), parts: $($part.Count), after $i s"
+Check 'uninstalling: only what that uninstaller started stays open' ($remove.HasExited -and $part.Count -eq 1) "uninstaller ended: $($remove.HasExited), parts: $($part.Count), after $i s"
 $reply = Send-FocusGuard @{ command = 'uninstallEnded'; uninstallId = 'wrong'; enabled = $true }
 Check 'uninstalling: nobody else can say that it has gone' (-not $reply.ok)
 $part | Stop-Process -Force

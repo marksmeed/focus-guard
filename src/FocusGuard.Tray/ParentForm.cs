@@ -992,7 +992,7 @@ internal sealed class ParentForm : ChromeForm
         if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "Sent. Thank you.");
     }
 
-    /// <summary>One at a time: the service lets one uninstaller through.</summary>
+    /// <summary>One at a time, until its message is closed: the service lets one uninstaller through.</summary>
     private bool _uninstalling;
 
     /// <summary>Asks, opens the app's own uninstaller, and sees whether the app has gone.</summary>
@@ -1012,7 +1012,7 @@ internal sealed class ParentForm : ChromeForm
     private async Task UninstallNowAsync(UninstallOffer offer)
     {
         var program = offer.Program;
-        var begun = await SendFoundAsync(new IpcRequest { Command = IpcCommands.Uninstalling, ItemName = offer.Name, ExePath = program.Package is null ? program.File : null });
+        var begun = await SendFoundAsync(new IpcRequest { Command = IpcCommands.Uninstalling, ItemName = offer.Name, ExePath = program.Package is null && !program.ByLauncher ? program.File : null });
         if (IsDisposed) return;
         if (!begun.Ok || begun.UninstallId is not { } id) { ShowMessage(false, begun.Error ?? "The uninstaller couldn’t be opened."); return; }
         System.Diagnostics.Process? process = null;
@@ -1020,7 +1020,6 @@ internal sealed class ParentForm : ChromeForm
         // Not on this thread: it waits for as long as Windows' question about changes to the PC is open.
         try { process = await Task.Run(() => InstalledPrograms.Start(program)); }
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { error = ex.Message; }
-        using var _ = process;
         if (process is null)
         {
             await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallEnded, UninstallId = id, Enabled = false });
@@ -1039,7 +1038,12 @@ internal sealed class ParentForm : ChromeForm
             waiting.ShowDialog(this);
         }
         // The parent may have closed that while the uninstaller is still open, and the panel may have locked.
-        if (!IsDisposed && !IsLocked && !gone.IsCompleted) ShowMessage(true, $"{offer.Name} is still on this PC. If its uninstaller is open, you can finish it.");
+        if (!gone.IsCompleted)
+        {
+            if (!IsDisposed && !IsLocked) ShowMessage(true, $"{offer.Name} is still on this PC. If its uninstaller is open, you can finish it.");
+            _ = LookAgainAsync();
+            return;
+        }
         var hasGone = await gone;
         if (IsDisposed || IsLocked) return;
         await _apps.LoadAsync();
@@ -1047,11 +1051,18 @@ internal sealed class ParentForm : ChromeForm
         if (!hasGone) { ShowMessage(false, $"{offer.Name} is still on this PC."); return; }
         using var news = UninstallNews.Gone(offer);
         news.ShowDialog(this);
+
+        // Quietly, and only if it did go: the parent has moved on.
+        async Task LookAgainAsync()
+        {
+            if (await gone && !IsDisposed && !IsLocked) await _apps.LoadAsync();
+        }
     }
 
     /// <summary>Looks at Windows' list until the app has gone, and tells the service. It goes on when the panel has locked.</summary>
     private static async Task<bool> WaitUntilGoneAsync(InstalledProgram program, System.Diagnostics.Process process, string id)
     {
+        using var started = process;
         for (var until = DateTime.UtcNow + UninstallWatch.Longest; DateTime.UtcNow < until; await Task.Delay(1000))
         {
             // Many uninstallers end at once and leave the work to a copy, so only for a Store app does the end mean that it is over.

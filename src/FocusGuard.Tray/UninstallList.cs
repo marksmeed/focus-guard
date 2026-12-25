@@ -179,7 +179,10 @@ internal sealed class UninstallDialog : StyledDialog
         : base("FocusGuard", $"Uninstall {offer.Name}?", Theme.Glyph.Apps, offer.Game ? Theme.Warn : Theme.Accent, offer.Game ? Theme.WarnBg : Theme.AccentLight, Wide)
     {
         StartPosition = FormStartPosition.CenterParent;
-        if (offer.Program.Publisher is { Length: > 0 } maker) Say($"From {maker}", Theme.Hint, Theme.TextSecondary);
+        // What will go is what Windows lists, so its name is always there when ours is another.
+        var from = offer.Program.Publisher is { Length: > 0 } maker ? $"rom {maker}" : null;
+        if (offer.Program.Package is null && !offer.Program.Name.Equals(offer.Name, StringComparison.CurrentCultureIgnoreCase)) Say($"Windows lists it as “{offer.Program.Name}”{(from is null ? "" : ", f" + from)}.", Theme.Hint, Theme.TextSecondary);
+        else if (from is not null) Say("F" + from, Theme.Hint, Theme.TextSecondary);
         if (offer.Game)
         {
             var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = new Padding(12, 10, 12, 10), Margin = new Padding(0, 2, 0, 10), MinimumSize = new Size(Wide - 48, 0) };

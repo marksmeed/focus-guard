@@ -870,7 +870,8 @@ public sealed class PipeServer : BackgroundService
                 return IpcResponse.Fail("FocusGuard can’t be uninstalled here. Use Windows Settings, under Apps.");
         }
         var name = request.ItemName.Trim();
-        var id = _runtime.Uninstalling.Begin(name.Length > 100 ? name[..100] : name, request.ExePath, now);
+        var id = _runtime.Uninstalling.Begin(name.Length > 100 ? name[..100] : name, request.ExePath, now, DateTime.UtcNow);
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, name, request.ExePath is { } opened ? $"Uninstaller opened: {Path.GetFileName(opened)}" : "Uninstall started at this PC"));
         _log.LogInformation("A parent is uninstalling {Name} with {File}", name, request.ExePath ?? "Windows");
         return new IpcResponse { Ok = true, UninstallId = id };
     }
