@@ -647,12 +647,10 @@ internal static class Program
                 SaveWindow("cover-stuck-pin-off" + name, cover);
                 cover.Finish();
             }
-            // Windows' scaling at 150%, with the bigger fonts that come with it.
+            // Windows' scaling at 150%: PcCover sizes its own buttons from the zoom, so the fonts and widths stay in step.
             using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
             {
-                void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
                 cover.Show();
-                Bigger(cover);
                 SaveWindow("cover-stuck-150" + name, cover);
                 ButtonsFit("cover-stuck-150" + name, cover);
                 cover.Finish();

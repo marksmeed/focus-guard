@@ -331,12 +331,19 @@ internal sealed class PcCover : Form
         var y = _lock.Top - Px(16) - tall;
         if (_reason == PcLockReason.Stuck)
         {
-            // Four buttons in one centred row: close the app, ask a parent, parent is here, sign out.
+            // Four buttons: close the app, ask a parent, parent is here, sign out. One centred row when they fit, otherwise
+            // two rows of two (a long app name, a small screen or 150% can make one row too wide).
             var row = new[] { _closeApp, _askForMore, _parent, _signOut };
             foreach (var button in row) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(22), tall);
             var total = row.Sum(b => b.Width) + gap * (row.Length - 1);
-            var x = main.X + (main.Width - total) / 2;
-            foreach (var button in row) { button.Location = new Point(x, y); x += button.Width + gap; }
+            void Place(SkyButton[] buttons, int rowY)
+            {
+                var w = buttons.Sum(b => b.Width) + gap * (buttons.Length - 1);
+                var x = main.X + (main.Width - w) / 2;
+                foreach (var button in buttons) { button.Location = new Point(x, rowY); x += button.Width + gap; }
+            }
+            if (total <= main.Width - Px(48) * 2) Place(row, y);
+            else { Place(new[] { _closeApp, _askForMore }, y - tall - gap); Place(new[] { _parent, _signOut }, y); }
         }
         else
         {
