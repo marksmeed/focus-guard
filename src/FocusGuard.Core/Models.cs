@@ -266,7 +266,7 @@ public sealed record LimiterConfig
     /// <summary>Keep the words searched for on Google, Bing and YouTube in that list too. Off unless a parent turns it on.</summary>
     public bool SearchWordsOn { get; init; }
 
-    /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results, and other search engines are blocked. On by default.</summary>
+    /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results, and most other search engines are blocked. On by default.</summary>
     public bool SafeSearchOn { get; init; } = true;
 
     /// <summary>With the website rules on, Google shows no AI answers (see <see cref="NoAiAnswers"/>). Off by default, because it also closes Incognito windows.</summary>

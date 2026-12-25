@@ -118,7 +118,7 @@ internal sealed class WebsitesPage : UserControl
             browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             browserCards.Controls.Add(SwitchCard(toggle, name, hint, margin));
         }
-        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results.\nOther search engines are blocked unless you allow them.", new Padding(0, 0, 0, 8));
+        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results.\nMost other search engines are blocked unless you allow them.", new Padding(0, 0, 0, 8));
         _safeSearch.AccessibleName = "Safe search";
         _safeSearch.Toggled += async (_, _) =>
         {

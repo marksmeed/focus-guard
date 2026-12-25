@@ -33,6 +33,18 @@ public sealed class SiteWatch
     private readonly Dictionary<string, DateTimeOffset> _allowedAt = new(StringComparer.Ordinal);
     private readonly Dictionary<string, DateTimeOffset> _blockedAt = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// What a page is followed and asked for by: its rule, or the site it is part of. Search such as search.yahoo.com can be
+    /// blocked by itself, so it is a site of its own and doesn't take Yahoo Mail with it.
+    /// </summary>
+    public static string IdOf(Decision decision, string page) => decision.Rule?.Id ?? SiteNames.IdFor(SiteOf(page));
+
+    private static string SiteOf(string page)
+    {
+        var host = SiteNames.HostOf(page);
+        return SafeSearch.NotCoveredEntry(host) ?? SiteNames.MainSite(host);
+    }
+
     /// <summary>Called every couple of seconds with every site showing in a browser window (possibly none).</summary>
     public SiteScan Check(RuleEngine engine, IEnumerable<string> hosts, DateTimeOffset now,
         Func<string, DateTimeOffset?> latestRequestAt, Func<string, string, bool> wantsCloseNow)
@@ -42,7 +54,7 @@ public sealed class SiteWatch
         foreach (var host in hosts.Distinct())
         {
             var decision = engine.EvaluateSite(host, now);
-            var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
+            var id = IdOf(decision, host);
             if (!checkedKeys.TryGetValue(id, out var result))
                 checkedKeys[id] = result = CheckOne(engine, host, id, decision, now, latestRequestAt, wantsCloseNow, scan);
             scan.Verdicts.Add(new SiteVerdict(host, result.Allowed, result.CloseNow, result.Allowed && engine.ListGroupOf(host) is not null));
@@ -56,7 +68,7 @@ public sealed class SiteWatch
     private (bool Allowed, bool CloseNow) CheckOne(RuleEngine engine, string host, string id, Decision decision, DateTimeOffset now,
         Func<string, DateTimeOffset?> latestRequestAt, Func<string, string, bool> wantsCloseNow, SiteScan scan)
     {
-        var name = decision.Rule?.Name is { Length: > 0 } n ? n : SiteNames.Display(SiteNames.MainSite(SiteNames.HostOf(host)));
+        var name = decision.Rule?.Name is { Length: > 0 } n ? n : SiteNames.Display(SiteOf(host));
         if (decision.Allowed)
         {
             _allowedAt[id] = now;

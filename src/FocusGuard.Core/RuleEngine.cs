@@ -237,7 +237,7 @@ public sealed class RuleEngine
 
     /// <summary>Safe search is on and doesn't cover this search engine. Only for sites a parent has no rule for.</summary>
     private bool LacksSafeSearch(string host) =>
-        _config.WebsitesOn && _config.SafeSearchOn && SafeSearch.NotCovered.Any(d => SiteNames.IsUnder(host, d));
+        _config.WebsitesOn && _config.SafeSearchOn && SafeSearch.NotCoveredEntry(host) is not null;
 
     /// <summary>What a parent's rule or another ready-made group says about the site an AI helper is on, or null when nothing does.</summary>
     private Decision? WithoutAiGroup(string host, DateTimeOffset at, DateTimeOffset from)

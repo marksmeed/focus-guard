@@ -35,9 +35,13 @@ public static class SafeSearch
     /// </summary>
     public static IReadOnlyList<string> NotCovered { get; } = new[]
     {
-        "ask.com", "baidu.com", "dogpile.com", "ecosia.org", "metager.org", "mojeek.com", "presearch.com", "qwant.com", "search.aol.com",
-        "search.brave.com", "search.yahoo.com", "startpage.com", "ya.ru", "yandex.com", "yandex.ru",
+        "ask.com", "baidu.com", "dogpile.com", "ecosia.org", "metager.de", "metager.org", "mojeek.com", "presearch.com", "qwant.com",
+        "search.aol.co.uk", "search.aol.com", "search.brave.com", "search.lycos.com", "search.yahoo.co.jp", "search.yahoo.com", "startpage.com",
+        "webcrawler.com", "ya.ru", "yandex.by", "yandex.com", "yandex.com.tr", "yandex.kz", "yandex.ru", "yandex.uz", "yep.com",
     };
+
+    /// <summary>The entry above that an address belongs to, or null.</summary>
+    public static string? NotCoveredEntry(string host) => NotCovered.FirstOrDefault(d => SiteNames.IsUnder(host, d));
 
     /// <summary>Where to connect for this site's safe results, or null for a site without such an address.</summary>
     public static string? HostFor(string host) => Safe.GetValueOrDefault(host.TrimEnd('.'));

@@ -76,6 +76,50 @@ public class SafeSearchTests
         }
     }
 
+    [Theory]
+    [InlineData("uk.search.yahoo.com", "mail.yahoo.com")]
+    [InlineData("mail.yahoo.com", "uk.search.yahoo.com")]
+    [InlineData("search.brave.com", "brave.com")]
+    [InlineData("brave.com", "search.brave.com")]
+    public void Closing_a_search_page_leaves_the_rest_of_its_site_open(string first, string second)
+    {
+        var watch = new SiteWatch();
+        var config = Config(Group.Always) with { SafeSearchOn = false };
+        SiteScan Scan(LimiterConfig c, int seconds, LimiterState? s = null) =>
+            watch.Check(new RuleEngine(c, s ?? new(), TimeZoneInfo.Utc, Lists), new[] { first, second }, Noon.AddSeconds(seconds), _ => null, (_, _) => false);
+
+        Assert.All(Scan(config, 0).Verdicts, v => Assert.True(v.Allowed));
+        config = config with { SafeSearchOn = true };
+        var closing = Scan(config, 2); // Both were open, so the search page gets its countdown.
+        var search = first.Contains("search") ? first : second;
+        var id = SiteNames.IdFor(SafeSearch.NotCoveredEntry(search)!);
+        Assert.Equal(id, Assert.Single(closing.ClosingSoon).RuleId);
+        Assert.Equal(search, Assert.Single(closing.Verdicts, v => !v.Allowed).Page);
+
+        // Asking uses that id, and a yes opens the search page.
+        var unlocked = new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.UnlockItem, RuleId = id, Until = Noon.AddHours(1) } } };
+        Assert.All(Scan(config, 4, unlocked).Verdicts, v => Assert.True(v.Allowed));
+        Assert.DoesNotContain(SafeSearch.NotCoveredEntry(search)!, Build(config, unlocked).Blocklist);
+    }
+
+    [Theory]
+    [InlineData(false, Group.Blocked)]
+    [InlineData(false, Group.Always)]
+    [InlineData(true, Group.Blocked)]
+    [InlineData(true, Group.Always)]
+    public void Allowing_part_of_one_opens_that_part_in_the_browser(bool freeTime, Group unlisted)
+    {
+        var free = new List<Override>();
+        if (freeTime) free.Add(new Override { Kind = OverrideKind.FreeTime, Until = Noon.AddHours(1) });
+        var byRule = Build(SiteRules.Set(Config(unlisted), "uk.search.yahoo.com", Group.Always), new LimiterState { Overrides = free });
+        var byUnlock = Build(Config(unlisted), new LimiterState { Overrides = new(free) { new Override { Kind = OverrideKind.UnlockItem, RuleId = "site:uk.search.yahoo.com", Until = Noon.AddHours(1) } } });
+        foreach (var policy in new[] { byRule, byUnlock })
+        {
+            Assert.Contains("search.yahoo.com", policy.Blocklist);
+            Assert.Contains("uk.search.yahoo.com", policy.Allowlist);
+        }
+    }
+
     [Fact]
     public void Allowing_ai_helpers_does_not_open_a_search_engine_it_does_not_cover()
     {
