@@ -21,8 +21,10 @@ public static class BrowserPolicies
     {
         var changed = false;
         Exception? failed = null;
+        // Beside a blocklist the allowlist always has an entry, so the browsers read this one.
+        IReadOnlyList<string> allowed = policy.Allowlist.Count == 0 && policy.Blocklist.Count > 0 ? new[] { "about:*" } : policy.Allowlist;
         foreach (var browser in Browsers.PolicyKeys)
-            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.Blocklist), ("URLAllowlist", policy.Allowlist) })
+            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.Blocklist), ("URLAllowlist", allowed) })
             {
                 // What the PC already blocked stays blocked, unless a parent has said otherwise about the same site.
                 try { changed |= SetList(browser, name, wanted, own => name == "URLBlocklist" ? own.Except(policy.Allowlist) : own.Take(0)); }
