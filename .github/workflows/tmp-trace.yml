@@ -4,8 +4,17 @@ on:
     branches: [claude/project-thread-0igmqz]
 jobs:
   trace:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: on, args: "-Blocking On" }
+          - { name: off, args: "-Blocking Off" }
+          - { name: nobody, args: "-Blocking NobodyLimited" }
+          - { name: defender, args: "-Blocking On -Defender" }
+    name: ${{ matrix.name }}
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -24,8 +33,8 @@ jobs:
           dotnet tool install -g dotnet-trace
       - name: Many programs
         shell: pwsh
-        timeout-minutes: 20
-        run: ./tests/windows/many-programs.ps1 -Build out/FocusGuard -Trace out/trace
+        timeout-minutes: 8
+        run: ./tests/windows/many-programs.ps1 -Build out/FocusGuard -Trace out/trace ${{ matrix.args }}
       - if: always()
         shell: pwsh
         run: |
@@ -36,5 +45,5 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: trace
+          name: trace-${{ matrix.name }}
           path: out/trace

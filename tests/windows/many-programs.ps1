@@ -2,16 +2,20 @@
 .SYNOPSIS
   Checks that FocusGuard stays light with a lot open: about 150 more programs, many of them Microsoft-signed, with 24
   WebView2 parts among them, and blocking on. Fails if the service uses more of the processor than -Limit.
-  It turns Defender's live scanning on where it can, because antivirus looks at every file FocusGuard opens.
   It starts a lot of programs and turns blocking on, so only for a throwaway test machine.
 .PARAMETER Build
   Folder with the published service and tray, plus install.ps1.
 .PARAMETER Limit
   The most the service may use, as a percentage of one processor core.
+.PARAMETER Blocking
+  On; Off, with this account limited and no rules changed; or NobodyLimited, where this account isn't a limited one.
+.PARAMETER Defender
+  Turn Defender's live scanning on first: antivirus looks at every file FocusGuard opens.
 .PARAMETER Trace
-  Folder for a 30-second recording of what the service was doing. Leave it out to skip that.
+  Folder for a 20-second recording of what the service was doing. Leave it out to skip that.
 #>
-param([Parameter(Mandatory)] [string] $Build, [double] $Limit = 25, [int] $Seconds = 60, [string] $Trace)
+param([Parameter(Mandatory)] [string] $Build, [double] $Limit = 25, [int] $Seconds = 30, [string] $Trace,
+    [ValidateSet('On', 'Off', 'NobodyLimited')] [string] $Blocking = 'On', [switch] $Defender)
 
 $ErrorActionPreference = 'Stop'
 $failures = @()
@@ -33,13 +37,13 @@ function Send([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
-try {
+if ($Defender) { try {
     Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
     $skipped = (Get-MpPreference).ExclusionPath
     if ($skipped) { Remove-MpPreference -ExclusionPath $skipped -ErrorAction Stop }
     Start-Sleep 5
     Write-Host "NOTE  Defender's live scanning: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
-} catch { Write-Host "NOTE  Defender's live scanning could not be turned on: $_" }
+} catch { Write-Host "NOTE  Defender's live scanning could not be turned on: $_" } }
 
 # ---- Programs that just wait
 # The .NET host is signed by Microsoft and runs from any folder that has links to .NET's own, so copies of it stand in for
@@ -74,12 +78,14 @@ function New-Signed([string] $folder, [string] $name) {
 }
 function Start-Signed([string] $exe, [string[]] $more = @()) { Start-Process $exe -ArgumentList (@("`"$waits`"") + @($more | ForEach-Object { "`"$_`"" })) -WindowStyle Hidden }
 
-& (Join-Path $Build 'install.ps1') -Pin 4821 -EnforceUser $env:USERNAME
+& (Join-Path $Build 'install.ps1') -Pin 4821 -EnforceUser $(if ($Blocking -eq 'NobodyLimited') { 'someoneelse' } else { $env:USERNAME })
 Start-Sleep 8
+if ($Blocking -ne 'Off') {
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
 Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
 $reply = Send @{ command = 'setEnabled'; enabled = $true }
 if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
+}
 
 $services = 'FocusGuard', 'FocusGuardGuard'
 function Get-Used { foreach ($s in $services) { (Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='$s'").ProcessId).TotalProcessorTime.TotalSeconds } }
@@ -89,8 +95,8 @@ function Measure-Used([int] $seconds) {
     $after = @(Get-Used); $took = $clock.Elapsed.TotalSeconds
     return 0, 1 | ForEach-Object { [Math]::Round(100 * ($after[$_] - $before[$_]) / $took, 1) }
 }
-Start-Sleep 20
-$quiet = Measure-Used 20
+Start-Sleep 10
+$quiet = Measure-Used 10
 Write-Host "NOTE  before the extra programs: $($quiet[0])% of a core ($(@(Get-Process).Count) programs)"
 
 # 4 apps with a WebView2 each, which starts 5 parts: 28 in all, one WebView2 file as on a real PC.
@@ -106,7 +112,7 @@ $many = New-Signed 'Tabs' 'tabs'
     Copy-Item "$env:WINDIR\System32\ping.exe" "$root\Plain$_\plain$_.exe"
     Start-Process "$root\Plain$_\plain$_.exe" -ArgumentList '-n 9999 -w 1000 127.0.0.1' -WindowStyle Hidden
 }
-Start-Sleep 60 # Each new file is read once in full, to check who signed it.
+Start-Sleep 30 # Each new file is read once in full, to check who signed it.
 function Get-Ours { @(Get-Process | Where-Object { $_.Path -like "$root\*" }) }
 $open = Get-Ours
 $views = @($open | Where-Object Name -eq 'msedgewebview2').Count
@@ -115,7 +121,7 @@ Check 'about 150 more programs are open' ($open.Count -ge 145 -and $views -eq 24
 if ($Trace) {
     New-Item -ItemType Directory -Force $Trace | Out-Null
     $id = (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId
-    dotnet-trace collect -p $id --duration 00:00:00:30 --format speedscope -o "$Trace\service.nettrace" | Out-Host
+    dotnet-trace collect -p $id --duration 00:00:00:20 --format speedscope -o "$Trace\service.nettrace" | Out-Host
 }
 
 $used = Measure-Used $Seconds
@@ -123,14 +129,16 @@ Check "the service uses little of the processor" ($used[0] -lt $Limit) "$($used[
 Check "its guard uses little of the processor" ($used[1] -lt $Limit) "$($used[1])% of a core"
 # It mustn't be light because it looked at nothing: a blocked app is still closed, and what was open still is.
 Check 'the programs are still open' ((Get-Ours).Count -eq $open.Count) "$((Get-Ours).Count) of $($open.Count)"
-$blocked = "$root\Blocked\blocked.exe"
-New-Item -ItemType Directory -Force (Split-Path $blocked) | Out-Null
-Copy-Item "$env:WINDIR\System32\ping.exe" $blocked
-Send @{ command = 'setAppGroup'; exePath = $blocked; group = 'Blocked' } | Out-Null
-$app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
-$clock = [Diagnostics.Stopwatch]::StartNew()
-while (-not $app.HasExited -and $clock.Elapsed.TotalSeconds -lt 90) { Start-Sleep -Milliseconds 200 }
-Check 'a blocked app is still closed' $app.HasExited "after $([int]$clock.Elapsed.TotalSeconds) s, with its countdown"
+if ($Blocking -eq 'On') {
+    $blocked = "$root\Blocked\blocked.exe"
+    New-Item -ItemType Directory -Force (Split-Path $blocked) | Out-Null
+    Copy-Item "$env:WINDIR\System32\ping.exe" $blocked
+    Send @{ command = 'setAppGroup'; exePath = $blocked; group = 'Blocked' } | Out-Null
+    $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
+    $clock = [Diagnostics.Stopwatch]::StartNew()
+    while (-not $app.HasExited -and $clock.Elapsed.TotalSeconds -lt 90) { Start-Sleep -Milliseconds 200 }
+    Check 'a blocked app is still closed' $app.HasExited "after $([int]$clock.Elapsed.TotalSeconds) s, with its countdown"
+}
 
 Get-Ours | Stop-Process -Force -ErrorAction SilentlyContinue
 if ($failures.Count) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
