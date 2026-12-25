@@ -779,7 +779,9 @@ internal static class Program
                 using (var picture = new Bitmap(menu.Width, menu.Height))
                 {
                     menu.DrawToBitmap(picture, new Rectangle(Point.Empty, menu.Size));
-                    picture.Save(Path.Combine(folder, "schedule-copy-menu.png"), ImageFormat.Png);
+                    var file = Path.Combine(folder, "schedule-copy-menu.png");
+                    picture.Save(file, ImageFormat.Png);
+                    Console.WriteLine($"SHOT schedule-copy-menu {Convert.ToBase64String(File.ReadAllBytes(file))}");
                 }
                 menu.Close();
                 menu.Items[0].PerformClick();
@@ -795,7 +797,9 @@ internal static class Program
             var wide = form.Size;
             form.Size = form.MinimumSize;
             SaveWindow("schedule-copied-narrow", form, check: false);
-            Check("schedule-copied-narrow", pages["schedule"]);
+            var copy = (FlatButton)Field("_copyTimes");
+            var name = ((TextBox)Field("_groupName")).Parent!;
+            Expect(copy.Parent!.ClientRectangle.Contains(copy.Bounds) && !copy.RectangleToScreen(copy.ClientRectangle).IntersectsWith(name.RectangleToScreen(name.ClientRectangle)), "the button fits beside the name in the narrowest window");
             form.Size = wide;
 
             Call("CopyTimesFrom", "tools");

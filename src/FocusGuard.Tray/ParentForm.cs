@@ -1891,7 +1891,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _groupSummary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, MaximumSize = new Size(640, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
     private readonly FlatButton _saveGroup = new("Save changes", FlatButton.Kind.Primary);
-    private readonly FlatButton _copyTimes = new("Copy from…");
+    private readonly FlatButton _copyTimes = new("Copy times from…") { Anchor = AnchorStyles.Right };
     private readonly Segmented _limit = new() { Width = 490 };
     private readonly ToolTip _limitTip = new();
     private readonly Segmented _weekendLimit = new() { Width = 490 };
@@ -1949,8 +1949,9 @@ internal sealed class ParentForm : ChromeForm
         new ToolTip().SetToolTip(allDay, "Fills the whole week. With no daily limit, the group is always allowed");
         _copyTimes.Click += (_, _) => { _idle.Reset(); CopyMenu().Show(_copyTimes, new Point(0, _copyTimes.Height)); };
         new ToolTip().SetToolTip(_copyTimes, "Uses another group's times and daily limits for this one");
-        presets.Controls.AddRange(new Control[] { clear, allDay, weekends, afterSchool, _copyTimes });
+        presets.Controls.AddRange(new Control[] { clear, allDay, weekends, afterSchool });
         top.Controls.Add(nameRow, 0, 0);
+        top.Controls.Add(_copyTimes, 1, 0); // Beside the name: the row of ready-made times is full in a narrow window.
 
         var limitRow = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 46, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
         _limitLabel.MinimumSize = new Size(100, 0);
