@@ -738,7 +738,6 @@ function askMinutes(current, done) {
     error, h('button', { class: 'primary' }, 'Use this time')));
 }
 
-/** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
 /** Pictures of websites' front pages, by PC and item. Kept only while the app is open. */
 const previews = new Map();
 const PREVIEW_AGAIN = 10 * 60_000;
@@ -789,6 +788,7 @@ function previewBox(target, rule) {
 /** One website, not a group of them. PCs from before pictures don't say they can take them. */
 const canPreview = rule => !!now()?.previews && (rule.startsWith('site:') || !!pc.data.sites?.sites.find(s => s.rule === rule));
 
+/** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
 function askCard(g) {
   const allow = m => busy(async () => {
     const yes = g.filter(r => !unticked.has(tickKey(r)));

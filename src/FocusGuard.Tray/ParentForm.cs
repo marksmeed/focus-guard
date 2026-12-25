@@ -2592,24 +2592,28 @@ internal sealed class ParentForm : ChromeForm
             Controls.AddRange(new Control[] { pic, name, detail, see, allow, TimeButton, decline });
             Layout += (_, _) =>
             {
-                var top = isSite ? (Height - decline.Height) / 2 : 9;
-                decline.Location = new Point(Width - decline.Width - 4, top);
-                TimeButton.Location = new Point(decline.Left - TimeButton.Width - 8, top);
-                allow.Location = new Point(TimeButton.Left - allow.Width - 8, top);
-                // A long name is cut short, never the time or the buttons.
+                // Across first: the buttons sit at the right, and a long name is cut short, never the time or the buttons.
+                decline.Left = Width - decline.Width - 4;
+                TimeButton.Left = decline.Left - TimeButton.Width - 8;
+                allow.Left = TimeButton.Left - allow.Width - 8;
                 var room = allow.Left - 8 - name.Left;
                 name.Size = new Size(Math.Clamp(isSite ? room : room - detail.Width, 40, nameSize.Width), nameSize.Height);
                 if (!isSite)
                 {
                     detail.Location = new Point(name.Right, 15);
+                    decline.Top = TimeButton.Top = allow.Top = 9;
                     return;
                 }
                 // A website has its page to see as well, so the time goes on a second line.
                 name.Top = 10;
-                pic.Top = (Height - pic.Height) / 2;
-                detail.Location = new Point(48, 32);
-                see.Location = detail.Width + 4 + see.Width <= room ? new Point(detail.Right + 4, 32) : new Point(48, detail.Bottom + 3);
-                Height = Math.Max(64, see.Bottom + 11);
+                detail.Location = new Point(48, name.Bottom + 2);
+                see.Location = detail.Width + 4 + see.Width <= room ? new Point(detail.Right + 4, detail.Top) : new Point(48, detail.Bottom + 3);
+                // The height is settled before anything is centred in it, as a size asked for inside Layout isn't laid out again.
+                var height = Math.Max(64, see.Bottom + 11);
+                if (Height != height) Height = height;
+                var top = (height - decline.Height) / 2;
+                decline.Top = TimeButton.Top = allow.Top = top;
+                pic.Top = (height - pic.Height) / 2;
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
         }
