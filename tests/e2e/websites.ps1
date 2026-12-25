@@ -695,6 +695,9 @@ Check 'No AI answers: Chrome opens' 30 { OpenPage 'example.com' }
 Check 'No AI answers: Chrome installs the extension by itself' 90 { ForcedInstalled }
 Open 'https://www.bing.com/search?q=volcano'
 Check 'No AI answers: Bing''s results are blocked' 30 { BlockedPage 'bing.com' }
+# The setting is written first and Windows tells Chrome about it afterwards. A page opened in between is blocked, and stays so until it's opened again.
+Start-Sleep 10
+Check 'No AI answers: Google stays open to Chrome' 1 { PlainAllowed }
 Open 'https://www.google.com/search?q=volcano'
 Check 'No AI answers: Google opens in Chrome' 40 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/' -and $_.title -and $_.title -notmatch '^(www\.)?google\.com$' } }
 Set-ItemProperty (Split-Path $installKey) -Name ExtensionSettings -Value "{`"$forced`":{`"installation_mode`":`"blocked`"}}"
