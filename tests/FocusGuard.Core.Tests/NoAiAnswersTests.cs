@@ -35,7 +35,7 @@ public sealed class NoAiAnswersTests : IDisposable
         Assert.Null(AiSites.BuiltIn.Extension);
         var policy = Build(On);
         Assert.Null(policy.NoAiExtension);
-        Assert.DoesNotContain("bing.com/search", policy.Blocklist);
+        Assert.DoesNotContain("bing.com", policy.Blocklist);
     }
 
     [Fact]
@@ -43,7 +43,7 @@ public sealed class NoAiAnswersTests : IDisposable
     {
         var config = On with { Rules = new() { new Rule { Id = "d", Name = "DuckDuckGo", Kind = RuleKind.Site, Domains = new() { "duckduckgo.com" }, Group = Group.Always } } };
         var policy = Build(config);
-        Assert.Contains("bing.com/search", policy.Blocklist);
+        Assert.Contains("bing.com", policy.Blocklist);
         Assert.Contains("duckduckgo.com", policy.Blocklist);
         Assert.DoesNotContain("duckduckgo.com", policy.Allowlist);
         Assert.Contains("duckduckgo.com", Build(config with { NoAiAnswersOn = false }).Allowlist);
@@ -54,7 +54,7 @@ public sealed class NoAiAnswersTests : IDisposable
     {
         var policy = Build(On, new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.FreeTime, Until = Noon.AddHours(1) } } });
         Assert.Equal(Id, policy.NoAiExtension);
-        Assert.Contains("bing.com/search", policy.Blocklist);
+        Assert.Contains("bing.com", policy.Blocklist);
         Assert.True(policy.IsNone);
     }
 
@@ -63,14 +63,16 @@ public sealed class NoAiAnswersTests : IDisposable
     {
         var config = On with { SiteDefaultGroup = Group.Blocked, Rules = new() { new Rule { Id = "g", Name = "Google", Kind = RuleKind.Site, Domains = new() { "google.com" }, Group = Group.Always } } };
         var before = Build(config);
-        Assert.Contains("google.com/search", before.BlocklistFor(Chrome));
+        Assert.Contains("www.google.com", before.BlocklistFor(Chrome));
+        Assert.Contains("www.google.com/maps", before.AllowlistFor(Chrome));
+        Assert.DoesNotContain("www.google.com", (before with { NoAiInstalled = new[] { Chrome } }).BlocklistFor(Chrome));
         Assert.DoesNotContain("www.google.com/search", before.AllowlistFor(Chrome));
         var after = before with { NoAiInstalled = new[] { Chrome } };
         Assert.Contains("google.com/search", after.BlocklistFor(Chrome)); // Other hosts, such as images.google.com.
         Assert.Contains("www.google.com/search", after.AllowlistFor(Chrome));
         Assert.DoesNotContain("www.google.com/search", after.AllowlistFor(Brave));
         // A country the extension doesn't know, and one that isn't allowed.
-        Assert.Contains("google.is/search", after.BlocklistFor(Chrome));
+        Assert.Contains("google.is", after.BlocklistFor(Chrome));
         Assert.DoesNotContain("www.google.is/search", after.AllowlistFor(Chrome));
         Assert.DoesNotContain("www.google.de/search", after.AllowlistFor(Chrome));
     }
@@ -98,8 +100,8 @@ public sealed class NoAiAnswersTests : IDisposable
     {
         var free = new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.FreeTime, Until = Noon.AddHours(1) } } };
         var lists = new SiteLists(new Dictionary<string, ulong[]> { ["porn"] = new[] { SiteLists.KeyOf("adult.example") } });
-        foreach (var config in new[] { On, On with { NoAiAnswersOn = false } })
-            Assert.Equal(new[] { "about:*" }, SitePolicy.Build(config, free, Noon, TimeZoneInfo.Utc, lists).AllowlistFor(Edge));
+        Assert.Equal(new[] { "about:*" }, SitePolicy.Build(On with { NoAiAnswersOn = false }, free, Noon, TimeZoneInfo.Utc, lists).AllowlistFor(Edge));
+        Assert.NotEmpty(SitePolicy.Build(On, free, Noon, TimeZoneInfo.Utc, lists).AllowlistFor(Edge));
         Assert.Empty(SitePolicy.None.AllowlistFor(Chrome));
     }
 
@@ -107,12 +109,14 @@ public sealed class NoAiAnswersTests : IDisposable
     [InlineData(null)]
     [InlineData("not json")]
     [InlineData("[1]")]
+    [InlineData("""{"zz, ABCDEFGHIJKLMNOPABCDEFGHIJKLMNOP":{"installation_mode":"removed"}}""")]
     [InlineData("""{"abcdefghijklmnopabcdefghijklmnop":{"installation_mode":"blocked"},"other":{"installation_mode":"allowed"}}""")]
     public void The_PCs_settings_for_other_extensions_stay(string? own)
     {
         using var all = System.Text.Json.JsonDocument.Parse(NoAiAnswers.ExtensionSettings(own, Id));
         Assert.Equal("force_installed", all.RootElement.GetProperty(Id).GetProperty("installation_mode").GetString());
         Assert.Equal(own?.Contains("other") == true, all.RootElement.TryGetProperty("other", out _));
+        Assert.DoesNotContain("removed", all.RootElement.GetRawText());
         // Reading back what was written changes nothing.
         Assert.Equal(all.RootElement.GetRawText(), NoAiAnswers.ExtensionSettings(all.RootElement.GetRawText(), Id));
     }
@@ -127,10 +131,19 @@ public sealed class NoAiAnswersTests : IDisposable
     public void The_profiles_in_use_are_the_ones_to_look_in(string localState, string expected) => Assert.Equal(expected, string.Join(",", NoAiAnswers.ProfilesInUse(localState)));
 
     [Fact]
+    public void A_browser_can_be_told_to_keep_its_profiles_elsewhere()
+    {
+        Assert.Equal(@"C:\My folder", NoAiAnswers.OwnProfiles(new[] { "chrome.exe", @"--user-data-dir=C:\My folder" }));
+        Assert.Null(NoAiAnswers.OwnProfiles(new[] { "chrome.exe", "--no-first-run" }));
+        Assert.True(NoAiAnswers.LeavesExtensionsOut(new[] { "chrome.exe", "--disable-extensions-except=x" }));
+        Assert.False(NoAiAnswers.LeavesExtensionsOut(new[] { "chrome.exe", "--disable-extensions" }));
+    }
+
+    [Fact]
     public void Edge_cannot_have_the_extension_so_it_cannot_search_Google()
     {
         var policy = Build(On);
-        Assert.Contains("google.co.uk/search", policy.BlocklistFor(Edge));
+        Assert.Contains("www.google.co.uk", policy.BlocklistFor(Edge));
         Assert.DoesNotContain("google.co.uk/search", Build(On with { NoAiAnswersOn = false }).BlocklistFor(Edge));
         Assert.False(NoAiAnswers.Installs(Edge));
         Assert.Empty(NoAiAnswers.PrivateWindows(Edge));

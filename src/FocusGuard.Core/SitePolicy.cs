@@ -69,16 +69,27 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>No website is restricted. The browsers' own games can still be off, and safe search on.</summary>
     public bool IsNone => !Blocklist.Except(Core.SafeSearch.OtherAddresses).Except(NoAiAnswers.OtherSearches).Any() && !ChecksLists;
 
-    /// <summary>The blocklist for one browser. Without AI answers, Google's results are blocked wherever the extension doesn't see to them.</summary>
-    public IReadOnlyList<string> BlocklistFor(string policyKey) => NoAiExtension is null ? Blocklist
-        : Blocklist.Union(NoAiAnswers.GoogleSites.Select(s => $"{s}/search")).Union(AiModeAddresses(NoAiAnswers.Handled.Select(s => "www." + s))).Order(StringComparer.Ordinal).ToList();
+    private bool HasExtension(string policyKey) => NoAiInstalled.Contains(policyKey);
+
+    /// <summary>
+    /// The blocklist for one browser. Without AI answers, Google is blocked wherever the extension doesn't see to it: a whole site
+    /// where that is possible, because one page can be written in several ways.
+    /// </summary>
+    public IReadOnlyList<string> BlocklistFor(string policyKey)
+    {
+        if (NoAiExtension is null) return Blocklist;
+        var google = NoAiAnswers.GoogleSites.Except(NoAiAnswers.Handled).Concat(NoAiAnswers.OtherHosts).Concat(NoAiAnswers.Handled.Select(s => $"{s}/search"));
+        google = HasExtension(policyKey) ? google.Concat(AiModeAddresses(NoAiAnswers.Handled.Select(s => "www." + s))) : google.Concat(NoAiAnswers.Handled.Select(s => "www." + s));
+        return Blocklist.Union(google).Order(StringComparer.Ordinal).ToList();
+    }
 
     /// <summary>
     /// The allowlist for one browser. Never empty beside a blocklist: the browsers would then go by a list from somewhere else on the PC.
     /// </summary>
     public IReadOnlyList<string> AllowlistFor(string policyKey)
     {
-        var allow = NoAiExtension is not null && NoAiInstalled.Contains(policyKey) ? Allowlist.Union(PlainGoogle.Select(s => $"www.{s}/search")).Order(StringComparer.Ordinal).ToList() : Allowlist;
+        var allow = NoAiExtension is null ? Allowlist
+            : Allowlist.Except(BlocklistFor(policyKey)).Union(PlainGoogle.SelectMany(s => HasExtension(policyKey) ? new[] { $"www.{s}/search" } : NoAiAnswers.NotSearch.Select(p => $"www.{s}{p}"))).Order(StringComparer.Ordinal).ToList();
         return allow.Count == 0 && BlocklistFor(policyKey).Count > 0 ? new[] { "about:*" } : allow;
     }
 

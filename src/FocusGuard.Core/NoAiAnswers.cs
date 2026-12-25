@@ -32,7 +32,8 @@ public static class NoAiAnswers
         JsonObject all;
         try { all = JsonNode.Parse(own ?? "{}") as JsonObject ?? new JsonObject(); all.Count.ToString(); }
         catch (Exception ex) when (ex is JsonException or ArgumentException) { all = new JsonObject(); }
-        all.Remove(id);
+        // One entry can be for several extensions, with commas between them.
+        foreach (var key in all.Select(e => e.Key).Where(k => k.Split(',').Any(part => part.Trim().Equals(id, StringComparison.OrdinalIgnoreCase))).ToList()) all.Remove(key);
         all[id] = new JsonObject { ["installation_mode"] = "force_installed", ["update_url"] = Store };
         return all.ToJsonString();
     }
@@ -59,12 +60,22 @@ public static class NoAiAnswers
     /// <summary>Where a browser keeps its profiles, under the account's local app data.</summary>
     public static string ProfilesFolder(string policyKey) => policyKey == @"BraveSoftware\Brave" ? @"BraveSoftware\Brave-Browser\User Data" : $@"{policyKey}\User Data";
 
+    /// <summary>The folder a browser was told to keep its profiles in, or null for the usual one.</summary>
+    public static string? OwnProfiles(IReadOnlyList<string> commandLine) =>
+        commandLine.Select(p => p.TrimStart('-', '/')).LastOrDefault(p => p.StartsWith("user-data-dir=", StringComparison.OrdinalIgnoreCase)) is { } found ? found["user-data-dir=".Length..].Trim('"') : null;
+
     /// <summary>Started with this, a browser leaves out every extension that isn't named after it.</summary>
     public static bool LeavesExtensionsOut(IEnumerable<string> commandLine) =>
         commandLine.Any(p => p.TrimStart('-', '/').StartsWith("disable-extensions-except", StringComparison.OrdinalIgnoreCase));
 
     /// <summary>The Google sites our extension works on, all with "www." in front. The same as in its manifest.</summary>
     public static IReadOnlyList<string> Handled { get; } = Sites("com co.uk ie de fr es it nl pl pt be at ch dk se no fi cz gr hu ro ca com.au co.nz co.in co.za com.br com.mx co.jp");
+
+    /// <summary>Other names Google's search answers to, which the extension doesn't work on.</summary>
+    internal static IReadOnlyList<string> OtherHosts { get; } = new[] { "images.google.com", "ipv4.google.com", "ipv6.google.com" };
+
+    /// <summary>What stays open on www.google.com while its search is blocked: maps, and the check that someone isn't a robot.</summary>
+    internal static IReadOnlyList<string> NotSearch { get; } = new[] { "/maps", "/recaptcha", "/sorry" };
 
     /// <summary>Every Google site with results.</summary>
     public static IReadOnlyList<string> GoogleSites { get; } = Handled.Union(Sites(
@@ -82,7 +93,7 @@ public static class NoAiAnswers
     /// <summary>Search engines with AI answers of their own, which the extension doesn't change.</summary>
     public static IReadOnlyList<string> OtherSearches { get; } = new[]
     {
-        "bing.com/copilotsearch", "bing.com/search", "duckduckgo.com", "ecosia.org", "qwant.com", "search.brave.com", "search.yahoo.com", "startpage.com",
+        "bing.com", "duckduckgo.com", "ecosia.org", "qwant.com", "search.brave.com", "search.yahoo.com", "startpage.com",
         "yandex.com",
     };
 

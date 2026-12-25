@@ -686,7 +686,7 @@ Check 'No AI answers: Incognito and Guest windows are off' 5 { (SafeSetting 'Inc
 StartBrowser $chrome 9225 @('https://example.com/')
 # Chrome's own profiles are where FocusGuard looks for the extension, so they get one too, in a window of their own.
 $ownData = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
-Check 'No AI answers: Google''s results are blocked until the extension is there' 5 { $key = Get-Item $blockKey; $key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'google.com/search' } }
+Check 'No AI answers: Google''s results are blocked until the extension is there' 5 { $key = Get-Item $blockKey; $key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'www.google.com' } }
 function PlainAllowed { $key = Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLAllowlist'; [bool]($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'www.google.com/search' }) }
 if (-not (Test-Path (Join-Path $ownData "Default\Extensions\$forced"))) { Check 'No AI answers: and not allowed yet' 1 { -not (PlainAllowed) } }
 Start-Process $chrome @('--no-first-run', '--no-default-browser-check', 'about:blank')

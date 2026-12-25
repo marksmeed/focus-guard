@@ -71,7 +71,8 @@ public sealed class BrowserPolicyService : BackgroundService
     }
 
     private readonly ExtensionCheck _extension = new();
-    private readonly Dictionary<int, DateTime?> _started = new();
+    /// <summary>Browsers seen running, with the folder each was told to keep its profiles in.</summary>
+    private readonly Dictionary<int, (DateTime? At, string? Browser, string? Folder)> _started = new();
 
     /// <summary>Sees which browsers have the extension against AI answers, and closes one started so that it leaves extensions out.</summary>
     private SitePolicy CheckExtension(SitePolicy policy, List<int> childSessions)
@@ -82,23 +83,29 @@ public sealed class BrowserPolicyService : BackgroundService
             _started.Clear();
             return policy;
         }
-        var (installed, waiting) = _extension.Look(id, childSessions);
-        _runtime.NoAiAnswersWaiting = waiting;
         var running = new HashSet<int>();
         foreach (var p in BrowserProcesses(childSessions))
             using (p)
             {
                 running.Add(p.Id);
                 var at = NativeMethods.GetProcessStart(p.Id);
-                if (_started.TryGetValue(p.Id, out var seen) && seen == at) continue; // The way it was started doesn't change.
+                if (_started.TryGetValue(p.Id, out var seen) && seen.At == at) continue; // The way it was started doesn't change.
                 if (NativeMethods.CommandLineParts(p.Id) is not { } parts) continue;
-                _started[p.Id] = at;
+                var folder = NoAiAnswers.OwnProfiles(parts);
+                _started[p.Id] = (at, folder is null ? null : BrowserFor(p), folder);
                 if (NoAiAnswers.LeavesExtensionsOut(parts) && Kill(p))
                     _runtime.Alert("browsers-closed", "Website rules", "A browser was started without its extensions, so it was closed");
             }
         foreach (var gone in _started.Keys.Except(running).ToList()) _started.Remove(gone);
+        var (installed, waiting) = _extension.Look(id, childSessions, _started.Values.Where(s => s.Browser is not null).Select(s => (s.Browser!, s.Folder!)).Distinct().ToList());
+        _runtime.NoAiAnswersWaiting = waiting;
         return policy with { NoAiInstalled = installed };
     }
+
+    /// <summary>Which rules a running browser reads. Google's build for testing has the same file name as Chrome.</summary>
+    private static string? BrowserFor(Process p) =>
+        NativeMethods.GetProcessPath(p.Id) is { } path && path.Contains("chrome-win", StringComparison.OrdinalIgnoreCase) ? @"Google\Chrome for Testing"
+        : Browsers.Controlled.FirstOrDefault(b => string.Equals(b.ExeName, p.ProcessName + ".exe", StringComparison.OrdinalIgnoreCase)).PolicyKey;
 
     private DateTimeOffset? _failingSince;
 

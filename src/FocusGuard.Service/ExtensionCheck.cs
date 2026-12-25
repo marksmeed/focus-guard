@@ -12,8 +12,9 @@ public sealed class ExtensionCheck
 {
     private readonly Dictionary<string, (DateTime At, IReadOnlyList<string> Profiles)> _profiles = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <param name="ownFolders">Folders that open browsers were told to use in place of the usual one.</param>
     /// <returns>The browsers (by policy key) that have it, and whether one that is open doesn't.</returns>
-    public (List<string> Installed, bool Waiting) Look(string id, IEnumerable<int> sessions)
+    public (List<string> Installed, bool Waiting) Look(string id, IEnumerable<int> sessions, IReadOnlyCollection<(string Browser, string Folder)> ownFolders)
     {
         var homes = sessions.Select(NativeMethods.GetSessionUserSid).OfType<string>().Distinct().Select(StartupItems.ProfileFolder).ToList();
         var installed = new List<string>();
@@ -21,6 +22,7 @@ public sealed class ExtensionCheck
         foreach (var browser in Browsers.PolicyKeys.Where(NoAiAnswers.Installs))
         {
             var used = homes.OfType<string>().Select(h => Path.Combine(h, "AppData", "Local", NoAiAnswers.ProfilesFolder(browser))).Where(Directory.Exists).ToList();
+            used.AddRange(ownFolders.Where(f => f.Browser == browser).Select(f => f.Folder));
             if (used.Count == 0 || homes.Contains(null)) continue;
             if (used.All(folder => Has(folder, id))) installed.Add(browser);
             else waiting |= IsOpen(browser);
@@ -37,6 +39,7 @@ public sealed class ExtensionCheck
 
     private bool Has(string folder, string id)
     {
+        if (folder.Length < 3 || folder[1] != ':' || !Path.IsPathFullyQualified(folder)) return false; // Only a folder on this PC.
         try
         {
             // A version of it, with its manifest: Chrome makes the folder first.

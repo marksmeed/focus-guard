@@ -28,6 +28,7 @@ const check = (name, ok, more = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     ['another country', 'http://www.google.co.uk/search?q=a', 'http://www.google.co.uk/search?q=a&udm=14'],
     ['AI Mode', `${g}/search?udm=50&q=a`, `${g}/search?q=a&udm=14`],
     ['AI Mode with another kind of result as well', `${g}/search?q=a&udm=2&udm=50`, `${g}/search?q=a&udm=14`],
+    ['the plain page for old phones', `${g}/xhtml?q=a`, `${g}/xhtml?q=a&udm=14`],
     ['two slashes', `${g}//search?q=a`, `${g}//search?q=a&udm=14`],
     ['AI Mode from the home page', `${g}/?q=a&udm=50`, `${g}/?q=a&udm=14`],
     ['an unknown kind of result', `${g}/search?q=a&udm=33`, `${g}/search?q=a&udm=14`],
@@ -37,6 +38,10 @@ const check = (name, ok, more = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  $
     ['Maps', `${g}/maps?q=a`, `${g}/maps?q=a`],
     ['another site', 'http://www.example.test/search?q=a', 'http://www.example.test/search?q=a'],
   ]) { const got = await at(from); check(name, got === to, got); }
+
+  check('a % in the words is fine', await at(`${g}/search?q=50%25&udm=14`) === `${g}/search?q=50%25&udm=14`);
+  await at(`${g}/maps`); // Google's own addresses never have a % here.
+  for (const part of ['%73earch', '/s%65arch', '%77ebhp']) { const got = await at(`${g}/${part}?q=a&udm=50`); check(`${part} doesn't open`, !got.includes('?q=a'), got); }
 
   // Chrome quietly drops a rule whose pattern is too big for it.
   for (const rule of JSON.parse(fs.readFileSync(path.join(ext, 'rules.json')))) {
