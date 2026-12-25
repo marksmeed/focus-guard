@@ -403,8 +403,8 @@ internal sealed class Installer
             Thread.Sleep(1500);
 
             Step("Copying the new version…");
-            var oldFiles = UpdateFiles.In(InstallDir);
             UnlockProgramDir();
+            var oldFiles = UpdateFiles.In(InstallDir);
             UpdateFiles.Copy(oldFiles, InstallDir, oldFilesDir);
             whole = false;
             try

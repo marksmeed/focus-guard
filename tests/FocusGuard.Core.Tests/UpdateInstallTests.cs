@@ -63,6 +63,15 @@ public sealed class UpdateInstallTests : IDisposable
     }
 
     [Fact]
+    public void A_file_that_cannot_be_read_is_named()
+    {
+        var folder = Folder("old", ("a.dll", "1"));
+        File.CreateSymbolicLink(Path.Combine(folder, "gone.dll"), Path.Combine(_dir, "nowhere"));
+        var blocked = Assert.Throws<UpdateFiles.BlockedException>(() => UpdateFiles.In(folder, 2, TimeSpan.Zero));
+        Assert.EndsWith("gone.dll", Assert.Single(blocked.Files));
+    }
+
+    [Fact]
     public async Task A_file_that_is_free_again_later_is_copied()
     {
         var from = Folder("new", ("a.dll", "2"));

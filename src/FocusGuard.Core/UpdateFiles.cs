@@ -22,10 +22,23 @@ public static class UpdateFiles
     }
 
     /// <summary>The files in a folder and their SHA-256. Kept in memory, so a file changed or added later isn't taken for one of these.</summary>
-    public static Dictionary<string, byte[]> In(string folder)
+    public static Dictionary<string, byte[]> In(string folder, int rounds = 40, TimeSpan? wait = null)
     {
         folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
-        return Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(f => f.Substring(folder.Length + 1), Hash);
+        var files = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+        var left = Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToList();
+        for (var round = 1; ; round++)
+        {
+            Exception? last = null;
+            left = left.Where(path =>
+            {
+                try { files[path.Substring(folder.Length + 1)] = Hash(path); return false; }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { last = ex; return true; }
+            }).ToList();
+            if (left.Count == 0) return files;
+            if (round >= rounds) throw new BlockedException(left, last);
+            Thread.Sleep(wait ?? TimeSpan.FromSeconds(1));
+        }
     }
 
     /// <summary>
