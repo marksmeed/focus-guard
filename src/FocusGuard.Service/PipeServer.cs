@@ -1114,8 +1114,19 @@ public sealed class PipeServer : BackgroundService
     {
         if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to lock or unlock it.");
         if (on) EndPause(now);
-        if (on == (_runtime.Config.ParentLock is not null)) return IpcResponse.Success(_runtime.BuildStatus(now));
-        _runtime.UpdateConfig(c => c with { ParentLock = on ? new ParentLock(now, phone?.Name) : null });
+        var before = _runtime.Config.ParentLock is { } running && running.Holds(now) ? running : null;
+        // Locking again without saying until when leaves the end as it is. 0 minutes takes it away.
+        var ends = on && request.EndMinutes is not null;
+        ParentLock? locked = null;
+        try { if (on) locked = (before ?? new ParentLock(now, phone?.Name)) is var l && request.EndMinutes is { } minutes ? l.EndingIn(minutes, now) : l; }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        if (locked == before && locked == _runtime.Config.ParentLock) return IpcResponse.Success(_runtime.BuildStatus(now));
+        _runtime.UpdateConfig(c => c with { ParentLock = locked });
+        if (before is not null && ends)
+        {
+            NoteFromPhone("PC lock", locked!.Until is { } end ? $"Ends at {TimeZoneInfo.ConvertTime(end, TimeZoneInfo.Local):ddd HH:mm}, chosen" : "End time removed", now, phone);
+            return IpcResponse.Success(_runtime.BuildStatus(now));
+        }
         _log.LogInformation("The limited accounts were {State} {From}", on ? "locked" : "unlocked", phone is null ? "at the PC" : "from a phone");
         NoteSetting("PC lock", on ? "Locked" : "Unlocked", $"The PC was {(on ? "locked" : "unlocked")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));

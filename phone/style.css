@@ -75,6 +75,8 @@ fieldset { min-width: 0; border: 0; padding: 0; }
 .chips legend { padding: 0 0 .5rem; color: var(--quiet); font-size: .9375rem; }
 .chip { padding: 0 .875rem; border: 1px solid var(--control); border-radius: .75rem; background: var(--card); font-weight: 550; white-space: nowrap; }
 .chips .chip { flex: 1 1 auto; padding: 0 .5rem; }
+.chips.ends { flex: 1 0 100%; margin-top: 0 !important; }
+.chips.ends legend { color: var(--text); font-weight: 650; }
 .chip.on { background: var(--accent-light); border-color: var(--accent); color: var(--accent-dark); font-weight: 650; }
 
 .rows li { display: flex; align-items: center; gap: .75rem; min-height: 2.75rem; }

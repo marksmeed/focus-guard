@@ -446,6 +446,7 @@ const paused = s => !!s.paused && new Date(s.paused.until) > new Date();
 function statusOf(s) {
   if (s.parentLock?.on && paused(s)) return ['amber', 'lock', 'PC not locked yet', s.paused.updating ? `FocusGuard is updating itself on ${pcName()}. It locks as soon as that’s done, in a minute or two.`
     : `FocusGuard was paused on ${pcName()}, for Setup or to remove it. It locks again at ${time(s.paused.until)}, or now if you press Lock it now.`];
+  if (s.parentLock?.on && s.parentLock.until) return ['amber', 'lock', `PC locked until ${opensAt(s.parentLock.opens ?? s.parentLock.until)}`, `Locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}. ${s.parentLock.opens && s.parentLock.opens !== s.parentLock.until ? `Your lock ends at ${opensAt(s.parentLock.until)}, and the hours you set start after that. ` : ''}Your child can see this time on the PC.`];
   if (s.parentLock?.on) return ['amber', 'lock', 'PC locked', `${child() ? `${child()}’s account` : 'Your child’s account'} has been locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}, and stays locked until you unlock it. Everything open stays open.`];
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `Account locked until ${opensAt(s.pcHours.opens)}` : 'Account locked', 'Outside the hours you set.'];
@@ -514,6 +515,7 @@ function home() {
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
         canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
           h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
+      s.parentLock?.on && s.parentLock.canEnd && !paused(s) && lockEnds(s),
       s.parentLock?.on && paused(s) && !s.paused.updating ? h('button', { class: 'small', 'data-key': 'lock-again', onclick: busy(lockPc) }, 'Lock it now')
       : s.parentLock?.on ? h('button', { class: 'small', 'data-key': 'unlock-pc', onclick: busy(unlockPc) }, 'Unlock the PC')
       : pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
@@ -539,6 +541,32 @@ const lockPc = () => tell({ do: 'setParentLock', on: true }, s => paused(s) ? `$
 async function unlockPc() {
   const target = pc;
   if (await sure('Unlock the PC?', `${child() ?? 'Your child'} can use ${pcName(target)} again, with your usual rules.`, 'Unlock it', false)) await tell({ do: 'setParentLock', on: false }, `${pcName(target)} is unlocked.`, target);
+}
+// When the lock ends by itself. Unlocking needs the phone PIN, so setting a time for it does too.
+let endPicked = null; // The choice behind the time that is set, to show which one it was.
+const nextNine = () => {
+  const at = new Date();
+  if (at.getHours() >= 9) at.setDate(at.getDate() + 1);
+  at.setHours(9, 0, 0, 0);
+  return at;
+};
+function lockEnds(s) {
+  const target = pc;
+  const nine = nextNine();
+  const choices = [['1h', 'In 1 hour', () => 60], ['2h', 'In 2 hours', () => 120],
+    ['nine', `${day(nine) === 'Today' ? 'Today' : 'Tomorrow'} at 09:00`, () => Math.max(1, Math.ceil((nextNine() - Date.now()) / 60_000))], ['me', 'When I unlock it', () => 0]];
+  const ends = s.parentLock.until;
+  const on = !ends ? 'me' : endPicked?.pc === target.id && endPicked.until === ends ? endPicked.key : new Date(ends).getTime() === nine.getTime() ? 'nine' : null;
+  const choose = (key, minutes) => busy(async () => {
+    if (key === on) return;
+    if (key !== 'me' && !await sure('Unlock the PC by itself?', `${child() ?? 'Your child'} can use ${pcName(target)} again ${key === 'nine' ? `at 09:00 ${day(nextNine()) === 'Today' ? 'today' : 'tomorrow'}` : `in ${long(minutes())}`}, with your usual rules.`, 'Set the time', false)) return;
+    const done = await tell({ do: 'setParentLock', on: true, endMinutes: minutes() }, key === 'me' ? `${pcName(target)} stays locked until you unlock it.` : 'The end time is set.', target);
+    if (!done) return;
+    endPicked = { pc: target.id, key, until: target.data.now?.parentLock?.until };
+    refresh();
+  });
+  return h('fieldset', { class: 'chips ends' }, h('legend', {}, 'Unlock by itself'),
+    choices.map(([key, label, minutes]) => h('button', { class: key === on ? 'chip on' : 'chip', 'aria-pressed': String(key === on), 'data-key': `end-${key}`, onclick: choose(key, minutes) }, label)));
 }
 async function pinOff() {
   const target = pc;

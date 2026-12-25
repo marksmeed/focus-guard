@@ -361,8 +361,8 @@ internal sealed class TrayContext : ApplicationContext
         if (time is null) return;
         if (time.SignedInOutside)
         {
-            if (_pcCover is { IsDisposed: false }) _pcCover.SetLeft(time.SecondsLeft);
-            else (_pcCover = new PcCover(time)).Show();
+            if (_pcCover is { IsDisposed: false }) _pcCover.Update(time, _status?.HomeworkToDo);
+            else (_pcCover = new PcCover(time, _status?.HomeworkToDo)).Show();
             return;
         }
         if (_pcSoon is { IsDisposed: false }) _pcSoon.SetLeft(time.SecondsLeft);
