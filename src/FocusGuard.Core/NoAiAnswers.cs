@@ -72,7 +72,7 @@ public static class NoAiAnswers
     public static IReadOnlyList<string> Handled { get; } = Sites("com co.uk ie de fr es it nl pl pt be at ch dk se no fi cz gr hu ro ca com.au co.nz co.in co.za com.br com.mx co.jp");
 
     /// <summary>Other names Google's search answers to, which the extension doesn't work on.</summary>
-    internal static IReadOnlyList<string> OtherHosts { get; } = new[] { "images.google.com", "ipv4.google.com", "ipv6.google.com" };
+    internal static IReadOnlyList<string> OtherHosts { get; } = new[] { "images.google.com", "ipv4.google.com", "ipv6.google.com", "maps.google.com" };
 
     /// <summary>What stays open on www.google.com while its search is blocked: maps, links from Gmail and Docs, and the check that someone isn't a robot.</summary>
     internal static IReadOnlyList<string> NotSearch { get; } = new[] { "/maps", "/recaptcha", "/sorry", "/url" };
