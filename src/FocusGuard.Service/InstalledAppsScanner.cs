@@ -169,7 +169,7 @@ public sealed class InstalledAppsScanner : BackgroundService
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
         if (!Directory.Exists(root)) yield break;
 
-        foreach (var dir in StoreFolders.Newest(SafeDirectories(root).Where(d => File.Exists(Path.Combine(d, "AppxManifest.xml")))))
+        foreach (var dir in StoreFolders.Newest(SafeDirectories(root).Where(d => File.Exists(Path.Combine(d, "AppxManifest.xml"))), HoldsOnlyResources))
         {
             List<InstalledApp> apps;
             try
@@ -183,6 +183,16 @@ public sealed class InstalledAppsScanner : BackgroundService
             }
             foreach (var app in apps) yield return app;
         }
+    }
+
+    private static bool HoldsOnlyResources(string dir)
+    {
+        try
+        {
+            return XDocument.Load(Path.Combine(dir, "AppxManifest.xml")).Root!.Elements().Where(e => e.Name.LocalName == "Properties")
+                .Elements().Any(e => e.Name.LocalName == "ResourcePackage" && e.Value.Trim() == "true");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { return false; }
     }
 
     private static List<InstalledApp> ReadManifest(string dir)
