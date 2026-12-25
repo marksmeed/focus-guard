@@ -62,6 +62,16 @@ public static class Win {
   // The text a control in another program shows.
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder t);
   public static string TextOf(IntPtr h) { var t = new System.Text.StringBuilder(200); SendMessage(h, 0x0D, (IntPtr)200, t); return t.ToString(); }
+  // Changes the size of the screen until the PC restarts. 0 when it worked.
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Mode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; public short Spec, Driver, Size, Extra; public int Fields, X, Y, Turned, Output;
+    public short Colour, Duplex, YRes, TT, Collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form;
+    public short LogPixels; public int Bits, Width, Height, Flags, Hertz, A, B, C, D, E, F, G, H; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int n, ref Mode m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref Mode m, int f);
+  public static int Resolution(int w, int h) {
+    var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); EnumDisplaySettings(null, -1, ref m);
+    m.Width = w; m.Height = h; m.Fields = 0x80000 | 0x100000; return ChangeDisplaySettings(ref m, 0); }
   // What resizing answer the window a mouse meets at this screen point gives (WM_NCHITTEST).
   public static int HitTest(int x, int y) {
     var h = WindowFromPoint(new P { X = x, Y = y });
@@ -625,6 +635,43 @@ Extra 'day-homework-children' {
     $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
     Start-Sleep 5
+} $day
+# The wide page needs a wider screen than the test machine starts with.
+function Resolution([int] $width, [int] $height) {
+    $answer = [Win]::Resolution($width, $height)
+    if ($answer -ne 0) { throw "The screen can't be $width x $height ($answer)" }
+    Start-Sleep 3
+}
+function DayIs([int] $width, [int] $most) {
+    $r = [Win]::Rect((Window $day))
+    Write-Host "Your day is $($r[2]) x $($r[3]) at $($r[0]), $($r[1])"
+    if ($r[2] -ne $width -or $r[3] -gt $most) { throw "Your day is $($r[2]) x $($r[3]), not $width wide and at most $most tall" }
+}
+$usual = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Extra 'day-wide-closed' {
+    Resolution 1920 1080
+    Found @(@{ date = (Get-Date).ToString('yyyy-MM-dd'); closed = $true; lessons = @() }, (Lessons 10 $monday), (Lessons 11 $tuesday), (Lessons 12 $monday))
+    DayIs 1080 1040
+} $day
+Extra 'day-wide-closed-later' { Press $day 'Later school day' } $day
+Extra 'day-wide' {
+    Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 60 } | Out-Null
+    Found @((Lessons 0 $monday), (Lessons 1 $tuesday), (Lessons 2 $monday))
+    DayIs 1080 1040
+} $day
+Extra 'day-wide-ask' { Press $day 'Ask for more time' } $day
+Keys '{ESC}'
+# A small laptop: everything still fits, and what is too long scrolls in its own card.
+Extra 'day-wide-laptop' {
+    Resolution 1366 768
+    Send @{ command = 'clearOverrides' } | Out-Null
+    Start-Sleep 5
+    DayIs 1080 728
+} $day
+Extra 'day-narrow-again' {
+    Resolution $usual.Width $usual.Height
+    Found @((Lessons 0 $monday), (Lessons 1 $tuesday))
+    DayIs 780 $usual.Height
 } $day
 # As many children as there can be, with long names: they must all fit.
 Extra 'day-homework-six-children' {

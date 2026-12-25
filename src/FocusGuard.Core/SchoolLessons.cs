@@ -91,6 +91,8 @@ public sealed record LessonsCard
     /// <summary>"From GO 4 Schools", and when, if that wasn't today.</summary>
     public string From { get; init; } = "";
     public LessonsDay Today { get; init; } = new();
+    /// <summary>Why there is no school today, in a few words. Null when there is, and when that isn't known.</summary>
+    public string? NoSchool { get; init; }
     /// <summary>The next day with lessons.</summary>
     public LessonsDay Next { get; init; } = new();
     /// <summary>Every day that is known, from today. Weekends only when there is something on them, or it is one now.</summary>
@@ -170,7 +172,8 @@ public static class SchoolLessons
         const string notYet = "Not here yet. FocusGuard tries again by itself.";
         var days = book?.Days ?? new();
         bool Weekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
-        var first = Day(today, days.FirstOrDefault(d => d.Date == today), book is not null && Weekend(today) ? "It’s the weekend." : notYet);
+        var todays = days.FirstOrDefault(d => d.Date == today);
+        var first = Day(today, todays, book is not null && Weekend(today) ? "It’s the weekend." : notYet);
         var later = days.Where(d => d.Date > today && (d.Lessons.Count > 0 || !Weekend(d.Date))).OrderBy(d => d.Date).Select(d => Day(d.Date, d, notYet)).ToList();
         var known = days.Where(d => d.Date > today).Select(d => (DateOnly?)d.Date).Max();
         return new LessonsCard
@@ -178,6 +181,10 @@ public static class SchoolLessons
             Child = child,
             From = $"From {website}" + (book is not null && DateOnly.FromDateTime(local(book.ReadAt)) is var read && read < today ? $", checked {(read == today.AddDays(-1) ? "yesterday" : read.ToString("d MMMM", English))}" : ""),
             Today = first,
+            NoSchool = first.Lessons.Count > 0 || book is null ? null
+                : Weekend(today) ? "It’s the weekend"
+                : todays is null ? null
+                : todays.Closed ? "School is closed today" : $"No lessons today on {website}",
             Next = later.FirstOrDefault(d => d.Lessons.Count > 0) ?? new LessonsDay { Title = "Next school day", Text = known is { } until ? $"No lessons up to {until.ToString("dddd d MMMM", English)}." : notYet },
             Days = later.Prepend(first).ToList(),
         };

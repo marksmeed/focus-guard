@@ -21,7 +21,6 @@ internal sealed class HomeworkCardView : Card
     public HomeworkCardView(HomeworkActions actions)
     {
         _do = actions;
-        Dock = DockStyle.Top;
         Visible = false;
         Padding = new Padding(18, 12, 18, 10);
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -139,11 +138,13 @@ internal sealed class HomeworkCardView : Card
             const TextFormatFlags one = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             var g = e.Graphics;
             if (line) using (var pen = new Pen(Theme.NavBg)) g.DrawLine(pen, 0, 0, panel.Width, 0);
-            var (due, from) = (S(150), S(112));
+            // Beside the time left there is less room, so each line then goes up to its own buttons.
+            var tight = panel.Width < S(650);
+            var (due, from) = (S(tight ? 132 : 150), S(tight ? 104 : 112));
             var (fore, back) = row.Done ? (Theme.Ok, Theme.OkBg) : row.Late ? (Theme.Stop, Theme.StopBg) : row.Soon ? (Theme.Warn, Theme.WarnBg) : (Theme.Neutral, Theme.NeutralBg);
             Theme.DrawPill(g, new Rectangle(0, 0, due, panel.Height), fore, back, row.Done ? "Done" : row.Due ?? "No date", Theme.Hint);
             // The same for every line, whichever buttons it has, so the columns line up.
-            var right = panel.Width - S(192);
+            var right = tight ? buttons.Left - S(4) : panel.Width - S(192);
             var text = Math.Max(S(60), right - due - from - S(8));
             var colour = row.Done ? Theme.TextSecondary : Theme.Text;
             if (row.Title.Length == 0) TextRenderer.DrawText(g, row.Subject, Theme.BodyBold, new Rectangle(due, 0, text, panel.Height), colour, one);
