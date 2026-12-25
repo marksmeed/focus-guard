@@ -250,6 +250,15 @@ foreach ($what in 'file', 'folder') {
     Start-Sleep -Seconds 1
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
+# Windows keeps a program that has ended for as long as another has it open. It has no file any more, which isn't the same as a moved one.
+$ended = Start-Process (Join-Path $env:WINDIR 'System32\ping.exe') -ArgumentList '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+$null = $ended.Handle
+Start-Sleep -Seconds 1
+Stop-Process -Id $ended.Id -Force
+$result = 1..5 | ForEach-Object { (& $service check-process $ended.Id) -join ' ' }
+$ended.Dispose()
+Write-Host "NOTE  a program that has ended: $($result -join '; ')"
+Check 'own file: a program that has ended does not look moved' (-not ($result -match 'ownfile=No$')) ($result -join '; ')
 $others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
 $others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
 Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
