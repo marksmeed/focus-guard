@@ -17,6 +17,8 @@ public sealed record SiteScan
     public List<BlockEvent> Blocked { get; init; } = new();
     /// <summary>App groups whose daily time is being used by an open site.</summary>
     public HashSet<string> GroupsInUse { get; init; } = new();
+    /// <summary>App groups with an open site, for the weekly summary (see <see cref="RuleEngine.GroupOpen"/>).</summary>
+    public HashSet<string> GroupsOpen { get; init; } = new();
 }
 
 /// <summary>
@@ -63,6 +65,7 @@ public sealed class SiteWatch
             _blockedAt.Remove(id);
             _grace.Clear(id);
             if (engine.GroupUsingTime(decision.Rule, now) is { } group) scan.GroupsInUse.Add(group.Id);
+            if (engine.GroupOpen(decision.Rule) is { } open) scan.GroupsOpen.Add(open.Id);
             if (engine.SiteAllowedUntil(host, now, WarningTime) is { } until) scan.ClosingSoon.Add(new ClosingSoon(id, name, until));
             return (true, false);
         }

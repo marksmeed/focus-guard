@@ -409,6 +409,7 @@ public sealed class LimiterRuntime
     private bool _seenSitesDirty;
     private List<ClosingSoon> _sitesClosingSoon = new();
     private HashSet<string> _siteGroupsInUse = new();
+    private HashSet<string> _siteGroupsOpen = new();
     private DateTimeOffset _sitesReportedAt = DateTimeOffset.MinValue;
     /// <summary>A tray that stops reporting (closed, or the PC slept) shouldn't leave old sites counting.</summary>
     private static readonly TimeSpan SiteReportLife = TimeSpan.FromSeconds(6);
@@ -434,6 +435,7 @@ public sealed class LimiterRuntime
             {
                 _sitesClosingSoon = new();
                 _siteGroupsInUse = new();
+                _siteGroupsOpen = new();
                 if (!locked) NoteVisits(hosts, searches, now);
                 return verdicts;
             }
@@ -442,6 +444,7 @@ public sealed class LimiterRuntime
             scan = _siteWatch.Check(engine, hosts, now, LatestRequestAt, (id, name) => WantsCloseNow(id, name, now));
             _sitesClosingSoon = scan.ClosingSoon;
             _siteGroupsInUse = scan.GroupsInUse;
+            _siteGroupsOpen = scan.GroupsOpen;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
             // The browser's own "blocked" page isn't a visit. Those are on the Activity page.
@@ -484,6 +487,22 @@ public sealed class LimiterRuntime
     public IReadOnlyCollection<string> SiteGroupsInUse(DateTimeOffset now)
     {
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
+    }
+
+    /// <summary>App groups with an open website, for the weekly summary.</summary>
+    public IReadOnlyCollection<string> SiteGroupsOpen(DateTimeOffset now)
+    {
+        lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsOpen : Array.Empty<string>();
+    }
+
+    /// <summary>This week and the last one, for parents' phones. Not part of the status, which the child's own page also gets.</summary>
+    public Weeks WeeksFor(DateTimeOffset now)
+    {
+        LimiterConfig config;
+        LimiterState state;
+        lock (_gate) (config, state) = (_config, _state);
+        // Two weeks, and a day more for the time zone.
+        return Weeks.Of(state, config, _activity.Recent(now.AddDays(-15), int.MaxValue), RulesZone(config), now);
     }
 
     /// <summary>
@@ -1159,7 +1178,7 @@ public sealed class LimiterRuntime
                         if (loaded is not null && (loaded.MaintenanceUntil is null || loaded.MaintenanceUntil < kept.MaintenanceUntil))
                             kept = kept with { MaintenanceUntil = loaded.MaintenanceUntil };
                         if (loaded is not null) kept = KeepUsage(kept, loaded.Usage);
-                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage }) != Store.ToJson(kept);
+                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage, OpenTime = kept.OpenTime, OpenTimeSince = kept.OpenTimeSince }) != Store.ToJson(kept);
                         _state = kept;
                         if (outside)
                         {
@@ -1420,7 +1439,8 @@ public sealed class LimiterRuntime
     /// Adds time used to app groups for today's daily limits. Kept in memory and written at most once a minute
     /// (and straight away when a limit is reached), so a busy PC doesn't rewrite the file every second.
     /// </summary>
-    public void AddUsage(IReadOnlyCollection<string> groupIds, int seconds, DateTimeOffset now)
+    /// <param name="openIds">The groups that were open at all, for the weekly summary.</param>
+    public void AddUsage(IReadOnlyCollection<string> groupIds, IReadOnlyCollection<string> openIds, int seconds, DateTimeOffset now)
     {
         var reached = new List<(AppGroup Group, int Limit)>();
         lock (_gate)
@@ -1428,7 +1448,7 @@ public sealed class LimiterRuntime
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var day = engine.DayKey(now);
             var newDay = _state.Usage.Day != day;
-            if (groupIds.Count == 0 && !newDay) return;
+            if (groupIds.Count == 0 && openIds.Count == 0 && !newDay && _state.OpenTimeSince is not null) return;
             var map = newDay ? new Dictionary<string, int>() : new Dictionary<string, int>(_state.Usage.Seconds);
             foreach (var id in groupIds.Distinct())
             {
@@ -1438,7 +1458,7 @@ public sealed class LimiterRuntime
                     before < limit * 60 && map[id] >= limit * 60)
                     reached.Add((g, limit));
             }
-            _state = _state with { Usage = new GroupUsage { Day = day, Seconds = map } };
+            _state = OpenTime.Add(_state with { Usage = new GroupUsage { Day = day, Seconds = map } }, day, openIds, seconds);
             if (newDay || reached.Count > 0 || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
         }
         foreach (var (g, limit) in reached)

@@ -458,6 +458,13 @@ public sealed class RuleEngine
         return IsInSchedule(group.Schedule, now) ? group : null;
     }
 
+    /// <summary>
+    /// The group that something open counts towards in the weekly summary, however it was allowed: free time and a parent's
+    /// unlock count too. Null for a group that is always allowed.
+    /// </summary>
+    public AppGroup? GroupOpen(Rule? rule) =>
+        rule is { Group: Group.Scheduled } && GroupOf(rule) is { AlwaysAllowed: false } group ? group : null;
+
     /// <summary>The app group a rule takes its times from, if any.</summary>
     public AppGroup? GroupOf(Rule? rule) =>
         rule?.GroupId is { } id ? _config.Groups.FirstOrDefault(g => g.Id == id) : null;

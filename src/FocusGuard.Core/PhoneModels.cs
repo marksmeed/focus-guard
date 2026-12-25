@@ -21,6 +21,10 @@ public sealed record PairedPhone
     public bool NoChangeAlerts { get; init; }
     /// <summary>When it was last sent one. Kept, so a restart doesn't send it again.</summary>
     public DateTimeOffset? ChangesToldAt { get; init; }
+    /// <summary>Don't send this phone the weekly summary.</summary>
+    public bool NoWeekAlerts { get; init; }
+    /// <summary>The Monday of the week it was last told about. Kept, so a restart doesn't send it again.</summary>
+    public DateOnly? WeekTold { get; init; }
     /// <summary>Hash of the phone's password at the relay, so the PC can put the phone back if the relay loses its data.</summary>
     public string TokenHash { get; init; } = "";
 }
@@ -56,7 +60,7 @@ public sealed record PhoneLinkData
 }
 
 /// <summary>A paired phone, as shown in the Parent panel.</summary>
-public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true);
+public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true, bool WeekAlerts = true);
 
 /// <summary>A message from a phone, once opened.</summary>
 public sealed record PhoneCommand
@@ -65,7 +69,7 @@ public sealed record PhoneCommand
     public long N { get; init; }
     /// <summary>Lets the phone match the result to what it asked.</summary>
     public string Id { get; init; } = "";
-    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "invite" or "removePhone".</summary>
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "invite" or "removePhone".</summary>
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
@@ -116,7 +120,7 @@ public static class PhoneSnapshots
     public static string AppId(string path) =>
         PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
 
-    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results) => new
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false) => new
     {
         pc = pcName,
         child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
@@ -156,10 +160,26 @@ public static class PhoneSnapshots
         // Only while learning, when apps on no list stay open whatever defaultGroup says. A phone may end it on a PC that says "early".
         learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown, choose = l.Choose } : null,
         version = s.AppVersion,
-        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts }).ToList(),
+        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.
         changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },
+        // This week changes every minute, so it is left out when only looking whether there is news.
+        weeks = weeks is null ? null : new { @this = quiet ? null : Week(weeks.This), last = Week(weeks.Last) },
         results = results.ToList(),
+    };
+
+    private static object Week(WeekSummary w) => new
+    {
+        from = w.From,
+        to = w.To,
+        timeFrom = w.TimeFrom,
+        groups = w.Groups.Select(g => new { name = g.Name, minutes = g.Minutes }).ToList(),
+        appsClosed = w.AppsClosed,
+        sitesClosed = w.SitesClosed,
+        apps = w.Apps.Select(a => new { name = a.Name, times = a.Times }).ToList(),
+        asked = w.Asked,
+        allowed = w.Allowed,
+        declined = w.Declined,
     };
 
     public static object Apps(StatusInfo s) => new
