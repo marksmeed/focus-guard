@@ -610,7 +610,8 @@ internal static class Program
         {
             Toast.Pop(answer.Title, answer.Text);
             var toast = Application.OpenForms.OfType<Toast>().Last();
-            SaveWindow(answer.Title.StartsWith('M') ? "child-allowed" : "child-allowed-long", toast);
+            var usual = answer.Title.StartsWith('M');
+            SaveWindow(usual ? "child-allowed" : "child-allowed-long", toast, check: usual); // The long title is meant to end in dots.
             toast.Close();
         }
         return faults == 0 ? 0 : 1;
