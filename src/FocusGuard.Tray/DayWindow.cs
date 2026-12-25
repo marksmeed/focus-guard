@@ -98,6 +98,8 @@ internal sealed class DayWindow : ChromeForm
         _page.Controls.AddRange(new Control[] { _mode, _who, _homework, _lessons, _left, _right });
 
         _footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = Theme.NavBg, Padding = new Padding(20, 12, 20, 12) };
+        _ask.MeasuredForScreen();
+        parent.MeasuredForScreen();
         _askBelow = new Panel { Dock = DockStyle.Right, Width = _ask.Width, BackColor = Theme.NavBg };
         _ask.Click += (_, _) => ask(_ask);
         _askBelow.Controls.Add(_ask);
@@ -109,7 +111,10 @@ internal sealed class DayWindow : ChromeForm
         Controls.Add(_header);
         ClientSize = new Size(Narrow, 520);
         DragFrom(_header, shield, _name, _date, _page, _mode);
-        // Its lines are made once the window has been scaled for the screen, so they aren't scaled twice.
+        // Every size above is for 100%. Without this, only the words grow when Windows makes things bigger.
+        AutoScaleDimensions = new SizeF(96, 96);
+        PerformAutoScale();
+        // Its lines are made after that, so they aren't scaled twice.
         Load += (_, _) => { _homework.Start(); Redraw(_status); CenterToScreen(); };
         SizeChanged += (_, _) =>
         {

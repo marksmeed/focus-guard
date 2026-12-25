@@ -708,6 +708,14 @@ Extra 'day-125-laptop' { Scaled 1366 768 1; DayIs 1350 768 } $day
 Extra 'day-125-laptop-bottom' { ScrollDay -2400 } $day
 Extra 'day-150' { Scaled 1920 1080 2; DayIs 1620 1080 } $day
 Extra 'day-150-bottom' { ScrollDay -2400 } $day
+Extra 'pin-150' { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 } 'FocusGuard'
+Extra 'now-150' {
+    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 }
+    Window 'FocusGuard' | Out-Null
+    Keys "$pin{ENTER}"
+    Window $panel | Out-Null
+    Start-Sleep 4
+} $panel
 Remove-ItemProperty $layers $tray
 Extra 'day-100-again' { Scaled $usual.Width $usual.Height 0; DayIs 780 $usual.Height } $day
 # As many children as there can be, with long names: they must all fit.

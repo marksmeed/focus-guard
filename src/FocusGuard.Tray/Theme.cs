@@ -177,6 +177,12 @@ internal sealed class FlatButton : Button
         ApplyStyle();
     }
 
+    /// <summary>
+    /// For a button on a window that is about to be scaled for the screen. Its width comes from its words, which have
+    /// their real size already, so scaling would count that twice.
+    /// </summary>
+    public void MeasuredForScreen() => Width = (int)Math.Ceiling(Width * 96f / DeviceDpi);
+
     public string? Glyph { get; }
     public Kind Style { get; private set; }
 

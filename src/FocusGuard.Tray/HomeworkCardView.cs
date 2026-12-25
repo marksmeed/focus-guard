@@ -30,6 +30,7 @@ internal sealed class HomeworkCardView : Card
         _head.Controls.Add(new Label { Text = "Homework to do", AutoSize = true, Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left, Margin = Padding.Empty }, 0, 0);
         _head.Controls.Add(_checked, 1, 0);
         _head.Controls.Add(_add, 2, 0);
+        _add.MeasuredForScreen();
         _add.Click += (_, _) => { using var dialog = new AddHomeworkDialog(_do.Send, _child); dialog.ShowDialog(FindForm()); };
         Controls.Add(_rows);
         Controls.Add(_bars);
