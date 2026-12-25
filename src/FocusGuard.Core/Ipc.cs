@@ -415,6 +415,8 @@ public sealed record StatusInfo
     public bool NoAiAnswersOn { get; init; }
     /// <summary>The extension it needs is in Chrome's store, so a parent can turn it on.</summary>
     public bool NoAiAnswersReady { get; init; }
+    /// <summary>A browser in use doesn't have the extension yet, so Google's results are blocked there.</summary>
+    public bool NoAiAnswersWaiting { get; init; }
     public bool? SendSites { get; init; }
     /// <summary>Websites that look fine but are blocked, to ask a parent about.</summary>
     public List<SiteQuestion> SiteQuestions { get; init; } = new();

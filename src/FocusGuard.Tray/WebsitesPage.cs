@@ -25,7 +25,9 @@ internal sealed class WebsitesPage : UserControl
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _noAiAnswers = new() { Anchor = AnchorStyles.Right };
+    private const string NoAiHint = "Chrome and Brave get our extension, and a child can't remove it. Works in free time too.\nIt blocks Incognito windows, searching in Edge, and other search engines such as Bing.";
     private readonly Card _noAiCard;
+    private readonly Label _noAiHint;
     private readonly ToggleSwitch _safeSearch = new() { Anchor = AnchorStyles.Right };
     private readonly SearchBox _search = new() { Width = 260 };
     private readonly List<ParentForm.FilterPill> _filters = new();
@@ -127,7 +129,8 @@ internal sealed class WebsitesPage : UserControl
                     : status.WebsitesOn ? "Safe search is on. Pages already open change when they're next loaded."
                     : "Safe search will work once website rules are on.")) ShowStatus(_status);
         };
-        _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", "Puts our extension in Chrome and Brave, where a child can't remove it. While it's on,\nIncognito windows, other search engines and searching Google in Edge are blocked.", new Padding(0, 0, 0, 8));
+        _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", NoAiHint, new Padding(0, 0, 0, 8));
+        _noAiHint = _noAiCard.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().Last();
         _noAiAnswers.AccessibleName = "Google without AI answers";
         _noAiAnswers.Toggled += async (_, _) =>
         {
@@ -135,7 +138,7 @@ internal sealed class WebsitesPage : UserControl
             var on = !status.NoAiAnswersOn;
             if (!await _send(new IpcRequest { Command = IpcCommands.SetNoAiAnswers, Enabled = on },
                     !on ? "Google can show AI answers again."
-                    : status.WebsitesOn ? "Google's AI answers are off once Chrome has added the extension, which needs the internet."
+                    : status.WebsitesOn ? "Chrome is adding the extension. Google searches are blocked until it has."
                     : "AI answers will be off once website rules are on.")) ShowStatus(_status);
         };
         BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", new Padding(0, 0, 4, 8));
@@ -290,6 +293,7 @@ internal sealed class WebsitesPage : UserControl
         _gamesOff.Checked = status.BrowserGamesOff;
         _safeSearch.Checked = status.SafeSearchOn;
         _noAiAnswers.Checked = status.NoAiAnswersOn;
+        _noAiHint.Text = status.NoAiAnswersWaiting ? "The browser is still adding the extension, which needs the internet.\nGoogle searches are blocked until it has." : NoAiHint;
         ShowNoAiCard(status.NoAiAnswersReady || status.NoAiAnswersOn);
         _othersBlocked.Checked = status.OtherBrowsersBlocked;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";

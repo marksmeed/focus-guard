@@ -16,6 +16,9 @@ public static class BrowserPolicies
     private const string NotesKey = @"SOFTWARE\FocusGuard\BrowserLists";
     /// <summary>The browsers' list of extensions that install by themselves and can't be removed.</summary>
     private const string InstallList = "ExtensionInstallForcelist";
+    private const string DetailedList = "ExtensionSettings";
+    /// <summary>Settings for extensions the PC had as a key, while FocusGuard's are in their place.</summary>
+    private const string AsideKey = @"SOFTWARE\FocusGuard\BrowserExtensions";
     private static readonly HashSet<string> Written = new();
 
     /// <summary>Makes every browser's lists match. <see cref="SitePolicy.None"/> takes FocusGuard's own lists out.</summary>
@@ -24,10 +27,10 @@ public static class BrowserPolicies
         var changed = false;
         Exception? failed = null;
         foreach (var browser in Browsers.PolicyKeys)
-            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.BlocklistFor(browser)), ("URLAllowlist", policy.Allowlist), (InstallList, Installs(policy, browser)) })
+            foreach (var (name, wanted) in new[] { ("URLBlocklist", policy.BlocklistFor(browser)), ("URLAllowlist", policy.AllowlistFor(browser)), (InstallList, Installs(policy, browser)) })
             {
                 // What the PC already blocked stays blocked, unless a parent has said otherwise about the same site. Extensions it installs stay too.
-                try { changed |= SetList(browser, name, wanted, own => name switch { "URLBlocklist" => own.Except(policy.Allowlist), InstallList => own, _ => own.Take(0) }); }
+                try { changed |= SetList(browser, name, wanted, own => name switch { "URLBlocklist" => own.Except(policy.AllowlistFor(browser)), InstallList => own.Where(o => o.Split(';')[0].Trim() != policy.NoAiExtension), _ => own.Take(0) }); }
                 catch (Exception ex) { failed ??= ex; } // The other browsers still get theirs.
             }
         foreach (var browser in Browsers.PolicyKeys)
@@ -43,6 +46,9 @@ public static class BrowserPolicies
         }
         try { changed |= SetExtension(policy.NoAiExtension); }
         catch (Exception ex) { failed ??= ex; }
+        foreach (var browser in Browsers.PolicyKeys.Where(NoAiAnswers.Installs))
+            try { changed |= Repaired(browser, DetailedList, () => SetDetails(browser, policy.NoAiExtension)); }
+            catch (Exception ex) { failed ??= ex; }
         if (changed)
         {
             log?.LogInformation("Website rules updated: {Blocked} blocked, {Allowed} allowed", policy.Blocklist.Count, policy.Allowlist.Count);
@@ -53,6 +59,48 @@ public static class BrowserPolicies
 
     private static IReadOnlyList<string> Installs(SitePolicy policy, string browser) =>
         policy.NoAiExtension is { } id && NoAiAnswers.Installs(browser) ? new[] { NoAiAnswers.InstallEntry(id) } : Array.Empty<string>();
+
+    /// <summary>
+    /// The detailed settings for extensions, which win over the plain list. The PC's own are kept, for other extensions, and put back.
+    /// </summary>
+    private static bool SetDetails(string browser, string? id)
+    {
+        var changed = false;
+        // They can also be written as a key with that name, which would win over the text. It is moved aside meanwhile.
+        var key = $@"{PoliciesRoot}\{browser}\{DetailedList}";
+        var aside = $@"{AsideKey}\{browser}";
+        if (id is not null)
+        {
+            using (var there = Registry.LocalMachine.OpenSubKey(key))
+                if (there is not null)
+                {
+                    using (var kept = Registry.LocalMachine.OpenSubKey(aside)) if (kept is null) Copy(there, aside);
+                    changed = true;
+                }
+            if (changed) Registry.LocalMachine.DeleteSubKeyTree(key, throwOnMissingSubKey: false);
+            string? own;
+            using (var settings = Registry.LocalMachine.OpenSubKey($@"{PoliciesRoot}\{browser}"))
+                own = Note($"{browser}|{DetailedList}") is { } before ? before.FirstOrDefault() : settings?.GetValue(DetailedList) as string;
+            return SetValue(browser, DetailedList, NoAiAnswers.ExtensionSettings(own, id)) | changed;
+        }
+        using (var kept = Registry.LocalMachine.OpenSubKey(aside))
+            if (kept is not null)
+            {
+                Copy(kept, key);
+                changed = true;
+            }
+        if (changed) Registry.LocalMachine.DeleteSubKeyTree(aside, throwOnMissingSubKey: false);
+        return SetValue(browser, DetailedList, null) | changed;
+    }
+
+    private static void Copy(RegistryKey from, string to)
+    {
+        using var key = Registry.LocalMachine.CreateSubKey(to);
+        foreach (var name in from.GetValueNames()) key.SetValue(name, from.GetValue(name)!, from.GetValueKind(name));
+        foreach (var name in from.GetSubKeyNames())
+            using (var inner = from.OpenSubKey(name))
+                if (inner is not null) Copy(inner, $@"{to}\{name}");
+    }
 
     /// <summary>The extension's own setting, which greys out its switch. Null takes it out, whichever id it was written for.</summary>
     private static bool SetExtension(string? id)
@@ -82,9 +130,9 @@ public static class BrowserPolicies
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
         {
-            var browserKey = $@"{PoliciesRoot}\{browser}";
-            var keys = new List<string> { $@"{PoliciesRoot}\{browser.Split('\\')[0]}", browserKey };
-            if (list.Length > 0) keys.Add($@"{browserKey}\{list}");
+            // Each level, from the top down: one closed off halfway keeps FocusGuard from the ones below it.
+            var parts = (list.Length > 0 ? $@"{browser}\{list}" : browser).Split('\\');
+            var keys = parts.Select((_, i) => $@"{PoliciesRoot}\{string.Join('\\', parts.Take(i + 1))}").ToList();
             RegistryAccess.Restore(keys.ToArray());
             return change();
         }

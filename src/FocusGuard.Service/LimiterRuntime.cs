@@ -563,6 +563,9 @@ public sealed class LimiterRuntime
 
     public DateTimeOffset? TrayLastHeard(int session) => _trayHeard.TryGetValue(session, out var at) ? at : null;
 
+    /// <summary>Chrome or Brave is still adding the extension that keeps AI answers out of Google.</summary>
+    public bool NoAiAnswersWaiting { get; set; }
+
     public SitePolicy CurrentSitePolicy(DateTimeOffset now)
     {
         lock (_gate)
@@ -1864,6 +1867,7 @@ public sealed class LimiterRuntime
                 SafeSearchOn = _config.SafeSearchOn,
                 NoAiAnswersOn = _config.NoAiAnswersOn,
                 NoAiAnswersReady = NoAiAnswers.Extension is not null,
+                NoAiAnswersWaiting = NoAiAnswersWaiting,
                 SendSites = _config.SendSites,
                 SiteQuestions = SiteQuestionsNow(),
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,

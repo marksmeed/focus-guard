@@ -684,12 +684,21 @@ Check 'No AI answers: Chrome is told to install the extension, beside the PC''s 
 Check 'No AI answers: the extension''s own switch is set' 5 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
 Check 'No AI answers: Incognito and Guest windows are off' 5 { (SafeSetting 'IncognitoModeAvailability') -eq 1 -and (SafeSetting 'BrowserGuestModeEnabled') -eq 0 }
 StartBrowser $chrome 9225 @('https://example.com/')
+# Chrome's own profiles are where FocusGuard looks for the extension, so they get one too, in a window of their own.
+$ownData = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
+Check 'No AI answers: Google''s results are blocked until the extension is there' 5 { $key = Get-Item $blockKey; $key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'google.com/search' } }
+function PlainAllowed { $key = Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLAllowlist'; [bool]($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'www.google.com/search' }) }
+if (-not (Test-Path (Join-Path $ownData "Default\Extensions\$forced"))) { Check 'No AI answers: and not allowed yet' 1 { -not (PlainAllowed) } }
+Start-Process $chrome @('--no-first-run', '--no-default-browser-check', 'about:blank')
+Check 'No AI answers: Google opens once the extension is there' 90 { PlainAllowed }
 Check 'No AI answers: Chrome opens' 30 { OpenPage 'example.com' }
 Check 'No AI answers: Chrome installs the extension by itself' 90 { ForcedInstalled }
 Open 'https://www.bing.com/search?q=volcano'
 Check 'No AI answers: Bing''s results are blocked' 30 { BlockedPage 'bing.com' }
 Open 'https://www.google.com/search?q=volcano'
 Check 'No AI answers: Google opens in Chrome' 40 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/' -and $_.title -and $_.title -notmatch '^(www\.)?google\.com$' } }
+Set-ItemProperty (Split-Path $installKey) -Name ExtensionSettings -Value "{`"$forced`":{`"installation_mode`":`"blocked`"}}"
+Check 'No AI answers: changed settings for extensions are put right' 5 { (SafeSetting 'ExtensionSettings') -match 'force_installed' -and (SafeSetting 'ExtensionSettings') -notmatch 'blocked' }
 Remove-ItemProperty $forcedKey -Name WebResultsOnly
 Check 'No AI answers: a deleted setting comes back' 5 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
 & $browser "--user-data-dir=$userData" --incognito 'https://example.org/'
@@ -697,7 +706,7 @@ Start-Sleep 5
 Shot 'incognito'
 Write-Host "      tabs: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
 Send @{ command = 'setNoAiAnswers'; enabled = $false } | Out-Null
-Check 'No AI answers: turning it off puts back what the PC had' 10 { $key = Get-Item $installKey; $key.ValueCount -eq 1 -and $key.GetValue('1') -like 'ghbm*' -and $null -eq (SafeSetting 'IncognitoModeAvailability') -and $null -eq (Get-Item $forcedKey -ErrorAction SilentlyContinue)?.GetValue('WebResultsOnly') }
+Check 'No AI answers: turning it off puts back what the PC had' 10 { $key = Get-Item $installKey; $key.ValueCount -eq 1 -and $key.GetValue('1') -like 'ghbm*' -and $null -eq (SafeSetting 'IncognitoModeAvailability') -and $null -eq (SafeSetting 'ExtensionSettings') -and $null -eq (Get-Item $forcedKey -ErrorAction SilentlyContinue)?.GetValue('WebResultsOnly') }
 Check 'No AI answers: Chrome takes the extension out again' 60 { -not (ForcedInstalled) }
 Send @{ command = 'setNoAiAnswers'; enabled = $true } | Out-Null # Left on, so that removal has something to put back.
 Check 'No AI answers: and on again' 10 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }

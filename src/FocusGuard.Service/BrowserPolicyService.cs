@@ -60,6 +60,7 @@ public sealed class BrowserPolicyService : BackgroundService
         if (sessions.Count > 0) _childAtPc = childSessions.Count > 0;
 
         var policy = _childAtPc ? _runtime.CurrentSitePolicy(now) : SitePolicy.None;
+        policy = CheckExtension(policy, childSessions.Select(s => s.Id).ToList());
         ApplyOrCloseBrowsers(policy, childSessions.Select(s => s.Id).ToList(), now);
         WatchTray(childSessions.Select(s => s.Id).ToList(), now);
 
@@ -67,6 +68,36 @@ public sealed class BrowserPolicyService : BackgroundService
         _trayCheckedAt = now;
         _runtime.DropOldSiteVisits(now);
         if (_runtime.Config.Enabled) KeepTrayRunning(childSessions.Select(s => s.Id));
+    }
+
+    private readonly ExtensionCheck _extension = new();
+    private readonly Dictionary<int, DateTime?> _started = new();
+
+    /// <summary>Sees which browsers have the extension against AI answers, and closes one started so that it leaves extensions out.</summary>
+    private SitePolicy CheckExtension(SitePolicy policy, List<int> childSessions)
+    {
+        if (policy.NoAiExtension is not { } id)
+        {
+            _runtime.NoAiAnswersWaiting = false;
+            _started.Clear();
+            return policy;
+        }
+        var (installed, waiting) = _extension.Look(id, childSessions);
+        _runtime.NoAiAnswersWaiting = waiting;
+        var running = new HashSet<int>();
+        foreach (var p in BrowserProcesses(childSessions))
+            using (p)
+            {
+                running.Add(p.Id);
+                var at = NativeMethods.GetProcessStart(p.Id);
+                if (_started.TryGetValue(p.Id, out var seen) && seen == at) continue; // The way it was started doesn't change.
+                if (NativeMethods.CommandLineParts(p.Id) is not { } parts) continue;
+                _started[p.Id] = at;
+                if (NoAiAnswers.LeavesExtensionsOut(parts) && Kill(p))
+                    _runtime.Alert("browsers-closed", "Website rules", "A browser was started without its extensions, so it was closed");
+            }
+        foreach (var gone in _started.Keys.Except(running).ToList()) _started.Remove(gone);
+        return policy with { NoAiInstalled = installed };
     }
 
     private DateTimeOffset? _failingSince;

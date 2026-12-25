@@ -59,11 +59,78 @@ public sealed class NoAiAnswersTests : IDisposable
     }
 
     [Fact]
+    public void Google_shows_results_only_where_the_extension_is()
+    {
+        var config = On with { SiteDefaultGroup = Group.Blocked, Rules = new() { new Rule { Id = "g", Name = "Google", Kind = RuleKind.Site, Domains = new() { "google.com" }, Group = Group.Always } } };
+        var before = Build(config);
+        Assert.Contains("google.com/search", before.BlocklistFor(Chrome));
+        Assert.DoesNotContain("www.google.com/search", before.AllowlistFor(Chrome));
+        var after = before with { NoAiInstalled = new[] { Chrome } };
+        Assert.Contains("google.com/search", after.BlocklistFor(Chrome)); // Other hosts, such as images.google.com.
+        Assert.Contains("www.google.com/search", after.AllowlistFor(Chrome));
+        Assert.DoesNotContain("www.google.com/search", after.AllowlistFor(Brave));
+        // A country the extension doesn't know, and one that isn't allowed.
+        Assert.Contains("google.is/search", after.BlocklistFor(Chrome));
+        Assert.DoesNotContain("www.google.is/search", after.AllowlistFor(Chrome));
+        Assert.DoesNotContain("www.google.de/search", after.AllowlistFor(Chrome));
+    }
+
+    [Fact]
+    public void The_extension_works_on_the_same_Google_sites_as_the_list_here()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!Directory.Exists(Path.Combine(folder!.FullName, "extension", "google-without-ai"))) folder = folder.Parent;
+        using var manifest = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder.FullName, "extension", "google-without-ai", "manifest.json")));
+        Assert.Equal(manifest.RootElement.GetProperty("host_permissions").EnumerateArray().Select(h => h.GetString()), NoAiAnswers.Handled.Select(s => $"*://www.{s}/*"));
+        Assert.Equal(NoAiAnswers.GoogleSites.Count, NoAiAnswers.GoogleSites.Distinct().Count());
+    }
+
+    [Fact]
+    public void The_browsers_read_at_most_1000_entries()
+    {
+        var full = Build(On with { SiteDefaultGroup = Group.Blocked }) with { NoAiInstalled = new[] { Chrome } };
+        Assert.InRange(full.BlocklistFor(Chrome).Count, 200, 850);
+        Assert.InRange(full.AllowlistFor(Chrome).Count, 1, 850);
+    }
+
+    [Fact]
+    public void An_allowlist_is_never_empty_beside_a_blocklist()
+    {
+        var free = new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.FreeTime, Until = Noon.AddHours(1) } } };
+        var lists = new SiteLists(new Dictionary<string, ulong[]> { ["porn"] = new[] { SiteLists.KeyOf("adult.example") } });
+        foreach (var config in new[] { On, On with { NoAiAnswersOn = false } })
+            Assert.Equal(new[] { "about:*" }, SitePolicy.Build(config, free, Noon, TimeZoneInfo.Utc, lists).AllowlistFor(Edge));
+        Assert.Empty(SitePolicy.None.AllowlistFor(Chrome));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("not json")]
+    [InlineData("[1]")]
+    [InlineData("""{"abcdefghijklmnopabcdefghijklmnop":{"installation_mode":"blocked"},"other":{"installation_mode":"allowed"}}""")]
+    public void The_PCs_settings_for_other_extensions_stay(string? own)
+    {
+        using var all = System.Text.Json.JsonDocument.Parse(NoAiAnswers.ExtensionSettings(own, Id));
+        Assert.Equal("force_installed", all.RootElement.GetProperty(Id).GetProperty("installation_mode").GetString());
+        Assert.Equal(own?.Contains("other") == true, all.RootElement.TryGetProperty("other", out _));
+        // Reading back what was written changes nothing.
+        Assert.Equal(all.RootElement.GetRawText(), NoAiAnswers.ExtensionSettings(all.RootElement.GetRawText(), Id));
+    }
+
+    [Theory]
+    [InlineData("""{"profile":{"last_active_profiles":["Profile 1","Default"],"last_used":"Profile 1"}}""", "Profile 1,Default")]
+    [InlineData("""{"profile":{"last_active_profiles":[],"last_used":"Profile 2"}}""", "Profile 2")]
+    [InlineData("""{"profile":{"last_active_profiles":["..\elsewhere",".."]}}""", "Default")]
+    [InlineData("""{}""", "Default")]
+    [InlineData("""{"profile":3}""", "Default")]
+    [InlineData("", "Default")]
+    public void The_profiles_in_use_are_the_ones_to_look_in(string localState, string expected) => Assert.Equal(expected, string.Join(",", NoAiAnswers.ProfilesInUse(localState)));
+
+    [Fact]
     public void Edge_cannot_have_the_extension_so_it_cannot_search_Google()
     {
         var policy = Build(On);
         Assert.Contains("google.co.uk/search", policy.BlocklistFor(Edge));
-        Assert.DoesNotContain("google.co.uk/search", policy.BlocklistFor(Chrome));
         Assert.DoesNotContain("google.co.uk/search", Build(On with { NoAiAnswersOn = false }).BlocklistFor(Edge));
         Assert.False(NoAiAnswers.Installs(Edge));
         Assert.Empty(NoAiAnswers.PrivateWindows(Edge));

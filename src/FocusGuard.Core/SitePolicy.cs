@@ -33,6 +33,12 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>The extension that keeps AI answers out of Google (<see cref="Core.NoAiAnswers"/>), or null for off. Works in free time too.</summary>
     public string? NoAiExtension { get; init; }
 
+    /// <summary>The browsers (by policy key) that have the extension. Until then their Google results are blocked.</summary>
+    public IReadOnlyList<string> NoAiInstalled { get; init; } = Array.Empty<string>();
+
+    /// <summary>The Google sites that may show results where the extension is.</summary>
+    private IReadOnlyList<string> PlainGoogle { get; init; } = Array.Empty<string>();
+
     /// <summary>A search engine whose safe results have an address of their own is open now, so the browsers need the script for it.</summary>
     public bool RedirectsSearch { get; init; }
 
@@ -63,9 +69,18 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>No website is restricted. The browsers' own games can still be off, and safe search on.</summary>
     public bool IsNone => !Blocklist.Except(Core.SafeSearch.OtherAddresses).Except(NoAiAnswers.OtherSearches).Any() && !ChecksLists;
 
-    /// <summary>The blocklist for one browser: where the extension can't be installed, Google's results are blocked.</summary>
-    public IReadOnlyList<string> BlocklistFor(string policyKey) => NoAiExtension is null || NoAiAnswers.Installs(policyKey) ? Blocklist
-        : Blocklist.Union(GoogleSites.Select(s => $"{s}/search")).Order(StringComparer.Ordinal).ToList();
+    /// <summary>The blocklist for one browser. Without AI answers, Google's results are blocked wherever the extension doesn't see to them.</summary>
+    public IReadOnlyList<string> BlocklistFor(string policyKey) => NoAiExtension is null ? Blocklist
+        : Blocklist.Union(NoAiAnswers.GoogleSites.Select(s => $"{s}/search")).Union(AiModeAddresses(NoAiAnswers.Handled.Select(s => "www." + s))).Order(StringComparer.Ordinal).ToList();
+
+    /// <summary>
+    /// The allowlist for one browser. Never empty beside a blocklist: the browsers would then go by a list from somewhere else on the PC.
+    /// </summary>
+    public IReadOnlyList<string> AllowlistFor(string policyKey)
+    {
+        var allow = NoAiExtension is not null && NoAiInstalled.Contains(policyKey) ? Allowlist.Union(PlainGoogle.Select(s => $"www.{s}/search")).Order(StringComparer.Ordinal).ToList() : Allowlist;
+        return allow.Count == 0 && BlocklistFor(policyKey).Count > 0 ? new[] { "about:*" } : allow;
+    }
 
     /// <summary>
     /// What the browser should block right now. The browser goes by the most specific entry, the same as
@@ -75,14 +90,19 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// that opens one whose time it is, and gives a blocked one the browser's proper page.</param>
     public static SitePolicy Build(LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone = null,
         SiteLists? lists = null, IEnumerable<string>? opened = null) =>
-        WithoutAiAnswers(WithSafeSearch(BuildLists(config, state, now, zone, lists, opened), config, state, now, zone, lists), config) with { GamesOff = config.Enabled && config.BrowserGamesOff };
+        WithoutAiAnswers(WithSafeSearch(BuildLists(config, state, now, zone, lists, opened), config, state, now, zone, lists), config, state, now, zone, lists) with { GamesOff = config.Enabled && config.BrowserGamesOff };
 
-    private static SitePolicy WithoutAiAnswers(SitePolicy policy, LimiterConfig config) =>
-        !config.Enabled || !config.WebsitesOn || !config.NoAiAnswersOn || NoAiAnswers.Extension is not { } extension ? policy : policy with
+    private static SitePolicy WithoutAiAnswers(SitePolicy policy, LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone, SiteLists? lists)
+    {
+        if (!config.Enabled || !config.WebsitesOn || !config.NoAiAnswersOn || NoAiAnswers.Extension is not { } extension) return policy;
+        var engine = new RuleEngine(config, state, zone, lists);
+        return policy with
         {
             NoAiExtension = extension, Blocklist = policy.Blocklist.Union(NoAiAnswers.OtherSearches).Order(StringComparer.Ordinal).ToList(),
-            Allowlist = policy.Allowlist.Except(NoAiAnswers.OtherSearches).ToList(),
+            Allowlist = policy.Allowlist.Except(NoAiAnswers.OtherSearches).Except(AiModeAddresses(GoogleSites)).ToList(),
+            PlainGoogle = NoAiAnswers.Handled.Where(s => engine.EvaluateSite(s, now).Allowed).ToList(),
         };
+    }
 
     private static SitePolicy WithSafeSearch(SitePolicy policy, LimiterConfig config, LimiterState state, DateTimeOffset now, TimeZoneInfo? zone, SiteLists? lists)
     {
