@@ -50,6 +50,9 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The running build. Differs between two builds of one version (see <see cref="ProgramRecord"/>).</summary>
+    public static readonly string AppBuild = ProgramRecord.BuildOf(typeof(LimiterRuntime).Assembly);
+
     private volatile string _updateStatus = "Not checked yet";
 
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
@@ -1189,7 +1192,7 @@ public sealed class LimiterRuntime
         var now = TrustedClock.Now;
         lock (_gate)
         {
-            if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
+            if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
             _lastAlert[key] = now;
         }
         var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);

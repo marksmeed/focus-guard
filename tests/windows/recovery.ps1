@@ -71,6 +71,31 @@ Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
 Invoke-AsSystem "Remove-Item '$recovery\FocusGuard.Core.dll' -Force" | Out-Null
 Check 'a file missing from the second copy is put back' (Wait-Until 100 { Test-Path "$recovery\FocusGuard.Core.dll" })
 
+# Another build of the same version is installed over it with the PIN: its files are the right ones now, so nobody is told
+# they were changed, and they aren't replaced by the first build's. A real change is still put back and reported.
+function Get-Different([string] $from, [string] $to) {
+    @(Get-ChildItem $from -Recurse -File | Where-Object { $there = Join-Path $to $_.FullName.Substring("$from".Length + 1); -not (Test-Path $there) -or (Get-FileHash $there).Hash -ne (Get-FileHash $_.FullName).Hash })
+}
+$second = Resolve-Path 'out/SameVersion'
+$new = @(Get-Different $second $program | ForEach-Object Name)
+Check 'same version: the second build differs' ($new -contains 'FocusGuard.Service.dll' -and $new -contains 'FocusGuard.Core.dll') "$new"
+Wait-Until 60 { @(Get-Alerts '*second copy*').Count -gt 0 } | Out-Null # from the file deleted above
+$before = @(Get-Alerts '*second copy*').Count
+Push-Location $second; .\install.ps1 -Pin 4821; Pop-Location
+Check 'same version: the second copy follows it' (Wait-Until 180 { -not (Get-Different $second $recovery) }) "$((Get-Different $second $recovery).Name -join ', ')"
+Start-Sleep -Seconds 130 # The files are checked every minute.
+Check 'same version: its files are kept' (-not (Get-Different $second $program)) "$((Get-Different $second $program).Name -join ', ')"
+$told = @(Get-Alerts "*program files (*") + @(Get-Alerts "Files were added*")
+Check 'same version: nothing is reported' ($told.Count -eq 0 -and @(Get-Alerts '*second copy*').Count -eq $before) (($told | ForEach-Object detail) -join ' / ')
+$victim = "$program\FocusGuard.Tray.runtimeconfig.json"
+Check 'same version: the file to delete is there' (Test-Path $victim)
+$gone = Invoke-AsSystem "Remove-Item '$victim' -Force; -not (Test-Path '$victim')"
+Check 'same version: a deleted file is still put back' ("$gone" -match 'True' -and (Wait-Until 100 { Test-Path $victim })) "deleted: $gone"
+Check 'same version: and reported' (Wait-Until 30 { (Get-Alerts '*program files (FocusGuard.Tray.runtimeconfig.json*').Count -eq 1 })
+# Back to the first build, which the checks below compare with.
+Push-Location $out; .\install.ps1 -Pin 4821; Pop-Location
+Check 'same version: back to the first build' (Wait-Until 180 { (Test-Running) -and -not (Get-Different $out $recovery) })
+
 # Settings that change every .NET program are removed; one that only quietens a developer's tools is left.
 $pcEnvironment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 Set-ItemProperty $pcEnvironment 'DOTNET_TieredPGO' '1'; Set-ItemProperty $pcEnvironment 'DOTNET_NOLOGO' '1'
