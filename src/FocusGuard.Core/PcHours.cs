@@ -170,6 +170,11 @@ public sealed class PcLockTracker
     public static readonly TimeSpan GlanceTime = TimeSpan.FromSeconds(10);
     /// <summary>How soon the cover must be up for a glance.</summary>
     public static readonly TimeSpan GlanceDueIn = TimeSpan.FromSeconds(5);
+    /// <summary>How long the tray may be quiet in a glance. It speaks every 3 seconds.</summary>
+    public static readonly TimeSpan GlanceQuiet = TimeSpan.FromSeconds(4);
+    /// <summary>With this many glances in <see cref="GlancePeriod"/>, the screen locks at once instead.</summary>
+    public const int MaxGlances = 5;
+    public static readonly TimeSpan GlancePeriod = TimeSpan.FromMinutes(5);
     /// <summary>How soon the tray must have said that the cover is on the screen.</summary>
     public static readonly TimeSpan CoverDueIn = TimeSpan.FromSeconds(20);
     /// <summary>How long the tray may then be quiet.</summary>
@@ -188,6 +193,7 @@ public sealed class PcLockTracker
         /// <summary>The last cover was never on the screen, so there is no glance until one has been.</summary>
         public bool Unseen;
         public List<long> Covers = new();
+        public List<long> Glances = new();
     }
 
     private readonly Dictionary<string, Person> _people = new();
@@ -255,12 +261,18 @@ public sealed class PcLockTracker
             p.TooMany = p.Covers.Count >= MaxCovers;
             p.Glance = p.TooMany && now - p.Covers[^1] < Ms(ShortCoverEvery);
             // Not when the cover didn't come up last time: those seconds would be theirs to use, again and again.
-            if (p.Glance) return p.Unseen ? Now(PcLockStep.Lock) : Until(PcLockStep.Cover, GlanceTime);
+            if (p.Glance)
+            {
+                p.Glances.RemoveAll(g => now - g >= Ms(GlancePeriod));
+                if (p.Unseen || p.Glances.Count >= MaxGlances) return Now(PcLockStep.Lock);
+                p.Glances.Add(now);
+                return Until(PcLockStep.Cover, GlanceTime);
+            }
             p.Covers.Add(now);
             return Until(PcLockStep.Cover, p.TooMany ? ShortCoverTime : CoverTime);
         }
         // Without the cover (its program was ended, say), the time would be theirs to use.
-        var up = coverSeen is { } seen && seen >= p.StepSince && now - seen < Ms(CoverQuiet);
+        var up = coverSeen is { } seen && seen >= p.StepSince && now - seen < Ms(p.Glance ? GlanceQuiet : CoverQuiet);
         var uncovered = p.Step is PcLockStep.Cover && now - p.StepSince >= Ms(p.Glance ? GlanceDueIn : CoverDueIn) && !up;
         if (up) p.Unseen = false;
         else if (uncovered) p.Unseen = true;

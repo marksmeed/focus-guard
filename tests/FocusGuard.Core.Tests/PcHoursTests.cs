@@ -174,6 +174,36 @@ public class PcHoursTests
     }
 
     [Fact]
+    public void GlancesAreLimited()
+    {
+        var t = new PcLockTracker();
+        long now = 0;
+        for (var i = 0; i < PcLockTracker.MaxCovers; i++) now = Cover(t, now, PcLockTracker.CoverTime);
+        var first = now + Second;
+        for (var i = 0; i < PcLockTracker.MaxGlances; i++) now = Cover(t, now + Second, PcLockTracker.GlanceTime);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, now + Second).Step);
+        t.Check("sam", false, false, null, now + 2 * Second);
+        now = Cover(t, now + 4 * Minute, PcLockTracker.ShortCoverTime);
+        Cover(t, Math.Max(now + Second, first + 5 * Minute), PcLockTracker.GlanceTime); // the first is long enough ago
+    }
+
+    [Fact]
+    public void AGlanceNeedsTheCoverUntilItEnds()
+    {
+        var t = new PcLockTracker();
+        long now = 0;
+        for (var i = 0; i < PcLockTracker.MaxCovers; i++) now = Cover(t, now, PcLockTracker.CoverTime);
+        now += Second;
+        PcLockStep At(int second, int seen) => t.Check("sam", true, false, null, now + second * Second, now + seen * Second).Step;
+        Assert.Equal(PcLockStep.Cover, At(0, -1));
+        Assert.Equal(PcLockStep.Cover, At(1, 1));
+        Assert.Equal(PcLockStep.Cover, At(4, 1));
+        Assert.Equal(PcLockStep.Lock, At(5, 1));
+        t.Check("sam", false, false, null, now + 6 * Second);
+        Assert.Equal(PcLockStep.Lock, At(7, 1)); // no glance until a cover has been up again
+    }
+
+    [Fact]
     public void AParentsLockCanEndByItself()
     {
         var set = new ParentLock(At(14), "Mark's phone").EndingIn(90, At(14).AddSeconds(20));
