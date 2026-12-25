@@ -10,20 +10,23 @@ public sealed class CloseRefusals
 {
     /// <param name="Note">Put it in Activity.</param>
     /// <param name="Alert">Tell the parent's phone.</param>
-    public readonly record struct Refusal(bool Note, bool Alert);
+    /// <param name="Cover">It's stuck enough to start covering/locking the screen (the caller gates this on the app being one that could be closed).</param>
+    public readonly record struct Refusal(bool Note, bool Alert, bool Cover);
 
-    private readonly int _after;
+    private readonly int _after, _coverAfter;
     private readonly TimeSpan _noteRepeat, _alertRepeat;
     private readonly Dictionary<int, int> _tries = new();
     private readonly Dictionary<string, DateTimeOffset> _noted = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _alerted = new(StringComparer.OrdinalIgnoreCase);
 
     /// <param name="after">Refused tries in a row before anything is said, so a program that is just closing isn't counted.</param>
+    /// <param name="coverAfter">Refused tries in a row before the screen starts covering/locking, leaving time for the normal close to work first.</param>
     /// <param name="noteRepeat">The same program is noted in Activity at most once in this long.</param>
     /// <param name="alertRepeat">The parent's phone is told at most once in this long: at once the first time, then not again for a day.</param>
-    public CloseRefusals(int after = 5, TimeSpan? noteRepeat = null, TimeSpan? alertRepeat = null)
+    public CloseRefusals(int after = 5, int coverAfter = 20, TimeSpan? noteRepeat = null, TimeSpan? alertRepeat = null)
     {
         _after = after;
+        _coverAfter = coverAfter;
         _noteRepeat = noteRepeat ?? TimeSpan.FromHours(1);
         _alertRepeat = alertRepeat ?? TimeSpan.FromDays(1);
     }
@@ -38,7 +41,7 @@ public sealed class CloseRefusals
         var tries = _tries[processId] = _tries.GetValueOrDefault(processId) + 1;
         if (tries < _after) return default;
         // && short-circuits, so the alert time is left untouched when we can't alert.
-        return new Refusal(Due(_noted, name, now, _noteRepeat), canAlert && Due(_alerted, name, now, _alertRepeat));
+        return new Refusal(Due(_noted, name, now, _noteRepeat), canAlert && Due(_alerted, name, now, _alertRepeat), tries >= _coverAfter);
     }
 
     private static bool Due(Dictionary<string, DateTimeOffset> told, string name, DateTimeOffset now, TimeSpan repeat)
