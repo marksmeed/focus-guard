@@ -218,6 +218,8 @@ if (-not (Until 30 { try { $null -ne (Site).signIns } catch { $false } })) { thr
 function ClickPage([string] $page) {
     if (-not (Until 40 { (Site).page -eq $page })) { throw "The window did not get to '$page', but to '$((Site).page)'" }
     Start-Sleep 3
+    # The message about the other program's page, closed earlier, can still lie over this one.
+    if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find('FocusGuard')); Start-Sleep 1 }
     ClickMiddle ($ui::FromHandle([Win]::Find($signIn)))
 }
 function RestartTray {
