@@ -18,7 +18,7 @@ $rows = @(@(1, 'English', 'Read chapter two'), @(2, 'Science', 'Finish the works
     $due = (Get-Date).AddDays($_[0]).ToString('d MMM yyyy', [Globalization.CultureInfo]::InvariantCulture)
     "<tr><td></td><td>$due</td><td><span>$($_[1])</span></td><td><a href='#'>$($_[2])</a></td><td></td><td></td><td></td><td><input type='checkbox' data-homework-id='$($_[0])'></td></tr>"
 }
-# This week has nothing left after today, so the next one has to be looked at too.
+# This week has nothing left, so the next one has to be looked at too, up to its end.
 $weeks = 0, 7, 14 | ForEach-Object {
     $monday = (Get-Date).Date.AddDays(-(([int] (Get-Date).DayOfWeek + 6) % 7) + $_)
     $english = [Globalization.CultureInfo]::InvariantCulture

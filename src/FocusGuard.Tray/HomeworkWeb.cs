@@ -239,7 +239,7 @@ internal static class HomeworkWeb
         """;
 
     /// <summary>
-    /// The lessons from this week up to the next day that has some, or as far as the website goes. Null when not even this
+    /// The lessons from this week up to the end of next week, further when school is closed until then, or as far as the website goes. Null when not even this
     /// week could be read.
     /// </summary>
     private static async Task<List<SchoolDay>?> LessonsAsync(CoreWebView2 web, HomeworkProvider provider, CancellationToken stop)
@@ -263,7 +263,7 @@ internal static class HomeworkWeb
             if (answer != before) { before = answer; continue; }
             if (SchoolLessons.FromPage(reading, page.Week) is not { } days) break;
             found.AddRange(days);
-            if (SchoolLessons.HasNext(found, today) || ++weeks == SchoolLessons.MostWeeks) return found;
+            if (SchoolLessons.HasEnough(found, today) || ++weeks == SchoolLessons.MostWeeks) return found;
             (press, last) = ("next", page.Week.Week);
         }
         return found.Count > 0 ? found : null;

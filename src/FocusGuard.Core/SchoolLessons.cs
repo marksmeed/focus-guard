@@ -72,6 +72,8 @@ public sealed record LessonsPageLesson
 /// <summary>One day on the "Lessons" card, in the words the child sees.</summary>
 public sealed record LessonsDay
 {
+    /// <summary>Null when it isn't about one day.</summary>
+    public DateOnly? Date { get; init; }
     /// <summary>"Tomorrow, Wednesday".</summary>
     public string Title { get; init; } = "";
     /// <summary>Instead of lessons, when there are none to show.</summary>
@@ -91,6 +93,11 @@ public sealed record LessonsCard
     public LessonsDay Today { get; init; } = new();
     /// <summary>The next day with lessons.</summary>
     public LessonsDay Next { get; init; } = new();
+    /// <summary>Every day that is known, from today. Weekends only when there is something on them, or it is one now.</summary>
+    public List<LessonsDay> Days { get; init; } = new();
+
+    /// <summary>The days after today that have lessons, to look through one by one.</summary>
+    [JsonIgnore] public List<LessonsDay> Later => Days.Where(d => d.Date > Today.Date && d.Lessons.Count > 0).ToList();
 }
 
 /// <summary>The child's lessons today and on the next school day.</summary>
@@ -127,8 +134,15 @@ public static class SchoolLessons
 
     private static TimeOnly? Time(string? text) => TimeOnly.TryParseExact(ChildHomework.Clean(text, 20), new[] { "HH:mm", "H:mm" }, CultureInfo.InvariantCulture, DateTimeStyles.None, out var time) ? time : null;
 
-    /// <summary>There is a later day with lessons, so the weeks after it don't need to be read.</summary>
-    public static bool HasNext(IEnumerable<SchoolDay> days, DateOnly today) => days.Any(d => d.Date > today && d.Lessons.Count > 0);
+    /// <summary>
+    /// It goes up to the end of next week, so the child can look a few days ahead, and there is a later day with lessons.
+    /// The weeks after that don't need to be read.
+    /// </summary>
+    public static bool HasEnough(IReadOnlyCollection<SchoolDay> days, DateOnly today)
+    {
+        var nextFriday = today.AddDays(11 - ((int)today.DayOfWeek + 6) % 7);
+        return days.Any(d => d.Date > today && d.Lessons.Count > 0) && days.Any(d => d.Date >= nextFriday);
+    }
 
     /// <summary>Takes in what the tray read. Any program the child runs can send this, so it is only ever short text for this card.</summary>
     internal static LessonBook? Take(LessonBook? before, List<SchoolDay> read, DateTimeOffset now, DateOnly today)
@@ -146,24 +160,26 @@ public static class SchoolLessons
     internal static LessonsCard Card(string child, string website, LessonBook? book, DateTime now, Func<DateTimeOffset, DateTime> local)
     {
         var today = DateOnly.FromDateTime(now);
-        LessonsDay Day(string title, SchoolDay? day, string otherwise) => new()
+        LessonsDay Day(DateOnly date, SchoolDay? day, string otherwise) => new()
         {
-            Title = title,
+            Date = date,
+            Title = date == today ? $"Today, {date.ToString("dddd", English)}" : date == today.AddDays(1) ? $"Tomorrow, {date.ToString("dddd", English)}" : date.ToString(date < today.AddDays(7) ? "dddd" : "dddd d MMMM", English),
             Text = day is null ? otherwise : day.Lessons.Count > 0 ? null : day.Closed ? "School is closed." : $"No lessons on {website}.",
             Lessons = (day?.Lessons ?? new()).Select(l => new LessonLine(l.From.ToString("HH:mm", English), l.Subject, l.Room, day!.Date == today && l.To <= TimeOnly.FromDateTime(now))).ToList(),
         };
         const string notYet = "Not here yet. FocusGuard tries again by itself.";
         var days = book?.Days ?? new();
-        var weekend = today.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
-        var next = days.Where(d => d.Date > today && d.Lessons.Count > 0).MinBy(d => d.Date);
+        bool Weekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
+        var first = Day(today, days.FirstOrDefault(d => d.Date == today), book is not null && Weekend(today) ? "It’s the weekend." : notYet);
+        var later = days.Where(d => d.Date > today && (d.Lessons.Count > 0 || !Weekend(d.Date))).OrderBy(d => d.Date).Select(d => Day(d.Date, d, notYet)).ToList();
         var known = days.Where(d => d.Date > today).Select(d => (DateOnly?)d.Date).Max();
         return new LessonsCard
         {
             Child = child,
             From = $"From {website}" + (book is not null && DateOnly.FromDateTime(local(book.ReadAt)) is var read && read < today ? $", checked {(read == today.AddDays(-1) ? "yesterday" : read.ToString("d MMMM", English))}" : ""),
-            Today = Day($"Today, {today.ToString("dddd", English)}", days.FirstOrDefault(d => d.Date == today), book is not null && weekend ? "It’s the weekend." : notYet),
-            Next = next is null ? new LessonsDay { Title = "Next school day", Text = known is { } until ? $"No lessons up to {until.ToString("dddd d MMMM", English)}." : notYet }
-                : Day(next.Date == today.AddDays(1) ? $"Tomorrow, {next.Date.ToString("dddd", English)}" : next.Date.ToString(next.Date < today.AddDays(7) ? "dddd" : "dddd d MMMM", English), next, notYet),
+            Today = first,
+            Next = later.FirstOrDefault(d => d.Lessons.Count > 0) ?? new LessonsDay { Title = "Next school day", Text = known is { } until ? $"No lessons up to {until.ToString("dddd d MMMM", English)}." : notYet },
+            Days = later.Prepend(first).ToList(),
         };
     }
 }

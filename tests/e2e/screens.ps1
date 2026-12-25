@@ -538,7 +538,9 @@ function Found([object[]] $days) {
 $monday = @(@('08:50', '09:50', 'Maths', 'M4'), @('09:50', '10:50', 'Science', 'S2'), @('11:10', '12:10', 'English', 'E7'), @('12:10', '13:10', 'History', 'H1'), @('22:00', '23:00', 'Physical Education', 'Sports hall'))
 $tuesday = @(@('08:50', '09:50', 'French', 'L3'), @('09:50', '10:50', 'Maths', 'M4'), @('11:10', '12:10', 'Art and Design', 'A1'), @('12:10', '13:10', 'Geography', 'H3'), @('14:00', '15:00', 'Computing', 'IT2'))
 Extra 'day-lessons-holiday' { Found @(@{ date = (Get-Date).ToString('yyyy-MM-dd'); closed = $true; lessons = @() }, (Lessons 11 $tuesday)) } $day
-Extra 'day-lessons' { Found @((Lessons 0 $monday), (Lessons 1 $tuesday)) } $day
+Extra 'day-lessons' { Found @((Lessons 0 $monday), (Lessons 1 $tuesday), (Lessons 2 $monday), (Lessons 8 $tuesday[0..2])) } $day
+Extra 'day-lessons-later' { Press $day 'Later school day' } $day
+Extra 'day-lessons-last' { Press $day 'Later school day' } $day
 Extra 'day-homework-children' {
     $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null

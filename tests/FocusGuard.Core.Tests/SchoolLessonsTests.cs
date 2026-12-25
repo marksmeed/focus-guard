@@ -72,13 +72,42 @@ public class SchoolLessonsTests
     public void OnAFridayTheNextSchoolDayIsMonday()
     {
         var friday = SchoolLessons.FromPage(Go, Usual())!;
-        Assert.False(SchoolLessons.HasNext(friday, Jan(15)));
-        Assert.True(SchoolLessons.HasNext(friday, Jan(14)));
         var both = friday.Concat(SchoolLessons.FromPage(Go, Usual("Mon, 18 Jan 2027 - Fri, 22 Jan 2027"))!).ToList();
         Assert.Equal("Monday", Card(both, At(16, 15)).Next.Title);
         var saturday = Card(both, At(16, 16));
         Assert.Equal(("Today, Saturday", "It’s the weekend."), (saturday.Today.Title, saturday.Today.Text));
         Assert.Equal("Tomorrow, Monday", Card(both, At(16, 17)).Next.Title);
+    }
+
+    [Fact]
+    public void ItReadsToTheEndOfNextWeek()
+    {
+        var one = SchoolLessons.FromPage(Go, Usual())!;
+        var two = one.Concat(SchoolLessons.FromPage(Go, Usual("Mon, 18 Jan 2027 - Fri, 22 Jan 2027"))!).ToList();
+        for (var day = 11; day <= 17; day++)
+        {
+            Assert.False(SchoolLessons.HasEnough(one, Jan(day)));
+            Assert.True(SchoolLessons.HasEnough(two, Jan(day)));
+        }
+        Assert.False(SchoolLessons.HasEnough(two, Jan(18)));
+        // Closed next week as well, so it goes on to the day school is back.
+        Assert.False(SchoolLessons.HasEnough(two.Select(d => d with { Lessons = new() }).ToList(), Jan(15)));
+    }
+
+    [Fact]
+    public void TheChildCanLookAtLaterDays()
+    {
+        var days = SchoolLessons.FromPage(Go, Usual())!.Concat(SchoolLessons.FromPage(Go, Usual("Mon, 18 Jan 2027 - Fri, 22 Jan 2027"))!).ToList();
+        days[4] = days[4] with { Closed = true, Lessons = new() };
+        var card = Ipc.Deserialize<LessonsCard>(Ipc.Serialize(Card(days, At(12))))!;
+        // One after the other, without the weekend and the day school is closed.
+        Assert.Equal(new[] { "Tomorrow, Wednesday", "Thursday", "Monday", "Tuesday 19 January", "Wednesday 20 January", "Thursday 21 January", "Friday 22 January" }, card.Later.Select(d => d.Title));
+        Assert.Equal(card.Next.Date, card.Later[0].Date);
+        // Every day that is known, for the lock screen.
+        Assert.Equal(new int?[] { 12, 13, 14, 15, 18, 19, 20, 21, 22 }, card.Days.Select(d => d.Date?.Day));
+        Assert.Equal("School is closed.", card.Days[3].Text);
+        Assert.Equal(16, Card(days, At(12, 16)).Days[0].Date?.Day);
+        Assert.Empty(Card(new(), At(12)).Later);
     }
 
     [Fact]

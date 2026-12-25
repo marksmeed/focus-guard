@@ -238,6 +238,7 @@ Check 'the homework is there after signing in' ($got -and $rows.Count -eq 2 -and
 # These come a little after the homework.
 Until 60 { $script:lessons = @((Send @{ command = 'status' }).status.homeworkToDo.lessons); $lessons.Count -eq 1 -and $lessons[0].next.lessons.Count } | Out-Null
 Check 'and the lessons, from the next week that has some' ($lessons.Count -eq 1 -and $lessons[0].next.lessons.Count -eq 1 -and $lessons[0].next.lessons[0].subject -eq 'Drama' -and $lessons[0].next.lessons[0].room -eq 'D1') "$($lessons | ConvertTo-Json -Compress -Depth 5)"
+Check 'up to the end of next week' (@($lessons[0].days | Where-Object { $_.lessons.Count }).Count -eq 5) "$($lessons | ConvertTo-Json -Compress -Depth 5)"
 Check 'without signing in twice' ((Site).signIns -eq 1) "$(Site | ConvertTo-Json -Compress)"
 Start-Sleep 4
 WholeScreen 'homework-read'

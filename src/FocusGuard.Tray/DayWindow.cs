@@ -347,22 +347,81 @@ internal sealed class DayWindow : ChromeForm
         }
     }
 
-    /// <summary>Two days beside each other.</summary>
+    /// <summary>Today, and beside it a later day, with arrows to look further ahead.</summary>
     private sealed class LessonRows : Rows
     {
         private List<LessonsCard> _list = new();
+        /// <summary>The day each card shows beside today, once the child has chosen one, and its arrows.</summary>
+        private readonly List<DateOnly?> _chosen = new();
+        private readonly List<(FlatButton Back, FlatButton On)> _arrows = new();
 
         public bool Any => _list.Count > 0;
 
         public void Set(List<LessonsCard> list)
         {
+            // Another child starts at their own next school day.
+            if (!list.Select(c => c.Child).SequenceEqual(_list.Select(c => c.Child)))
+            {
+                _chosen.Clear();
+                _chosen.AddRange(list.Select(_ => (DateOnly?)null));
+                foreach (var button in _arrows.SelectMany(a => new[] { a.Back, a.On })) button.Dispose();
+                _arrows.Clear();
+                for (var i = 0; i < list.Count; i++) _arrows.Add((Arrow("‹", "Earlier school day", i, -1), Arrow("›", "Later school day", i, 1)));
+            }
             _list = list;
-            AccessibleName = string.Join(". ", list.SelectMany(c => new[] { c.Today, c.Next }).Select(d => $"{d.Title}: {d.Text ?? string.Join(", ", d.Lessons.Select(l => $"{l.At} {l.Subject} {l.Room}".TrimEnd()))}"));
+            Say();
             Changed();
+            PlaceArrows();
         }
 
-        private const int Head = 30, Row = 28;
-        private int Tall(LessonsCard card) => S(Head) + S(Row) * Math.Max(1, Math.Max(card.Today.Lessons.Count, card.Next.Lessons.Count));
+        private FlatButton Arrow(string text, string name, int card, int step)
+        {
+            var arrow = new FlatButton(text) { Font = Theme.CardTitle, AccessibleName = name };
+            arrow.Click += (_, _) =>
+            {
+                var later = _list[card].Later;
+                var at = Shown(card) + step;
+                if (at < 0 || at >= later.Count) return;
+                // Back at the first one, it moves on by itself again as the days go by.
+                _chosen[card] = at == 0 ? null : later[at].Date;
+                Say();
+                PlaceArrows();
+                Invalidate();
+            };
+            Controls.Add(arrow);
+            return arrow;
+        }
+
+        /// <summary>Which of the later days shows. The first one, once the chosen one has gone by.</summary>
+        private int Shown(int card) => _chosen[card] is { } date ? Math.Max(0, _list[card].Later.FindIndex(d => d.Date == date)) : 0;
+        private LessonsDay Beside(int card) => _list[card].Later is { Count: > 0 } later ? later[Shown(card)] : _list[card].Next;
+
+        private void PlaceArrows()
+        {
+            var y = 0;
+            for (var i = 0; i < _list.Count; i++)
+            {
+                var ((back, on), days) = (_arrows[i], _list[i].Later.Count);
+                back.Visible = on.Visible = days > 1;
+                back.Enabled = Shown(i) > 0;
+                on.Enabled = Shown(i) < days - 1;
+                back.Size = on.Size = new Size(S(36), S(28)); // Here, because the window may have been scaled since.
+                on.Location = new Point(Width - on.Width, y);
+                back.Location = new Point(on.Left - S(4) - back.Width, y);
+                y += Tall(_list[i]);
+            }
+        }
+
+        protected override void OnSizeChanged(EventArgs e) { base.OnSizeChanged(e); PlaceArrows(); }
+
+        private void Say()
+        {
+            AccessibleName = string.Join(". ", _list.SelectMany((c, i) => new[] { c.Today, Beside(i) }).Select(d => $"{d.Title}: {d.Text ?? string.Join(", ", d.Lessons.Select(l => $"{l.At} {l.Subject} {l.Room}".TrimEnd()))}"));
+        }
+
+        private const int Head = 32, Row = 28;
+        /// <summary>With room for the fullest day, so nothing moves while the child looks through them.</summary>
+        private int Tall(LessonsCard card) => S(Head) + S(Row) * card.Later.Append(card.Today).Max(d => Math.Max(1, d.Lessons.Count));
 
         protected override int Needed() => _list.Sum(Tall);
 
@@ -371,12 +430,12 @@ internal sealed class DayWindow : ChromeForm
             var g = e.Graphics;
             g.Clear(BackColor);
             var y = 0;
-            foreach (var card in _list)
+            for (var i = 0; i < _list.Count; i++)
             {
                 var wide = (Width - S(28)) / 2;
-                DrawDay(g, card.Today, 0, y, wide);
-                DrawDay(g, card.Next, Width - wide, y, wide);
-                y += Tall(card);
+                DrawDay(g, _list[i].Today, 0, y, wide);
+                DrawDay(g, Beside(i), Width - wide, y, wide);
+                y += Tall(_list[i]);
             }
         }
 
