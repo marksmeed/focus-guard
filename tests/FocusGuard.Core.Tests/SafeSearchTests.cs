@@ -41,6 +41,51 @@ public class SafeSearchTests
         Assert.False(Build(Config(Group.Always) with { SafeSearchOn = false }).RedirectsSearch);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Search_engines_it_does_not_cover_are_blocked_until_a_parent_allows_one(bool freeTime)
+    {
+        var state = freeTime ? new LimiterState { Overrides = new() { new Override { Kind = OverrideKind.FreeTime, Until = Noon.AddHours(1) } } } : new();
+        var config = Config(Group.Always);
+        bool Open(LimiterConfig c, string site, LimiterState? s = null) => new RuleEngine(c, s ?? state, TimeZoneInfo.Utc, Lists).EvaluateSite(site, Noon).Allowed;
+
+        foreach (var site in SafeSearch.NotCovered)
+        {
+            Assert.False(Open(config, site), site);
+            Assert.False(Open(config, "www." + site), site);
+            Assert.Contains(site, Build(config, state).Blocklist);
+        }
+        // The rest of a site that also has a search engine stays open.
+        Assert.True(Open(config, "mail.yahoo.com"));
+        Assert.True(Open(config, "duckduckgo.com"));
+
+        var allowed = SiteRules.Set(config, "ecosia.org", Group.Always);
+        Assert.True(Open(allowed, "www.ecosia.org"));
+        Assert.DoesNotContain("ecosia.org", Build(allowed, state).Blocklist);
+        Assert.Contains("startpage.com", Build(allowed, state).Blocklist);
+
+        var unlocked = new LimiterState { Overrides = new(state.Overrides) { new Override { Kind = OverrideKind.UnlockItem, RuleId = SiteNames.IdFor("yahoo.com"), Until = Noon.AddHours(1) } } };
+        Assert.True(Open(config, "uk.search.yahoo.com", unlocked));
+        Assert.DoesNotContain("search.yahoo.com", Build(config, unlocked).Blocklist);
+
+        foreach (var off in new[] { config with { SafeSearchOn = false }, config with { WebsitesOn = false } })
+        {
+            Assert.True(Open(off, "ecosia.org"));
+            Assert.DoesNotContain("ecosia.org", Build(off, state).Blocklist);
+        }
+    }
+
+    [Fact]
+    public void Allowing_ai_helpers_does_not_open_a_search_engine_it_does_not_cover()
+    {
+        var config = SiteRules.Set(Config(Group.Always), SiteListGroups.IdFor(SiteListGroups.Ai), Group.Always);
+        bool Open(LimiterConfig c) => new RuleEngine(c, new(), TimeZoneInfo.Utc, Lists).EvaluateSite("search.brave.com/ask", Noon).Allowed;
+        Assert.False(Open(config));
+        Assert.DoesNotContain("search.brave.com/ask", Build(config).Allowlist);
+        Assert.True(Open(config with { SafeSearchOn = false }));
+    }
+
     [Fact]
     public void Only_edge_has_a_setting_for_bing()
     {

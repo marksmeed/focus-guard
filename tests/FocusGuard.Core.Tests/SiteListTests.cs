@@ -202,7 +202,7 @@ public class SiteListTests
         Assert.True(Build(Config(Group.Always)).ChecksLists);
         var free = Build(Config(), With(OverrideKind.FreeTime), 12, "adult.example", "arcade.example");
         Assert.True(free.ChecksLists);
-        Assert.Equal(new[] { "adult.example" }, free.Blocklist.Except(SafeSearch.OtherAddresses));
+        Assert.Equal(new[] { "adult.example" }, free.Blocklist.Except(SafeSearch.OtherAddresses).Where(s => !SafeSearch.NotCovered.Any(d => SiteNames.IsUnder(SiteNames.HostOf(s), d))));
         Assert.True(SitePolicy.Build(Config(), With(OverrideKind.FreeTime), At(12), Utc).IsNone); // No lists yet.
 
         Assert.Contains("arcade.example", Build(Config(), null, 17, "arcade.example", "example.com").Allowlist);

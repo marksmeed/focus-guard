@@ -118,14 +118,14 @@ internal sealed class WebsitesPage : UserControl
             browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             browserCards.Controls.Add(SwitchCard(toggle, name, hint, margin));
         }
-        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results", new Padding(0, 0, 0, 8));
+        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results.\nOther search engines are blocked unless you allow them.", new Padding(0, 0, 0, 8));
         _safeSearch.AccessibleName = "Safe search";
         _safeSearch.Toggled += async (_, _) =>
         {
             if (_status is not { } status) return;
             var on = !status.SafeSearchOn;
             if (!await _send(new IpcRequest { Command = IpcCommands.SetSafeSearch, Enabled = on },
-                    !on ? "Safe search is off, so each search engine goes by its own setting."
+                    !on ? "Safe search is off, so each search engine goes by its own setting and your website rules."
                     : status.WebsitesOn ? "Safe search is on. Pages already open change when they're next loaded."
                     : "Safe search will work once website rules are on.")) ShowStatus(_status);
         };
@@ -234,9 +234,9 @@ internal sealed class WebsitesPage : UserControl
         var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
         var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 144), (switchCard, SizeType.Absolute, 102),
-            (safeCard, SizeType.Absolute, 82), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (safeCard, SizeType.Absolute, 102), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         rulesPage.AutoScroll = true;
-        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(542));
+        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562));
         RulesPage = rulesPage;
     }
 
@@ -328,7 +328,7 @@ internal sealed class WebsitesPage : UserControl
         if (row.Height == height) return;
         _noAiCard.Visible = show;
         row.Height = height;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(542) + height);
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562) + height);
     }
 
     /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>

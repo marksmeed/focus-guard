@@ -29,6 +29,16 @@ public static class SafeSearch
         "cn.bing.com", "global.bing.com", "m.bing.com", "ww2.bing.com", "ww4.bing.com", "www2.bing.com", "www4.bing.com",
     };
 
+    /// <summary>
+    /// Search engines whose safe results FocusGuard can't keep on. They are blocked while safe search is on, in free time too,
+    /// unless a parent has allowed one.
+    /// </summary>
+    public static IReadOnlyList<string> NotCovered { get; } = new[]
+    {
+        "ask.com", "baidu.com", "dogpile.com", "ecosia.org", "metager.org", "mojeek.com", "presearch.com", "qwant.com", "search.aol.com",
+        "search.brave.com", "search.yahoo.com", "startpage.com", "ya.ru", "yandex.com", "yandex.ru",
+    };
+
     /// <summary>Where to connect for this site's safe results, or null for a site without such an address.</summary>
     public static string? HostFor(string host) => Safe.GetValueOrDefault(host.TrimEnd('.'));
 

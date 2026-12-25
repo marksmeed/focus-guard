@@ -499,6 +499,12 @@ foreach ($search in 'www.bing.com/search?q=volcano', 'duckduckgo.com/?q=volcano'
 Shot 'safe-search'
 Open 'https://html.duckduckgo.com/html/?q=volcano'
 Check 'Safe search: an address without a safe one is blocked' 30 { BlockedPage 'html.duckduckgo.com' }
+Open 'https://www.ecosia.org/search?q=volcano'
+Check 'Safe search: a search engine it can''t reach is blocked' 30 { BlockedPage 'ecosia.org' }
+Send @{ command = 'setSiteGroup'; site = 'ecosia.org'; group = 'Always' } | Out-Null
+Start-Sleep 10
+Open 'https://www.ecosia.org/'
+Check 'Safe search: unless a parent allows it' 40 { OpenPage 'ecosia.org' }
 Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
