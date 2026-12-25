@@ -386,10 +386,16 @@ Extra 'homework-list' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
-Extra 'homework-list-add-child' { Press $panel 'Add another child'; Keys 'Ben{TAB}Sam' } 'FocusGuard'
+function AddBen {
+    Press $panel 'Add another child'
+    Keys 'Ben'
+    Press 'FocusGuard' 'Name of the child already on the list' 0 28 # The box is below its label.
+    Keys 'Sam'
+}
+Extra 'homework-list-add-child' { AddBen } 'FocusGuard'
 # What the parent sees straight afterwards.
 Extra 'homework-list-children' {
-    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { Press $panel 'Add another child'; Keys 'Ben{TAB}Sam' }
+    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { AddBen }
     Press 'FocusGuard' 'Add'
     Start-Sleep 5
     $list = (Send @{ command = 'status' }).status.homeworkToDo

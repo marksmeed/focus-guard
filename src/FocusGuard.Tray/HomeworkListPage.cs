@@ -111,10 +111,7 @@ internal sealed class HomeworkListPage : Card
             using var dialog = new AddChildDialog(status.HomeworkWebsites.Where(w => !w.IsRead || _webView.Value).ToList(), card, AddChildAsync);
             if (dialog.ShowDialog(FindForm()) == DialogResult.OK && !IsDisposed) Choose(dialog.Added);
         };
-        var row = TwoColumns(Array.Empty<Control>(), new Control[] { add }, top: 12);
-        row.Controls.Remove(row.GetControlFromPosition(0, 0));
-        row.Controls.Add(who, 0, 0);
-        return row;
+        return TwoColumns(new[] { who }, new Control[] { add }, top: 12);
     }
 
     /// <summary>Adds a child and the websites ticked for them.</summary>
@@ -241,7 +238,7 @@ internal sealed class HomeworkListPage : Card
     /// <summary>The days of the week to choose from.</summary>
     internal static ComboBox Days(DayOfWeek? chosen)
     {
-        var days = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 126, Font = Theme.Body, Margin = new Padding(0, 4, 8, 0) };
+        var days = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 126, Font = Theme.Body, Margin = new Padding(0, 4, 8, 4) };
         var names = System.Globalization.CultureInfo.GetCultureInfo("en-GB").DateTimeFormat;
         foreach (var day in Week) days.Items.Add(names.GetDayName(day));
         days.SelectedIndex = Array.IndexOf(Week, chosen ?? DayOfWeek.Wednesday);

@@ -167,7 +167,7 @@ internal sealed class DayWindow : ChromeForm
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
         _who.Visible = children.Count > 1;
-        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), _who.Width - _children.Left);
+        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), _who.Width - _children.Left - SystemInformation.VerticalScrollBarWidth);
         _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild?.Id ?? "");
         _gap.Visible = card is not null;
         _lessonRows.Set(card?.Lessons ?? new());
@@ -402,9 +402,8 @@ internal sealed class DayWindow : ChromeForm
             for (var i = 0; i < _list.Count; i++)
             {
                 var ((back, on), days) = (_arrows[i], _list[i].Later.Count);
-                back.Visible = on.Visible = days > 1;
-                back.Enabled = Shown(i) > 0;
-                on.Enabled = Shown(i) < days - 1;
+                back.Visible = Shown(i) > 0;
+                on.Visible = Shown(i) < days - 1;
                 back.Size = on.Size = new Size(S(36), S(28)); // Here, because the window may have been scaled since.
                 on.Location = new Point(Width - on.Width, y);
                 back.Location = new Point(on.Left - S(4) - back.Width, y);
