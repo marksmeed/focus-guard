@@ -37,47 +37,38 @@ function Send([hashtable] $request) {
     } finally { $pipe.Dispose() }
 }
 
-if ($Defender) { try {
-    Set-MpPreference -DisableRealtimeMonitoring $false -ErrorAction Stop
-    $skipped = (Get-MpPreference).ExclusionPath
-    if ($skipped) { Remove-MpPreference -ExclusionPath $skipped -ErrorAction Stop }
+if ($Defender) {
+    # The test machine leaves whole drives out of scanning. Only its own folders stay left out, or it stops answering.
+    $apart = @(Get-ChildItem C:\ -Directory -Force | Where-Object Name -notin 'Program Files', 'Program Files (x86)', 'Windows' | ForEach-Object FullName) + 'D:\'
+    $before = @((Get-MpPreference).ExclusionPath)
+    Write-Host "NOTE  left out of scanning at first: $($before -join ', ')"
+    Add-MpPreference -ExclusionPath $apart
+    $before | Where-Object { $_ -and $apart -notcontains $_ } | ForEach-Object { Remove-MpPreference -ExclusionPath $_ }
+    Set-MpPreference -DisableRealtimeMonitoring $false
     Start-Sleep 5
     Write-Host "NOTE  Defender's live scanning: $((Get-MpComputerStatus).RealTimeProtectionEnabled)"
-} catch { Write-Host "NOTE  Defender's live scanning could not be turned on: $_" } }
+}
 
 # ---- Programs that just wait
-# The .NET host is signed by Microsoft and runs from any folder that has links to .NET's own, so copies of it stand in for
-# signed programs, WebView2 among them. Copies of ping, which has no signature of its own, stand in for the rest.
+# Node.js is one large signed file that runs under any name, so copies of it stand in for signed apps. PowerShell is signed
+# by Microsoft and starts under any name too, so one copy stands in for WebView2. Copies of ping, which has no signature of
+# its own, stand in for the rest.
 $root = Join-Path $env:ProgramFiles 'FgMany'
-$source = Join-Path $env:TEMP 'fgwaits'
-New-Item -ItemType Directory -Force $root, $source | Out-Null
-@'
-<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><UseAppHost>false</UseAppHost><AssemblyName>waits</AssemblyName></PropertyGroup></Project>
-'@ | Set-Content "$source\waits.csproj"
-@'
-// waits.dll [program] [how many] [the same for what it starts...]
-if (args.Length >= 2)
-    for (var i = 0; i < int.Parse(args[1]); i++)
-    {
-        var start = new System.Diagnostics.ProcessStartInfo(args[0]) { UseShellExecute = false };
-        start.ArgumentList.Add(System.Environment.GetCommandLineArgs()[0]);
-        foreach (var more in args[2..]) start.ArgumentList.Add(more);
-        System.Diagnostics.Process.Start(start);
-    }
-System.Threading.Thread.Sleep(-1);
-'@ | Set-Content "$source\Program.cs"
-dotnet build $source -c Release -o "$root\waits" -v q --nologo | Out-Host
-if ($LASTEXITCODE -ne 0) { throw 'Could not build the waiting program' }
-$waits = "$root\waits\waits.dll"
-$dotnet = Split-Path (Get-Command dotnet).Source
+New-Item -ItemType Directory -Force $root | Out-Null
+$node = (Get-Command node.exe).Source
+$waits = 'setInterval(()=>{},1e9)'
 function New-Signed([string] $folder, [string] $name) {
     New-Item -ItemType Directory -Force "$root\$folder" | Out-Null
-    foreach ($part in 'host', 'shared') { New-Item -ItemType Junction -Path "$root\$folder\$part" -Target "$dotnet\$part" -Force | Out-Null }
-    Copy-Item "$dotnet\dotnet.exe" "$root\$folder\$name.exe"
+    Copy-Item $node "$root\$folder\$name.exe"
     return "$root\$folder\$name.exe"
 }
-function Start-Signed([string] $exe, [string[]] $more = @()) { Start-Process $exe -ArgumentList (@("`"$waits`"") + @($more | ForEach-Object { "`"$_`"" })) -WindowStyle Hidden }
+function Start-Signed([string] $exe, [string] $script = $waits) { Start-Process $exe -ArgumentList '-e', "`"$script`"" -WindowStyle Hidden }
 
+if ($Blocking -eq 'NobodyLimited') {
+    # A child's account that isn't signed in. Without one FocusGuard would limit everybody.
+    $child = New-Item -Force 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\S-1-5-21-1-2-3-1099'
+    $child | New-ItemProperty -Name ProfileImagePath -Value 'C:\Users\someoneelse' | Out-Null
+}
 & (Join-Path $Build 'install.ps1') -Pin 4821 -EnforceUser $(if ($Blocking -eq 'NobodyLimited') { 'someoneelse' } else { $env:USERNAME })
 Start-Sleep 8
 if ($Blocking -ne 'Off') {
@@ -100,8 +91,13 @@ $quiet = Measure-Used 10
 Write-Host "NOTE  before the extra programs: $($quiet[0])% of a core ($(@(Get-Process).Count) programs)"
 
 # 4 apps with a WebView2 each, which starts 5 parts: 28 in all, one WebView2 file as on a real PC.
-$view = New-Signed 'EdgeWebView' 'msedgewebview2'
-1..4 | ForEach-Object { Start-Signed (New-Signed "Host$_" "host$_") @($view, '1', $view, '5') }
+$view = "$root\EdgeWebView\msedgewebview2.exe"
+Copy-Item (Split-Path (Get-Command pwsh).Source) (Split-Path $view) -Recurse
+Rename-Item "$(Split-Path $view)\pwsh.exe" 'msedgewebview2.exe'
+$first = "1..5 | ForEach-Object { Start-Process '$view' -ArgumentList '-NoProfile -Command Start-Sleep 9999' -WindowStyle Hidden }; Start-Sleep 9999"
+$first = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($first))
+$path = $view -replace '\\', '/'
+1..4 | ForEach-Object { Start-Signed (New-Signed "Host$_" "host$_") "require('child_process').spawn('$path',['-NoProfile','-EncodedCommand','$first'],{stdio:'ignore',windowsHide:true});$waits" }
 # A browser-like app: 30 of the same program.
 $many = New-Signed 'Tabs' 'tabs'
 1..30 | ForEach-Object { Start-Signed $many }
