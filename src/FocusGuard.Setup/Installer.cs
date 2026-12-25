@@ -289,10 +289,19 @@ internal sealed class Installer
 
     public void Install(InstallOptions options, bool keepExistingSettings)
     {
-        Step("Copying FocusGuard into Program Files…");
-        UnlockProgramDir();
-        Directory.CreateDirectory(InstallDir);
-        ExtractPayload(InstallDir);
+        using (var payload = Payload.Open())
+        {
+            Step("Copying FocusGuard into Program Files…");
+            StopTray();
+            EndLeftOver();
+            UnlockProgramDir();
+            try { UpdateFiles.Put(payload.Files, payload.Write, InstallDir); }
+            catch (UpdateFiles.BlockedException blocked)
+            {
+                throw new InvalidOperationException("FocusGuard didn’t install, because another program stopped " + Names(blocked) +
+                    " from being replaced." + Advice, blocked);
+            }
+        }
         CopySetupIn();
 
         if (keepExistingSettings && (File.Exists(ConfigPath) || SettingsCopyExists()))
@@ -401,6 +410,7 @@ internal sealed class Installer
             StopService(GuardName);
             StopService(EnforcerName);
             Thread.Sleep(1500);
+            EndLeftOver();
 
             Step("Copying the new version…");
             UnlockProgramDir();
@@ -426,9 +436,8 @@ internal sealed class Installer
             failed = ex;
         }
 
-        const string advice = " Security software can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
         // Parts of two versions may not work together. The startup check has a whole one, and uses it once the pause is over.
-        if (!whole) throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + advice, failed);
+        if (!whole) throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + Advice, failed);
 
         // Whichever version is there now, FocusGuard has to run again.
         Step("Starting FocusGuard again…");
@@ -447,11 +456,32 @@ internal sealed class Installer
         StartTray();
         if (failed is UpdateFiles.BlockedException blocked)
             throw new InvalidOperationException("The update didn’t install, because another program stopped " +
-                string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f))) +
-                " from being replaced. The version you had is still there." + advice, blocked);
+                Names(blocked) + " from being replaced. The version you had is still there." + Advice, blocked);
         if (failed is not null) throw new InvalidOperationException($"The update didn’t install: {failed.Message}", failed);
         RegisterInAppsList();
         Step("Done. Your settings and apps list are unchanged.");
+    }
+
+    private const string Advice = " Security software can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
+
+    private static string Names(UpdateFiles.BlockedException blocked) =>
+        string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f)));
+
+    /// <summary>
+    /// Ends a FocusGuard program that still runs from the program folder once its services have stopped, such as one that
+    /// hangs. It would keep its own file in use, so that it couldn't be replaced.
+    /// </summary>
+    private static void EndLeftOver()
+    {
+        var program = InstallDir + Path.DirectorySeparatorChar;
+        foreach (var name in new[] { "FocusGuard.Service", "FocusGuard.Tray" })
+            foreach (var p in Process.GetProcessesByName(name))
+                using (p)
+                {
+                    if (PathOf(p.Id)?.StartsWith(program, StringComparison.OrdinalIgnoreCase) != true) continue;
+                    try { if (!p.WaitForExit(5000)) { p.Kill(); p.WaitForExit(5000); } }
+                    catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception) { /* closed already, or not allowed */ }
+                }
     }
 
     /// <summary>FocusGuard may be installing an update itself. Two at once would leave parts of both.</summary>
@@ -520,6 +550,11 @@ internal sealed class Installer
     {
         Step("Asking FocusGuard to pause so it can be removed…");
         var reply = Send("maintenance", pin, 30);
+        if (!reply.Answered)
+        {
+            StartStopped();
+            reply = Send("maintenance", pin, 30);
+        }
         if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
         Thread.Sleep(4000);
 
@@ -538,6 +573,7 @@ internal sealed class Installer
         if (File.Exists(service)) Run(service, "remove-website-rules");
         Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
         Thread.Sleep(2000);
+        EndLeftOver();
 
         Step("Deleting the program files…");
         UnlockProgramDir();
