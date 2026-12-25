@@ -50,23 +50,36 @@ internal sealed class PcLocksSoonDialog : StyledDialog
 
     private const int Wide = 460;
     private readonly Countdown _countdown;
+    private readonly bool _stuck;
+    private readonly string _app;
+    private readonly string? _ruleId;
     private readonly Label _left = Theme.Label("", Theme.BodyBold);
     private readonly Segmented _minutes = new() { Width = Wide - 48, Margin = new Padding(0, 6, 0, 8) };
     private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(Wide - 48, 0), Font = Theme.Body, ForeColor = Theme.Ok, Text = " " };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
     private readonly FlatButton _ask;
 
+    private static string Title(PcTimeLeft time) =>
+        time.Reason == PcLockReason.Stuck ? $"Close {App(time)} to carry on" : "Your account locks soon";
+
+    private static string App(PcTimeLeft time) => string.IsNullOrWhiteSpace(time.StuckApp) ? "the app" : time.StuckApp;
+
     public PcLocksSoonDialog(PcTimeLeft time)
-        : base("FocusGuard", "Your account locks soon", Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
+        : base("FocusGuard", Title(time), Theme.Glyph.Hourglass, Theme.Warn, Theme.WarnBg, Wide)
     {
         StartPosition = FormStartPosition.CenterScreen;
         _countdown = new Countdown(time.SecondsLeft);
+        _stuck = time.Reason == PcLockReason.Stuck;
+        _app = App(time);
+        _ruleId = time.StuckRuleId;
         _minutes.SetItems(PcTimeRequests.Choices, 0);
-        var detail = Theme.Label("Save your work now. Your programs stay open, and you can carry on " +
-            (time.OpensAt is { } at ? $"from {Format.When(at)}." : "when a parent allows it."), Theme.Body, Theme.TextSecondary);
+        var detail = Theme.Label(_stuck
+            ? $"{_app} is blocked and wouldn't close, so this account will be covered. Close {_app} to carry on, or ask a parent. Your other work stays open."
+            : "Save your work now. Your programs stay open, and you can carry on " + (time.OpensAt is { } at ? $"from {Format.When(at)}." : "when a parent allows it."),
+            Theme.Body, Theme.TextSecondary);
         detail.MaximumSize = new Size(Wide - 48, 0);
         detail.Margin = new Padding(0, 4, 0, 12);
-        Body.Controls.AddRange(new Control[] { _left, detail, Theme.Label("How much more time?", Theme.BodyBold), _minutes, _result });
+        Body.Controls.AddRange(new Control[] { _left, detail, Theme.Label(_stuck ? $"Ask a parent to allow {_app}?" : "How much more time?", Theme.BodyBold), _minutes, _result });
 
         var ok = AddButton("OK", FlatButton.Kind.Secondary);
         ok.Click += (_, _) => Close();
@@ -82,18 +95,22 @@ internal sealed class PcLocksSoonDialog : StyledDialog
 
     public void SetLeft(int seconds) => _countdown.Set(seconds);
 
-    private void ShowLeft() => _left.Text = _countdown.Seconds == 0 ? "Locking now" : $"Locks in {PcTimeRequests.Left(_countdown.Seconds)}";
+    private void ShowLeft() => _left.Text = _countdown.Seconds == 0
+        ? (_stuck ? "Covering the screen now" : "Locking now")
+        : _stuck ? $"The screen is covered in {PcTimeRequests.Left(_countdown.Seconds)}" : $"Locks in {PcTimeRequests.Left(_countdown.Seconds)}";
 
     private int Minutes => _minutes.SelectedValue is int m ? m : 30;
 
     private async Task AskAsync()
     {
         _ask.Enabled = false;
-        var response = await PcTimeRequests.AskAsync(Minutes);
+        var response = _stuck ? await PcTimeRequests.AskForAppAsync(_ruleId ?? "", Minutes) : await PcTimeRequests.AskAsync(Minutes);
         if (IsDisposed) return;
         _ask.Enabled = !response.Ok;
         _result.ForeColor = response.Ok ? Theme.Ok : Theme.Stop;
-        _result.Text = response.Ok ? $"\u2713 Asked for {PcTimeRequests.Length(Minutes)}." : response.Error ?? "The request didn't go through.";
+        _result.Text = response.Ok
+            ? _stuck ? $"\u2713 Asked about {_app}." : $"\u2713 Asked for {PcTimeRequests.Length(Minutes)}."
+            : response.Error ?? "The request didn't go through.";
     }
 
     private async Task AllowAsync()
@@ -102,13 +119,16 @@ internal sealed class PcLocksSoonDialog : StyledDialog
         var minutes = Minutes;
         while (true)
         {
-            using var prompt = new PinPromptDialog($"This keeps the account open for {PcTimeRequests.Length(minutes)} more.", error);
+            using var prompt = new PinPromptDialog(_stuck
+                ? $"This gives 10 minutes free of the cover. {_app} stays blocked."
+                : $"This keeps the account open for {PcTimeRequests.Length(minutes)} more.", error);
             if (prompt.ShowDialog(this) != DialogResult.OK) return;
-            var response = await PcTimeRequests.AllowAsync(minutes, prompt.Pin);
+            var response = _stuck ? await PcTimeRequests.ReprieveStuckAsync(prompt.Pin) : await PcTimeRequests.AllowAsync(minutes, prompt.Pin);
             if (response.Ok)
             {
                 Close();
-                Toast.Pop("The account stays open", $"For {PcTimeRequests.Length(minutes)} more.");
+                if (_stuck) Toast.Pop("You've got 10 minutes", $"{_app} is still blocked. Close it when you can.");
+                else Toast.Pop("The account stays open", $"For {PcTimeRequests.Length(minutes)} more.");
                 return;
             }
             error = response.Error;

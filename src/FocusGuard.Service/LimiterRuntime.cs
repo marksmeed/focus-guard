@@ -542,7 +542,7 @@ public sealed class LimiterRuntime
     private volatile IReadOnlyDictionary<int, List<CloseNormally>> _closeNormally = new Dictionary<int, List<CloseNormally>>();
 
     /// <summary>
-    /// Sessions a blocked app is stuck open in (an antivirus is stopping FocusGuard closing it), set by <see cref="ProcessEnforcer"/>
+    /// Sessions a blocked app is stuck open in (something is stopping FocusGuard closing it), set by <see cref="ProcessEnforcer"/>
     /// so <see cref="PcHoursService"/> can cover them. Empty in maintenance and when blocking is off.
     /// </summary>
     public void SetStuckSessions(IReadOnlyDictionary<int, StuckSession> sessions, IReadOnlyDictionary<int, List<CloseNormally>> closeNormally)

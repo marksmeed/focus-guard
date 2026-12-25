@@ -7,9 +7,10 @@ namespace FocusGuard.Tray;
 
 /// <summary>
 /// Asks a blocked app that FocusGuard was stopped from closing to close itself the normal way: its main window gets
-/// WM_CLOSE, as clicking its X would. That is a cooperative close, not a terminate, so an antivirus rule against
-/// terminating a program doesn't block it. The app is matched by id AND start time, so a reused id can't close the
-/// wrong program, and each app is asked at most once per step, so a "save your work?" prompt isn't re-shown endlessly.
+/// closing its window, as clicking its X would. That can work even while something else is stopping FocusGuard from
+/// closing the program. The app is matched by id AND start time, so a reused id can't close the wrong program, and each
+/// app is asked at most once per step, so a "save your work?" prompt isn't re-shown endlessly. A window of a program run
+/// as administrator can't be closed this way (Windows stops it); the lock still comes.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed class StuckClose

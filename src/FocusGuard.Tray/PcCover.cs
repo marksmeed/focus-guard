@@ -236,7 +236,7 @@ internal sealed class PcCover : Form
         _say.Set("Close it to carry on, or ask a parent.", ink);
         if (_view == View.Clock) { _big.Visible = _day.Visible = _toGo.Visible = _lessons.Visible = false; }
         var left = _countdown.Seconds;
-        _lock.Set(left == 0 ? "Covering the screen" : $"The screen is covered in {PcTimeRequests.Left(left)} unless {_stuckApp} is closed. Everything you had open stays open.", Color.White);
+        _lock.Set(left == 0 ? "Locking now" : $"This account locks in {PcTimeRequests.Left(left)} unless {_stuckApp} is closed. Everything you had open stays open.", Color.White);
         if (_drawn is { } drawn && drawn != Wanted) Invalidate(true);
     }
 

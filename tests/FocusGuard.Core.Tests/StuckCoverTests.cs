@@ -11,7 +11,9 @@ public class StuckCoverTests
     public void AStuckAppCoversOnlyWhereTheHoursWouldOtherwiseAllow()
     {
         Assert.Equal((false, PcLockReason.Stuck), StuckCover.Combine(hoursAllow: true, byParent: false, stuck: true, reprieved: false));
-        Assert.Equal((true, PcLockReason.Stuck), StuckCover.Combine(hoursAllow: true, byParent: false, stuck: false, reprieved: false));
+        // Nothing stuck: allowed, and the reason is the hours (SC1 — not Stuck, or everyone gets the stuck cover at their 10-minute warning).
+        Assert.Equal((true, PcLockReason.Hours), StuckCover.Combine(hoursAllow: true, byParent: false, stuck: false, reprieved: false));
+        Assert.Equal((true, PcLockReason.Hours), StuckCover.Combine(hoursAllow: true, byParent: false, stuck: true, reprieved: true));
     }
 
     [Fact]

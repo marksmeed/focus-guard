@@ -87,6 +87,7 @@ public sealed class PipeServer : BackgroundService
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
                     : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
                     : request.Command == IpcCommands.ReprieveStuck ? ReprieveStuck(pipe, request)
+                    : request.Command == IpcCommands.VerifyPin ? VerifyPinFor(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : request.Command == IpcCommands.PreviewTaken ? new IpcResponse { Ok = IsTray(pipe) && _runtime.Previews.Take(request.Preview, TrustedClock.Now) }
                     : await AnswerAsync(request, ct);
@@ -1190,6 +1191,16 @@ public sealed class PipeServer : BackgroundService
         var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now, request.ScreenLocked, request.Searches);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
+    }
+
+    /// <summary>A parent unlocked the Parent panel: check the PIN, and give that session the same 10-minute stuck-app reprieve (SC8).</summary>
+    private IpcResponse VerifyPinFor(NamedPipeServerStream pipe, IpcRequest request)
+    {
+        var now = TrustedClock.Now;
+        if (CheckPin(request.Pin, now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (IsTray(pipe) && NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session)
+            _runtime.ReprieveStuck(NativeMethods.GetSessionUserSid(session));
+        return ParentPanelOpened(now);
     }
 
     /// <summary>A parent typed the PIN at the stuck-app cover: this session gets 10 minutes free of that cover (the app stays blocked).</summary>

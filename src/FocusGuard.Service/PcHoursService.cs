@@ -17,19 +17,14 @@ public sealed class PcHoursService : BackgroundService
     private const int TriesBeforeClosing = 15;
     private const int InsideTime = 4000;
 
-    /// <summary>After a stuck-app warning, a reopen of the same app within this skips straight past the next warning (PD8).</summary>
-    private static readonly long StuckWarnAgain = (long)TimeSpan.FromMinutes(30).TotalMilliseconds;
-
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<PcHoursService> _log;
     private readonly PcLockTracker _tracker = new();
     private readonly LockTries _tries = new();
     private readonly Dictionary<int, long> _lockingInside = new();
     private readonly PcHoursWatch _watch = new();
-    /// <summary>When each person last got a stuck-app warning, so a quick reopen doesn't warn again (PD8).</summary>
-    private readonly Dictionary<string, long> _stuckWarnedAt = new();
-    /// <summary>A stuck-app cover was up last scan, so when it clears we still clear the told set once.</summary>
-    private bool _coveredStuckLast;
+    /// <summary>Tracks when each person's stuck-app warning last ended, so a quick reopen skips the next one (PD8).</summary>
+    private readonly StuckWarnings _stuckWarnings = new();
 
     public PcHoursService(LimiterRuntime runtime, ILogger<PcHoursService> log)
     {
@@ -62,21 +57,18 @@ public sealed class PcHoursService : BackgroundService
         var off = !byParent && (!config.Enabled || config.PcHours is not { On: true });
         var maint = _runtime.InMaintenance(now);
         var hoursActive = !byParent ? !off && !maint : !maint;
-        // A blocked app that keeps refusing to close (an antivirus is stopping FocusGuard) covers that person's screen, even
+        // A blocked app that keeps refusing to close (something is stopping FocusGuard) covers that person's screen, even
         // when the hours themselves allow it now. Empty in maintenance and when blocking is off, so this never fires then.
         var anyStuck = !maint && _runtime.AnyStuck(tick);
         if (!hoursActive)
         {
-            var firstOff = _watch.NotInForce(paused: maint);
+            _watch.NotInForce(paused: !off);
             if (!anyStuck)
             {
-                if (!firstOff && !_coveredStuckLast) return;
-                _tracker.Clear();
-                _tries.Clear();
-                _stuckWarnedAt.Clear();
+                // Nothing governs the PC and nothing is stuck. Clear what the tray and enforcer read, but KEEP the tracker and
+                // the warning history, so closing and reopening a stuck app doesn't hand out fresh covers (PD6, PD8).
                 _runtime.SetPcTime(new());
                 _runtime.SetCannotLock(new());
-                _coveredStuckLast = false;
                 return;
             }
             // Hours are off but an app is stuck: carry on, treating the hours as allowing the PC, to cover just that person.
@@ -117,42 +109,45 @@ public sealed class PcHoursService : BackgroundService
         }
         if (start != PcHoursStart.Running) StartFrom(people, start, now, tick);
         _tracker.SignedIn(people.Keys);
+        _stuckWarnings.Forget(people.Keys);
         var covered = false;
-        var coveredStuck = false;
+        var stuckLocked = new HashSet<int>(); // Sessions covered for a stuck app: kept out of CannotLock (SC7).
         foreach (var (who, sessions) in people)
         {
-            var stuckHere = stuckByWho.TryGetValue(who, out var stuck);
+            var stuckRaw = stuckByWho.TryGetValue(who, out var stuck);
             // Hours and a parent lock always win; the stuck app only adds a cover where the hours would otherwise allow it.
-            var (effAllowed, reason) = StuckCover.Combine(allowed, byParent, stuckHere, _runtime.StuckReprieved(who, tick));
-            var stuckLocks = reason == PcLockReason.Stuck && !effAllowed;
-            var warnedRecently = stuckLocks && _stuckWarnedAt.TryGetValue(who, out var w) && tick - w < StuckWarnAgain;
+            var (effAllowed, reason) = StuckCover.Combine(allowed, byParent, stuckRaw, _runtime.StuckReprieved(who, tick));
+            var stuckReason = reason == PcLockReason.Stuck;
+            // Skip the minute's warning only when the app was closed and reopened within the last 30 minutes, not during one
+            // episode and not when a reprieve ends (SC2, SC8). On a fresh stick, forget any hours notice so the app is still named (SC12).
+            var skip = stuckReason && _stuckWarnings.SkipWarning(who, stuckRaw, tick);
+            if (stuckReason && !skip && _stuckWarnings.JustStuck(who, stuckRaw)) _tracker.FreshNotice(who);
             // With two sessions, both have to be covered.
             var seen = sessions.Count > 0 ? sessions.Min(id => _runtime.CoverSeen(id) ?? long.MinValue) : long.MinValue;
-            var state = _tracker.Check(who, sessions.Count > 0, effAllowed, endsIn, tick, seen == long.MinValue ? null : seen, atOnce: byParent || warnedRecently);
-            if (stuckLocks && state.Step is PcLockStep.Warn or PcLockStep.Cover) _stuckWarnedAt[who] = tick;
+            var state = _tracker.Check(who, sessions.Count > 0, effAllowed, endsIn, tick, seen == long.MinValue ? null : seen, atOnce: byParent || skip);
+            _stuckWarnings.Note(who, stuckRaw, stuckReason && state.Step is PcLockStep.Warn or PcLockStep.Cover, tick);
             covered |= state is { Step: PcLockStep.Cover, Changed: true };
             var left = 0;
             foreach (var session in sessions)
             {
-                if (state.Step == PcLockStep.Lock) left += Lock(session, state, opens, now, config, reason, stuck.App) ? 0 : 1;
+                if (state.Step == PcLockStep.Lock)
+                {
+                    if (stuckReason) stuckLocked.Add(session);
+                    left += Lock(session, state, opens, now, config, reason, stuck.App) ? 0 : 1;
+                }
                 else if (effAllowed) _tries.Forget(session);
                 if (state.Step is PcLockStep.Warn or PcLockStep.Cover && state.Left is { } time)
-                {
-                    // A stuck app covers the screen at the warning too, so the child sees which app to close.
-                    var showCover = reason == PcLockReason.Stuck || state.Step == PcLockStep.Cover;
-                    if (reason == PcLockReason.Stuck) coveredStuck = true;
-                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(time.TotalSeconds)), showCover, opens, byParent, pinOff,
-                        reason, reason == PcLockReason.Stuck ? stuck.App : null, reason == PcLockReason.Stuck ? stuck.RuleId : null);
-                }
+                    told[session] = new PcTimeLeft(Math.Max(0, (int)Math.Ceiling(time.TotalSeconds)), state.Step == PcLockStep.Cover, opens, byParent, pinOff,
+                        reason, stuckReason ? stuck.App : null, stuckReason ? stuck.RuleId : null);
             }
             // Every screen is locked now. Say so at once: someone could be back before the next look, and would then find no cover.
             if (state.Step == PcLockStep.Lock && left == 0 && sessions.Count > 0)
                 _tracker.Check(who, false, false, null, tick);
         }
         _runtime.SetPcTime(told);
-        _runtime.SetCannotLock(_tries.AtLeast(TriesBeforeClosing, tick));
+        // A stuck session isn't "can't be locked outside the hours": leave it out, or other apps get closed with that reason (SC7).
+        _runtime.SetCannotLock(_tries.AtLeast(TriesBeforeClosing, tick).Where(s => !stuckLocked.Contains(s)).ToHashSet());
         if (covered) _runtime.UpdateState(s => s with { PcCovers = _tracker.CoverAges(tick).ToDictionary(p => p.Key, p => p.Value.Select(age => now - age).ToList()) });
-        _coveredStuckLast = coveredStuck;
         if (hoursActive) _watch.InForce();
     }
 
@@ -196,15 +191,19 @@ public sealed class PcHoursService : BackgroundService
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", why));
             _log.LogInformation("Locking session {Session}: {Why}", session, reason);
         }
+        var stuck = reason == PcLockReason.Stuck;
+        // Stuck alerts get their own keys and name, or they'd hide (or be hidden by) the account-hours ones for an hour (SC7).
+        var alertKey = stuck ? "stuck-tries" : "pc-hours-tries";
+        var alertName = stuck ? app : PcHours.Name;
         if (state is { Changed: true, TooMany: true } && tries < TriesBeforeSecondWay)
-            _runtime.Alert("pc-hours-tries", PcHours.Name, reason switch
+            _runtime.Alert(alertKey, alertName, reason switch
             {
                 PcLockReason.Parent => $"Someone keeps signing in to {name}'s account while it is locked. It is locked again each time.",
                 PcLockReason.Stuck => $"Someone keeps signing back in to {name}'s account while {app} is stuck open. The screen is covered again each time.",
                 _ => $"Someone keeps signing in to {name}'s account outside the hours you set. It is locked again each time.",
             }, TimeSpan.FromHours(1));
         if (tries == TriesBeforeClosing)
-            _runtime.Alert("pc-hours-failed", PcHours.Name, reason == PcLockReason.Stuck
+            _runtime.Alert(stuck ? "stuck-failed" : "pc-hours-failed", alertName, stuck
                 ? $"Windows didn't let FocusGuard cover {name}'s screen while {app} is stuck open. FocusGuard keeps trying."
                 : $"Windows didn't let FocusGuard lock {name}'s account{(config.Enabled ? ", so apps that aren't always allowed are closed instead" : "")}. FocusGuard keeps trying.", TimeSpan.FromHours(1));
         // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): lock it from

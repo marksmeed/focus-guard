@@ -72,7 +72,7 @@ public enum PcLockReason
     Hours,
     /// <summary>A parent locked the account by hand.</summary>
     Parent,
-    /// <summary>A blocked app kept refusing to close (an antivirus is stopping FocusGuard), so the screen is covered instead.</summary>
+    /// <summary>A blocked app kept refusing to close (something else is stopping FocusGuard), so the screen is covered instead.</summary>
     Stuck,
 }
 
@@ -89,13 +89,13 @@ public sealed record PcTimeLeft(
     int SecondsLeft, bool SignedInOutside, DateTimeOffset? OpensAt, bool ByParent = false, bool PinOff = false,
     PcLockReason Reason = PcLockReason.Hours, string? StuckApp = null, string? StuckRuleId = null)
 {
-    /// <summary>The full-screen cover is up: outside the hours, a parent lock, or a stuck app (which always covers, warning included).</summary>
-    public bool Covered => SignedInOutside || Reason == PcLockReason.Stuck;
+    /// <summary>The full-screen cover is up (not the small "locks soon" warning): outside the hours, or a parent lock.</summary>
+    public bool Covered => SignedInOutside;
 }
 
 /// <summary>
-/// A blocked app the tray in that session should ask to close the normal way (WM_CLOSE), which an antivirus rule
-/// against "Terminate/suspend" does not block. Matched by id AND start time so a reused id can't close the wrong program.
+/// A blocked app the tray in that session should ask to close the normal way (close its window), which lets it close even
+/// while something else is stopping FocusGuard from closing it. Matched by id AND start time so a reused id can't close the wrong program.
 /// </summary>
 /// <param name="Attempt">Rises each time the service wants the tray to ask again (once when it first sticks, once when the warning starts), so the tray asks at most that many times and no "save your work?" prompt is re-shown endlessly.</param>
 public sealed record CloseNormally(int Pid, long StartTicks, string Name, int Attempt);
@@ -315,6 +315,15 @@ public sealed class PcLockTracker
         var p = Of(person);
         p.Step = PcLockStep.Warn;
         p.LockAt = now;
+    }
+
+    /// <summary>
+    /// Forgets that this person was already on notice, so the next lock gives a fresh short warning. Used when a new reason
+    /// (a stuck app) takes over while the hours were already counting down, so that warning still names what to do.
+    /// </summary>
+    public void FreshNotice(string person)
+    {
+        if (_people.TryGetValue(person, out var p)) p.WarnedSince = null;
     }
 
     /// <summary>How long ago each person's covers were, to save.</summary>

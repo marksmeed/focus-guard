@@ -15,8 +15,11 @@ public static class StuckCover
     /// <returns>Whether the session is allowed once the stuck app is taken into account, and why it is covered when it is not.</returns>
     public static (bool Allowed, PcLockReason Reason) Combine(bool hoursAllow, bool byParent, bool stuck, bool reprieved)
     {
-        var allowed = hoursAllow && !(stuck && !reprieved);
-        var reason = hoursAllow ? PcLockReason.Stuck : byParent ? PcLockReason.Parent : PcLockReason.Hours;
+        var stuckNow = stuck && !reprieved;
+        var allowed = hoursAllow && !stuckNow;
+        // Stuck only when the stuck app is the reason it isn't allowed; otherwise the hours (or a parent) own it, so their
+        // own warning and cover show, not the stuck one.
+        var reason = stuckNow && hoursAllow ? PcLockReason.Stuck : byParent ? PcLockReason.Parent : PcLockReason.Hours;
         return (allowed, reason);
     }
 }

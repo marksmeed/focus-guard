@@ -313,7 +313,9 @@ public sealed class ProcessEnforcer : BackgroundService
                 var graceKey = rule is null ? RuleEngine.UnlistedRuleId : ruleId;
                 var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
                 if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
-                if (_grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
+                // A program already being refused its close mustn't get a fresh countdown, or the count (and the cover) would
+                // drop for those seconds and start over (SC4). Keep trying to close it.
+                if (!_refusedLast.Contains(process.Id) && _grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
                 {
                     closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
                     continue;
@@ -331,6 +333,8 @@ public sealed class ProcessEnforcer : BackgroundService
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
+        _refusedLast.Clear();
+        _refusedLast.UnionWith(_refusedNow); // Remember for next scan, so a refusing app skips the grace countdown.
         // Fresh snapshots: the runtime keeps these until the next scan, so they mustn't be the dictionaries we reuse.
         _runtime.SetStuckSessions(new Dictionary<int, LimiterRuntime.StuckSession>(_stuckNow),
             _closeNow.ToDictionary(p => p.Key, p => p.Value.ToList()));
@@ -377,6 +381,8 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly CloseRefusals _refusals = new();
     /// <summary>Process ids whose close was refused this scan, so the count only grows while refusals come in a row.</summary>
     private readonly HashSet<int> _refusedNow = new();
+    /// <summary>Last scan's refused ids: a program already being refused skips the grace countdown (SC4).</summary>
+    private readonly HashSet<int> _refusedLast = new();
 
     /// <summary>
     /// Notes a program FocusGuard was stopped from closing: in Activity after a few refused tries, and on the parent's phone
@@ -399,7 +405,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private static readonly Dictionary<int, List<CloseNormally>> EmptyClose = new();
 
 #if DEBUG
-    /// <summary>DEBUG only: an app named here has its close counted as refused, so a PC with no antivirus can exercise the cover. Never in a released build.</summary>
+    /// <summary>DEBUG only: an app named here has its close counted as refused, so a test PC can exercise the cover. Never in a released build.</summary>
     private static readonly string? FakeUnclosable = Environment.GetEnvironmentVariable("FOCUSGUARD_TEST_UNCLOSABLE");
 #endif
 
@@ -415,7 +421,7 @@ public sealed class ProcessEnforcer : BackgroundService
         {
 #if DEBUG
             if (!quiet && FakeUnclosable is { Length: > 0 } fake && name.Equals(fake, StringComparison.OrdinalIgnoreCase))
-                throw new System.ComponentModel.Win32Exception(5); // Pretend Windows refused, for a test PC with no antivirus.
+                throw new System.ComponentModel.Win32Exception(5); // Pretend Windows refused, so a test PC can exercise the cover.
 #endif
             process.Kill();
         }
@@ -430,14 +436,14 @@ public sealed class ProcessEnforcer : BackgroundService
             _refusedNow.Add(process.Id);
             var canClose = !NativeMethods.CannotBeClosedByAnyone(process.Id);
             var refusal = NoteRefused(process.Id, name, now, canAlert: canClose);
-            // A cooperative close (WM_CLOSE) is not a "Terminate", so a HIPS rule against terminating doesn't block it: ask
-            // the tray in that session to try it. Only for an app that could be closed, and never a quiet helper.
+            // Asking the app to close its own window can work even while something else is stopping FocusGuard from closing
+            // it, so have the tray in that session try it. Only for an app that could be closed, and never a quiet helper.
             if (!quiet && canClose && _blockingOn)
             {
                 if (NativeMethods.GetProcessStart(process.Id) is { } started)
                     (_closeNow.TryGetValue(process.SessionId, out var list) ? list : _closeNow[process.SessionId] = new())
                         .Add(new CloseNormally(process.Id, started.ToFileTimeUtc(), name, _refusals.ClosePhase(process.Id)));
-                // Once it has refused long enough, cover that person's screen (the real fix is still a password on the antivirus).
+                // Once it has refused long enough, cover that person's screen so the blocked app can't just be kept open.
                 if (refusal.Cover && !_stuckNow.ContainsKey(process.SessionId))
                     _stuckNow[process.SessionId] = new LimiterRuntime.StuckSession(name, decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath), Environment.TickCount64);
             }
