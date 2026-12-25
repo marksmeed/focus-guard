@@ -25,7 +25,7 @@ internal sealed class WebsitesPage : UserControl
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _noAiAnswers = new() { Anchor = AnchorStyles.Right };
-    private const string NoAiHint = "Chrome and Brave get our extension, and a child can't remove it. Works in free time too.\nIt blocks Incognito windows, searching in Edge, and other search engines such as Bing.";
+    private const string NoAiHint = "Puts our extension in Chrome and Brave for good, in free time too.\nIncognito, searching in Edge, Bing and other search engines are blocked.";
     private readonly Card _noAiCard;
     private readonly Label _noAiHint;
     private readonly ToggleSwitch _safeSearch = new() { Anchor = AnchorStyles.Right };
