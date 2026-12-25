@@ -271,7 +271,7 @@ public sealed class UpdateService : BackgroundService
         _runtime.UpdatePercent = 0;
         try
         {
-            await UpdateDownload.GetAsync(http, manifest.Url, zipPath, manifest.Size, TimeSpan.FromSeconds(60), 5, TimeSpan.FromSeconds(10), percent =>
+            await UpdateDownload.GetAsync(http, manifest.Url, zipPath, manifest.Size, TimeSpan.FromSeconds(60), TimeSpan.FromHours(3), 5, TimeSpan.FromSeconds(10), percent =>
             {
                 if (percent == _runtime.UpdatePercent) return;
                 _runtime.UpdatePercent = percent;

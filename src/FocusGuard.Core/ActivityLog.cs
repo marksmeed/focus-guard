@@ -66,8 +66,12 @@ public sealed class ActivityLog
     private readonly string _path;
     private readonly List<ActivityEntry> _entries;
 
-    public ActivityLog(string path)
+    private readonly bool _tidy;
+
+    /// <param name="tidy">Whether this one takes old entries out of the file. Only one of the two services may: the other doesn't know what was written since it started.</param>
+    public ActivityLog(string path, bool tidy = true)
     {
+        _tidy = tidy;
         _path = path;
         _entries = Load(path);
     }
@@ -78,9 +82,13 @@ public sealed class ActivityLog
         {
             _entries.Add(entry);
             var cutoff = entry.At - KeepFor;
-            var stale = _entries.Count > MaxEntries || (_entries.Count > 0 && _entries[0].At < cutoff);
+            var stale = _tidy && (_entries.Count > MaxEntries || (_entries.Count > 0 && _entries[0].At < cutoff));
             if (stale)
             {
+                // The other service adds entries of its own.
+                var known = _entries.ToHashSet();
+                _entries.AddRange(Load(_path).Where(e => !known.Contains(e)));
+                _entries.Sort((a, b) => a.At.CompareTo(b.At));
                 _entries.RemoveAll(e => e.At < cutoff);
                 if (_entries.Count > MaxEntries) _entries.RemoveRange(0, _entries.Count - MaxEntries);
                 Rewrite();

@@ -12,8 +12,17 @@ public static class UpdateDownload
     /// </summary>
     /// <param name="size">What the signed feed says. Nothing longer is accepted.</param>
     /// <param name="quiet">How long nothing may arrive before the connection is dropped.</param>
+    /// <param name="longest">How long it may take altogether, so that a trickle doesn't hold up later checks for ever.</param>
     /// <param name="attempts">How many connections in a row may bring nothing new.</param>
-    public static async Task GetAsync(HttpClient http, string url, string path, long size, TimeSpan quiet, int attempts, TimeSpan between, Action<int> percent, CancellationToken ct)
+    public static async Task GetAsync(HttpClient http, string url, string path, long size, TimeSpan quiet, TimeSpan longest, int attempts, TimeSpan between, Action<int> percent, CancellationToken ct)
+    {
+        using var whole = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        whole.CancelAfter(longest);
+        try { await GetPartsAsync(http, url, path, size, quiet, attempts, between, percent, whole.Token); }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested) { throw new IOException("The download takes too long.", ex); }
+    }
+
+    private static async Task GetPartsAsync(HttpClient http, string url, string path, long size, TimeSpan quiet, int attempts, TimeSpan between, Action<int> percent, CancellationToken ct)
     {
         if (File.Exists(path) && new FileInfo(path).Length > size) File.Delete(path);
         for (var failed = 0; ;)

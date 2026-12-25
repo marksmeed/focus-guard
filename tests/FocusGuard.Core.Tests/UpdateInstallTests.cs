@@ -26,7 +26,7 @@ public sealed class UpdateInstallTests : IDisposable
         var to = Folder("old", ("a.dll", "1"), ("same.dll", "x"), ("setup.exe", "s"));
         var stamp = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
         File.SetLastWriteTimeUtc(Path.Combine(to, "same.dll"), stamp);
-        UpdateFiles.Copy(from, to, 1);
+        UpdateFiles.Copy(UpdateFiles.In(from), from, to, 1);
         Assert.Equal("2", File.ReadAllText(Path.Combine(to, "a.dll")));
         Assert.Equal("2", File.ReadAllText(Path.Combine(to, "sub", "b.dll")));
         Assert.Equal("s", File.ReadAllText(Path.Combine(to, "setup.exe")));
@@ -40,12 +40,26 @@ public sealed class UpdateInstallTests : IDisposable
         var to = Folder("old", ("a.dll", "1"), ("c.dll", "1"));
         var backup = Folder("backup", ("a.dll", "1"), ("c.dll", "1"));
         Directory.CreateDirectory(Path.Combine(to, "b.dll")); // A folder in the way: can't be written, whoever runs this.
-        var blocked = Assert.Throws<UpdateFiles.BlockedException>(() => UpdateFiles.Copy(from, to, 2, TimeSpan.Zero));
+        var blocked = Assert.Throws<UpdateFiles.BlockedException>(() => UpdateFiles.Copy(UpdateFiles.In(from), from, to, 2, TimeSpan.Zero));
         Assert.Equal(new[] { "b.dll" }, blocked.Files);
         Assert.Equal("2", File.ReadAllText(Path.Combine(to, "c.dll")));
-        UpdateFiles.Copy(backup, to, 1);
+        UpdateFiles.Copy(UpdateFiles.In(backup), backup, to, 1);
         Assert.Equal("1", File.ReadAllText(Path.Combine(to, "a.dll")));
         Assert.Equal("1", File.ReadAllText(Path.Combine(to, "c.dll")));
+    }
+
+    [Fact]
+    public void Only_the_listed_files_arrive_and_only_as_they_were_listed()
+    {
+        var from = Folder("new", ("a.dll", "2"), ("b.dll", "2"));
+        var files = UpdateFiles.In(from);
+        File.WriteAllText(Path.Combine(from, "extra.dll"), "x");
+        File.WriteAllText(Path.Combine(from, "b.dll"), "changed");
+        var to = Folder("old", ("a.dll", "1"));
+        var blocked = Assert.Throws<UpdateFiles.BlockedException>(() => UpdateFiles.Copy(files, from, to, 2, TimeSpan.Zero));
+        Assert.Equal(new[] { "b.dll" }, blocked.Files);
+        Assert.Equal("2", File.ReadAllText(Path.Combine(to, "a.dll")));
+        Assert.False(File.Exists(Path.Combine(to, "extra.dll")));
     }
 
     [Fact]
@@ -54,7 +68,7 @@ public sealed class UpdateInstallTests : IDisposable
         var from = Folder("new", ("a.dll", "2"));
         var inTheWay = Directory.CreateDirectory(Path.Combine(Folder("old", ("z", "")), "a.dll")).FullName;
         var free = Task.Run(async () => { await Task.Delay(200); Directory.Delete(inTheWay); });
-        UpdateFiles.Copy(from, Path.Combine(_dir, "old"), 100, TimeSpan.FromMilliseconds(50));
+        UpdateFiles.Copy(UpdateFiles.In(from), from, Path.Combine(_dir, "old"), 100, TimeSpan.FromMilliseconds(50));
         await free;
         Assert.Equal("2", File.ReadAllText(inTheWay));
     }
@@ -91,8 +105,8 @@ public sealed class UpdateInstallTests : IDisposable
 
     private static readonly byte[] Zip = Enumerable.Range(0, 1000).Select(i => (byte)(i * 7)).ToArray();
     private string Target => Path.Combine(_dir, "update.zip");
-    private Task Get(Server server, int attempts = 2, long? size = null) => UpdateDownload.GetAsync(new HttpClient(server), "https://example.test/u.zip", Target,
-        size ?? Zip.Length, TimeSpan.FromMilliseconds(150), attempts, TimeSpan.Zero, _ => { }, CancellationToken.None);
+    private Task Get(Server server, int attempts = 2, long? size = null, int longest = 60_000) => UpdateDownload.GetAsync(new HttpClient(server), "https://example.test/u.zip", Target,
+        size ?? Zip.Length, TimeSpan.FromMilliseconds(150), TimeSpan.FromMilliseconds(longest), attempts, TimeSpan.Zero, _ => { }, CancellationToken.None);
 
     [Theory]
     [InlineData(false)]
@@ -118,6 +132,14 @@ public sealed class UpdateInstallTests : IDisposable
         Assert.Equal(Zip, File.ReadAllBytes(Target));
         await Get(server); // Complete already: nothing more is asked for.
         Assert.Equal(3, server.Asked.Count);
+    }
+
+    [Fact]
+    public async Task A_trickle_is_stopped_in_the_end_and_kept()
+    {
+        var server = new Server { File = Zip, Each = 1, Quiet = true };
+        await Assert.ThrowsAsync<IOException>(() => Get(server, longest: 700));
+        Assert.InRange(new FileInfo(Target).Length, 1, 20);
     }
 
     [Fact]

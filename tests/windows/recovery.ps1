@@ -118,6 +118,19 @@ Check 'turned off: the PIN still works' (Wait-Until 60 { (Send-FocusGuard @{ com
 Check 'turned off: the parent is told once' ((Get-Alerts '*startup check put*').Count -eq 1) (Get-Alerts '*startup check*' | ForEach-Object detail)
 Check 'turned off: the services are locked again' (Wait-Until 60 { (sc.exe sdshow FocusGuard) -join '' -match '\(A;;CCLCSWLOCRRC;;;BA\)' }) ((sc.exe sdshow FocusGuard) -join '')
 
+# A file that is held the whole time doesn't keep the rest from coming back, or FocusGuard from starting.
+$held = "$program\FocusGuard.Tray.runtimeconfig.json"
+Invoke-AsSystem "$unlock $stopAll Add-Content '$held' ' '; Remove-Item '$program\FocusGuard.Core.dll' -Force" | ForEach-Object { Write-Host "NOTE  $_" }
+$off = -not (Test-Running) -and -not (Test-Path "$program\FocusGuard.Core.dll")
+$hold = [System.IO.File]::Open($held, 'Open', 'Read', 'Read')
+try {
+    Start-ScheduledTask -TaskName $taskName
+    Check 'held file: FocusGuard still starts' ($off -and (Wait-Until 180 { Test-Running })) "was off: $off"
+    Check 'held file: the other file is back' (Test-Path "$program\FocusGuard.Core.dll")
+} finally { $hold.Dispose() }
+Show-Log
+Check 'held file: put back once it is free' (Wait-Until 150 { (Get-FileHash $held).Hash -eq (Get-FileHash "$out\FocusGuard.Tray.runtimeconfig.json").Hash })
+
 # 2. Removed: services, program folder, settings folder and the other task all gone.
 Invoke-AsSystem "$unlock $stopAll sc.exe delete FocusGuardGuard; sc.exe delete FocusGuard; Remove-Item '$program', '$data' -Recurse -Force" | ForEach-Object { Write-Host "NOTE  $_" }
 $gone = -not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and -not (Test-Path $program) -and -not (Test-Path $data)

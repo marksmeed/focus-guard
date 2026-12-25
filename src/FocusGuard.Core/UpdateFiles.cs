@@ -21,35 +21,45 @@ public static class UpdateFiles
         public IReadOnlyList<string> Files { get; }
     }
 
-    /// <summary>
-    /// Makes every file in <paramref name="to"/> that is also in <paramref name="from"/> the same. Files that are right
-    /// already aren't touched. One that can't be written doesn't stop the others, and is tried again; security software often
-    /// holds a new program for some seconds. Every file is read back. Files only in <paramref name="to"/> stay.
-    /// </summary>
-    public static void Copy(string from, string to, int rounds = 40, TimeSpan? wait = null)
+    /// <summary>The files in a folder and their SHA-256. Kept in memory, so a file changed or added later isn't taken for one of these.</summary>
+    public static Dictionary<string, byte[]> In(string folder)
     {
-        from = Path.GetFullPath(from).TrimEnd(Path.DirectorySeparatorChar);
+        folder = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar);
+        return Directory.GetFiles(folder, "*", SearchOption.AllDirectories).ToDictionary(f => f.Substring(folder.Length + 1), Hash);
+    }
+
+    /// <summary>
+    /// Makes the listed files in <paramref name="to"/> what the list says, and copies no others. Files that are right
+    /// already aren't touched. One that can't be written doesn't stop the others, and is tried again; security software often
+    /// holds a new program for some seconds. Every file is read back. Other files in <paramref name="to"/> stay.
+    /// </summary>
+    public static void Copy(IReadOnlyDictionary<string, byte[]> files, string from, string to, int rounds = 40, TimeSpan? wait = null) =>
+        Put(files, (file, target) => File.Copy(Path.Combine(from, file), target, overwrite: true), to, rounds, wait);
+
+    /// <param name="write">Writes one of the files to a path.</param>
+    public static void Put(IReadOnlyDictionary<string, byte[]> files, Action<string, string> write, string to, int rounds = 40, TimeSpan? wait = null)
+    {
         Directory.CreateDirectory(to);
-        var left = Directory.GetFiles(from, "*", SearchOption.AllDirectories).Select(f => f.Substring(from.Length + 1)).ToList();
+        var left = files.Keys.ToList();
         Exception? last = null;
         for (var round = 1; ; round++)
         {
-            left = left.Where(file => !TryCopy(Path.Combine(from, file), Path.Combine(to, file), ref last)).ToList();
+            left = left.Where(file => !TryPut(file, files[file], write, Path.Combine(to, file), ref last)).ToList();
             if (left.Count == 0) return;
             if (round >= rounds) throw new BlockedException(left, last);
             Thread.Sleep(wait ?? TimeSpan.FromSeconds(1));
         }
     }
 
-    private static bool TryCopy(string source, string target, ref Exception? last)
+    private static bool TryPut(string file, byte[] hash, Action<string, string> write, string target, ref Exception? last)
     {
         try
         {
-            if (Same(source, target)) return true;
+            if (IsRight(target, hash)) return true;
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(source, target, overwrite: true);
-            if (Same(source, target)) return true;
-            last = new IOException("it didn't match after it was copied");
+            write(file, target);
+            if (IsRight(target, hash)) return true;
+            last = new IOException("it wasn't right after it was copied");
         }
         catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
         {
@@ -58,13 +68,9 @@ public static class UpdateFiles
         return false;
     }
 
-    private static bool Same(string source, string target)
+    private static bool IsRight(string path, byte[] hash)
     {
-        try
-        {
-            if (!File.Exists(target) || new FileInfo(source).Length != new FileInfo(target).Length) return false;
-            return Hash(source).SequenceEqual(Hash(target));
-        }
+        try { return File.Exists(path) && Hash(path).SequenceEqual(hash); }
         catch (UnauthorizedAccessException) { return false; }
         catch (IOException) { return false; }
     }

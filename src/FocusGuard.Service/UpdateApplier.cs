@@ -49,13 +49,14 @@ public static class UpdateApplier
             WaitForOldProcesses(target);
 
             if (Directory.Exists(backup)) Directory.Delete(backup, recursive: true);
-            UpdateFiles.Copy(target, backup);
+            var oldFiles = UpdateFiles.In(target);
+            UpdateFiles.Copy(oldFiles, target, backup);
             Log("Backed up the current version");
 
             try
             {
                 whole = false;
-                UpdateFiles.Copy(source, target);
+                UpdateFiles.Copy(UpdateFiles.In(source), source, target);
                 whole = true;
                 Log("New files copied");
                 StartServices();
@@ -70,7 +71,7 @@ public static class UpdateApplier
                 StopService(ServiceRoles.GuardServiceName);
                 StopService(ServiceRoles.EnforcerServiceName);
                 WaitForOldProcesses(target);
-                UpdateFiles.Copy(backup, target);
+                UpdateFiles.Copy(oldFiles, backup, target);
                 whole = true;
                 // The older program may not know the health check's command; the older version makes its own if it has one.
                 if (OperatingSystem.IsWindows()) HealthTask.Remove();
@@ -126,7 +127,7 @@ public static class UpdateApplier
 
     private static void NoteFailed(string updatesDir, Exception why)
     {
-        var text = $"The update to version {LimiterRuntime.AppVersion} didn't install, so the version before it is used. " + (why is UpdateFiles.BlockedException blocked
+        var text = $"The update to version {LimiterRuntime.AppVersion} didn't install. " + (why is UpdateFiles.BlockedException blocked
             ? $"Another program, perhaps security software, stopped {string.Join(", ", blocked.Files.Take(3).Select(Path.GetFileName))} from being replaced."
             : "FocusGuard didn't stop or start in time.") + " To try again, press Check for updates on the About page.";
         var note = Path.Combine(updatesDir, FailedNoteFile);

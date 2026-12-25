@@ -338,26 +338,47 @@ internal sealed class Installer
 
     public void Update(string pin)
     {
-        // Unpacked before anything is stopped, so a damaged Setup or a full disk changes nothing.
-        TryDelete(NewFilesDir);
-        TryDelete(OldFilesDir);
-        try
-        {
-            ExtractPayload(NewFilesDir);
-            Replace(pin);
-        }
-        finally
-        {
-            TryDelete(NewFilesDir);
-            TryDelete(OldFilesDir);
-        }
+        // Read through before anything is stopped, so a damaged Setup changes nothing.
+        using var payload = Payload.Open();
+        // A new name each time. What goes back from it is checked against what is noted in memory.
+        var oldFilesDir = InstallDir + " Previous " + Guid.NewGuid().ToString("N");
+        try { Replace(pin, payload, oldFilesDir); }
+        finally { TryDelete(oldFilesDir); }
     }
 
-    // Beside the program folder, where only administrators can write.
-    private static string NewFilesDir => InstallDir + " Update";
-    private static string OldFilesDir => InstallDir + " Previous";
+    /// <summary>The new version's files, straight from this Setup: they are never in a folder where they could be changed first.</summary>
+    private sealed class Payload : IDisposable
+    {
+        private readonly ZipArchive _zip;
+        private readonly Dictionary<string, ZipArchiveEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
 
-    private void Replace(string pin)
+        /// <summary>Each file's path in the program folder and its SHA-256.</summary>
+        public Dictionary<string, byte[]> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        private Payload(Stream stream)
+        {
+            _zip = new ZipArchive(stream, ZipArchiveMode.Read);
+            var root = Path.GetFullPath(InstallDir) + Path.DirectorySeparatorChar;
+            foreach (var entry in _zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)))
+            {
+                var target = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // Never outside the program folder.
+                var path = target.Substring(root.Length);
+                using var file = entry.Open();
+                using var sha = System.Security.Cryptography.SHA256.Create();
+                Files[path] = sha.ComputeHash(file);
+                _entries[path] = entry;
+            }
+        }
+
+        public static Payload Open() => new(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")
+            ?? throw new FileNotFoundException("This Setup doesn't contain FocusGuard. Download it again."));
+
+        public void Write(string path, string target) => _entries[path].ExtractToFile(target, overwrite: true);
+        public void Dispose() => _zip.Dispose();
+    }
+
+    private void Replace(string pin, Payload payload, string oldFilesDir)
     {
         WaitForOwnUpdate();
         Step("Asking FocusGuard to pause for the update…");
@@ -382,18 +403,19 @@ internal sealed class Installer
             Thread.Sleep(1500);
 
             Step("Copying the new version…");
+            var oldFiles = UpdateFiles.In(InstallDir);
             UnlockProgramDir();
-            UpdateFiles.Copy(InstallDir, OldFilesDir);
+            UpdateFiles.Copy(oldFiles, InstallDir, oldFilesDir);
             whole = false;
             try
             {
-                UpdateFiles.Copy(NewFilesDir, InstallDir);
+                UpdateFiles.Put(payload.Files, payload.Write, InstallDir);
                 whole = true;
             }
             catch (Exception)
             {
                 Step("Putting the old version back…");
-                UpdateFiles.Copy(OldFilesDir, InstallDir);
+                UpdateFiles.Copy(oldFiles, oldFilesDir, InstallDir);
                 whole = true;
                 throw;
             }
