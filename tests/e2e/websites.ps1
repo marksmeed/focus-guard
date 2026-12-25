@@ -499,16 +499,17 @@ foreach ($search in 'www.bing.com/search?q=volcano', 'duckduckgo.com/?q=volcano'
 Shot 'safe-search'
 Open 'https://html.duckduckgo.com/html/?q=volcano'
 Check 'Safe search: an address without a safe one is blocked' 30 { BlockedPage 'html.duckduckgo.com' }
+Open 'https://www.bet365.com/'
+Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
+Shot 'group-blocked'
+Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
+# After the check above, so the two real websites don't get in each other's way.
 Open 'https://www.ecosia.org/search?q=volcano'
 Check 'Safe search: a search engine it can''t reach is blocked' 30 { BlockedPage 'ecosia.org' }
 Send @{ command = 'setSiteGroup'; site = 'ecosia.org'; group = 'Always' } | Out-Null
 Start-Sleep 10
 Open 'https://www.ecosia.org/'
 Check 'Safe search: unless a parent allows it' 40 { OpenPage 'ecosia.org' }
-Open 'https://www.bet365.com/'
-Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
-Shot 'group-blocked'
-Check 'Groups: a game site is blocked when Games time ends' 90 { BlockedPage 'chess.com' }
 # Social starts out allowed from 16:00, so without this the answer depends on when the check runs.
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Open 'https://www.flickr.com/'
