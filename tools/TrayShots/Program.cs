@@ -150,6 +150,7 @@ internal static class Program
         typeof(AppsPage).GetField("_showNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(apps, true);
         AppsView("All");
         Page("apps-needed");
+        DrawUninstall();
         AppsView("Unsorted");
         form.ShowStatus(finished);
         Page("apps-finished");
@@ -194,6 +195,44 @@ internal static class Program
         form.ShowStatus(finished with { SeenApps = accepted });
         AppsView("All");
         Page("apps-start");
+        // "Not needed?", and what is asked and said on the way. The apps are taken from the real list, with made-up use.
+        void DrawUninstall()
+        {
+            var guide = KnownPrograms.BuiltIn.Guide.ToList();
+            var longAgo = DateTimeOffset.Now.AddDays(-40);
+            InstalledProgram Has(string name, string maker) => new(name, maker, new[] { $@"C:\Program Files\{name}" }, $@"C:\Program Files\{name}\uninstall.exe", "", Key: "PC|" + name);
+            var game = Sorted("Example Racing", Group.Scheduled, "games") with { LastSeen = DateTimeOffset.Now.AddDays(-23), ListedAt = longAgo };
+            var drop = Sorted("HP QuickDrop", Group.Always) with { Starts = 0, LastSeen = DateTimeOffset.MinValue, Installed = true, ListedAt = longAgo };
+            var about = guide.First(e => e.Name == "HP QuickDrop");
+            form.ShowStatus(learning with { SeenApps = learning.SeenApps.Append(game).Append(drop).ToList() });
+            apps.SetFound(known.Append(Item("Example Racing", "Example Games Ltd", "A game, or an app that opens games.", Advice.SetTimes, "games"))
+                .Append(Item("HP QuickDrop", "HP Inc.", about.What, Advice.YouChoose) with { Need = about.Need, Why = about.Why }).ToList());
+            AppsView("NotNeeded");
+            Page("apps-not-needed-looking");
+            apps.SetInstalled(new() { Has("Wondershare NativePush", "Wondershare Software"), Has("QuickTime 7", "Apple Inc."), Has("McAfee WebAdvisor", "McAfee, LLC"), Has("HP QuickDrop", "HP Inc."), Has("Example Racing", "Example Games Ltd") }, guide);
+            Page("apps-not-needed");
+            form.Size = form.MinimumSize;
+            Page("apps-not-needed-narrow");
+            form.Size = size;
+            var offers = (List<UninstallOffer>)typeof(AppsPage).GetField("_offers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(apps)!;
+            foreach (var (name, app) in new[] { ("uninstall-ask", "Wondershare NativePush"), ("uninstall-ask-plain", "HP QuickDrop"), ("uninstall-ask-game", "Example Racing") })
+            {
+                using var ask = new UninstallDialog(offers.First(o => o.Name == app), canBlock: true);
+                ask.Show();
+                SaveWindow(name, ask);
+            }
+            foreach (var (name, make) in new (string, Func<UninstallOffer, Form>)[] { ("uninstall-waiting", UninstallNews.Waiting), ("uninstall-gone", UninstallNews.Gone) })
+            {
+                using var news = make(offers.First(o => o.NotNeeded));
+                news.Show();
+                SaveWindow(name, news);
+            }
+            apps.SetInstalled(new(), guide);
+            Page("apps-not-needed-none");
+            form.ShowStatus(learning);
+            apps.SetFound(known);
+        }
+
         // After "Check running programs": what is waiting, and what it says when nothing is.
         void AfterCheck(string name, int count, bool signedIn, string page)
         {

@@ -1436,6 +1436,19 @@ public sealed class LimiterRuntime
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
 
+    /// <summary>The app a parent is uninstalling, if any.</summary>
+    public UninstallWatch Uninstalling { get; } = new();
+
+    /// <summary>Takes programs whose files have gone off the apps list, after an uninstall. Their rules stay, for if they come back.</summary>
+    public void ForgetGone()
+    {
+        List<string> paths;
+        lock (_gate) paths = _seen.Snapshot().Select(a => a.Path).ToList();
+        var gone = paths.Where(ProgramFiles.IsGone).ToDictionary(p => p, _ => (string?)null, StringComparer.OrdinalIgnoreCase);
+        lock (_gate)
+            if (_seen.Forget(gone)) SaveSeenNow();
+    }
+
     /// <summary>When the newest program came onto the list.</summary>
     public DateTimeOffset NewestListed { get { lock (_gate) return _seen.NewestListed; } }
 
@@ -1497,8 +1510,10 @@ public sealed class LimiterRuntime
             var looking = package is not null && store is null;
             // One nobody could explain is kept here too: it may be sent once more, and its details tell the parent something.
             var unknown = (!known.Known || known.What == ProgramGuide.NotFoundOutText) && !decided && !looking;
+            var need = ProgramGuide.NeedFor(new ProgramToExplain(app.Path, app.DisplayName, facts, package), ProgramFiles.Folders);
             items.Add(new FoundItem
             {
+                Need = need?.Need, Why = need?.Why, After = need?.After,
                 Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 PcMaker = PcMaker.Of(ProgramFiles.PcManufacturer, facts.Publisher),
                 StillLooking = looking,

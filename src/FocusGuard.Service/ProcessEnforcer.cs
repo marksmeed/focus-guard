@@ -235,6 +235,13 @@ public sealed class ProcessEnforcer : BackgroundService
                     _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
                 }
+                // A parent is uninstalling an app: closing its uninstaller would leave that half done.
+                if (_runtime.Uninstalling.Covers(process.Id, path, rule is null, NativeMethods.GetProcessStart(process.Id),
+                        () => parents.Value.TryGetValue(process.Id, out var parent) ? parent : null, NativeMethods.GetProcessStart, now))
+                {
+                    _quiet.NoteOpen(process.Id);
+                    continue;
+                }
                 var appRuleOfPart = rule is null && ownFile ? AppRuleFor(path, engine, config) : null;
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path), partOf: appRuleOfPart?.Id);
 

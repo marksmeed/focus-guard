@@ -47,6 +47,15 @@ public static class IpcCommands
     public const string SetSendProgram = "setSendProgram";
     /// <summary>Make the message for "Not right?" about one program (ExePath), for the parent to read. SendReport sends it. Needs the PIN.</summary>
     public const string MakeFeedback = "makeFeedback";
+    /// <summary>
+    /// A parent is about to uninstall an app (ItemName): its uninstaller (ExePath) may run. Without ExePath, Windows removes it.
+    /// Gives back UninstallId. Needs the PIN.
+    /// </summary>
+    public const string Uninstalling = "uninstalling";
+    /// <summary>More about that, by the UninstallId that only the Parent panel was given: the uninstaller has started (ProcessId). No PIN.</summary>
+    public const string UninstallStarted = "uninstallStarted";
+    /// <summary>The same: the app has gone (Enabled), or its uninstaller never started. No PIN, because the panel may have locked by then.</summary>
+    public const string UninstallEnded = "uninstallEnded";
     /// <summary>Check the running programs and leave the unknown ones open until they are sorted. Needs the PIN.</summary>
     public const string CheckPrograms = "checkPrograms";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
@@ -183,6 +192,10 @@ public sealed record IpcRequest
     public string? NewPin { get; init; }
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }
+    /// <summary>For UninstallStarted and UninstallEnded.</summary>
+    public string? UninstallId { get; init; }
+    /// <summary>For UninstallStarted.</summary>
+    public int? ProcessId { get; init; }
     public Group? Group { get; init; }
     public string? Email { get; init; }
     public string? Code { get; init; }
@@ -274,6 +287,10 @@ public sealed record IpcResponse
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
     public List<FoundItem>? Found { get; init; }
+    /// <summary>For WhatWeFound: advice about uninstalling, for apps known by their name on Windows' list.</summary>
+    public List<GuideEntry>? UninstallAdvice { get; init; }
+    /// <summary>For Uninstalling.</summary>
+    public string? UninstallId { get; init; }
     /// <summary>For LookInGroup.</summary>
     public SiteListContents? Contents { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
