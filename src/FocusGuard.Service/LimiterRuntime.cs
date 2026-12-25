@@ -120,7 +120,7 @@ public sealed class LimiterRuntime
     {
         _store = store;
         _owner = role.IsEnforcer;
-        _activity = new ActivityLog(store.ActivityPath);
+        _activity = new ActivityLog(store.ActivityPath, tidy: _owner);
         if (_owner) _siteVisits = new SiteVisitLog(store.SiteVisitsPath, TrustedClock.Now);
         _log = log;
         if (_owner && OperatingSystem.IsWindows()) DataFolderSecurity.Apply(store, log);

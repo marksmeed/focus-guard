@@ -51,7 +51,7 @@ jobs:
 
       - name: Windows update check (live release, then this build)
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: ./tests/windows/update.ps1
 
       - name: Windows check of a fresh install that skips learning (blocking on)

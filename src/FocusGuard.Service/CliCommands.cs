@@ -6,7 +6,13 @@ namespace FocusGuard.Service;
 public static class CliCommands
 {
     /// <summary>"-" means read the value from standard input, so a PIN doesn't show up in the list of running programs.</summary>
-    private static string? Secret(string? value) => value == "-" ? Console.In.ReadLine()?.Trim() : value;
+    private static string? Secret(string? value) => value == "-" ? ReadSecret() : value;
+
+    /// <summary>
+    /// A line from standard input. Setup puts an invisible mark (U+FEFF) before it on a PC where Windows is set to use UTF-8
+    /// for every language, and that isn't part of the PIN.
+    /// </summary>
+    internal static string? ReadSecret() => Console.In.ReadLine()?.TrimStart('\uFEFF').Trim();
 
     /// <summary>set-pin &lt;new&gt; [current]. The current PIN is required once one exists.</summary>
     public static int SetPin(string[] args)

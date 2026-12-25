@@ -67,23 +67,54 @@ Check 'old version running' ((Get-Service FocusGuard).Status -eq 'Running')
 $before = Send-FocusGuard @{ command = 'status' }
 Write-Host "Before: version $($before.status.appVersion)"
 
-# What the updater does: pause the watchdogs, then start apply-update from the new files.
-$reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
-Check 'maintenance accepted' ([bool]$reply.ok) "$($reply.error)"
-Start-Sleep -Seconds 4
 $new = 'C:\fgnew'
 Copy-Item (Resolve-Path 'out/FocusGuard') $new -Recurse -Force
 $installDir = Join-Path $env:ProgramFiles 'FocusGuard'
-# The real updater runs as SYSTEM (started by the service), so run it as SYSTEM here too, through a one-off task.
 $exe = Join-Path $new 'FocusGuard.Service.exe'
-$action = New-ScheduledTaskAction -Execute $exe -Argument "apply-update `"$new`" `"$installDir`" --open-parent"
-Register-ScheduledTask -TaskName 'FocusGuardUpdateTest' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
-Start-ScheduledTask -TaskName 'FocusGuardUpdateTest'
-$deadline = (Get-Date).AddMinutes(4)
-do { Start-Sleep -Seconds 3; $task = Get-ScheduledTask -TaskName 'FocusGuardUpdateTest' } while ($task.State -eq 'Running' -and (Get-Date) -lt $deadline)
-$info = Get-ScheduledTaskInfo -TaskName 'FocusGuardUpdateTest'
-Check 'apply-update finished' ($info.LastTaskResult -eq 0) "result $($info.LastTaskResult)"
-Unregister-ScheduledTask -TaskName 'FocusGuardUpdateTest' -Confirm:$false
+# What the updater does: pause the watchdogs, then start apply-update from the new files.
+function Update-FocusGuard([string] $name, [scriptblock] $first = {}) {
+    $reply = Send-FocusGuard @{ command = 'maintenance'; pin = '4821'; minutes = 10 }
+    Check "$name`: maintenance accepted" ([bool]$reply.ok) "$($reply.error)"
+    Start-Sleep -Seconds 4
+    & $first
+    # The real updater runs as SYSTEM (started by the service), so run it as SYSTEM here too, through a one-off task.
+    $action = New-ScheduledTaskAction -Execute $exe -Argument "apply-update `"$new`" `"$installDir`" --open-parent"
+    Register-ScheduledTask -TaskName 'FocusGuardUpdateTest' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FocusGuardUpdateTest'
+    $deadline = (Get-Date).AddMinutes(4)
+    do { Start-Sleep -Seconds 3; $task = Get-ScheduledTask -TaskName 'FocusGuardUpdateTest' } while ($task.State -eq 'Running' -and (Get-Date) -lt $deadline)
+    $info = Get-ScheduledTaskInfo -TaskName 'FocusGuardUpdateTest'
+    Check "$name`: apply-update finished" ($info.LastTaskResult -eq 0) "result $($info.LastTaskResult)"
+    Unregister-ScheduledTask -TaskName 'FocusGuardUpdateTest' -Confirm:$false
+}
+
+# Something doesn't let one file be replaced: the whole old version stays, runs, and the reason is noted.
+$held = Join-Path $installDir 'FocusGuard.Tray.dll'
+# Not icacls: what it denies also covers waiting for the file, which stops it being read as well.
+function Deny-Writing([string] $file) {
+    $acl = Get-Acl $file
+    foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+        $who = New-Object System.Security.Principal.SecurityIdentifier($sid)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($who, 'WriteData, AppendData, Delete', 'Deny')))
+    }
+    [System.IO.FileSystemAclExtensions]::SetAccessControl((Get-Item $file), $acl)
+    $written = $true
+    try { [System.IO.File]::OpenWrite($file).Dispose() } catch { $written = $false }
+    Check 'blocked file: it can be read but not written' (-not $written -and (Get-FileHash $file).Hash)
+}
+Update-FocusGuard 'blocked file' { Deny-Writing $held }
+foreach ($name in 'FocusGuard', 'FocusGuardGuard') { Check "blocked file: $name runs again" ((Get-Service $name).Status -eq 'Running') }
+$mixed = @(Get-ChildItem "$old\files" -Recurse -File -Include *.dll, *.exe | Where-Object {
+    $there = Join-Path $installDir $_.FullName.Substring("$old\files".Length + 1)
+    (Test-Path $there) -and (Get-FileHash $there).Hash -ne (Get-FileHash $_.FullName).Hash } | ForEach-Object Name)
+Check 'blocked file: no parts of the new version are left' ($mixed.Count -eq 0) ($mixed -join ', ')
+$note = "$(Read-Locked (Join-Path $data 'updates\failed-note.txt'))"
+Check 'blocked file: the reason is noted' ($note -match 'FocusGuard\.Tray\.dll') $note
+Write-Host (Read-Locked (Join-Path $data 'updates\update.log') | Out-String)
+# Pausing FocusGuard for the next update gives its files their normal permissions again.
+Start-Sleep -Seconds 20
+
+Update-FocusGuard 'update'
 Start-Sleep -Seconds 20
 
 foreach ($name in 'FocusGuard', 'FocusGuardGuard') {

@@ -23,7 +23,7 @@ internal static class SetupWatch
     {
         Console.OutputEncoding = new UTF8Encoding(false);
         var phone = args.Contains("--phone");
-        var pin = phone && Array.IndexOf(args, "--pin") is var i and >= 0 && i + 1 < args.Length && args[i + 1] == "-" ? Console.In.ReadLine()?.Trim() : null;
+        var pin = phone && Array.IndexOf(args, "--pin") is var i and >= 0 && i + 1 < args.Length && args[i + 1] == "-" ? CliCommands.ReadSecret() : null;
         if (phone && pin is null)
         {
             Console.Error.WriteLine("Usage: FocusGuard.Service.exe watch-setup [--phone --pin -], with the PIN on standard input");

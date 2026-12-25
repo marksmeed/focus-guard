@@ -57,4 +57,23 @@ public class ActivityLogTests
         var kept = System.Text.Json.JsonSerializer.Deserialize<ActivityEntry>("""{"At":"2026-12-22T13:00:00Z","Kind":"Blocked","ItemName":"Steam"}""");
         Assert.False(kept!.IsClosedSite);
     }
+
+    [Fact]
+    public void Only_one_service_tidies_and_it_keeps_what_the_other_wrote()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"fg-activity-{Guid.NewGuid():N}.jsonl");
+        try
+        {
+            ActivityEntry At(int day, string name) => new(T0.AddDays(day), ActivityType.Alert, name, "");
+            new ActivityLog(path).Add(At(0, "old"));
+            var main = new ActivityLog(path);
+            var guard = new ActivityLog(path, tidy: false);
+            main.Add(At(20, "main"));
+            guard.Add(At(31, "guard"));
+            Assert.Equal(3, new ActivityLog(path).Recent(DateTimeOffset.MinValue, 10).Count);
+            main.Add(At(32, "later"));
+            Assert.Equal(new[] { "later", "guard", "main" }, new ActivityLog(path).Recent(DateTimeOffset.MinValue, 10).Select(e => e.ItemName));
+        }
+        finally { File.Delete(path); }
+    }
 }

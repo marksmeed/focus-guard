@@ -76,9 +76,10 @@ function Browser {
 $since = [DateTimeOffset]::MinValue
 function ClosedPages { @((Send @{ command = 'status' }).status.recentBlocks | Where-Object { [DateTimeOffset] $_.at -gt $since -and "$($_ | ConvertTo-Json -Compress)" -match 'webview' }) }
 function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
+# Not the taskbar's button of a FocusGuard message that is open, which has the same name.
 function ShieldIcon {
     $ui::RootElement.FindAll('Children', $all) | Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
-        ForEach-Object { $_.FindAll('Descendants', $all) } | Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+        ForEach-Object { $_.FindAll('Descendants', $all) } | Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.Name -notlike '*running window*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
 }
 function OpenDay {
     if ([Win]::Find($day) -ne [IntPtr]::Zero) { return }
@@ -149,7 +150,8 @@ Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
 Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
 $stamp = (School).stamp
 $folder = Join-Path $own "Homework\$stamp"
-Start-Sleep 5
+# The message about the closed program doesn't always show, and would lie over the pages that are clicked below.
+if (Until 10 { [Win]::Find('FocusGuard') -ne [IntPtr]::Zero }) { [Win]::Close([Win]::Find('FocusGuard')); Start-Sleep 1 }
 OpenSignIn
 $first = @(Browser)
 Write-Host "NOTE  the tray's browser: $($first -join ', ')"

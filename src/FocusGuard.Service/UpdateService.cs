@@ -266,36 +266,23 @@ public sealed class UpdateService : BackgroundService
         _log.LogInformation("Downloading FocusGuard {Version}", manifest.Version);
         _runtime.UpdateStatus = $"Downloading version {manifest.Version}…";
         Directory.CreateDirectory(UpdatesDirectory);
-        CleanOldDownloads();
-
+        // What was already downloaded of this version is used, so a slow network isn't asked for it all again.
         var zipPath = Path.Combine(UpdatesDirectory, $"FocusGuard-{manifest.Version}.zip");
-        await using (var source = await http.GetStreamAsync(manifest.Url, ct))
-        await using (var file = File.Create(zipPath))
+        CleanOldDownloads(keep: zipPath);
+
+        _runtime.UpdatePercent = 0;
+        try
         {
-            // Stop as soon as the download is bigger than the signed feed says it should be.
-            var buffer = new byte[81920];
-            long total = 0;
-            int read;
-            _runtime.UpdatePercent = 0;
-            try
+            await UpdateDownload.GetAsync(http, manifest.Url, zipPath, manifest.Size, TimeSpan.FromSeconds(60), TimeSpan.FromHours(3), 5, TimeSpan.FromSeconds(10), percent =>
             {
-                while ((read = await source.ReadAsync(buffer, ct)) > 0)
-                {
-                    total += read;
-                    if (total > manifest.Size) throw new InvalidDataException("The download is bigger than the update feed says.");
-                    await file.WriteAsync(buffer.AsMemory(0, read), ct);
-                    var percent = manifest.Size > 0 ? (int)(total * 100 / manifest.Size) : 0;
-                    if (percent != _runtime.UpdatePercent)
-                    {
-                        _runtime.UpdatePercent = percent;
-                        _runtime.UpdateStatus = $"Downloading version {manifest.Version}… {percent}%";
-                    }
-                }
-            }
-            finally
-            {
-                _runtime.UpdatePercent = null;
-            }
+                if (percent == _runtime.UpdatePercent) return;
+                _runtime.UpdatePercent = percent;
+                _runtime.UpdateStatus = $"Downloading version {manifest.Version}… {percent}%";
+            }, ct);
+        }
+        finally
+        {
+            _runtime.UpdatePercent = null;
         }
 
         await using (var check = File.OpenRead(zipPath))
@@ -315,6 +302,12 @@ public sealed class UpdateService : BackgroundService
         var newExe = Path.Combine(staging, "FocusGuard.Service.exe");
         if (!File.Exists(newExe)) throw new InvalidDataException("The update has no FocusGuard.Service.exe.");
 
+        if (_runtime.InMaintenance(TrustedClock.Now))
+        {
+            // A parent paused FocusGuard, perhaps because Setup is replacing the same files now.
+            _runtime.UpdateStatus = $"Version {manifest.Version} is downloaded; it installs at a later check, as FocusGuard is paused";
+            return;
+        }
         _runtime.UpdatingTo = manifest.Version; // Before the pause, so that nothing takes it for one a parent started.
         // Pause the watchdogs so they don't restart the services while the new version swaps the files.
         _runtime.UpdateState(s => s with { MaintenanceUntil = TrustedClock.Now.AddMinutes(10) });
@@ -340,16 +333,17 @@ public sealed class UpdateService : BackgroundService
             // The installer didn't start: don't leave blocking paused.
             _runtime.UpdateState(s => s with { MaintenanceUntil = null });
             _runtime.UpdatingTo = null;
+            _runtime.Alert("update-blocked", "FocusGuard", $"The update to version {manifest.Version} couldn't start. Security software may be blocking FocusGuard.", TimeSpan.FromDays(1));
             throw;
         }
     }
 
     /// <summary>Keeps the updates folder small: removes earlier zips and unpacked folders (not the backup).</summary>
-    private void CleanOldDownloads()
+    private void CleanOldDownloads(string keep)
     {
         foreach (var path in Directory.EnumerateFileSystemEntries(UpdatesDirectory))
         {
-            if (Path.GetFileName(path) is "backup" or "update.log" or UpdateApplier.FailedVersionFile) continue;
+            if (Path.GetFileName(path) is "backup" or "update.log" or UpdateApplier.FailedVersionFile || path == keep) continue;
             try
             {
                 if (Directory.Exists(path)) Directory.Delete(path, recursive: true); else File.Delete(path);

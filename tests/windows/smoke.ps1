@@ -493,7 +493,8 @@ Check 'protected copies put back' (($gone -lt 2) -and (Get-Copies) -eq 2) "$gone
 
 # With the settings files and the first copy deleted at once, the old PIN still works and there is no way to choose a new one.
 # The services are ended first, or a running one puts the files back before it can lose them.
-Invoke-AsSystem "`$running = Get-Process FocusGuard.Service | Where-Object SessionId -eq 0; `$running | Stop-Process -Force; `$running | Wait-Process -Timeout 5; Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])'" | Out-Null
+# Windows starts them again after a second, so if one was back before the files were gone, it is done again.
+Invoke-AsSystem "foreach (`$try in 1..5) { `$running = Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0; `$running | Stop-Process -Force; `$running | Wait-Process -Timeout 5; Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])' -ErrorAction SilentlyContinue; if (-not (Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0)) { break }; 'a service was back too soon, try ' + `$try }" | ForEach-Object { Write-Host "NOTE  $_" }
 Start-Sleep -Seconds 20
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'the PIN still works after the settings were deleted' ([bool]$reply.ok) "$($reply.error)"
