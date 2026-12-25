@@ -2,21 +2,28 @@
 .SYNOPSIS
   Checks the cover for a blocked app that won't close, on real Windows. A DEBUG service build has a test hook
   (FOCUSGUARD_TEST_UNCLOSABLE) that makes one named app's close count as refused, so a PC with nothing stopping
-  FocusGuard can still exercise the cover. It shows: the warning that names the app, the lock and then the cover after
-  signing in, the cover going once the app is closed, a parent clearing the warning with the PIN at the tray, and that
-  the account's own lock still wins. It also checks that a released (non-DEBUG) build ignores the hook. It locks the
-  screen it runs on, so only for a throwaway test machine.
+  FocusGuard can still exercise the cover. A quick reopen of a stuck app skips the repeat warning by design
+  (StuckWarnings.Again, 30 min) and a reprieve lasts 10 min, so the warning and the cover cannot both be driven in one
+  short run; each gets its own run on its own runner, chosen by -Cover.
+  Default (DEBUG build): the warning that names the app, then a parent clearing it with the PIN at the real tray window,
+  and that the account's own lock still wins during the reprieve.
+  -Cover (DEBUG build): the warning, the lock when the minute is up, the cover that names the app after signing in, and
+  the cover going once the app is closed.
+  -Released (RELEASE build): only that the test hook is ignored (the blocked app just closes, no cover).
+  It locks the screen it runs on, so only for a throwaway test machine.
 .PARAMETER Build
   Folder with the published service and tray, plus install.ps1 and uninstall.ps1.
 .PARAMETER Released
-  Pass this with a RELEASE build: it checks only that the test hook is ignored (the blocked app just closes, no cover).
-  Without it the build must be a DEBUG one, which exercises the whole cover.
+  Pass this with a RELEASE build: it checks only that the test hook is ignored.
+.PARAMETER Cover
+  Pass this with a DEBUG build to drive the warning-lock-cover flow (the PIN flow is the default).
 .PARAMETER Out
   Folder for pictures. They are also printed in the log as text (lines starting SHOT).
 #>
 param(
     [Parameter(Mandatory)] [string] $Build,
     [switch] $Released,
+    [switch] $Cover,
     [Parameter(Mandatory)] [string] $Out)
 
 $ErrorActionPreference = 'Stop'
@@ -167,46 +174,68 @@ if ($Released) {
 }
 
 # ---- A DEBUG build: the blocked app refuses to close, so FocusGuard warns, then covers the screen.
-# One stuck run, driven through the real tray. A quick reopen of a stuck app skips the repeat warning by
-# design (StuckWarnings.Again, 30 min) and a reprieve lasts 10 min, so a second warning cannot be had in a
-# short run; the stuck cover's own look is checked by the pictures job (design/stuck-cover). Here we prove
-# the warning, and that a parent clears it with the PIN at the real window (no shortcut past IsTray).
-$app = StartApp
-# ~30s of grace, then ~20 refused tries, bring the stuck state and its warning.
-Check 'A blocked app that will not close brings a warning that names it' 120 { $t = PcTime; $t.stuckApp -eq $appName -and -not $t.signedInOutside }
-Start-Sleep 3
-Picture 'stuck-warning'
-Check 'The warning window names the app' 5 { $null -ne (Named 'FocusGuard' $warnTitle) }
-Check 'The program keeps running meanwhile' 1 { -not $app.HasExited }
-
-$keysWork = $true
-try {
-    Press 'FocusGuard' 'Parent is here'
-    if (-not (Until 15 { $script:box = PinBox; $null -ne $script:box })) { throw 'The PIN was not asked for' }
-    Start-Sleep 1
-    $b = $script:box.Current.BoundingRectangle
-    [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 1
-    [System.Windows.Forms.SendKeys]::SendWait("$pin{ENTER}")
-} catch { $keysWork = $false; Write-Host "NOTE  could not drive the tray with keys, leaving the PIN steps for the hand round: $_" }
-
-if ($keysWork) {
-    # 1. The warning goes and no cover comes while the app is still stuck.
-    Check 'The PIN clears the warning: free of the cover, the app still blocked' 15 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $app.HasExited }
-    Start-Sleep 8
-    Check 'No cover comes during the reprieve while the app is still stuck' 1 { -not (PcTime) }
-    # 2. The account's own lock still wins during those minutes: at once, with the parent's reason, not the stuck one.
-    $locks = LocksSeen
-    Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
-    Check 'A parent lock during the reprieve locks at once' 10 { LockedSince $locks }
-    SignIn
-    Check 'Signed in: the parent cover shows, not the stuck one' 20 { $t = PcTime; $t.signedInOutside -and $t.byParent -and -not $t.stuckApp }
+# The warning and the cover cannot both be driven in one run (a quick reopen skips the repeat warning;
+# StuckWarnings.Again, 30 min), so -Cover picks the flow and each runs on its own fresh runner.
+if ($Cover) {
+    # -- The warning, the lock, then the cover that names the app.
+    $app = StartApp
+    # ~30s of grace, then ~20 refused tries, bring the stuck state and its warning.
+    Check 'A blocked app that will not close brings a warning that names it' 120 { $t = PcTime; $t.stuckApp -eq $appName -and -not $t.signedInOutside }
     Start-Sleep 3
-    Picture 'stuck-then-parent-cover'
-    # 3. The parent lock off leaves no stuck cover (the reprieve is still running).
-    Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
-    Check 'Parent lock off: no stuck cover returns' 15 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
+    Picture 'stuck-warning'
+    Check 'The warning window names the app' 5 { $null -ne (Named 'FocusGuard' $warnTitle) }
+    Check 'The program keeps running meanwhile' 1 { -not $app.HasExited }
+    $locks = LocksSeen
+    Check 'The screen locks when the minute is up' 90 { LockedSince $locks }
     SignIn
-    Check 'The screen stays on' 10 { (SessionState) -eq 'Active' -and -not (PcTime) }
+    Check 'Signed back in: the screen is covered, naming the app' 20 { $t = PcTime; $t.signedInOutside -and $t.stuckApp -eq $appName -and -not $t.byParent }
+    Start-Sleep 5
+    Picture 'stuck-cover'
+    Check 'It is in the activity list' 5 { (Send @{ command = 'activity' }).activity | Where-Object kind -eq 'Locked' }
+    # Closing the app clears the cover.
+    Get-Process $appName -ErrorAction SilentlyContinue | Stop-Process -Force
+    Check 'The cover goes once the app is closed' 20 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
+    Start-Sleep 3
+    Check 'The screen stays on once the app is gone' 1 { (SessionState) -eq 'Active' }
+}
+else {
+    # -- A parent clears the warning with the PIN at the real tray window (no shortcut past IsTray).
+    $app = StartApp
+    Check 'A blocked app that will not close brings a warning that names it' 120 { $t = PcTime; $t.stuckApp -eq $appName -and -not $t.signedInOutside }
+    Start-Sleep 3
+    Picture 'stuck-warning'
+    Check 'The warning window names the app' 5 { $null -ne (Named 'FocusGuard' $warnTitle) }
+    Check 'The program keeps running meanwhile' 1 { -not $app.HasExited }
+
+    $keysWork = $true
+    try {
+        Press 'FocusGuard' 'Parent is here'
+        if (-not (Until 15 { $script:box = PinBox; $null -ne $script:box })) { throw 'The PIN was not asked for' }
+        Start-Sleep 1
+        $b = $script:box.Current.BoundingRectangle
+        [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 1
+        [System.Windows.Forms.SendKeys]::SendWait("$pin{ENTER}")
+    } catch { $keysWork = $false; Write-Host "FAIL  could not drive the tray with keys: $_"; $script:failures += 'could not drive the tray with keys' }
+
+    if ($keysWork) {
+        # 1. The warning goes and no cover comes while the app is still stuck.
+        Check 'The PIN clears the warning: free of the cover, the app still blocked' 15 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $app.HasExited }
+        Start-Sleep 8
+        Check 'No cover comes during the reprieve while the app is still stuck' 1 { -not (PcTime) }
+        # 2. The account's own lock still wins during those minutes: at once, with the parent's reason, not the stuck one.
+        $locks = LocksSeen
+        Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
+        Check 'A parent lock during the reprieve locks at once' 10 { LockedSince $locks }
+        SignIn
+        Check 'Signed in: the parent cover shows, not the stuck one' 20 { $t = PcTime; $t.signedInOutside -and $t.byParent -and -not $t.stuckApp }
+        Start-Sleep 3
+        Picture 'stuck-then-parent-cover'
+        # 3. The parent lock off leaves no stuck cover (the reprieve is still running).
+        Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
+        Check 'Parent lock off: no stuck cover returns' 15 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
+        SignIn
+        Check 'The screen stays on' 10 { (SessionState) -eq 'Active' -and -not (PcTime) }
+    }
 }
 Get-Process $appName -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Stop-Job $watch -ErrorAction SilentlyContinue; Remove-Job $watch -Force -ErrorAction SilentlyContinue
