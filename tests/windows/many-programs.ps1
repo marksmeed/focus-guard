@@ -120,7 +120,10 @@ if ($Trace) {
     dotnet-trace collect -p $id --duration 00:00:00:20 --format speedscope -o "$Trace\service.nettrace" | Out-Host
 }
 
+function Get-Asked { (Get-CimInstance Win32_Process -Filter "ProcessId=$((Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId)").OtherOperationCount }
+$asked = Get-Asked
 $used = Measure-Used $Seconds
+Write-Host "NOTE  about $([int](((Get-Asked) - $asked) / $Seconds)) small questions to Windows about files a second"
 Check "the service uses little of the processor" ($used[0] -lt $Limit) "$($used[0])% of a core over $Seconds s, the limit is $Limit%"
 Check "its guard uses little of the processor" ($used[1] -lt $Limit) "$($used[1])% of a core"
 # It mustn't be light because it looked at nothing: a blocked app is still closed, and what was open still is.

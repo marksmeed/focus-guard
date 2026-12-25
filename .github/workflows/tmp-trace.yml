@@ -8,21 +8,21 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: on, args: "-Blocking On" }
-          - { name: off, args: "-Blocking Off" }
-          - { name: nobody, args: "-Blocking NobodyLimited" }
-          - { name: defender, args: "-Blocking On -Defender" }
+          - { name: before, args: "-Blocking On", src: e250e22 }
+          - { name: after, args: "-Blocking On" }
     name: ${{ matrix.name }}
     runs-on: windows-latest
     timeout-minutes: 14
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
       - name: Publish, with each look timed
         shell: pwsh
         run: |
+          if ('${{ matrix.src }}') { git checkout ${{ matrix.src }} -- src }
           $f = 'src/FocusGuard.Service/ProcessEnforcer.cs'
           $t = (Get-Content $f -Raw) -replace '(?m)^                Scan\(\);', '                var w = System.Diagnostics.Stopwatch.StartNew(); Scan(); File.AppendAllText(@"C:\fgscan.txt", $"{w.ElapsedMilliseconds}\n");'
           if ($t -notmatch 'fgscan') { throw 'not timed' }
@@ -40,7 +40,7 @@ jobs:
         run: |
           $l = @(Get-Content C:\fgscan.txt | ForEach-Object { [int]$_ })
           "looks: $($l.Count)"; ($l -join ' ')
-          dotnet-trace report out/trace/service.nettrace topN -n 60 --inclusive | Select-String 'ProgramFiles|NativeMethods|Enforcer|Runtime\.|Service\+|Policies|KeyFor'
+          python tools/an.py (Get-ChildItem out/trace/*speedscope.json | Select-Object -First 1).FullName
       - uses: actions/upload-artifact@v4
         if: always()
         with:
