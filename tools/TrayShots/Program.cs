@@ -522,6 +522,18 @@ internal static class Program
                 locks.Show();
                 StaysQuiet("pc-locks-soon", locks);
             }
+            // The small warning for a blocked app that wouldn't close (SC9): it must stay above the game, like the hours' one.
+            using (var stuck = new PcLocksSoonDialog(new PcTimeLeft(50, false, null, Reason: PcLockReason.Stuck, StuckApp: "Roblox", StuckRuleId: "r1")))
+            {
+                stuck.Show();
+                SaveWindow("pc-locks-soon-stuck", stuck);
+                StaysQuiet("pc-locks-soon-stuck", stuck);
+            }
+            using (var stuck = new PcLocksSoonDialog(new PcTimeLeft(50, false, null, Reason: PcLockReason.Stuck, StuckApp: "Alexandrina-Maximiliana", StuckRuleId: "r1")))
+            {
+                stuck.Show();
+                SaveWindow("pc-locks-soon-stuck-long", stuck);
+            }
 
             // It has to stay up in front of the game, and never be the window in use, not even for a moment.
             void StaysQuiet(string name, Form window)
@@ -604,6 +616,44 @@ internal static class Program
                 SaveWindow("cover-locked-until" + name, cover);
                 cover.Update(new PcTimeLeft(40, true, null, ByParent: true), LessonsOf(2, DateOnly.FromDateTime(day.Date)));
                 SaveWindow("cover-locked-lessons" + name, cover);
+                cover.Finish();
+            }
+            // The stuck-app cover (an app FocusGuard was stopped from closing): four buttons in one row — Close app, Ask a
+            // parent, Parent is here, Sign out — which may not fit a small screen or at 150% (SC9). The callbacks are no-ops here.
+            PcCover Stuck(double hour, string app, bool pinOff = false, float? zoom = null) =>
+                new(new PcTimeLeft(48, true, null, PinOff: pinOff, Reason: PcLockReason.Stuck, StuckApp: app, StuckRuleId: "r1"),
+                    null, "Sam", () => day.AddHours(hour), zoom, onCloseApp: () => { }, onSignOut: () => { });
+            void ButtonsFit(string shot, PcCover c)
+            {
+                var btns = c.Controls.OfType<SkyButton>().Where(b => b.Visible).ToList();
+                foreach (var b in btns) if (!c.ClientRectangle.Contains(b.Bounds)) Fault($"{shot}: a button is off the screen");
+                for (var i = 0; i < btns.Count; i++) for (var j = i + 1; j < btns.Count; j++)
+                    if (btns[i].Bounds.IntersectsWith(btns[j].Bounds)) Fault($"{shot}: two buttons overlap");
+            }
+            foreach (var (app, tag) in new[] { ("Roblox", ""), ("Alexandrina-Maximiliana", "-long") })
+            {
+                using var cover = Stuck(16.5, app);
+                cover.Show();
+                SaveWindow("cover-stuck" + tag + name, cover);
+                ButtonsFit("cover-stuck" + tag + name, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) }); // Allow = "Parent is here".
+                SaveWindow("cover-stuck-parent" + tag + name, cover);
+                cover.Finish();
+            }
+            using (var cover = Stuck(21.25, "Roblox")) { cover.Show(); SaveWindow("cover-stuck-night" + name, cover); cover.Finish(); }
+            using (var cover = Stuck(16.5, "Roblox", pinOff: true))
+            {
+                cover.Show();
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                SaveWindow("cover-stuck-pin-off" + name, cover);
+                cover.Finish();
+            }
+            // Windows' scaling at 150%: PcCover sizes its own buttons from the zoom, so the fonts and widths stay in step.
+            using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
+            {
+                cover.Show();
+                SaveWindow("cover-stuck-150" + name, cover);
+                ButtonsFit("cover-stuck-150" + name, cover);
                 cover.Finish();
             }
         }

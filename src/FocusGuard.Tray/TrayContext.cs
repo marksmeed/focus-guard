@@ -171,6 +171,7 @@ internal sealed class TrayContext : ApplicationContext
                 _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // blocking is off
         }
         TellAboutLearning(_status.Learning);
+        _stuckClose.Ask(_status.CloseNormally);
         ShowPcTime(_status.PcTime);
         _timeLeft.Set(_status.ClosingSoon, _status.PcTime is { SignedInOutside: false } pc ? pc.SecondsLeft : null);
         ShowNotices(fresh.Where(b => b.RuleId is not null).Select(NoticeItem.From).ToList(), _status.ClosingSoon);
@@ -351,28 +352,41 @@ internal sealed class TrayContext : ApplicationContext
     private PcCover? _pcCover;
     private PcLocksSoonDialog? _pcSoon;
     private int _pcStage;
+    private PcTimeLeft? _pcAbout;
+    private readonly StuckClose _stuckClose = new();
 
     /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
     private void ShowPcTime(PcTimeLeft? time)
     {
-        if (time is not { SignedInOutside: true } || _pcCover?.IsAbout(time) == false)
+        if (time is not { Covered: true } || _pcCover?.IsAbout(time) == false)
         {
             _pcCover?.Finish();
             _pcCover = null;
         }
-        if (time is null or { SignedInOutside: true })
+        if (time is null or { Covered: true })
+        {
+            _pcSoon?.Close();
+            _pcSoon = null;
+            _pcStage = 0;
+            _pcAbout = null;
+        }
+        if (time is null) return;
+        if (time.Covered)
+        {
+            if (_pcCover is { IsDisposed: false }) _pcCover.Update(time, _status?.HomeworkToDo);
+            else (_pcCover = new PcCover(time, _status?.HomeworkToDo, onCloseApp: CloseStuckApp, onSignOut: SignOutStuck)).Show();
+            return;
+        }
+        // The warning changed what it's about (an app stuck while the hours were warning, the app closed, or one stuck app
+        // then another): start the stage again so a fresh warning with the right words and PIN action is made, even if the
+        // child has already closed the earlier one (SD2/SE1). Compare with the last subject shown, not just an open window.
+        if (_pcAbout is { } last && !PcLocksSoonDialog.SameSubject(last, time))
         {
             _pcSoon?.Close();
             _pcSoon = null;
             _pcStage = 0;
         }
-        if (time is null) return;
-        if (time.SignedInOutside)
-        {
-            if (_pcCover is { IsDisposed: false }) _pcCover.Update(time, _status?.HomeworkToDo);
-            else (_pcCover = new PcCover(time, _status?.HomeworkToDo)).Show();
-            return;
-        }
+        _pcAbout = time;
         if (_pcSoon is { IsDisposed: false }) _pcSoon.SetLeft(time.SecondsLeft);
         var stage = time.SecondsLeft <= 75 ? 1 : 10;
         if (stage == _pcStage) return;
@@ -383,6 +397,19 @@ internal sealed class TrayContext : ApplicationContext
             return;
         }
         (_pcSoon = new PcLocksSoonDialog(time)).Show();
+    }
+
+    /// <summary>"Close the app" on the stuck cover: ask that blocked app's windows to close the normal way.</summary>
+    private void CloseStuckApp() => _stuckClose.Force(_status?.CloseNormally);
+
+    /// <summary>"Sign out" on the stuck cover: confirm (unsaved work is lost), then log the session off.</summary>
+    private void SignOutStuck()
+    {
+        const string text = "Sign out now? Anything you haven't saved in the open app will be lost.";
+        var answer = _pcCover is { IsDisposed: false } cover
+            ? MessageBox.Show(cover, text, "FocusGuard", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning)
+            : MessageBox.Show(text, "FocusGuard", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+        if (answer == DialogResult.OK) StuckClose.SignOut();
     }
 
     private async Task AskAsync(string ruleId, string name, int minutes)

@@ -554,6 +554,46 @@ public sealed class LimiterRuntime
         return picture with { About = SiteKinds.About(kind) };
     }
 
+    /// <summary>A session with a blocked app that keeps refusing to close, with the app named for the cover, stamped so a stale set is ignored.</summary>
+    public readonly record struct StuckSession(string App, string? RuleId, long At);
+
+    private volatile IReadOnlyDictionary<int, StuckSession> _stuck = new Dictionary<int, StuckSession>();
+    private volatile IReadOnlyDictionary<int, List<CloseNormally>> _closeNormally = new Dictionary<int, List<CloseNormally>>();
+
+    /// <summary>
+    /// Sessions a blocked app is stuck open in (something is stopping FocusGuard closing it), set by <see cref="ProcessEnforcer"/>
+    /// so <see cref="PcHoursService"/> can cover them. Empty in maintenance and when blocking is off.
+    /// </summary>
+    public void SetStuckSessions(IReadOnlyDictionary<int, StuckSession> sessions, IReadOnlyDictionary<int, List<CloseNormally>> closeNormally)
+    {
+        _stuck = sessions;
+        _closeNormally = closeNormally;
+    }
+
+    /// <summary>The stuck app in this session, if the set is fresh (within <paramref name="within"/> of <paramref name="tick"/>).</summary>
+    public StuckSession? StuckFor(int session, long tick, long within = 5000) =>
+        _stuck.TryGetValue(session, out var s) && tick - s.At < within ? s : null;
+
+    public List<CloseNormally> CloseNormallyFor(int? session) =>
+        session is { } id && _closeNormally.TryGetValue(id, out var list) ? list : new();
+
+    // ---------- A short reprieve from the stuck-app cover after a correct PIN ----------
+
+    private static readonly long ReprieveMs = (long)TimeSpan.FromMinutes(10).TotalMilliseconds;
+    private readonly ConcurrentDictionary<string, long> _stuckReprieve = new();
+
+    /// <summary>
+    /// A correct parent PIN at the stuck-app cover, or opening the Parent panel, gives this person 10 minutes free of the
+    /// stuck-app cover/lock (the app stays blocked; this is not account time, and it never lifts an hours or parent lock).
+    /// </summary>
+    public void ReprieveStuck(string? sid)
+    {
+        if (!string.IsNullOrEmpty(sid)) _stuckReprieve[sid] = Environment.TickCount64;
+    }
+
+    public bool StuckReprieved(string? sid, long tick) =>
+        !string.IsNullOrEmpty(sid) && _stuckReprieve.TryGetValue(sid, out var at) && tick - at < ReprieveMs;
+
     private volatile HashSet<int> _cannotLock = new();
 
     /// <summary>

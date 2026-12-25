@@ -31,7 +31,7 @@ internal sealed class PcCover : Form
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
 
     private readonly SkyText _date, _clock, _hello, _say, _big, _day, _toGo, _lock;
-    private readonly SkyButton _askForMore, _parent;
+    private readonly SkyButton _askForMore, _parent, _closeApp, _signOut;
     private readonly SkyCard _card;
     private readonly Label _title = Theme.Label("", Theme.PageTitle);
     private readonly Label _detail = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -53,6 +53,11 @@ internal sealed class PcCover : Form
         Text = "Back", AutoSize = true, Font = Theme.BodyBold, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0, 8, 0, 0),
     };
 
+    private readonly PcLockReason _reason;
+    private readonly string _stuckApp;
+    private readonly string? _stuckRuleId;
+    private readonly Action? _onCloseApp, _onSignOut;
+
     private PcCoverWords _words;
     private Bitmap? _sky;
     private (string Screens, bool Night, bool Lessons)? _drawn;
@@ -64,12 +69,18 @@ internal sealed class PcCover : Form
     /// <param name="who">Who to greet. Null for whoever is signed in.</param>
     /// <param name="now">Another clock, for pictures of the screen.</param>
     /// <param name="zoom">Windows' display scaling, for pictures. Null for what it really is.</param>
-    public PcCover(PcTimeLeft time, HomeworkCard? homework = null, string? who = null, Func<DateTimeOffset>? now = null, float? zoom = null)
+    public PcCover(PcTimeLeft time, HomeworkCard? homework = null, string? who = null, Func<DateTimeOffset>? now = null, float? zoom = null,
+        Action? onCloseApp = null, Action? onSignOut = null)
     {
         _countdown = new Countdown(time.SecondsLeft);
         _opensAt = time.OpensAt;
         _byParent = time.ByParent;
         _pinOff = time.PinOff;
+        _reason = time.Reason;
+        _stuckApp = string.IsNullOrWhiteSpace(time.StuckApp) ? "the app" : time.StuckApp;
+        _stuckRuleId = time.StuckRuleId;
+        _onCloseApp = onCloseApp;
+        _onSignOut = onSignOut;
         _who = _account = who ?? SignedInName.Get();
         _zoom = zoom ?? DeviceDpi / 96f;
         _now = now ?? (() => DateTimeOffset.Now);
@@ -95,10 +106,15 @@ internal sealed class PcCover : Form
         _toGo = new SkyText(this);
         _lessons = new SkyLessons(this) { Visible = false };
         _lock = new SkyText(this);
-        _askForMore = new SkyButton(this, "Ask for more time", Color.White, Theme.AccentDark);
+        var stuck = _reason == PcLockReason.Stuck;
+        _askForMore = new SkyButton(this, stuck ? "Ask a parent" : "Ask for more time", Color.White, Theme.AccentDark);
         _parent = new SkyButton(this, "Parent is here", Theme.AccentDark, Color.White);
+        _closeApp = new SkyButton(this, $"Close {_stuckApp}", Color.White, Theme.AccentDark) { Visible = stuck };
+        _signOut = new SkyButton(this, "Sign out", Color.White, Theme.AccentDark) { Visible = stuck };
         _askForMore.Click += (_, _) => Go(View.Ask);
         _parent.Click += (_, _) => Go(View.Allow);
+        _closeApp.Click += (_, _) => _onCloseApp?.Invoke();
+        _signOut.Click += (_, _) => _onSignOut?.Invoke();
 
         _minutes.SetItems(PcTimeRequests.Choices, 0);
         _minutes.AccessibleName = "For how long";
@@ -113,7 +129,7 @@ internal sealed class PcCover : Form
         // Windows' scaling makes its fonts bigger, so everything else in it has to grow as much.
         if (_zoom != 1) _card.Scale(new SizeF(_zoom, _zoom));
         _card.SizeChanged += (_, _) => PlaceCard();
-        Controls.AddRange(new Control[] { _date, _clock, _hello, _say, _big, _day, _toGo, _lessons, _askForMore, _parent, _card, _lock });
+        Controls.AddRange(new Control[] { _date, _clock, _hello, _say, _big, _day, _toGo, _lessons, _askForMore, _parent, _closeApp, _signOut, _card, _lock });
 
         _allow.Click += async (_, _) => await AllowAsync();
         _ask.Click += async (_, _) => await AskAsync();
@@ -126,6 +142,7 @@ internal sealed class PcCover : Form
             _askForMore.Visible = false;
             _allow.Text = "Unlock";
         }
+        if (_reason == PcLockReason.Stuck) _allow.Text = "Let me in";
         SetLessons(homework);
         Say();
         Arrange();
@@ -141,7 +158,8 @@ internal sealed class PcCover : Form
     private static Rectangle Area => SystemInformation.VirtualScreen;
 
     /// <summary>False when the reason for the lock has changed, or whether the PIN works, so another cover is needed.</summary>
-    public bool IsAbout(PcTimeLeft time) => time.ByParent == _byParent && time.PinOff == _pinOff;
+    public bool IsAbout(PcTimeLeft time) => time.Reason == _reason && time.ByParent == _byParent && time.PinOff == _pinOff
+        && (_reason != PcLockReason.Stuck || (string.IsNullOrWhiteSpace(time.StuckApp) ? "the app" : time.StuckApp) == _stuckApp);
 
     public void Update(PcTimeLeft time, HomeworkCard? homework)
     {
@@ -186,6 +204,7 @@ internal sealed class PcCover : Form
 
     private void Say()
     {
+        if (_reason == PcLockReason.Stuck) { SayStuck(); return; }
         _words = PcCoverWords.For(_now(), _opensAt, _who, _byParent);
         var night = _words.Night;
         var ink = ColorTranslator.FromHtml(night ? "#F3FBF9" : "#0B3B38");
@@ -204,24 +223,49 @@ internal sealed class PcCover : Form
         if (_drawn is { } drawn && drawn != Wanted) Invalidate(true);
     }
 
+    /// <summary>A blocked app couldn't be closed: name it, and say what the child can do. No hours clock, countdown or lessons.</summary>
+    private void SayStuck()
+    {
+        _words = PcCoverWords.For(_now(), null, _who, false); // Only for the sky colour, date and clock.
+        var night = _words.Night;
+        var ink = ColorTranslator.FromHtml(night ? "#F3FBF9" : "#0B3B38");
+        var soft = ColorTranslator.FromHtml(night ? "#C4E2DC" : "#1F5450");
+        _date.Set(_words.Date, soft);
+        _clock.Set(_words.Clock, ink);
+        _hello.Set($"{_stuckApp} wouldn't close", ink);
+        _say.Set("Close it to carry on, or ask a parent.", ink);
+        if (_view == View.Clock) { _big.Visible = _day.Visible = _toGo.Visible = _lessons.Visible = false; }
+        var left = _countdown.Seconds;
+        _lock.Set(left == 0 ? "Locking now" : $"This account locks in {PcTimeRequests.Left(left)} unless {_stuckApp} is closed. Everything you had open stays open.", Color.White);
+        if (_drawn is { } drawn && drawn != Wanted) Invalidate(true);
+    }
+
     private void Go(View view)
     {
         if (view == _view) return;
         _view = view;
         SuspendLayout();
         var front = view == View.Clock;
-        foreach (var c in new Control[] { _hello, _say, _big, _day, _parent }) c.Visible = front;
-        _toGo.Visible = front && _words.ToGo.Length > 0;
-        _lessons.Visible = front && _lessons.Any;
+        var stuck = _reason == PcLockReason.Stuck;
+        foreach (var c in new Control[] { _hello, _say, _parent }) c.Visible = front;
+        foreach (var c in new Control[] { _big, _day }) c.Visible = front && !stuck;
+        _closeApp.Visible = _signOut.Visible = front && stuck;
+        _toGo.Visible = front && !stuck && _words.ToGo.Length > 0;
+        _lessons.Visible = front && !stuck && _lessons.Any;
         _askForMore.Visible = front && !_byParent; // More time doesn't end a parent's own lock.
-        _title.Text = view == View.Allow && _byParent ? _who.Length > 0 ? $"Unlock the account for {_who}?" : "Unlock this account?" : view == View.Allow ? $"Let {(_who.Length > 0 ? _who : "them")} use the account now?" : "How much more time?";
+        _title.Text = stuck && view == View.Allow ? "A parent can let you back in"
+            : view == View.Allow && _byParent ? _who.Length > 0 ? $"Unlock the account for {_who}?" : "Unlock this account?"
+            : view == View.Allow ? $"Let {(_who.Length > 0 ? _who : "them")} use the account now?"
+            : stuck ? $"Ask a parent to allow {_stuckApp}?" : "How much more time?";
         _detail.Text = view == View.Allow && _pinOff ? "The parent PIN is turned off on this PC. Use the FocusGuard app on your phone instead."
+            : stuck && view == View.Allow ? $"The PIN gives 10 minutes to sort it out. {_stuckApp} stays blocked."
             : view == View.Allow && _byParent ? _words.HasTime ? $"Otherwise it stays locked until {_words.OpensAt}." : "It stays locked until a parent unlocks it, here or on their phone."
             : view == View.Ask ? "A parent can say yes on their phone, or here with the PIN."
             : _words.OpensAt.Length > 0 ? $"Otherwise it can be used at {_words.OpensAt}." : "Otherwise it stays locked.";
         _pinLabel.Visible = _pinRow.Visible = view == View.Allow && !_pinOff;
         _cannot.Visible = view == View.Allow && _pinOff;
-        _minutesLabel.Visible = _minutes.Visible = view == View.Ask || view == View.Allow && !_pinOff && !_byParent;
+        // The stuck-app cover's "Parent is here" just gives the 10-minute reprieve, so no minutes to pick there.
+        _minutesLabel.Visible = _minutes.Visible = view == View.Ask || view == View.Allow && !_pinOff && !_byParent && !stuck;
         _ask.Visible = view == View.Ask;
         _result.Visible = false;
         _pin.Text = "";
@@ -282,14 +326,29 @@ internal sealed class PcCover : Form
         Words(_toGo, _bigIsTime ? 410 : 340, 30, 19, SkyText.Plain, false);
         Line(_lock, 0, 24, 15, SkyText.Plain, false);
         _lock.Top = main.Bottom - Px(34) - _lock.Height;
-        var tall = Px(48);
-        foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(26), tall);
+        // The button text is sized from the zoom (so 150% stays readable), so the button must be tall enough for that text,
+        // not just for the screen area: on a small screen at 150% Px(48) alone is too short and the words are clipped.
+        var font = Math.Max(Smallest * _zoom, 17 * scale);
+        var tall = Math.Max(Px(48), (int)Math.Ceiling(font * 2.2f));
         var gap = Px(14);
-        var ask = _byParent ? 0 : _askForMore.Width + gap;
-        var x = main.X + (main.Width - ask - _parent.Width) / 2;
         var y = _lock.Top - Px(16) - tall;
-        _askForMore.Location = new Point(x, y);
-        _parent.Location = new Point(x + ask, y);
+        if (_reason == PcLockReason.Stuck)
+        {
+            // Four buttons in one centred row: close the app, ask a parent, parent is here, sign out.
+            var row = new[] { _closeApp, _askForMore, _parent, _signOut };
+            foreach (var button in row) button.SetSize(font, Px(22), tall);
+            var w = row.Sum(b => b.Width) + gap * (row.Length - 1);
+            var x = main.X + (main.Width - w) / 2;
+            foreach (var button in row) { button.Location = new Point(x, y); x += button.Width + gap; }
+        }
+        else
+        {
+            foreach (var button in new[] { _askForMore, _parent }) button.SetSize(font, Px(26), tall);
+            var ask = _byParent ? 0 : _askForMore.Width + gap;
+            var x = main.X + (main.Width - ask - _parent.Width) / 2;
+            _askForMore.Location = new Point(x, y);
+            _parent.Location = new Point(x + ask, y);
+        }
         if (side)
         {
             _lessons.Fit(scale, Smallest * _zoom, y - Px(16) - main.Y - Px(112));
@@ -367,10 +426,14 @@ internal sealed class PcCover : Form
     private async Task AskAsync()
     {
         _ask.Enabled = false;
-        var response = await PcTimeRequests.AskAsync(Minutes);
+        // A stuck app: ask for the app itself, so a parent's yes frees it and the cover comes down on its own.
+        var stuck = _reason == PcLockReason.Stuck;
+        var response = stuck ? await PcTimeRequests.AskForAppAsync(_stuckRuleId ?? "", Minutes) : await PcTimeRequests.AskAsync(Minutes);
         if (IsDisposed) return;
         _ask.Enabled = !response.Ok;
-        Result(response.Ok, response.Ok ? $"\u2713 Asked for {PcTimeRequests.Length(Minutes)}. Sign in again once a parent allows it." : response.Error ?? "The request didn't go through.");
+        Result(response.Ok, response.Ok
+            ? stuck ? $"\u2713 Asked about {_stuckApp}. The cover comes down once a parent allows it." : $"\u2713 Asked for {PcTimeRequests.Length(Minutes)}. Sign in again once a parent allows it."
+            : response.Error ?? "The request didn't go through.");
     }
 
     /// <summary>For a parent without their phone: a new PIN set this way works here again, and unlocks the account.</summary>
@@ -389,13 +452,17 @@ internal sealed class PcCover : Form
     {
         _allow.Enabled = false;
         pin ??= _pin.Text;
-        var response = _byParent ? await PcTimeRequests.UnlockAsync(pin) : await PcTimeRequests.AllowAsync(Minutes, pin);
+        var stuck = _reason == PcLockReason.Stuck;
+        var response = stuck ? await PcTimeRequests.ReprieveStuckAsync(pin)
+            : _byParent ? await PcTimeRequests.UnlockAsync(pin)
+            : await PcTimeRequests.AllowAsync(Minutes, pin);
         if (IsDisposed) return;
         _allow.Enabled = true;
         if (response.Ok)
         {
             Finish();
-            if (_byParent) Toast.Pop("The account is unlocked", "It can be used at its usual times.");
+            if (stuck) Toast.Pop("You've got 10 minutes", $"{_stuckApp} is still blocked. Close it when you can.");
+            else if (_byParent) Toast.Pop("The account is unlocked", "It can be used at its usual times.");
             else Toast.Pop("The account can be used", $"For {PcTimeRequests.Length(Minutes)}.");
             return;
         }
@@ -592,6 +659,10 @@ internal sealed class SkyButton : Button
         Font = new Font(SkyText.Plain, pixels, FontStyle.Bold, GraphicsUnit.Pixel);
         if (!ReferenceEquals(old, Theme.Body) && old.Unit == GraphicsUnit.Pixel) old.Dispose();
         Size = new Size(TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 2 * side, tall);
+        // Never let the text be taller than the button: at 150% on a small screen the zoomed font wants more height than the
+        // screen-area-based height gives, which would clip the words. Grow to at least what the font needs.
+        var needs = GetPreferredSize(Size.Empty);
+        if (needs.Height > Height) Height = needs.Height;
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }

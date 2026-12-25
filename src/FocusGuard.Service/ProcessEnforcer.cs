@@ -154,11 +154,14 @@ public sealed class ProcessEnforcer : BackgroundService
         _runtime.ReloadIfChanged();
         var now = TrustedClock.Now;
         _grace.NoGraceUntil = _runtime.NoGraceUntil;
-        if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; return; }
+        if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; _runtime.SetStuckSessions(Empty, EmptyClose); return; }
         _refusedNow.Clear();
+        _stuckNow.Clear();
+        _closeNow.Clear();
 
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
+        _blockingOn = config.Enabled; // Blocking off: nothing is closed, so nothing is stuck (PD5).
         var sessionLimited = new Dictionary<int, bool>();
         var signedInAt = new Dictionary<int, DateTime?>();
         var parents = new Lazy<Dictionary<int, int>>(NativeMethods.ParentIds);
@@ -312,7 +315,9 @@ public sealed class ProcessEnforcer : BackgroundService
                 var graceKey = rule is null ? RuleEngine.UnlistedRuleId : ruleId;
                 var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
                 if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
-                if (_grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
+                // A program already being refused its close mustn't get a fresh countdown, or the count (and the cover) would
+                // drop for those seconds and start over (SC4). Keep trying to close it.
+                if (!_refusedLast.Contains(process.Id) && _grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
                 {
                     closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
                     continue;
@@ -331,6 +336,11 @@ public sealed class ProcessEnforcer : BackgroundService
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
+        _refusedLast.Clear();
+        _refusedLast.UnionWith(_refusedNow); // Remember for next scan, so a refusing app skips the grace countdown.
+        // Fresh snapshots: the runtime keeps these until the next scan, so they mustn't be the dictionaries we reuse.
+        _runtime.SetStuckSessions(new Dictionary<int, LimiterRuntime.StuckSession>(_stuckNow),
+            _closeNow.ToDictionary(p => p.Key, p => p.Value.ToList()));
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         foreach (var id in _webViews.Keys.Where(k => !running.Contains(k)).ToList()) _webViews.Remove(id);
         _runtime.EndScan(running, now);
@@ -374,19 +384,33 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly CloseRefusals _refusals = new();
     /// <summary>Process ids whose close was refused this scan, so the count only grows while refusals come in a row.</summary>
     private readonly HashSet<int> _refusedNow = new();
+    /// <summary>Last scan's refused ids: a program already being refused skips the grace countdown (SC4).</summary>
+    private readonly HashSet<int> _refusedLast = new();
 
     /// <summary>
     /// Notes a program FocusGuard was stopped from closing: in Activity after a few refused tries, and on the parent's phone
     /// if the tries keep coming, because another program is stopping the close. For a program nobody could close (one Windows
     /// protects, or one already ending) the Activity note still goes, but not the phone alert, since that is nobody's doing.
     /// </summary>
-    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now, bool canAlert)
+    private CloseRefusals.Refusal NoteRefused(int processId, string name, DateTimeOffset now, bool canAlert)
     {
-        var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         var refusal = _refusals.Refused(processId, name, now, canAlert);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
         if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
+        return refusal;
     }
+
+    /// <summary>Sessions with a blocked app stuck open this scan, and the apps to ask the tray to close normally. Rebuilt each scan.</summary>
+    private readonly Dictionary<int, LimiterRuntime.StuckSession> _stuckNow = new();
+    private readonly Dictionary<int, List<CloseNormally>> _closeNow = new();
+    private bool _blockingOn;
+    private static readonly Dictionary<int, LimiterRuntime.StuckSession> Empty = new();
+    private static readonly Dictionary<int, List<CloseNormally>> EmptyClose = new();
+
+#if DEBUG
+    /// <summary>DEBUG only: an app named here has its close counted as refused, so a test PC can exercise the cover. Never in a released build.</summary>
+    private static readonly string? FakeUnclosable = Environment.GetEnvironmentVariable("FOCUSGUARD_TEST_UNCLOSABLE");
+#endif
 
     /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>
     private static Origin? OriginOf(int processId, IReadOnlyDictionary<int, int> parents) =>
@@ -395,8 +419,13 @@ public sealed class ProcessEnforcer : BackgroundService
 
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false)
     {
+        var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         try
         {
+#if DEBUG
+            if (!quiet && FakeUnclosable is { Length: > 0 } fake && name.Equals(fake, StringComparison.OrdinalIgnoreCase))
+                throw new System.ComponentModel.Win32Exception(5); // Pretend Windows refused, so a test PC can exercise the cover.
+#endif
             process.Kill();
         }
         catch (InvalidOperationException)
@@ -408,11 +437,22 @@ public sealed class ProcessEnforcer : BackgroundService
             // Still noted in Activity, but only alert the parent when it's something that could be closed: not one Windows
             // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
             _refusedNow.Add(process.Id);
-            NoteRefused(process.Id, app, decision, now, canAlert: !NativeMethods.CannotBeClosedByAnyone(process.Id));
+            var canClose = !NativeMethods.CannotBeClosedByAnyone(process.Id);
+            var refusal = NoteRefused(process.Id, name, now, canAlert: canClose);
+            // Asking the app to close its own window can work even while something else is stopping FocusGuard from closing
+            // it, so have the tray in that session try it. Only for an app that could be closed, and never a quiet helper.
+            if (!quiet && canClose && _blockingOn)
+            {
+                if (NativeMethods.GetProcessStart(process.Id) is { } started)
+                    (_closeNow.TryGetValue(process.SessionId, out var list) ? list : _closeNow[process.SessionId] = new())
+                        .Add(new CloseNormally(process.Id, started.ToFileTimeUtc(), name, _refusals.ClosePhase(process.Id)));
+                // Once it has refused long enough, cover that person's screen so the blocked app can't just be kept open.
+                if (refusal.Cover && !_stuckNow.ContainsKey(process.SessionId))
+                    _stuckNow[process.SessionId] = new LimiterRuntime.StuckSession(name, decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath), Environment.TickCount64);
+            }
             return; // Windows refused; try again next scan.
         }
 
-        var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         if (_lastLogged.TryGetValue(name, out var last) && now - last < RepeatLogWindow) return;
         _lastLogged[name] = now;
 

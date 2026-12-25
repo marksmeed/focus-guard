@@ -64,6 +64,8 @@ public static class IpcCommands
     public const string SetDefaultGroup = "setDefaultGroup";
     /// <summary>Check the PIN without changing anything, to unlock the Parent panel.</summary>
     public const string VerifyPin = "verifyPin";
+    /// <summary>A parent typed the PIN at the stuck-app cover: give this session 10 minutes free of that cover. Needs the PIN.</summary>
+    public const string ReprieveStuck = "reprieveStuck";
     /// <summary>End maintenance mode early, after an update. Needs the PIN.</summary>
     public const string EndMaintenance = "endMaintenance";
     /// <summary>Check the update feed now instead of waiting for the next automatic check. No PIN.</summary>
@@ -430,6 +432,8 @@ public sealed record StatusInfo
     public bool SeriousBlocked { get; init; }
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
+    /// <summary>Blocked apps in this session the tray should ask to close the normal way, before the screen is covered.</summary>
+    public List<CloseNormally> CloseNormally { get; init; } = new();
 
     /// <summary>A website the tray should take a picture of now.</summary>
     public PreviewAsk? PreviewWanted { get; init; }
