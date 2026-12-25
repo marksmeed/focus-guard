@@ -20,7 +20,8 @@ internal static class RunningPrograms
         void Look(string path, Func<bool> isHelper)
         {
             if (found.ContainsKey(path)) return;
-            var name = Name(path);
+            // The shown name can only add a reason not to leave it open: what its own file says is in its facts.
+            var name = ProgramFiles.ShownName(path);
             if (!RunningScan.MayLeaveOpen(path, name, ProgramFiles.FactsFor(path), ProgramFiles.Folders, categories, storeCategory(path))) return;
             if (Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsSecuritySoftware(path) ||
                 ProgramFiles.IsOwnSetup(path) || isHelper()) return;
@@ -66,18 +67,5 @@ internal static class RunningPrograms
         var paths = commands.Select(c => RunningScan.ProgramIn(c is null ? null : Environment.ExpandEnvironmentVariables(c)));
         return paths.Concat(InstalledAppsScanner.ShortcutsIn(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)))
             .OfType<string>().Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    private static string? Name(string path)
-    {
-        try
-        {
-            var info = FileVersionInfo.GetVersionInfo(path);
-            return !string.IsNullOrWhiteSpace(info.FileDescription) ? info.FileDescription.Trim() : string.IsNullOrWhiteSpace(info.ProductName) ? null : info.ProductName.Trim();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 }

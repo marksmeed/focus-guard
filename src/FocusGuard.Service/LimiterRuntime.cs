@@ -1759,7 +1759,10 @@ public sealed class LimiterRuntime
             items.Add(new FoundItem
             {
                 Need = need?.Need, Why = need?.Why, After = need?.After,
-                Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                Path = app.Path, What = known.What,
+                // One whose own file gives no name is listed by its file name. Windows may show a better one.
+                Name = known.Name == Path.GetFileNameWithoutExtension(app.Path) ? ProgramFiles.ShownName(app.Path) ?? known.Name : known.Name,
+                Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 PcMaker = PcMaker.Of(ProgramFiles.PcManufacturer, facts.Publisher),
                 StillLooking = looking,
                 Answered = known.Known && key is not null && sent.Contains(key),

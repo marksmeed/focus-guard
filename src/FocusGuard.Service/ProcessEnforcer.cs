@@ -79,7 +79,7 @@ public sealed class ProcessEnforcer : BackgroundService
     {
         var stamp = ProgramFiles.KeyFor(path);
         if (_needed.TryGetValue(path, out var known) && Equals(known.Stamp, stamp) && Environment.TickCount64 - known.At < 60_000) return known.Needed;
-        var needed = _runtime.GuideLeavesOpen(path, GetDisplayName(path));
+        var needed = _runtime.GuideLeavesOpen(path, ProgramFiles.OwnName(path));
         _needed[path] = (stamp, Environment.TickCount64, needed);
         return needed;
     }
@@ -200,7 +200,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     leftOpen = leftOpen || (rule is null && (LeaveOpen(process.Id, path, engine, config, now) ? NoteWebView(process.Id, path) : IsClosingWebView(process.Id)));
                     // While learning, the ones that are never closed are listed too, so a parent can see what they do.
                     if (leftOpen && !essential && config.Learning is not null && !PcHelpers.IsWebView(path) && !ProgramFiles.IsOwnSetup(path))
-                        _runtime.ObserveApp(process.Id, path, null, Group.Always, now, GetDisplayName(path), keptOpen: true);
+                        _runtime.ObserveApp(process.Id, path, null, Group.Always, now, ProgramFiles.OwnName(path), keptOpen: true);
                     // What was read only counts if the same file was there the whole time.
                     if (ProgramFiles.KeyFor(path) != stamp) answer = OwnFile.NotConfirmed;
                 }
@@ -229,7 +229,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     app = judged.App;
                     rule = RunningFiles.RuleFor(judged, engine);
                 }
-                if (rule is null && ownFile && _runtime.TryAutoSort(path, GetDisplayName(path), now))
+                if (rule is null && ownFile && _runtime.TryAutoSort(path, ProgramFiles.OwnName(path), now))
                 {
                     // A new game, video or social app was just put in its group: use the new rules straight away.
                     engine = _runtime.CreateEngine(now);
@@ -249,7 +249,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     continue;
                 }
                 var appRuleOfPart = rule is null && ownFile ? AppRuleFor(path, engine, config) : null;
-                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path), partOf: appRuleOfPart?.Id);
+                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, ProgramFiles.OwnName(path), partOf: appRuleOfPart?.Id);
 
                 var outsideHours = _runtime.CannotLock(process.SessionId);
                 var judge = outsideHours ? _runtime.CreateStrictEngine(now) : engine;
@@ -429,21 +429,7 @@ public sealed class ProcessEnforcer : BackgroundService
             $"Blocking is off, so it was left open. Once blocking is on it will be closed ({decision.Reason.ToLowerInvariant()})", null));
     }
 
-    private string? GetDisplayName(string path)
-    {
-        if (_nameCache.TryGetValue(path, out var cached)) return cached;
-        string? name = null;
-        try
-        {
-            var info = FileVersionInfo.GetVersionInfo(path);
-            name = !string.IsNullOrWhiteSpace(info.FileDescription) ? info.FileDescription
-                : !string.IsNullOrWhiteSpace(info.ProductName) ? info.ProductName
-                : null;
-        }
-        catch
-        {
-            // Unreadable file details: fall back to the file name.
-        }
-        return _nameCache[path] = name?.Trim();
-    }
+    /// <summary>Only to show. The last one is kept for a program whose file was moved while it runs.</summary>
+    private string? GetDisplayName(string path) =>
+        ProgramFiles.ShownName(path) is { } name ? _nameCache[path] = name : _nameCache.GetValueOrDefault(path);
 }

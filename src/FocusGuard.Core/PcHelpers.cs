@@ -7,6 +7,19 @@ namespace FocusGuard.Core;
 /// <param name="HasBrowserEngine">Chrome's or Firefox's engine is in the program's folder or one folder below. Null when the folder can't be looked in.</param>
 public sealed record ProgramFacts(string? Publisher, string Details, bool? HasBrowserEngine = false);
 
+/// <summary>What a program's own file says about it, empty for what it leaves out.</summary>
+public sealed record OwnWords(string Description, string Product, string Original, string Internal, string Version = "")
+{
+    /// <summary>All but the version as one text, empty when there are none.</summary>
+    public string Details => new[] { Description, Product, Original, Internal } is var all && all.Any(w => w.Length > 0) ? string.Join(" | ", all) : "";
+    /// <summary>The name it gives itself.</summary>
+    public string? Name => NameIn(Description, Product);
+
+    /// <summary>The description, or else the product's name.</summary>
+    public static string? NameIn(string? description, string? product) =>
+        !string.IsNullOrWhiteSpace(description) ? description.Trim() : string.IsNullOrWhiteSpace(product) ? null : product.Trim();
+}
+
 /// <summary>What <see cref="PcHelpers"/> needs to ask Windows about programs.</summary>
 /// <param name="Facts">Reads a file's signer and details. Slow, so only asked for programs already in a maker's folder.</param>
 /// <param name="PackageFolder">

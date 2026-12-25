@@ -213,7 +213,7 @@ public sealed class InstalledAppsScanner : BackgroundService
             if (!File.Exists(path)) continue;
             var visual = app.Descendants().FirstOrDefault(e => e.Name.LocalName == "VisualElements");
             if (visual?.Attribute("AppListEntry")?.Value == "none") continue; // Hidden from the Start menu.
-            var name = Readable(visual?.Attribute("DisplayName")?.Value) ?? Readable(packageName) ?? FileDescription(path)
+            var name = Readable(visual?.Attribute("DisplayName")?.Value) ?? Readable(packageName) ?? ProgramFiles.OwnName(path)
                 ?? Path.GetFileNameWithoutExtension(path);
             result.Add(new InstalledApp(path, name));
         }
@@ -223,19 +223,6 @@ public sealed class InstalledAppsScanner : BackgroundService
     /// <summary>Names like "ms-resource:AppName" point into a resource file; treat them as missing.</summary>
     private static string? Readable(string? name) =>
         string.IsNullOrWhiteSpace(name) || name.StartsWith("ms-resource:", StringComparison.OrdinalIgnoreCase) ? null : name.Trim();
-
-    private static string? FileDescription(string path)
-    {
-        try
-        {
-            var d = FileVersionInfo.GetVersionInfo(path).FileDescription;
-            return string.IsNullOrWhiteSpace(d) ? null : d.Trim();
-        }
-        catch
-        {
-            return null;
-        }
-    }
 
     private static IEnumerable<string> SafeDirectories(string root)
     {

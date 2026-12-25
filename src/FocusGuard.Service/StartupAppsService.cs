@@ -153,16 +153,6 @@ public sealed class StartupAppsService : BackgroundService
     private string NameOf(string program)
     {
         if (_runtime.FindSeen(program)?.DisplayName is { Length: > 0 } seen) return seen;
-        try
-        {
-            var info = FileVersionInfo.GetVersionInfo(program);
-            var own = !string.IsNullOrWhiteSpace(info.FileDescription) ? info.FileDescription : info.ProductName;
-            if (!string.IsNullOrWhiteSpace(own)) return own.Trim();
-        }
-        catch (IOException)
-        {
-            // Unreadable file details: the file name will do.
-        }
-        return Path.GetFileNameWithoutExtension(program);
+        return ProgramFiles.ShownName(program) ?? Path.GetFileNameWithoutExtension(program);
     }
 }

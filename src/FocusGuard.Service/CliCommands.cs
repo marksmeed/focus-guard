@@ -200,7 +200,8 @@ public static class CliCommands
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"pc maker={ProgramFiles.PcManufacturer ?? "(none)"}; by it={PcMaker.Of(ProgramFiles.PcManufacturer, publisher) ?? "no"}");
-        Console.WriteLine($"details={NativeMethods.OwnDetails(path)}");
+        Console.WriteLine($"name={ProgramFiles.OwnName(path) ?? "(none)"}");
+        Console.WriteLine($"details={NativeMethods.OwnWords(path)?.Details}");
         Console.WriteLine($"part={ProgramFiles.IsAppPart(path)}");
         Console.WriteLine($"setup={ProgramFiles.IsOwnSetup(path)}");
         Console.WriteLine($"stamp={NativeMethods.FileStamp(path) ?? "(none)"}");

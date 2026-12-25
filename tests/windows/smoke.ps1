@@ -160,6 +160,39 @@ Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join '
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')
 
+# A program's details come from its own file.
+$tried = $false
+foreach ($name in 'notepad', 'charmap', 'mspaint', 'write', 'calc') {
+    $from = "$env:WINDIR\System32\$name.exe"
+    $words = "$env:WINDIR\System32\en-US\$name.exe.mui"
+    if (-not (Test-Path $from) -or -not (Test-Path $words)) { continue }
+    $folder = "C:\fgtest\details-$name"
+    $copy = "$folder\$name.exe"
+    New-Item -ItemType Directory -Force "$folder\en-US" | Out-Null
+    Copy-Item $from $copy
+    $read = { "$((& $service check-app $copy) | Where-Object { $_ -like 'name=*' -or $_ -like 'details=*' })" }
+    $before = & $read
+    $says = [Diagnostics.FileVersionInfo]::GetVersionInfo($from).FileDescription
+    if ($before -notlike 'name=(none)*' -and $says.Length -ge 7) {
+        # The same length, so that nothing else in the language file moves.
+        $utf16 = [Text.Encoding]::Unicode
+        $latin = [Text.Encoding]::GetEncoding(28591)
+        $text = $latin.GetString([IO.File]::ReadAllBytes($words))
+        $text = $text.Replace($latin.GetString($utf16.GetBytes($says)), $latin.GetString($utf16.GetBytes('Updater'.PadRight($says.Length))))
+        [IO.File]::WriteAllBytes("$folder\en-US\$name.exe.mui", $latin.GetBytes($text))
+        # It only counts when Windows itself takes the new words.
+        if ("$([Diagnostics.FileVersionInfo]::GetVersionInfo($copy).FileDescription)".Trim() -eq 'Updater') {
+            $tried = $true
+            $result = & $service check-app $copy
+            $after = & $read
+            Check 'the name and details come from the program itself' (($after -eq $before) -and ($after -notmatch 'Updater') -and ($result -contains 'part=False')) "$name, before $before, after $($result -join ' ')"
+        }
+    }
+    Remove-Item $folder -Recurse -Force
+    if ($tried) { break }
+}
+if (-not $tried) { Write-Host 'SKIP  No program here could be used to check where details come from' }
+
 # WebView2 is a web browser, so it is only left open for programs that may show web content, never from PowerShell.
 $webview = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($webview) {

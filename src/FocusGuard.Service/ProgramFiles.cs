@@ -79,19 +79,31 @@ internal static class ProgramFiles
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
     }
 
-    /// <summary>The name a program's own file gives it. Never a shortcut's name, which a person may have chosen.</summary>
-    public static string? OwnName(string path) => VersionInfo(path) is { } v
-        ? !string.IsNullOrWhiteSpace(v.FileDescription) ? v.FileDescription : string.IsNullOrWhiteSpace(v.ProductName) ? null : v.ProductName : null;
+    private static readonly ConcurrentDictionary<string, OwnWords?> Words = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>What a program's own file says about it. Doesn't check who signed it, which takes much longer for a big file.</summary>
+    private static OwnWords? WordsOf(string path) => Once(Words, 5000, path, null, () => NativeMethods.OwnWords(path));
+
+    /// <summary>
+    /// The name a program's own file gives it, which every decision goes by. Never a shortcut's name, which a person may have chosen.
+    /// </summary>
+    public static string? OwnName(string path) => WordsOf(path)?.Name;
+
+    private static readonly ConcurrentDictionary<string, string?> WindowsNames = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The name to show people: the program's own, or else the one Windows shows for it. Decisions use <see cref="OwnName"/>.</summary>
+    public static string? ShownName(string path) => OwnName(path) ??
+        Once(WindowsNames, 5000, path, null, () => VersionInfo(path) is { } v ? OwnWords.NameIn(v.FileDescription, v.ProductName) : null);
 
     /// <summary>What else is sent about a program nobody knows (see <see cref="UnknownPrograms"/>).</summary>
     /// <param name="storeAnswer">What the Store calls an app.</param>
     /// <param name="mayTell">False for a program the parent blocked or gave times, which isn't named as what opens another.</param>
     public static MoreFacts MoreFacts(string path, CategoryList categories, Func<string, string?> storeAnswer, Func<string, bool> mayTell)
     {
-        var v = VersionInfo(path);
+        var words = WordsOf(path);
         var opener = Openers.TryGetValue(path, out var by) && mayTell(by)
             ? UnknownPrograms.OpenerName(new ProgramToExplain(by, OwnName(by), FactsFor(by), StoreCategory: storeAnswer(by)), OwnName(by), categories, Folders) : null;
-        return new(v?.ProductName, v?.OriginalFilename is { } o && o.EndsWith(".mui", StringComparison.OrdinalIgnoreCase) ? o[..^4] : v?.OriginalFilename, opener);
+        return new(words?.Product, words?.Original is { } o && o.EndsWith(".mui", StringComparison.OrdinalIgnoreCase) ? o[..^4] : words?.Original, opener);
     }
 
     private static readonly ConcurrentDictionary<string, string> Openers = new(StringComparer.OrdinalIgnoreCase);
@@ -122,7 +134,7 @@ internal static class ProgramFiles
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException) { return false; }
     }
 
-    public static string? FileVersion(string path) => VersionInfo(path)?.FileVersion;
+    public static string? FileVersion(string path) => WordsOf(path)?.Version;
 
     /// <summary>The programs Windows is running as protected antivirus, looked up at most every 10 seconds.</summary>
     public static IReadOnlyCollection<string> ProtectedAntivirus()
@@ -214,10 +226,10 @@ internal static class ProgramFiles
     public static string? Publisher(string path) => Signed(path).Publisher;
 
     /// <summary>True for a background part of an app that nobody opens themselves (see <see cref="AppParts"/>).</summary>
-    public static bool IsAppPart(string path) => AppParts.MayBePart(path, DetailsOf(path)) && Signed(path) is var f && AppParts.IsPart(path, f.Publisher, f.Details);
+    public static bool IsAppPart(string path) => AppParts.MayBePart(path, WordsOf(path)?.Details ?? "") && Signed(path) is var f && AppParts.IsPart(path, f.Publisher, f.Details);
 
     /// <summary>The rule of the app that a crash helper or updater goes with, if any.</summary>
-    public static Rule? AppRuleForPart(string path, RuleEngine engine, LimiterConfig config) => AppParts.MayBePart(path, DetailsOf(path)) && Signed(path) is var f
+    public static Rule? AppRuleForPart(string path, RuleEngine engine, LimiterConfig config) => AppParts.MayBePart(path, WordsOf(path)?.Details ?? "") && Signed(path) is var f
         ? AppParts.AppRule(path, f.Publisher, f.Details, config.Rules, Publisher, p => engine.MatchApp(AppFor(p, config))) : null;
 
     /// <summary>What the rules need to know about a program. Its signer and fingerprint take a while to read, so only when a rule asks for them.</summary>
@@ -266,14 +278,9 @@ internal static class ProgramFiles
 
     private static ProgramFacts Signed(string path) => Once(Facts, 5000, path, Unknown, () =>
     {
-        var details = NativeMethods.OwnDetails(path);
+        var details = NativeMethods.OwnWords(path)?.Details ?? "";
         return new ProgramFacts(NativeMethods.TrustedPublisher(path), details);
     });
-
-    private static readonly ConcurrentDictionary<string, string> Details = new(StringComparer.OrdinalIgnoreCase);
-
-    /// <summary>A program's own details without checking who signed it, which takes much longer for a big file.</summary>
-    private static string DetailsOf(string path) => Once(Details, 5000, path, "", () => NativeMethods.OwnDetails(path));
 
     private static bool? HasBrowserEngine(string path)
     {

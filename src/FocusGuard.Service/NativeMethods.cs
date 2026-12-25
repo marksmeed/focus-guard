@@ -42,16 +42,13 @@ internal static class NativeMethods
     [DllImport("version.dll", EntryPoint = "VerQueryValueW", CharSet = CharSet.Unicode)]
     private static extern bool VerQueryValue(IntPtr data, string name, out IntPtr value, out uint length);
 
-    /// <summary>
-    /// The description, product name, original file name and internal name written in a program's own file, in that order, as
-    /// one text. The signature covers these. Empty when there are none.
-    /// </summary>
-    public static string OwnDetails(string path)
+    /// <summary>What is written in a program's own file, which its signature covers. Null when there is nothing.</summary>
+    public static OwnWords? OwnWords(string path)
     {
         var size = GetFileVersionInfoSizeEx(OwnFileOnly, path, out _);
-        if (size is 0 or > 1024 * 1024) return "";
+        if (size is 0 or > 1024 * 1024) return null;
         var data = new byte[size];
-        if (!GetFileVersionInfoEx(OwnFileOnly, path, 0, size, data)) return "";
+        if (!GetFileVersionInfoEx(OwnFileOnly, path, 0, size, data)) return null;
         var pin = GCHandle.Alloc(data, GCHandleType.Pinned);
         try
         {
@@ -66,10 +63,10 @@ internal static class NativeMethods
             {
                 string Read(string name) => VerQueryValue(block, $@"\StringFileInfo\{language}\{name}", out var text, out var length) && length > 0
                     ? (Marshal.PtrToStringUni(text, (int)length) ?? "").Split('\0')[0] : "";
-                var values = new[] { Read("FileDescription"), Read("ProductName"), Read("OriginalFilename"), Read("InternalName") };
-                if (values.Any(v => v.Length > 0)) return string.Join(" | ", values);
+                var words = new OwnWords(Read("FileDescription"), Read("ProductName"), Read("OriginalFilename"), Read("InternalName"), Read("FileVersion"));
+                if (words.Details.Length > 0) return words;
             }
-            return "";
+            return null;
         }
         finally
         {
