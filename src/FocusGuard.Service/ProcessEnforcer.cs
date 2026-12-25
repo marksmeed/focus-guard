@@ -79,6 +79,20 @@ public sealed class ProcessEnforcer : BackgroundService
         return true;
     }
 
+    /// <summary>The rule of the app a crash helper or updater goes with. Remembered for a minute, because it's asked at every look.</summary>
+    private Rule? AppRuleFor(string path, RuleEngine engine, LimiterConfig config)
+    {
+        var stamp = ProgramFiles.KeyFor(path);
+        if (_partOf.TryGetValue(path, out var known) && Equals(known.Stamp, stamp) && ReferenceEquals(known.Config, config) && Environment.TickCount64 - known.At < 60_000) return known.App;
+        var app = ProgramFiles.AppRuleForPart(path, engine, config);
+        if (ProgramFiles.KeyFor(path) != stamp) return null; // Another file took its place: judged at the next look.
+        if (_partOf.Count > 1000) _partOf.Clear();
+        _partOf[path] = (stamp, config, Environment.TickCount64, app);
+        return app;
+    }
+
+    private readonly Dictionary<string, (object? Stamp, LimiterConfig Config, long At, Rule? App)> _partOf = new(StringComparer.OrdinalIgnoreCase);
+
     private static bool IsWebPart(string path) => PcHelpers.IsWebPart(path, ProgramFiles.FactsFor(path).Details);
 
     private readonly Dictionary<int, DateTime> _webParts = new();
@@ -206,7 +220,8 @@ public sealed class ProcessEnforcer : BackgroundService
                     _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
                 }
-                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
+                var appRuleOfPart = rule is null && ownFile ? AppRuleFor(path, engine, config) : null;
+                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path), partOf: appRuleOfPart?.Id);
 
                 var outsideHours = _runtime.CannotLock(process.SessionId);
                 var judge = outsideHours ? _runtime.CreateStrictEngine(now) : engine;
@@ -214,6 +229,12 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (rule is { WithHelpers: true } appRule && IsWebPart(path))
                     (rule, decision) = judge.EvaluatePart(appRule, now, RuleEngine.UnlistedAppId(path), () => StartedByItsApp(process.Id, appRule, engine, config));
                 else decision = judge.Evaluate(rule, now, rule is null ? RuleEngine.UnlistedAppId(path) : null);
+                // A crash helper or updater may be open whenever its app may. It doesn't use up the app's daily time.
+                if (!decision.Allowed && appRuleOfPart is not null && judge.Evaluate(appRuleOfPart, now).Allowed)
+                {
+                    _quiet.NoteOpen(process.Id);
+                    continue;
+                }
                 if (outsideHours) decision = decision with { Reason = "Outside the account hours" };
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
                 if (!config.Enabled)
@@ -235,6 +256,13 @@ public sealed class ProcessEnforcer : BackgroundService
                     _quiet.NoteOpen(process.Id);
                     if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);
                     NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
+                    continue;
+                }
+
+                // Nobody opens these themselves, so there is nothing to explain.
+                if (ownFile && ProgramFiles.IsAppPart(path) && _quiet.AppliesToPart(OriginOf(process.Id, parents.Value)))
+                {
+                    Close(process, app, decision, now, quiet: true);
                     continue;
                 }
 

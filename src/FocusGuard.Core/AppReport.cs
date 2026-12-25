@@ -60,7 +60,7 @@ public static class AppReport
         text.AppendLine(closed.Count == 0 ? "No programs on no list were closed in the last 30 days." : $"Programs closed in the last 30 days: {closed.Count}");
         foreach (var (app, times, last, refused) in closed)
         {
-            var state = isLeftAlone(app.Path) ? "left open by this version" : app.Unchecked ? "left open until it is sorted" : app.RuleId is not null ? "always allowed by a parent" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
+            var state = isLeftAlone(app.Path) ? "left open by this version" : app.Unchecked ? "left open until it is sorted" : app.RuleId is not null ? "always allowed by a parent" : config.Rules.FirstOrDefault(r => r.Id == app.PartOf) is { } main ? $"goes with {OneLine(main.Name)}" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
             Describe(app);
             text.AppendLine($"  {(refused ? "Tried to close (it stayed open)" : "Closed")} {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
         }
