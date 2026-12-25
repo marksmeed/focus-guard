@@ -140,7 +140,7 @@ internal sealed class HomeworkCardView : Card
             if (line) using (var pen = new Pen(Theme.NavBg)) g.DrawLine(pen, 0, 0, panel.Width, 0);
             // Beside the time left there is less room, so each line then goes up to its own buttons.
             var tight = panel.Width < S(650);
-            var (due, from) = (S(tight ? 132 : 150), S(tight ? 104 : 112));
+            var (due, from) = (S(tight ? 146 : 150), S(tight ? 104 : 112));
             var (fore, back) = row.Done ? (Theme.Ok, Theme.OkBg) : row.Late ? (Theme.Stop, Theme.StopBg) : row.Soon ? (Theme.Warn, Theme.WarnBg) : (Theme.Neutral, Theme.NeutralBg);
             Theme.DrawPill(g, new Rectangle(0, 0, due, panel.Height), fore, back, row.Done ? "Done" : row.Due ?? "No date", Theme.Hint);
             // The same for every line, whichever buttons it has, so the columns line up.

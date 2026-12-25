@@ -620,9 +620,9 @@ Extra 'day-homework-list' {
 function Lessons([int] $days, [object[]] $list) {
     @{ date = (Get-Date).AddDays($days).ToString('yyyy-MM-dd'); closed = $false; lessons = @($list | ForEach-Object { @{ from = "$($_[0]):00"; to = "$($_[1]):00"; subject = $_[2]; room = $_[3] } }) }
 }
-function Found([object[]] $days) {
+function Found([object[]] $days, [object[]] $more = @()) {
     Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; lessons = $days; tasks = @(
-        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (Get-Date).AddDays(1).ToString('yyyy-MM-dd') }) } } | Out-Null
+        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (Get-Date).AddDays(1).ToString('yyyy-MM-dd') }) + $more } } | Out-Null
     Start-Sleep 5
 }
 $monday = @(@('08:50', '09:50', 'Maths', 'M4'), @('09:50', '10:50', 'Science', 'S2'), @('11:10', '12:10', 'English', 'E7'), @('12:10', '13:10', 'History', 'H1'), @('22:00', '23:00', 'Physical Education', 'Sports hall'))
@@ -656,7 +656,8 @@ Extra 'day-wide-closed' {
 Extra 'day-wide-closed-later' { Press $day 'Later school day' } $day
 Extra 'day-wide' {
     Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 60 } | Out-Null
-    Found @((Lessons 0 $monday), (Lessons 1 $tuesday), (Lessons 2 $monday))
+    # Late, with the longest words there are for when it was due.
+    Found @((Lessons 0 $monday), (Lessons 1 $tuesday), (Lessons 2 $monday)) @(@{ key = '3'; subject = 'Geography'; title = 'Label the map of rivers and mountains'; due = (Get-Date).AddDays(-2).ToString('yyyy-MM-dd') })
     DayIs 1080 1040
 } $day
 Extra 'day-wide-ask' { Press $day 'Ask for more time' } $day
