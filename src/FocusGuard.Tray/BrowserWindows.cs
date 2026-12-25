@@ -142,6 +142,9 @@ internal sealed class BrowserWindows
         return true;
     });
 
+    /// <summary>Whether another tab is showing instead. False when it can't be told.</summary>
+    public bool IsBehind(Tab tab) => Try(() => tab.Element.GetCurrentPattern(SelectionItemPatternId) is IUIAutomationSelectionItemPattern item && item.CurrentIsSelected == 0);
+
     /// <summary>Reloads the page showing, so the browser checks it against the rules again.</summary>
     public void Reload(IntPtr window)
     {
