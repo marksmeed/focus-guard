@@ -62,8 +62,13 @@ internal sealed class UninstallList : Panel
     protected override void OnLayout(LayoutEventArgs e)
     {
         if (_placing) return;
-        PlaceSections();
-        base.OnLayout(e); // Shows or hides the scroll bar. If that changes the width, this runs again.
+        for (var pass = 0; pass < 2; pass++)
+        {
+            var width = ClientSize.Width;
+            PlaceSections();
+            base.OnLayout(e); // Shows or hides the scroll bar, which can change the width.
+            if (ClientSize.Width == width) break;
+        }
     }
 
     private void PlaceSections()
