@@ -76,9 +76,10 @@ function Browser {
 $since = [DateTimeOffset]::MinValue
 function ClosedPages { @((Send @{ command = 'status' }).status.recentBlocks | Where-Object { [DateTimeOffset] $_.at -gt $since -and "$($_ | ConvertTo-Json -Compress)" -match 'webview' }) }
 function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
+# Not the taskbar's button of a FocusGuard message that is open, which has the same name.
 function ShieldIcon {
     $ui::RootElement.FindAll('Children', $all) | Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
-        ForEach-Object { $_.FindAll('Descendants', $all) } | Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+        ForEach-Object { $_.FindAll('Descendants', $all) } | Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.Name -notlike '*running window*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
 }
 function OpenDay {
     if ([Win]::Find($day) -ne [IntPtr]::Zero) { return }
