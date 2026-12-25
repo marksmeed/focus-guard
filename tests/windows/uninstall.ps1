@@ -196,7 +196,15 @@ function UninstallFromPanel([string] $name, [string] $what, [scriptblock] $there
 $since = [DateTimeOffset]::Now
 UninstallFromPanel 'QuickTime 7' 'ordinary' { Test-Path "$entries\FgQuick" }
 UninstallFromPanel 'Wondershare NativePush' 'copy' { Test-Path "$entries\FgPush" }
-if ($hasStore) { UninstallFromPanel 'Clipchamp' 'store' { Get-AppxPackage $store } }
+if ($hasStore) {
+    # What FocusGuard goes by, for when it isn't offered.
+    Get-AppxPackage $store | ForEach-Object { Write-Host "NOTE  package $($_.PackageFullName) in $($_.InstallLocation): $((Get-ChildItem $_.InstallLocation -Filter *.exe -Recurse -ErrorAction SilentlyContinue).Name -join ', ')" }
+    Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' | Where-Object PSChildName -like 'Clipchamp*' | ForEach-Object { Write-Host "NOTE  registered $($_.PSChildName)" }
+    $reply = Send @{ command = 'whatWeFound' }
+    $reply.found | Where-Object { $_.path -like '*Clipchamp*' } | ForEach-Object { Write-Host "NOTE  found $($_ | ConvertTo-Json -Compress)" }
+    $reply.status.seenApps | Where-Object { $_.path -like '*WindowsApps*' } | ForEach-Object { Write-Host "NOTE  seen $($_.path)" }
+    UninstallFromPanel 'Clipchamp' 'store' { Get-AppxPackage $store }
+}
 else { Write-Host 'SKIP  store: Clipchamp could not be installed from the Store on this machine' }
 
 $kept | Stop-Process -Force -ErrorAction SilentlyContinue
