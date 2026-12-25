@@ -167,6 +167,9 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetParentEmail:
             case IpcCommands.Activity:
             case IpcCommands.AlertsSeen:
+            case IpcCommands.Antivirus:
+            case IpcCommands.SetAntivirusPassword:
+            case IpcCommands.AntivirusNewsSeen:
             case IpcCommands.ChangesSeen:
             case IpcCommands.UndoChange:
             case IpcCommands.SaveGroup:
@@ -357,6 +360,9 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
         IpcCommands.AlertsSeen => AlertsSeen(request, now),
+        IpcCommands.Antivirus => new IpcResponse { Ok = true, Antivirus = _runtime.AntivirusInfo },
+        IpcCommands.SetAntivirusPassword => SetAntivirusPassword(request, now),
+        IpcCommands.AntivirusNewsSeen => AntivirusNewsSeen(request),
         IpcCommands.ChangesSeen => ChangesSeen(request, now),
         IpcCommands.UndoChange => UndoChange(request, now, phone),
         IpcCommands.SiteVisits => new IpcResponse { Ok = true, SiteVisits = _runtime.RecentSiteVisits(now) },
@@ -1098,6 +1104,21 @@ public sealed class PipeServer : BackgroundService
         if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the things to check were seen.");
         _runtime.MarkAlertsSeen(upTo, now);
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetAntivirusPassword(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } has || Antivirus.Find(request.ItemId) is not { } product) return IpcResponse.Fail("Say which antivirus.");
+        if (_runtime.SetAntivirusPassword(product.Id, has))
+            NoteSetting($"{product.Name}’s password", has ? "Noted as set" : "Noted as not set", $"{product.Name} was noted as having {(has ? "a" : "no")} password", now, null);
+        return new IpcResponse { Ok = true, Antivirus = _runtime.AntivirusInfo };
+    }
+
+    private IpcResponse AntivirusNewsSeen(IpcRequest request)
+    {
+        if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when it was seen.");
+        _runtime.UpdateState(s => s with { AntivirusNews = s.AntivirusNews.Where(n => n.At > upTo).ToList() });
+        return new IpcResponse { Ok = true, Antivirus = _runtime.AntivirusInfo };
     }
 
     private IpcResponse ChangesSeen(IpcRequest request, DateTimeOffset now)

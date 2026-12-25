@@ -307,6 +307,9 @@ public sealed record LimiterConfig
     /// <summary>Hash of the parent's <see cref="MemorableWord"/>, which can set a new PIN by itself. Null when there is none.</summary>
     public PinHash? MemorableWord { get; init; }
 
+    /// <summary>Antivirus (<see cref="AntivirusProduct.Id"/>) that a parent said has a password on its settings.</summary>
+    public List<string> AntivirusWithPassword { get; init; } = new();
+
     /// <summary>A parent who can't use their phone pressed Forgot PIN, and this is the wait before a code is enough by itself. Null when there is none.</summary>
     public WaitingPinReset? PinReset { get; init; }
 }
@@ -359,6 +362,12 @@ public sealed record LimiterState
 
     /// <summary>The version that ran last, to notice an update.</summary>
     public string? RanVersion { get; init; }
+
+    /// <summary>The antivirus on this PC. Null until FocusGuard has looked.</summary>
+    public List<FoundAntivirus>? Antivirus { get; init; }
+
+    /// <summary>Antivirus that came or went since a parent last looked.</summary>
+    public List<AntivirusNews> AntivirusNews { get; init; } = new();
 
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();

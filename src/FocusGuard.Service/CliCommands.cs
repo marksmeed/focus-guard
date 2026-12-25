@@ -196,6 +196,7 @@ public static class CliCommands
         Console.WriteLine($"essential={essential}");
         Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
+        Console.WriteLine($"antivirus={string.Join(",", AntivirusService.Look().Found)}"); // On this PC, whatever the program.
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"pc maker={ProgramFiles.PcManufacturer ?? "(none)"}; by it={PcMaker.Of(ProgramFiles.PcManufacturer, publisher) ?? "no"}");

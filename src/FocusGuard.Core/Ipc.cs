@@ -98,6 +98,12 @@ public static class IpcCommands
     public const string Activity = "activity";
     /// <summary>A parent has seen the things to check up to SeenUpTo, so the Now page stops counting them. Needs the PIN.</summary>
     public const string AlertsSeen = "alertsSeen";
+    /// <summary>Which antivirus is on this PC, and whether it has a password. Needs the PIN, so a child can't see that it has none.</summary>
+    public const string Antivirus = "antivirus";
+    /// <summary>The parent has put a password on an antivirus (ItemId), or it has none any more (Enabled). Needs the PIN.</summary>
+    public const string SetAntivirusPassword = "setAntivirusPassword";
+    /// <summary>A parent has seen which antivirus came or went, up to SeenUpTo. Needs the PIN.</summary>
+    public const string AntivirusNewsSeen = "antivirusNewsSeen";
     /// <summary>A parent has seen what FocusGuard changed by itself up to SeenUpTo. Needs the PIN.</summary>
     public const string ChangesSeen = "changesSeen";
     /// <summary>Take an app out of the group FocusGuard put it in (RuleId, from the Activity entry). Needs the PIN.</summary>
@@ -262,7 +268,7 @@ public sealed record IpcRequest
     public SitePreview? Preview { get; init; }
     /// <summary>For HomeworkFound.</summary>
     public HomeworkFound? HomeworkFound { get; init; }
-    /// <summary>For TickHomework.</summary>
+    /// <summary>For TickHomework and SetAntivirusPassword.</summary>
     public string? ItemId { get; init; }
     /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so sending starts at once.</summary>
     public bool Confirmed { get; init; }
@@ -323,6 +329,8 @@ public sealed record IpcResponse
     /// <summary>For PinResetAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
     public List<SentSite>? SentSites { get; init; }
+    /// <summary>For Antivirus, SetAntivirusPassword and AntivirusNewsSeen.</summary>
+    public AntivirusInfo? Antivirus { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 

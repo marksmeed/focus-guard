@@ -355,6 +355,28 @@ internal static class Program
         Check("settings", pages["settings"]);
         ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("settings-bottom", form, check: false);
+        // An antivirus, without a password, with one, two at once, and one with no such setting. Then its windows.
+        var showAntivirus = typeof(ParentForm).GetMethod("ShowAntivirus", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 0);
+        foreach (var (name, found, with) in new[] { ("settings-antivirus", "eset", ""), ("settings-antivirus-password", "bitdefender", "bitdefender"), ("settings-antivirus-two", "eset malwarebytes", "eset"), ("settings-antivirus-none", "mcafee", "") })
+        {
+            showAntivirus.Invoke(form, new object[] { new AntivirusInfo(found.Split(' ').ToList(), with.Split(' ').ToList(), new()) });
+            Save(name);
+            Check(name, pages["settings"]);
+        }
+        showAntivirus.Invoke(form, new object[] { new AntivirusInfo(new(), new(), new()) });
+        foreach (var product in Antivirus.Products.Where(p => p.Steps.Length > 0))
+        {
+            using var steps = new AntivirusDialog(product, hasPassword: product.Id == "kaspersky");
+            steps.Show();
+            SaveWindow($"antivirus-{product.Id}", steps);
+        }
+        foreach (var gone in new[] { true, false })
+        {
+            using var news = new AntivirusNewsDialog(new AntivirusNews(gone ? "eset" : "avast", gone, DateTimeOffset.Now.AddHours(-3)));
+            news.Show();
+            SaveWindow(gone ? "antivirus-gone" : "antivirus-new", news);
+        }
         showPage.Invoke(form, new object[] { "about" });
         SaveWindow("about", form, check: false);
         Check("about", pages["about"]);
