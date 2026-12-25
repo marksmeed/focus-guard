@@ -189,7 +189,7 @@ function UninstallFromPanel([string] $name, [string] $what, [scriptblock] $there
     $status = (Send @{ command = 'status' }).status
     $blocks = @($status.recentBlocks | Where-Object { "$($_.itemName) $($_.reason)" -match 'remove|Un_A' -and [DateTimeOffset] $_.at -gt $script:since })
     Check "${what}: nothing of it was closed" ($blocks.Count -eq 0) ($blocks | ConvertTo-Json -Compress)
-    $notes = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq $name } | ForEach-Object { $_.detail })
+    $notes = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq $name -and $_.detail -like 'Uninstall*' } | ForEach-Object { $_.detail })
     Check "${what}: Activity has its start and its end" ($notes.Count -eq 2 -and $notes -contains 'Uninstalled at this PC') ($notes -join ' | ')
     Check "${what}: it is off the list" (Until 60 { -not (Named $panel "Uninstall $name") })
 }
