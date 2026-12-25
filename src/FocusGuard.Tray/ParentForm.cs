@@ -1714,7 +1714,8 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>Says once which antivirus came or went, to the first parent who opens the panel.</summary>
     private async Task ShowAntivirusNewsAsync(AntivirusInfo info)
     {
-        if (info.News.Count == 0 || _virusNewsOpen) return;
+        // Not on top of a window or question the parent opened in the meantime: then it waits for the next time.
+        if (info.News.Count == 0 || _virusNewsOpen || !CanFocus || OwnedForms.Any(f => f.Visible)) return;
         _virusNewsOpen = true;
         try
         {

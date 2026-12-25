@@ -1547,7 +1547,7 @@ public sealed class LimiterRuntime
         get
         {
             lock (_gate)
-                return new((_state.Antivirus ?? new()).Select(a => a.Id).ToList(), _config.AntivirusWithPassword.ToList(), _state.AntivirusNews.ToList());
+                return new((_state.Antivirus ?? new()).Where(a => a.Confirmed).Select(a => a.Id).ToList(), _config.AntivirusWithPassword.ToList(), _state.AntivirusNews.ToList());
         }
     }
 
@@ -1560,7 +1560,7 @@ public sealed class LimiterRuntime
             (var here, news) = Antivirus.Compare(_state.Antivirus, found, unsure, now);
             if (_state.Antivirus is { } before && before.SequenceEqual(here)) return;
             // The password went with it, so one installed again starts without.
-            var gone = news.Where(n => n.Gone).Select(n => n.Id).ToHashSet();
+            var gone = news.Where(n => n.Change == AntivirusChange.Gone).Select(n => n.Id).ToHashSet();
             if (_config.AntivirusWithPassword.Any(gone.Contains)) UpdateConfig(c => c with { AntivirusWithPassword = c.AntivirusWithPassword.Where(id => !gone.Contains(id)).ToList() });
             UpdateState(s => s with { Antivirus = here, AntivirusNews = Antivirus.Add(s.AntivirusNews, news) });
         }

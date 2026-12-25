@@ -33,18 +33,50 @@ public class AntivirusTests
     }
 
     [Fact]
-    public void OneWhoseSignerCantBeReadIsNotSaidToBeGone()
+    public void AsksTheParentOnceWhenItCantTellForAnHour()
     {
         var (found, unsure) = Antivirus.Look(new[] { @"C:\Program Files\ESET\ESET Security\ekrn.exe" }, Folders, _ => null);
         Assert.Empty(found);
         Assert.Equal(Ids("eset"), unsure);
-        var before = new List<FoundAntivirus> { new("eset") };
-        for (var i = 0; i < 3; i++)
+        var here = new List<FoundAntivirus> { new("eset") };
+        var said = new List<AntivirusNews>();
+        for (var look = 1; look <= 20; look++)
         {
-            (before, var news) = Antivirus.Compare(before, found, unsure, Now);
-            Assert.Empty(news);
-            Assert.Equal(new FoundAntivirus("eset"), Assert.Single(before));
+            (here, var news) = Antivirus.Compare(here, found, unsure, Now.AddMinutes(10 * look));
+            said.AddRange(news);
+            Assert.True(Assert.Single(here).Confirmed);
         }
+        Assert.Equal(new AntivirusNews("eset", AntivirusChange.CantTell, Now.AddMinutes(10 * Antivirus.UnsureLooks)), Assert.Single(said));
+        Assert.Contains("can’t tell whether ESET", Antivirus.Entry(said[0]).Detail);
+
+        // Found again, the count starts afresh. Really gone is still said.
+        Assert.Equal(new FoundAntivirus("eset"), Assert.Single(Antivirus.Compare(here, Ids("eset"), None, Now).Now));
+        (here, _) = Antivirus.Compare(here, None, None, Now);
+        Assert.Equal(AntivirusChange.Gone, Assert.Single(Antivirus.Compare(here, None, None, Now).News).Change);
+    }
+
+    [Fact]
+    public void OneTheFirstLookCouldntTellAboutIsNoNewsWhenFound()
+    {
+        var (here, news) = Antivirus.Compare(null, None, Ids("eset"), Now);
+        Assert.Empty(news);
+        Assert.False(Assert.Single(here).Confirmed);
+        for (var look = 0; look < 10; look++)
+        {
+            (here, news) = Antivirus.Compare(here, None, Ids("eset"), Now);
+            Assert.Empty(news);
+        }
+        (here, news) = Antivirus.Compare(here, Ids("eset"), None, Now);
+        Assert.Empty(news);
+        Assert.Equal(new FoundAntivirus("eset"), Assert.Single(here));
+    }
+
+    [Fact]
+    public void OneThatCameLaterIsNewsAlsoWhenALookCouldntTellFirst()
+    {
+        var (here, none) = Antivirus.Compare(new List<FoundAntivirus>(), None, Ids("avast"), Now);
+        Assert.Empty(none);
+        Assert.Equal(AntivirusChange.New, Assert.Single(Antivirus.Compare(here, Ids("avast"), None, Now).News).Change);
     }
 
     [Fact]
@@ -67,7 +99,7 @@ public class AntivirusTests
 
         var (twice, news) = Antivirus.Compare(once, None, None, Now);
         Assert.Empty(twice);
-        Assert.Equal(new AntivirusNews("eset", true, Now), Assert.Single(news));
+        Assert.Equal(new AntivirusNews("eset", AntivirusChange.Gone, Now), Assert.Single(news));
         Assert.Equal("ESET is no longer on this PC", Antivirus.NewsTitle(news[0]));
         Assert.Equal(ActivityType.Alert, Antivirus.Entry(news[0]).Kind);
     }
@@ -77,15 +109,15 @@ public class AntivirusTests
     {
         var (now, news) = Antivirus.Compare(new List<FoundAntivirus>(), Ids("avast"), None, Now);
         Assert.Equal("avast", Assert.Single(now).Id);
-        Assert.False(Assert.Single(news).Gone);
+        Assert.Equal(AntivirusChange.New, Assert.Single(news).Change);
     }
 
     [Fact]
     public void OnlyTheLastNewsOfEachIsKept()
     {
-        var gone = new AntivirusNews("eset", true, Now);
-        var back = new AntivirusNews("eset", false, Now.AddDays(1));
-        var other = new AntivirusNews("avast", false, Now);
+        var gone = new AntivirusNews("eset", AntivirusChange.Gone, Now);
+        var back = new AntivirusNews("eset", AntivirusChange.New, Now.AddDays(1));
+        var other = new AntivirusNews("avast", AntivirusChange.New, Now);
         Assert.Equal(new[] { other, back }, Antivirus.Add(new[] { gone, other }, new[] { back }));
     }
 

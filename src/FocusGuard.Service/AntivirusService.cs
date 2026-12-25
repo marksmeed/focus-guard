@@ -40,7 +40,15 @@ public sealed class AntivirusService : BackgroundService
         }
     }
 
-    public static (HashSet<string> Found, HashSet<string> Unsure) Look() => Antivirus.Look(ServicePrograms(), ProgramFiles.Folders, ProgramFiles.Publisher);
+    public static (HashSet<string> Found, HashSet<string> Unsure) Look() => Antivirus.Look(ServicePrograms(), ProgramFiles.Folders, Publisher);
+
+    /// <summary>Reads it afresh when there was no answer, because that is otherwise remembered until the file changes.</summary>
+    private static string? Publisher(string path)
+    {
+        if (ProgramFiles.Publisher(path) is { } known) return known;
+        try { return NativeMethods.TrustedPublisher(path); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.Cryptography.CryptographicException) { return null; }
+    }
 
     /// <summary>The programs behind this PC's services, leaving out any whose file has gone.</summary>
     private static List<string> ServicePrograms()

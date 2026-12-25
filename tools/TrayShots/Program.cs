@@ -371,11 +371,11 @@ internal static class Program
             steps.Show();
             SaveWindow($"antivirus-{product.Id}", steps);
         }
-        foreach (var gone in new[] { true, false })
+        foreach (var change in Enum.GetValues<AntivirusChange>())
         {
-            using var news = new AntivirusNewsDialog(new AntivirusNews(gone ? "eset" : "avast", gone, DateTimeOffset.Now.AddHours(-3)));
+            using var news = new AntivirusNewsDialog(new AntivirusNews(change == AntivirusChange.New ? "avast" : "eset", change, DateTimeOffset.Now.AddHours(-3)));
             news.Show();
-            SaveWindow(gone ? "antivirus-gone" : "antivirus-new", news);
+            SaveWindow($"antivirus-news-{change}".ToLowerInvariant(), news);
         }
         showPage.Invoke(form, new object[] { "about" });
         SaveWindow("about", form, check: false);

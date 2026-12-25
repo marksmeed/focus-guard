@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace FocusGuard.Core;
@@ -8,12 +9,17 @@ namespace FocusGuard.Core;
 /// <param name="Note">Something to know before choosing the password.</param>
 public sealed record AntivirusProduct(string Id, string Name, string Folder, string[] Companies, string[] Steps, string? Note = null);
 
-/// <summary>One that was found on this PC.</summary>
+/// <summary>One on this PC.</summary>
 /// <param name="Missed">It wasn't there at the last look. Only gone after the next one too, because an update takes it away for a moment.</param>
-public sealed record FoundAntivirus(string Id, bool Missed = false);
+/// <param name="Unsure">How many looks in a row couldn't tell, up to a little over an hour's worth.</param>
+/// <param name="Confirmed">False for one the first look on this PC couldn't tell about. It isn't shown until it is found.</param>
+public sealed record FoundAntivirus(string Id, bool Missed = false, int Unsure = 0, bool Confirmed = true);
 
-/// <summary>One that came or went, until a parent has seen it.</summary>
-public sealed record AntivirusNews(string Id, bool Gone, DateTimeOffset At);
+[JsonConverter(typeof(JsonStringEnumConverter))]
+public enum AntivirusChange { New, Gone, CantTell }
+
+/// <summary>Something that happened to one, until a parent has seen it.</summary>
+public sealed record AntivirusNews(string Id, AntivirusChange Change, DateTimeOffset At);
 
 /// <summary>What the Parent panel shows about antivirus. Only given with the PIN.</summary>
 /// <param name="Found">Ids of the ones on this PC.</param>
@@ -27,6 +33,9 @@ public sealed record AntivirusInfo(List<string> Found, List<string> WithPassword
 public static class Antivirus
 {
     private const int MostNews = 10;
+
+    /// <summary>Looks in a row that couldn't tell before a parent is asked to check: an hour's worth.</summary>
+    public const int UnsureLooks = 6;
 
     private static readonly string[] Gen = { "Avast Software s.r.o.", "AVG Technologies USA, LLC", "AVG Technologies USA, Inc.", "Gen Digital Inc.", "NortonLifeLock Inc.", "Symantec Corporation" };
 
@@ -68,7 +77,7 @@ public static class Antivirus
 
     /// <summary>Extras from the same companies, some of which stay behind when the antivirus is removed.</summary>
     private static readonly Regex Extras = new(
-        @"\\Browser\\|WebAdvisor|VPN|SecureLine|TuneUp|Clean|Driver Updater|Password Manager|Safe Kids|Safe Connect|True Key|Browser Guard|Bitdefender Agent|Installer",
+        @"\\Browser\\|WebAdvisor|VPN|SecureLine|TuneUp|Clean|Driver Updater|Password Manager|Safe Kids|Safe Connect|True Key|Browser Guard|Bitdefender Agent|Installer|AntiTrack|BreachGuard|Battery Saver|Norton Utilities|Norton Family",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static AntivirusProduct? Find(string? id) => Products.FirstOrDefault(p => p.Id == id);
@@ -113,17 +122,24 @@ public static class Antivirus
         var news = new List<AntivirusNews>();
         foreach (var known in before ?? Array.Empty<FoundAntivirus>())
         {
-            if (found.Contains(known.Id)) now.Add(known with { Missed = false });
-            else if (unsure.Contains(known.Id)) now.Add(known);
-            else if (!known.Missed) now.Add(known with { Missed = true });
-            else news.Add(new(known.Id, Gone: true, at));
+            if (found.Contains(known.Id)) now.Add(new(known.Id));
+            else if (unsure.Contains(known.Id))
+            {
+                // Stops counting once it has been said, so it is said once.
+                now.Add(known with { Unsure = Math.Min(known.Unsure + 1, UnsureLooks) });
+                if (known.Confirmed && known.Unsure == UnsureLooks - 1) news.Add(new(known.Id, AntivirusChange.CantTell, at));
+            }
+            else if (!known.Missed) now.Add(known with { Missed = true, Unsure = 0 });
+            else if (known.Confirmed) news.Add(new(known.Id, AntivirusChange.Gone, at));
         }
         foreach (var id in Products.Select(p => p.Id).Where(found.Contains))
         {
             if (now.Any(k => k.Id == id)) continue;
             now.Add(new(id));
-            if (before is not null) news.Add(new(id, Gone: false, at));
+            if (before is not null) news.Add(new(id, AntivirusChange.New, at));
         }
+        // It was there before FocusGuard first looked, so finding it later is no news.
+        if (before is null) now.AddRange(Products.Where(p => unsure.Contains(p.Id)).Select(p => new FoundAntivirus(p.Id, Unsure: 1, Confirmed: false)));
         return (now, news);
     }
 
@@ -135,12 +151,28 @@ public static class Antivirus
 
     private static string NameOf(string id) => Find(id)?.Name ?? id;
 
-    public static string NewsTitle(AntivirusNews news) => news.Gone ? $"{NameOf(news.Id)} is no longer on this PC" : $"{NameOf(news.Id)} is now on this PC";
+    public static string NewsTitle(AntivirusNews news) => news.Change switch
+    {
+        AntivirusChange.Gone => $"{NameOf(news.Id)} is no longer on this PC",
+        AntivirusChange.CantTell => $"Is {NameOf(news.Id)} still on this PC?",
+        _ => $"{NameOf(news.Id)} is now on this PC",
+    };
+
+    /// <summary>What a parent can do about it.</summary>
+    public static string WhatToDo(AntivirusNews news) => news.Change switch
+    {
+        AntivirusChange.Gone => "If you didn’t remove it, ask who did.",
+        AntivirusChange.CantTell => $"FocusGuard can’t tell whether {NameOf(news.Id)} is still on this PC. Open it to check.",
+        _ => "If you didn’t install it, ask who did.",
+    };
 
     /// <summary>For Activity and the phones, under the antivirus's name.</summary>
-    public static ActivityEntry Entry(AntivirusNews news) => new(news.At, ActivityType.Alert, NameOf(news.Id), news.Gone
-        ? "It’s no longer on this PC. If you didn’t remove it, ask who did."
-        : "This antivirus is now on this PC. If you didn’t install it, ask who did.");
+    public static ActivityEntry Entry(AntivirusNews news) => new(news.At, ActivityType.Alert, NameOf(news.Id), news.Change switch
+    {
+        AntivirusChange.Gone => "It’s no longer on this PC. ",
+        AntivirusChange.CantTell => "",
+        _ => "This antivirus is now on this PC. ",
+    } + WhatToDo(news));
 
     /// <summary>The one the card on the Settings page is about: the first without a password, or else the first. Null when there is none.</summary>
     public static AntivirusProduct? ForCard(AntivirusInfo info)

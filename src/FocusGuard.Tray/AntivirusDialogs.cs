@@ -40,14 +40,14 @@ internal sealed class AntivirusDialog : StyledDialog
     }
 }
 
-/// <summary>Says that an antivirus came or went.</summary>
+/// <summary>Says that an antivirus came or went, or that FocusGuard can't tell.</summary>
 internal sealed class AntivirusNewsDialog : StyledDialog
 {
     public AntivirusNewsDialog(AntivirusNews news)
         : base("FocusGuard", Antivirus.NewsTitle(news), Theme.Glyph.Shield, Theme.Warn, Theme.WarnBg, 420)
     {
         StartPosition = FormStartPosition.CenterParent;
-        foreach (var line in new[] { $"Noticed on {news.At.ToLocalTime():dddd d MMMM 'at' HH:mm}. If you didn’t {(news.Gone ? "remove" : "install")} it, ask who did.", "This is in Activity too." })
+        foreach (var line in new[] { $"Noticed on {news.At.ToLocalTime():dddd d MMMM 'at' HH:mm}. {Antivirus.WhatToDo(news)}", "This is in Activity too." })
             Body.Controls.Add(UninstallDialog.Line(line, Theme.Body, Theme.Text, 372));
         CancelButton = AddButton("OK", FlatButton.Kind.Primary, DialogResult.Cancel);
     }
