@@ -664,8 +664,35 @@ Extra 'day-homework-due-picked' {
     $shown = $picked.ToString('d MMMM', [Globalization.CultureInfo]::GetCultureInfo('en-GB'))
     if ($due -ne "Due $shown") { throw "The box showed $shown, but it was saved as: $due" }
 } $day
+# The child's day goes away for a parent signing in: behind the PIN box, back if they cancel, and closed once they are in.
+function DayShows([bool] $want, [string] $when) {
+    $until = (Get-Date).AddSeconds(8)
+    while (([Win]::Find($day) -ne [IntPtr]::Zero) -ne $want) {
+        if ((Get-Date) -gt $until) { throw "Your day $(if ($want) { 'is gone' } else { 'still shows' }) $when" }
+        Start-Sleep -Milliseconds 300
+    }
+}
+Extra 'day-parent-pin-only' { Press $day 'Parent sign-in'; Window 'FocusGuard' | Out-Null; DayShows $false 'behind the PIN box'; WholeScreen 'day-parent-pin-screen' } 'FocusGuard'
+Extra 'day-parent-cancelled' {
+    if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { Keys '{ESC}' }
+    DayShows $true 'after cancelling'
+} $day
+# Asked for from outside the day, as the shield's menu does, with a wrong PIN first.
+Extra 'day-parent-signed-in' {
+    Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
+    Window 'FocusGuard' | Out-Null
+    Start-Sleep 1
+    Keys '9999{ENTER}'
+    Start-Sleep 3
+    Window 'FocusGuard' | Out-Null
+    DayShows $false 'after a wrong PIN'
+    Keys "$pin{ENTER}"
+    Window $panel | Out-Null
+    DayShows $false 'after signing in'
+    WholeScreen 'day-parent-signed-in-screen'
+} $panel
+foreach ($left in $panel, $day) { if ([Win]::Find($left) -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find($left)) } }
 # ---- Setup removes FocusGuard, with a sign-in to a homework website still there
-[Win]::Close([Win]::Find($day))
 $signIns = Join-Path $env:LOCALAPPDATA 'FocusGuard\Homework'
 if (-not (Test-Path "$signIns\*\EBWebView")) { throw 'There is no sign-in for Setup to delete' }
 Start-Process $Setup
