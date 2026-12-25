@@ -27,6 +27,10 @@ jobs:
           dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
           dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+          # The same version built again, as a test copy is: every FocusGuard file differs, the number doesn't.
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          foreach ($part in 'Service', 'Tray') { dotnet publish "src/FocusGuard.$part" -c Release -o out/SameVersion "-p:InformationalVersion=$version+second" -p:IncludeSourceRevisionInInformationalVersion=false }
+          Copy-Item installer/*.ps1, installer/*.cmd out/SameVersion/
       - name: Check that FocusGuard is put back
         shell: pwsh
         run: tests/windows/recovery.ps1

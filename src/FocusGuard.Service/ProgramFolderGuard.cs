@@ -10,7 +10,7 @@ namespace FocusGuard.Service;
 
 /// <summary>
 /// Looks after FocusGuard's own program folder (C:\Program Files\FocusGuard). It is locked so only SYSTEM can change it,
-/// and administrators and other users can only read and run it. When this version first starts, the service records
+/// and administrators and other users can only read and run it. When a build first starts, the service records
 /// every file's SHA-256 and keeps a copy of the files in its own locked data folder. After that it checks once a minute,
 /// puts back any file that was deleted or changed (or the whole folder), and alerts the parent.
 /// While a parent has turned on maintenance with the PIN (Setup and uninstall do this first) the folder is unlocked, so
@@ -48,6 +48,7 @@ public sealed class ProgramFolderGuard : BackgroundService
     private string CopyPath => Path.Combine(CopyFolder, "files.zip");
 
     internal sealed record Entry(string Path, long Size, string Sha256);
+    /// <param name="Version">The build the files belong to (<see cref="LimiterRuntime.AppBuild"/>).</param>
     internal sealed record Manifest(string Version, List<Entry> Files);
 
     /// <summary>Only when installed properly: not when run from a build folder or a test copy.</summary>
@@ -195,10 +196,11 @@ public sealed class ProgramFolderGuard : BackgroundService
         Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)
             .Where(p => !string.Equals(Path.GetRelativePath(Folder, p), SetupCopy, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>The record and copy for this version, made now if there isn't one yet (just after an install or update).</summary>
+    /// <summary>The record and copy for this build, made now if there isn't one yet (just after an install or update).</summary>
     private Manifest? LoadOrMake()
     {
-        var version = LimiterRuntime.AppVersion;
+        // Not just the version: Setup can replace one build with another that has the same number.
+        var version = LimiterRuntime.AppBuild;
         try
         {
             if (File.Exists(ManifestPath) && File.Exists(CopyPath) &&
@@ -241,7 +243,7 @@ public sealed class ProgramFolderGuard : BackgroundService
 
     /// <summary>
     /// Keeps the second copy of the program and the scheduled task that runs the startup check from it. Nothing is said
-    /// the first time they are made for a version, or after a parent paused FocusGuard.
+    /// the first time they are made for a build, or after a parent paused FocusGuard.
     /// </summary>
     private void KeepStartupCheck(Manifest manifest)
     {
@@ -261,9 +263,12 @@ public sealed class ProgramFolderGuard : BackgroundService
 
     private DateTime _taskChecked = DateTime.MinValue;
 
+    private readonly ProgramRecord.Reported _reported = new();
+
     private void CheckAndRepair(Manifest manifest)
     {
         var wrong = new List<Entry>();
+        var hashes = new List<(string Path, string? Hash)>();
         foreach (var file in manifest.Files)
         {
             var path = Path.Combine(Folder, file.Path);
@@ -274,7 +279,11 @@ public sealed class ProgramFolderGuard : BackgroundService
             string? hash;
             try { hash = key is null ? null : Hash(path); }
             catch (Exception) { hash = null; }
-            if (hash != file.Sha256) wrong.Add(file);
+            if (hash != file.Sha256)
+            {
+                wrong.Add(file);
+                hashes.Add((file.Path, hash));
+            }
             else _keys[file.Path] = key;
         }
 
@@ -282,12 +291,14 @@ public sealed class ProgramFolderGuard : BackgroundService
         {
             Lock(_log, Folder);
             var putBack = PutBack(wrong);
-            _runtime.Alert("program-files", "FocusGuard's files",
+            // Files in use can't be put back until FocusGuard restarts, and are found wrong again every minute until then.
+            if (_reported.IsNews(hashes, putBack == wrong.Count, DateTime.UtcNow)) _runtime.Alert("program-files", "FocusGuard's files",
             putBack == wrong.Count
                 ? $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). FocusGuard put them back."
                 : $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). Some couldn't be put back: run FocusGuard Setup again to repair it.",
-            TimeSpan.FromMinutes(30));
+            TimeSpan.Zero);
         }
+        else _reported.Clear();
 
         var recorded = new HashSet<string>(manifest.Files.Select(f => f.Path), StringComparer.OrdinalIgnoreCase);
         List<string> found;

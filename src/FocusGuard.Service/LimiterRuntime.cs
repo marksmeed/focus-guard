@@ -50,6 +50,9 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The running build. Differs between two builds of one version (see <see cref="ProgramRecord"/>).</summary>
+    public static readonly string AppBuild = ProgramRecord.BuildOf(typeof(LimiterRuntime).Assembly);
+
     private volatile string _updateStatus = "Not checked yet";
 
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
