@@ -90,7 +90,19 @@ function Update-FocusGuard([string] $name, [scriptblock] $first = {}) {
 
 # Something doesn't let one file be replaced: the whole old version stays, runs, and the reason is noted.
 $held = Join-Path $installDir 'FocusGuard.Tray.dll'
-Update-FocusGuard 'blocked file' { icacls $held /deny '*S-1-5-18:(WD,AD,D)' '*S-1-5-32-544:(WD,AD,D)' | Out-Host }
+# Not icacls: what it denies also covers waiting for the file, which stops it being read as well.
+function Deny-Writing([string] $file) {
+    $acl = Get-Acl $file
+    foreach ($sid in 'S-1-5-18', 'S-1-5-32-544') {
+        $who = New-Object System.Security.Principal.SecurityIdentifier($sid)
+        $acl.AddAccessRule((New-Object System.Security.AccessControl.FileSystemAccessRule($who, 'WriteData, AppendData, Delete', 'Deny')))
+    }
+    [System.IO.FileSystemAclExtensions]::SetAccessControl((Get-Item $file), $acl)
+    $written = $true
+    try { [System.IO.File]::OpenWrite($file).Dispose() } catch { $written = $false }
+    Check 'blocked file: it can be read but not written' (-not $written -and (Get-FileHash $file).Hash)
+}
+Update-FocusGuard 'blocked file' { Deny-Writing $held }
 foreach ($name in 'FocusGuard', 'FocusGuardGuard') { Check "blocked file: $name runs again" ((Get-Service $name).Status -eq 'Running') }
 $mixed = @(Get-ChildItem "$old\files" -Recurse -File -Include *.dll, *.exe | Where-Object {
     $there = Join-Path $installDir $_.FullName.Substring("$old\files".Length + 1)
@@ -99,7 +111,7 @@ Check 'blocked file: no parts of the new version are left' ($mixed.Count -eq 0) 
 $note = "$(Read-Locked (Join-Path $data 'updates\failed-note.txt'))"
 Check 'blocked file: the reason is noted' ($note -match 'FocusGuard\.Tray\.dll') $note
 Write-Host (Read-Locked (Join-Path $data 'updates\update.log') | Out-String)
-icacls $held /remove:d '*S-1-5-18' '*S-1-5-32-544' | Out-Null
+# Pausing FocusGuard for the next update gives its files their normal permissions again.
 Start-Sleep -Seconds 20
 
 Update-FocusGuard 'update'
