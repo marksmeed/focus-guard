@@ -8,7 +8,13 @@ namespace FocusGuard.Core;
 /// </summary>
 public sealed class CloseRefusals
 {
-    private readonly int _noteAfter, _alertAfter;
+    /// <summary>What to do about a refused close this time.</summary>
+    /// <param name="Note">Put it in Activity.</param>
+    /// <param name="Alert">Tell the parent's phone.</param>
+    /// <param name="Lock">The program is stuck: lock the screen so it can't be used (the caller only acts if the screen isn't already locked).</param>
+    public readonly record struct Refusal(bool Note, bool Alert, bool Lock);
+
+    private readonly int _noteAfter, _alertAfter, _lockAfter;
     private readonly TimeSpan _repeat;
     private readonly Dictionary<int, int> _tries = new();
     private readonly Dictionary<string, DateTimeOffset> _noted = new(StringComparer.OrdinalIgnoreCase);
@@ -16,20 +22,22 @@ public sealed class CloseRefusals
 
     /// <param name="noteAfter">Refused tries in a row before it goes in Activity (once a program is really stuck, not just closing).</param>
     /// <param name="alertAfter">Refused tries in a row before the parent's phone is told. Higher, because that is the louder channel.</param>
+    /// <param name="lockAfter">Refused tries in a row before the screen is locked. From here on every refused try asks for the lock; the caller skips it when the screen is already locked.</param>
     /// <param name="repeat">The same program is noted, and the parent told, at most once in this long.</param>
-    public CloseRefusals(int noteAfter = 5, int alertAfter = 15, TimeSpan? repeat = null)
+    public CloseRefusals(int noteAfter = 5, int alertAfter = 15, int lockAfter = 20, TimeSpan? repeat = null)
     {
         _noteAfter = noteAfter;
         _alertAfter = alertAfter;
+        _lockAfter = lockAfter;
         _repeat = repeat ?? TimeSpan.FromHours(1);
     }
 
-    /// <summary>One refused attempt to close a running program. Says whether to note it in Activity and whether to alert the parent now.</summary>
-    public (bool Note, bool Alert) Refused(int processId, string name, DateTimeOffset now)
+    /// <summary>One refused attempt to close a running program. Says what to do about it this time.</summary>
+    public Refusal Refused(int processId, string name, DateTimeOffset now)
     {
         if (_tries.Count > 1000) _tries.Clear();
         var tries = _tries[processId] = _tries.GetValueOrDefault(processId) + 1;
-        return (tries >= _noteAfter && Due(_noted, name, now), tries >= _alertAfter && Due(_alerted, name, now));
+        return new Refusal(tries >= _noteAfter && Due(_noted, name, now), tries >= _alertAfter && Due(_alerted, name, now), tries >= _lockAfter);
     }
 
     private bool Due(Dictionary<string, DateTimeOffset> told, string name, DateTimeOffset now)
