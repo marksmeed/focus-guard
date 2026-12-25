@@ -251,21 +251,27 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (_day is { IsDisposed: false } open)
         {
+            if (!open.Visible) open.Show(); // It was put away for the parent PIN box.
             if (open.WindowState == FormWindowState.Minimized) open.WindowState = FormWindowState.Normal;
             open.BringToForeground();
             return;
         }
-        var day = _day = new DayWindow(SignInFromDayAsync, AskFromDay,
+        var day = _day = new DayWindow(OpenParentAsync, AskFromDay,
             new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => ReadHomeworkAgain(source, signedIn: false), _homework.Step, source => OpenInBrowser(source.Provider.Start)));
         day.FormClosed += (_, _) => { if (_day == day) _day = null; };
         day.ShowStatus(_status);
         day.Show();
     }
 
-    private async Task SignInFromDayAsync()
+    /// <summary>The child's day, unless a box of its own is open over it: that box would be left behind, or lose what was typed.</summary>
+    private DayWindow? DayToPutAway() => _day is { IsDisposed: false } day && !day.OwnedForms.Any(f => f.Visible) ? day : null;
+
+    /// <summary>Puts the child's day back after a parent cancelled signing in.</summary>
+    private static void BringBack(DayWindow? day)
     {
-        await OpenParentAsync();
-        if (_parentForm is { IsDisposed: false, IsLocked: false }) _day?.Close();
+        if (day is not { IsDisposed: false, Visible: false }) return;
+        day.Show();
+        if (day.WindowState != FormWindowState.Minimized) day.BringToForeground();
     }
 
     private ContextMenuStrip? _dayAsk;
@@ -422,19 +428,24 @@ internal sealed class TrayContext : ApplicationContext
 
     private bool _unlocking;
 
+    /// <summary>Asks for the PIN, then opens the Parent panel. The child's day goes away meanwhile, and only comes back if the parent cancels.</summary>
     private async Task OpenParentAsync()
     {
         if (_parentForm is { IsDisposed: false, IsLocked: false })
         {
+            DayToPutAway()?.Close();
             _parentForm.Activate();
             return;
         }
         if (_unlocking) return;
         _unlocking = true;
+        var day = DayToPutAway();
+        day?.Hide();
         try
         {
             var pin = await UnlockAsync();
             if (pin is null) return;
+            DayToPutAway()?.Close(); // Also one opened while the PIN box was up.
             // A panel that locked itself comes back as it was left, so changes not yet saved aren't lost.
             if (_parentForm is { IsDisposed: false, IsLocked: true } locked) locked.Unlock(pin);
             else ShowParent(pin);
@@ -442,6 +453,7 @@ internal sealed class TrayContext : ApplicationContext
         finally
         {
             _unlocking = false;
+            BringBack(day);
         }
     }
 
