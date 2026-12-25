@@ -137,9 +137,11 @@ function SignIn {
 # Set the hook before either service starts: the enforcer reads it once, as it loads.
 [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_UNCLOSABLE', $appName, 'Machine')
 $env:FOCUSGUARD_TEST_UNCLOSABLE = $appName
-# A tiny app of our own that just waits, so we control its name and that it has no product details.
+# A long-running process under a name of our own, so the rule (and the hook) match it by that file name. The enforcer
+# matches a program by its path, so a copy of PowerShell that just waits does the job and the copied name is what counts.
 New-Item -ItemType Directory -Force (Split-Path $appExe) | Out-Null
-Add-Type -OutputType ConsoleApplication -OutputAssembly $appExe -TypeDefinition 'class P { static void Main() { System.Threading.Thread.Sleep(3600000); } }'
+Copy-Item "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" $appExe -Force
+function StartApp { Start-Process $appExe -ArgumentList '-NoProfile', '-Command', 'Start-Sleep 3600' -WindowStyle Hidden -PassThru }
 
 function Setup {
     & (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
@@ -155,7 +157,7 @@ Setup
 
 # ---- A released build ignores the hook: the blocked app is simply closed, no cover
 if ($Released) {
-    $app = Start-Process $appExe -PassThru -WindowStyle Hidden
+    $app = StartApp
     Check 'A released build ignores the test hook: the blocked app is closed' 60 { $app.HasExited }
     Check 'A released build shows no stuck warning or cover' 1 { -not (PcTime).stuckApp }
     Stop-Job $watch -ErrorAction SilentlyContinue; Remove-Job $watch -Force -ErrorAction SilentlyContinue
@@ -166,7 +168,7 @@ if ($Released) {
 
 # ---- A DEBUG build: the blocked app refuses to close, so the screen is covered
 # -- The warning, then the lock, then the cover
-$app = Start-Process $appExe -PassThru -WindowStyle Hidden
+$app = StartApp
 # ~30s of grace, then ~20 refused tries, bring the stuck state and its warning.
 Check 'A blocked app that will not close brings a warning that names it' 90 { $t = PcTime; $t.stuckApp -eq $appName -and -not $t.signedInOutside }
 Start-Sleep 3
@@ -187,7 +189,7 @@ Start-Sleep 3
 Check 'The screen stays on once the app is gone' 1 { (SessionState) -eq 'Active' }
 
 # -- A parent clears the warning with the PIN at the tray (the real window, no shortcut past IsTray)
-$app = Start-Process $appExe -PassThru -WindowStyle Hidden
+$app = StartApp
 $keysWork = $true
 try {
     if (-not (Check 'The warning is back for the blocked app' 90 { (PcTime).stuckApp -eq $appName -and -not (PcTime).signedInOutside })) { throw 'no warning' }
