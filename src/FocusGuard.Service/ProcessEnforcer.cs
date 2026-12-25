@@ -436,7 +436,7 @@ public sealed class ProcessEnforcer : BackgroundService
             {
                 if (NativeMethods.GetProcessStart(process.Id) is { } started)
                     (_closeNow.TryGetValue(process.SessionId, out var list) ? list : _closeNow[process.SessionId] = new())
-                        .Add(new CloseNormally(process.Id, started.ToBinary(), name, _refusals.ClosePhase(process.Id)));
+                        .Add(new CloseNormally(process.Id, started.ToFileTimeUtc(), name, _refusals.ClosePhase(process.Id)));
                 // Once it has refused long enough, cover that person's screen (the real fix is still a password on the antivirus).
                 if (refusal.Cover && !_stuckNow.ContainsKey(process.SessionId))
                     _stuckNow[process.SessionId] = new LimiterRuntime.StuckSession(name, decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath), Environment.TickCount64);

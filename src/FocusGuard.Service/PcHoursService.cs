@@ -121,11 +121,9 @@ public sealed class PcHoursService : BackgroundService
         var coveredStuck = false;
         foreach (var (who, sessions) in people)
         {
-            var reprieved = _runtime.StuckReprieved(who, tick);
-            var stuckHere = stuckByWho.TryGetValue(who, out var stuck) && !reprieved;
-            var effAllowed = allowed && !stuckHere;
+            var stuckHere = stuckByWho.TryGetValue(who, out var stuck);
             // Hours and a parent lock always win; the stuck app only adds a cover where the hours would otherwise allow it.
-            var reason = !allowed ? (byParent ? PcLockReason.Parent : PcLockReason.Hours) : PcLockReason.Stuck;
+            var (effAllowed, reason) = StuckCover.Combine(allowed, byParent, stuckHere, _runtime.StuckReprieved(who, tick));
             var stuckLocks = reason == PcLockReason.Stuck && !effAllowed;
             var warnedRecently = stuckLocks && _stuckWarnedAt.TryGetValue(who, out var w) && tick - w < StuckWarnAgain;
             // With two sessions, both have to be covered.

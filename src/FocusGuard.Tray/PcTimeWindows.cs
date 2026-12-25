@@ -19,6 +19,14 @@ internal static class PcTimeRequests
     public static Task<IpcResponse> UnlockAsync(string pin) =>
         PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.SetParentLock, Enabled = false, Pin = pin });
 
+    /// <summary>Asks a parent to allow the stuck app itself (not account hours), so a phone yes actually frees it.</summary>
+    public static Task<IpcResponse> AskForAppAsync(string ruleId, int minutes) =>
+        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleId = ruleId, Minutes = minutes });
+
+    /// <summary>A parent's PIN at the stuck-app cover: 10 minutes free of it. The app stays blocked.</summary>
+    public static Task<IpcResponse> ReprieveStuckAsync(string pin) =>
+        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.ReprieveStuck, Pin = pin });
+
     public static string Left(int seconds) => seconds > 90 ? $"{(seconds + 59) / 60} minutes" : seconds == 1 ? "1 second" : $"{seconds} seconds";
 }
 
