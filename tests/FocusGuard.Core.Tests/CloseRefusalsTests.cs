@@ -38,6 +38,16 @@ public class CloseRefusalsTests
     }
 
     [Fact]
+    public void DoesNotUseUpTheDailyAlertWhileItCannotAlert()
+    {
+        var r = new CloseRefusals(after: 5);
+        // Slow to end earlier in the day: noted, but no alert is owed for those.
+        for (var i = 1; i <= 5; i++) r.Refused(100, "Steam", Now, canAlert: false);
+        // Now it's genuinely kept open: the parent must still be told.
+        Assert.True(r.Refused(100, "Steam", Now, canAlert: true).Alert);
+    }
+
+    [Fact]
     public void CountsEachProgramOnItsOwn()
     {
         var r = new CloseRefusals(after: 2);

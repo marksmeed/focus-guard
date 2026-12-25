@@ -380,9 +380,9 @@ public sealed class ProcessEnforcer : BackgroundService
     private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now, bool canAlert)
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
-        var refusal = _refusals.Refused(processId, name, now);
+        var refusal = _refusals.Refused(processId, name, now, canAlert);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
-        if (canAlert && refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
+        if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
     }
 
     /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>

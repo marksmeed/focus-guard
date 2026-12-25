@@ -28,13 +28,17 @@ public sealed class CloseRefusals
         _alertRepeat = alertRepeat ?? TimeSpan.FromDays(1);
     }
 
-    /// <summary>One refused attempt to close a running program. Says what to do about it this time.</summary>
-    public Refusal Refused(int processId, string name, DateTimeOffset now)
+    /// <summary>
+    /// One refused attempt to close a running program. Says what to do about it this time. With <paramref name="canAlert"/>
+    /// false (a program nobody could close), it never marks the day's alert as sent, so a real block later that day still tells the parent.
+    /// </summary>
+    public Refusal Refused(int processId, string name, DateTimeOffset now, bool canAlert = true)
     {
         if (_tries.Count > 1000) _tries.Clear();
         var tries = _tries[processId] = _tries.GetValueOrDefault(processId) + 1;
         if (tries < _after) return default;
-        return new Refusal(Due(_noted, name, now, _noteRepeat), Due(_alerted, name, now, _alertRepeat));
+        // && short-circuits, so the alert time is left untouched when we can't alert.
+        return new Refusal(Due(_noted, name, now, _noteRepeat), canAlert && Due(_alerted, name, now, _alertRepeat));
     }
 
     private static bool Due(Dictionary<string, DateTimeOffset> told, string name, DateTimeOffset now, TimeSpan repeat)
