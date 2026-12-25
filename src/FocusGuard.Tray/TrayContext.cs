@@ -352,6 +352,7 @@ internal sealed class TrayContext : ApplicationContext
     private PcCover? _pcCover;
     private PcLocksSoonDialog? _pcSoon;
     private int _pcStage;
+    private PcTimeLeft? _pcAbout;
     private readonly StuckClose _stuckClose = new();
 
     /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
@@ -367,6 +368,7 @@ internal sealed class TrayContext : ApplicationContext
             _pcSoon?.Close();
             _pcSoon = null;
             _pcStage = 0;
+            _pcAbout = null;
         }
         if (time is null) return;
         if (time.Covered)
@@ -375,14 +377,16 @@ internal sealed class TrayContext : ApplicationContext
             else (_pcCover = new PcCover(time, _status?.HomeworkToDo, onCloseApp: CloseStuckApp, onSignOut: SignOutStuck)).Show();
             return;
         }
-        // The warning changed what it's about (an app stuck while the hours were warning, or the app closed): drop the old one
-        // so a fresh warning with the right words and the right PIN action is made (SD2).
-        if (_pcSoon is { IsDisposed: false } open && !open.IsAbout(time))
+        // The warning changed what it's about (an app stuck while the hours were warning, the app closed, or one stuck app
+        // then another): start the stage again so a fresh warning with the right words and PIN action is made, even if the
+        // child has already closed the earlier one (SD2/SE1). Compare with the last subject shown, not just an open window.
+        if (_pcAbout is { } last && !PcLocksSoonDialog.SameSubject(last, time))
         {
-            _pcSoon.Close();
+            _pcSoon?.Close();
             _pcSoon = null;
             _pcStage = 0;
         }
+        _pcAbout = time;
         if (_pcSoon is { IsDisposed: false }) _pcSoon.SetLeft(time.SecondsLeft);
         var stage = time.SecondsLeft <= 75 ? 1 : 10;
         if (stage == _pcStage) return;

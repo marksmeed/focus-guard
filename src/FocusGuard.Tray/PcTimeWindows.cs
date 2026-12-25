@@ -99,6 +99,12 @@ internal sealed class PcLocksSoonDialog : StyledDialog
     /// be reused. When it isn't — the hours' warning while an app sticks, or the other way round — the caller starts a fresh one (SD2).</summary>
     public bool IsAbout(PcTimeLeft time) => _stuck == (time.Reason == PcLockReason.Stuck) && (!_stuck || _app == App(time));
 
+    /// <summary>Whether two warnings are about the same thing, used to tell a change of subject even after the child has closed
+    /// the earlier warning (SE1): same reason, and for a stuck app the same app.</summary>
+    public static bool SameSubject(PcTimeLeft a, PcTimeLeft b) =>
+        (a.Reason == PcLockReason.Stuck) == (b.Reason == PcLockReason.Stuck)
+        && (a.Reason != PcLockReason.Stuck || App(a) == App(b));
+
     private void ShowLeft() => _left.Text = _countdown.Seconds == 0
         ? (_stuck ? "Covering the screen now" : "Locking now")
         : _stuck ? $"The screen is covered in {PcTimeRequests.Left(_countdown.Seconds)}" : $"Locks in {PcTimeRequests.Left(_countdown.Seconds)}";

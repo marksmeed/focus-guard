@@ -555,13 +555,6 @@ public sealed class LimiterRuntime
     public StuckSession? StuckFor(int session, long tick, long within = 5000) =>
         _stuck.TryGetValue(session, out var s) && tick - s.At < within ? s : null;
 
-    /// <summary>Whether any session has a fresh stuck app, so <see cref="PcHoursService"/> keeps running even with the hours off.</summary>
-    public bool AnyStuck(long tick, long within = 5000)
-    {
-        foreach (var s in _stuck.Values) if (tick - s.At < within) return true;
-        return false;
-    }
-
     public List<CloseNormally> CloseNormallyFor(int? session) =>
         session is { } id && _closeNormally.TryGetValue(id, out var list) ? list : new();
 

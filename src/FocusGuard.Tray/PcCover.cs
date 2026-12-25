@@ -326,28 +326,24 @@ internal sealed class PcCover : Form
         Words(_toGo, _bigIsTime ? 410 : 340, 30, 19, SkyText.Plain, false);
         Line(_lock, 0, 24, 15, SkyText.Plain, false);
         _lock.Top = main.Bottom - Px(34) - _lock.Height;
-        var tall = Px(48);
+        // The button text is sized from the zoom (so 150% stays readable), so the button must be tall enough for that text,
+        // not just for the screen area: on a small screen at 150% Px(48) alone is too short and the words are clipped.
+        var font = Math.Max(Smallest * _zoom, 17 * scale);
+        var tall = Math.Max(Px(48), (int)Math.Ceiling(font * 2.2f));
         var gap = Px(14);
         var y = _lock.Top - Px(16) - tall;
         if (_reason == PcLockReason.Stuck)
         {
-            // Four buttons: close the app, ask a parent, parent is here, sign out. One centred row when they fit, otherwise
-            // two rows of two (a long app name, a small screen or 150% can make one row too wide).
+            // Four buttons in one centred row: close the app, ask a parent, parent is here, sign out.
             var row = new[] { _closeApp, _askForMore, _parent, _signOut };
-            foreach (var button in row) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(22), tall);
-            var total = row.Sum(b => b.Width) + gap * (row.Length - 1);
-            void Place(SkyButton[] buttons, int rowY)
-            {
-                var w = buttons.Sum(b => b.Width) + gap * (buttons.Length - 1);
-                var x = main.X + (main.Width - w) / 2;
-                foreach (var button in buttons) { button.Location = new Point(x, rowY); x += button.Width + gap; }
-            }
-            if (total <= main.Width - Px(48) * 2) Place(row, y);
-            else { Place(new[] { _closeApp, _askForMore }, y - tall - gap); Place(new[] { _parent, _signOut }, y); }
+            foreach (var button in row) button.SetSize(font, Px(22), tall);
+            var w = row.Sum(b => b.Width) + gap * (row.Length - 1);
+            var x = main.X + (main.Width - w) / 2;
+            foreach (var button in row) { button.Location = new Point(x, y); x += button.Width + gap; }
         }
         else
         {
-            foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(26), tall);
+            foreach (var button in new[] { _askForMore, _parent }) button.SetSize(font, Px(26), tall);
             var ask = _byParent ? 0 : _askForMore.Width + gap;
             var x = main.X + (main.Width - ask - _parent.Width) / 2;
             _askForMore.Location = new Point(x, y);
@@ -663,6 +659,10 @@ internal sealed class SkyButton : Button
         Font = new Font(SkyText.Plain, pixels, FontStyle.Bold, GraphicsUnit.Pixel);
         if (!ReferenceEquals(old, Theme.Body) && old.Unit == GraphicsUnit.Pixel) old.Dispose();
         Size = new Size(TextRenderer.MeasureText(Text, Font, Size.Empty, TextFormatFlags.NoPadding).Width + 2 * side, tall);
+        // Never let the text be taller than the button: at 150% on a small screen the zoomed font wants more height than the
+        // screen-area-based height gives, which would clip the words. Grow to at least what the font needs.
+        var needs = GetPreferredSize(Size.Empty);
+        if (needs.Height > Height) Height = needs.Height;
     }
 
     protected override void OnMouseEnter(EventArgs e) { _hover = true; Invalidate(); base.OnMouseEnter(e); }
