@@ -38,8 +38,11 @@ try {
   await page.fill('input[name=a]', PHONE_PIN);
   await page.fill('input[name=b]', PHONE_PIN);
   await page.click('button.primary');
-  await wait(3000);
-  for (const words of ['Not now', 'Just use the PIN', 'Skip']) if (await page.locator(`text=${words}`).count()) await page.click(`text=${words}`);
+  // Connecting takes longer on a slow PC, so its questions are answered as they come, until the first page is there.
+  for (let i = 0; i < 60 && !await page.locator('button[data-key=lock-pc]').count(); i++) {
+    for (const words of ['Not now', 'Just use the PIN', 'Skip']) if (await page.locator(`text=${words}`).count()) await page.click(`text=${words}`);
+    await wait(500);
+  }
 
   // Locking
   const before = new Date(Date.now() - 1000);
