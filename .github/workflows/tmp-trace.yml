@@ -1,0 +1,40 @@
+name: Temporary processor trace
+on:
+  push:
+    branches: [claude/project-thread-0igmqz]
+jobs:
+  trace:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish, with each look timed
+        shell: pwsh
+        run: |
+          $f = 'src/FocusGuard.Service/ProcessEnforcer.cs'
+          $t = (Get-Content $f -Raw) -replace '(?m)^                Scan\(\);', '                var w = System.Diagnostics.Stopwatch.StartNew(); Scan(); File.AppendAllText(@"C:\fgscan.txt", $"{w.ElapsedMilliseconds}\n");'
+          if ($t -notmatch 'fgscan') { throw 'not timed' }
+          Set-Content $f $t
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+          dotnet tool install -g dotnet-trace
+      - name: Many programs
+        shell: pwsh
+        timeout-minutes: 20
+        run: ./tests/windows/many-programs.ps1 -Build out/FocusGuard -Trace out/trace
+      - if: always()
+        shell: pwsh
+        run: |
+          $l = @(Get-Content C:\fgscan.txt | ForEach-Object { [int]$_ })
+          "looks: $($l.Count)"; ($l -join ' ')
+          dotnet-trace report out/trace/service.nettrace topN -n 60 --inclusive
+          dotnet-trace report out/trace/service.nettrace topN -n 40
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trace
+          path: out/trace
