@@ -374,15 +374,15 @@ public sealed class ProcessEnforcer : BackgroundService
 
     /// <summary>
     /// Notes a program FocusGuard was stopped from closing: in Activity after a few refused tries, and on the parent's phone
-    /// if the tries keep coming, because another program is stopping the close. Programs that nobody could close (ones Windows
-    /// protects, or ones already ending) are left out by the caller, so they don't look like someone getting round FocusGuard.
+    /// if the tries keep coming, because another program is stopping the close. For a program nobody could close (one Windows
+    /// protects, or one already ending) the Activity note still goes, but not the phone alert, since that is nobody's doing.
     /// </summary>
-    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
+    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now, bool canAlert)
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         var refusal = _refusals.Refused(processId, name, now);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
-        if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
+        if (canAlert && refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
     }
 
     /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>
@@ -402,12 +402,10 @@ public sealed class ProcessEnforcer : BackgroundService
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            // Programs nobody could close (ones Windows protects, or ones already ending) aren't anyone getting round FocusGuard.
-            if (!NativeMethods.CannotBeClosedByAnyone(process.Id))
-            {
-                _refusedNow.Add(process.Id);
-                NoteRefused(process.Id, app, decision, now);
-            }
+            // Still noted in Activity, but only alert the parent when it's something that could be closed: not one Windows
+            // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
+            _refusedNow.Add(process.Id);
+            NoteRefused(process.Id, app, decision, now, canAlert: !NativeMethods.CannotBeClosedByAnyone(process.Id));
             return; // Windows refused; try again next scan.
         }
 
