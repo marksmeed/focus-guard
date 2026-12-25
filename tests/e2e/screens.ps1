@@ -50,6 +50,18 @@ public static class Win {
   [StructLayout(LayoutKind.Sequential)] public struct P { public int X, Y; }
   [DllImport("user32.dll")] static extern IntPtr WindowFromPoint(P p);
   [DllImport("user32.dll")] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+  // The front-most visible window of a class, whoever owns it.
+  public static IntPtr FindClass(string name) {
+    var found = IntPtr.Zero;
+    EnumWindows((h, p) => {
+      var t = new System.Text.StringBuilder(200); GetClassName(h, t, 200);
+      if (!IsWindowVisible(h) || t.ToString() != name) return true;
+      found = h; return false; }, IntPtr.Zero);
+    return found; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder t, int max);
+  // The text a control in another program shows.
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder t);
+  public static string TextOf(IntPtr h) { var t = new System.Text.StringBuilder(200); SendMessage(h, 0x0D, (IntPtr)200, t); return t.ToString(); }
   // What resizing answer the window a mouse meets at this screen point gives (WM_NCHITTEST).
   public static int HitTest(int x, int y) {
     var h = WindowFromPoint(new P { X = x, Y = y });
@@ -99,8 +111,13 @@ function WholeScreen([string] $name) { $b = [System.Windows.Forms.Screen]::Prima
 
 # $right and $down click that far from the middle of it, for parts that are drawn and have no name of their own.
 function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 0) {
-    $root = $ui::FromHandle((Window $title))
-    $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
+    # A part can be missed while the window is being redrawn, so it is looked for more than once.
+    foreach ($try in 1..3) {
+        $root = $ui::FromHandle((Window $title))
+        $found = $root.FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name)))
+        if ($found) { break }
+        Start-Sleep -Milliseconds 500
+    }
     # A filter with a count, such as "New (5)".
     if (-not $found) { $found = $root.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) | Where-Object { $_.Current.Name -like "$name (*" } | Select-Object -First 1 }
     if (-not $found) {
@@ -111,6 +128,38 @@ function Press([string] $title, [string] $name, [int] $right = 0, [int] $down = 
     $b = $found.Current.BoundingRectangle
     [Win]::Click([int]($b.X + $b.Width / 2 + $right), [int]($b.Y + $b.Height / 2 + $down))
     Start-Sleep -Milliseconds 900
+}
+# A date box, by its name: a label can have the same one.
+function DateBox([string] $title, [string] $name) {
+    $box = $ui::FromHandle((Window $title)).FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, $name))) |
+        Where-Object { $_.Current.ClassName -like '*SysDateTimePick32*' } | Select-Object -First 1
+    if (-not $box) { throw "There is no date box '$name' in '$title'" }
+    return $box
+}
+function DateIn($box) {
+    $text = [Win]::TextOf([IntPtr] $box.Current.NativeWindowHandle)
+    return [DateTime]::ParseExact($text, 'ddd d MMM yyyy', [Globalization.CultureInfo]::CurrentCulture)
+}
+# The calendar that is open under a date box, or 0.
+function OpenCalendar { [Win]::FindClass('DropDown') }
+# Opens the calendar with its button, goes on a month, and clicks the Wednesday in the third line. Gives the day the box then shows.
+function PickNextMonth([string] $title, [string] $name) {
+    $box = DateBox $title $name
+    $before = DateIn $box
+    $b = $box.Current.BoundingRectangle
+    [Win]::Click([int]($b.Right - 14), [int]($b.Y + $b.Height / 2)); Start-Sleep 1
+    $calendar = OpenCalendar
+    if ($calendar -eq [IntPtr]::Zero) { WholeScreen "no-calendar-$($name.ToLower().Replace(' ', '-'))"; throw "The calendar of '$name' didn't open" }
+    $c = [Win]::Rect($calendar)
+    [Win]::Click(($c[0] + 212), ($c[1] + 16)); Start-Sleep 1
+    Picture "calendar-$($name.ToLower().Replace(' ', '-'))" @([int]$b.X, [int]($b.Y - 10), 260, 220)
+    [Win]::Click(($c[0] + 112), ($c[1] + 84)); Start-Sleep 1
+    if ((OpenCalendar) -ne [IntPtr]::Zero) { throw "The calendar of '$name' stayed open after a day was picked" }
+    $after = DateIn $box
+    Write-Host "${name}: $($before.ToString('yyyy-MM-dd')), then $($after.ToString('yyyy-MM-dd')) picked in the calendar"
+    $next = $before.AddMonths(1)
+    if ($after.DayOfWeek -ne 'Wednesday' -or $after.Month -ne $next.Month -or $after.Year -ne $next.Year) { throw "'$name' doesn't show the day picked" }
+    return $after
 }
 # Closes whatever pop-ups are showing.
 function ClosePopUps {
@@ -395,6 +444,20 @@ Extra 'homework-list-children' {
 }
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Extra 'holidays-empty' { Press $panel 'Holidays' }
+# The date is one piece of text, so the arrow keys and the calendar must still change it: the last day moves on by one.
+Extra 'holidays-next-day' { Press $panel 'Last day' 0 24; Keys '{UP}' }
+Extra 'holidays-calendar' { Press $panel 'Last day' 0 24; Keys '{F4}' }
+Keys '{ESC}'
+# A day picked by clicking is the day shown, and the day saved.
+Extra 'holidays-picked' {
+    $first = PickNextMonth $panel 'First day'
+    $last = PickNextMonth $panel 'Last day'
+    Press $panel 'Add'
+    Start-Sleep 2
+    $saved = (Send @{ command = 'status' }).status.specialDays
+    if (@($saved).Count -ne 1 -or $saved.from -ne $first.ToString('yyyy-MM-dd') -or $saved.to -ne $last.ToString('yyyy-MM-dd')) { throw "Saved: $($saved | ConvertTo-Json -Compress)" }
+}
+foreach ($d in (Send @{ command = 'status' }).status.specialDays) { Send @{ command = 'removeSpecialDay'; specialDay = $d } | Out-Null }
 $today = (Get-Date).ToString('yyyy-MM-dd')
 Extra 'holidays' {
     Send @{ command = 'addSpecialDay'; specialDay = @{ name = 'Christmas holidays'; from = $today; to = (Get-Date).AddDays(12).ToString('yyyy-MM-dd') } } | Out-Null
@@ -509,7 +572,36 @@ Extra 'day-homework-six-children' {
     Start-Sleep 5
 } $day
 Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
-Keys '{ESC}'
+# The due date: unticked saves no date, and ticked saves the day shown.
+function SavedDue([string] $subject) {
+    $row = (Send @{ command = 'status' }).status.homeworkToDo.rows | Where-Object subject -eq $subject
+    if (-not $row) { throw "'$subject' wasn't saved" }
+    if (-not $row.title) { throw "The Tab key didn't go from Subject to What to do" }
+    return $row.due
+}
+function TickDue { $b = (DateBox 'FocusGuard' 'Due').Current.BoundingRectangle; [Win]::Click([int]($b.X + 11), [int]($b.Y + $b.Height / 2)); Start-Sleep 1 }
+Extra 'day-homework-due-unticked' { Press $day 'Add your own'; Keys 'No date'; Keys '{TAB}'; Keys 'Unticked'; TickDue } 'FocusGuard'
+Extra 'day-homework-due-none' {
+    Press $day 'Add your own'; Keys 'No date'; Keys '{TAB}'; Keys 'Unticked'; TickDue
+    Press 'FocusGuard' 'Add'
+    Start-Sleep 2
+    $due = SavedDue 'No date'
+    if ($due) { throw "Unticked, but saved as: $due" }
+} $day
+Extra 'day-homework-due-picked' {
+    Press $day 'Add your own'; Keys 'Picked'; Keys '{TAB}'; Keys 'Ticked again'; TickDue; TickDue
+    $before = DateIn (DateBox 'FocusGuard' 'Due')
+    Keys '{UP}'
+    $after = DateIn (DateBox 'FocusGuard' 'Due')
+    if ($after -ne $before.AddDays(1)) { throw "Up changed $before to $after" }
+    $picked = PickNextMonth 'FocusGuard' 'Due'
+    Shot 'day-homework-due-ticked' 'FocusGuard'
+    Press 'FocusGuard' 'Add'
+    Start-Sleep 2
+    $due = SavedDue 'Picked'
+    $shown = $picked.ToString('d MMMM', [Globalization.CultureInfo]::GetCultureInfo('en-GB'))
+    if ($due -ne "Due $shown") { throw "The box showed $shown, but it was saved as: $due" }
+} $day
 # ---- Setup removes FocusGuard, with a sign-in to a homework website still there
 [Win]::Close([Win]::Find($day))
 $signIns = Join-Path $env:LOCALAPPDATA 'FocusGuard\Homework'
