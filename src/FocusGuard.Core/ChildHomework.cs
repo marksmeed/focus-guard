@@ -422,6 +422,31 @@ public static class ChildHomework
         return $"Checked {(day <= 0 ? "today" : day == 1 ? "yesterday" : local.ToString("d MMMM", English))} at {local.ToString("HH:mm", English)}";
     }
 
+    /// <summary>How reading a website is going, for the parent.</summary>
+    public static string StateText(HomeworkSourceInfo source, DateTimeOffset now, TimeZoneInfo? zone = null)
+    {
+        var at = CheckedText(new HomeworkCard { Sources = { source } }, now, zone);
+        return source.Problem switch
+        {
+            HomeworkProblem.SignIn => at is null ? "Not signed in yet." : $"Needs signing in to again. {at}.",
+            HomeworkProblem.NotRead => $"It couldn’t be read just now. FocusGuard tries again by itself.{(at is null ? "" : $" {at}.")}",
+            _ => at is null ? "Not checked yet." : $"Working. {at}.",
+        };
+    }
+
+    /// <summary>What still has to happen before a child's homework shows, for the parent. Null when there is nothing.</summary>
+    /// <param name="name">Null when the child has no name here, because there is only one.</param>
+    /// <returns>The words, and whether it is done on the child's own page.</returns>
+    public static (string Text, bool OnTheirPage)? NextStep(HomeworkCard card, string child, string? name)
+    {
+        var mine = card.Sources.Where(s => s.Child == child).ToList();
+        if (mine.Count == 0) return name is null ? null : ($"{name} has no websites yet. Next, add the ones their school uses.", false);
+        if (mine.FirstOrDefault(s => s.Provider.IsRead && !s.ParentNeeded && (s.Problem == HomeworkProblem.SignIn || s is { CheckedAt: null, Problem: null })) is not { } source) return null;
+        return source.CheckedAt is null
+            ? ($"Next, {name ?? "your child"} signs in to {source.Provider.Name} on their own page.", true)
+            : ($"{source.Provider.Name} needs {name ?? "your child"} to sign in again, on their own page.", true);
+    }
+
     /// <summary>What the bar on the card says about a website that couldn't be read. It never suggests there is no homework.</summary>
     /// <param name="step">What is happening after something the child did. It goes before how the last try went.</param>
     public static string? ProblemText(HomeworkSourceInfo source, HomeworkStep step = HomeworkStep.None)

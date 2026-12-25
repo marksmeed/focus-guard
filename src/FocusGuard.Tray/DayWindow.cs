@@ -86,12 +86,7 @@ internal sealed class DayWindow : ChromeForm
         _who.Controls.AddRange(new Control[] { schoolFor, _children });
         // Inside the gap, because a docked panel that shows up later can end up on the wrong side of its neighbour.
         _gap.Controls.Add(_who);
-        _children.SelectionChanged += (_, _) =>
-        {
-            _child = _children.SelectedValue as string ?? "";
-            KeepChild(_child);
-            Redraw(_status);
-        };
+        _children.SelectionChanged += (_, _) => Choose(_children.SelectedValue as string ?? "");
 
         var lessons = new Card { Dock = DockStyle.Fill, Padding = new Padding(18, 14, 18, 10) };
         var lessonsHead = new TableLayoutPanel { Dock = DockStyle.Top, Height = 28, ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg };
@@ -172,13 +167,7 @@ internal sealed class DayWindow : ChromeForm
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
         _who.Visible = children.Count > 1;
-        // Long names are cut when they don't all fit.
-        for (var most = ChildHomework.MaxChildName; most > 3; most--)
-        {
-            _children.SetItems(children.Select(c => (c.Name.Length <= most ? c.Name : c.Name[..(most - 1)].TrimEnd() + "…", (object)c.Id)), Math.Max(0, children.FindIndex(c => c.Id == _child)));
-            _children.Width = Math.Max(LogicalToDeviceUnits(80) * children.Count, _children.NeededWidth + LogicalToDeviceUnits(12) * children.Count);
-            if (_children.Right <= _who.Width) break;
-        }
+        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), _who.Width - _children.Left);
         _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild?.Id ?? "");
         _gap.Visible = card is not null;
         _lessonRows.Set(card?.Lessons ?? new());
@@ -186,6 +175,14 @@ internal sealed class DayWindow : ChromeForm
         _sees.Text = day.ParentSees;
         _ask.Enabled = status?.Enabled == true;
         if (IsHandleCreated) Fit();
+    }
+
+    /// <summary>Shows one child's homework.</summary>
+    public void Choose(string child)
+    {
+        _child = child;
+        KeepChild(child);
+        Redraw(_status);
     }
 
     /// <summary>With the sign-ins, so it goes when they do.</summary>

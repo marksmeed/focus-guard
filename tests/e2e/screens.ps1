@@ -386,11 +386,41 @@ Extra 'homework-list' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
-Extra 'homework-list-add-child' { Press $panel 'Add a child' } 'FocusGuard'
-Keys '{ESC}'
+Extra 'homework-list-add-child' { Press $panel 'Add another child'; Keys 'Ben{TAB}Sam' } 'FocusGuard'
+# What the parent sees straight afterwards.
 Extra 'homework-list-children' {
-    $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
-    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
+    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { Press $panel 'Add another child'; Keys 'Ben{TAB}Sam' }
+    Press 'FocusGuard' 'Add'
+    Start-Sleep 5
+    $list = (Send @{ command = 'status' }).status.homeworkToDo
+    $ben = $list.children | Where-Object name -eq 'Ben'
+    $websites = @($list.sources | Where-Object child -eq $ben.id)
+    if (@($list.children).Count -ne 2 -or $websites.Count -ne 2) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
+}
+# Their page opens on them, and the panel locks, as they may sit down to sign in.
+$yourDay = "FocusGuard $([char]0x2013) Your day"
+Extra 'homework-list-open-page' {
+    Press $panel "Open Ben$([char]0x2019)s page"
+    Window $yourDay | Out-Null
+    if ([Win]::Find($panel) -ne [IntPtr]::Zero) { throw 'The panel stayed open' }
+} $yourDay
+if ([Win]::Find($yourDay) -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find($yourDay)) }
+if ([Win]::Find($panel) -eq [IntPtr]::Zero) {
+    Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
+    Window 'FocusGuard' | Out-Null
+    Start-Sleep 1
+    Keys "$pin{ENTER}"
+    Window $panel | Out-Null
+}
+# Working, as it is once they have signed in.
+Extra 'homework-list-working' {
+    foreach ($s in (Send @{ command = 'status' }).status.homeworkToDo.sources | Where-Object { $_.provider.id -eq 'go4schools' }) {
+        Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $s.stamp; tasks = @() } } | Out-Null
+    }
+    Start-Sleep 5
+}
+Extra 'homework-list-six-children' {
+    foreach ($name in 'Alexandra-Charlotte', 'Bartholomew James', 'Christopher-Robin', 'Wilhelmina Margaret') { Send @{ command = 'setHomeworkChild'; childName = $name } | Out-Null }
     Start-Sleep 5
 }
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
