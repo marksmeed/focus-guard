@@ -114,6 +114,30 @@ Write-Host (Read-Locked (Join-Path $data 'updates\update.log') | Out-String)
 # Pausing FocusGuard for the next update gives its files their normal permissions again.
 Start-Sleep -Seconds 20
 
+# Both services hang just as the update begins. They are ended, and the whole new version goes in within the pause.
+Add-Type 'using System; using System.Runtime.InteropServices; public static class Nt { [DllImport("ntdll.dll")] public static extern int NtSuspendProcess(IntPtr p); }'
+function Get-ServiceIds { @(Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | ForEach-Object Id) }
+$hung = @()
+function Suspend-Services {
+    [Diagnostics.Process]::EnterDebugMode() # The services run as SYSTEM.
+    foreach ($id in Get-ServiceIds) { if ([Nt]::NtSuspendProcess((Get-Process -Id $id).Handle) -eq 0) { $script:hung += $id } }
+    [Diagnostics.Process]::LeaveDebugMode()
+}
+$began = Get-Date
+Update-FocusGuard 'hung services' { Suspend-Services }
+$took = [int]((Get-Date) - $began).TotalSeconds
+Write-Host (Read-Locked (Join-Path $data 'updates\update.log') | Select-Object -Last 14 | Out-String)
+Check 'hung services: both hung' ($hung.Count -eq 2) "$hung"
+Check 'hung services: the update takes less than 4 minutes' ($took -lt 240) "$took s"
+$now = Get-ServiceIds
+Check 'hung services: none of them is left' ($now.Count -eq 2 -and -not ($now | Where-Object { $_ -in $hung })) "hung $hung, now $now"
+$other = @(Get-ChildItem $new -Recurse -File -Include *.dll, *.exe | Where-Object {
+    $there = Join-Path $installDir $_.FullName.Substring($new.Length + 1)
+    -not (Test-Path $there) -or (Get-FileHash $there).Hash -ne (Get-FileHash $_.FullName).Hash } | ForEach-Object Name)
+Check 'hung services: the whole new version is there' ($other.Count -eq 0) ($other -join ', ')
+Start-Sleep -Seconds 20
+
+# Once more, with services that stop when they are asked.
 Update-FocusGuard 'update'
 Start-Sleep -Seconds 20
 

@@ -160,19 +160,37 @@ public static class UpdateApplier
         }
     }
 
+    /// <summary>
+    /// Asks a service to stop. A service that works takes the request at once. Windows waits for one that hangs, on some
+    /// PCs for minutes, and the pause for the update could run out before a file is copied. So that wait is left behind
+    /// after 20 seconds, and what hangs is ended next; that ends the wait too.
+    /// </summary>
     private static void StopService(string name)
     {
+        var clock = Stopwatch.StartNew();
         using var sc = new ServiceController(name);
         try
         {
             if (sc.Status is ServiceControllerStatus.Stopped) return;
-            if (sc.Status is not ServiceControllerStatus.StopPending) sc.Stop();
+            if (sc.Status is not ServiceControllerStatus.StopPending)
+            {
+                var asked = Task.Run(() =>
+                {
+                    using var own = new ServiceController(name);
+                    own.Stop();
+                });
+                if (!asked.Wait(TimeSpan.FromSeconds(20)))
+                {
+                    Log($"{name} didn't answer the request to stop within {clock.Elapsed.TotalSeconds:0} s");
+                    return;
+                }
+            }
             sc.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
-            Log($"Stopped {name}");
+            Log($"Stopped {name} in {clock.Elapsed.TotalSeconds:0} s");
         }
-        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
+        catch (Exception ex) when (ex is InvalidOperationException or AggregateException or System.ServiceProcess.TimeoutException)
         {
-            Log($"Could not stop {name}: {ex.Message}");
+            Log($"Could not stop {name} in {clock.Elapsed.TotalSeconds:0} s: {ex.InnerException?.Message ?? ex.Message}");
         }
     }
 
