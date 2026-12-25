@@ -199,6 +199,7 @@ UninstallFromPanel 'Wondershare NativePush' 'copy' { Test-Path "$entries\FgPush"
 if ($hasStore) {
     # What FocusGuard goes by, for when it isn't offered.
     Get-AppxPackage $store | ForEach-Object { Write-Host "NOTE  package $($_.PackageFullName) in $($_.InstallLocation): $((Get-ChildItem $_.InstallLocation -Filter *.exe -Recurse -ErrorAction SilentlyContinue).Name -join ', ')" }
+    Get-ChildItem "$env:ProgramFiles\WindowsApps" -Filter "$store*" -ErrorAction SilentlyContinue | ForEach-Object { Write-Host "NOTE  folder $($_.Name), manifest $(Test-Path (Join-Path $_.FullName 'AppxManifest.xml'))" }
     Get-ChildItem 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages' | Where-Object PSChildName -like 'Clipchamp*' | ForEach-Object { Write-Host "NOTE  registered $($_.PSChildName)" }
     $reply = Send @{ command = 'whatWeFound' }
     $reply.found | Where-Object { $_.path -like '*Clipchamp*' } | ForEach-Object { Write-Host "NOTE  found $($_ | ConvertTo-Json -Compress)" }
