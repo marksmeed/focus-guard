@@ -98,6 +98,12 @@ function Measure-Change([string] $method, $rules, [string] $path, [int] $want) {
     "answer $got, $([math]::Round(($at - $r.begun) / 1e4)) ms after the call began (the call itself took $([math]::Round(($r.ended - $r.begun) / 1e4)) ms)"
 }
 
+function Wait-For([string] $path, [int] $want) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    while ($watch.Elapsed.TotalSeconds -lt 90) { if (((Try-Start $path) -eq 0) -eq ($want -eq 0)) { return "$($watch.ElapsedMilliseconds) ms" }; Start-Sleep -Milliseconds 100 }
+    'not within 90 s'
+}
+
 Part 'This machine' {
     $os = Get-CimInstance Win32_OperatingSystem
     Note "$($os.Caption) build $($os.BuildNumber), edition $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').EditionID), $env:PROCESSOR_ARCHITECTURE"
@@ -122,7 +128,7 @@ foreach ($method in 'mdm', 'local') {
         Note "another app beside it: $(Try-Start $other)"
         Note "the one already open is still open: $(-not $script:long.HasExited)"
         Note "FocusGuard-like SYSTEM steps go on running (this one ran as SYSTEM)"
-        foreach ($i in 1..4) {
+        foreach ($i in 1..2) {
             Note "allowed again: $(Measure-Change $method (New-Rules @() $me) $game 0)"
             Note "refused again: $(Measure-Change $method (New-Rules @('%PROGRAMFILES%\FgTrialApps\Game.exe') $me) $game 1)"
         }
@@ -154,7 +160,7 @@ foreach ($method in 'mdm', 'local') {
         Unregister-ScheduledTask FgChild -Confirm:$false
     }
     Part "Method '$method': Store apps, with and without a rule for them" {
-        $app = Get-AppxPackage -Name Microsoft.WindowsCalculator, Microsoft.WindowsNotepad, Microsoft.Paint | Select-Object -First 1
+        $app = 'Microsoft.WindowsCalculator', 'Microsoft.WindowsNotepad', 'Microsoft.Paint' | ForEach-Object { Get-AppxPackage -Name $_ } | Select-Object -First 1
         if (-not $app) { Note 'no Store app here to try'; return }
         $id = (Get-AppxPackageManifest $app).Package.Applications.Application | Select-Object -First 1
         $exe = [IO.Path]::GetFileNameWithoutExtension($id.Executable)
@@ -190,17 +196,18 @@ foreach ($method in 'mdm', 'local') {
     Part "Method '$method': rules that were there before" {
         # Someone else's rules, set the usual way, that refuse Other.exe. Ours come after and must not undo them.
         if ($method -ne 'mdm') { return }
-        $null = Wait-Done (Start-Apply 'local' (New-Rules @('%PROGRAMFILES%\FgTrialApps\Other.exe') $me)); Start-Sleep 5
+        $null = Wait-Done (Start-Apply 'local' (New-Rules @('%PROGRAMFILES%\FgTrialApps\Other.exe') $me))
+        Note "theirs count after: $(Wait-For $other 1)"
         Note "both sets on. Game (ours): $(Try-Start $game), Other (theirs): $(Try-Start $other)"
         Note "their rules still read the same: $((Get-AppLockerPolicy -Local -Xml) -match 'Other.exe')"
-        $null = Wait-Done (Start-Apply 'mdm' ([pscustomobject]@{ Exe = ''; Appx = '' })); Start-Sleep 5
+        $null = Wait-Done (Start-Apply 'mdm' ([pscustomobject]@{ Exe = ''; Appx = '' }))
+        Note "ours gone after: $(Wait-For $game 0)"
         Note "ours taken away. Game: $(Try-Start $game), Other: $(Try-Start $other)"
     }
     Part "Method '$method': cleaned up" {
         $null = Wait-Done (Start-Apply $method ([pscustomobject]@{ Exe = ''; Appx = '' }))
         if ($method -eq 'mdm') { $null = Wait-Done (Start-Apply 'local' ([pscustomobject]@{ Exe = ''; Appx = '' })) }
-        Start-Sleep 5
-        Note "Game: $(Try-Start $game), Other: $(Try-Start $other)"
+        Note "Game free after: $(Wait-For $game 0). Other free after: $(Wait-For $other 0)"
         Note "files left: $((Get-ChildItem "$env:windir\System32\AppLocker" -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) ($($_.Length))" }) -join ', ')"
         Note "rules left: $(Get-AppLockerPolicy -Effective -Xml)"
     }
