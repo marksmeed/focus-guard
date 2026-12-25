@@ -13,6 +13,7 @@ public sealed class UpdateService : BackgroundService
 {
     private static readonly TimeSpan FirstCheck = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
+    private static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(5);
     private const long MaxDownloadBytes = 300L * 1024 * 1024;
 
     private readonly LimiterRuntime _runtime;
@@ -55,7 +56,8 @@ public sealed class UpdateService : BackgroundService
         var due = Environment.TickCount64 + (long)FirstCheck.TotalMilliseconds;
         while (!stoppingToken.IsCancellationRequested)
         {
-            try { await _wake.WaitAsync(TimeSpan.FromMilliseconds(Math.Max(0, due - Environment.TickCount64)), stoppingToken); }
+            // A wait doesn't count the time a PC sleeps, but the check is due by the clock. So it looks again every few minutes.
+            try { await _wake.WaitAsync(TimeSpan.FromMilliseconds(Math.Clamp(due - Environment.TickCount64, 0, (long)LongestWait.TotalMilliseconds)), stoppingToken); }
             catch (OperationCanceledException) { break; }
 
             var reopenParent = _reopenParent;
