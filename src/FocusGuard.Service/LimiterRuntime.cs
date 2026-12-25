@@ -1192,7 +1192,7 @@ public sealed class LimiterRuntime
         var now = TrustedClock.Now;
         lock (_gate)
         {
-            if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
+            if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
             _lastAlert[key] = now;
         }
         var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);

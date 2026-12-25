@@ -20,18 +20,19 @@ public static class ProgramRecord
     {
         /// <summary>For the same files, unchanged since they were reported.</summary>
         public static readonly TimeSpan AgainAfter = TimeSpan.FromHours(24);
-        /// <summary>For anything else. Never dropped, only told this much later.</summary>
+        /// <summary>For anything else. A file that is still wrong by then is told then; one put back in between isn't told on its own.</summary>
         public static readonly TimeSpan Apart = TimeSpan.FromMinutes(30);
         private string? _last;
-        private DateTime _at = DateTime.MinValue;
+        private TimeSpan? _at;
 
         /// <summary>True when a parent should hear about these now.</summary>
         /// <param name="wrong">Each wrong file and its contents' hash, or null when it is missing or can't be read.</param>
         /// <param name="allPutBack">They are right again, so if the same thing happens later it is news.</param>
-        public bool IsNews(IEnumerable<(string Path, string? Hash)> wrong, bool allPutBack, DateTime now)
+        /// <param name="now">From a steady timer, such as the time since Windows started.</param>
+        public bool IsNews(IEnumerable<(string Path, string? Hash)> wrong, bool allPutBack, TimeSpan now)
         {
             var found = string.Join("\n", wrong.Select(f => $"{f.Path}|{f.Hash}").OrderBy(f => f, StringComparer.Ordinal));
-            var news = now - _at >= (found == _last ? AgainAfter : Apart);
+            var news = _at is not { } at || now < at || now - at >= (found == _last ? AgainAfter : Apart);
             if (news) (_at, _last) = (now, found);
             if (allPutBack) _last = null;
             return news;

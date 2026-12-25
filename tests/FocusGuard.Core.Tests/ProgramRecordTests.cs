@@ -2,7 +2,7 @@ namespace FocusGuard.Core.Tests;
 
 public class ProgramRecordTests
 {
-    private static readonly DateTime Now = new(2026, 12, 25, 7, 2, 0, DateTimeKind.Utc);
+    private static readonly TimeSpan Now = TimeSpan.FromHours(7);
     private static readonly (string, string?)[] Core = { ("FocusGuard.Core.dll", "AA") };
 
     [Fact]
@@ -19,9 +19,9 @@ public class ProgramRecordTests
     {
         var reported = new ProgramRecord.Reported();
         Assert.True(reported.IsNews(Core, false, Now));
-        for (var minute = 1; minute < 24 * 60; minute += 61) Assert.False(reported.IsNews(Core, false, Now.AddMinutes(minute)));
-        Assert.True(reported.IsNews(Core, false, Now.AddDays(1)));
-        Assert.False(reported.IsNews(Core, false, Now.AddDays(1).AddMinutes(1)));
+        for (var minute = 1; minute < 24 * 60; minute += 61) Assert.False(reported.IsNews(Core, false, Now + TimeSpan.FromMinutes(minute)));
+        Assert.True(reported.IsNews(Core, false, Now + TimeSpan.FromDays(1)));
+        Assert.False(reported.IsNews(Core, false, Now + TimeSpan.FromMinutes(24 * 60 + 1)));
     }
 
     [Fact]
@@ -30,10 +30,10 @@ public class ProgramRecordTests
         var reported = new ProgramRecord.Reported();
         (string, string?)[] again = { ("FocusGuard.Core.dll", "BB") }, more = { ("FocusGuard.Core.dll", "BB"), ("FocusGuard.Tray.dll", null) };
         Assert.True(reported.IsNews(Core, false, Now));
-        Assert.False(reported.IsNews(again, false, Now.AddMinutes(5)));
-        Assert.True(reported.IsNews(again, false, Now.AddMinutes(30))); // held back, not lost
-        Assert.False(reported.IsNews(again, false, Now.AddMinutes(90)));
-        Assert.True(reported.IsNews(more, false, Now.AddMinutes(91)));
+        Assert.False(reported.IsNews(again, false, Now + TimeSpan.FromMinutes(5)));
+        Assert.True(reported.IsNews(again, false, Now + TimeSpan.FromMinutes(30))); // held back, not lost
+        Assert.False(reported.IsNews(again, false, Now + TimeSpan.FromMinutes(90)));
+        Assert.True(reported.IsNews(more, false, Now + TimeSpan.FromMinutes(91)));
     }
 
     [Fact]
@@ -41,10 +41,20 @@ public class ProgramRecordTests
     {
         var reported = new ProgramRecord.Reported();
         Assert.True(reported.IsNews(Core, true, Now));
-        Assert.False(reported.IsNews(Core, true, Now.AddMinutes(1)));
-        Assert.True(reported.IsNews(Core, false, Now.AddHours(1)));
-        Assert.False(reported.IsNews(Core, false, Now.AddHours(2)));
+        Assert.False(reported.IsNews(Core, true, Now + TimeSpan.FromMinutes(1)));
+        Assert.True(reported.IsNews(Core, false, Now + TimeSpan.FromHours(1)));
+        Assert.False(reported.IsNews(Core, false, Now + TimeSpan.FromHours(2)));
         reported.Clear();
-        Assert.True(reported.IsNews(Core, false, Now.AddHours(3)));
+        Assert.True(reported.IsNews(Core, false, Now + TimeSpan.FromHours(3)));
+    }
+
+    [Fact]
+    public void ATimerThatStartsAgainHoldsNothingBack()
+    {
+        var reported = new ProgramRecord.Reported();
+        Assert.True(reported.IsNews(Core, false, TimeSpan.Zero)); // the first is always told
+        Assert.True(reported.IsNews(Core, false, Now + TimeSpan.FromDays(1)));
+        Assert.True(reported.IsNews(Core, false, Now));
+        Assert.False(reported.IsNews(Core, false, Now + TimeSpan.FromMinutes(1)));
     }
 }

@@ -43,6 +43,9 @@ public sealed class ProgramFolderGuard : BackgroundService
         _log = log;
     }
 
+    /// <summary>The time since Windows started: a steady timer for how long ago something was done.</summary>
+    private static TimeSpan SteadyNow => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
     private string CopyFolder => Path.Combine(_store.Directory, "program");
     private string ManifestPath => Path.Combine(CopyFolder, "files.json");
     private string CopyPath => Path.Combine(CopyFolder, "files.zip");
@@ -64,7 +67,7 @@ public sealed class ProgramFolderGuard : BackgroundService
         try { await Task.Delay(TimeSpan.FromSeconds(15), stoppingToken); } catch (OperationCanceledException) { return; }
 
         Manifest? manifest = null;
-        var lastFull = DateTime.MinValue;
+        TimeSpan? lastFull = null;
         while (!stoppingToken.IsCancellationRequested)
         {
             try
@@ -75,9 +78,9 @@ public sealed class ProgramFolderGuard : BackgroundService
                     // The permissions are checked every few seconds (it is cheap), so a folder taken over is locked again
                     // before much can use the gap; the files themselves each minute.
                     if (!IsLocked(Folder)) Lock(_log, Folder);
-                    if (DateTime.UtcNow - lastFull >= Every)
+                    if (lastFull is not { } last || SteadyNow - last >= Every)
                     {
-                        lastFull = DateTime.UtcNow;
+                        lastFull = SteadyNow;
                         manifest ??= LoadOrMake(); // tried again each minute until it works
                         if (manifest is not null)
                         {
@@ -252,16 +255,16 @@ public sealed class ProgramFolderGuard : BackgroundService
             _runtime.Alert("recovery-copy", "FocusGuard's files",
                 "Someone deleted or changed the second copy of FocusGuard that puts it back if it's removed. It was put right.", TimeSpan.FromMinutes(30));
 
-        if (made && DateTime.UtcNow - _taskChecked < TimeSpan.FromMinutes(5)) return; // Checking it runs a program.
+        if (made && _taskChecked is { } last && SteadyNow - last < TimeSpan.FromMinutes(5)) return; // Checking it runs a program.
         var wrong = HealthTask.EnsureStartupCheck(_log);
         if (wrong is { Fixed: false }) return; // Tried again next time.
-        _taskChecked = DateTime.UtcNow;
+        _taskChecked = SteadyNow;
         if (!made) RecoveryCopy.NoteMade(_store.Directory);
         else if (wrong is { } found)
             _runtime.Alert("startup-check", "FocusGuard", $"FocusGuard's startup check was {found.What}. It was put back.", TimeSpan.FromHours(1));
     }
 
-    private DateTime _taskChecked = DateTime.MinValue;
+    private TimeSpan? _taskChecked;
 
     private readonly ProgramRecord.Reported _reported = new();
 
@@ -292,7 +295,7 @@ public sealed class ProgramFolderGuard : BackgroundService
             Lock(_log, Folder);
             var putBack = PutBack(wrong);
             // Files in use can't be put back until FocusGuard restarts, and are found wrong again every minute until then.
-            if (_reported.IsNews(hashes, putBack == wrong.Count, DateTime.UtcNow)) _runtime.Alert("program-files", "FocusGuard's files",
+            if (_reported.IsNews(hashes, putBack == wrong.Count, SteadyNow)) _runtime.Alert("program-files", "FocusGuard's files",
             putBack == wrong.Count
                 ? $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). FocusGuard put them back."
                 : $"Someone deleted or changed FocusGuard's program files ({Names(wrong.Select(f => f.Path))}). Some couldn't be put back: run FocusGuard Setup again to repair it.",
