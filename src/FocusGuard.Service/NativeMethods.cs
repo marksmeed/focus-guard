@@ -16,6 +16,9 @@ internal static class NativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
+
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
 
@@ -474,13 +477,20 @@ internal static class NativeMethods
             var handle = file.DangerousGetHandle();
             return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch
             {
-                0 => OwnFile.Yes, notTheSame => OwnFile.No, _ => OwnFile.NotConfirmed,
+                // One that is just closing has let go of its file, and Windows then answers as if it were another one.
+                0 => OwnFile.Yes, notTheSame when !HasEnded(process) => OwnFile.No, _ => OwnFile.NotConfirmed,
             };
         }
         finally
         {
             CloseHandle(process);
         }
+    }
+
+    private static bool HasEnded(IntPtr process)
+    {
+        const uint stillActive = 259;
+        return GetExitCodeProcess(process, out var code) && code != stillActive;
     }
 
     /// <summary>True for a program that Windows protects from every other, which it only does for ones Microsoft approved.</summary>
