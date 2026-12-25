@@ -87,6 +87,7 @@ public sealed class PipeServer : BackgroundService
                     : request.Command == IpcCommands.SitesOpen ? SitesOpen(pipe, request)
                     : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
+                    : request.Command == IpcCommands.PreviewTaken ? new IpcResponse { Ok = IsTray(pipe) && _runtime.Previews.Take(request.Preview, TrustedClock.Now) }
                     : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
             }
@@ -103,6 +104,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.RequestPinReset => await RequestPinResetAsync(request, ct),
         IpcCommands.PairPhone => await PairPhoneAsync(request, ct),
         IpcCommands.SendReport => await SendReportAsync(request, ct),
+        IpcCommands.PreviewSite => CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError ? IpcResponse.Fail(pinError)
+            : new IpcResponse { Ok = true, Preview = await _runtime.PreviewAsync(request.RuleId, request.Site) },
         _ => Handle(request),
     };
 
@@ -142,6 +145,11 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.HomeworkFound:
                 return ChangeHomework(request, now);
 
+            // Only about the uninstall a parent began with the PIN: nobody else has its id.
+            case IpcCommands.UninstallStarted:
+            case IpcCommands.UninstallEnded:
+                return MoreAboutUninstall(request, now);
+
             case IpcCommands.CheckForUpdates:
                 _updates.CheckNow();
                 return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -168,6 +176,11 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSearchWords:
             case IpcCommands.DeleteSiteVisits:
             case IpcCommands.SetBrowserGamesOff:
+            case IpcCommands.SetSafeSearch:
+            case IpcCommands.SetNoAiAnswers:
+            case IpcCommands.SetSendSites:
+            case IpcCommands.SitesSent:
+            case IpcCommands.DismissSite:
             case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
@@ -181,6 +194,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSendUnknown:
             case IpcCommands.SetSendProgram:
             case IpcCommands.MakeFeedback:
+            case IpcCommands.Uninstalling:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
@@ -322,11 +336,12 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
-        IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) },
+        IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), UninstallAdvice = UninstallAdvice(), Status = _runtime.BuildStatus(now) },
         IpcCommands.AcceptFound => AcceptFound(request, now),
         IpcCommands.SetSendUnknown => SetSendUnknown(request, now),
         IpcCommands.SetSendProgram => SetSendProgram(request, now),
         IpcCommands.MakeFeedback => MakeFeedback(request, now),
+        IpcCommands.Uninstalling => Uninstalling(request, now),
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => SetSiteGroup(request, now, phone),
         IpcCommands.RemoveSite => RemoveSite(request, now, phone),
@@ -349,6 +364,11 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.DeleteSiteVisits => DeleteSiteVisits(request, now),
         IpcCommands.SetSearchWords => SetSearchWords(request, now),
         IpcCommands.SetBrowserGamesOff => SetBrowserGamesOff(request, now),
+        IpcCommands.SetSafeSearch => SetSafeSearch(request, now),
+        IpcCommands.SetNoAiAnswers => SetNoAiAnswers(request, now),
+        IpcCommands.SetSendSites => SetSendSites(request, now),
+        IpcCommands.SitesSent => new IpcResponse { Ok = true, SentSites = _runtime.SentSites },
+        IpcCommands.DismissSite => _runtime.DismissSite(request.Site) ? IpcResponse.Success(_runtime.BuildStatus(now)) : IpcResponse.Fail("That website isn't waiting for an answer any more."),
         IpcCommands.SetOtherBrowsers => SetOtherBrowsers(request, now, phone),
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.CancelPinReset => CancelPinReset(now, phone),
@@ -821,7 +841,7 @@ public sealed class PipeServer : BackgroundService
         try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list)); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("{Count} programs sorted from What we found", choices.Count);
-        return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) };
+        return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), UninstallAdvice = UninstallAdvice(), Status = _runtime.BuildStatus(now) };
     }
 
     private IpcResponse SetSendUnknown(IpcRequest request, DateTimeOffset now)
@@ -848,6 +868,45 @@ public sealed class PipeServer : BackgroundService
                 : c.SendLeaveOut.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         });
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private static List<GuideEntry> UninstallAdvice() => KnownPrograms.Current.Guide.Where(e => e is { Need: not null, Installed.Count: > 0 }).ToList();
+
+    private IpcResponse Uninstalling(IpcRequest request, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(request.ItemName)) return IpcResponse.Fail("Choose an app.");
+        if (request.ExePath is { } file)
+        {
+            if (!File.Exists(file)) return IpcResponse.Fail("Its uninstaller isn’t there any more.");
+            // Removing FocusGuard has its own way, which asks for the PIN.
+            if (ProgramFiles.IsAnyOwnSetup(file) || file.StartsWith(ProgramFiles.Folders.InstallDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                return IpcResponse.Fail("FocusGuard can’t be uninstalled here. Use Windows Settings, under Apps.");
+        }
+        var name = request.ItemName.Trim();
+        var id = _runtime.Uninstalling.Begin(name.Length > 100 ? name[..100] : name, request.ExePath, now, DateTime.UtcNow);
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, name, request.ExePath is { } opened ? $"Uninstaller opened: {Path.GetFileName(opened)}" : "Uninstall started at this PC"));
+        _log.LogInformation("A parent is uninstalling {Name} with {File}", name, request.ExePath ?? "Windows");
+        return new IpcResponse { Ok = true, UninstallId = id };
+    }
+
+    private IpcResponse MoreAboutUninstall(IpcRequest request, DateTimeOffset now)
+    {
+        if (!_runtime.Uninstalling.Is(request.UninstallId)) return IpcResponse.Fail("That uninstall is over.");
+        if (request.Command == IpcCommands.UninstallStarted)
+        {
+            if (request.ProcessId is { } process && NativeMethods.GetProcessStart(process) is { } started) _runtime.Uninstalling.NoteStarted(process, started, now);
+            return IpcResponse.Success();
+        }
+        var name = _runtime.Uninstalling.Name ?? "";
+        if (request.Enabled != true)
+        {
+            _runtime.Uninstalling.End();
+            return IpcResponse.Success();
+        }
+        _runtime.Uninstalling.Finish();
+        _runtime.ForgetGone();
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, name, "Uninstalled at this PC"));
+        return IpcResponse.Success();
     }
 
     private IpcResponse MakeFeedback(IpcRequest request, DateTimeOffset now)
@@ -1005,6 +1064,35 @@ public sealed class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    private IpcResponse SetSafeSearch(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn safe search on or off.");
+        var changed = _runtime.Config.SafeSearchOn != on;
+        _runtime.UpdateConfig(c => c with { SafeSearchOn = on });
+        if (changed) NoteSetting("Safe search", on ? "Turned on" : "Turned off", $"Safe search was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetNoAiAnswers(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to turn Google without AI answers on or off.");
+        if (on && NoAiAnswers.Extension is null) return IpcResponse.Fail("Google without AI answers isn't ready yet.");
+        var changed = _runtime.Config.NoAiAnswersOn != on;
+        _runtime.UpdateConfig(c => c with { NoAiAnswersOn = on });
+        if (changed) NoteSetting("Google without AI answers", on ? "Turned on" : "Turned off", $"Google without AI answers was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetSendSites(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to look up unknown websites.");
+        var changed = (_runtime.Config.SendSites == true) != on;
+        _runtime.UpdateConfig(c => c with { SendSites = on });
+        if (!on) _runtime.StopSendingSites();
+        if (changed) NoteSetting("Looking up unknown websites", on ? "Turned on" : "Turned off", $"Looking up unknown websites was turned {(on ? "on" : "off")}", now, null);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
     private IpcResponse AlertsSeen(IpcRequest request, DateTimeOffset now)
     {
         if (request.SeenUpTo is not { } upTo) return IpcResponse.Fail("Say up to when the things to check were seen.");
@@ -1021,6 +1109,11 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse UndoChange(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
     {
+        if (SiteNames.FromId(request.RuleId) is { } site)
+        {
+            try { return _runtime.SayWrong(site, now) is { } said ? IpcResponse.Success(_runtime.BuildStatus(now)) with { Said = said } : IpcResponse.Fail("That has already been changed. Look for it on the Websites page."); }
+            catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); } // The list is full.
+        }
         Rule undone = new();
         try { _runtime.UpdateConfig(c => { (c, undone) = OwnChanges.Undo(c, request.RuleId); return c; }); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
@@ -1081,8 +1174,10 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse StatusFor(NamedPipeServerStream pipe, IpcRequest request)
     {
         var session = NativeMethods.GetPipeClientSession(pipe.SafePipeHandle);
+        var now = TrustedClock.Now;
         if (request.CoverUp && session is { } id && IsTray(pipe)) _runtime.CoverUp(id);
-        return IpcResponse.Success(_runtime.BuildStatus(TrustedClock.Now) with { PcTime = _runtime.PcTimeFor(session) });
+        var preview = _runtime.PreviewFor(session, now);
+        return IpcResponse.Success(_runtime.BuildStatus(now) with { PcTime = _runtime.PcTimeFor(session), PreviewWanted = preview is not null && IsTray(pipe) ? preview : null });
     }
 
     /// <summary>A question for the parent when the hours would lock every account on the PC, or null.</summary>

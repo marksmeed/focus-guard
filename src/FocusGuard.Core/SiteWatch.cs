@@ -68,8 +68,11 @@ public sealed class SiteWatch
         }
 
         if (wantsCloseNow(id, name)) _grace.EndNow(id, now);
+        // A website just found to be porn or the like gets no countdown.
+        var atOnce = engine.WasFoundSerious(host);
+        if (atOnce) _grace.Clear(id);
         var inGrace = _grace.IsActive(id);
-        if (inGrace || _allowedAt.TryGetValue(id, out var at) && now - at <= JustAllowed)
+        if (!atOnce && (inGrace || _allowedAt.TryGetValue(id, out var at) && now - at <= JustAllowed))
         {
             if (_grace.Check(id, now, latestRequestAt(id)) is { } closeAt)
             {

@@ -25,6 +25,7 @@ public class AppPartsTests
     [InlineData("CRWindowsClientService.exe", "Adobe Crash Reporter Service | Adobe Crash Reporter |  | ")]
     [InlineData("WsToastNotification.exe", "WsToastNotification | WsToastNotification | WsToastNotification.exe | ")]
     [InlineData("AcrobatNotificationClient.exe", "Notification Manager for Adobe Acrobat |  |  | ")]
+    [InlineData("WindowsPackageManagerServer.exe", "WindowsPackageManagerServer.exe | Microsoft Desktop App Installer | WindowsPackageManagerServer.exe | WindowsPackageManagerServer")]
     public void Knows_the_parts_nobody_opens(string file, string says)
     {
         Assert.True(AppParts.IsPart(@"C:\Any\" + file, Other, says));

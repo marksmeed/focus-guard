@@ -60,6 +60,7 @@ internal sealed class AppList : UserControl
 
         _dontSend.Click += (_, _) => { if (_menuApp is { } app && ItemFor(app) is { } item) SendChanged?.Invoke(this, item); };
         _notRight.Click += (_, _) => { if (_menuApp is { } app && ItemFor(app) is { } item) NotRight?.Invoke(this, item); };
+        _uninstall.Click += (_, _) => { if (_menuApp is { } app) UninstallChosen?.Invoke(this, app); };
         SetGroups(new List<AppGroup>());
     }
 
@@ -88,6 +89,10 @@ internal sealed class AppList : UserControl
     /// <summary>The parent took a program's name off the list to send, or put it back.</summary>
     public event EventHandler<FoundItem>? SendChanged;
 
+    /// <summary>Whether an app can be uninstalled from its menu.</summary>
+    public Func<SeenApp, bool> CanUninstall { get; set; } = _ => false;
+    public event EventHandler<SeenApp>? UninstallChosen;
+
     private FoundItem? ItemFor(SeenApp app) => Found is { } found && found.TryGetValue(app.Path, out var item) ? item : null;
     private NameStatus StageOf(FoundItem item) => UnknownPrograms.StageOf(item, NamesSent.On, NamesSent.From, NamesSent.Soon);
     private string NameOf(SeenApp app) => Explain != NewKind.None && ItemFor(app) is { Name.Length: > 0 } item ? item.Name : app.DisplayName;
@@ -111,7 +116,7 @@ internal sealed class AppList : UserControl
         {
             _afterChoices = new ToolStripSeparator();
             _dontSend.Text = "Don’t send this name";
-            _menu.Items.AddRange(new ToolStripItem[] { _afterChoices, _dontSend, _notRight });
+            _menu.Items.AddRange(new ToolStripItem[] { _afterChoices, _dontSend, _notRight, _uninstall });
             return;
         }
         _look = new ToolStripMenuItem(LookText);
@@ -127,6 +132,7 @@ internal sealed class AppList : UserControl
     private ToolStripSeparator _afterChoices = new();
     private readonly ToolStripMenuItem _dontSend = new();
     private readonly ToolStripMenuItem _notRight = new("Not right?");
+    private readonly ToolStripMenuItem _uninstall = new("Uninstall…");
 
     public event EventHandler? CheckedChanged;
     public event EventHandler<GroupChosenEventArgs>? GroupChosen;
@@ -301,23 +307,7 @@ internal sealed class AppList : UserControl
         }
         if (InsideGroup || e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
-            _menuApp = app;
-            if (Websites)
-            {
-                _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
-                _look.Visible = SiteListGroups.FromId(app.Path) is not null;
-            }
-            else
-            {
-                var item = ItemFor(app);
-                _dontSend.Visible = item is { Send: not null } && StageOf(item).Stage is NameStage.Due or NameStage.Off or NameStage.LeftOut;
-                _dontSend.Text = item is { LeftOut: true } ? "Send this name" : "Don’t send this name";
-                _notRight.Visible = item is not null;
-                _afterChoices.Visible = item is not null;
-            }
-            foreach (var mi in _menu.Items.OfType<ToolStripMenuItem>())
-                mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && !app.IsUnsorted && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
-                    ? Theme.BodyBold : Theme.Body;
+            PrepareMenu(app);
             var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
             _menu.Show(this, at);
             return;
@@ -325,6 +315,35 @@ internal sealed class AppList : UserControl
         if (!_checked.Add(app.Path)) _checked.Remove(app.Path);
         Invalidate(row);
         CheckedChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void PrepareMenu(SeenApp app)
+    {
+        _menuApp = app;
+        if (Websites)
+        {
+            _menu.Items[^1].Enabled = WebsitesPage.CanRemove(app);
+            _look.Visible = SiteListGroups.FromId(app.Path) is not null;
+        }
+        else
+        {
+            var item = ItemFor(app);
+            _dontSend.Visible = item is { Send: not null } && StageOf(item).Stage is NameStage.Due or NameStage.Off or NameStage.LeftOut;
+            _dontSend.Text = item is { LeftOut: true } ? "Send this name" : "Don’t send this name";
+            _notRight.Visible = item is not null;
+            _uninstall.Visible = CanUninstall(app);
+            _afterChoices.Visible = item is not null || _uninstall.Visible;
+        }
+        foreach (var mi in _menu.Items.OfType<ToolStripMenuItem>())
+            mi.Font = mi.Tag is ValueTuple<Group, string?> t && t.Item1 == app.Group && !app.IsUnsorted && (t.Item1 != Group.Scheduled || t.Item2 == app.GroupId)
+                ? Theme.BodyBold : Theme.Body;
+    }
+
+    /// <summary>The menu of an app that another list on the page shows.</summary>
+    public void ShowMenu(SeenApp app, Control by, Point rightEnd)
+    {
+        PrepareMenu(app);
+        _menu.Show(by, rightEnd, ToolStripDropDownDirection.BelowLeft);
     }
 
     /// <summary>

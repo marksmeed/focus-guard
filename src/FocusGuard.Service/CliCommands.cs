@@ -102,6 +102,7 @@ public static class CliCommands
                 SendUnknown = Value("--send-unknown") switch { "yes" => true, "no" => false, _ => null },
                 SendUnknownFrom = Value("--send-unknown") == "yes" ? DateTimeOffset.Now + UnknownPrograms.Grace : null,
                 SendSoon = Value("--send-unknown") == "yes",
+                SendSites = Value("--send-sites") switch { "yes" => true, "no" => false, _ => null },
                 HardenServices = args.Contains("--harden"),
                 ParentEmail = string.IsNullOrEmpty(email) ? null : email,
             };

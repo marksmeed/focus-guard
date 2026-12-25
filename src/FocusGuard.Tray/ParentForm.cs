@@ -118,6 +118,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _learnHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _learnButton = new("Start learning…");
     private readonly ToggleSwitch _sendUnknown = new() { Anchor = AnchorStyles.Right };
+    private readonly ToggleSwitch _sendSites = new() { Anchor = AnchorStyles.Right };
     private readonly Label _sendHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _startupHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
@@ -208,6 +209,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["now"] = BuildNowPage();
         _apps = new AppsPage(SendFoundAsync, ShowMessage);
         _apps.NotRight += async (_, item) => await NotRightAsync(item);
+        _apps.UninstallWanted += async (_, offer) => await UninstallAsync(offer);
         _apps.StartBlocking += async (_, _) => await EndLearningAsync();
         _apps.SeeNames += (_, _) => ShowPage("names");
         _apps.Handling += (_, _) => ShowPage("handling");
@@ -900,10 +902,11 @@ internal sealed class ParentForm : ChromeForm
         ShowEarlyChoices(!overrideRunning && s.Enabled ? s.Learning : null);
 
         var asks = Asks.From(s.PendingRequests);
-        _nowRequests.Visible = _hasRequests = asks.Count > 0; // Kept apart: Visible reads false while the page is hidden.
+        var waiting = asks.Count + s.SiteQuestions.Count;
+        _nowRequests.Visible = _hasRequests = waiting > 0; // Kept apart: Visible reads false while the page is hidden.
         FitNowPage();
-        _nowRequestsTitle.Text = $"Requests ({asks.Count})";
-        FillRequestRows(_nowRequestRows, asks.Take(3).ToList());
+        _nowRequestsTitle.Text = $"Requests ({waiting})";
+        FillRequestRows(_nowRequestRows, asks.Take(3).ToList(), s.SiteQuestions.Take(Math.Max(0, 3 - asks.Count)).ToList());
     }
 
     /// <summary>Everything was checked early: the parent can also start straight away, or let the days run. These go below the first button, in a taller card.</summary>
@@ -992,6 +995,98 @@ internal sealed class ParentForm : ChromeForm
         if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "Sent. Thank you.");
     }
 
+    /// <summary>One at a time, until its message is closed: the service lets one uninstaller through.</summary>
+    private bool _uninstalling;
+
+    /// <summary>Asks, opens the app's own uninstaller, and sees whether the app has gone.</summary>
+    private async Task UninstallAsync(UninstallOffer offer)
+    {
+        if (_uninstalling) { ShowMessage(false, "Another app is still being uninstalled."); return; }
+        DialogResult answer;
+        using (var ask = new UninstallDialog(offer, _apps.CanBlock(offer.App))) answer = ask.ShowDialog(this);
+        if (IsDisposed || IsLocked) return;
+        if (answer == DialogResult.Retry) { await _apps.BlockAsync(offer.App); return; }
+        if (answer != DialogResult.Yes) return;
+        _uninstalling = true;
+        try { await UninstallNowAsync(offer); }
+        finally { _uninstalling = false; }
+    }
+
+    private async Task UninstallNowAsync(UninstallOffer offer)
+    {
+        var program = offer.Program;
+        var begun = await SendFoundAsync(new IpcRequest { Command = IpcCommands.Uninstalling, ItemName = offer.Name, ExePath = program.Package is null && !program.ByLauncher ? program.File : null });
+        if (IsDisposed) return;
+        if (!begun.Ok || begun.UninstallId is not { } id) { ShowMessage(false, begun.Error ?? "The uninstaller couldn’t be opened."); return; }
+        System.Diagnostics.Process? process = null;
+        string? error = null;
+        // Not on this thread: it waits for as long as Windows' question about changes to the PC is open.
+        try { process = await Task.Run(() => InstalledPrograms.Start(program)); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { error = ex.Message; }
+        if (process is null)
+        {
+            await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallEnded, UninstallId = id, Enabled = false });
+            if (!IsDisposed) ShowMessage(false, error is null ? $"{offer.Name} is still on this PC. Nothing was changed." : $"Its uninstaller couldn’t be opened: {error}");
+            return;
+        }
+        int? number = null;
+        try { number = process.Id; } catch (InvalidOperationException) { } // One that was already running took it over.
+        if (program.Package is null && number is not null) await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallStarted, UninstallId = id, ProcessId = number });
+
+        var gone = WaitUntilGoneAsync(program, process, id);
+        if (!IsDisposed && !IsLocked && !gone.IsCompleted)
+        {
+            using var waiting = UninstallNews.Waiting(offer);
+            waiting.Shown += async (_, _) => { await gone; if (!waiting.IsDisposed) waiting.Close(); };
+            waiting.ShowDialog(this);
+        }
+        // The parent may have closed that while the uninstaller is still open, and the panel may have locked.
+        if (!gone.IsCompleted)
+        {
+            if (!IsDisposed && !IsLocked) ShowMessage(true, $"{offer.Name} is still on this PC. If its uninstaller is open, you can finish it.");
+            _ = LookAgainAsync();
+            return;
+        }
+        var hasGone = await gone;
+        if (IsDisposed || IsLocked) return;
+        await _apps.LoadAsync();
+        if (IsDisposed || IsLocked) return;
+        if (!hasGone) { ShowMessage(false, $"{offer.Name} is still on this PC."); return; }
+        using var news = UninstallNews.Gone(offer);
+        news.ShowDialog(this);
+
+        // Quietly, and only if it did go: the parent has moved on.
+        async Task LookAgainAsync()
+        {
+            if (await gone && !IsDisposed && !IsLocked) await _apps.LoadAsync();
+        }
+    }
+
+    /// <summary>Looks at Windows' list until the app has gone, and tells the service. It goes on when the panel has locked.</summary>
+    private static async Task<bool> WaitUntilGoneAsync(InstalledProgram program, System.Diagnostics.Process process, string id)
+    {
+        using var started = process;
+        for (var until = DateTime.UtcNow + UninstallWatch.Longest; DateTime.UtcNow < until; await Task.Delay(1000))
+        {
+            // Many uninstallers end at once and leave the work to a copy, so only for a Store app does the end mean that it is over.
+            var over = program.Package is not null && HasExited(process);
+            if (await Task.Run(() => InstalledPrograms.HasGone(program)))
+            {
+                await Task.Delay(2000); // Its files often go last.
+                await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallEnded, UninstallId = id, Enabled = true });
+                return true;
+            }
+            if (over) return false;
+        }
+        return false;
+    }
+
+    private static bool HasExited(System.Diagnostics.Process process)
+    {
+        try { return process.HasExited; }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
+    }
+
     // ---------- Requests ----------
 
     private Control BuildRequestsPage()
@@ -1003,18 +1098,18 @@ internal sealed class ParentForm : ChromeForm
 
     private readonly LeftOut _leftOut = new();
 
-    private void FillRequestRows(FlowLayoutPanel panel, List<Ask> asks)
+    private void FillRequestRows(FlowLayoutPanel panel, List<Ask> asks, List<SiteQuestion> questions)
     {
-        var key = string.Join("|", asks.SelectMany(a => a.Items).Select(r => $"{r.RuleId}:{r.Minutes}:{r.At:O}"));
+        var key = string.Join("|", asks.SelectMany(a => a.Items).Select(r => $"{r.RuleId}:{r.Minutes}:{r.At:O}").Concat(questions.Select(q => $"{q.Site}?{q.GroupName}")));
         if (panel.Tag as string == key) return; // Unchanged: don't rebuild under the mouse.
         panel.Tag = key;
         panel.SuspendLayout();
         foreach (var c in panel.Controls.Cast<Control>().ToList()) c.Dispose(); // A copy: disposing removes them from the list.
         panel.Controls.Clear();
-        if (asks.Count == 0 && panel == _requestRows)
+        if (asks.Count + questions.Count == 0 && panel == _requestRows)
             panel.Controls.Add(new EmptyStatePanel(Theme.Glyph.Inbox, "No requests right now",
                 "When your child asks for more time, the request shows here and you can allow it or say no.") { Size = EmptySize(panel) });
-        else if (asks.Count == 0)
+        else if (asks.Count + questions.Count == 0)
             panel.Controls.Add(Theme.Label("No requests right now. When your child asks for more time it shows here.", Theme.Body, Theme.TextSecondary));
         foreach (var ask in asks)
         {
@@ -1042,11 +1137,30 @@ internal sealed class ParentForm : ChromeForm
             }
             var r = ask.Items[0];
             var path = (RuleEngine.IsUnlisted(r.RuleId) ? SeenUnlisted(r.RuleId) : _allSeen.FirstOrDefault(a => a.RuleId == r.RuleId))?.Path ?? "";
-            var row = new RequestRow(r, path) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+            var row = new RequestRow(r, path, IsSite(r.RuleId)) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
             Task AllowOne(object? time) => StartOverrideAsync(OverrideKind.UnlockItem, new List<string> { r.RuleId }, r.ItemName, time);
             row.Allow += async (_, _) => await AllowOne(r.Minutes);
             row.ChangeTime += (_, _) => ShowTimeMenu(row.TimeButton, r.ItemName, r.Minutes, AllowOne);
             row.Decline += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.DeclineRequest, RuleId = r.RuleId }, $"Request for {r.ItemName} turned down.");
+            row.See += (_, _) =>
+            {
+                using var window = new SitePreviewWindow(r.ItemName, () => SendChecked(new IpcRequest { Command = IpcCommands.PreviewSite, RuleId = r.RuleId, Pin = _pin }));
+                window.ShowDialog(this);
+            };
+            panel.Controls.Add(row);
+        }
+        foreach (var q in questions)
+        {
+            var row = new SiteQuestionRow(q) { Width = Math.Max(300, panel.ClientSize.Width - 8) };
+            row.Allow += async (_, _) => await SendAsync(
+                new IpcRequest { Command = IpcCommands.SetSiteGroup, Site = q.Site, Group = q.GroupId is null ? Group.Always : Group.Scheduled, GroupId = q.GroupId },
+                q.GroupName is { } times ? $"{q.Site} can be opened at {times} times." : $"{q.Site} is always allowed.");
+            row.Keep += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.DismissSite, Site = q.Site }, $"{q.Site} stays blocked.");
+            row.See += (_, _) =>
+            {
+                using var window = new SitePreviewWindow(q.Site, () => SendChecked(new IpcRequest { Command = IpcCommands.PreviewSite, Site = q.Site, Pin = _pin }));
+                window.ShowDialog(this);
+            };
             panel.Controls.Add(row);
         }
         panel.ResumeLayout();
@@ -1071,6 +1185,8 @@ internal sealed class ParentForm : ChromeForm
         return menu;
     }
 
+    private bool IsSite(string ruleId) => SiteNames.FromId(ruleId) is not null || _last?.Rules.Any(x => x.Id == ruleId && x.Kind == RuleKind.Site) == true;
+
     private static Size EmptySize(Control panel) => new(Math.Max(300, panel.ClientSize.Width - 8), Math.Max(240, panel.ClientSize.Height - 8));
 
     private static void ResizeRows(object? sender, EventArgs e)
@@ -1078,7 +1194,7 @@ internal sealed class ParentForm : ChromeForm
         if (sender is not FlowLayoutPanel p) return;
         foreach (Control c in p.Controls)
         {
-            if (c is RequestRow or AskRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
+            if (c is RequestRow or AskRow or SiteQuestionRow) c.Width = Math.Max(300, p.ClientSize.Width - 8);
             else if (c is EmptyStatePanel) c.Size = EmptySize(p);
         }
     }
@@ -1151,6 +1267,38 @@ internal sealed class ParentForm : ChromeForm
         sendGrid.Controls.Add(sendText, 0, 0);
         sendGrid.Controls.Add(_sendUnknown, 1, 0);
         sendCard.Controls.Add(sendGrid);
+
+        var sitesCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var sitesGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        sitesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        sitesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var sitesText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        sitesText.Controls.Add(Theme.Label("Look up unknown websites", Theme.CardTitle));
+        var sitesHint = Theme.Label("Sends the name of a website FocusGuard doesn’t know, such as example.com, so it can be looked up. If it turns out to be a kind you block, it closes by itself. If it looks fine, you’re asked whether to allow it. " +
+            "The page and what was searched for are never sent, and we are never told your child’s name or your PC’s name.", Theme.Body, Theme.TextSecondary);
+        sitesHint.MaximumSize = new Size(520, 0);
+        sitesText.Controls.Add(sitesHint);
+        var seeSites = new LinkLabel { Text = "See the names", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Margin = new Padding(3, 4, 3, 0), AccessibleName = "See the names of the websites that were sent" };
+        seeSites.LinkClicked += async (_, _) =>
+        {
+            var response = await SendChecked(new IpcRequest { Command = IpcCommands.SitesSent, Pin = _pin });
+            if (IsDisposed || IsLocked) return;
+            if (response.SentSites is not { } sent) { ShowMessage(false, response.Error ?? "That didn’t work. Try again."); return; }
+            using var dialog = new SentSitesDialog(sent);
+            dialog.ShowDialog(this);
+        };
+        sitesText.Controls.Add(seeSites);
+        _sendSites.AccessibleName = "Look up unknown websites";
+        _sendSites.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = _last.SendSites != true;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetSendSites, Enabled = on },
+                !on ? "No more names of websites will be sent." : _last.WebsitesOn ? "Turned on." : "Turned on. It starts when you turn website rules on, on the Websites page.");
+        };
+        sitesGrid.Controls.Add(sitesText, 0, 0);
+        sitesGrid.Controls.Add(_sendSites, 1, 0);
+        sitesCard.Controls.Add(sitesGrid);
 
         var pinCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var pinGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
@@ -1274,10 +1422,10 @@ internal sealed class ParentForm : ChromeForm
         appsCard.Controls.Add(appsGrid);
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, 116),
-            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sitesCard, SizeType.Absolute, 172), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(764));
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(924));
         return page;
     }
 
@@ -1579,6 +1727,7 @@ internal sealed class ParentForm : ChromeForm
             : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
         _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");
         _sendUnknown.Checked = status.SendUnknown == true;
+        _sendSites.Checked = status.SendSites == true;
         _sendHint.Text = "Sends us each program’s name, maker, version, product name, original file name, folder names, what opens it and its file fingerprint, but never whose PC it is." +
             (status is { SendUnknown: true, SendUnknownFrom: { } from } && from > DateTimeOffset.Now ? $" Nothing is sent before {Format.When(from)}." : "");
         ShowGroups(status.Groups);
@@ -1587,8 +1736,8 @@ internal sealed class ParentForm : ChromeForm
         _holidays.ShowStatus(status);
         _phones.ShowStatus(status);
         var asks = Asks.From(status.PendingRequests);
-        FillRequestRows(_requestRows, asks);
-        foreach (var item in _nav) if (item.Key == "requests") item.Badge = asks.Count;
+        FillRequestRows(_requestRows, asks, status.SiteQuestions);
+        foreach (var item in _nav) if (item.Key == "requests") item.Badge = asks.Count + status.SiteQuestions.Count;
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
@@ -2361,7 +2510,13 @@ internal sealed class ParentForm : ChromeForm
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Resize(); Invalidate(); }
 
-        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + 32;
+        private bool _tight;
+        /// <summary>With less space beside the text, for a narrow window.</summary>
+        public bool Tight { get => _tight; set { if (_tight == value) return; _tight = value; Margin = new Padding(0, 0, value ? 5 : 8, 0); Resize(); Invalidate(); } }
+        /// <summary>The width with its margin when it isn't tight.</summary>
+        public int FullWidth => TextRenderer.MeasureText(Text, Theme.Body).Width + 32 + 8;
+
+        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + (_tight ? 18 : 32);
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -2414,7 +2569,8 @@ internal sealed class ParentForm : ChromeForm
 
     private sealed class RequestRow : Panel
     {
-        public RequestRow(TimeRequest r, string path)
+        /// <param name="isSite">It is about one website, whose front page can be looked at first.</param>
+        public RequestRow(TimeRequest r, string path, bool isSite = false)
         {
             Height = 52;
             BackColor = Theme.CardBg;
@@ -2428,18 +2584,32 @@ internal sealed class ParentForm : ChromeForm
             pic.Paint += (_, e) => e.Graphics.DrawImage(AppIcons.Soon(path, r.ItemName, pic), pic.ClientRectangle);
             var name = Theme.Label(r.ItemName, Theme.BodyBold);
             name.Location = new Point(48, 15);
-            var detail = Theme.Label($" · {r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
+            var detail = Theme.Label($"{(isSite ? "" : " · ")}{r.Minutes} min · asked {r.At.ToLocalTime():HH:mm}", Theme.Body, Theme.TextSecondary);
             var nameSize = name.PreferredSize;
             (name.AutoSize, name.AutoEllipsis) = (false, true);
-            Controls.AddRange(new Control[] { pic, name, detail, allow, TimeButton, decline });
+            var see = new LinkLabel { Text = "See the page", AutoSize = true, Visible = isSite, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, AccessibleName = $"See the front page of {r.ItemName}" };
+            see.LinkClicked += (_, _) => See?.Invoke(this, EventArgs.Empty);
+            Controls.AddRange(new Control[] { pic, name, detail, see, allow, TimeButton, decline });
             Layout += (_, _) =>
             {
-                decline.Location = new Point(Width - decline.Width - 4, 9);
-                TimeButton.Location = new Point(decline.Left - TimeButton.Width - 8, 9);
-                allow.Location = new Point(TimeButton.Left - allow.Width - 8, 9);
+                var top = isSite ? (Height - decline.Height) / 2 : 9;
+                decline.Location = new Point(Width - decline.Width - 4, top);
+                TimeButton.Location = new Point(decline.Left - TimeButton.Width - 8, top);
+                allow.Location = new Point(TimeButton.Left - allow.Width - 8, top);
                 // A long name is cut short, never the time or the buttons.
-                name.Size = new Size(Math.Clamp(allow.Left - 8 - detail.Width - name.Left, 40, nameSize.Width), nameSize.Height);
-                detail.Location = new Point(name.Right, 15);
+                var room = allow.Left - 8 - name.Left;
+                name.Size = new Size(Math.Clamp(isSite ? room : room - detail.Width, 40, nameSize.Width), nameSize.Height);
+                if (!isSite)
+                {
+                    detail.Location = new Point(name.Right, 15);
+                    return;
+                }
+                // A website has its page to see as well, so the time goes on a second line.
+                name.Top = 10;
+                pic.Top = (Height - pic.Height) / 2;
+                detail.Location = new Point(48, 32);
+                see.Location = detail.Width + 4 + see.Width <= room ? new Point(detail.Right + 4, 32) : new Point(48, detail.Bottom + 3);
+                Height = Math.Max(64, see.Bottom + 11);
             };
             Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
         }
@@ -2448,6 +2618,47 @@ internal sealed class ParentForm : ChromeForm
         public event EventHandler? Allow;
         public event EventHandler? ChangeTime;
         public event EventHandler? Decline;
+        public event EventHandler? See;
+    }
+
+    /// <summary>A website that was looked up, looks fine and is blocked: "Allow it?"</summary>
+    private sealed class SiteQuestionRow : Panel
+    {
+        public SiteQuestionRow(SiteQuestion q)
+        {
+            Height = 64;
+            BackColor = Theme.CardBg;
+            Margin = new Padding(0, 0, 0, 2);
+            var allow = new FlatButton(q.GroupName is { } times ? $"Allow at {times} times" : "Allow", FlatButton.Kind.Primary);
+            var keep = new FlatButton("Keep it blocked");
+            allow.Click += (_, _) => Allow?.Invoke(this, EventArgs.Empty);
+            keep.Click += (_, _) => Keep?.Invoke(this, EventArgs.Empty);
+            var icon = new GlyphBadge(32) { Location = new Point(4, 16) };
+            icon.Set(Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight);
+            var name = new Label { Text = $"Allow {q.Site}?", Font = Theme.BodyBold, ForeColor = Theme.Text, AutoSize = false, AutoEllipsis = true, UseMnemonic = false, Location = new Point(48, 10), Height = 22 };
+            var about = new Label { Text = q.About, Font = Theme.Body, ForeColor = Theme.TextSecondary, AutoSize = true, UseMnemonic = false, Location = new Point(48, 32) };
+            var see = new LinkLabel { Text = "See the page", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, AccessibleName = $"See the front page of {q.Site}" };
+            see.LinkClicked += (_, _) => See?.Invoke(this, EventArgs.Empty);
+            Controls.AddRange(new Control[] { icon, name, about, see, allow, keep });
+            Layout += (_, _) =>
+            {
+                keep.Location = new Point(Width - keep.Width - 4, (Height - keep.Height) / 2);
+                allow.Location = new Point(keep.Left - allow.Width - 8, keep.Top);
+                icon.Top = (Height - icon.Height) / 2;
+                // The name gets the whole line, because it is what the parent is deciding about.
+                var room = Math.Max(60, allow.Left - 56);
+                name.Width = room;
+                about.MaximumSize = new Size(room, 0);
+                var beside = about.Right + 4 + see.Width <= 48 + room;
+                see.Location = beside ? new Point(about.Right + 4, about.Top) : new Point(48, about.Bottom + 3);
+                Height = Math.Max(64, see.Bottom + 11);
+            };
+            Paint += (_, e) => { using var pen = new Pen(Theme.Border); e.Graphics.DrawLine(pen, 0, Height - 1, Width, Height - 1); };
+        }
+
+        public event EventHandler? Allow;
+        public event EventHandler? Keep;
+        public event EventHandler? See;
     }
 
     /// <summary>Several apps asked for in one go, each with a tick so the parent can leave some out.</summary>

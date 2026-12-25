@@ -328,6 +328,12 @@ Check 'Other browsers: Chrome stays open' 1 { HasTab 'Welcome - Real other.test'
 
 Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
 Check 'On: policies are written' 5 { Test-Path $blockKey }
+function SafeSetting([string] $name) { (Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome' -ErrorAction SilentlyContinue)?.GetValue($name) }
+Check 'Safe search: on with the website rules' 10 { (SafeSetting 'ForceGoogleSafeSearch') -eq 1 -and (SafeSetting 'ForceYouTubeRestrict') -eq 1 -and (Get-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Edge').GetValue('ForceBingSafeSearch') -eq 2 }
+Send @{ command = 'setSafeSearch'; enabled = $false } | Out-Null
+Check 'Safe search: a parent can turn it off' 10 { $null -eq (SafeSetting 'ForceGoogleSafeSearch') }
+Send @{ command = 'setSafeSearch'; enabled = $true } | Out-Null
+Check 'Safe search: and on again' 10 { (SafeSetting 'ForceGoogleSafeSearch') -eq 1 }
 Check 'On: what the PC already blocked stays blocked' 5 { $key = Get-Item $ownList; $key.ValueCount -gt 5 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'already-blocked.test' }) }
 Check 'On: an open unlisted page counts as blocked and is closed' 60 { HasTab 'other.test' }
 Open "http://www.school.test:$port/"
@@ -437,10 +443,37 @@ function Sites { (Send @{ command = 'status' }).status.siteLists }
 # A page that hasn't loaded has its address as its title. A real title can start with the site's name too.
 function OpenPage([string] $site) { [bool](Tabs | Where-Object { $_.url -match "^https?://([a-z0-9-]+\.)*$([regex]::Escape($site))/" -and $_.title -and $_.title -notmatch "^(www\.)?$([regex]::Escape($site))(/|$)" }) }
 function BlockedPage([string] $site) { [bool](Tabs | Where-Object { $_.title -match "^(www\.)?$([regex]::Escape($site))$" }) }
+function InPage([string] $url, [string] $script) { Write-Host "      $(FromPage $url $script)" }
+function FromPage([string] $url, [string] $script) {
+    $tab = Tabs | Where-Object { $_.url -like $url } | Select-Object -First 1
+    if (-not $tab) { return "no tab at $url" }
+    $socket = New-Object System.Net.WebSockets.ClientWebSocket
+    try {
+        $none = [Threading.CancellationToken]::None
+        $socket.ConnectAsync($tab.webSocketDebuggerUrl, $none).Wait(5000) | Out-Null
+        $bytes = [Text.Encoding]::UTF8.GetBytes((@{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5))
+        $socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $none).Wait(5000) | Out-Null
+        $answer = New-Object byte[] 65536
+        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($answer), $none)
+        if ($got.Wait(5000)) { [Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count) }
+    }
+    finally { $socket.Dispose() }
+}
 Check 'Groups: the lists are downloaded' 120 { -not (Sites | Where-Object count -eq 0) }
 Sites | ForEach-Object { Write-Host "      $($_.name): $($_.group) $($_.groupName), $($_.count) websites" }
 $chromeKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome'
-Check 'Groups: nothing to check while unlisted sites are blocked' 5 { -not (Get-Item $chromeKey).GetValue('ProxySettings') }
+Check 'Groups: nothing to check while unlisted sites are blocked' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '/safe\.pac' }
+# The picture a parent gets of a website that is blocked here. It opens in a browser nobody sees, which these rules must leave alone.
+function Preview([string] $address) {
+    $made = (Send @{ command = 'previewSite'; site = $address }).preview
+    if ($made.picture) { Write-Host "SHOT preview-$($made.site) $($made.picture)" } else { Write-Host "      no picture of ${address}: $($made.problem)" }
+    $made
+}
+Check 'Preview: a picture of a blocked website is made' 100 { (Preview 'https://www.iana.org/').picture }
+Check 'Preview: another one' 100 { (Preview 'https://example.com/').picture }
+Check 'Preview: none of a gambling website' 1 { $made = Preview 'https://www.bet365.com/'; $made.problem -and -not $made.picture }
+Check 'Preview: the website itself stays blocked' 40 { Open 'https://www.iana.org/'; Start-Sleep 3; BlockedPage 'iana.org' }
+Check 'Preview: its browser and files are gone afterwards' 60 { -not (Get-ChildItem (Join-Path $env:LOCALAPPDATA 'FocusGuard\Preview') -ErrorAction SilentlyContinue) }
 $allDay = @(@{ days = @(0..6); start = '00:00:00'; end = '00:00:00' })
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; schedule = $allDay } } | Out-Null
 Start-Sleep 10 # The hidden tab from before is being blocked.
@@ -450,10 +483,22 @@ Send @{ command = 'saveGroup'; appGroup = @{ id = 'games'; name = 'Games'; sched
 # Social starts with after-school times, which this test can run in.
 Send @{ command = 'saveGroup'; appGroup = @{ id = 'social'; name = 'Social'; schedule = @() } } | Out-Null
 Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
-Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1' }
+Check 'Groups: the browser is told to check' 5 { (Get-Item $chromeKey).GetValue('ProxySettings') -match '127\.0\.0\.1.*(?<!/safe)\.pac' }
 Start-Sleep 10
 Open 'https://example.com/'
 Check 'Groups: a site on no list opens' 30 { OpenPage 'example.com' }
+Open 'https://www.google.com/search?q=volcano'
+Check 'Safe search: Google is told to be safe' 30 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/.*safe(=|%3D)active' } }
+foreach ($search in 'www.bing.com/search?q=volcano', 'duckduckgo.com/?q=volcano') {
+    $engine = $search.Split('/')[0]
+    Open "https://$search"
+    Check "Safe search: $engine opens at its safe address" 40 { OpenPage ($engine -replace '^www\.') }
+    Check "Safe search: $engine shows results" 60 { (FromPage "https://$engine/*" "document.body.innerText.length > 800") -match 'true' }
+    InPage "https://$engine/*" "document.title + ' | ' + document.body.innerText.replace(/\s+/g, ' ').slice(0, 700)"
+}
+Shot 'safe-search'
+Open 'https://html.duckduckgo.com/html/?q=volcano'
+Check 'Safe search: an address without a safe one is blocked' 30 { BlockedPage 'html.duckduckgo.com' }
 Open 'https://www.bet365.com/'
 Check 'Groups: a gambling site is blocked' 30 { BlockedPage 'bet365.com' }
 Shot 'group-blocked'
@@ -487,21 +532,6 @@ Check 'Groups: the lists are kept when FocusGuard restarts' 20 { -not (Sites | W
 Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
 $aiSettings = @{ GeminiSettings = 1; AIModeSettings = 1; SearchContentSharingSettings = 1; HelpMeWriteSettings = 2 }
 function AiButtonsOff { $key = Get-Item $chromeKey; -not ($aiSettings.Keys | Where-Object { $key.GetValue($_) -ne $aiSettings[$_] }) }
-function InPage([string] $url, [string] $script) {
-    $tab = Tabs | Where-Object { $_.url -like $url } | Select-Object -First 1
-    if (-not $tab) { Write-Host "      no tab at $url"; return }
-    $socket = New-Object System.Net.WebSockets.ClientWebSocket
-    try {
-        $none = [Threading.CancellationToken]::None
-        $socket.ConnectAsync($tab.webSocketDebuggerUrl, $none).Wait(5000) | Out-Null
-        $bytes = [Text.Encoding]::UTF8.GetBytes((@{ id = 1; method = 'Runtime.evaluate'; params = @{ expression = $script; returnByValue = $true } } | ConvertTo-Json -Compress -Depth 5))
-        $socket.SendAsync([ArraySegment[byte]]::new($bytes), 'Text', $true, $none).Wait(5000) | Out-Null
-        $answer = New-Object byte[] 65536
-        $got = $socket.ReceiveAsync([ArraySegment[byte]]::new($answer), $none)
-        if ($got.Wait(5000)) { Write-Host "      $([Text.Encoding]::UTF8.GetString($answer, 0, $got.Result.Count))" }
-    }
-    finally { $socket.Dispose() }
-}
 function AiModeShowing { [bool](Tabs | Where-Object { $_.url -match 'google\.com/search\?.*udm=50' -and $_.title -notmatch '^(www\.)?google\.com' }) }
 Start-Sleep 8
 Check 'AI: the browser''s own AI buttons are left alone at other times' 10 { $null -eq (Get-Item $chromeKey).GetValue('GeminiSettings') }
@@ -610,6 +640,7 @@ Start-Sleep 4
 StartBrowser $edge 9333 @("http://other.test:$port/")
 Check 'Edge: an unlisted site is blocked' 40 { HasTab 'other.test' }
 Write-Host "      tab names: $(TabNames)"
+Start-Sleep 4 # FocusGuard reloads the blocked page once. A tab opened at that very moment would get the reload instead and stay empty.
 # Opened as a child would, so its tab is the one showing. (A tab never looked at is dealt with when it is.)
 Open "http://video.test:$port/"
 Check 'Edge: a site opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
@@ -640,8 +671,54 @@ Check 'Locked for two minutes: the browser stays open' 1 { @(Tabs).Count -ge $ta
 Check 'Tampering: ending the tray again and again closes the browser' 90 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force; -not (Get-Process msedge -ErrorAction SilentlyContinue | Where-Object MainWindowTitle) }
 Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
 
+# Google without AI answers. Our own extension isn't in the store yet, so the workflow puts another one's id in the list, one of Google's own.
+$forced = 'aapbdbdomjkkjkaonfhkkikfgjllcleb'
+$installKey = 'HKLM:\SOFTWARE\Policies\Google\Chrome\ExtensionInstallForcelist'
+$forcedKey = "HKLM:\SOFTWARE\Policies\Google\Chrome\3rdparty\extensions\$forced\policy"
+function ForcedInstalled { [bool](Get-ChildItem (Join-Path $userData "Default\Extensions\$forced") -ErrorAction SilentlyContinue) }
+New-Item $installKey -Force | Out-Null
+Set-ItemProperty $installKey -Name 1 -Value 'ghbmnnjooekpmoecnnnilnnbdlolhkhi' # An extension this PC installs by itself, which has to stay.
+Send @{ command = 'setSiteDefault'; group = 'Always' } | Out-Null
+Send @{ command = 'setNoAiAnswers'; enabled = $true } | Out-Null
+Check 'No AI answers: Chrome is told to install the extension, beside the PC''s own' 10 { $key = Get-Item $installKey; $key.ValueCount -eq 2 -and ($key.GetValueNames() | Where-Object { $key.GetValue($_) -like "$forced;*" }) }
+Check 'No AI answers: the extension''s own switch is set' 5 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
+Check 'No AI answers: Incognito and Guest windows are off' 5 { (SafeSetting 'IncognitoModeAvailability') -eq 1 -and (SafeSetting 'BrowserGuestModeEnabled') -eq 0 }
+StartBrowser $chrome 9225 @('https://example.com/')
+# Chrome's own profiles are where FocusGuard looks for the extension, so they get one too, in a window of their own.
+$ownData = Join-Path $env:LOCALAPPDATA 'Google\Chrome\User Data'
+Check 'No AI answers: Google''s results are blocked until the extension is there' 5 { $key = Get-Item $blockKey; $key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'www.google.com' } }
+function PlainAllowed { $key = Get-Item 'HKLM:\SOFTWARE\Policies\Google\Chrome\URLAllowlist'; [bool]($key.GetValueNames() | Where-Object { $key.GetValue($_) -eq 'www.google.com/search' }) }
+if (-not (Test-Path (Join-Path $ownData "Default\Extensions\$forced"))) { Check 'No AI answers: and not allowed yet' 1 { -not (PlainAllowed) } }
+Start-Process $chrome @('--no-first-run', '--no-default-browser-check', 'about:blank')
+Check 'No AI answers: Google opens once the extension is there' 90 { PlainAllowed }
+Check 'No AI answers: Chrome opens' 30 { OpenPage 'example.com' }
+Check 'No AI answers: Chrome installs the extension by itself' 90 { ForcedInstalled }
+Open 'https://www.bing.com/search?q=volcano'
+Check 'No AI answers: Bing''s results are blocked' 30 { BlockedPage 'bing.com' }
+Open 'https://www.google.com/search?q=volcano'
+Check 'No AI answers: Google opens in Chrome' 40 { Tabs | Where-Object { $_.url -match '^https://www\.google\.com/' -and $_.title -and $_.title -notmatch '^(www\.)?google\.com$' } }
+Set-ItemProperty (Split-Path $installKey) -Name ExtensionSettings -Value "{`"$forced`":{`"installation_mode`":`"blocked`"}}"
+Check 'No AI answers: changed settings for extensions are put right' 5 { (SafeSetting 'ExtensionSettings') -match 'force_installed' -and (SafeSetting 'ExtensionSettings') -notmatch 'blocked' }
+Remove-ItemProperty $forcedKey -Name WebResultsOnly
+Check 'No AI answers: a deleted setting comes back' 5 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
+& $browser "--user-data-dir=$userData" --incognito 'https://example.org/'
+Start-Sleep 5
+Shot 'incognito'
+Write-Host "      tabs: $(Tabs | ForEach-Object { "$($_.url) [$($_.title)]" })"
+Send @{ command = 'setNoAiAnswers'; enabled = $false } | Out-Null
+Check 'No AI answers: turning it off puts back what the PC had' 10 { $key = Get-Item $installKey; $key.ValueCount -eq 1 -and $key.GetValue('1') -like 'ghbm*' -and $null -eq (SafeSetting 'IncognitoModeAvailability') -and $null -eq (SafeSetting 'ExtensionSettings') -and $null -eq (Get-Item $forcedKey -ErrorAction SilentlyContinue)?.GetValue('WebResultsOnly') }
+Check 'No AI answers: Chrome takes the extension out again' 60 { -not (ForcedInstalled) }
+Send @{ command = 'setNoAiAnswers'; enabled = $true } | Out-Null # Left on, so that removal has something to put back.
+Check 'No AI answers: and on again' 10 { (Get-Item $forcedKey).GetValue('WebResultsOnly') -eq 1 }
+Get-Process chrome, msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+# Edge can't have the extension on a home PC.
+StartBrowser $edge 9335 @('https://www.google.com/search?q=volcano')
+Check 'No AI answers: Edge doesn''t search Google' 40 { BlockedPage 'google.com' }
+Get-Process msedge -ErrorAction SilentlyContinue | Stop-Process -Force
+
 & (Join-Path $Build 'uninstall.ps1') -Pin $pin
 Check 'Removal: no policies are left behind' 10 { -not (Test-Path $blockKey) }
+Check 'Removal: the extension''s settings are gone' 5 { (Get-Item $installKey).ValueCount -eq 1 -and $null -eq (Get-Item $forcedKey -ErrorAction SilentlyContinue)?.GetValue('WebResultsOnly') -and $null -eq (SafeSetting 'IncognitoModeAvailability') }
 Check 'Removal: the PC''s own list is back' 5 { HasOwnList }
 Check 'Removal: the PC''s own setting for Edge''s game is back' 5 { (EdgeGame) -eq 1 }
 Check 'Removal: the PC''s own proxy setting is back' 5 { (EdgeProxy) -eq '{"ProxyMode":"direct"}' }

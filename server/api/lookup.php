@@ -2,6 +2,7 @@
 // FocusGuard: for the look-up that finds out what unknown programs do (see lookups.php). It needs a password.
 //   GET              Names nobody has looked up yet, up to 20, and how many there are in all.
 //   POST             Answers. They are checked, saved in fg-programs/answers.json and signed for the PCs.
+//   GET, POST ?sites   The same for websites: their names, and one word for the kind of each (see site-lookups.php).
 //   POST ?list=...   A newer version of a list that was already signed with FocusGuard's own key, to put on the website.
 //
 // The names were written by whoever sent them, so neither they nor the answers are trusted: an answer is a description and
@@ -11,6 +12,7 @@
 // takes it out of answers.json.
 
 require __DIR__ . '/lookups.php';
+require __DIR__ . '/site-lookups.php';
 
 const AT_ONCE = 20;
 const MOST_PUBLISHED = 3000;    // The newest ones. PCs refuse a file over 2 MB.
@@ -32,6 +34,7 @@ $settings = lookupSettings();
 // Some hosting takes "Authorization" away before PHP sees it.
 $given = $_SERVER['HTTP_X_LOOKUP_PASSWORD'] ?? preg_replace('/^Bearer /', '', $_SERVER['HTTP_AUTHORIZATION'] ?? '');
 if (empty($settings['password_sha256']) || !hash_equals(strtolower($settings['password_sha256']), hash('sha256', $given))) reply(403, ['error' => 'Wrong password']);
+if (isset($_GET['sites'])) answerSiteLookup();
 
 if ($_SERVER['REQUEST_METHOD'] === 'GET') {
     $left = unanswered();

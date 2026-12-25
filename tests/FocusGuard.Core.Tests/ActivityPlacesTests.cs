@@ -23,6 +23,10 @@ public class ActivityPlacesTests
         Assert.Equal(new[] { (SettingPage.GroupTimes, "social"), (SettingPage.App, (string?)"WhatsApp.Root") }, Places(Closed("WhatsApp.Root", reason)));
 
     [Fact]
+    public void AWebsitePutInAGroupLeadsToItsRow() =>
+        Assert.Equal(new[] { (SettingPage.Website, (string?)"YouTube") }, Places(new(Now, ActivityType.Sorted, "YouTube", "Put in Games")));
+
+    [Fact]
     public void TheWordsAreTheOnesTheRulesUse()
     {
         // A group with no times is always outside them.

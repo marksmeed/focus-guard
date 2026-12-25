@@ -47,6 +47,9 @@ public sealed record AiSites
     [JsonPropertyName("helpers")] public List<AiHelper> Helpers { get; init; } = new();
     [JsonPropertyName("apps")] public List<AiApp> Apps { get; init; } = new();
 
+    /// <summary>Our browser extension's id in Chrome's store (see <see cref="NoAiAnswers"/>), once it is there.</summary>
+    [JsonPropertyName("extension")] public string? Extension { get; init; }
+
     [JsonIgnore] public IEnumerable<string> Sites => Helpers.SelectMany(h => h.Sites);
 
     private static readonly Lazy<AiSites> LazyBuiltIn = new(LoadBuiltIn);
@@ -113,6 +116,7 @@ public sealed record AiSites
         if (list.Sites.FirstOrDefault(s => s is null || SiteNames.FromAddress(s) != SiteNames.HostOf(s) || SiteNames.Key(s) != s) is { } bad) throw new InvalidDataException($"Not a website: '{bad}'.");
         if (list.Apps.Any(a => a is not { Name.Length: > 0 } || a.Names is null || a.ExeNames is null || a.Packages is null || a.SignedBy is null || !a.Packages.All(StartupApps.IsPackageFamily) || a.SignedBy.Any(s => s is not { Length: >= 6 } || !s.StartsWith("O=", StringComparison.Ordinal)) || a.Names.Concat(a.ExeNames).Any(n => n is not { Length: >= 4 })))
             throw new InvalidDataException("Not a program.");
+        if (list.Extension is not null && !NoAiAnswers.IsId(list.Extension)) throw new InvalidDataException("Not an extension.");
         return list;
     }
 }

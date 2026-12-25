@@ -142,9 +142,14 @@ internal sealed class ActivityList : UserControl
         return null;
     }
 
-    private Rectangle UndoArea(int top) => new(ContentWidth - 76 - ArrowWidth - UndoWidth, top + (RowHeight - 28) / 2, UndoWidth, 28);
+    /// <summary>"Undo", or for a website that FocusGuard put in a group, what the parent says about it.</summary>
+    private static string UndoText(ActivityEntry entry) => entry.NotThis ?? "Undo";
 
-    private ActivityEntry? UndoAt(Point at) => EntryAt(at.Y) is { Entry.CanUndo: true } row && UndoArea(row.Top).Contains(at) ? row.Entry : null;
+    private static int UndoWidthOf(ActivityEntry entry) => entry.NotThis is { } text ? TextRenderer.MeasureText(text, Theme.Body).Width + 20 : UndoWidth;
+
+    private Rectangle UndoArea(ActivityEntry entry, int top) => new(ContentWidth - 76 - ArrowWidth - UndoWidthOf(entry), top + (RowHeight - 28) / 2, UndoWidthOf(entry), 28);
+
+    private ActivityEntry? UndoAt(Point at) => EntryAt(at.Y) is { Entry.CanUndo: true } row && UndoArea(row.Entry, row.Top).Contains(at) ? row.Entry : null;
 
     private readonly ToolTip _tip = new();
     private string _tipText = "";
@@ -189,7 +194,7 @@ internal sealed class ActivityList : UserControl
     }
 
     /// <summary>The room for an entry's words, between its picture and its time.</summary>
-    private int TextWidth(ActivityEntry entry) => ContentWidth - 60 - 60 - 16 - ArrowWidth - (entry.CanUndo ? UndoWidth + 8 : 0);
+    private int TextWidth(ActivityEntry entry) => ContentWidth - 60 - 60 - 16 - ArrowWidth - (entry.CanUndo ? UndoWidthOf(entry) + 8 : 0);
 
     private static string DayText(DateTime d) =>
         d == DateTime.Today ? "Today" : d == DateTime.Today.AddDays(-1) ? "Yesterday" : d.ToString("dddd d MMMM");
@@ -268,9 +273,9 @@ internal sealed class ActivityList : UserControl
                         TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 if (entry.CanUndo)
                 {
-                    var undo = UndoArea(y);
+                    var undo = UndoArea(entry, y);
                     using (var border = new Pen(Theme.Border)) g.DrawRectangle(border, undo);
-                    TextRenderer.DrawText(g, "Undo", Theme.Body, undo, Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+                    TextRenderer.DrawText(g, UndoText(entry), Theme.Body, undo, Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 }
                 var next = i + 1 < _rows.Count ? _rows[i + 1] : default;
                 if (next.Entry is not null) g.DrawLine(line, textX, y + h - 1, ContentWidth - 16, y + h - 1);

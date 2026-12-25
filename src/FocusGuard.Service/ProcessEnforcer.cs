@@ -47,8 +47,13 @@ public sealed class ProcessEnforcer : BackgroundService
                 : !Signers.IsBy(ProgramFiles.Publisher(path), "Microsoft Corporation")) return false;
         return ProgramFiles.AllowedWebViewHost(processId, host =>
         {
-            // FocusGuard's own window for signing in to a homework website, which opens nothing else. Only while that is in use.
-            if (PcHelpers.IsOwnWebViewHost(host, ProgramFiles.Folders)) return ChildHomework.IsOwnBrowser(NativeMethods.CommandLineParts(ProgramFiles.FirstPart(processId, PcHelpers.IsWebView)), ChildHomework.ReadStamps(config, HomeworkProviders.Current));
+            // FocusGuard's own window for signing in to a homework website, which opens nothing else, and the hidden one that
+            // takes a picture of a website for a parent. Only while they are in use.
+            if (PcHelpers.IsOwnWebViewHost(host, ProgramFiles.Folders))
+            {
+                var words = NativeMethods.CommandLineParts(ProgramFiles.FirstPart(processId, PcHelpers.IsWebView));
+                return ChildHomework.IsOwnBrowser(words, ChildHomework.ReadStamps(config, HomeworkProviders.Current)) || SitePreviews.IsOwnBrowser(words, _runtime.Previews.InUse(now));
+            }
             var app = ProgramFiles.AppFor(host, config);
             return engine.MatchApp(app) is not null ? engine.EvaluateApp(app, now).Allowed : config.Learning is not null && KnownToBeNeeded(host);
         }) is not null;
@@ -234,6 +239,13 @@ public sealed class ProcessEnforcer : BackgroundService
                     if (ProgramFiles.KeyFor(path) != stamp) continue; // Another file took its place: judged at the next look.
                     _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
+                }
+                // A parent is uninstalling an app: closing its uninstaller would leave that half done.
+                if (_runtime.Uninstalling.On && _runtime.Uninstalling.Covers(process.Id, path, rule is null, NativeMethods.GetProcessStart(process.Id),
+                        () => parents.Value.TryGetValue(process.Id, out var parent) ? parent : null, NativeMethods.GetProcessStart, now))
+                {
+                    _quiet.NoteOpen(process.Id);
+                    continue;
                 }
                 var appRuleOfPart = rule is null && ownFile ? AppRuleFor(path, engine, config) : null;
                 _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path), partOf: appRuleOfPart?.Id);

@@ -6,7 +6,7 @@ $home = sys_get_temp_dir() . '/fg-lookup-test-' . bin2hex(random_bytes(4));
 mkdir("$home/public_html/api", 0700, true);
 mkdir("$home/public_html/updates");
 mkdir("$home/fg-programs");
-foreach (['programs', 'lookups', 'lookup', 'answers'] as $file) copy(__DIR__ . "/api/$file.php", "$home/public_html/api/$file.php");
+foreach (['programs', 'lookups', 'lookup', 'answers', 'site-lookups'] as $file) copy(__DIR__ . "/api/$file.php", "$home/public_html/api/$file.php");
 // The pretend address notes what it was sent.
 file_put_contents("$home/public_html/fire.php", '<?php file_put_contents(' . var_export("$home/fired", true) . ', json_encode([$_SERVER["HTTP_AUTHORIZATION"] ?? "", file_get_contents("php://input")]) . "\n", FILE_APPEND);');
 $port = random_int(20000, 40000);

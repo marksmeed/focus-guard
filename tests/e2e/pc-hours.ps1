@@ -144,6 +144,7 @@ Check 'The screen stays on after unlocking' 1 { (SessionState) -eq 'Active' }
 Send @{ command = 'setParentLock'; enabled = $true; endMinutes = 1 } | Out-Null
 Check 'Locked again, with an end time' 5 { $s = Status; $s.parentLock.until -and $s.pcOpensAt -and -not $s.pcAllowed }
 Check 'The lock ends by itself' 75 { $s = Status; $s.pcAllowed -and -not $s.parentLock }
+$lastCover = Get-Date # At the latest.
 SignIn
 Check 'Signed in after it ended: nothing covers the screen' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime }
 # Back to how it was.
@@ -164,13 +165,26 @@ $policies = 'Software\Microsoft\Windows\CurrentVersion\Policies\System'
 New-Item "HKCU:\$policies" -Force | Out-Null
 Set-ItemProperty "HKLM:\$policies" HideFastUserSwitching 1 -Type DWord
 Set-ItemProperty "HKCU:\$policies" DisableLockWorkstation 1 -Type DWord
-Start-Sleep 5
+# After three covers, and FocusGuard ended, the screen locks at once without a cover, until five minutes after the last one.
+# So there is time allowed until then, less the minute of notice.
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
 SignIn
-Check 'Signed in again with locking turned off' 15 { (SessionState) -eq 'Active' }
+Check 'Allowed meanwhile: signed in and unlocked' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime -and -not (Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) }
+$wait = [int][Math]::Max(0, ($lastCover.AddSeconds(245) - (Get-Date)).TotalSeconds)
+Write-Host "NOTE  waiting $wait seconds, so that signing in gives a cover again"
+Start-Sleep $wait
+$locks = LocksSeen
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'It locks with locking turned off' 75 { LockedSince $locks }
+SignIn
+Check 'Signed in again with locking turned off: the screen is covered' 15 { (SessionState) -eq 'Active' -and (Status).pcTime.signedInOutside }
 $signedIn = Get-Date
 $script:steps = ''
 $locks = LocksSeen
-Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; LockedSince $locks }
+# This cover is for 30 seconds, and a missing one is noticed after 20. So there must have been time left on it: at 0 it ends by itself.
+# (It is that short because three were used by now. That needs this machine to have signed itself in during the lock with an end time.)
+$script:lastLeft = 0
+Check 'Without the cover it locks early' 25 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; if ($left) { $script:lastLeft = $left }; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; (LockedSince $locks) -and $script:lastLeft -gt 4 }
 Write-Host "NOTE  time since signing in, and seconds the cover had left:$steps"
 Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
 

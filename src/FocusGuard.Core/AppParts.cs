@@ -17,9 +17,12 @@ public static class AppParts
 
     private static readonly Regex Notifications = new(@"notification|notifier", Options);
 
-    /// <summary>True for a signed background part of an app, one people don't open: a crash helper, an updater, or what shows its notifications.</summary>
+    /// <summary>Windows starts this part of App Installer when a program asks it for updates.</summary>
+    private static readonly Regex InstallHelper = new(@"^WindowsPackageManagerServer(\.exe)?$", Options);
+
+    /// <summary>True for a signed background part of an app, one people don't open: a crash helper, an updater, what shows its notifications, or App Installer's helper.</summary>
     /// <param name="details">The file's own details (see <see cref="ProgramFacts"/>).</param>
-    public static bool IsPart(string path, string? publisher, string details) => Says(path, publisher, details, CrashOrUpdate) || Says(path, publisher, details, Notifications);
+    public static bool IsPart(string path, string? publisher, string details) => Says(path, publisher, details, CrashOrUpdate) || Says(path, publisher, details, Notifications) || Says(path, publisher, details, InstallHelper);
 
     /// <summary>
     /// What the details alone say, before the signature is read: that reads the whole file, and closing other programs waits for it.

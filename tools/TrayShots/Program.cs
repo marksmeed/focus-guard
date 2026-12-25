@@ -150,6 +150,7 @@ internal static class Program
         typeof(AppsPage).GetField("_showNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(apps, true);
         AppsView("All");
         Page("apps-needed");
+        DrawUninstall();
         AppsView("Unsorted");
         form.ShowStatus(finished);
         Page("apps-finished");
@@ -194,6 +195,44 @@ internal static class Program
         form.ShowStatus(finished with { SeenApps = accepted });
         AppsView("All");
         Page("apps-start");
+        // "Not needed?", and what is asked and said on the way. The apps are taken from the real list, with made-up use.
+        void DrawUninstall()
+        {
+            var guide = KnownPrograms.BuiltIn.Guide.ToList();
+            var longAgo = DateTimeOffset.Now.AddDays(-40);
+            InstalledProgram Has(string name, string maker) => new(name, maker, new[] { $@"C:\Program Files\{name}" }, $@"C:\Program Files\{name}\uninstall.exe", "", Key: "PC|" + name);
+            var game = Sorted("Example Racing", Group.Scheduled, "games") with { LastSeen = DateTimeOffset.Now.AddDays(-23), ListedAt = longAgo };
+            var drop = Sorted("HP QuickDrop", Group.Always) with { Starts = 0, LastSeen = DateTimeOffset.MinValue, Installed = true, ListedAt = longAgo };
+            var about = guide.First(e => e.Name == "HP QuickDrop");
+            form.ShowStatus(learning with { SeenApps = learning.SeenApps.Append(game).Append(drop).ToList() });
+            apps.SetFound(known.Append(Item("Example Racing", "Example Games Ltd", "A game, or an app that opens games.", Advice.SetTimes, "games"))
+                .Append(Item("HP QuickDrop", "HP Inc.", about.What, Advice.YouChoose) with { Need = about.Need, Why = about.Why }).ToList());
+            AppsView("NotNeeded");
+            Page("apps-not-needed-looking");
+            apps.SetInstalled(new() { Has("Wondershare NativePush", "Wondershare Software"), Has("QuickTime 7", "Apple Inc."), Has("McAfee WebAdvisor", "McAfee, LLC"), Has("HP QuickDrop", "HP Inc."), Has("Example Racing", "Example Games Ltd") }, guide);
+            Page("apps-not-needed");
+            form.Size = form.MinimumSize;
+            Page("apps-not-needed-narrow");
+            form.Size = size;
+            var offers = (List<UninstallOffer>)typeof(AppsPage).GetField("_offers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(apps)!;
+            foreach (var (name, app) in new[] { ("uninstall-ask", "Wondershare NativePush"), ("uninstall-ask-plain", "HP QuickDrop"), ("uninstall-ask-game", "Example Racing") })
+            {
+                using var ask = new UninstallDialog(offers.First(o => o.Name == app), canBlock: true);
+                ask.Show();
+                SaveWindow(name, ask);
+            }
+            foreach (var (name, make) in new (string, Func<UninstallOffer, Form>)[] { ("uninstall-waiting", UninstallNews.Waiting), ("uninstall-gone", UninstallNews.Gone) })
+            {
+                using var news = make(offers.First(o => o.NotNeeded));
+                news.Show();
+                SaveWindow(name, news);
+            }
+            apps.SetInstalled(new(), guide);
+            Page("apps-not-needed-none");
+            form.ShowStatus(learning);
+            apps.SetFound(known);
+        }
+
         // After "Check running programs": what is waiting, and what it says when nothing is.
         void AfterCheck(string name, int count, bool signedIn, string page)
         {
@@ -307,6 +346,7 @@ internal static class Program
         Check("handling", pages["handling"]);
         ((ScrollableControl)pages["handling"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("handling-bottom", form, check: false);
+        form.ShowStatus(status with { NoAiAnswersReady = true, NoAiAnswersOn = true });
         showPage.Invoke(form, new object[] { "webrules" });
         Save("webrules");
         Check("webrules", pages["webrules"]);
@@ -613,6 +653,46 @@ internal static class Program
             var fits = answer.Title.StartsWith('M');
             SaveWindow(fits ? "child-allowed" : "child-allowed-long", toast, check: fits); // The long title is meant to end in dots.
             toast.Close();
+        }
+        form.ShowStatus(status with
+        {
+            PendingRequests = new() { new(asked, "d", "Minecraft", 15), new(asked.AddMinutes(-1), "site:mathsmill.example", "mathsmill.example", 60), new(asked.AddMinutes(-2), "site:long.example", "a-rather-long-name-for-videos-and-more.example", 60) },
+            SiteQuestions = new() { new("mathsmill.example", SiteKinds.About("learning")!), new("puzzleyard.example", SiteKinds.About("games")!, "games", "Games"), new("a-rather-long-name-for-videos.example", SiteKinds.About("streaming")!, "games", "Games") },
+        });
+        SaveWindow("now-allow-website", form, check: false);
+        showPage.Invoke(form, new object[] { "requests" });
+        SaveWindow("requests-allow-website", form, check: false);
+        using (var sent = new SentSitesDialog(new SentSite[]
+               {
+                   new("mathsmill.example", asked, "learning"), new("luckyspins.example", asked.AddMinutes(-20), "gambling"),
+                   new("newplace.example", asked.AddMinutes(-31)), new("oddcorner.example", asked.AddDays(-1), SiteKinds.Unclear),
+               }))
+        {
+            sent.Show();
+            SaveWindow("websites-sent", sent);
+        }
+        byte[] page;
+        using (var drawn = new Bitmap(640, 480))
+        using (var bytes = new MemoryStream())
+        {
+            using (var g = Graphics.FromImage(drawn))
+            {
+                g.Clear(Color.FromArgb(234, 241, 255));
+                using var heading = new Font("Segoe UI", 34, FontStyle.Bold, GraphicsUnit.Pixel);
+                using var text = new Font("Segoe UI", 20, GraphicsUnit.Pixel);
+                g.DrawString("Maths Mill", heading, Brushes.RoyalBlue, 36, 36);
+                g.DrawString("Practise maths, a little every day", text, Brushes.Black, 38, 96);
+                for (var i = 0; i < 3; i++) g.FillRectangle(Brushes.RoyalBlue, 40 + i * 190, 170, 170, 130);
+            }
+            drawn.Save(bytes, System.Drawing.Imaging.ImageFormat.Jpeg);
+            page = bytes.ToArray();
+        }
+        foreach (var blurred in new[] { false, true })
+        {
+            var answer = new IpcResponse { Ok = true, Preview = new SitePreview { Site = "mathsmill.example", Picture = page, Blurred = blurred, About = blurred ? null : SiteKinds.About("learning") } };
+            using var window = new SitePreviewWindow("mathsmill.example", () => Task.FromResult(answer));
+            window.Show();
+            SaveWindow(blurred ? "website-preview-blurred" : "website-preview", window, check: false);
         }
         return faults == 0 ? 0 : 1;
 

@@ -29,6 +29,7 @@ public static class ActivityPlaces
                 break;
             case ActivityType.Sorted:
                 AddItem(app: true, site: false);
+                if (places.Count == 0) AddItem(app: false, site: true); // A website put in a group.
                 break;
             case ActivityType.Visited:
                 AddItem(app: false, site: true);

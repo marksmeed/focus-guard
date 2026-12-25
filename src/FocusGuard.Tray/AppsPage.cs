@@ -10,7 +10,7 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class AppsPage : UserControl
 {
-    private enum View { All, Unsorted, Allowed, Blocked }
+    private enum View { All, Unsorted, Allowed, Blocked, NotNeeded }
 
     private readonly Func<IpcRequest, Task<IpcResponse>> _send;
     private readonly Action<bool, string?> _say;
@@ -25,6 +25,9 @@ internal sealed class AppsPage : UserControl
     private readonly FlowLayoutPanel _tabs = new() { BackColor = Theme.WindowBg, WrapContents = false, Margin = Padding.Empty, Visible = false };
     private readonly AppList _list = new() { Dock = DockStyle.Fill, NewFirst = true };
     private readonly SelectAllHeader _selectAll;
+    private readonly UninstallList _uninstall = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly Card _listCard = new() { Padding = new Padding(1), Dock = DockStyle.Fill };
+    private const string NotNeededText = "Not needed?";
     /// <summary>Under the All list: the programs that are never closed are only shown when asked for.</summary>
     private readonly LinkLabel _needed = PlainLink();
     private readonly Card _selectionBar = new() { Padding = new Padding(16, 12, 12, 12), Margin = new Padding(0, 10, 0, 0), Visible = false };
@@ -43,6 +46,10 @@ internal sealed class AppsPage : UserControl
     private bool _showNeeded;
     private bool _loading, _loadAgain;
     private StatusInfo? _status;
+    /// <summary>What can be uninstalled, from Windows' own list. Null until it has been read.</summary>
+    private List<InstalledProgram>? _installed;
+    private List<GuideEntry> _uninstallAdvice = new();
+    private List<UninstallOffer> _offers = new();
     private List<SeenApp> _apps = new();
     /// <summary>What FocusGuard knows about each program, by path. Null until the service has looked at them.</summary>
     private Dictionary<string, FoundItem>? _found;
@@ -51,6 +58,8 @@ internal sealed class AppsPage : UserControl
 
     /// <summary>The parent says what FocusGuard thinks of a program isn't right.</summary>
     public event EventHandler<FoundItem>? NotRight;
+    /// <summary>The parent wants to uninstall an app. Nothing has been asked yet.</summary>
+    public event EventHandler<UninstallOffer>? UninstallWanted;
     /// <summary>The parent wants learning to end and blocking to start.</summary>
     public event EventHandler? StartBlocking;
     /// <summary>The parent wants to read exactly what is sent about the programs FocusGuard doesn't know.</summary>
@@ -89,7 +98,7 @@ internal sealed class AppsPage : UserControl
         var filters = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foreach (var view in Enum.GetValues<View>())
         {
-            var pill = new ParentForm.FilterPill(view.ToString()) { Selected = view == _view };
+            var pill = new ParentForm.FilterPill(view == View.NotNeeded ? NotNeededText : view.ToString()) { Selected = view == _view };
             pill.Click += (_, _) => Show(view);
             _pills[view] = pill;
             _pillFlow.Controls.Add(pill);
@@ -104,7 +113,7 @@ internal sealed class AppsPage : UserControl
         _tabs.Controls.Add(_suggested);
         _tabs.Controls.Add(_noSuggestion);
 
-        var listCard = new Card { Padding = new Padding(1), Margin = Padding.Empty };
+        var lists = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         _needed.AutoSize = false;
         _needed.Dock = DockStyle.Bottom;
         _needed.Height = 34;
@@ -113,9 +122,15 @@ internal sealed class AppsPage : UserControl
         _needed.AutoEllipsis = true;
         _needed.Visible = false;
         _needed.LinkClicked += (_, _) => { _showNeeded = !_showNeeded; Fill(); };
-        listCard.Controls.Add(_list);
-        listCard.Controls.Add(_needed);
-        listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
+        _listCard.Controls.Add(_list);
+        _listCard.Controls.Add(_needed);
+        _listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
+        lists.Controls.Add(_listCard);
+        lists.Controls.Add(_uninstall);
+        _uninstall.Chosen += (_, offer) => UninstallWanted?.Invoke(this, offer);
+        _uninstall.MenuWanted += _list.ShowMenu;
+        _list.CanUninstall = app => OfferFor(app) is not null;
+        _list.UninstallChosen += (_, app) => { if (OfferFor(app) is { } offer) UninstallWanted?.Invoke(this, offer); };
         _list.CheckedChanged += (_, _) => ShowBars();
         _list.GroupChosen += async (_, e) => await SetGroupAsync(new[] { e.App }, e.Group, e.GroupId);
         _list.NotRight += (_, item) => NotRight?.Invoke(this, item);
@@ -131,7 +146,7 @@ internal sealed class AppsPage : UserControl
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
+                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (lists, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
                  })
         {
             _rows.RowStyles.Add(new RowStyle(type, size));
@@ -253,7 +268,14 @@ internal sealed class AppsPage : UserControl
         }
         while (_loadAgain);
         _loading = false;
-        if (response.Found is { } found) { SetFound(found); return; }
+        if (response.Found is { } found)
+        {
+            _uninstallAdvice = response.UninstallAdvice ?? new();
+            SetFound(found);
+            var installed = await Task.Run(InstalledPrograms.Read);
+            if (!IsDisposed) SetInstalled(installed, _uninstallAdvice);
+            return;
+        }
         _say(false, response.Error);
         if (_found is null) SetFound(new()); // The apps can be sorted without it.
     }
@@ -266,6 +288,16 @@ internal sealed class AppsPage : UserControl
         else Fill();
         FoundChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    internal void SetInstalled(List<InstalledProgram> installed, List<GuideEntry> advice)
+    {
+        (_installed, _uninstallAdvice) = (installed, advice);
+        Fill();
+    }
+
+    /// <summary>Only for an app of which that is the only one known by this program's folder.</summary>
+    private UninstallOffer? OfferFor(SeenApp app) =>
+        _installed is { } installed && Uninstall.Of(app.Path, installed) is { } program ? _offers.FirstOrDefault(o => o.Program == program) : null;
 
     private FoundItem? ItemFor(SeenApp app) => _found is { } found && found.TryGetValue(app.Path, out var item) ? item : null;
 
@@ -307,7 +339,12 @@ internal sealed class AppsPage : UserControl
         var waiting = _apps.Where(IsUnsorted).ToList();
         _pills[View.Unsorted].Text = waiting.Count > 0 ? $"Unsorted ({waiting.Count})" : "Unsorted";
 
-        var inView = _apps.Where(a => IsIn(_view, a)).ToList();
+        _offers = _installed is null || _found is null ? new() : Uninstall.Offers(_installed, _apps, _found.Values, _uninstallAdvice, _status?.OtherAccounts == true, DateTimeOffset.Now);
+        var listed = _offers.Where(o => o.Listed).ToList();
+        _pills[View.NotNeeded].Text = listed.Count > 0 ? $"{NotNeededText} ({listed.Count})" : NotNeededText;
+        var notNeeded = _view == View.NotNeeded;
+
+        var inView = notNeeded ? listed.Select(o => o.App).ToList() : _apps.Where(a => IsIn(_view, a)).ToList();
         _groups.SetGroups(_status?.Groups ?? new(), inView.Count, id => inView.Count(a => KindOf(a) == id));
         if (_groups.Selected is { } kind) inView = inView.Where(a => KindOf(a) == kind).ToList();
 
@@ -317,6 +354,15 @@ internal sealed class AppsPage : UserControl
         _noSuggestion.Text = others > 0 ? $"No suggestion ({others})" : "No suggestion";
         (_suggested.Selected, _noSuggestion.Selected) = (!_showOthers, _showOthers);
         if (unsorted) inView = _found is null ? new() : inView.Where(a => HasNoSuggestion(a) == _showOthers).ToList();
+
+        if (notNeeded)
+        {
+            var kindOnly = _groups.Selected;
+            var paths = _apps.Select(a => a.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _uninstall.SetOffers(listed.Where(o => (kindOnly is null || KindOf(o.App) == kindOnly) && (Matches(o.App, term) || o.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase))).ToList(),
+                a => paths.Contains(a.Path), _installed is null ? "Looking at the apps on this PC. The first time can take a minute." : EmptyText(term) ?? "FocusGuard hasn’t found any apps you may not need.");
+        }
+        (_uninstall.Visible, _listCard.Visible) = (notNeeded, !notNeeded);
 
         var shown = inView.Where(a => Matches(a, term)).ToList();
         var needed = _view == View.All && _groups.Selected is null ? Needed() : new();
@@ -381,7 +427,7 @@ internal sealed class AppsPage : UserControl
     /// <summary>Works out what the bar at the bottom says. False when there is nothing to say.</summary>
     private bool NextStep()
     {
-        if (_found is null || _status is not { } status) return false;
+        if (_found is null || _status is not { } status || _view == View.NotNeeded) return false; // Accepting there would look like removing.
         var ready = ToAccept().Count;
         var learning = status.Learning;
         _offersSending = false;
@@ -469,6 +515,8 @@ internal sealed class AppsPage : UserControl
     private void PlaceFilters()
     {
         if (Width < 50) return;
+        var tight = _pills.Values.Sum(p => p.FullWidth) + _groups.Width > Width;
+        foreach (var pill in _pills.Values) pill.Tight = tight;
         _pillFlow.Location = new Point(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
         _groups.Location = fits ? new Point(Width - _groups.Width, LogicalToDeviceUnits(6)) : new Point(0, LogicalToDeviceUnits(46));
@@ -501,6 +549,12 @@ internal sealed class AppsPage : UserControl
         if (response.Found is { } found) SetFound(found);
         _say(true, choices.Count == 1 ? "1 app sorted." : $"{choices.Count} apps sorted.");
     }
+
+    /// <summary>Blocks one app, for a parent who chose that over uninstalling it.</summary>
+    public Task BlockAsync(SeenApp app) => SetGroupAsync(new[] { app }, Group.Blocked);
+
+    /// <summary>Whether blocking an app is a choice: FocusGuard has it on its list, and it isn't blocked already.</summary>
+    public bool CanBlock(SeenApp app) => _apps.Any(a => a.Path.Equals(app.Path, StringComparison.OrdinalIgnoreCase) && !(a.Group == Group.Blocked && a.RuleId is not null));
 
     private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group, string? groupId = null)
     {

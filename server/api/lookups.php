@@ -76,6 +76,35 @@ function worthStarting(int $names, int $sinceLookup, int $sinceName, int $count)
     return $sinceName >= STOPPED_ARRIVING && ($count < LOOKUPS_A_DAY - KEPT_BACK || $names >= ENOUGH_NAMES);
 }
 
+/** Sends a signed file from fg-programs, or says that the PC has it already. */
+function sendSigned(string $name): void {
+    header('Content-Type: application/json');
+    header('Cache-Control: no-cache');
+    $file = programsFolder() . '/' . $name;
+    if ($_SERVER['REQUEST_METHOD'] !== 'GET') http_response_code(405);
+    elseif (!is_file($file)) http_response_code(404);
+    else {
+        $text = (string)file_get_contents($file);
+        $tag = '"' . substr(hash('sha256', $text), 0, 32) . '"';
+        header('ETag: ' . $tag);
+        // The server may add "-gzip" to the tag or a W/ in front.
+        if (str_contains($_SERVER['HTTP_IF_NONE_MATCH'] ?? '', trim($tag, '"'))) http_response_code(304);
+        else echo $text;
+    }
+}
+
+/** Starts the scheduled task. None of what was sent goes along: it fetches the names itself, as text that anyone may have written. */
+function fireLookup(array $settings): string {
+    $curl = curl_init($settings['fire_url']);
+    curl_setopt_array($curl, [
+        CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_TIMEOUT => 8,
+        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $settings['fire_token'], 'anthropic-version: 2026-10-21', 'Content-Type: application/json'],
+        CURLOPT_POSTFIELDS => json_encode(['text' => 'There are new names to look up.']),
+    ]);
+    curl_exec($curl);
+    return (string)(curl_errno($curl) ? curl_error($curl) : curl_getinfo($curl, CURLINFO_RESPONSE_CODE));
+}
+
 /** Notes that a look-up really got its names. Without it, one that the hosting turned away looks the same as one that worked. */
 function noteFetched(): void {
     $file = @fopen(programsFolder() . '/lookup-state', 'c+');
@@ -108,13 +137,5 @@ function startLookupIfDue(): void {
         fflush($file);
     };
     $save('started');
-    // None of what was sent goes along: the look-up fetches the names itself, as text that anyone may have written.
-    $curl = curl_init($settings['fire_url']);
-    curl_setopt_array($curl, [
-        CURLOPT_POST => true, CURLOPT_RETURNTRANSFER => true, CURLOPT_CONNECTTIMEOUT => 4, CURLOPT_TIMEOUT => 8,
-        CURLOPT_HTTPHEADER => ['Authorization: Bearer ' . $settings['fire_token'], 'anthropic-version: 2026-10-21', 'Content-Type: application/json'],
-        CURLOPT_POSTFIELDS => json_encode(['text' => 'There are new names to look up.']),
-    ]);
-    curl_exec($curl);
-    $save((string)(curl_errno($curl) ? curl_error($curl) : curl_getinfo($curl, CURLINFO_RESPONSE_CODE)));
+    $save(fireLookup($settings));
 }

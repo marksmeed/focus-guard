@@ -22,6 +22,8 @@ public interface IPhoneHost
     /// <summary>The report a parent can send to FocusGuard (<see cref="AppReport"/>). Can take a minute.</summary>
     Task<string> MakeReportAsync() => throw new NotSupportedException();
     Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>A picture of a website's front page, for the item a request is about or a website. Can take half a minute.</summary>
+    Task<SitePreview> PreviewAsync(string? rule, string? site) => throw new NotSupportedException();
     /// <summary>Something is ready for a phone that is waiting for it.</summary>
     void CheckNow() { }
     /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
@@ -75,9 +77,15 @@ public sealed class PhoneLink
         public string? MakingReport;
         /// <summary>One may be at the relay. True at first, because one could be left from before a restart.</summary>
         public bool ReportShown = true;
+        /// <summary>The picture of a website this phone asked for last, by the id of the command that asked.</summary>
+        public PhonePreview? Preview;
+        public bool PreviewShown = true;
     }
 
     private sealed record PhoneReport(string Id, string? Text, string? Error, DateTimeOffset At);
+    private sealed record PhonePreview(string Id, SitePreview What, DateTimeOffset At);
+    /// <summary>The phone keeps it once it has it, so it doesn't stay at the relay.</summary>
+    private static readonly TimeSpan PreviewLife = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ReportLife = TimeSpan.FromMinutes(30);
 
     private sealed record Notice(string Title, string Body, DateTimeOffset At);
@@ -373,6 +381,10 @@ public sealed class PhoneLink
                 MakeReport(phone.Id, c.Id);
                 return new PhoneResult(c.Id, true);
 
+            case IpcCommands.PreviewSite:
+                MakePreview(phone.Id, c);
+                return new PhoneResult(c.Id, true);
+
             case IpcCommands.SendReport:
                 PhoneReport? report;
                 lock (_gate) report = ViewOf(phone.Id).Report;
@@ -402,6 +414,7 @@ public sealed class PhoneLink
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
             case IpcCommands.SetSiteDefault:
+            case IpcCommands.DismissSite:
             case IpcCommands.ChangesSeen:
             case IpcCommands.UndoChange:
             case IpcCommands.CancelPinReset:
@@ -439,6 +452,25 @@ public sealed class PhoneLink
                 view.Report = new PhoneReport(view.MakingReport!, text, text is null ? "The report couldn't be made. Try again." : null, now);
                 view.MakingReport = null;
             }
+            _host.CheckNow();
+        });
+    }
+
+    /// <summary>In the background too. A phone that asks for another website before the first is ready gets only the last.</summary>
+    private void MakePreview(string phoneId, PhoneCommand c)
+    {
+        var view = ViewOf(phoneId);
+        _ = Task.Run(async () =>
+        {
+            SitePreview what;
+            try { what = await _host.PreviewAsync(c.Rule, c.Site); }
+            catch (Exception ex)
+            {
+                _host.Log("The picture of a website couldn't be made", ex);
+                what = new SitePreview { Problem = SitePreviews.CantHere };
+            }
+            var now = _host.Now;
+            lock (_gate) view.Preview = new PhonePreview(c.Id, what, now);
             _host.CheckNow();
         });
     }
@@ -491,6 +523,27 @@ public sealed class PhoneLink
                 lock (_gate) view.Report = null;
                 view.ReportShown = false;
                 if (report is not null) _host.Log("The relay doesn't take reports yet", ex);
+            }
+        }
+        PhonePreview? preview;
+        lock (_gate)
+        {
+            if (view.Preview is { } seen && now - seen.At > PreviewLife) view.Preview = null;
+            preview = view.Preview;
+        }
+        if (preview is not null || view.PreviewShown)
+        {
+            if (preview is not null) view.PreviewShown = true;
+            try
+            {
+                await SendAsync("preview", new { id = preview?.Id, site = preview?.What.Site, picture = preview?.What.Picture, problem = preview?.What.Problem, blurred = preview?.What.Blurred, about = preview?.What.About });
+                view.PreviewShown = preview is not null;
+            }
+            catch (RelayException ex) when (ex.Code == "bad slot")
+            {
+                lock (_gate) view.Preview = null;
+                view.PreviewShown = false;
+                if (preview is not null) _host.Log("The relay doesn't take pictures yet", ex);
             }
         }
         if (!watching) return;

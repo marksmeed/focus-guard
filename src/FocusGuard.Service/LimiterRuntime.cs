@@ -228,12 +228,16 @@ public sealed class LimiterRuntime
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
+        try { _foundSites = new FoundSites(store.LoadFoundSites()); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read what was found out about websites; starting again"); _foundSites = new(); }
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
         AiSites.Use(store.LoadDownloadedAiSites());
         HomeworkProviders.Use(store.LoadDownloadedHomeworkProviders());
         if (_config.HomeworkList is { On: true }) _homework = ChildHomework.Keep(store.LoadHomework(), _config);
         else if (_owner) SaveHomework(new());
         ProgramAnswers.Use(store.LoadProgramAnswers());
+        try { _unknownSites = new UnknownSites(store.LoadSentSites()); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read which websites were sent; starting again"); _unknownSites = new(); }
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
@@ -449,6 +453,8 @@ public sealed class LimiterRuntime
                 var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
                 verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
             }
+            QueueLooks(engine, verdicts.Where(v => v.Allowed).Select(v => v.Page), now);
+            if (_config.SendSites == true) foreach (var v in verdicts) _unknownSites.Saw(v.Page, engine);
         }
         foreach (var block in scan.Blocked)
         {
@@ -498,6 +504,37 @@ public sealed class LimiterRuntime
 
     public long? CoverSeen(int session) => _coverSeen.TryGetValue(session, out var at) ? at : null;
 
+    // ---------- Pictures of websites ----------
+
+    public SitePreviews Previews { get; } = new();
+    /// <summary>When a tray last asked for the status, so when there is one to take a picture.</summary>
+    private long _statusAskedAt = long.MinValue;
+
+    public PreviewAsk? PreviewFor(int? session, DateTimeOffset now)
+    {
+        if (session is null or 0) return null;
+        Interlocked.Exchange(ref _statusAskedAt, Environment.TickCount64);
+        return Previews.Wanted(now);
+    }
+
+    public async Task<SitePreview> PreviewAsync(string? ruleId, string? wanted)
+    {
+        var now = TrustedClock.Now;
+        string? site;
+        RuleEngine engine;
+        string? kind;
+        lock (_gate)
+        {
+            site = SitePreviews.SiteOf(_config, ruleId) ?? SiteNames.FromAddress(wanted);
+            engine = new RuleEngine(_config, _state, RulesZone(_config), _siteLists);
+            kind = site is null ? null : _unknownSites.KindOf(SiteNames.MainSite(SiteNames.HostOf(site)));
+        }
+        if (site is null) return new SitePreview { Problem = SitePreviews.NotOnTheInternet };
+        if (SitePreviews.WhyNot(site, engine) is { } problem) return new SitePreview { Site = site, Problem = problem };
+        var picture = await Previews.AskAsync(site, Environment.TickCount64 - Interlocked.Read(ref _statusAskedAt) is >= 0 and < 20_000, now, looksFine: SiteKinds.CanAsk(kind));
+        return picture with { About = SiteKinds.About(kind) };
+    }
+
     private volatile HashSet<int> _cannotLock = new();
 
     /// <summary>
@@ -532,19 +569,31 @@ public sealed class LimiterRuntime
 
     public DateTimeOffset? TrayLastHeard(int session) => _trayHeard.TryGetValue(session, out var at) ? at : null;
 
+    /// <summary>Chrome or Brave is still adding the extension that keeps AI answers out of Google.</summary>
+    public bool NoAiAnswersWaiting { get; set; }
+
     public SitePolicy CurrentSitePolicy(DateTimeOffset now)
     {
         lock (_gate)
         {
             var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
                 _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
-            if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
+            if (_checker is not { } checker) return policy;
+            _safeOnly = !policy.ChecksLists || _siteLists is null;
+            if (_safeOnly || _siteLists is not { } lists)
+            {
+                // Nothing is blocked by this one, so the browser may do without it.
+                return !policy.RedirectsSearch ? policy : policy with
+                {
+                    ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl("safe"), ProxyPacMandatory = false }),
+                };
+            }
             if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.Own != (SchoolSites.Current.Version, AiSites.Current.Version))
                 _scriptFor = (lists, _config.Rules, (SchoolSites.Current.Version, AiSites.Current.Version), $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
             return policy with
             {
                 // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
-                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version), ProxyPacMandatory = true }),
+                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version + (policy.SafeSearch ? "-safe" : "")), ProxyPacMandatory = true }),
             };
         }
     }
@@ -576,6 +625,8 @@ public sealed class LimiterRuntime
 
     private SiteLists? _siteLists;
     private SiteChecker? _checker;
+    /// <summary>The browsers only need the script for safe search, not for the lists.</summary>
+    private bool _safeOnly;
     private (SiteLists? Lists, List<Rule>? Rules, (int School, int Ai) Own, string Version) _scriptFor = (null, null, (0, 0), "");
 
     public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
@@ -590,9 +641,156 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _siteLists = lists;
+            _siteLists = lists.WithFound(_foundSites.Keys());
             SiteListsChecked = checkedAt;
         }
+    }
+
+    private readonly FoundSites _foundSites;
+    /// <summary>Open websites on no list, for <see cref="SiteLookService"/> to look at.</summary>
+    private readonly HashSet<string> _toLookAt = new();
+
+    /// <summary>Only matters while a parent has porn blocked or at set times, and only for pages that aren't blocked anyway.</summary>
+    private void QueueLooks(RuleEngine engine, IEnumerable<string> open, DateTimeOffset now)
+    {
+        if (_siteLists is null || SiteListGroups.Find("porn") is not { } porn || SiteListGroups.ChoiceFor(_config, porn).Group == Group.Always) return;
+        foreach (var page in open)
+            if (_toLookAt.Count < 20 && _foundSites.ToCheck(page, engine, now) is { } site) _toLookAt.Add(site);
+    }
+
+    /// <summary>The next website to look at, or null.</summary>
+    public string? NextToLookAt()
+    {
+        lock (_gate)
+        {
+            if (_toLookAt.FirstOrDefault() is not { } site) return null;
+            _toLookAt.Remove(site);
+            return site;
+        }
+    }
+
+    public void CouldNotLookAt(string site)
+    {
+        lock (_gate) _foundSites.CouldNotLook(site, TrustedClock.Now);
+    }
+
+    /// <summary>Notes what a website is. If it belongs in a blocked group, the page closes at the tray's next look.</summary>
+    public void NoteLook(string site, (string Group, FoundBy By)? what)
+    {
+        FoundSite? found;
+        lock (_gate)
+        {
+            found = _foundSites.Note(site, what, TrustedClock.Now);
+            FoundSitesChanged();
+        }
+        if (found is null) return;
+        RecordActivity(FoundSites.Entry(found));
+        _log.LogInformation("Found what {Site} is: {Group}, by its {How}", found.Site, found.Group, found.By);
+    }
+
+    private readonly UnknownSites _unknownSites;
+
+    /// <summary>The next website whose name may be sent, or null. Never one with the name of somebody here or of the PC in it.</summary>
+    public (string Site, bool Again)? NextSiteToSend(DateTimeOffset now)
+    {
+        lock (_gate) if (_config.SendSites != true || !_unknownSites.HasNext) return null;
+        var people = People();
+        lock (_gate) return _config.SendSites == true ? _unknownSites.Next(people, now) : null;
+    }
+
+    public void NoteSiteSent(string site, DateTimeOffset now)
+    {
+        lock (_gate) { _unknownSites.NoteSent(site, now); SaveSentSites(); }
+    }
+
+    public void NoteSiteRefused(string site)
+    {
+        lock (_gate) { _unknownSites.NoteRefused(site); SaveSentSites(); }
+    }
+
+    private (LimiterConfig Config, SiteLists? Lists, List<SiteQuestion> Questions)? _questions;
+
+    /// <summary>Only worked out again when something changed, as every status asks for it. Call while holding the lock.</summary>
+    private List<SiteQuestion> SiteQuestionsNow()
+    {
+        if (_questions is { } q && ReferenceEquals(q.Config, _config) && ReferenceEquals(q.Lists, _siteLists)) return q.Questions;
+        var questions = _unknownSites.Questions(_config, new RuleEngine(_config, _state, RulesZone(_config), _siteLists), s => _foundSites.Find(s) is { By: FoundBy.LookUp } f ? f.Group : null);
+        _questions = (_config, _siteLists, questions);
+        return questions;
+    }
+
+    /// <summary>Names were sent that have no answer yet.</summary>
+    public bool SitesWaiting { get { lock (_gate) return _unknownSites.Waiting; } }
+
+    public List<SentSite> SentSites { get { lock (_gate) return _unknownSites.List(); } }
+
+    /// <summary>Uses the answers about websites. One in a group a parent blocks closes at the tray's next look.</summary>
+    public void TakeSiteAnswers(SiteAnswers answers)
+    {
+        List<SentSite> news;
+        lock (_gate)
+        {
+            news = _unknownSites.Take(answers);
+            if (news.Count == 0) return;
+            SaveSentSites();
+        }
+        foreach (var s in news)
+        {
+            // An answer never takes back what was found before, as that could open the website. It only counts instead of an
+            // earlier one when nothing is stricter. A parent is asked about the others (see UnknownSites.Questions).
+            if (SiteKinds.GroupOf(s.Kind) is not { } group) continue;
+            lock (_gate) if (_foundSites.Find(s.Site) is not null && !(group.Serious && SiteListGroups.ChoiceFor(_config, group).Group == Group.Blocked)) continue;
+            NoteLook(s.Site, (group.Id, FoundBy.LookUp));
+        }
+        _log.LogInformation("Collected answers about {Count} websites", news.Count);
+    }
+
+    /// <summary>A parent says that a website isn't what FocusGuard found it to be: it is allowed here, and looked up once more.</summary>
+    public string? SayWrong(string site, DateTimeOffset now)
+    {
+        string? group;
+        lock (_gate) group = SiteListGroups.Find(_foundSites.Find(site)?.Group)?.OneOf;
+        if (group is null) return null;
+        UpdateConfig(c => SiteRules.Set(c, site, Group.Always));
+        lock (_gate)
+        {
+            _foundSites.Forget(site);
+            FoundSitesChanged();
+            _unknownSites.SayWrong(site, _config.SendSites == true);
+            SaveSentSites();
+        }
+        RecordActivity(new ActivityEntry(now, ActivityType.Setting, SiteNames.Display(site), $"A parent said it isn’t {group}. It’s always allowed now", Site: true));
+        return $"{SiteNames.Display(site)} is always allowed now. You can change that on the Websites page.";
+    }
+
+    public bool DismissSite(string? site)
+    {
+        lock (_gate)
+        {
+            if (!_unknownSites.Decide(site)) return false;
+            SaveSentSites();
+            return true;
+        }
+    }
+
+    public void StopSendingSites()
+    {
+        lock (_gate) _unknownSites.Stop();
+    }
+
+    private void SaveSentSites()
+    {
+        _questions = null;
+        try { _store.SaveSentSites(_unknownSites.Snapshot()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which websites were sent"); }
+    }
+
+    private void FoundSitesChanged()
+    {
+        _questions = null;
+        if (_siteLists is { } lists) _siteLists = lists.WithFound(_foundSites.Keys());
+        try { _store.SaveFoundSites(_foundSites.Snapshot()); }
+        catch (Exception ex) { _log.LogWarning(ex, "Could not save what was found out about websites"); }
     }
 
     public void UseChecker(SiteChecker checker)
@@ -608,7 +806,13 @@ public sealed class LimiterRuntime
     /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
     public string? SiteScript(int port)
     {
-        lock (_gate) return _siteLists?.Script(RuledSites(), port);
+        lock (_gate) return _safeOnly || _siteLists is null ? SafeSearch.Script(port) : _siteLists.Script(RuledSites(), port, _config.SafeSearchOn);
+    }
+
+    /// <summary>For the checker: where to connect for a search engine's safe results, or null for the site's own address.</summary>
+    public string? SafeAddressOf(string host)
+    {
+        lock (_gate) return _config.Enabled && _config.WebsitesOn && _config.SafeSearchOn && !InMaintenance(TrustedClock.Now) ? SafeSearch.HostFor(host) : null;
     }
 
     /// <summary>For the checker: may this site be opened now? Null for a site the script wouldn't have sent.</summary>
@@ -616,10 +820,10 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            if (_siteLists is not { } lists || !lists.MightHave(host)) return null;
+            if (SafeSearch.HostFor(host) is null && _siteLists?.MightHave(host) != true) return null;
             var now = TrustedClock.Now;
             if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now)) return Decision.Allow("Website rules are off", null);
-            return new RuleEngine(_config, _state, RulesZone(_config), lists).EvaluateSite(host, now);
+            return new RuleEngine(_config, _state, RulesZone(_config), _siteLists).EvaluateSite(host, now);
         }
     }
 
@@ -1436,6 +1640,19 @@ public sealed class LimiterRuntime
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
 
+    /// <summary>The app a parent is uninstalling, if any.</summary>
+    public UninstallWatch Uninstalling { get; } = new();
+
+    /// <summary>Takes programs whose files have gone off the apps list, after an uninstall. Their rules stay, for if they come back.</summary>
+    public void ForgetGone()
+    {
+        List<string> paths;
+        lock (_gate) paths = _seen.Snapshot().Select(a => a.Path).ToList();
+        var gone = paths.Where(ProgramFiles.IsGone).ToDictionary(p => p, _ => (string?)null, StringComparer.OrdinalIgnoreCase);
+        lock (_gate)
+            if (_seen.Forget(gone)) SaveSeenNow();
+    }
+
     /// <summary>When the newest program came onto the list.</summary>
     public DateTimeOffset NewestListed { get { lock (_gate) return _seen.NewestListed; } }
 
@@ -1497,8 +1714,10 @@ public sealed class LimiterRuntime
             var looking = package is not null && store is null;
             // One nobody could explain is kept here too: it may be sent once more, and its details tell the parent something.
             var unknown = (!known.Known || known.What == ProgramGuide.NotFoundOutText) && !decided && !looking;
+            var need = ProgramGuide.NeedFor(new ProgramToExplain(app.Path, app.DisplayName, facts, package), ProgramFiles.Folders);
             items.Add(new FoundItem
             {
+                Need = need?.Need, Why = need?.Why, After = need?.After,
                 Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 PcMaker = PcMaker.Of(ProgramFiles.PcManufacturer, facts.Publisher),
                 StillLooking = looking,
@@ -1537,7 +1756,11 @@ public sealed class LimiterRuntime
     /// <summary>The installed Store apps have been looked up since FocusGuard started.</summary>
     public bool StoreAsked { get; set; }
 
-    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
+    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max)
+    {
+        var entries = OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
+        lock (_gate) return _foundSites.MarkUndoable(entries, _config);
+    }
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
     public string NameForRule(string? ruleId)
@@ -1666,6 +1889,12 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
+                SafeSearchOn = _config.SafeSearchOn,
+                NoAiAnswersOn = _config.NoAiAnswersOn,
+                NoAiAnswersReady = NoAiAnswers.Extension is not null,
+                NoAiAnswersWaiting = NoAiAnswersWaiting,
+                SendSites = _config.SendSites,
+                SiteQuestions = SiteQuestionsNow(),
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
                 OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,

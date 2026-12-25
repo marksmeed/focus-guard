@@ -47,6 +47,15 @@ public static class IpcCommands
     public const string SetSendProgram = "setSendProgram";
     /// <summary>Make the message for "Not right?" about one program (ExePath), for the parent to read. SendReport sends it. Needs the PIN.</summary>
     public const string MakeFeedback = "makeFeedback";
+    /// <summary>
+    /// A parent is about to uninstall an app (ItemName): its uninstaller (ExePath) may run. Without ExePath, Windows removes it.
+    /// Gives back UninstallId. Needs the PIN.
+    /// </summary>
+    public const string Uninstalling = "uninstalling";
+    /// <summary>More about that, by the UninstallId that only the Parent panel was given: the uninstaller has started (ProcessId). No PIN.</summary>
+    public const string UninstallStarted = "uninstallStarted";
+    /// <summary>The same: the app has gone (Enabled), or its uninstaller never started. No PIN, because the panel may have locked by then.</summary>
+    public const string UninstallEnded = "uninstallEnded";
     /// <summary>Check the running programs and leave the unknown ones open until they are sorted. Needs the PIN.</summary>
     public const string CheckPrograms = "checkPrograms";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
@@ -109,6 +118,16 @@ public static class IpcCommands
     public const string DeleteSiteVisits = "deleteSiteVisits";
     /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
+    /// <summary>Safe search in the search engines and YouTube (Enabled). Needs the PIN.</summary>
+    public const string SetSafeSearch = "setSafeSearch";
+    /// <summary>Google without AI answers (Enabled). Needs the PIN.</summary>
+    public const string SetNoAiAnswers = "setNoAiAnswers";
+    /// <summary>Whether the names of websites on no list may be sent to be looked up.</summary>
+    public const string SetSendSites = "setSendSites";
+    /// <summary>The websites whose names were sent.</summary>
+    public const string SitesSent = "sitesSent";
+    /// <summary>"Not now" to allowing a website that looks fine.</summary>
+    public const string DismissSite = "dismissSite";
     /// <summary>Block browsers the website rules can't reach (Enabled). Needs the PIN.</summary>
     public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
@@ -163,6 +182,10 @@ public static class IpcCommands
     public const string AddHomework = "addHomework";
     /// <summary>The child ticks a line of the list (ItemId), or takes the tick back (Enabled = false). No PIN.</summary>
     public const string TickHomework = "tickHomework";
+    /// <summary>A picture of the front page of the website a request is about (RuleId), or of any website (Site). Needs the PIN.</summary>
+    public const string PreviewSite = "previewSite";
+    /// <summary>The tray took the picture it was asked for, or couldn't (Preview). No PIN: only one the service is waiting for is used.</summary>
+    public const string PreviewTaken = "previewTaken";
     /// <summary>The tray read a homework website, or couldn't (HomeworkFound). No PIN: it changes nothing but the list.</summary>
     public const string HomeworkFound = "homeworkFound";
 }
@@ -183,6 +206,10 @@ public sealed record IpcRequest
     public string? NewPin { get; init; }
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }
+    /// <summary>For UninstallStarted and UninstallEnded.</summary>
+    public string? UninstallId { get; init; }
+    /// <summary>For UninstallStarted.</summary>
+    public int? ProcessId { get; init; }
     public Group? Group { get; init; }
     public string? Email { get; init; }
     public string? Code { get; init; }
@@ -231,6 +258,8 @@ public sealed record IpcRequest
     public HomeworkSource? HomeworkSource { get; init; }
     /// <summary>For AddHomework.</summary>
     public HomeworkTask? HomeworkTask { get; init; }
+    /// <summary>For PreviewTaken.</summary>
+    public SitePreview? Preview { get; init; }
     /// <summary>For HomeworkFound.</summary>
     public HomeworkFound? HomeworkFound { get; init; }
     /// <summary>For TickHomework.</summary>
@@ -274,6 +303,12 @@ public sealed record IpcResponse
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
     public List<FoundItem>? Found { get; init; }
+    /// <summary>For WhatWeFound: advice about uninstalling, for apps known by their name on Windows' list.</summary>
+    public List<GuideEntry>? UninstallAdvice { get; init; }
+    /// <summary>For Uninstalling.</summary>
+    public string? UninstallId { get; init; }
+    /// <summary>For PreviewSite.</summary>
+    public SitePreview? Preview { get; init; }
     /// <summary>For LookInGroup.</summary>
     public SiteListContents? Contents { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
@@ -287,6 +322,7 @@ public sealed record IpcResponse
     public string? PinAskId { get; init; }
     /// <summary>For PinResetAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
+    public List<SentSite>? SentSites { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 
@@ -387,11 +423,24 @@ public sealed record StatusInfo
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
 
+    /// <summary>A website the tray should take a picture of now.</summary>
+    public PreviewAsk? PreviewWanted { get; init; }
+
     /// <summary>Website rules are applied in Chrome and Edge.</summary>
     public bool WebsitesOn { get; init; }
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
     /// <summary>The browsers' own games are blocked.</summary>
     public bool BrowserGamesOff { get; init; }
+    /// <summary>Search engines and YouTube leave out adult results, while the website rules are on.</summary>
+    public bool SafeSearchOn { get; init; } = true;
+    public bool NoAiAnswersOn { get; init; }
+    /// <summary>The extension it needs is in Chrome's store, so a parent can turn it on.</summary>
+    public bool NoAiAnswersReady { get; init; }
+    /// <summary>A browser in use doesn't have the extension yet, so Google's results are blocked there.</summary>
+    public bool NoAiAnswersWaiting { get; init; }
+    public bool? SendSites { get; init; }
+    /// <summary>Websites that look fine but are blocked, to ask a parent about.</summary>
+    public List<SiteQuestion> SiteQuestions { get; init; } = new();
     /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
     public bool OtherBrowsersBlocked { get; init; } = true;
     /// <summary>Settings from before the switch: other browsers follow the website rules switch, so turning rules on blocks them.</summary>

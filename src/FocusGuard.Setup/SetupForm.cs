@@ -14,7 +14,7 @@ namespace FocusGuard.Setup;
 /// </summary>
 internal sealed class SetupForm : Form
 {
-    private enum Page { Welcome, Account, Pin, Learn, Names, Ready, Working, Phone, Finished }
+    private enum Page { Welcome, Account, Pin, Learn, Names, Websites, Ready, Working, Phone, Finished }
 
     private const int BodyWidth = 452;
     private const string Everyone = "Everyone";
@@ -52,6 +52,10 @@ internal sealed class SetupForm : Form
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
     private readonly ChoiceCard _sendYes = new("Yes, send names", "So we can answer quickly", "\uE73E");
     private readonly ChoiceCard _sendNo = new("No, send nothing", "You can change this later", "\uE711");
+
+    // The same for the names of unknown websites, which is a question of its own.
+    private readonly ChoiceCard _sitesYes = new("Yes, look them up", "Bad ones close", "\uE73E");
+    private readonly ChoiceCard _sitesNo = new("No, thank you", "You can change this later", "\uE711");
 
     // Ready
     private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true, Font = Ui.Body };
@@ -116,6 +120,8 @@ internal sealed class SetupForm : Form
         _skip.Click += (_, _) => { _skip.Selected = true; _learn.Selected = false; };
         _sendYes.Click += (_, _) => { _sendYes.Selected = true; _sendNo.Selected = false; _next.Enabled = true; };
         _sendNo.Click += (_, _) => { _sendNo.Selected = true; _sendYes.Selected = false; _next.Enabled = true; };
+        _sitesYes.Click += (_, _) => { _sitesYes.Selected = true; _sitesNo.Selected = false; _next.Enabled = true; };
+        _sitesNo.Click += (_, _) => { _sitesNo.Selected = true; _sitesYes.Selected = false; _next.Enabled = true; };
 
         _showCode.Click += (_, _) => Watch(phone: true);
         _qr.Controls.Add(_showCode);
@@ -215,7 +221,7 @@ internal sealed class SetupForm : Form
     /// <summary>The pages this run goes through, for the step list on the left.</summary>
     private List<(Page Page, string Name)> Flow() => _state switch
     {
-        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Learn, "Learning"), (Page.Names, "Unknown programs"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Phone, "Your phone"), (Page.Finished, "Done") },
+        PcState.Fresh => new() { (Page.Welcome, "Welcome"), (Page.Account, "Child's account"), (Page.Pin, "Parent PIN"), (Page.Learn, "Learning"), (Page.Names, "Unknown programs"), (Page.Websites, "Unknown websites"), (Page.Ready, "Ready"), (Page.Working, "Installing"), (Page.Phone, "Your phone"), (Page.Finished, "Done") },
         PcState.SettingsKept => new() { (Page.Welcome, "Welcome"), (Page.Pin, "Parent PIN"), (Page.Working, "Installing"), (Page.Finished, "Done") },
         _ => new() { (Page.Welcome, "Choose"), (Page.Pin, "Parent PIN"), (Page.Working, Removing ? "Removing" : "Updating"), (Page.Finished, "Done") },
     };
@@ -231,7 +237,7 @@ internal sealed class SetupForm : Form
         _content.Controls.Clear();
         var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 36), BackColor = Color.White };
         stack.MouseDown += DragWindow;
-        _back.Visible = page is Page.Account or Page.Pin or Page.Learn or Page.Names or Page.Ready;
+        _back.Visible = page is Page.Account or Page.Pin or Page.Learn or Page.Names or Page.Websites or Page.Ready;
         _cancel.Visible = page is Page.Welcome;
         _next.Visible = page != Page.Working;
         _next.Enabled = true;
@@ -333,11 +339,22 @@ internal sealed class SetupForm : Form
                 Title("Help identify unknown programs?");
                 Para("This helps us tell you, and other parents, what they are. For example:");
                 stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
-                Hint("We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC. We never get websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
+                Hint("We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC. This never includes websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
                 var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
                 choice.Controls.AddRange(new Control[] { _sendYes, _sendNo });
                 stack.Controls.Add(choice);
                 _next.Enabled = _sendYes.Selected || _sendNo.Selected;
+                break;
+
+            case Page.Websites:
+                Title("Look up unknown websites?");
+                Para("Some websites are too new or too small to be on FocusGuard’s lists. If you say yes, FocusGuard sends the name of a website it doesn’t know, such as example.com, so it can be looked up.");
+                Para("If it turns out to be porn, gambling or another kind you block, it closes by itself. Nothing is ever opened by itself. If it looks fine, you’re asked whether to allow it.");
+                Hint("Only the website’s name is sent, never the page or what was searched for. We are never told your child’s name or your PC’s name. You can read the list of names in Settings, and turn this off whenever you like.");
+                var lookUp = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
+                lookUp.Controls.AddRange(new Control[] { _sitesYes, _sitesNo });
+                stack.Controls.Add(lookUp);
+                _next.Enabled = _sitesYes.Selected || _sitesNo.Selected;
                 break;
 
             case Page.Ready:
@@ -347,6 +364,7 @@ internal sealed class SetupForm : Form
                 stack.Controls.Add(Summary("\uE72E", "Parent PIN", email.Length > 0 ? $"Set. A reset code would go to {email}" : "Set. No email for a reset code"));
                 stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for up to 7 days"));
                 stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us within minutes" : "Not sent"));
+                stack.Controls.Add(Summary("\uE774", "Unknown websites", _sitesYes.Selected ? "Looked up by name" : "Not looked up"));
                 stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
                 stack.Controls.Add(_harden);
                 Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 20);
@@ -597,7 +615,8 @@ internal sealed class SetupForm : Form
     {
         switch (_page)
         {
-            case Page.Ready: ShowPage(Page.Names); break;
+            case Page.Ready: ShowPage(Page.Websites); break;
+            case Page.Websites: ShowPage(Page.Names); break;
             case Page.Names: ShowPage(Page.Learn); break;
             case Page.Learn: ShowPage(Page.Pin); break;
             case Page.Pin when _state == PcState.Fresh: ShowPage(Page.Account); break;
@@ -626,6 +645,10 @@ internal sealed class SetupForm : Form
                 break;
             case Page.Names:
                 if (!_sendYes.Selected && !_sendNo.Selected) return;
+                ShowPage(Page.Websites);
+                break;
+            case Page.Websites:
+                if (!_sitesYes.Selected && !_sitesNo.Selected) return;
                 ShowPage(Page.Ready);
                 break;
             case Page.Ready:
@@ -727,7 +750,7 @@ internal sealed class SetupForm : Form
         installer.Log += message => BeginInvoke((Action)(() => OnInstallerMessage(message)));
         var pin = _pin.Text.Trim();
         var email = _email.Text.Trim();
-        var options = new InstallOptions(pin, _child == Everyone ? null : _child, _skip.Selected, _harden.Checked, email.Length > 0 ? email : null, _sendYes.Selected);
+        var options = new InstallOptions(pin, _child == Everyone ? null : _child, _skip.Selected, _harden.Checked, email.Length > 0 ? email : null, _sendYes.Selected, _sitesYes.Selected);
         var state = _state;
         var removing = Removing;
         var keep = _keepSettings.Checked;

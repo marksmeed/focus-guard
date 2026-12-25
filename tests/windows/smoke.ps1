@@ -250,6 +250,15 @@ foreach ($what in 'file', 'folder') {
     Start-Sleep -Seconds 1
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
+# Windows keeps a program that has ended for as long as another has it open. It has no file any more, which isn't the same as a moved one.
+$ended = Start-Process (Join-Path $env:WINDIR 'System32\ping.exe') -ArgumentList '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+$null = $ended.Handle
+Start-Sleep -Seconds 1
+Stop-Process -Id $ended.Id -Force
+$result = 1..5 | ForEach-Object { (& $service check-process $ended.Id) -join ' ' }
+$ended.Dispose()
+Write-Host "NOTE  a program that has ended: $($result -join '; ')"
+Check 'own file: a program that has ended does not look moved' (-not ($result -match 'ownfile=No$')) ($result -join '; ')
 $others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
 $others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
 Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
@@ -367,6 +376,49 @@ Check 'learning: at the end, an unknown running program waits for a parent' ($ro
 $late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
 for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
 Check 'learning: after the end, one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
+
+# Uninstalling from the Parent panel: with blocking on, the uninstaller and what it starts stay open, and nothing else does.
+New-Item -ItemType Directory -Force "$scan\old" | Out-Null
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\old\part.exe"
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\other.exe"
+# Starts another program and ends at once, as many uninstallers do. Its own few lines, because cmd.exe is part of Windows.
+@'
+public static class Remove
+{
+    public static void Main(string[] args)
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(args[0], "-n 200 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true });
+        System.Threading.Thread.Sleep(4000);
+    }
+}
+'@ | Set-Content "$scan\old\remove.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$scan\old\remove.exe" "$scan\old\remove.cs" | Write-Host
+$reply = Send-FocusGuard @{ command = 'uninstalling'; itemName = 'Old app'; exePath = "$scan\old\remove.exe" }
+Check 'uninstalling: it needs the PIN' (-not $reply.ok -and -not $reply.uninstallId)
+$reply = Send-FocusGuard @{ command = 'uninstalling'; pin = '4821'; itemName = 'Old app'; exePath = (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe') }
+Check 'uninstalling: never FocusGuard itself' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'uninstalling'; pin = '4821'; itemName = 'Old app'; exePath = "$scan\old\remove.exe" }
+$id = $reply.uninstallId
+Check 'uninstalling: a parent can begin it' ($reply.ok -and $id) "$($reply.error)"
+$remove = Start-Process "$scan\old\remove.exe" -ArgumentList "`"$scan\old\part.exe`"" -PassThru -WindowStyle Hidden
+Send-FocusGuard @{ command = 'uninstallStarted'; uninstallId = $id; processId = $remove.Id } | Out-Null
+# Another copy, which the panel didn't start.
+$null = Start-Process "$scan\old\remove.exe" -ArgumentList "`"$scan\old\part.exe`"" -PassThru -WindowStyle Hidden
+$other = Start-Process "$scan\other.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep 2
+for ($i = 0; $i -lt 60 -and (-not $other.HasExited -or @(Get-Process part -ErrorAction SilentlyContinue).Count -gt 1); $i++) { Start-Sleep 1 }
+Start-Sleep 5
+$part = @(Get-Process part -ErrorAction SilentlyContinue)
+Check 'uninstalling: another program is still closed' $other.HasExited
+Check 'uninstalling: only what that uninstaller started stays open' ($remove.HasExited -and $part.Count -eq 1) "uninstaller ended: $($remove.HasExited), parts: $($part.Count), after $i s"
+$reply = Send-FocusGuard @{ command = 'uninstallEnded'; uninstallId = 'wrong'; enabled = $true }
+Check 'uninstalling: nobody else can say that it has gone' (-not $reply.ok)
+$part | Stop-Process -Force
+Start-Sleep 1
+Remove-Item "$scan\old" -Recurse -Force
+$reply = Send-FocusGuard @{ command = 'uninstallEnded'; uninstallId = $id; enabled = $true }
+Check 'uninstalling: the end is noted' $reply.ok "$($reply.error)"
+
 Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $false } | Out-Null
 Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $true } | Out-Null
 (Send-FocusGuard @{ command = 'status' }).status.recentBlocks | ForEach-Object { Write-Host "NOTE  closed so far: $($_.itemName) at $($_.at) $($_.reason)" }
