@@ -45,9 +45,10 @@ public static class Antivirus
     /// </summary>
     public static readonly IReadOnlyList<AntivirusProduct> Products = new AntivirusProduct[]
     {
-        // https://help.eset.com/eis/20/en-US/idh_config_password.html
+        // Setup → Advanced setup → User interface → Access setup → Set. Same route on home ESET and ESET Endpoint; F5 is only a shortcut.
+        // https://support.eset.com/en/kb2782-password-protect-program-settings-in-eset-windows-home-products
         new("eset", "ESET", "ESET", new[] { "ESET, spol. s r.o." },
-            new[] { "Open ESET and press F5.", "Choose “User interface”, then “Access setup”.", "Next to “Password protect settings”, press “Set”." },
+            new[] { "Open ESET. In the menu on the left, choose “Setup”.", "At the bottom right, press “Advanced setup” (or press F5).", "In the list on the left, choose “User interface”, then open “Access setup”.", "Next to “Password protect settings”, press “Set”. Type the password twice, press “OK”, then “OK” again." },
             "ESET can email a code to reset it, so keep that email account to yourself."),
         // https://support.avast.com/en-us/article/133/
         new("avast", "Avast", "Avast", Gen,
@@ -70,7 +71,7 @@ public static class Antivirus
             new[] { "Open Kaspersky and choose “Settings”.", "Choose “Interface settings”, then turn on “Password protection”.", "Fill in the boxes, then press “Save”. Leave the user name as “KLAdmin”." }),
         // https://help.malwarebytes.com/hc/en-us/articles/31589614820891
         new("malwarebytes", "Malwarebytes", "Malwarebytes", new[] { "Malwarebytes Inc.", "Malwarebytes Corporation" },
-            new[] { "Open Malwarebytes and choose “Settings”, then “Protection”.", "Turn on “Tamper Protection” and choose what it protects.", "Create a password, then press “Save”." },
+            new[] { "Open Malwarebytes and choose “Settings”, then “Protection”.", "Turn on “Tamper Protection”, choose what it protects, then press “Next”.", "Create a password, then press “Save”." },
             "If you forget it, Malwarebytes has to be removed and installed again."),
         new("mcafee", "McAfee", "McAfee", new[] { "McAfee, LLC", "McAfee, Inc.", "Musarubra US LLC" }, Array.Empty<string>()),
     };
