@@ -147,13 +147,57 @@ public class PcHoursTests
         var t = new PcLockTracker();
         long now = 0;
         for (var i = 0; i < PcLockTracker.MaxCovers; i++) now = Cover(t, now, PcLockTracker.CoverTime);
-        var state = t.Check("sam", true, false, null, now);
-        Assert.Equal((PcLockStep.Lock, true), (state.Step, state.TooMany));
-        t.Check("sam", false, false, null, now);
+        // Then only long enough to read when it opens again, however often. That doesn't put off the longer one.
+        for (var i = 0; i < 5; i++) Cover(t, now + i * 20 * Second, PcLockTracker.GlanceTime);
+        Assert.True(t.Check("sam", true, false, null, now + 3 * Minute).TooMany);
+        t.Check("sam", false, false, null, now + 3 * Minute);
         now = Cover(t, now + 4 * Minute, PcLockTracker.ShortCoverTime); // room for a parent's PIN
-        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, now + Minute).Step);
-        t.Check("sam", false, false, null, now + Minute);
+        now = Cover(t, now + Minute, PcLockTracker.GlanceTime);
         Cover(t, now + 31 * Minute, PcLockTracker.CoverTime);
+    }
+
+    [Fact]
+    public void WithoutTheCoverThereAreNoGlances()
+    {
+        var t = new PcLockTracker();
+        long now = 0;
+        for (var i = 0; i < PcLockTracker.MaxCovers; i++) now = Cover(t, now, PcLockTracker.CoverTime);
+        now += 10 * Second;
+        Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, now).Step);
+        Assert.Equal(PcLockStep.Cover, t.Check("sam", true, false, null, now + 4 * Second).Step);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, now + 5 * Second).Step); // its program was ended
+        t.Check("sam", false, false, null, now + 6 * Second);
+        Assert.Equal(PcLockStep.Lock, t.Check("sam", true, false, null, now + 7 * Second).Step); // so from now on it locks at once
+        t.Check("sam", false, false, null, now + 8 * Second);
+        now = Cover(t, now + 5 * Minute, PcLockTracker.ShortCoverTime); // it was up this time
+        Cover(t, now + Second, PcLockTracker.GlanceTime);
+    }
+
+    [Fact]
+    public void AParentsLockCanEndByItself()
+    {
+        var set = new ParentLock(At(14), "Mark's phone").EndingIn(90, At(14).AddSeconds(20));
+        Assert.Equal(At(15).AddMinutes(30), set.Until); // on the minute the child is shown
+        Assert.Null(set.EndingIn(0, At(15)).Until);
+        Assert.Throws<ArgumentException>(() => set.EndingIn(-1, At(15)));
+        Assert.Throws<ArgumentException>(() => set.EndingIn(ParentLock.MaxMinutes + 1, At(15)));
+        Assert.True(set.EndingIn(1, At(15).AddSeconds(59)).Until > At(15).AddSeconds(59));
+
+        var engine = new RuleEngine(new LimiterConfig { ParentLock = set }, new LimiterState());
+        Assert.False(engine.PcAllowed(At(15)));
+        Assert.Equal(set.Until, engine.PcOpensAt(At(15)));
+        Assert.True(engine.PcAllowed(set.Until!.Value));
+        // Kept by a version before there was an end time.
+        Assert.Null(JsonSerializer.Deserialize<ParentLock>("""{"at":"2026-12-21T14:00:00Z"}""", Store.JsonOptions)!.Until);
+    }
+
+    [Fact]
+    public void AParentsLockThatEndsOutsideTheHoursOpensWhenTheyStart()
+    {
+        RuleEngine Until(double hour) => new(new LimiterConfig { Enabled = true, PcHours = NineToEight, ParentLock = new ParentLock(At(12), null, At(0).AddHours(hour)) }, new LimiterState());
+        Assert.Equal(At(18), Until(18).PcOpensAt(At(12)));
+        Assert.Equal(Until(18).PcOpensAt(At(21)), Until(22).PcOpensAt(At(12)));
+        Assert.True(Until(22).PcOpensAt(At(12)) > At(22));
     }
 
     [Fact]
@@ -191,7 +235,7 @@ public class PcHoursTests
             }
             covers = t.CoverAges(start + 49 * Second);
         }
-        Assert.InRange(usable, 1, 5 * 60); // all of it with the screen covered
+        Assert.InRange(usable, 1, 7 * 60); // all of it with the screen covered, and part of it only glances
     }
 
     [Fact]

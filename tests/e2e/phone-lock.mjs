@@ -49,6 +49,17 @@ try {
   for (let i = 0; i < 20 && !await locked(before); i++) await wait(500);
   check('Windows really locked the session', await locked(before));
 
+  // An end time
+  await row('end-1h', 'In 1 hour');
+  await typePin();
+  s = await until(s => s.parentLock?.until);
+  const ends = new Date(s.parentLock?.until);
+  check('The phone sets when the lock ends', Math.abs(ends - Date.now() - 3600_000) < 90_000 && ends.getSeconds() === 0, s.parentLock?.until);
+  check('The PC says when it opens', s.pcOpensAt && new Date(s.pcOpensAt).getTime() === ends.getTime(), s.pcOpensAt);
+  await row('end-me', 'When I unlock it');
+  s = await until(s => !s.parentLock?.until);
+  check('The phone takes the end time off, and it stays locked', !!s.parentLock && !s.parentLock.until && !s.pcAllowed);
+
   // The PIN
   await row('pin-off', 'Turn off the PC PIN');
   await page.click('text=Turn it off');

@@ -176,6 +176,8 @@ public sealed record IpcRequest
     /// <summary>For unlocking: requests to turn down in the same go, because the parent allowed only some of them.</summary>
     public List<string>? DeclineRuleIds { get; init; }
     public int Minutes { get; init; }
+    /// <summary>For <see cref="IpcCommands.SetParentLock"/>: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
+    public int? EndMinutes { get; init; }
     public string? NewPin { get; init; }
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }

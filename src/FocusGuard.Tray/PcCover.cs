@@ -6,8 +6,8 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>
-/// Covers every screen for someone who signed in outside the account hours, or while a parent has it locked, until it locks again: a clock, a morning or
-/// night sky, and when the account can be used. A parent can type the PIN here. The service does the locking, so closing
+/// Covers every screen for someone who signed in outside the account hours, or while a parent has it locked, until it locks again: when
+/// the account can be used, the children's lessons, and a morning or night sky. A parent can type the PIN here. The service does the locking, so closing
 /// this window gains nothing.
 /// </summary>
 internal sealed class PcCover : Form
@@ -21,13 +21,16 @@ internal sealed class PcCover : Form
     internal const int Inside = CardWide - 2 * Side;
 
     private readonly Countdown _countdown;
-    private readonly DateTimeOffset? _opensAt;
+    private DateTimeOffset? _opensAt;
     private readonly bool _byParent, _pinOff;
-    private readonly string _who;
+    private readonly string _account;
+    /// <summary>Who to greet. Empty with more children on the account, because it could be any of them.</summary>
+    private string _who;
+    private readonly SkyLessons _lessons;
     private readonly Func<DateTimeOffset> _now;
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
 
-    private readonly SkyText _date, _clock, _hello, _opens, _note, _lock;
+    private readonly SkyText _date, _clock, _hello, _say, _big, _day, _toGo, _lock;
     private readonly SkyButton _askForMore, _parent;
     private readonly SkyCard _card;
     private readonly Label _title = Theme.Label("", Theme.PageTitle);
@@ -52,22 +55,22 @@ internal sealed class PcCover : Form
 
     private PcCoverWords _words;
     private Bitmap? _sky;
-    private (string Screens, bool Night, bool Card)? _drawn;
+    private (string Screens, bool Night, bool Lessons)? _drawn;
     private string _screens = Screens();
     private readonly float _zoom;
     private View _view;
-    private bool _done;
+    private bool _done, _bigIsTime;
 
     /// <param name="who">Who to greet. Null for whoever is signed in.</param>
     /// <param name="now">Another clock, for pictures of the screen.</param>
     /// <param name="zoom">Windows' display scaling, for pictures. Null for what it really is.</param>
-    public PcCover(PcTimeLeft time, string? who = null, Func<DateTimeOffset>? now = null, float? zoom = null)
+    public PcCover(PcTimeLeft time, HomeworkCard? homework = null, string? who = null, Func<DateTimeOffset>? now = null, float? zoom = null)
     {
         _countdown = new Countdown(time.SecondsLeft);
         _opensAt = time.OpensAt;
         _byParent = time.ByParent;
         _pinOff = time.PinOff;
-        _who = who ?? SignedInName.Get();
+        _who = _account = who ?? SignedInName.Get();
         _zoom = zoom ?? DeviceDpi / 96f;
         _now = now ?? (() => DateTimeOffset.Now);
         _words = PcCoverWords.For(_now(), _opensAt, _who, _byParent);
@@ -86,8 +89,11 @@ internal sealed class PcCover : Form
         _date = new SkyText(this);
         _clock = new SkyText(this);
         _hello = new SkyText(this);
-        _opens = new SkyText(this);
-        _note = new SkyText(this);
+        _say = new SkyText(this);
+        _big = new SkyText(this);
+        _day = new SkyText(this);
+        _toGo = new SkyText(this);
+        _lessons = new SkyLessons(this) { Visible = false };
         _lock = new SkyText(this);
         _askForMore = new SkyButton(this, "Ask for more time", Color.White, Theme.AccentDark);
         _parent = new SkyButton(this, "Parent is here", Theme.AccentDark, Color.White);
@@ -107,7 +113,7 @@ internal sealed class PcCover : Form
         // Windows' scaling makes its fonts bigger, so everything else in it has to grow as much.
         if (_zoom != 1) _card.Scale(new SizeF(_zoom, _zoom));
         _card.SizeChanged += (_, _) => PlaceCard();
-        Controls.AddRange(new Control[] { _date, _clock, _hello, _opens, _note, _askForMore, _parent, _card, _lock });
+        Controls.AddRange(new Control[] { _date, _clock, _hello, _say, _big, _day, _toGo, _lessons, _askForMore, _parent, _card, _lock });
 
         _allow.Click += async (_, _) => await AllowAsync();
         _ask.Click += async (_, _) => await AskAsync();
@@ -120,6 +126,7 @@ internal sealed class PcCover : Form
             _askForMore.Visible = false;
             _allow.Text = "Unlock";
         }
+        SetLessons(homework);
         Say();
         Arrange();
         _tick.Tick += (_, _) => Tick();
@@ -136,7 +143,23 @@ internal sealed class PcCover : Form
     /// <summary>False when the reason for the lock has changed, or whether the PIN works, so another cover is needed.</summary>
     public bool IsAbout(PcTimeLeft time) => time.ByParent == _byParent && time.PinOff == _pinOff;
 
-    public void SetLeft(int seconds) => _countdown.Set(seconds);
+    public void Update(PcTimeLeft time, HomeworkCard? homework)
+    {
+        _countdown.Set(time.SecondsLeft);
+        _opensAt = time.OpensAt; // A parent may have changed it.
+        if (SetLessons(homework)) Arrange();
+        Say();
+    }
+
+    /// <returns>True when the lessons have come or gone.</returns>
+    private bool SetLessons(HomeworkCard? homework)
+    {
+        _who = homework?.Children.Count > 1 ? "" : _account;
+        var changed = _lessons.Set(LockScreenLessons.For(homework));
+        _lessons.Visible = _lessons.Any && _view == View.Clock;
+        if (changed) Invalidate(true);
+        return changed;
+    }
 
     public void Finish()
     {
@@ -170,8 +193,11 @@ internal sealed class PcCover : Form
         _date.Set(_words.Date, soft);
         _clock.Set(_words.Clock, ink);
         _hello.Set(_words.Greeting, ink);
-        _opens.Set(_words.Opens, ink, _words.OpensAt);
-        _note.Set(_words.Note, soft);
+        _say.Set(_words.Say, ink);
+        if (_big.Text.Length > 0 && _bigIsTime != _words.HasTime) Arrange();
+        _big.Set(_words.Big, ink);
+        _day.Set(_words.Day, ink);
+        _toGo.Set(_words.ToGo, soft);
         var left = _countdown.Seconds;
         _lock.Set(left == 0 ? "Locking now" : $"The screen locks in {PcTimeRequests.Left(left)}. Everything you had open stays open.", Color.White);
         if (_drawn is { } drawn && drawn != Wanted) Invalidate(true);
@@ -183,13 +209,14 @@ internal sealed class PcCover : Form
         _view = view;
         SuspendLayout();
         var front = view == View.Clock;
-        foreach (var c in new Control[] { _date, _hello, _opens, _note, _parent }) c.Visible = front;
+        foreach (var c in new Control[] { _hello, _say, _big, _day, _toGo, _parent }) c.Visible = front;
+        _lessons.Visible = front && _lessons.Any;
         _askForMore.Visible = front && !_byParent; // More time doesn't end a parent's own lock.
-        _title.Text = view == View.Allow && _byParent ? $"Unlock the account for {_who}?" : view == View.Allow ? $"Let {_who} use the account now?" : "How much more time?";
+        _title.Text = view == View.Allow && _byParent ? _who.Length > 0 ? $"Unlock the account for {_who}?" : "Unlock this account?" : view == View.Allow ? $"Let {(_who.Length > 0 ? _who : "them")} use the account now?" : "How much more time?";
         _detail.Text = view == View.Allow && _pinOff ? "The parent PIN is turned off on this PC. Use the FocusGuard app on your phone instead."
-            : view == View.Allow && _byParent ? "It stays locked until a parent unlocks it, here or on their phone."
+            : view == View.Allow && _byParent ? _words.HasTime ? $"Otherwise it stays locked until {_words.OpensAt}." : "It stays locked until a parent unlocks it, here or on their phone."
             : view == View.Ask ? "A parent can say yes on their phone, or here with the PIN."
-            : _words.OpensAt.Length > 0 ? $"Otherwise it can be used from {_words.OpensAt}." : "Otherwise it stays locked.";
+            : _words.OpensAt.Length > 0 ? $"Otherwise it can be used at {_words.OpensAt}." : "Otherwise it stays locked.";
         _pinLabel.Visible = _pinRow.Visible = view == View.Allow && !_pinOff;
         _cannot.Visible = view == View.Allow && _pinOff;
         _minutesLabel.Visible = _minutes.Visible = view == View.Ask || view == View.Allow && !_pinOff && !_byParent;
@@ -226,29 +253,33 @@ internal sealed class PcCover : Form
         var scale = Math.Min(main.Width / 1280f, main.Height / 720f);
         int Px(float size) => (int)Math.Round(size * scale);
         SuspendLayout();
-        void Line(SkyText text, float top, float tall, float size, string family, bool strong)
+        // As wide as the drawing, in the middle of a wider screen. Lessons go on the right of it, and the rest then on the left.
+        var left = main.X + (main.Width - Px(1280)) / 2;
+        var side = _lessons.Any;
+        void Line(SkyText text, float top, float tall, float size, string family, bool strong, float x = 24, float wide = 1232, bool centred = true)
         {
             var pixels = Math.Max(Smallest * _zoom, size * scale);
             text.SetFont(family, pixels, strong);
-            text.Bounds = new Rectangle(main.X + Px(24), main.Y + Px(top), main.Width - 2 * Px(24), Math.Max(Px(tall), (int)(Smallest * _zoom * 1.4f)));
+            text.Bounds = new Rectangle(left + Px(x), main.Y + Px(top), Px(wide), Math.Max(Px(tall), (int)(Smallest * _zoom * 1.4f)));
+            text.Centred = centred;
         }
-        Line(_date, 66, 30, 22, SkyText.Plain, true);
-        Line(_hello, 300, 44, 34, SkyText.Plain, true);
-        Line(_opens, 350, 32, 22, SkyText.Plain, false);
-        Line(_note, 384, 28, 18, SkyText.Plain, false);
+        Line(_date, 28, 36, 22, SkyText.Plain, true, 56, 520, centred: false);
+        Line(_clock, 28, 36, 22, SkyText.Plain, true, 704, 520);
+        _clock.AtRight = true;
+        void Words(SkyText text, float top, float tall, float size, string family, bool strong)
+        {
+            if (side) Line(text, top, tall, size, family, strong, 56, 524, centred: false);
+            else Line(text, top, tall, size, family, strong);
+        }
+        _bigIsTime = _words.HasTime;
+        Words(_hello, 118, 46, 32, SkyText.Plain, true);
+        Words(_say, 176, 34, 21, SkyText.Plain, false);
+        if (_bigIsTime) Words(_big, 212, 156, 136, SkyText.Light, false);
+        else Words(_big, 222, 72, 52, SkyText.Plain, true);
+        Words(_day, _bigIsTime ? 370 : 300, 40, 27, SkyText.Plain, true);
+        Words(_toGo, _bigIsTime ? 410 : 340, 30, 19, SkyText.Plain, false);
         Line(_lock, 0, 24, 15, SkyText.Plain, false);
         _lock.Top = main.Bottom - Px(34) - _lock.Height;
-        if (_view == View.Clock)
-        {
-            Line(_clock, 100, 186, 176, SkyText.Light, false);
-            _clock.Centred = true;
-        }
-        else
-        {
-            _clock.SetFont(SkyText.Light, 64 * scale, false);
-            _clock.Centred = false;
-            _clock.Bounds = new Rectangle(main.X + Px(48), main.Y + Px(26), Px(180), Px(76));
-        }
         var tall = Px(48);
         foreach (var button in new[] { _askForMore, _parent }) button.SetSize(Math.Max(Smallest * _zoom, 17 * scale), Px(26), tall);
         var gap = Px(14);
@@ -257,6 +288,11 @@ internal sealed class PcCover : Form
         var y = _lock.Top - Px(16) - tall;
         _askForMore.Location = new Point(x, y);
         _parent.Location = new Point(x + ask, y);
+        if (side)
+        {
+            _lessons.Fit(scale, Smallest * _zoom, y - Px(16) - main.Y - Px(112));
+            _lessons.Location = new Point(left + Px(1280 - 56) - _lessons.Width, main.Y + Px(112));
+        }
         PlaceCard();
         ResumeLayout();
     }
@@ -270,7 +306,7 @@ internal sealed class PcCover : Form
 
     // ---------- The sky ----------
 
-    private (string, bool, bool) Wanted => ($"{ClientSize} {_screens}", _words.Night, _view != View.Clock);
+    private (string, bool, bool) Wanted => ($"{ClientSize} {_screens}", _words.Night, _lessons.Any);
 
     /// <summary>Draws the sky under a part of this window. The text and buttons use it too, so they have no edges.</summary>
     public void DrawSky(Graphics g, Rectangle part, Point to)
@@ -303,7 +339,7 @@ internal sealed class PcCover : Form
         try
         {
             using var on = Graphics.FromImage(sky);
-            foreach (var s in Screen.AllScreens) Sky.Draw(on, new Rectangle(s.Bounds.X - Bounds.X, s.Bounds.Y - Bounds.Y, s.Bounds.Width, s.Bounds.Height), _words.Night, cornerClear: _view != View.Clock);
+            foreach (var s in Screen.AllScreens) Sky.Draw(on, new Rectangle(s.Bounds.X - Bounds.X, s.Bounds.Y - Bounds.Y, s.Bounds.Width, s.Bounds.Height), _words.Night, lessons: _lessons.Any);
             return sky;
         }
         catch
@@ -374,8 +410,8 @@ internal static class Sky
 
     private static Color C(string html) => ColorTranslator.FromHtml(html);
 
-    /// <param name="cornerClear">Leaves out the cloud on the left, where the small clock goes.</param>
-    public static void Draw(Graphics g, Rectangle screen, bool night, bool cornerClear)
+    /// <param name="lessons">There are words on the left and a card on the right, so what would be behind them is left out.</param>
+    public static void Draw(Graphics g, Rectangle screen, bool night, bool lessons)
     {
         var state = g.Save();
         g.SetClip(screen);
@@ -405,11 +441,12 @@ internal static class Sky
             {
                 var (x, y) = (random.Next(20, 1260), random.Next(14, 430));
                 var (r, light) = (random.Next(3) switch { 0 => 1.2f, 1 => 1.6f, _ => 2.2f }, random.Next(3) switch { 0 => 128, 1 => 178, _ => 230 });
-                if (x is > 330 and < 950 && y > 50 || x is > 1010 and < 1170 && y is > 70 and < 215) continue; // Behind the words or the moon.
+                // Behind the words or the moon.
+                if (y < 74 && (x < 340 || x > 1120) || (lessons ? x < 590 && y > 100 : x is > 330 and < 950 && y > 100 || x is > 1010 and < 1170 && y is > 70 and < 215)) continue;
                 using var star = new SolidBrush(Color.FromArgb(light, C("#D9F3EC")));
                 At(x, y, () => Disc(star, 0, 0, r));
             }
-            At(1085, 144, () =>
+            if (!lessons) At(1085, 158, () =>
             {
                 using var moon = new GraphicsPath();
                 moon.AddArc(-52, -52, 104, 104, -90, -237.4f);
@@ -423,10 +460,10 @@ internal static class Sky
         {
             using var sun = new SolidBrush(C("#FBD36B"));
             using var cloud = new SolidBrush(C("#F8FCFB"));
-            At(1040, 452, () => Disc(sun, 0, 0, 92));
+            if (!lessons) At(1040, 452, () => Disc(sun, 0, 0, 92));
             // Flat underneath, at the line the shapes are measured from.
-            if (!cornerClear)
-                At(200, 176, () =>
+            if (!lessons)
+                At(200, 220, () =>
                 {
                     g.IntersectClip(new RectangleF(-200, -200, 400, 200));
                     Disc(cloud, -37, -32, 46);
@@ -434,7 +471,7 @@ internal static class Sky
                     Disc(cloud, 80, -26, 26);
                     g.FillRectangle(cloud, -40, -40, 120, 40);
                 });
-            At(1080, 130, () =>
+            if (!lessons) At(1080, 170, () =>
             {
                 g.IntersectClip(new RectangleF(-200, -200, 400, 200));
                 Disc(cloud, -47, -24, 33.2f);
@@ -462,16 +499,15 @@ internal static class Sky
     }
 }
 
-/// <summary>One line of text on the sky. The end of it can stand out.</summary>
+/// <summary>One line of text on the sky. Text too long for its place gets smaller first, and is only then cut off.</summary>
 internal sealed class SkyText : Control
 {
     public const string Plain = "Segoe UI";
     public const string Light = "Segoe UI Light";
+    private const float MostSmaller = 0.6f;
 
     private readonly PcCover _cover;
-    private string _strong = "";
     private Font _font = new(Plain, 12f, GraphicsUnit.Pixel);
-    private Font _bold = new(Plain, 12f, FontStyle.Bold, GraphicsUnit.Pixel);
 
     public SkyText(PcCover cover)
     {
@@ -483,23 +519,22 @@ internal sealed class SkyText : Control
     }
 
     public bool Centred { get; set; } = true;
+    /// <summary>Against the right edge instead.</summary>
+    public bool AtRight { get; set; }
 
-    public void Set(string text, Color colour, string strong = "")
+    public void Set(string text, Color colour)
     {
-        if (Text == text && ForeColor == colour && _strong == strong) return;
+        if (Text == text && ForeColor == colour) return;
         Text = text;
         ForeColor = colour;
-        _strong = strong;
-        AccessibleName = strong.Length > 0 ? $"{text} {strong}" : text;
+        AccessibleName = text;
         Invalidate();
     }
 
     public void SetFont(string family, float pixels, bool strong)
     {
         _font.Dispose();
-        _bold.Dispose();
         _font = new Font(family, pixels, strong ? FontStyle.Bold : FontStyle.Regular, GraphicsUnit.Pixel);
-        _bold = new Font(family, pixels, FontStyle.Bold, GraphicsUnit.Pixel);
         Invalidate();
     }
 
@@ -513,21 +548,21 @@ internal sealed class SkyText : Control
             LineAlignment = StringAlignment.Center, Trimming = StringTrimming.EllipsisCharacter,
             FormatFlags = StringFormatFlags.NoWrap | StringFormatFlags.MeasureTrailingSpaces | StringFormatFlags.NoClip,
         };
-        var first = _strong.Length > 0 ? Text + " " : Text;
-        var one = g.MeasureString(first, _font, PointF.Empty, format).Width;
-        var two = _strong.Length > 0 ? g.MeasureString(_strong, _bold, PointF.Empty, format).Width : 0;
-        var x = Centred ? Math.Max(0, (Width - one - two) / 2) : 0;
+        var wide = g.MeasureString(Text, _font, PointF.Empty, format).Width;
+        using var smaller = wide > Width - 4 ? new Font(_font.FontFamily, _font.Size * Math.Max(MostSmaller, (Width - 4) / wide), _font.Style, GraphicsUnit.Pixel) : null;
+        var font = smaller ?? _font;
+        if (smaller is not null) wide = g.MeasureString(Text, font, PointF.Empty, format).Width;
+        var x = AtRight ? Math.Max(0, Width - wide - 4) : Centred ? Math.Max(0, (Width - wide) / 2) : 0;
         using var ink = new SolidBrush(ForeColor);
         // A little spare width, because rounding could otherwise cut the last letter.
-        g.DrawString(first, _font, ink, new RectangleF(x, 0, Math.Min(Width - x, one + 4), Height), format);
-        if (two > 0) g.DrawString(_strong, _bold, ink, new RectangleF(x + one, 0, two + 4, Height), format);
+        g.DrawString(Text, font, ink, new RectangleF(x, 0, Math.Min(Width - x, wide + 4), Height), format);
     }
 
     protected override void OnPaintBackground(PaintEventArgs e) { }
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing) { _font.Dispose(); _bold.Dispose(); }
+        if (disposing) _font.Dispose();
         base.Dispose(disposing);
     }
 }
