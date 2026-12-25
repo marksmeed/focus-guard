@@ -190,22 +190,28 @@ internal static class NativeMethods
     /// </summary>
     public static string? FileStamp(string path)
     {
-        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, readFileUsnData = 0x000900EB;
+        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3;
         try
         {
             using var file = CreateFile(path, readAttributes, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
-            var record = new byte[1024];
-            if (file.IsInvalid || !DeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out var size, IntPtr.Zero) || size < 48) return null;
-            // USN_RECORD_V2 has 8-byte file numbers and USN_RECORD_V3 has 16-byte ones; the file's, its folder's, then the change.
-            var idSize = BitConverter.ToUInt16(record, 4) switch { 2 => 8, 3 => 16, _ => 0 };
-            if (idSize == 0) return null;
-            var change = BitConverter.ToInt64(record, 8 + 2 * idSize);
-            return change == 0 ? null : Convert.ToHexString(record, 8, idSize) + "|" + change;
+            return file.IsInvalid ? null : FileStamp(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
+    }
+
+    private static string? FileStamp(Microsoft.Win32.SafeHandles.SafeFileHandle file)
+    {
+        const uint readFileUsnData = 0x000900EB;
+        var record = new byte[1024];
+        if (!DeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out var size, IntPtr.Zero) || size < 48) return null;
+        // USN_RECORD_V2 has 8-byte file numbers and USN_RECORD_V3 has 16-byte ones; the file's, its folder's, then the change.
+        var idSize = BitConverter.ToUInt16(record, 4) switch { 2 => 8, 3 => 16, _ => 0 };
+        if (idSize == 0) return null;
+        var change = BitConverter.ToInt64(record, 8 + 2 * idSize);
+        return change == 0 ? null : Convert.ToHexString(record, 8, idSize) + "|" + change;
     }
 
     // ---------- Store packages ----------
@@ -460,9 +466,13 @@ internal static class NativeMethods
     /// folder is renamed, so the path alone doesn't say. Also yes for a program that has closed and for one that
     /// Windows itself protects.
     /// </summary>
-    public static OwnFile RunsFrom(int processId, string path)
+    public static OwnFile RunsFrom(int processId, string path) => RunsFrom(processId, path, out _);
+
+    /// <param name="stamp">The <see cref="FileStamp(string)"/> of the very file that was compared, or null when there is none.</param>
+    public static OwnFile RunsFrom(int processId, string path, out string? stamp)
     {
-        const uint queryInformation = 0x400, execute = 0x100020, shareAll = 7, openExisting = 3; // execute = SYNCHRONIZE | FILE_EXECUTE
+        stamp = null;
+        const uint queryInformation = 0x400, execute = 0x1000A0, shareAll = 7, openExisting = 3; // execute = SYNCHRONIZE | FILE_EXECUTE | FILE_READ_ATTRIBUTES
         const int imageFileMapping = 44, notTheSame = unchecked((int)0xC0000001), noSuchProcess = 87;
         var process = OpenProcess(queryInformation, false, processId);
         if (process == IntPtr.Zero)
@@ -471,6 +481,7 @@ internal static class NativeMethods
         {
             using var file = CreateFile(path, execute, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
             if (file.IsInvalid) return OwnFile.NotConfirmed;
+            stamp = FileStamp(file);
             var handle = file.DangerousGetHandle();
             return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch
             {

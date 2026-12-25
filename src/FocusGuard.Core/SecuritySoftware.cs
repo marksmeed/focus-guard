@@ -21,12 +21,12 @@ public static class SecuritySoftware
     {
         var path = (fullPath ?? "").Replace('/', '\\');
         if (TopFolder(path, folders) is null) return false;
-        // Antivirus often keeps others out of its folders, so one that can't be looked in doesn't count against it.
-        var (publisher, details, isBrowser) = facts(path);
-        if (publisher is null || isBrowser is true || Signers.Organisation(publisher) is not { Length: > 0 } company) return false;
+        var found = facts(path);
+        if (found is not { Publisher: { } publisher, Details: var details } || Signers.Organisation(publisher) is not { Length: > 0 } company) return false;
         var file = path[(path.LastIndexOf('\\') + 1)..];
         if (OrdinaryApps.IsMatch($"{file} | {details}")) return false;
-        if (KnownPrograms.Current.Security.Any(c => Signers.IsBy(publisher, c))) return true;
+        // Antivirus often keeps others out of its folders, so one that can't be looked in doesn't count against it.
+        if (KnownPrograms.Current.Security.Any(c => Signers.IsBy(publisher, c))) return found.HasBrowserEngine is not true;
 
         // Microsoft makes far more than antivirus, and Defender has its own rule.
         if (Signers.IsBy(publisher, "Microsoft Corporation")) return false;
@@ -39,7 +39,7 @@ public static class SecuritySoftware
             return !top.EndsWith(@"\Common Files\", StringComparison.OrdinalIgnoreCase) &&
                    path.StartsWith(top, StringComparison.OrdinalIgnoreCase) &&
                    Signers.IsBy(facts(other).Publisher, company);
-        });
+        }) && found.HasBrowserEngine is not true;
     }
 
     /// <summary>The first folder below Program Files or ProgramData, ending in a backslash. Null when it isn't in one.</summary>

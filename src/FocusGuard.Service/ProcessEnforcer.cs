@@ -193,7 +193,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 Rule? rule = null;
                 var leftOpen = false;
                 ProgramFiles.KeyFor(path); // Noted before looking at whose file it is, so a change after this shows.
-                var answer = NativeMethods.RunsFrom(process.Id, path);
+                var answer = NativeMethods.RunsFrom(process.Id, path, out var stamp);
                 if (answer == OwnFile.Yes)
                 {
                     app = ProgramFiles.AppFor(path, config);
@@ -206,8 +206,8 @@ public sealed class ProcessEnforcer : BackgroundService
                     // While learning, the ones that are never closed are listed too, so a parent can see what they do.
                     if (leftOpen && !essential && config.Learning is not null && !PcHelpers.IsWebView(path) && !ProgramFiles.IsOwnSetup(path))
                         _runtime.ObserveApp(process.Id, path, null, Group.Always, now, ProgramFiles.OwnName(path), keptOpen: true);
-                    // What was read only counts if the same file was there the whole time.
-                    if (!ProgramFiles.Unchanged(path)) answer = OwnFile.NotConfirmed;
+                    // What was read only counts if it was read from this program's own file.
+                    if (!ProgramFiles.IsWhatWasRead(path, stamp)) answer = OwnFile.NotConfirmed;
                 }
                 if (answer == OwnFile.NotConfirmed && _files.Wait(process.Id)) continue; // Perhaps in the middle of an update.
                 var ownFile = answer == OwnFile.Yes;

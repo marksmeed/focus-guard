@@ -19,7 +19,7 @@ internal static class ProgramFiles
     /// <summary>
     /// While this is open, each file and its folder are read once, however many programs run from it and however often they
     /// are asked about, and what started what is listed once. For one look at everything that runs, on one thread. Before
-    /// an answer counts for a running program, <see cref="Unchanged"/> must say that the file is still the one that was read.
+    /// an answer counts for a running program, <see cref="IsWhatWasRead"/> must say that its file is the one that was read.
     /// </summary>
     public static IDisposable StartLook() => _look = new OneLook();
 
@@ -42,6 +42,13 @@ internal static class ProgramFiles
         look.Engines.Remove(path);
         return false;
     }
+
+    /// <summary>
+    /// <see cref="Unchanged"/>, for a program whose own file was just seen to be at its path. The stamp comes from the file
+    /// that was opened for that, so it needn't be opened again. Without one the file is read again.
+    /// </summary>
+    public static bool IsWhatWasRead(string path, string? stamp) =>
+        (stamp is not null && _look?.Keys.GetValueOrDefault(path)?.EndsWith("|" + stamp, StringComparison.Ordinal) == true) || Unchanged(path);
 
     /// <summary>Every running program and the one that started it.</summary>
     public static Dictionary<int, int> ParentIds() => _look is { } look ? look.Parents ??= NativeMethods.ParentIds() : NativeMethods.ParentIds();
@@ -215,8 +222,8 @@ internal static class ProgramFiles
             return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
                 ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
         }
-        if (PcHelpers.StarterOf(processId, Look, isPart)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host) != OwnFile.Yes) return null;
-        Unchanged(host); // What was read before it was seen to be this program's own file doesn't count.
+        if (PcHelpers.StarterOf(processId, Look, isPart)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host, out var stamp) != OwnFile.Yes) return null;
+        IsWhatWasRead(host, stamp); // What was read before it was seen to be this program's own file doesn't count.
         return (hostId, host);
     }
 
@@ -288,8 +295,8 @@ internal static class ProgramFiles
     /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
     public static bool IsOneDrive(string path)
     {
-        var (publisher, details, isBrowser) = FactsFor(path);
-        return isBrowser is false && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
+        var facts = FactsFor(path);
+        return Signers.IsBy(facts.Publisher, "Microsoft Corporation") && facts.Details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase) && facts.HasBrowserEngine is false;
     }
 
     private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
@@ -308,7 +315,7 @@ internal static class ProgramFiles
     /// A program's signer and details, and whether a browser engine is beside it. That last part is looked up each time,
     /// because an engine can be put there without the program's own file changing.
     /// </summary>
-    public static ProgramFacts FactsFor(string path) => Signed(path) with { HasBrowserEngine = BrowserEngine(path) };
+    public static ProgramFacts FactsFor(string path) => Signed(path) with { Engine = new(() => BrowserEngine(path)) };
 
     private static bool? BrowserEngine(string path)
     {
