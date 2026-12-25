@@ -1256,6 +1256,7 @@ internal sealed class ParentForm : ChromeForm
 
     // The lists, one row each: names on the left, versions on the right, and one line about updates underneath.
     private readonly Label _listNames = Theme.Label("", Theme.Body), _listVersions = Theme.Label("", Theme.Body, Theme.TextSecondary), _listsNote = Theme.Label("", Theme.Hint, Theme.TextSecondary);
+    private readonly FlatButton _checkLists = new("Check lists now") { Anchor = AnchorStyles.Right, Margin = Padding.Empty };
     private readonly Label _aboutVersion = Theme.Label("", Theme.Body, Theme.TextSecondary);
 
     private Control BuildAboutPage()
@@ -1295,13 +1296,17 @@ internal sealed class ParentForm : ChromeForm
         var listGrid = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        listGrid.Controls.Add(Theme.Label("Lists", Theme.CardTitle), 0, 0);
-        listGrid.SetColumnSpan(listGrid.GetControlFromPosition(0, 0)!, 2);
+        var listTitle = Theme.Label("Lists", Theme.CardTitle);
+        listTitle.Anchor = AnchorStyles.Left;
+        _checkLists.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckLists }, "Looking for newer lists…");
+        listGrid.Controls.Add(listTitle, 0, 0);
+        listGrid.Controls.Add(_checkLists, 1, 0);
         _listNames.Margin = new Padding(3, 6, 12, 0);
         _listVersions.Margin = new Padding(0, 6, 3, 0);
         _listVersions.TextAlign = ContentAlignment.TopRight;
         _listVersions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _listsNote.Margin = new Padding(3, 8, 0, 0);
+        _listsNote.MaximumSize = new Size(590, 0);
         listGrid.Controls.Add(_listNames, 0, 1);
         listGrid.Controls.Add(_listVersions, 1, 1);
         listGrid.Controls.Add(_listsNote, 0, 2);
@@ -1357,7 +1362,7 @@ internal sealed class ParentForm : ChromeForm
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(1054));
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(1086));
         return page;
     }
 
@@ -1366,7 +1371,8 @@ internal sealed class ParentForm : ChromeForm
         static string At(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM yyyy, HH:mm");
         _listNames.Text = string.Join("\n", status.Lists.Select(l => l.Name));
         _listVersions.Text = string.Join("\n", status.Lists.Select(l => l.UpdatedAt is { } at ? $"Version {l.Version}, updated {at.ToLocalTime():d MMM}" : $"Version {l.Version}"));
-        _listsNote.Text = (status.ListsCheckedAt is { } looked ? $"Last checked for updates {At(looked)}." : "Not checked for updates yet.") + " Lists update by themselves.";
+        _listsNote.Text = (status.ListsCheckedAt is { } looked ? $"Last checked for updates {At(looked)}." : "Not checked for updates yet.") + " " + (status.ListsResult ?? "Lists update by themselves.");
+        if (status.ListsChecking == _checkLists.Enabled) _checkLists.SetBusy(status.ListsChecking ? "Checking…" : null);
     }
 
     private static void OpenLink(string url)

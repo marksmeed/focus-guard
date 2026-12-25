@@ -357,6 +357,11 @@ foreach ($page in 'Apps', 'Websites', 'Group times', 'Account hours', 'Requests'
         foreach ($filter in 'Allowed', 'Unsorted') { Press $panel $filter; Shot "$($page.ToLower())-$($filter.ToLower())" $panel }
     }
 }
+# The lists' own check: its button waits, then the line under the lists says what it found.
+Press $panel 'Check lists now'
+Shot 'about-lists-checking' $panel
+Start-Sleep 15
+Shot 'about-lists-checked' $panel
 # The rest of the About page.
 $r = [Win]::Rect((Window $panel))
 [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200)

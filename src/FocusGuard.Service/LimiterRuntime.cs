@@ -331,8 +331,11 @@ public sealed class LimiterRuntime
 
     /// <summary>When the lists were last looked for on focusguard.uk.</summary>
     public DateTimeOffset? ListsCheckedAt { get; set; }
+    /// <summary>A parent asked for newer lists and the check hasn't finished; and what the last one they asked for found.</summary>
+    public bool ListsChecking { get; set; }
+    public string? ListsResult { get; set; }
 
-    private List<ListInUse> ListsInUse()
+    public List<ListInUse> ListsInUse()
     {
         DateTimeOffset? Downloaded(bool inUse, string path) => inUse && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
         return new()
@@ -1705,6 +1708,8 @@ public sealed class LimiterRuntime
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 Lists = ListsInUse(),
                 ListsCheckedAt = ListsCheckedAt,
+                ListsChecking = ListsChecking,
+                ListsResult = ListsResult,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
                 UpdatePercent = UpdatePercent,
                 UpdatingTo = UpdatingTo,
