@@ -72,6 +72,14 @@ public static class Win {
   public static int Resolution(int w, int h) {
     var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); EnumDisplaySettings(null, -1, ref m);
     m.Width = w; m.Height = h; m.Fields = 0x80000 | 0x100000; return ChangeDisplaySettings(ref m, 0); }
+  // This script measures and draws in real pixels, also when Windows makes things bigger.
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  public static void RealPixels() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, int n, IntPtr p, uint f);
+  [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr h);
+  // Steps above the size Windows suggests: 1 is 125% and 2 is 150% where it suggests 100%.
+  public static void Scaling(int steps) { SystemParametersInfo(0x9F, steps, IntPtr.Zero, 1); }
+  public static int Percent(IntPtr h) { return GetDpiForWindow(h) * 100 / 96; }
   // What resizing answer the window a mouse meets at this screen point gives (WM_NCHITTEST).
   public static int HitTest(int x, int y) {
     var h = WindowFromPoint(new P { X = x, Y = y });
@@ -561,7 +569,7 @@ function TrayNames {
         Where-Object { $_.Current.Name } | ForEach-Object { "$($_.Current.ClassName) '$($_.Current.Name)' offscreen=$($_.Current.IsOffscreen)" }
 }
 function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
-Extra 'day-holiday' {
+function OpenDay {
     $icon = ShieldIcon
     if (-not $icon) {
         $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
@@ -570,7 +578,8 @@ Extra 'day-holiday' {
     }
     if (-not $icon) { WholeScreen 'missing-shield-icon'; Write-Host ('Near the clock: ' + ((TrayNames) -join ' | ')); throw 'The shield icon is not by the clock' }
     ClickMiddle $icon
-} $day
+}
+Extra 'day-holiday' { OpenDay } $day
 Extra 'day-ask' { Press $day 'Ask for more time' } $day
 Keys '{ESC}'
 Extra 'day-parent-sign-in' { Press $day 'Parent sign-in' } 'FocusGuard'
@@ -674,6 +683,33 @@ Extra 'day-narrow-again' {
     Found @((Lessons 0 $monday), (Lessons 1 $tuesday))
     DayIs 780 $usual.Height
 } $day
+# Screens where Windows makes everything bigger. The tray keeps the size it started with, as after signing in, so it is
+# started again each time, and Windows is told to give it the size of that moment.
+$tray = 'C:\Program Files\FocusGuard\FocusGuard.Tray.exe'
+$layers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+function Scaled([int] $width, [int] $height, [int] $steps) {
+    Resolution $width $height
+    [Win]::Scaling($steps)
+    Start-Sleep 4
+    Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Process $tray
+    Start-Sleep 8
+    OpenDay
+    Start-Sleep 4
+    $percent = [Win]::Percent((Window $day))
+    if ($percent -ne 100 + 25 * $steps) { throw "The page is drawn at $percent%, not at $(100 + 25 * $steps)%" }
+}
+# At the page's edge, where no card scrolls by itself.
+function ScrollDay([int] $by) { $r = [Win]::Rect((Window $day)); [Win]::Wheel($r[0] + 8, $r[1] + 200, $by); Start-Sleep 1 }
+[Win]::RealPixels()
+New-Item -Force $layers | Out-Null
+Set-ItemProperty $layers $tray '~ PERPROCESSSYSTEMDPIFORCEON'
+Extra 'day-125-laptop' { Scaled 1366 768 1; DayIs 1350 768 } $day
+Extra 'day-125-laptop-bottom' { ScrollDay -2400 } $day
+Extra 'day-150' { Scaled 1920 1080 2; DayIs 1620 1080 } $day
+Extra 'day-150-bottom' { ScrollDay -2400 } $day
+Remove-ItemProperty $layers $tray
+Extra 'day-100-again' { Scaled $usual.Width $usual.Height 0; DayIs 780 $usual.Height } $day
 # As many children as there can be, with long names: they must all fit.
 Extra 'day-homework-six-children' {
     foreach ($name in 'Alexandra-Charlotte', 'Bartholomew James', 'Christopher-Robin', 'Wilhelmina Margaret') {
