@@ -52,7 +52,7 @@ public static class Antivirus
             "ESET can email a code to reset it, so keep that email account to yourself."),
         // https://support.avast.com/en-us/article/133/
         new("avast", "Avast", "Avast", Gen,
-            new[] { "Open Avast. Choose “Menu”, then “Settings”.", "On the “General” tab, tick “Protect Avast with a password”.", "Type the password twice, choose what it protects, then press “OK”." },
+            new[] { "Open Avast. Choose “Menu”, then “Settings”. In Avast One, choose “Account”, then “Settings”.", "On the “General” tab, find “Password” or “Protect application and settings”.", "Press “Create password”, then choose what it protects." },
             "If you forget it, Avast has to be removed and installed again."),
         // https://support.avg.com/SupportArticleView?l=en&urlname=password-protect-avg-antivirus
         new("avg", "AVG", "AVG", Gen,
