@@ -175,6 +175,7 @@ internal sealed class ParentForm : ChromeForm
         _idle.Reset();
         Show();
         BringToForeground();
+        _ = LoadAntivirusAsync();
     }
 
     protected override void Dispose(bool disposing)
@@ -269,6 +270,7 @@ internal sealed class ParentForm : ChromeForm
         DragFrom(_content);
         foreach (var page in _pages.Values) DragFrom(page);
         ShowPage("now");
+        Shown += async (_, _) => await LoadAntivirusAsync();
         Activated += async (_, _) =>
         {
             await MarkAlertsSeenAsync();
@@ -407,6 +409,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key is "webrules" or "sitegroup" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
+        if (key == "settings") _ = LoadAntivirusAsync();
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -1394,6 +1397,21 @@ internal sealed class ParentForm : ChromeForm
         wordGrid.Controls.Add(_wordButton, 1, 0);
         wordCard.Controls.Add(wordGrid);
 
+        var virusGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        virusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        virusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var virusText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        virusText.Controls.Add(_virusTitle);
+        _virusTodo.MaximumSize = _virusStatus.MaximumSize = new Size(440, 0);
+        virusText.Controls.Add(_virusTodo);
+        virusText.Controls.Add(_virusStatus);
+        _virusButton.Anchor = AnchorStyles.Right;
+        _virusButton.Click += async (_, _) => await ShowAntivirusStepsAsync();
+        virusGrid.Controls.Add(virusText, 0, 0);
+        virusGrid.Controls.Add(_virusButton, 1, 0);
+        _virusCard.Controls.Add(virusGrid);
+        _virusCard.Visible = false;
+
         // The choices about apps live on their own page, opened from Apps; Settings keeps the PIN, email and privacy.
         var back = new LinkLabel { Text = "Back to apps", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => ShowPage("apps");
@@ -1422,11 +1440,12 @@ internal sealed class ParentForm : ChromeForm
         appsCard.Controls.Add(appsGrid);
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, 116),
-            (pinCard, SizeType.Absolute, 92), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sitesCard, SizeType.Absolute, 172), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (pinCard, SizeType.Absolute, 92), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, 92), (authCard, SizeType.Absolute, 104), (wordCard, SizeType.Absolute, 104), (sendCard, SizeType.Absolute, 142), (sitesCard, SizeType.Absolute, 172), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(924));
-        return page;
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(SettingsHeight));
+        _virusRow = page.RowStyles[page.GetRow(_virusCard)];
+        return _settingsPage = page;
     }
 
     // ---------- About ----------
@@ -1630,6 +1649,85 @@ internal sealed class ParentForm : ChromeForm
             return reply.Ok ? null : reply.Error ?? "That didn't work.";
         }, _last?.WordSet == true);
         if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, dialog.Removed ? "Memorable word removed." : "Memorable word saved.");
+    }
+
+    // ---------- Antivirus ----------
+
+    /// <summary>The Settings page without the antivirus card, and that card, which is only there when there is an antivirus.</summary>
+    private const int SettingsHeight = 924, AntivirusHeight = 124;
+
+    private readonly Card _virusCard = new() { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+    private readonly Label _virusTitle = Theme.Label("", Theme.CardTitle), _virusTodo = Theme.Label("", Theme.Body, Theme.Stop), _virusStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _virusButton = new("Show me how…");
+    private RowStyle? _virusRow;
+    private TableLayoutPanel? _settingsPage;
+    private AntivirusInfo? _virus;
+    private bool _virusNewsOpen, _virusNudged;
+
+    private async Task LoadAntivirusAsync()
+    {
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.Antivirus, Pin = _pin });
+        if (IsDisposed || IsLocked || response is not { Ok: true, Antivirus: { } info }) return;
+        ShowAntivirus(info);
+        await ShowAntivirusNewsAsync(info);
+    }
+
+    private void ShowAntivirus(AntivirusInfo info)
+    {
+        _virus = info;
+        var product = Antivirus.ForCard(info);
+        _virusCard.Visible = product is not null;
+        if (product is not null)
+        {
+            var (todo, text) = Antivirus.CardText(product, info.WithPassword.Contains(product.Id));
+            _virusTitle.Text = Antivirus.CardTitle(info);
+            _virusTodo.Text = todo ?? "";
+            _virusTodo.Visible = todo is not null;
+            _virusStatus.Text = text;
+            _virusButton.Visible = product.Steps.Length > 0;
+            _virusButton.Text = todo is null ? "Show the steps…" : "Show me how…";
+            // One thing at a time: the email comes first.
+            if (todo is not null && !_virusNudged && _last?.ParentEmailMasked is not null)
+            {
+                _virusNudged = true;
+                ShowMessage(false, $"Tip: put a password on {product.Name}. Settings shows you how.");
+            }
+        }
+        if (_virusRow is not null) _virusRow.Height = product is null ? 0 : LogicalToDeviceUnits(AntivirusHeight);
+        if (_settingsPage is not null) _settingsPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(SettingsHeight + (product is null ? 0 : AntivirusHeight)));
+    }
+
+    private async Task ShowAntivirusStepsAsync()
+    {
+        if (_virus is not { } info || Antivirus.ForCard(info) is not { Steps.Length: > 0 } product) return;
+        var had = info.WithPassword.Contains(product.Id);
+        using var dialog = new AntivirusDialog(product, had);
+        var answer = dialog.ShowDialog(this);
+        if (IsDisposed || IsLocked || answer != (had ? DialogResult.No : DialogResult.Yes)) return;
+        _idle.Reset();
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.SetAntivirusPassword, Pin = _pin, ItemId = product.Id, Enabled = !had });
+        if (IsDisposed || IsLocked) return;
+        ShowMessage(response.Ok, response.Ok ? had ? $"Noted that {product.Name} has no password." : $"Noted that {product.Name} has a password." : response.Error);
+        if (response.Antivirus is { } now) ShowAntivirus(now);
+    }
+
+    /// <summary>Says once which antivirus came or went, to the first parent who opens the panel.</summary>
+    private async Task ShowAntivirusNewsAsync(AntivirusInfo info)
+    {
+        // Not on top of a window or question the parent opened in the meantime: then it waits for the next time.
+        if (info.News.Count == 0 || _virusNewsOpen || !CanFocus || OwnedForms.Any(f => f.Visible)) return;
+        _virusNewsOpen = true;
+        try
+        {
+            foreach (var news in info.News)
+            {
+                using var dialog = new AntivirusNewsDialog(news);
+                dialog.ShowDialog(this);
+                if (IsDisposed || IsLocked) return; // Locking closed it, so it is shown again next time.
+            }
+            await SendChecked(new IpcRequest { Command = IpcCommands.AntivirusNewsSeen, Pin = _pin, SeenUpTo = info.News.Max(n => n.At) });
+        }
+        finally { _virusNewsOpen = false; }
     }
 
     private readonly Label _authStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);

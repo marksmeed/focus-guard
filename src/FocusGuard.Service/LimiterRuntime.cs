@@ -1541,6 +1541,47 @@ public sealed class LimiterRuntime
         _todayAt = DateTimeOffset.MinValue; // Count again at once.
     }
 
+    /// <summary>The antivirus on this PC, for the Parent panel.</summary>
+    public AntivirusInfo AntivirusInfo
+    {
+        get
+        {
+            lock (_gate)
+                return new((_state.Antivirus ?? new()).Where(a => a.Confirmed).Select(a => a.Id).ToList(), _config.AntivirusWithPassword.ToList(), _state.AntivirusNews.ToList());
+        }
+    }
+
+    /// <summary>Notes which antivirus is there now, and tells the parent about any that came or went.</summary>
+    public void AntivirusSeen(IReadOnlySet<string> found, IReadOnlySet<string> unsure, DateTimeOffset now)
+    {
+        List<AntivirusNews> news;
+        lock (_gate)
+        {
+            (var here, news) = Antivirus.Compare(_state.Antivirus, found, unsure, now);
+            if (_state.Antivirus is { } before && before.SequenceEqual(here)) return;
+            // The password went with it, so one installed again starts without.
+            var gone = news.Where(n => n.Change == AntivirusChange.Gone).Select(n => n.Id).ToHashSet();
+            if (_config.AntivirusWithPassword.Any(gone.Contains)) UpdateConfig(c => c with { AntivirusWithPassword = c.AntivirusWithPassword.Where(id => !gone.Contains(id)).ToList() });
+            UpdateState(s => s with { Antivirus = here, AntivirusNews = Antivirus.Add(s.AntivirusNews, news) });
+        }
+        foreach (var entry in news.Select(Antivirus.Entry))
+        {
+            _log.LogWarning("Alert: {Item}: {Detail}", entry.ItemName, entry.Detail);
+            NoteForPhones(entry);
+        }
+    }
+
+    /// <summary>A parent says an antivirus has a password, or has none. False when that was already noted.</summary>
+    public bool SetAntivirusPassword(string id, bool has)
+    {
+        lock (_gate)
+        {
+            if (_config.AntivirusWithPassword.Contains(id) == has) return false;
+            UpdateConfig(c => c with { AntivirusWithPassword = has ? c.AntivirusWithPassword.Append(id).ToList() : c.AntivirusWithPassword.Where(i => i != id).ToList() });
+            return true;
+        }
+    }
+
     /// <summary>A parent has seen what FocusGuard changed by itself up to this time.</summary>
     public void MarkChangesSeen(DateTimeOffset upTo, DateTimeOffset now)
     {

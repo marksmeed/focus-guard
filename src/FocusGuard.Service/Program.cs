@@ -63,6 +63,7 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<SiteLookUpService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<StartupAppsService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<AntivirusService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
     builder.Services.AddHostedService<LearningService>();
