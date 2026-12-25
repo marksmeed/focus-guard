@@ -79,6 +79,16 @@ It is sent at most once a day, between 9:00 and 20:00, once there has been no ot
 so a restart doesn't send it again, and it doesn't count towards the limit on requests. Each phone can turn it off (`setChangeAlerts`).
 `now` holds how many changes nobody has looked at (`changes`). Looking at them on any phone (`changesSeen`) or on the PC clears that everywhere.
 
+### The weekly summary
+
+On Sunday from 18:00 each phone gets one alert about the week (Monday to Sunday): time in each app group, how many apps and websites were closed, and requests.
+If the PC is off then, it goes out when it is next on, from Monday to Wednesday between 9:00 and 21:00. Which week a phone was told about is kept with the phone
+(`weekTold`), so a restart doesn't send it again. Each phone can turn it off (`setWeekAlerts`). Nothing is sent for a week in which nothing happened, or while blocking is off.
+
+`now` holds `weeks`: this week so far and the last one, for the Week screen. It gives the names of the apps closed most often, but only counts websites.
+Time in a group is kept on the PC for 14 days (`openTime` in state.json). It counts whatever allowed it, free time too, so it can be more than the time that goes towards the daily limit.
+It isn't in the status that the child's own page gets.
+
 ### When the PC goes quiet
 
 The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.

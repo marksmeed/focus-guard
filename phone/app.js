@@ -352,7 +352,7 @@ async function putAlertsRight(target) {
 const root = document.getElementById('app');
 const TABS = [['home', 'Home', 'home'], ['requests', 'Requests', 'bell'], ['apps', 'Apps', 'apps'], ['websites', 'Websites', 'globe'], ['settings', 'Settings', 'settings']];
 const LISTS = { apps: drawApps, websites: drawSites };
-const SCREENS = { home, requests, apps, websites, settings, activity };
+const SCREENS = { home, requests, apps, websites, settings, activity, week };
 
 function show(name, focus = true) {
   stopCamera?.();
@@ -396,7 +396,7 @@ function draw() {
 function drawTabs() {
   const count = asks(pc);
   document.getElementById('tabs').replaceChildren(...TABS.map(([key, label, glyph]) => {
-    const on = key === screen || (key === 'home' && screen === 'activity');
+    const on = key === screen || (key === 'home' && (screen === 'activity' || screen === 'week'));
     return h('button', { class: on ? 'on' : '', 'aria-current': on ? 'page' : null, 'data-key': `tab-${key}`, onclick: () => { history.replaceState(null, '', `#${key}`); show(key); } },
       icon(glyph), label, key === 'requests' && count > 0 && h('span', { class: 'count', 'aria-label': `, ${count} waiting` }, String(count)));
   }));
@@ -538,6 +538,7 @@ function home() {
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
       usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
     h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
+    s.weeks?.this && weekCard(s.weeks.this),
   ];
 }
 
@@ -659,6 +660,63 @@ function activity() {
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
     reportCard(),
   ];
+}
+
+// ---------- The week ----------
+
+let lastWeek = false; // the Week screen shows the week before this one
+
+/** The PC sends days without a time, as 2027-01-04. */
+const dayOf = d => new Date(`${d}T12:00:00`);
+const dates = w => {
+  const from = dayOf(w.from), to = dayOf(w.to);
+  const words = (d, withMonth) => d.toLocaleDateString('en-GB', withMonth ? { day: 'numeric', month: 'long' } : { day: 'numeric' });
+  return `${words(from, from.getMonth() !== to.getMonth())} to ${words(to, true)}`;
+};
+const times = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+function weekCard(w) {
+  const line = [w.groups.slice(0, 3).map(g => `${g.name} ${short(g.minutes)}`).join(', '), w.appsClosed > 0 && `${times(w.appsClosed, 'app')} closed`].filter(Boolean).join('. ');
+  return h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'This week'), h('button', { class: 'link', 'data-key': 'week', 'aria-label': 'See this week', onclick: () => { lastWeek = false; show('week'); } }, 'See more')),
+    h('p', { class: 'quiet' }, line ? `${line}.` : 'Nothing yet this week.'));
+}
+
+function week() {
+  const weeks = now()?.weeks;
+  const w = lastWeek ? weeks?.last : weeks?.this;
+  const choice = (label, last) => h('button', { class: last === lastWeek ? 'chip on' : 'chip', 'aria-pressed': String(last === lastWeek), 'data-key': last ? 'last-week' : 'this-week', onclick: () => { lastWeek = last; refresh(); } }, label);
+  const top = [
+    h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
+    title(child() ? `${child()}${/s$/i.test(child()) ? '’' : '’s'} week` : 'The week'),
+  ];
+  if (!w) return [...top, h('p', { class: 'quiet' }, weeks || !now() ? 'Waiting for the PC…' : `${pcName()} needs a newer FocusGuard to show this. It updates by itself.`)];
+  const most = Math.max(...w.groups.map(g => g.minutes), 1);
+  const notCounted = w.timeFrom > w.to; // Both are written so that the later one is the larger.
+  const unanswered = w.asked - w.allowed - w.declined;
+  return [
+    ...top,
+    h('div', { class: 'filters' }, choice('This week', false), choice('Last week', true)),
+    h('p', { class: 'quiet' }, `${dates(w)}${lastWeek ? '' : ', so far'}`),
+    h('section', { class: 'card' }, h('h2', {}, 'Time in each group'),
+      w.groups.length ? h('ul', { class: 'rows week' }, w.groups.map(g => h('li', {}, h('span', { class: 'grow' }, g.name), h('b', {}, short(g.minutes)), h('span', { class: 'bar', 'aria-hidden': 'true' }, bar(g.minutes / most)))))
+        : h('p', { class: 'quiet' }, notCounted ? 'FocusGuard wasn’t counting this yet.' : 'No time counted.'),
+      !notCounted && h('p', { class: 'quiet small-print' }, `How long an app or website from each group was open, including extra time you allowed. Groups that are always allowed aren’t counted.${w.timeFrom ? ` Counted since ${dayOf(w.timeFrom).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.` : ''}`)),
+    h('section', { class: 'card' }, h('h2', {}, 'Closed by FocusGuard'),
+      !w.appsClosed && !w.sitesClosed ? h('p', { class: 'quiet' }, 'Nothing was closed.') : [
+        h('p', {}, [w.appsClosed && times(w.appsClosed, 'app'), w.sitesClosed && times(w.sitesClosed, 'website')].filter(Boolean).join(' and ')),
+        w.apps.length > 0 && h('ul', { class: 'rows' }, w.apps.map(a => h('li', {}, h('span', { class: 'grow' }, a.name), h('span', { class: 'quiet' }, times(a.times, 'time')))))]),
+    h('section', { class: 'card' }, h('h2', {}, 'Asked for more time'),
+      !w.asked ? h('p', { class: 'quiet' }, 'Nothing was asked for.') : h('ul', { class: 'rows' },
+        [['Asked', w.asked], ['Allowed', w.allowed], ['Not now', w.declined], ['Not answered', unanswered]].filter(([, n], i) => i < 2 || n > 0).map(([label, n]) => h('li', {}, h('span', { class: 'grow' }, label), h('b', {}, times(n, 'time')))))),
+  ];
+}
+
+/** A bar as long as this part of the whole. Drawn, because the page's rules don't allow styles in the text. */
+function bar(part) {
+  const make = (tag, props) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); return el; };
+  const svg = make('svg', { width: '100%', height: '8' });
+  svg.append(make('rect', { width: `${Math.max(2, Math.round(part * 100))}%`, height: '8', rx: '4' }));
+  return svg;
 }
 
 /** The PC only lists websites while its website rules are on. */
@@ -1032,6 +1090,9 @@ function settings() {
       alertsOn() && mine?.alerts && mine.changes !== undefined && toggle('change-alerts', 'Tell me what FocusGuard changes', 'At most one a day, when it sorts an app or updates by itself.', mine.changes, busy(async () => {
         if (mine.changes && !await sure('Turn these off?', 'You can still see what changed in Activity.', 'Turn off')) return;
         await tell({ do: 'setChangeAlerts', on: !mine.changes }, mine.changes ? 'You won’t be told about changes.' : 'You’ll be told about changes, at most once a day.');
+      })),
+      alertsOn() && mine?.alerts && mine.week !== undefined && toggle('week-alerts', 'Weekly summary', 'On Sunday evening: time used, what was closed and what was asked for.', mine.week, busy(async () => {
+        await tell({ do: 'setWeekAlerts', on: !mine.week }, mine.week ? 'You won’t get the weekly summary. You can still see the week on Home.' : 'You’ll get the weekly summary on Sunday evenings.');
       }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
@@ -1564,6 +1625,8 @@ function go(hash) {
   let [name, id] = hash.replace(/^#/, '').split('/');
   changesOnly = name === 'changes'; // from the daily notification
   if (changesOnly) name = 'activity';
+  lastWeek = name === 'lastweek'; // from the weekly summary, when the PC was off on Sunday evening
+  if (lastWeek) name = 'week';
   const target = pcs.find(p => p.id === id);
   if (target) pick(target);
   if (pc) show(SCREENS[name] ? name : 'home', false);

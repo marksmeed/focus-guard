@@ -372,6 +372,11 @@ public sealed record LimiterState
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
 
+    /// <summary>How long each app group was open on each of the last days, for the weekly summary (see <see cref="Core.OpenTime"/>).</summary>
+    public List<GroupUsage> OpenTime { get; init; } = new();
+    /// <summary>The first day that was counted, as yyyy-MM-dd.</summary>
+    public string? OpenTimeSince { get; init; }
+
     /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
     public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
 
@@ -389,7 +394,7 @@ public sealed record LimiterState
     public double ClockCorrectionSeconds { get; init; }
 }
 
-/// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>
+/// <summary>Seconds per app group on one day.</summary>
 public sealed record GroupUsage
 {
     /// <summary>The local day this counts, as yyyy-MM-dd.</summary>

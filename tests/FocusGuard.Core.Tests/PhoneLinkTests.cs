@@ -349,6 +349,85 @@ public class PhoneLinkTests
         Assert.True(_link.Phones[0].Alerts);
     }
 
+    private static readonly DateOnly Monday = new(2027, 1, 4);
+    private static DateTimeOffset On(int day, int hour, int minute = 0) => new(2027, 1, day, hour, minute, 0, TimeSpan.Zero);
+    private static Weeks SomeWeeks(int minutes = 90) => new(default,
+        new WeekSummary { From = Monday, Groups = { new("Games", minutes) }, AppsClosed = 2 }, new WeekSummary { From = Monday.AddDays(-7), Groups = { new("Videos", 60) } });
+
+    [Fact]
+    public async Task A_phone_is_sent_the_weekly_summary_once_even_after_a_restart()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        _host.Week = SomeWeeks();
+        _host.Clock = On(10, 17, 59);
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+        _host.Clock = On(10, 18);
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        var again = new PhoneLink(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
+        _host.Clock = On(10, 20);
+        await again.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        // Monday: that week is now the last one, and the phone has been told about it.
+        _host.Week = new Weeks(default, new WeekSummary { From = Monday.AddDays(7) }, SomeWeeks().This);
+        _host.Clock = On(11, 10);
+        await again.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        Assert.Equal(90, phone.Read("now").GetProperty("weeks").GetProperty("last").GetProperty("groups")[0].GetProperty("minutes").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_phone_can_turn_off_the_weekly_summary_and_keep_its_other_alerts()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        phone.Send(new { @do = "setWeekAlerts", on = false, id = "b" });
+        await _link.StepAsync(default);
+        Assert.False(_link.Phones[0].WeekAlerts);
+        _host.Week = SomeWeeks();
+        _host.Clock = On(10, 19);
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+        Assert.True(_link.Phones[0].Alerts);
+        Assert.True(_link.Phones[0].ChangeAlerts);
+        Assert.False(phone.Read("now").GetProperty("phones")[0].GetProperty("week").GetBoolean());
+    }
+
+    [Fact]
+    public async Task No_weekly_summary_while_blocking_is_off()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        _host.Week = SomeWeeks();
+        _host.Enabled = false;
+        _host.Clock = On(10, 19);
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+    }
+
+    [Fact]
+    public async Task Time_this_week_is_sent_only_to_a_phone_with_the_app_open_or_with_the_summary()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        int Minutes() => phone.Read("now").GetProperty("weeks").GetProperty("this").GetProperty("groups")[0].GetProperty("minutes").GetInt32();
+        _host.Week = SomeWeeks(90);
+        _host.Clock = On(9, 12);
+        await _link.StepAsync(default);
+        Assert.Equal(90, Minutes());
+        _relay.AppOpen = false;
+        _host.Week = SomeWeeks(95);
+        await _link.StepAsync(default);
+        Assert.Equal(90, Minutes());
+        _host.Week = SomeWeeks(100);
+        _host.Clock = On(10, 18);
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        Assert.Equal(100, Minutes());
+        var week = phone.Read("now").GetProperty("weeks").GetProperty("this");
+        Assert.Equal(("2027-01-04", "2027-01-10", 2), (week.GetProperty("from").GetString(), week.GetProperty("to").GetString(), week.GetProperty("appsClosed").GetInt32()));
+        Assert.False(week.TryGetProperty("timeFrom", out _));
+    }
+
     [Fact]
     public async Task A_phone_can_undo_a_change_and_say_it_was_seen()
     {
@@ -653,6 +732,8 @@ public class PhoneLinkTests
         public DateTimeOffset Now { get { CheckNotLocked(); return Clock ?? DateTimeOffset.Now; } }
         public DateTimeOffset? Clock;
         public readonly List<ActivityEntry> Changes = new();
+        public Weeks? Week;
+        public Weeks? Weeks(DateTimeOffset now) => Week is null ? null : Week with { Now = now };
         public List<ActivityEntry> UnseenChanges(DateTimeOffset now) => Changes.ToList();
 
         /// <summary>
@@ -729,6 +810,7 @@ public class PhoneLinkTests
         public readonly List<string?> Alarms = new();
         public int Goodbyes;
         public bool Asleep;
+        public bool AppOpen = true;
         public int Puts;
         public string? RefusePuts;
         public TimeSpan TimeOffset;
@@ -768,7 +850,7 @@ public class PhoneLinkTests
             return new
             {
                 ok = true, time = (DateTimeOffset.UtcNow + TimeOffset).ToUnixTimeMilliseconds(), next = 2,
-                messages = _messages.ToList(), watching = Phones, phones = Phones,
+                messages = _messages.ToList(), watching = AppOpen ? Phones : new HashSet<string>(), phones = Phones,
             };
         }
 

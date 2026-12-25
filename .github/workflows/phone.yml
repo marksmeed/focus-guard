@@ -75,6 +75,8 @@ jobs:
           node tests/e2e/phone-opening.mjs
       - name: Answer requests for more time
         run: node tests/e2e/phone-requests.mjs
+      - name: Look at the week
+        run: node tests/e2e/phone-week.mjs
 
   pictures:
     runs-on: windows-latest

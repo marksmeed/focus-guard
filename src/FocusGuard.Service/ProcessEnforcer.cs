@@ -167,6 +167,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
         var untilCache = new Dictionary<string, DateTimeOffset?>();
         var groupsInUse = new HashSet<string>();
+        var groupsOpen = new HashSet<string>();
 
         foreach (var process in Process.GetProcesses())
         {
@@ -283,6 +284,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 {
                     _quiet.NoteOpen(process.Id);
                     if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);
+                    if (engine.GroupOpen(rule) is { } openGroup) groupsOpen.Add(openGroup.Id);
                     NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
                     continue;
                 }
@@ -323,7 +325,8 @@ public sealed class ProcessEnforcer : BackgroundService
         var elapsed = _lastScan == DateTimeOffset.MinValue ? 0 : (int)Math.Round(Math.Clamp((now - _lastScan).TotalSeconds, 0, 5));
         _lastScan = now;
         groupsInUse.UnionWith(_runtime.SiteGroupsInUse(now)); // A website and an app in one group share its daily limit.
-        if (config.Enabled) _runtime.AddUsage(groupsInUse, elapsed, now);
+        groupsOpen.UnionWith(_runtime.SiteGroupsOpen(now));
+        if (config.Enabled) _runtime.AddUsage(groupsInUse, groupsOpen, elapsed, now);
         _grace.EndScan(now);
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);

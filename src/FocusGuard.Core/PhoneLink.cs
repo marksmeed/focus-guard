@@ -17,6 +17,8 @@ public interface IPhoneHost
     List<ActivityEntry> Activity(DateTimeOffset now);
     /// <summary>What FocusGuard changed by itself that no parent has looked at yet.</summary>
     List<ActivityEntry> UnseenChanges(DateTimeOffset now) => new();
+    /// <summary>This week and the last one, for the weekly summary.</summary>
+    Weeks? Weeks(DateTimeOffset now) => null;
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
     /// <summary>The report a parent can send to FocusGuard (<see cref="AppReport"/>). Can take a minute.</summary>
@@ -240,14 +242,17 @@ public sealed class PhoneLink
         if (phones.Count > 0)
         {
             var status = _host.Status(now);
+            Weeks? weeks = null;
+            try { weeks = _host.Weeks(now); }
+            catch (Exception ex) { _host.Log("The weekly summary couldn't be made", ex); }
             foreach (var phone in phones)
             {
                 var watching = poll.Watching.Contains(phone.Id) || poll.Messages.Any(m => m.Phone == phone.Id);
                 // Trouble with one phone mustn't hold up the others.
                 try
                 {
-                    await SendAlertsAsync(pc, token, phone, status, now, ct);
-                    await SendSnapshotsAsync(pc, token, phone, status, watching, poll.Time, now, ct);
+                    await SendAlertsAsync(pc, token, phone, status, weeks, now, ct);
+                    await SendSnapshotsAsync(pc, token, phone, status, weeks, watching, poll.Time, now, ct);
                     await LeaveAlarmAsync(pc, token, phone, status, ct);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -370,6 +375,11 @@ public sealed class PhoneLink
                 Update(phone.Id, p => p with { NoChangeAlerts = !wanted });
                 return new PhoneResult(c.Id, true);
 
+            case "setWeekAlerts":
+                if (c.On is not { } weekly) return new PhoneResult(c.Id, false, "Say whether to send it.");
+                Update(phone.Id, p => p with { NoWeekAlerts = !weekly });
+                return new PhoneResult(c.Id, true);
+
             case "invite":
                 try { return new PhoneResult(c.Id, true, Link: (await CreateOfferAsync(ct)).Link); }
                 catch (InvalidOperationException ex) { return new PhoneResult(c.Id, false, ex.Message); }
@@ -475,7 +485,7 @@ public sealed class PhoneLink
         });
     }
 
-    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null, !phone.NoChangeAlerts);
+    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null, !phone.NoChangeAlerts, !phone.NoWeekAlerts);
 
     private PhoneResult Run(PairedPhone phone, PhoneCommand c, IpcRequest request)
     {
@@ -485,7 +495,7 @@ public sealed class PhoneLink
 
     // ---------- Messages to phones ----------
 
-    private async Task SendSnapshotsAsync(string pc, string token, PairedPhone phone, StatusInfo status, bool watching, long relayTime, DateTimeOffset now, CancellationToken ct)
+    private async Task SendSnapshotsAsync(string pc, string token, PairedPhone phone, StatusInfo status, Weeks? weeks, bool watching, long relayTime, DateTimeOffset now, CancellationToken ct)
     {
         PhoneView view;
         List<PhoneResult> results;
@@ -494,10 +504,10 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
-        var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }), PhoneSnapshots.Json);
+        var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);
         if (watching || view.Sent.GetValueOrDefault("quiet") != quiet)
         {
             await SendAsync("now", NowOf(status));
@@ -562,7 +572,7 @@ public sealed class PhoneLink
         }
     }
 
-    private async Task SendAlertsAsync(string pc, string token, PairedPhone phone, StatusInfo status, DateTimeOffset now, CancellationToken ct)
+    private async Task SendAlertsAsync(string pc, string token, PairedPhone phone, StatusInfo status, Weeks? weeks, DateTimeOffset now, CancellationToken ct)
     {
         if (phone.Push is null) return;
         var view = ViewOf(phone.Id);
@@ -581,6 +591,7 @@ public sealed class PhoneLink
             }
 
             await TellChangesAsync();
+            await TellWeekAsync();
 
             view.AskAlerts.RemoveAll(sent => now - sent >= BusyPeriod);
             // One alert for everything asked for in one go.
@@ -615,6 +626,17 @@ public sealed class PhoneLink
             var (title, body) = OwnChanges.Notification(changes, _host.PcName);
             await SendAsync(title, body, "changes", "changes");
             Update(phone.Id, p => p with { ChangesToldAt = now });
+        }
+
+        async Task TellWeekAsync()
+        {
+            if (phone.NoWeekAlerts || !status.Enabled || weeks?.ToTell(phone.WeekTold, phone.PairedAt) is not { } week) return;
+            var child = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null;
+            var (title, body) = Weeks.Notification(week, child, _host.PcName);
+            await SendAsync(title, body, "week", week == weeks.This ? "week" : "lastweek");
+            Update(phone.Id, p => p with { WeekTold = week.From });
+            // So that the numbers in the app are up to date, even if the PC is off by the time the parent looks.
+            view.Sent.Remove("quiet");
         }
 
         async Task SendAsync(string title, string body, string about, string? open = null)
