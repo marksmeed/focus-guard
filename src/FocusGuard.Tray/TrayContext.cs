@@ -439,6 +439,14 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
             _status is { PinOff: true } ? why : $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+        _parentForm.ChildPageWanted += (child, status) =>
+        {
+            // The next status comes in a few seconds, and until then this one may not know a child who was just added.
+            if (status is not null) _status = status;
+            ShowDay();
+            _day?.ShowStatus(_status);
+            _day?.Choose(child);
+        };
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }

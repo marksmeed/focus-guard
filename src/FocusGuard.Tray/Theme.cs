@@ -370,6 +370,18 @@ internal sealed class Segmented : Control
         return new Rectangle((int)left, 0, (int)(words[index] + spare), Height - 1);
     }
 
+    /// <summary>Shows people's names, cutting long ones when they don't all fit.</summary>
+    public void SetNames(List<(string Name, object Value)> names, int selected, int room)
+    {
+        for (var most = names.Select(n => n.Name.Length).Append(3).Max(); most > 2; most--)
+        {
+            SetItems(names.Select(n => (n.Name.Length <= most ? n.Name : n.Name[..(most - 1)].TrimEnd() + "…", n.Value)), Math.Max(0, selected));
+            Width = Math.Max(LogicalToDeviceUnits(80) * names.Count, NeededWidth + LogicalToDeviceUnits(12) * names.Count);
+            if (Width <= room) return;
+        }
+        Width = Math.Min(Width, room);
+    }
+
     /// <summary>The narrowest this can be with room round every word.</summary>
     public int NeededWidth => _items.Sum(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width + 12);
 

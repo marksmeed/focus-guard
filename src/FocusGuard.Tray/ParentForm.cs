@@ -137,6 +137,9 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>Raised when the panel locks itself after <see cref="IdleLimit"/> with no use.</summary>
     public event EventHandler<string>? Locked;
 
+    /// <summary>The parent wants to see a child's own page. The status is the newest one with that child in it, if they were just added.</summary>
+    public event Action<string, StatusInfo?>? ChildPageWanted;
+
     private void Lock(string why = "Nobody had used it for 5 minutes.")
     {
         if (IsLocked || IsDisposed) return;
@@ -226,6 +229,12 @@ internal sealed class ParentForm : ChromeForm
         _pages["schedule"] = BuildSchedulePage();
         var homeworkList = new HomeworkListPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         homeworkList.Saved += (_, status) => ShowStatus(status);
+        homeworkList.PageWanted += (child, name, status) =>
+        {
+            // First, because the child may sit down to sign in, so the panel never stays open behind their page.
+            Lock($"It locks when you open {(name is null ? "your child’s" : FirstLook.Whose(name))} page.");
+            ChildPageWanted?.Invoke(child, status);
+        };
         _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync, homeworkList);
         _pages["homework"] = _homeworkPage;
         _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);

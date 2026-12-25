@@ -440,11 +440,47 @@ Extra 'homework-list' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
-Extra 'homework-list-add-child' { Press $panel 'Add a child' } 'FocusGuard'
-Keys '{ESC}'
+function AddBen {
+    Press $panel 'Add another child'
+    Keys 'Ben'
+    Press 'FocusGuard' 'Name of the child already on the list' 0 28 # The box is below its label.
+    Keys 'Sam'
+}
+Extra 'homework-list-add-child' { AddBen } 'FocusGuard'
+# What the parent sees straight afterwards.
 Extra 'homework-list-children' {
-    $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
-    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
+    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { AddBen }
+    Press 'FocusGuard' 'Add'
+    Start-Sleep 5
+    $list = (Send @{ command = 'status' }).status.homeworkToDo
+    $ben = $list.children | Where-Object name -eq 'Ben'
+    $websites = @($list.sources | Where-Object child -eq $ben.id)
+    if (@($list.children).Count -ne 2 -or $websites.Count -ne 2) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
+}
+# Their page opens on them, and the panel locks, as they may sit down to sign in.
+$yourDay = "FocusGuard $([char]0x2013) Your day"
+Extra 'homework-list-open-page' {
+    Press $panel "Open Ben$([char]0x2019)s page"
+    Window $yourDay | Out-Null
+    if ([Win]::Find($panel) -ne [IntPtr]::Zero) { throw 'The panel stayed open' }
+} $yourDay
+if ([Win]::Find($yourDay) -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find($yourDay)) }
+if ([Win]::Find($panel) -eq [IntPtr]::Zero) {
+    Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
+    Window 'FocusGuard' | Out-Null
+    Start-Sleep 1
+    Keys "$pin{ENTER}"
+    Window $panel | Out-Null
+}
+# Working, as it is once they have signed in.
+Extra 'homework-list-working' {
+    foreach ($s in (Send @{ command = 'status' }).status.homeworkToDo.sources | Where-Object { $_.provider.id -eq 'go4schools' }) {
+        Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $s.stamp; tasks = @() } } | Out-Null
+    }
+    Start-Sleep 5
+}
+Extra 'homework-list-six-children' {
+    foreach ($name in 'Alexandra-Charlotte', 'Bartholomew James', 'Christopher-Robin', 'Wilhelmina Margaret') { Send @{ command = 'setHomeworkChild'; childName = $name } | Out-Null }
     Start-Sleep 5
 }
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
@@ -564,6 +600,21 @@ Extra 'day-homework-list' {
     Send @{ command = 'addHomework'; homeworkTask = @{ subject = 'French'; title = 'Learn the words on page 12'; due = (On 3) } } | Out-Null
     Start-Sleep 5
 } $day
+# Lessons, on whichever days this runs: today and tomorrow.
+function Lessons([int] $days, [object[]] $list) {
+    @{ date = (Get-Date).AddDays($days).ToString('yyyy-MM-dd'); closed = $false; lessons = @($list | ForEach-Object { @{ from = "$($_[0]):00"; to = "$($_[1]):00"; subject = $_[2]; room = $_[3] } }) }
+}
+function Found([object[]] $days) {
+    Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; lessons = $days; tasks = @(
+        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (Get-Date).AddDays(1).ToString('yyyy-MM-dd') }) } } | Out-Null
+    Start-Sleep 5
+}
+$monday = @(@('08:50', '09:50', 'Maths', 'M4'), @('09:50', '10:50', 'Science', 'S2'), @('11:10', '12:10', 'English', 'E7'), @('12:10', '13:10', 'History', 'H1'), @('22:00', '23:00', 'Physical Education', 'Sports hall'))
+$tuesday = @(@('08:50', '09:50', 'French', 'L3'), @('09:50', '10:50', 'Maths', 'M4'), @('11:10', '12:10', 'Art and Design', 'A1'), @('12:10', '13:10', 'Geography', 'H3'), @('14:00', '15:00', 'Computing', 'IT2'))
+Extra 'day-lessons-holiday' { Found @(@{ date = (Get-Date).ToString('yyyy-MM-dd'); closed = $true; lessons = @() }, (Lessons 11 $tuesday)) } $day
+Extra 'day-lessons' { Found @((Lessons 0 $monday), (Lessons 1 $tuesday), (Lessons 2 $monday), (Lessons 8 $tuesday[0..2])) } $day
+Extra 'day-lessons-later' { Press $day 'Later school day' } $day
+Extra 'day-lessons-last' { Press $day 'Later school day' } $day
 Extra 'day-homework-children' {
     $ben = (Send @{ command = 'setHomeworkChild'; childName = 'Ben'; firstChildName = 'Sam' }).status.homeworkToDo.children[1]
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null

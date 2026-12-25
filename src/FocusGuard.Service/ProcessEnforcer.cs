@@ -54,6 +54,21 @@ public sealed class ProcessEnforcer : BackgroundService
         }) is not null;
     }
 
+    private readonly Dictionary<int, (DateTime Started, long At)> _webViews = new();
+
+    private bool NoteWebView(int processId, string path)
+    {
+        if (PcHelpers.IsWebView(path) && NativeMethods.GetProcessStart(processId) is { } started) _webViews[processId] = (started, Environment.TickCount64);
+        return true;
+    }
+
+    /// <summary>
+    /// A WebView2 that could be open until a moment ago. The program it belongs to closes it by itself, and its parts can go a
+    /// little later than the first one, or than the program: closing them then would only show the child a message about it.
+    /// </summary>
+    private bool IsClosingWebView(int processId) =>
+        _webViews.TryGetValue(processId, out var known) && Environment.TickCount64 - known.At < 15_000 && NativeMethods.GetProcessStart(processId) == known.Started;
+
     /// <summary>Remembered for a while for this very file, because it's asked at every look.</summary>
     private bool KnownToBeNeeded(string path)
     {
@@ -176,7 +191,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     // Before any rule or mode: closing antivirus would leave the PC unprotected. Setup asks for the parent PIN itself.
                     leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
                     rule = leftOpen ? null : engine.MatchApp(app);
-                    leftOpen = leftOpen || (rule is null && LeaveOpen(process.Id, path, engine, config, now));
+                    leftOpen = leftOpen || (rule is null && (LeaveOpen(process.Id, path, engine, config, now) ? NoteWebView(process.Id, path) : IsClosingWebView(process.Id)));
                     // While learning, the ones that are never closed are listed too, so a parent can see what they do.
                     if (leftOpen && !essential && config.Learning is not null && !PcHelpers.IsWebView(path) && !ProgramFiles.IsOwnSetup(path))
                         _runtime.ObserveApp(process.Id, path, null, Group.Always, now, GetDisplayName(path), keptOpen: true);
@@ -300,6 +315,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
+        foreach (var id in _webViews.Keys.Where(k => !running.Contains(k)).ToList()) _webViews.Remove(id);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
         NoteOpeners(running, parents);
