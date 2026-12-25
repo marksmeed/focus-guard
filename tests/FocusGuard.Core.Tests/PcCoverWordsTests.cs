@@ -9,7 +9,7 @@ public class PcCoverWordsTests
     [Fact]
     public void Before_the_start_time_it_counts_down()
     {
-        var words = PcCoverWords.For(At(23, 7, 42, 30), At(23, 9, 0), "Sam");
+        var words = PcCoverWords.For(At(23, 7, 42, 30).AddMilliseconds(400), At(23, 9, 0), "Sam");
         Assert.Equal(new PcCoverWords("07:42", "Wednesday 23 December", "Good morning, Sam", "You can use this account again at", "09:00", "today", "1 hour 18 minutes to go", true, false), words);
         Assert.Equal("09:00 today", words.OpensAt);
     }

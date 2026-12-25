@@ -49,7 +49,7 @@ public sealed record PcCoverWords(string Clock, string Date, string Greeting, st
     /// <summary>Counted from the minute the clock shows, so the two agree.</summary>
     private static string Wait(DateTimeOffset now, DateTimeOffset at)
     {
-        var minutes = (int)(at - now.AddSeconds(-now.Second)).TotalMinutes;
+        var minutes = (int)(at - now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMinute))).TotalMinutes;
         if (minutes < 1) return "Less than a minute to go";
         if (minutes >= 24 * 60) return "";
         var parts = new List<string>();

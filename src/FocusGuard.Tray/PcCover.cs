@@ -198,6 +198,7 @@ internal sealed class PcCover : Form
         _big.Set(_words.Big, ink);
         _day.Set(_words.Day, ink);
         _toGo.Set(_words.ToGo, soft);
+        _toGo.Visible = _view == View.Clock && _words.ToGo.Length > 0;
         var left = _countdown.Seconds;
         _lock.Set(left == 0 ? "Locking now" : $"The screen locks in {PcTimeRequests.Left(left)}. Everything you had open stays open.", Color.White);
         if (_drawn is { } drawn && drawn != Wanted) Invalidate(true);
@@ -209,7 +210,8 @@ internal sealed class PcCover : Form
         _view = view;
         SuspendLayout();
         var front = view == View.Clock;
-        foreach (var c in new Control[] { _hello, _say, _big, _day, _toGo, _parent }) c.Visible = front;
+        foreach (var c in new Control[] { _hello, _say, _big, _day, _parent }) c.Visible = front;
+        _toGo.Visible = front && _words.ToGo.Length > 0;
         _lessons.Visible = front && _lessons.Any;
         _askForMore.Visible = front && !_byParent; // More time doesn't end a parent's own lock.
         _title.Text = view == View.Allow && _byParent ? _who.Length > 0 ? $"Unlock the account for {_who}?" : "Unlock this account?" : view == View.Allow ? $"Let {(_who.Length > 0 ? _who : "them")} use the account now?" : "How much more time?";
