@@ -11,78 +11,54 @@ public class CloseRefusalsTests
     [Fact]
     public void SaysNothingWhileTriesAreFewEnoughToBeAClosingApp()
     {
-        var r = new CloseRefusals(noteAfter: 5, alertAfter: 15, lockAfter: 20);
+        var r = new CloseRefusals(after: 5);
         for (var i = 1; i < 5; i++)
-            Assert.Equal(new R(false, false, false), r.Refused(100, "Minecraft", Now));
+            Assert.Equal(new R(false, false), r.Refused(100, "Minecraft", Now));
     }
 
     [Fact]
-    public void NotesAfterTheNoteThresholdButDoesNotAlertOrLockYet()
+    public void NotesAndAlertsTogetherTheFirstTimeItIsStuck()
     {
-        var r = new CloseRefusals(noteAfter: 5, alertAfter: 15, lockAfter: 20);
+        var r = new CloseRefusals(after: 5);
         for (var i = 1; i < 5; i++) r.Refused(100, "Minecraft", Now);
-        Assert.Equal(new R(true, false, false), r.Refused(100, "Minecraft", Now));
+        Assert.Equal(new R(true, true), r.Refused(100, "Minecraft", Now));
     }
 
     [Fact]
-    public void AlertsOnceTheTriesKeepComing()
+    public void NotesHourlyButTellsThePhoneOnlyOncePerDay()
     {
-        var r = new CloseRefusals(noteAfter: 5, alertAfter: 15, lockAfter: 20);
-        R last = default;
-        for (var i = 1; i <= 15; i++) last = r.Refused(100, "Minecraft", Now);
-        Assert.True(last.Alert);
-        Assert.False(last.Lock);
-    }
-
-    [Fact]
-    public void AsksToLockOnceItIsReallyStuck_AndKeepsAskingEachTry()
-    {
-        var r = new CloseRefusals(noteAfter: 5, alertAfter: 15, lockAfter: 20);
-        R last = default;
-        for (var i = 1; i < 20; i++) last = r.Refused(100, "Minecraft", Now);
-        Assert.False(last.Lock);
-        // From the lock threshold on, every refused try asks for the lock (the caller skips it if already locked).
-        Assert.True(r.Refused(100, "Minecraft", Now).Lock);
-        Assert.True(r.Refused(100, "Minecraft", Now).Lock);
-    }
-
-    [Fact]
-    public void NotesAndAlertsAtMostOncePerRepeatWindowForTheSameName()
-    {
-        var r = new CloseRefusals(noteAfter: 2, alertAfter: 3, lockAfter: 99, repeat: TimeSpan.FromHours(1));
-        Assert.Equal(new R(false, false, false), r.Refused(100, "Roblox", Now));
-        Assert.Equal(new R(true, false, false), r.Refused(100, "Roblox", Now));
-        Assert.Equal(new R(false, true, false), r.Refused(100, "Roblox", Now));
-        // Still stuck a few minutes later: nothing more is said.
-        Assert.Equal(new R(false, false, false), r.Refused(100, "Roblox", Now.AddMinutes(5)));
-        // After the window both are due again, together on the next refused tick.
-        var later = Now.AddHours(1).AddMinutes(1);
-        Assert.Equal(new R(true, true, false), r.Refused(100, "Roblox", later));
-        Assert.Equal(new R(false, false, false), r.Refused(100, "Roblox", later));
+        var r = new CloseRefusals(after: 1, noteRepeat: TimeSpan.FromHours(1), alertRepeat: TimeSpan.FromDays(1));
+        Assert.Equal(new R(true, true), r.Refused(100, "Roblox", Now));
+        // A few minutes later, still stuck: nothing more.
+        Assert.Equal(new R(false, false), r.Refused(100, "Roblox", Now.AddMinutes(5)));
+        // After an hour: noted again, but the phone isn't told again.
+        Assert.Equal(new R(true, false), r.Refused(100, "Roblox", Now.AddHours(1).AddMinutes(1)));
+        // After a day: the phone is told again too.
+        Assert.Equal(new R(true, true), r.Refused(100, "Roblox", Now.AddDays(1).AddMinutes(2)));
     }
 
     [Fact]
     public void CountsEachProgramOnItsOwn()
     {
-        var r = new CloseRefusals(noteAfter: 2, alertAfter: 99, lockAfter: 99);
-        Assert.Equal(new R(false, false, false), r.Refused(100, "Roblox", Now));
-        Assert.Equal(new R(false, false, false), r.Refused(200, "Steam", Now));
-        Assert.Equal(new R(true, false, false), r.Refused(100, "Roblox", Now));
-        Assert.Equal(new R(true, false, false), r.Refused(200, "Steam", Now));
+        var r = new CloseRefusals(after: 2);
+        Assert.Equal(new R(false, false), r.Refused(100, "Roblox", Now));
+        Assert.Equal(new R(false, false), r.Refused(200, "Steam", Now));
+        Assert.Equal(new R(true, true), r.Refused(100, "Roblox", Now));
+        Assert.Equal(new R(true, true), r.Refused(200, "Steam", Now));
     }
 
     [Fact]
-    public void AClosedOrGoneProgramStartsAfresh()
+    public void AProgramAllowedClosedOrGoneStartsAfresh()
     {
-        var r = new CloseRefusals(noteAfter: 3, alertAfter: 99, lockAfter: 99);
+        var r = new CloseRefusals(after: 3);
         r.Refused(100, "Roblox", Now);
         r.Refused(100, "Roblox", Now);
-        r.Closed(100);
-        Assert.Equal(new R(false, false, false), r.Refused(100, "Roblox", Now));
+        r.Closed(100); // Closed, or allowed again: the run of refusals is broken.
+        Assert.Equal(new R(false, false), r.Refused(100, "Roblox", Now));
 
         r.Refused(200, "Steam", Now);
         r.Refused(200, "Steam", Now);
-        r.KeepOnly(new[] { 999 }); // 200 no longer running, so its count is forgotten.
-        Assert.Equal(new R(false, false, false), r.Refused(200, "Steam", Now));
+        r.KeepOnly(new[] { 999 }); // 200 no longer refused this scan, so its count is forgotten.
+        Assert.Equal(new R(false, false), r.Refused(200, "Steam", Now));
     }
 }

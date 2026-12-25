@@ -155,6 +155,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var now = TrustedClock.Now;
         _grace.NoGraceUntil = _runtime.NoGraceUntil;
         if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; return; }
+        _refusedNow.Clear();
 
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
@@ -326,9 +327,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _grace.EndScan(now);
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
-        _refusals.KeepOnly(running);
-        LockStuckSessions(now);
-        _toLock.Clear();
+        _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         foreach (var id in _webViews.Keys.Where(k => !running.Contains(k)).ToList()) _webViews.Remove(id);
         _runtime.EndScan(running, now);
@@ -370,43 +369,20 @@ public sealed class ProcessEnforcer : BackgroundService
     }
 
     private readonly CloseRefusals _refusals = new();
-    private static readonly string TrayPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Tray.exe");
-    /// <summary>Sessions with a blocked app FocusGuard couldn't close this scan, to lock once the scan is done.</summary>
-    private readonly HashSet<int> _toLock = new();
-    private readonly Dictionary<int, long> _lockedAt = new();
+    /// <summary>Process ids whose close was refused this scan, so the count only grows while refusals come in a row.</summary>
+    private readonly HashSet<int> _refusedNow = new();
 
     /// <summary>
     /// Notes a program FocusGuard was stopped from closing: in Activity after a few refused tries, and on the parent's phone
-    /// if the tries keep coming, because something (most often the antivirus set to protect the app) is blocking the close.
+    /// if the tries keep coming, because another program is stopping the close. Programs that nobody could close (ones Windows
+    /// protects, or ones already ending) are left out by the caller, so they don't look like someone getting round FocusGuard.
     /// </summary>
-    /// <returns>True when the program is stuck enough that the screen should be locked.</returns>
-    private bool NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
+    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         var refusal = _refusals.Refused(processId, name, now);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
         if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
-        return refusal.Lock;
-    }
-
-    /// <summary>
-    /// Locks a limited session where a blocked app couldn't be closed, so it can't be used. The screen is locked from inside
-    /// the session, the same way the PC's hours do it. Skipped while the screen is already locked, so it only locks again after
-    /// someone signs back in with the app still stuck. It never touches whatever is stopping the close.
-    /// </summary>
-    private void LockStuckSessions(DateTimeOffset now)
-    {
-        var tick = Environment.TickCount64;
-        foreach (var session in _toLock)
-        {
-            if (_lockedAt.TryGetValue(session, out var since) && tick - since < 4000) continue; // Locking takes a moment; don't pile on.
-            if (NativeMethods.IsSessionLocked(session)) continue; // Already locked: wait for them to come back before locking again.
-            _lockedAt[session] = tick;
-            var name = NativeMethods.GetSessionUserName(session) ?? "The account";
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Locked, $"{name}'s account", "An app that should be closed couldn't be, so the screen was locked"));
-            _log.LogInformation("Locking session {Session}: a blocked app couldn't be closed", session);
-            SessionLauncher.Start(TrayPath, session, m => _log.LogWarning("Locking a stuck session: {Message}", m), "--lock");
-        }
     }
 
     /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>
@@ -426,10 +402,14 @@ public sealed class ProcessEnforcer : BackgroundService
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            if (NoteRefused(process.Id, app, decision, now) && !quiet) _toLock.Add(process.SessionId);
+            // Programs nobody could close (ones Windows protects, or ones already ending) aren't anyone getting round FocusGuard.
+            if (!NativeMethods.CannotBeClosedByAnyone(process.Id))
+            {
+                _refusedNow.Add(process.Id);
+                NoteRefused(process.Id, app, decision, now);
+            }
             return; // Windows refused; try again next scan.
         }
-        _refusals.Closed(process.Id); // The close went through, so stop counting it as stuck.
 
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         if (_lastLogged.TryGetValue(name, out var last) && now - last < RepeatLogWindow) return;
