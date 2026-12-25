@@ -105,7 +105,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var stamp = ProgramFiles.KeyFor(path);
         if (_partOf.TryGetValue(path, out var known) && Equals(known.Stamp, stamp) && ReferenceEquals(known.Config, config) && Environment.TickCount64 - known.At < 60_000) return known.App;
         var app = ProgramFiles.AppRuleForPart(path, engine, config);
-        if (ProgramFiles.KeyFor(path) != stamp) return null; // Another file took its place: judged at the next look.
+        if (!ProgramFiles.Unchanged(path)) return null; // Another file took its place: judged at the next look.
         if (_partOf.Count > 1000) _partOf.Clear();
         _partOf[path] = (stamp, config, Environment.TickCount64, app);
         return app;
@@ -159,12 +159,13 @@ public sealed class ProcessEnforcer : BackgroundService
         _stuckNow.Clear();
         _closeNow.Clear();
 
+        using var look = ProgramFiles.StartLook();
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
         _blockingOn = config.Enabled; // Blocking off: nothing is closed, so nothing is stuck (PD5).
         var sessionLimited = new Dictionary<int, bool>();
         var signedInAt = new Dictionary<int, DateTime?>();
-        var parents = new Lazy<Dictionary<int, int>>(NativeMethods.ParentIds);
+        var parents = new Lazy<Dictionary<int, int>>(ProgramFiles.ParentIds);
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
@@ -191,8 +192,8 @@ public sealed class ProcessEnforcer : BackgroundService
                 var app = new AppInfo(path);
                 Rule? rule = null;
                 var leftOpen = false;
-                var stamp = ProgramFiles.KeyFor(path);
-                var answer = NativeMethods.RunsFrom(process.Id, path);
+                ProgramFiles.KeyFor(path); // Noted before looking at whose file it is, so a change after this shows.
+                var answer = NativeMethods.RunsFrom(process.Id, path, out var stamp);
                 if (answer == OwnFile.Yes)
                 {
                     app = ProgramFiles.AppFor(path, config);
@@ -205,8 +206,8 @@ public sealed class ProcessEnforcer : BackgroundService
                     // While learning, the ones that are never closed are listed too, so a parent can see what they do.
                     if (leftOpen && !essential && config.Learning is not null && !PcHelpers.IsWebView(path) && !ProgramFiles.IsOwnSetup(path))
                         _runtime.ObserveApp(process.Id, path, null, Group.Always, now, ProgramFiles.OwnName(path), keptOpen: true);
-                    // What was read only counts if the same file was there the whole time.
-                    if (ProgramFiles.KeyFor(path) != stamp) answer = OwnFile.NotConfirmed;
+                    // What was read only counts if it was read from this program's own file.
+                    if (!ProgramFiles.IsWhatWasRead(path, stamp)) answer = OwnFile.NotConfirmed;
                 }
                 if (answer == OwnFile.NotConfirmed && _files.Wait(process.Id)) continue; // Perhaps in the middle of an update.
                 var ownFile = answer == OwnFile.Yes;
@@ -241,7 +242,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     untilCache.Clear();
                     // The new rule may ask for the maker or fingerprint, which weren't needed before.
                     app = ProgramFiles.AppFor(path, config);
-                    if (ProgramFiles.KeyFor(path) != stamp) continue; // Another file took its place: judged at the next look.
+                    if (!ProgramFiles.Unchanged(path)) continue; // Another file took its place: judged at the next look.
                     _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
                 }

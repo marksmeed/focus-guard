@@ -78,10 +78,21 @@ function WholeScreen([string] $name) {
 }
 trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; WholeScreen 'stopped'; exit 1 }
 
+# A window can close while it is being read. Then it is looked for again: a window that went says nothing about what's in the next.
+function Is-Gone($e) {
+    for (; $e; $e = $e.InnerException) { if ($e -is [System.Windows.Automation.ElementNotAvailableException]) { return $true } }
+    return $false
+}
 function Named([string] $title, [string] $like) {
-    $window = [Win]::Find($title)
-    if ($window -eq [IntPtr]::Zero) { return $null }
-    $ui::FromHandle($window).FindAll('Descendants', $all) | Where-Object { $_.Current.Name -like $like -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+    for ($try = 1; ; $try++) {
+        $window = [Win]::Find($title)
+        if ($window -eq [IntPtr]::Zero) { return $null }
+        try {
+            return $ui::FromHandle($window).FindAll('Descendants', $all) | Where-Object { $_.Current.Name -like $like -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+        }
+        catch { if ($try -eq 5 -or -not (Is-Gone $_.Exception)) { throw } }
+        Start-Sleep -Milliseconds 300
+    }
 }
 function Press([string] $title, [string] $like, [int] $seconds = 20) {
     if (-not (Until $seconds { $script:found = Named $title $like; $null -ne $script:found })) { throw "There is no '$like' in '$title'" }
