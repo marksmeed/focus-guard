@@ -169,16 +169,7 @@ public sealed class InstalledAppsScanner : BackgroundService
         var root = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "WindowsApps");
         if (!Directory.Exists(root)) yield break;
 
-        var newest = new Dictionary<string, (Version Version, string Dir)>(StringComparer.OrdinalIgnoreCase);
-        foreach (var dir in SafeDirectories(root))
-        {
-            var parts = Path.GetFileName(dir).Split('_');
-            if (parts.Length < 5 || !Version.TryParse(parts[1], out var version)) continue;
-            if (!File.Exists(Path.Combine(dir, "AppxManifest.xml"))) continue;
-            if (!newest.TryGetValue(parts[0], out var known) || version > known.Version) newest[parts[0]] = (version, dir);
-        }
-
-        foreach (var (_, dir) in newest.Values)
+        foreach (var dir in StoreFolders.Newest(SafeDirectories(root).Where(d => File.Exists(Path.Combine(d, "AppxManifest.xml"))), HoldsOnlyResources))
         {
             List<InstalledApp> apps;
             try
@@ -192,6 +183,16 @@ public sealed class InstalledAppsScanner : BackgroundService
             }
             foreach (var app in apps) yield return app;
         }
+    }
+
+    private static bool HoldsOnlyResources(string dir)
+    {
+        try
+        {
+            return XDocument.Load(Path.Combine(dir, "AppxManifest.xml")).Root!.Elements().Where(e => e.Name.LocalName == "Properties")
+                .Elements().Any(e => e.Name.LocalName == "ResourcePackage" && e.Value.Trim() == "true");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Xml.XmlException) { return false; }
     }
 
     private static List<InstalledApp> ReadManifest(string dir)

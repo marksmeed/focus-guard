@@ -142,6 +142,11 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.HomeworkFound:
                 return ChangeHomework(request, now);
 
+            // Only about the uninstall a parent began with the PIN: nobody else has its id.
+            case IpcCommands.UninstallStarted:
+            case IpcCommands.UninstallEnded:
+                return MoreAboutUninstall(request, now);
+
             case IpcCommands.CheckForUpdates:
                 _updates.CheckNow();
                 return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -181,6 +186,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetSendUnknown:
             case IpcCommands.SetSendProgram:
             case IpcCommands.MakeFeedback:
+            case IpcCommands.Uninstalling:
             case IpcCommands.SetWebsites:
             case IpcCommands.SetSiteGroup:
             case IpcCommands.RemoveSite:
@@ -322,11 +328,12 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
-        IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) },
+        IpcCommands.WhatWeFound => new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), UninstallAdvice = UninstallAdvice(), Status = _runtime.BuildStatus(now) },
         IpcCommands.AcceptFound => AcceptFound(request, now),
         IpcCommands.SetSendUnknown => SetSendUnknown(request, now),
         IpcCommands.SetSendProgram => SetSendProgram(request, now),
         IpcCommands.MakeFeedback => MakeFeedback(request, now),
+        IpcCommands.Uninstalling => Uninstalling(request, now),
         IpcCommands.SetWebsites => SetWebsites(request, now, phone),
         IpcCommands.SetSiteGroup => SetSiteGroup(request, now, phone),
         IpcCommands.RemoveSite => RemoveSite(request, now, phone),
@@ -821,7 +828,7 @@ public sealed class PipeServer : BackgroundService
         try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list)); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("{Count} programs sorted from What we found", choices.Count);
-        return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), Status = _runtime.BuildStatus(now) };
+        return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), UninstallAdvice = UninstallAdvice(), Status = _runtime.BuildStatus(now) };
     }
 
     private IpcResponse SetSendUnknown(IpcRequest request, DateTimeOffset now)
@@ -848,6 +855,45 @@ public sealed class PipeServer : BackgroundService
                 : c.SendLeaveOut.Append(path).Distinct(StringComparer.OrdinalIgnoreCase).ToList(),
         });
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private static List<GuideEntry> UninstallAdvice() => KnownPrograms.Current.Guide.Where(e => e is { Need: not null, Installed.Count: > 0 }).ToList();
+
+    private IpcResponse Uninstalling(IpcRequest request, DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(request.ItemName)) return IpcResponse.Fail("Choose an app.");
+        if (request.ExePath is { } file)
+        {
+            if (!File.Exists(file)) return IpcResponse.Fail("Its uninstaller isn’t there any more.");
+            // Removing FocusGuard has its own way, which asks for the PIN.
+            if (ProgramFiles.IsAnyOwnSetup(file) || file.StartsWith(ProgramFiles.Folders.InstallDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
+                return IpcResponse.Fail("FocusGuard can’t be uninstalled here. Use Windows Settings, under Apps.");
+        }
+        var name = request.ItemName.Trim();
+        var id = _runtime.Uninstalling.Begin(name.Length > 100 ? name[..100] : name, request.ExePath, now, DateTime.UtcNow);
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, name, request.ExePath is { } opened ? $"Uninstaller opened: {Path.GetFileName(opened)}" : "Uninstall started at this PC"));
+        _log.LogInformation("A parent is uninstalling {Name} with {File}", name, request.ExePath ?? "Windows");
+        return new IpcResponse { Ok = true, UninstallId = id };
+    }
+
+    private IpcResponse MoreAboutUninstall(IpcRequest request, DateTimeOffset now)
+    {
+        if (!_runtime.Uninstalling.Is(request.UninstallId)) return IpcResponse.Fail("That uninstall is over.");
+        if (request.Command == IpcCommands.UninstallStarted)
+        {
+            if (request.ProcessId is { } process && NativeMethods.GetProcessStart(process) is { } started) _runtime.Uninstalling.NoteStarted(process, started, now);
+            return IpcResponse.Success();
+        }
+        var name = _runtime.Uninstalling.Name ?? "";
+        if (request.Enabled != true)
+        {
+            _runtime.Uninstalling.End();
+            return IpcResponse.Success();
+        }
+        _runtime.Uninstalling.Finish();
+        _runtime.ForgetGone();
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, name, "Uninstalled at this PC"));
+        return IpcResponse.Success();
     }
 
     private IpcResponse MakeFeedback(IpcRequest request, DateTimeOffset now)

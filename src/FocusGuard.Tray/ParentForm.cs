@@ -208,6 +208,7 @@ internal sealed class ParentForm : ChromeForm
         _pages["now"] = BuildNowPage();
         _apps = new AppsPage(SendFoundAsync, ShowMessage);
         _apps.NotRight += async (_, item) => await NotRightAsync(item);
+        _apps.UninstallWanted += async (_, offer) => await UninstallAsync(offer);
         _apps.StartBlocking += async (_, _) => await EndLearningAsync();
         _apps.SeeNames += (_, _) => ShowPage("names");
         _apps.Handling += (_, _) => ShowPage("handling");
@@ -989,6 +990,98 @@ internal sealed class ParentForm : ChromeForm
         if (!made.Ok || made.Report is null) { ShowMessage(false, made.Error ?? "The message couldn’t be made."); return; }
         using var dialog = new ReportDialog(made.Report, _pin, item.Name);
         if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, "Sent. Thank you.");
+    }
+
+    /// <summary>One at a time, until its message is closed: the service lets one uninstaller through.</summary>
+    private bool _uninstalling;
+
+    /// <summary>Asks, opens the app's own uninstaller, and sees whether the app has gone.</summary>
+    private async Task UninstallAsync(UninstallOffer offer)
+    {
+        if (_uninstalling) { ShowMessage(false, "Another app is still being uninstalled."); return; }
+        DialogResult answer;
+        using (var ask = new UninstallDialog(offer, _apps.CanBlock(offer.App))) answer = ask.ShowDialog(this);
+        if (IsDisposed || IsLocked) return;
+        if (answer == DialogResult.Retry) { await _apps.BlockAsync(offer.App); return; }
+        if (answer != DialogResult.Yes) return;
+        _uninstalling = true;
+        try { await UninstallNowAsync(offer); }
+        finally { _uninstalling = false; }
+    }
+
+    private async Task UninstallNowAsync(UninstallOffer offer)
+    {
+        var program = offer.Program;
+        var begun = await SendFoundAsync(new IpcRequest { Command = IpcCommands.Uninstalling, ItemName = offer.Name, ExePath = program.Package is null && !program.ByLauncher ? program.File : null });
+        if (IsDisposed) return;
+        if (!begun.Ok || begun.UninstallId is not { } id) { ShowMessage(false, begun.Error ?? "The uninstaller couldn’t be opened."); return; }
+        System.Diagnostics.Process? process = null;
+        string? error = null;
+        // Not on this thread: it waits for as long as Windows' question about changes to the PC is open.
+        try { process = await Task.Run(() => InstalledPrograms.Start(program)); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException or IOException) { error = ex.Message; }
+        if (process is null)
+        {
+            await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallEnded, UninstallId = id, Enabled = false });
+            if (!IsDisposed) ShowMessage(false, error is null ? $"{offer.Name} is still on this PC. Nothing was changed." : $"Its uninstaller couldn’t be opened: {error}");
+            return;
+        }
+        int? number = null;
+        try { number = process.Id; } catch (InvalidOperationException) { } // One that was already running took it over.
+        if (program.Package is null && number is not null) await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallStarted, UninstallId = id, ProcessId = number });
+
+        var gone = WaitUntilGoneAsync(program, process, id);
+        if (!IsDisposed && !IsLocked && !gone.IsCompleted)
+        {
+            using var waiting = UninstallNews.Waiting(offer);
+            waiting.Shown += async (_, _) => { await gone; if (!waiting.IsDisposed) waiting.Close(); };
+            waiting.ShowDialog(this);
+        }
+        // The parent may have closed that while the uninstaller is still open, and the panel may have locked.
+        if (!gone.IsCompleted)
+        {
+            if (!IsDisposed && !IsLocked) ShowMessage(true, $"{offer.Name} is still on this PC. If its uninstaller is open, you can finish it.");
+            _ = LookAgainAsync();
+            return;
+        }
+        var hasGone = await gone;
+        if (IsDisposed || IsLocked) return;
+        await _apps.LoadAsync();
+        if (IsDisposed || IsLocked) return;
+        if (!hasGone) { ShowMessage(false, $"{offer.Name} is still on this PC."); return; }
+        using var news = UninstallNews.Gone(offer);
+        news.ShowDialog(this);
+
+        // Quietly, and only if it did go: the parent has moved on.
+        async Task LookAgainAsync()
+        {
+            if (await gone && !IsDisposed && !IsLocked) await _apps.LoadAsync();
+        }
+    }
+
+    /// <summary>Looks at Windows' list until the app has gone, and tells the service. It goes on when the panel has locked.</summary>
+    private static async Task<bool> WaitUntilGoneAsync(InstalledProgram program, System.Diagnostics.Process process, string id)
+    {
+        using var started = process;
+        for (var until = DateTime.UtcNow + UninstallWatch.Longest; DateTime.UtcNow < until; await Task.Delay(1000))
+        {
+            // Many uninstallers end at once and leave the work to a copy, so only for a Store app does the end mean that it is over.
+            var over = program.Package is not null && HasExited(process);
+            if (await Task.Run(() => InstalledPrograms.HasGone(program)))
+            {
+                await Task.Delay(2000); // Its files often go last.
+                await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UninstallEnded, UninstallId = id, Enabled = true });
+                return true;
+            }
+            if (over) return false;
+        }
+        return false;
+    }
+
+    private static bool HasExited(System.Diagnostics.Process process)
+    {
+        try { return process.HasExited; }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { return false; }
     }
 
     // ---------- Requests ----------
@@ -2341,7 +2434,13 @@ internal sealed class ParentForm : ChromeForm
 
         protected override void OnTextChanged(EventArgs e) { base.OnTextChanged(e); Resize(); Invalidate(); }
 
-        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + 32;
+        private bool _tight;
+        /// <summary>With less space beside the text, for a narrow window.</summary>
+        public bool Tight { get => _tight; set { if (_tight == value) return; _tight = value; Margin = new Padding(0, 0, value ? 5 : 8, 0); Resize(); Invalidate(); } }
+        /// <summary>The width with its margin when it isn't tight.</summary>
+        public int FullWidth => TextRenderer.MeasureText(Text, Theme.Body).Width + 32 + 8;
+
+        private new void Resize() => Width = TextRenderer.MeasureText(Text, Theme.Body).Width + (_tight ? 18 : 32);
 
         protected override void OnPaint(PaintEventArgs e)
         {
