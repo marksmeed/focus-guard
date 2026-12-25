@@ -194,6 +194,9 @@ Check 'no web page of FocusGuard''s own was closed' (-not (ClosedPages)) "$(Clos
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Check 'turning the list off deletes the sign-in' (Until 60 { -not (Test-Path (Join-Path $own 'Homework')) }) "$(Get-ChildItem $own -ErrorAction SilentlyContinue)"
 
+Start-Sleep 3
+Check 'and none of its web pages was closed by force' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
+
 # ---------- Signing in, on a pretend school website ----------
 # This machine now takes three addresses to be a server of its own, which signs a made-up child in the way the real ones do:
 # through Microsoft, which asks to set up a second step, and with a sign-in that ends when the browser closes.
@@ -232,6 +235,10 @@ WholeScreen 'signed-in'
 $got = Until 90 { (School).checkedAt }
 $rows = @((Send @{ command = 'status' }).status.homeworkToDo.rows)
 Check 'the homework is there after signing in' ($got -and $rows.Count -eq 2 -and $rows[0].title -eq 'Read chapter two') "$(School | ConvertTo-Json -Compress -Depth 5) $($rows | ConvertTo-Json -Compress) $(Site | ConvertTo-Json -Compress)"
+# These come a little after the homework.
+Until 60 { $script:lessons = @((Send @{ command = 'status' }).status.homeworkToDo.lessons); $lessons.Count -eq 1 -and $lessons[0].next.lessons.Count } | Out-Null
+Check 'and the lessons, from the next week that has some' ($lessons.Count -eq 1 -and $lessons[0].next.lessons.Count -eq 1 -and $lessons[0].next.lessons[0].subject -eq 'Drama' -and $lessons[0].next.lessons[0].room -eq 'D1') "$($lessons | ConvertTo-Json -Compress -Depth 5)"
+Check 'up to the end of next week' (@($lessons[0].days | Where-Object { $_.lessons.Count }).Count -eq 5) "$($lessons | ConvertTo-Json -Compress -Depth 5)"
 Check 'without signing in twice' ((Site).signIns -eq 1) "$(Site | ConvertTo-Json -Compress)"
 Start-Sleep 4
 WholeScreen 'homework-read'
@@ -254,6 +261,8 @@ Check 'and the older homework stays on the list' (@((Send @{ command = 'status' 
 Check 'no web page was closed while signing in' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
 Send @{ command = 'setHomeworkList'; enabled = $false; confirmed = $true } | Out-Null
 Check 'turning it off deletes that sign-in' (Until 60 { -not (Test-Path (Join-Path $own 'Homework')) })
+Start-Sleep 3
+Check 'without closing its web pages by force' (-not (ClosedPages)) "$(ClosedPages | ConvertTo-Json -Compress)"
 Set-Content $hosts $hostsBefore -NoNewline
 Clear-DnsClientCache
 $server | Stop-Process -Force -ErrorAction SilentlyContinue

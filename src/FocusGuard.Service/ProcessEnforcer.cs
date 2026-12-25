@@ -59,6 +59,21 @@ public sealed class ProcessEnforcer : BackgroundService
         }) is not null;
     }
 
+    private readonly Dictionary<int, (DateTime Started, long At)> _webViews = new();
+
+    private bool NoteWebView(int processId, string path)
+    {
+        if (PcHelpers.IsWebView(path) && NativeMethods.GetProcessStart(processId) is { } started) _webViews[processId] = (started, Environment.TickCount64);
+        return true;
+    }
+
+    /// <summary>
+    /// A WebView2 that could be open until a moment ago. The program it belongs to closes it by itself, and its parts can go a
+    /// little later than the first one, or than the program: closing them then would only show the child a message about it.
+    /// </summary>
+    private bool IsClosingWebView(int processId) =>
+        _webViews.TryGetValue(processId, out var known) && Environment.TickCount64 - known.At < 15_000 && NativeMethods.GetProcessStart(processId) == known.Started;
+
     /// <summary>Remembered for a while for this very file, because it's asked at every look.</summary>
     private bool KnownToBeNeeded(string path)
     {
@@ -83,6 +98,20 @@ public sealed class ProcessEnforcer : BackgroundService
         _webParts[processId] = started;
         return true;
     }
+
+    /// <summary>The rule of the app a crash helper or updater goes with. Remembered for a minute, because it's asked at every look.</summary>
+    private Rule? AppRuleFor(string path, RuleEngine engine, LimiterConfig config)
+    {
+        var stamp = ProgramFiles.KeyFor(path);
+        if (_partOf.TryGetValue(path, out var known) && Equals(known.Stamp, stamp) && ReferenceEquals(known.Config, config) && Environment.TickCount64 - known.At < 60_000) return known.App;
+        var app = ProgramFiles.AppRuleForPart(path, engine, config);
+        if (ProgramFiles.KeyFor(path) != stamp) return null; // Another file took its place: judged at the next look.
+        if (_partOf.Count > 1000) _partOf.Clear();
+        _partOf[path] = (stamp, config, Environment.TickCount64, app);
+        return app;
+    }
+
+    private readonly Dictionary<string, (object? Stamp, LimiterConfig Config, long At, Rule? App)> _partOf = new(StringComparer.OrdinalIgnoreCase);
 
     private static bool IsWebPart(string path) => PcHelpers.IsWebPart(path, ProgramFiles.FactsFor(path).Details);
 
@@ -167,7 +196,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     // Before any rule or mode: closing antivirus would leave the PC unprotected. Setup asks for the parent PIN itself.
                     leftOpen = essential || ProgramFiles.IsSecuritySoftware(path) || ProgramFiles.IsOwnSetup(path);
                     rule = leftOpen ? null : engine.MatchApp(app);
-                    leftOpen = leftOpen || (rule is null && LeaveOpen(process.Id, path, engine, config, now));
+                    leftOpen = leftOpen || (rule is null && (LeaveOpen(process.Id, path, engine, config, now) ? NoteWebView(process.Id, path) : IsClosingWebView(process.Id)));
                     // While learning, the ones that are never closed are listed too, so a parent can see what they do.
                     if (leftOpen && !essential && config.Learning is not null && !PcHelpers.IsWebView(path) && !ProgramFiles.IsOwnSetup(path))
                         _runtime.ObserveApp(process.Id, path, null, Group.Always, now, GetDisplayName(path), keptOpen: true);
@@ -211,7 +240,8 @@ public sealed class ProcessEnforcer : BackgroundService
                     _files.Note(process.Id, app, false, NativeMethods.GetProcessStart);
                     rule = engine.MatchApp(app);
                 }
-                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path));
+                var appRuleOfPart = rule is null && ownFile ? AppRuleFor(path, engine, config) : null;
+                _runtime.ObserveApp(process.Id, path, rule, rule?.Group ?? config.DefaultGroup, now, GetDisplayName(path), partOf: appRuleOfPart?.Id);
 
                 var outsideHours = _runtime.CannotLock(process.SessionId);
                 var judge = outsideHours ? _runtime.CreateStrictEngine(now) : engine;
@@ -219,6 +249,12 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (rule is { WithHelpers: true } appRule && IsWebPart(path))
                     (rule, decision) = judge.EvaluatePart(appRule, now, RuleEngine.UnlistedAppId(path), () => StartedByItsApp(process.Id, appRule, engine, config));
                 else decision = judge.Evaluate(rule, now, rule is null ? RuleEngine.UnlistedAppId(path) : null);
+                // A crash helper or updater may be open whenever its app may. It doesn't use up the app's daily time.
+                if (!decision.Allowed && appRuleOfPart is not null && judge.Evaluate(appRuleOfPart, now).Allowed)
+                {
+                    _quiet.NoteOpen(process.Id);
+                    continue;
+                }
                 if (outsideHours) decision = decision with { Reason = "Outside the account hours" };
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
                 if (!config.Enabled)
@@ -240,6 +276,13 @@ public sealed class ProcessEnforcer : BackgroundService
                     _quiet.NoteOpen(process.Id);
                     if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);
                     NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
+                    continue;
+                }
+
+                // Nobody opens these themselves, so there is nothing to explain.
+                if (ownFile && ProgramFiles.IsAppPart(path) && _quiet.AppliesToPart(OriginOf(process.Id, parents.Value)))
+                {
+                    Close(process, app, decision, now, quiet: true);
                     continue;
                 }
 
@@ -277,6 +320,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
+        foreach (var id in _webViews.Keys.Where(k => !running.Contains(k)).ToList()) _webViews.Remove(id);
         _runtime.EndScan(running, now);
         _runtime.SetClosingSoon(closingSoon.Values.OrderBy(c => c.At).ToList());
         NoteOpeners(running, parents);

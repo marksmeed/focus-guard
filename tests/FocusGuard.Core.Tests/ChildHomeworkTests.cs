@@ -174,13 +174,44 @@ public class ChildHomeworkTests
         Assert.Throws<ArgumentException>(() => ChildHomework.Tick(book, config, Known, "other", true, At(16), Utc));
     }
 
+    // ---------- What the parent sees ----------
+
+    [Fact]
+    public void AParentSeesWhatIsNextForEachChild()
+    {
+        var one = On(("go4schools", null), ("sparxmaths", DayOfWeek.Wednesday));
+        Assert.Equal(("Next, your child signs in to GO 4 Schools on their own page.", true), ChildHomework.NextStep(Card(one, new())!, "", null));
+        Assert.Equal("Not signed in yet.", ChildHomework.StateText(Card(one, new())!.Sources[0], At(16), Utc));
+        Assert.Null(ChildHomework.NextStep(Card(On(), new())!, "", null));
+
+        var two = ChildHomework.SetChild(one, null, "Ben", "Sam");
+        var ben = two.HomeworkList!.Children[1].Id;
+        Assert.Equal(("Ben has no websites yet. Next, add the ones their school uses.", false), ChildHomework.NextStep(Card(two, new())!, ben, "Ben"));
+        two = ChildHomework.AddSource(two, Known, "sparxmaths", DayOfWeek.Monday, ben);
+        Assert.Null(ChildHomework.NextStep(Card(two, new())!, ben, "Ben"));
+        two = ChildHomework.AddSource(two, Known, "go4schools", null, ben);
+
+        // Sam signs in, which says nothing about Ben.
+        var book = ChildHomework.Take(new(), two, Known, Found(two, Task("1", "Science")), At(16));
+        Assert.Null(ChildHomework.NextStep(Card(two, book)!, "", "Sam"));
+        Assert.Equal(("Next, Ben signs in to GO 4 Schools on their own page.", true), ChildHomework.NextStep(Card(two, book)!, ben, "Ben"));
+        Assert.Equal("Working. Checked today at 16:00.", ChildHomework.StateText(Card(two, book)!.Sources[0], At(17), Utc));
+
+        var ended = ChildHomework.Take(book, two, Known, Found(two) with { Problem = HomeworkProblem.SignIn }, At(9, 24));
+        Assert.Equal(("GO 4 Schools needs Sam to sign in again, on their own page.", true), ChildHomework.NextStep(Card(two, ended)!, "", "Sam"));
+        Assert.Equal("Needs signing in to again. Checked yesterday at 16:00.", ChildHomework.StateText(Card(two, ended)!.Sources[0], At(10, 24), Utc));
+        var down = ChildHomework.Take(book, two, Known, Found(two) with { Problem = HomeworkProblem.NotRead }, At(9, 24));
+        Assert.Null(ChildHomework.NextStep(Card(two, down)!, "", "Sam"));
+        Assert.StartsWith("It couldn’t be read just now.", ChildHomework.StateText(Card(two, down)!.Sources[0], At(10, 24), Utc));
+    }
+
     // ---------- When a website can't be read ----------
 
     [Fact]
     public void AFailedCheckKeepsTheOldListAndSaysSo()
     {
         var config = On(("go4schools", null));
-        Assert.Equal("Sign in to GO 4 Schools to see your homework from there.", ChildHomework.ProblemText(Card(config, new())!.Sources[0]));
+        Assert.Equal("Sign in to GO 4 Schools to see your homework and lessons from there.", ChildHomework.ProblemText(Card(config, new())!.Sources[0]));
         Assert.Null(ChildHomework.CheckedText(Card(config, new())!, At(16), Utc));
 
         var book = ChildHomework.Take(new(), config, Known, Found(config, Task("1", "Science")), At(16));

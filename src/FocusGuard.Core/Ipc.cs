@@ -59,6 +59,8 @@ public static class IpcCommands
     public const string EndMaintenance = "endMaintenance";
     /// <summary>Check the update feed now instead of waiting for the next automatic check. No PIN.</summary>
     public const string CheckForUpdates = "checkForUpdates";
+    /// <summary>Look for newer lists now, without looking for a new version of FocusGuard. Needs the PIN.</summary>
+    public const string CheckLists = "checkLists";
     /// <summary>Turn down a request for more time (by its RuleId). Needs the PIN.</summary>
     public const string DeclineRequest = "declineRequest";
     /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
@@ -190,6 +192,8 @@ public sealed record IpcRequest
     /// <summary>For unlocking: requests to turn down in the same go, because the parent allowed only some of them.</summary>
     public List<string>? DeclineRuleIds { get; init; }
     public int Minutes { get; init; }
+    /// <summary>For <see cref="IpcCommands.SetParentLock"/>: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
+    public int? EndMinutes { get; init; }
     public string? NewPin { get; init; }
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }
@@ -484,6 +488,10 @@ public sealed record StatusInfo
     public List<ListInUse> Lists { get; init; } = new();
     /// <summary>When FocusGuard last looked for newer ones. Null when it hasn't since it started.</summary>
     public DateTimeOffset? ListsCheckedAt { get; init; }
+    /// <summary>A check for newer lists that a parent asked for hasn't finished yet.</summary>
+    public bool ListsChecking { get; init; }
+    /// <summary>What the last check found, if a parent asked for it (see <see cref="ListCheck"/>). Null after an automatic one.</summary>
+    public string? ListsResult { get; init; }
     /// <summary>How much of an update has downloaded (0 to 100), or null when nothing is downloading.</summary>
     public int? UpdatePercent { get; init; }
     /// <summary>The version being installed right now: FocusGuard is about to close and open again. Null otherwise.</summary>

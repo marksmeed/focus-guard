@@ -286,6 +286,11 @@ public sealed class RuleEngine
         return (new Rule { Id = SiteNames.IdFor(site), Name = SiteNames.Display(site), Kind = RuleKind.Site, Group = choice.Group, GroupId = choice.GroupId, AllowInHomework = choice.AllowInHomework }, listed);
     }
 
+    // The Activity page finds the setting behind a closed app by these words.
+    internal const string HomeworkReason = "Homework mode is on";
+    internal static string LimitReason(string group) => $"{group} limit reached for today";
+    internal static string TimesReason(string group) => $"Outside {group} time";
+
     /// <summary>Evaluates websites on no list as a whole.</summary>
     public Decision EvaluateUnlistedSites(DateTimeOffset now) => Evaluate(null, now, now, null, _config.SiteDefaultGroup);
 
@@ -374,7 +379,7 @@ public sealed class RuleEngine
         if (homework)
             return works
                 ? Decision.Allow(rule is { AllowInHomework: null } && GroupOf(rule) is { } allowed ? $"{allowed.Name} is allowed in homework mode" : "Allowed in homework mode", rule)
-                : Decision.Block("Homework mode is on", rule);
+                : Decision.Block(HomeworkReason, rule);
         if (mode?.Kind == OverrideKind.FreeTime)
             return Decision.Allow("Everything allowed", rule);
 
@@ -388,11 +393,11 @@ public sealed class RuleEngine
                     UsedSeconds(appGroup.Id, now) + ExtraSeconds(from, now) >= minutes * 60)
                 {
                     limitUsed = true;
-                    return Decision.Block($"{appGroup.Name} limit reached for today", rule);
+                    return Decision.Block(LimitReason(appGroup.Name), rule);
                 }
                 return Decision.Allow(appGroup is null ? "Inside its allowed time" : $"{appGroup.Name} time", rule);
             }
-            return Decision.Block(appGroup is null ? "Outside its allowed time" : $"Outside {appGroup.Name} time", rule);
+            return Decision.Block(appGroup is null ? "Outside its allowed time" : TimesReason(appGroup.Name), rule);
         }
 
         if (rule is null && IsBlockedBrowser(unlistedAppId)) return Decision.Block("Website rules don't work in this browser", null);
@@ -572,7 +577,7 @@ public sealed class RuleEngine
     /// Whether a limited account can use the PC at this moment. Free time and a parent's extra time count;
     /// unlocking one app doesn't. Nothing but unlocking it ends a parent's own lock.
     /// </summary>
-    public bool PcAllowed(DateTimeOffset at) => _config.ParentLock is null && InPcHours(at);
+    public bool PcAllowed(DateTimeOffset at) => _config.ParentLock?.Holds(at) != true && InPcHours(at);
 
     private bool InPcHours(DateTimeOffset at) =>
         !_config.Enabled || _config.PcHours is not { On: true } hours || IsInSchedule(hours.Schedule, at) ||
@@ -593,8 +598,17 @@ public sealed class RuleEngine
         }
     }
 
-    /// <summary>When the PC's hours next start. Null while a parent has locked it: that has no end.</summary>
-    public DateTimeOffset? PcOpensAt(DateTimeOffset now) => _config.ParentLock is not null ? null : NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
+    /// <summary>When the PC can next be used. Null while a parent has locked it without saying until when.</summary>
+    public DateTimeOffset? PcOpensAt(DateTimeOffset now)
+    {
+        if (_config.ParentLock is { } locked && locked.Holds(now))
+        {
+            if (locked.Until is not { } end) return null;
+            if (InPcHours(end)) return end;
+            now = end; // The lock ends outside the hours, so it opens when those start.
+        }
+        return NextWindowStart(_config.PcHours?.Schedule ?? new(), now);
+    }
 
     /// <summary>End times of the schedule windows that contain <paramref name="now"/>.</summary>
     private IEnumerable<DateTimeOffset> WindowEnds(IEnumerable<ScheduleWindow> windows, DateTimeOffset now, bool homework = false)

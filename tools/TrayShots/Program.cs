@@ -13,6 +13,29 @@ namespace TrayShots;
 internal static class Program
 {
     [STAThread]
+    /// <summary>Made-up lessons for some children, on the five days after this one.</summary>
+    private static HomeworkCard LessonsOf(int children, DateOnly today)
+    {
+        var subjects = new[] { "French", "Maths", "Art and Design", "Geography", "Computing", "Religious Studies", "English" };
+        var at = new[] { "08:50", "09:50", "11:10", "12:10", "14:00", "15:00" };
+        var names = new[] { "Sam", "Ben", "Alexandrina", "Max" };
+        LessonsDay Day(int child, int ahead)
+        {
+            var date = today.AddDays(ahead);
+            var none = ahead == 0 || child == 1 && ahead == 2; // One child has a day off that the other doesn't.
+            return new LessonsDay
+            {
+                Date = date, Title = ahead == 0 ? $"Today, {date:dddd}" : ahead == 1 ? $"Tomorrow, {date:dddd}" : $"{date:dddd}", Text = none ? "School is closed." : null,
+                Lessons = none ? new() : at.Take(5 + ahead % 2).Select((t, i) => new LessonLine(t, subjects[(i + child * 2 + ahead) % subjects.Length], i == 4 ? "Sports hall" : $"M{i + 1}", false)).ToList(),
+            };
+        }
+        return new HomeworkCard
+        {
+            Children = children == 1 ? new() : Enumerable.Range(0, children).Select(c => new HomeworkChild { Id = $"c{c}", Name = names[c] }).ToList(),
+            Lessons = Enumerable.Range(0, children).Select(c => new LessonsCard { Child = children == 1 ? "" : $"c{c}", From = "From GO 4 Schools", Days = Enumerable.Range(0, 6).Select(d => Day(c, d)).ToList() }).ToList(),
+        };
+    }
+
     private static int Main(string[] args)
     {
         Application.EnableVisualStyles();
@@ -87,7 +110,7 @@ internal static class Program
         var items = new List<FoundItem>
         {
             Item("Dolby Atmos", "Dolby Laboratories, Inc.", "Controls the sound on this PC. It came with the PC.", Advice.LeaveOpen),
-            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen),
+            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen) with { PcMaker = "HP" },
             Item("Armoury Crate", "ASUSTeK COMPUTER INC.", "Controls fans, lights and speed on ASUS gaming PCs. It can also start games, which keep their own rules.", Advice.LeaveOpen),
             Item("7-Zip", "Igor Pavlov", "An everyday tool.", Advice.LeaveOpen, "utilities"),
             Item("OMEN Gaming Hub", "HP Inc", "Controls the speed and lights on an HP gaming PC. It can also open games and play them online.", Advice.SetTimes, "games"),
@@ -99,6 +122,7 @@ internal static class Program
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
         items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
         items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
+        items.Add(Item("Device Platform", "HP Inc.", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, PcMaker = "HP", StaysOpen = true });
         // Less than a day ago, so that where each name waits a day, some still do.
         items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 2), Sent = item.Sent || item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
         SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };
@@ -186,6 +210,13 @@ internal static class Program
         showPage.Invoke(form, new object[] { "about" });
         SaveWindow("about-lists", form, check: false);
         Check("about-lists", pages["about"]);
+        // After "Check lists now": while it looks, and the longest answer.
+        var five = status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 7, null), new("App groups", 2, null), new("School websites", 1, null), new("AI helpers", 1, null), new("Homework websites", 1, null) } };
+        form.ShowStatus(five with { ListsChecking = true });
+        SaveWindow("about-lists-checking", form, check: false);
+        form.ShowStatus(five with { ListsResult = "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites." });
+        SaveWindow("about-lists-checked", form, check: false);
+        Check("about-lists-checked", pages["about"]);
         form.ShowStatus(learning);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })
@@ -219,6 +250,42 @@ internal static class Program
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
+        // Pressing an entry goes to the setting behind it: a choice of two for a used-up limit, straight there for the rest.
+        form.ShowStatus(status with
+        {
+            Groups = all,
+            SeenApps = new() { new() { ExeName = "WhatsApp.Root.exe", DisplayName = "WhatsApp", Path = @"C:\WhatsApp.Root.exe", Starts = 1, LastSeen = now, RuleId = "wa", RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social", GroupName = "Social" } },
+            Sites = new() { new() { Site = "youtube.com", Name = "YouTube", Domains = new() { "youtube.com" }, RuleId = "yt", Group = Group.Blocked } },
+        });
+        var used = new ActivityEntry(now, ActivityType.Blocked, "WhatsApp.Root", "Social limit reached for today");
+        var links = new List<ActivityEntry>
+        {
+            used,
+            new(now.AddMinutes(-3), ActivityType.LimitReached, "Social", "Used today's 1 hour"),
+            new(now.AddMinutes(-9), ActivityType.Blocked, "YouTube", "Blocked unless a parent allows it. It's on the Parent panel's Websites page", Site: true),
+            new(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."),
+        };
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.All });
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { links, "Nothing here yet", ActivityList.NoActivity });
+        SaveWindow("activity-links", form, check: false);
+        var goTo = typeof(ParentForm).GetMethod("GoTo", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var both = ActivityPlaces.For(used, status with { Groups = all, SeenApps = new() { new() { RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social" } } });
+        goTo.Invoke(form, new object[] { both[0] });
+        SaveWindow("activity-to-times", form, check: false);
+        // Changes that aren't saved yet are still there after a look at Activity.
+        var dirty = typeof(ParentForm).GetField("_groupDirty", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var week = (WeekGrid)typeof(ParentForm).GetField("_grid", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        week.ClearAll();
+        showPage.Invoke(form, new object[] { "activity" });
+        goTo.Invoke(form, new object[] { both[0] });
+        if (dirty.GetValue(form) is not true || week.GetWindows().Count > 0) { faults++; Console.WriteLine("FAULT activity-to-times: the unsaved changes are gone"); }
+        else Console.WriteLine("OK activity-to-times: the unsaved changes are kept");
+        dirty.SetValue(form, false);
+        goTo.Invoke(form, new object[] { both[0] });
+        goTo.Invoke(form, new object[] { both[1] });
+        SaveWindow("activity-to-app", form, check: false);
+        goTo.Invoke(form, new object[] { new SettingPlace(SettingPage.Website, "", "YouTube") });
+        SaveWindow("activity-to-website", form, check: false);
         // What FocusGuard changed by itself, with Undo on what can be undone.
         var changes = new List<ActivityEntry>
         {
@@ -417,7 +484,7 @@ internal static class Program
             Wait(500);
             var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
             var go = typeof(PcCover).GetMethod("Go", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            PcCover Cover(double hour, double opens, string who) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), who, () => day.AddHours(hour)); c.Show(); return c; }
+            PcCover Cover(double hour, double opens, string who, HomeworkCard? homework = null) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), homework, who, () => day.AddHours(hour)); c.Show(); return c; }
             using (var cover = Cover(7.7, 9, "Sam"))
             {
                 if (cover.ClientSize != area) Fault($"cover{name}: it is {cover.ClientSize}, not {area}");
@@ -430,7 +497,7 @@ internal static class Program
                 cover.Finish();
             }
             // Windows' scaling at 150%, which makes the fonts bigger as well.
-            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), "Sam", () => day.AddHours(7.7), 1.5f))
+            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), null, "Sam", () => day.AddHours(7.7), 1.5f))
             {
                 void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
                 cover.Show();
@@ -443,7 +510,7 @@ internal static class Program
             foreach (var off in new[] { false, true })
             {
                 var end = (off ? "-pin-off" : "") + name;
-                using var cover = new PcCover(new PcTimeLeft(48, true, null, ByParent: true, PinOff: off), "Sam", () => day.AddHours(16.5));
+                using var cover = new PcCover(new PcTimeLeft(48, true, null, ByParent: true, PinOff: off), null, "Sam", () => day.AddHours(16.5));
                 cover.Show();
                 if (!off) SaveWindow("cover-locked" + end, cover);
                 go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
@@ -452,6 +519,31 @@ internal static class Program
             }
             using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
             using (var cover = Cover(14, 24 * 9 + 9, "Alexandrina-Maximiliana")) { SaveWindow("cover-long" + name, cover); cover.Finish(); }
+            // With the lessons of one child, of two, and of four, who don't fit beside each other.
+            foreach (var children in new[] { 1, 2, 4 })
+            {
+                using var cover = Cover(21.25, 40, "Sam", LessonsOf(children, DateOnly.FromDateTime(day.Date)));
+                SaveWindow($"cover-lessons-{children}{name}", cover);
+                var card = cover.Controls.OfType<SkyLessons>().Single();
+                foreach (Control arrow in card.Controls) if (arrow.Visible && !card.ClientRectangle.Contains(arrow.Bounds)) Fault($"cover-lessons-{children}{name}: an arrow is outside the card");
+                foreach (Control c in cover.Controls) if (c != card && c.Visible && c.Bounds.IntersectsWith(card.Bounds)) Fault($"cover-lessons-{children}{name}: {c.GetType().Name} \"{c.Text}\" is over the lessons");
+                var arrows = card.Controls.OfType<SkyArrow>().ToList();
+                arrows.Single(a => a.AccessibleName == "The next school day").PerformClick();
+                if (children > 2) arrows.Single(a => a.AccessibleName == "The next child").PerformClick();
+                SaveWindow($"cover-lessons-{children}-next{name}", cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                if (card.Visible) Fault($"cover-lessons-{children}{name}: the lessons are still there behind the PIN");
+                cover.Finish();
+            }
+            // A parent's lock that ends by itself, by day.
+            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(15.5), ByParent: true), LessonsOf(2, DateOnly.FromDateTime(day.Date)), "Sam", () => day.AddHours(14.1)))
+            {
+                cover.Show();
+                SaveWindow("cover-locked-until" + name, cover);
+                cover.Update(new PcTimeLeft(40, true, null, ByParent: true), LessonsOf(2, DateOnly.FromDateTime(day.Date)));
+                SaveWindow("cover-locked-lessons" + name, cover);
+                cover.Finish();
+            }
         }
         SetScreen(usual);
         Wait(500);

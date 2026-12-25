@@ -21,6 +21,8 @@ public sealed record HomeworkReading
     /// <summary>What has the page's own number for the homework, and in which attribute.</summary>
     [JsonPropertyName("key")] public string Key { get; init; } = "";
     [JsonPropertyName("keyAttribute")] public string KeyAttribute { get; init; } = "";
+    /// <summary>For a website that has the child's lessons too.</summary>
+    [JsonPropertyName("lessons")] public LessonsReading? Lessons { get; init; }
 }
 
 /// <summary>A website that schools set homework on.</summary>
@@ -157,6 +159,7 @@ public sealed record HomeworkProviders
         if (!p.IsRead) return p.Reading is null && p.SignIn.Count == 0 && IsText(p.Subject, ChildHomework.MaxSubject) ? null : "a reminder has a subject and nothing to read";
         if (p.Reading is not { } r) return "nothing to read";
         if (new[] { r.Ready, r.Rows, r.Subject, r.Title, r.Due, r.DueFormat, r.Key, r.KeyAttribute, r.Tab ?? "x", r.Done ?? "x" }.Any(t => !IsText(t, MaxText))) return "bad part of the page";
+        if (r.Lessons is { } l && l.Parts().Any(t => !IsText(t, MaxText))) return "bad part of the lessons";
         return null;
     }
 

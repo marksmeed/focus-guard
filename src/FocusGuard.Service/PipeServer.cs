@@ -180,6 +180,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
+            case IpcCommands.CheckLists:
             case IpcCommands.StartLearning:
             case IpcCommands.EndLearning:
             case IpcCommands.KeepLearning:
@@ -231,6 +232,12 @@ public sealed class PipeServer : BackgroundService
         // A parent who sets a new PIN from their phone shouldn't then be locked out by earlier wrong guesses.
         if (request.Command == IpcCommands.SetPin && response.Ok) _runtime.PinAttempts.RecordResult(true, now);
         return response;
+    }
+
+    private IpcResponse CheckLists(DateTimeOffset now)
+    {
+        _updates.CheckListsNow();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     private async Task<IpcResponse> PairPhoneAsync(IpcRequest request, CancellationToken ct)
@@ -319,6 +326,7 @@ public sealed class PipeServer : BackgroundService
             ChildSignedIn = SessionLauncher.AllSessions().Any(id => _runtime.IsSessionLimited(id) == true),
             LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now),
         },
+        IpcCommands.CheckLists => CheckLists(now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
@@ -1155,8 +1163,19 @@ public sealed class PipeServer : BackgroundService
     {
         if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to lock or unlock it.");
         if (on) EndPause(now);
-        if (on == (_runtime.Config.ParentLock is not null)) return IpcResponse.Success(_runtime.BuildStatus(now));
-        _runtime.UpdateConfig(c => c with { ParentLock = on ? new ParentLock(now, phone?.Name) : null });
+        var before = _runtime.Config.ParentLock is { } running && running.Holds(now) ? running : null;
+        // Locking again without saying until when leaves the end as it is. 0 minutes takes it away.
+        var ends = on && request.EndMinutes is not null;
+        ParentLock? locked = null;
+        try { if (on) locked = (before ?? new ParentLock(now, phone?.Name)) is var l && request.EndMinutes is { } minutes ? l.EndingIn(minutes, now) : l; }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        if (locked == before && locked == _runtime.Config.ParentLock) return IpcResponse.Success(_runtime.BuildStatus(now));
+        _runtime.UpdateConfig(c => c with { ParentLock = locked });
+        if (before is not null && ends)
+        {
+            NoteFromPhone("PC lock", locked!.Until is { } end ? $"Ends at {TimeZoneInfo.ConvertTime(end, TimeZoneInfo.Local):ddd HH:mm}, chosen" : "End time removed", now, phone);
+            return IpcResponse.Success(_runtime.BuildStatus(now));
+        }
         _log.LogInformation("The limited accounts were {State} {From}", on ? "locked" : "unlocked", phone is null ? "at the PC" : "from a phone");
         NoteSetting("PC lock", on ? "Locked" : "Unlocked", $"The PC was {(on ? "locked" : "unlocked")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -1261,7 +1280,7 @@ public sealed class PipeServer : BackgroundService
             {
                 { Command: IpcCommands.AddHomework, HomeworkTask: { } task } => ChildHomework.Add(book, config, task, now, zone),
                 { Command: IpcCommands.TickHomework } => ChildHomework.Tick(book, config, HomeworkProviders.Current, request.ItemId, request.Enabled != false, now, zone),
-                { Command: IpcCommands.HomeworkFound, HomeworkFound: { } found } => ChildHomework.Take(book, config, HomeworkProviders.Current, found, now),
+                { Command: IpcCommands.HomeworkFound, HomeworkFound: { } found } => ChildHomework.Take(book, config, HomeworkProviders.Current, found, now, zone),
                 _ => throw new ArgumentException("Nothing to change."),
             });
         }

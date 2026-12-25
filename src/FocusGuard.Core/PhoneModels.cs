@@ -74,6 +74,8 @@ public sealed record PhoneCommand
     /// <summary>For "startOverride": the ones asked for together that the parent didn't allow.</summary>
     public List<string>? NotRules { get; init; }
     public int Minutes { get; init; }
+    /// <summary>For setParentLock: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
+    public int? EndMinutes { get; init; }
     public bool? On { get; init; }
     /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>
     public string? App { get; init; }
@@ -136,7 +138,7 @@ public static class PhoneSnapshots
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
         // Always there, so the app knows that this PC can do it.
-        parentLock = new { on = s.ParentLock is not null, at = s.ParentLock?.At, by = s.ParentLock?.By },
+        parentLock = new { on = s.ParentLock is not null, at = s.ParentLock?.At, by = s.ParentLock?.By, until = s.ParentLock?.Until, opens = s.ParentLock?.Until is null ? null : s.PcOpensAt, canEnd = true },
         pinOff = s.PinOff,
         // Nothing is enforced meanwhile, not even that lock.
         paused = s.MaintenanceUntil is { } paused ? new { until = paused, updating = s.UpdatingTo is not null } : null,

@@ -8,7 +8,7 @@ internal sealed class HolidaysPage : UserControl
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
     private readonly TextBox _name = new() { Width = 360, MaxLength = SpecialDays.MaxNameLength, Font = Theme.Body, AccessibleName = "Name", PlaceholderText = "Christmas holidays, birthday…" };
-    private readonly DateTimePicker _from = Picker("First day"), _to = Picker("Last day");
+    private readonly DateBox _from = Picker("First day"), _to = Picker("Last day");
     private readonly FlatButton _add = new("Add", FlatButton.Kind.Primary) { Margin = new Padding(0, 22, 0, 0) };
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private string _shown = "?";
@@ -16,10 +16,7 @@ internal sealed class HolidaysPage : UserControl
     /// <summary>A holiday was added or removed, and this is how things stand now.</summary>
     public event EventHandler<StatusInfo>? Saved;
 
-    private static DateTimePicker Picker(string name) => new()
-    {
-        Format = DateTimePickerFormat.Custom, CustomFormat = "ddd d MMM yyyy", Width = 170, Font = Theme.Body, AccessibleName = name, MinDate = DateTime.Today.AddDays(-1),
-    };
+    private static DateBox Picker(string name) => new() { Width = 170, AccessibleName = name, MinDate = DateTime.Today.AddDays(-1) };
 
     public HolidaysPage(Func<IpcRequest, Task<IpcResponse>> ask, Action<bool, string?> say)
     {

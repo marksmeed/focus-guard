@@ -134,6 +134,17 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task A_phone_can_say_when_a_lock_ends()
+    {
+        var phone = await ConnectAsync();
+        Assert.True(phone.Read("now").GetProperty("parentLock").GetProperty("canEnd").GetBoolean());
+        phone.Send(new { @do = "setParentLock", on = true, endMinutes = 60, id = "a" });
+        phone.Send(new { @do = "setParentLock", on = true, id = "b" }); // An older app leaves the end as it is.
+        await _link.StepAsync(default);
+        Assert.Equal(new int?[] { 60, null }, _host.Ran.Select(r => r.EndMinutes));
+    }
+
+    [Fact]
     public async Task An_app_is_found_by_its_id()
     {
         var phone = await ConnectAsync();

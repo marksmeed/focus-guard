@@ -138,6 +138,9 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>Raised when the panel locks itself after <see cref="IdleLimit"/> with no use.</summary>
     public event EventHandler<string>? Locked;
 
+    /// <summary>The parent wants to see a child's own page. The status is the newest one with that child in it, if they were just added.</summary>
+    public event Action<string, StatusInfo?>? ChildPageWanted;
+
     private void Lock(string why = "Nobody had used it for 5 minutes.")
     {
         if (IsLocked || IsDisposed) return;
@@ -227,6 +230,12 @@ internal sealed class ParentForm : ChromeForm
         _pages["schedule"] = BuildSchedulePage();
         var homeworkList = new HomeworkListPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         homeworkList.Saved += (_, status) => ShowStatus(status);
+        homeworkList.PageWanted += (child, name, status) =>
+        {
+            // First, because the child may sit down to sign in, so the panel never stays open behind their page.
+            Lock($"It locks when you open {(name is null ? "your child’s" : FirstLook.Whose(name))} page.");
+            ChildPageWanted?.Invoke(child, status);
+        };
         _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync, homeworkList);
         _pages["homework"] = _homeworkPage;
         _pcTime = new PcTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
@@ -808,7 +817,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg);
             title = "Your child’s account is locked";
-            sub = $"Locked {(locked.By is { Length: > 0 } by ? $"from {by}" : "by a parent")} at {locked.At.ToLocalTime():HH:mm}{(locked.At.ToLocalTime().Date == now.Date ? "" : $" on {locked.At.ToLocalTime():ddd}")}.";
+            sub = $"Locked {(locked.By is { Length: > 0 } by ? $"from {by}" : "by a parent")} at {locked.At.ToLocalTime():HH:mm}{(locked.At.ToLocalTime().Date == now.Date ? "" : $" on {locked.At.ToLocalTime():ddd}")}{(locked.Until is { } end ? $", until {Format.When(end)}" : "")}.";
         }
         else if (s.Mode == "FreeTime")
         {
@@ -1311,6 +1320,7 @@ internal sealed class ParentForm : ChromeForm
 
     // The lists, one row each: names on the left, versions on the right, and one line about updates underneath.
     private readonly Label _listNames = Theme.Label("", Theme.Body), _listVersions = Theme.Label("", Theme.Body, Theme.TextSecondary), _listsNote = Theme.Label("", Theme.Hint, Theme.TextSecondary);
+    private readonly FlatButton _checkLists = new("Check lists now") { Anchor = AnchorStyles.Right, Margin = Padding.Empty };
     private readonly Label _aboutVersion = Theme.Label("", Theme.Body, Theme.TextSecondary);
 
     private Control BuildAboutPage()
@@ -1350,13 +1360,17 @@ internal sealed class ParentForm : ChromeForm
         var listGrid = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         listGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        listGrid.Controls.Add(Theme.Label("Lists", Theme.CardTitle), 0, 0);
-        listGrid.SetColumnSpan(listGrid.GetControlFromPosition(0, 0)!, 2);
+        var listTitle = Theme.Label("Lists", Theme.CardTitle);
+        listTitle.Anchor = AnchorStyles.Left;
+        _checkLists.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckLists }, "Looking for newer lists…");
+        listGrid.Controls.Add(listTitle, 0, 0);
+        listGrid.Controls.Add(_checkLists, 1, 0);
         _listNames.Margin = new Padding(3, 6, 12, 0);
         _listVersions.Margin = new Padding(0, 6, 3, 0);
         _listVersions.TextAlign = ContentAlignment.TopRight;
         _listVersions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _listsNote.Margin = new Padding(3, 8, 0, 0);
+        _listsNote.MaximumSize = new Size(590, 0);
         listGrid.Controls.Add(_listNames, 0, 1);
         listGrid.Controls.Add(_listVersions, 1, 1);
         listGrid.Controls.Add(_listsNote, 0, 2);
@@ -1412,7 +1426,7 @@ internal sealed class ParentForm : ChromeForm
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(1054));
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(1086));
         return page;
     }
 
@@ -1421,7 +1435,8 @@ internal sealed class ParentForm : ChromeForm
         static string At(DateTimeOffset at) => at.ToLocalTime().ToString("d MMM yyyy, HH:mm");
         _listNames.Text = string.Join("\n", status.Lists.Select(l => l.Name));
         _listVersions.Text = string.Join("\n", status.Lists.Select(l => l.UpdatedAt is { } at ? $"Version {l.Version}, updated {at.ToLocalTime():d MMM}" : $"Version {l.Version}"));
-        _listsNote.Text = (status.ListsCheckedAt is { } looked ? $"Last checked for updates {At(looked)}." : "Not checked for updates yet.") + " Lists update by themselves.";
+        _listsNote.Text = (status.ListsCheckedAt is { } looked ? $"Last checked for updates {At(looked)}." : "Not checked for updates yet.") + " " + (status.ListsResult ?? "Lists update by themselves.");
+        if (status.ListsChecking == _checkLists.Enabled) _checkLists.SetBusy(status.ListsChecking ? "Checking…" : null);
     }
 
     private static void OpenLink(string url)
@@ -1800,6 +1815,7 @@ internal sealed class ParentForm : ChromeForm
 
     private void SelectGroup(string id)
     {
+        if (_groupDirty && id == _groupId) return; // Already open, with changes that aren't saved yet.
         if (_groupDirty && id != _groupId &&
             MessageBox.Show(this, "Leave without saving the changes to this group?", "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
@@ -2011,6 +2027,8 @@ internal sealed class ParentForm : ChromeForm
         head.Controls.Add(_activitySummary);
         SetActivityFilters("Changed by FocusGuard");
         _activity.UndoClicked += async (_, entry) => await UndoAsync(entry);
+        _activity.CanOpen = entry => _last is { } status && ActivityPlaces.For(entry, status).Count > 0;
+        _activity.EntryClicked += (_, e) => OpenSetting(e.Entry, e.At);
         _activityFilter.Margin = new Padding(0, 10, 0, 10);
         _activityFilter.SelectionChanged += async (_, _) =>
         {
@@ -2162,6 +2180,34 @@ internal sealed class ParentForm : ChromeForm
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.ChangesSeen, Pin = _pin, SeenUpTo = newest });
         if (response.Ok) _changesSeenSent = newest; // One that failed is sent again at the next reload.
         if (response.Ok && response.Status is { } status) ShowStatus(status);
+    }
+
+    /// <summary>Goes to the setting behind an Activity entry, or asks which one when there are more.</summary>
+    private void OpenSetting(ActivityEntry entry, Point at)
+    {
+        if (_last is not { } status) return;
+        var places = ActivityPlaces.For(entry, status);
+        if (places.Count == 1) { GoTo(places[0]); return; }
+        if (places.Count == 0) return;
+        var menu = new ContextMenuStrip { Font = Theme.Body, ShowImageMargin = false };
+        MenuRenderer.Apply(menu);
+        foreach (var place in places) menu.Items.Add(place.Label.Replace("&", "&&"), null, (_, _) => GoTo(place));
+        menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
+        menu.Show(_activity, at);
+    }
+
+    private void GoTo(SettingPlace place)
+    {
+        if (IsLocked) return; // The panel locked itself while the menu was open.
+        switch (place.Page)
+        {
+            case SettingPage.App: ShowPage("apps"); _apps.Find(place.Target!); break;
+            case SettingPage.Website: ShowPage("websites"); _websites.Find(place.Target!); break;
+            case SettingPage.GroupTimes: ShowPage("schedule"); SelectGroup(place.Target!); break;
+            case SettingPage.Homework: ShowPage("homework"); break;
+            case SettingPage.AccountHours: ShowPage("pctime"); break;
+            case SettingPage.Phones: ShowPage("phones"); break;
+        }
     }
 
     private async Task UndoAsync(ActivityEntry entry)

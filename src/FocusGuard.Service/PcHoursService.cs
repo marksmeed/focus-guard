@@ -45,6 +45,12 @@ public sealed class PcHoursService : BackgroundService
         var now = TrustedClock.Now;
         var config = _runtime.Config;
         var tick = Environment.TickCount64;
+        if (config.ParentLock is { Until: { } end } && end <= now)
+        {
+            _runtime.UpdateConfig(c => c.ParentLock?.Holds(now) == false ? c with { ParentLock = null } : c);
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "PC lock", $"Ended at {TimeZoneInfo.ConvertTime(end, TimeZoneInfo.Local):HH:mm}, the time a parent chose"));
+            config = _runtime.Config;
+        }
         var byParent = config.ParentLock is not null;
         var off = !byParent && (!config.Enabled || config.PcHours is not { On: true });
         if (off || _runtime.InMaintenance(now))
@@ -80,7 +86,7 @@ public sealed class PcHoursService : BackgroundService
         {
             // With two sessions, both have to be covered.
             var seen = sessions.Count > 0 ? sessions.Min(id => _runtime.CoverSeen(id) ?? long.MinValue) : long.MinValue;
-            var state = _tracker.Check(who, sessions.Count > 0, allowed, ends is { } end ? end - now : null, tick, seen == long.MinValue ? null : seen, atOnce: byParent);
+            var state = _tracker.Check(who, sessions.Count > 0, allowed, ends is { } over ? over - now : null, tick, seen == long.MinValue ? null : seen, atOnce: byParent);
             covered |= state is { Step: PcLockStep.Cover, Changed: true };
             var left = 0;
             foreach (var session in sessions)

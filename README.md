@@ -225,7 +225,7 @@ Windows (`win-x64`). GitHub Actions builds, tests and packages everything on eac
 ## Automatic updates
 
 From version 0.2.0 the FocusGuard service checks `https://focusguard.uk/updates/latest.json` about 3 minutes
-after it starts and then every 6 hours (or straight away with **Check for updates** in the Parent panel).
+after it starts and then every 6 hours (or straight away with **Check for updates** in the Parent panel; **Check lists now** there looks for newer lists only).
 If a newer version is listed it downloads the zip, checks it, and installs it, keeping all settings:
 
 - `latest.json` must be signed (`latest.json.sig`, ECDSA P-256) with the release key whose public half is

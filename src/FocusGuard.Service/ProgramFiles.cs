@@ -60,6 +60,19 @@ internal static class ProgramFiles
         return NativeMethods.TrustedPackageFolder(name) is { } folder && path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase) ? name : null;
     }
 
+    /// <summary>What the PC says its maker is, e.g. "HP". Null when it doesn't say. Never sent anywhere.</summary>
+    public static string? PcManufacturer => Manufacturer.Value;
+
+    private static readonly Lazy<string?> Manufacturer = new(() =>
+    {
+        try
+        {
+            using var bios = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"HARDWARE\DESCRIPTION\System\BIOS");
+            return bios?.GetValue("SystemManufacturer") as string;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return null; }
+    });
+
     private static FileVersionInfo? VersionInfo(string path)
     {
         try { return FileVersionInfo.GetVersionInfo(path); }
@@ -200,6 +213,13 @@ internal static class ProgramFiles
     /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
     public static string? Publisher(string path) => Signed(path).Publisher;
 
+    /// <summary>True for a background part of an app that nobody opens themselves (see <see cref="AppParts"/>).</summary>
+    public static bool IsAppPart(string path) => AppParts.MayBePart(path, DetailsOf(path)) && Signed(path) is var f && AppParts.IsPart(path, f.Publisher, f.Details);
+
+    /// <summary>The rule of the app that a crash helper or updater goes with, if any.</summary>
+    public static Rule? AppRuleForPart(string path, RuleEngine engine, LimiterConfig config) => AppParts.MayBePart(path, DetailsOf(path)) && Signed(path) is var f
+        ? AppParts.AppRule(path, f.Publisher, f.Details, config.Rules, Publisher, p => engine.MatchApp(AppFor(p, config))) : null;
+
     /// <summary>What the rules need to know about a program. Its signer and fingerprint take a while to read, so only when a rule asks for them.</summary>
     public static AppInfo AppFor(string path, LimiterConfig config)
     {
@@ -249,6 +269,11 @@ internal static class ProgramFiles
         var details = NativeMethods.OwnDetails(path);
         return new ProgramFacts(NativeMethods.TrustedPublisher(path), details);
     });
+
+    private static readonly ConcurrentDictionary<string, string> Details = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>A program's own details without checking who signed it, which takes much longer for a big file.</summary>
+    private static string DetailsOf(string path) => Once(Details, 5000, path, "", () => NativeMethods.OwnDetails(path));
 
     private static bool? HasBrowserEngine(string path)
     {

@@ -182,13 +182,7 @@ internal sealed class WebsitesPage : UserControl
         foreach (var (i, text) in new[] { (0, "All"), (1, "Unsorted"), (2, "Allowed"), (3, "Blocked") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = i == 0 };
-            pill.Click += (_, _) =>
-            {
-                _filter = i;
-                _list.NewFirst = i == 0;
-                for (var n = 0; n < _filters.Count; n++) _filters[n].Selected = n == i;
-                Fill();
-            };
+            pill.Click += (_, _) => ShowFilter(i);
             _filters.Add(pill);
             pills.Controls.Add(pill);
         }
@@ -244,6 +238,22 @@ internal sealed class WebsitesPage : UserControl
         rulesPage.AutoScroll = true;
         rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(542));
         RulesPage = rulesPage;
+    }
+
+    private void ShowFilter(int filter)
+    {
+        _filter = filter;
+        _list.NewFirst = filter == 0;
+        for (var n = 0; n < _filters.Count; n++) _filters[n].Selected = n == filter;
+        Fill();
+    }
+
+    /// <summary>Opens the page at one website, wherever it is sorted.</summary>
+    public void Find(string name)
+    {
+        _groups.Selected = null;
+        _search.Box.Text = name;
+        ShowFilter(0);
     }
 
     private static TableLayoutPanel Stack(params (Control Control, SizeType Type, float Size)[] rows)

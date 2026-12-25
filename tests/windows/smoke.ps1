@@ -286,6 +286,13 @@ Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unche
 Check 'the check says how many it found and that the child is signed in' ($reply.leftOpen -ge 1 -and $reply.childSignedIn -eq $true) "$($reply.leftOpen) $($reply.childSignedIn)"
 $lists = @($reply.status.lists | ForEach-Object { "$($_.name) $($_.version)" })
 Check 'the About page has the five lists' ($lists.Count -eq 5 -and -not ($lists -match ' 0$')) ($lists -join ', ')
+# "Check lists now" on the About page answers at once and finishes by itself.
+$reply = Send-FocusGuard @{ command = 'checkLists' }
+Check 'checking the lists needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'checkLists'; pin = '4821' }
+Check 'checking the lists starts straight away' ($reply.ok -and $reply.status.listsChecking) "$($reply.error)"
+for ($i = 0; $i -lt 90 -and $reply.status.listsChecking; $i++) { Start-Sleep 1; $reply = Send-FocusGuard @{ command = 'status' } }
+Check 'the list check finishes and says what it found' (-not $reply.status.listsChecking -and $reply.status.listsResult) "$($reply.status.listsResult) after $i s"
 Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
 $reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
 $before = & $service check-app "$scan\unknown.exe"

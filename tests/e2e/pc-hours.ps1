@@ -140,6 +140,12 @@ Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
 Check 'Unlocked with the PIN: the cover goes' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $s.parentLock }
 Start-Sleep 5
 Check 'The screen stays on after unlocking' 1 { (SessionState) -eq 'Active' }
+# A lock with an end time
+Send @{ command = 'setParentLock'; enabled = $true; endMinutes = 1 } | Out-Null
+Check 'Locked again, with an end time' 5 { $s = Status; $s.parentLock.until -and $s.pcOpensAt -and -not $s.pcAllowed }
+Check 'The lock ends by itself' 75 { $s = Status; $s.pcAllowed -and -not $s.parentLock }
+SignIn
+Check 'Signed in after it ended: nothing covers the screen' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime }
 # Back to how it was.
 Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
 Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; schedule = $later } } | Out-Null

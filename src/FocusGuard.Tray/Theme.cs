@@ -61,6 +61,7 @@ internal static class Theme
         public const string Info = "\uE946";
         public const string Search = "\uE721";
         public const string ChevronDown = "\uE70D";
+        public const string ChevronRight = "\uE76C";
         public const string Check = "\uE73E";
         public const string Unlock = "\uE785";
         public const string History = "\uE81C";
@@ -369,6 +370,18 @@ internal sealed class Segmented : Control
         return new Rectangle((int)left, 0, (int)(words[index] + spare), Height - 1);
     }
 
+    /// <summary>Shows people's names, cutting long ones when they don't all fit.</summary>
+    public void SetNames(List<(string Name, object Value)> names, int selected, int room)
+    {
+        for (var most = names.Select(n => n.Name.Length).Append(3).Max(); most > 2; most--)
+        {
+            SetItems(names.Select(n => (n.Name.Length <= most ? n.Name : n.Name[..(most - 1)].TrimEnd() + "…", n.Value)), Math.Max(0, selected));
+            Width = Math.Max(LogicalToDeviceUnits(80) * names.Count, NeededWidth + LogicalToDeviceUnits(12) * names.Count);
+            if (Width <= room) return;
+        }
+        Width = Math.Min(Width, room);
+    }
+
     /// <summary>The narrowest this can be with room round every word.</summary>
     public int NeededWidth => _items.Sum(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width + 12);
 
@@ -551,6 +564,7 @@ internal sealed class SearchBox : Control
     public SearchBox()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false; // The Tab key goes to the text box itself.
         Height = 36;
         Width = 260;
         Cursor = Cursors.IBeam;
@@ -591,6 +605,7 @@ internal sealed class FieldFrame : Control
     {
         Box = box;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false; // The Tab key goes to the text box itself, not to the frame first.
         box.BorderStyle = BorderStyle.None;
         box.BackColor = Color.White;
         Size = new Size(width, Math.Max(height, box.PreferredHeight + 12));

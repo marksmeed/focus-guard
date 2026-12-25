@@ -35,7 +35,15 @@ internal sealed class ActivityList : UserControl
     /// <summary>The parent pressed Undo on this entry.</summary>
     public event EventHandler<ActivityEntry>? UndoClicked;
 
+    /// <summary>The parent pressed an entry that has a setting behind it. The point is where, for a menu.</summary>
+    public event EventHandler<(ActivityEntry Entry, Point At)>? EntryClicked;
+
+    /// <summary>Says whether an entry has a setting to open. Those get an arrow, and can be pressed.</summary>
+    public Func<ActivityEntry, bool> CanOpen { get; set; } = _ => false;
+
     private const int UndoWidth = 64;
+    /// <summary>Kept free on every row, so the times stay in line.</summary>
+    private const int ArrowWidth = 20;
     private const int RowHeight = 52;
     private const int DayHeight = 34;
 
@@ -139,7 +147,7 @@ internal sealed class ActivityList : UserControl
 
     private static int UndoWidthOf(ActivityEntry entry) => entry.NotThis is { } text ? TextRenderer.MeasureText(text, Theme.Body).Width + 20 : UndoWidth;
 
-    private Rectangle UndoArea(ActivityEntry entry, int top) => new(ContentWidth - 76 - UndoWidthOf(entry), top + (RowHeight - 28) / 2, UndoWidthOf(entry), 28);
+    private Rectangle UndoArea(ActivityEntry entry, int top) => new(ContentWidth - 76 - ArrowWidth - UndoWidthOf(entry), top + (RowHeight - 28) / 2, UndoWidthOf(entry), 28);
 
     private ActivityEntry? UndoAt(Point at) => EntryAt(at.Y) is { Entry.CanUndo: true } row && UndoArea(row.Entry, row.Top).Contains(at) ? row.Entry : null;
 
@@ -155,7 +163,9 @@ internal sealed class ActivityList : UserControl
     protected override void OnMouseMove(MouseEventArgs e)
     {
         base.OnMouseMove(e);
-        Cursor = UndoAt(e.Location) is null ? Cursors.Default : Cursors.Hand;
+        var over = EntryAt(e.Y) is { } row && e.X < ContentWidth && CanOpen(row.Entry) ? row.Entry : null;
+        if (!ReferenceEquals(over, _over)) { _over = over; Invalidate(); }
+        Cursor = over is null && UndoAt(e.Location) is null ? Cursors.Default : Cursors.Hand;
         // What was too long for its line can be read by pointing at it.
         var text = EntryAt(e.Y) is { Entry: { Detail: { Length: > 0 } detail } entry } &&
             TextRenderer.MeasureText(detail, Theme.Hint).Width > TextWidth(entry) ? detail : "";
@@ -164,14 +174,27 @@ internal sealed class ActivityList : UserControl
         _tip.SetToolTip(this, text);
     }
 
+    /// <summary>The entry the mouse is over, when it can be pressed.</summary>
+    private ActivityEntry? _over;
+
+    protected override void OnMouseLeave(EventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (_over is null) return;
+        _over = null;
+        Invalidate();
+    }
+
     protected override void OnMouseClick(MouseEventArgs e)
     {
         base.OnMouseClick(e);
-        if (e.Button == MouseButtons.Left && UndoAt(e.Location) is { } entry) UndoClicked?.Invoke(this, entry);
+        if (e.Button != MouseButtons.Left) return;
+        if (UndoAt(e.Location) is { } undo) UndoClicked?.Invoke(this, undo);
+        else if (e.X < ContentWidth && EntryAt(e.Y) is { } row && CanOpen(row.Entry)) EntryClicked?.Invoke(this, (row.Entry, e.Location));
     }
 
     /// <summary>The room for an entry's words, between its picture and its time.</summary>
-    private int TextWidth(ActivityEntry entry) => ContentWidth - 60 - 60 - 16 - (entry.CanUndo ? UndoWidthOf(entry) + 8 : 0);
+    private int TextWidth(ActivityEntry entry) => ContentWidth - 60 - 60 - 16 - ArrowWidth - (entry.CanUndo ? UndoWidthOf(entry) + 8 : 0);
 
     private static string DayText(DateTime d) =>
         d == DateTime.Today ? "Today" : d == DateTime.Today.AddDays(-1) ? "Yesterday" : d.ToString("dddd d MMMM");
@@ -210,6 +233,7 @@ internal sealed class ActivityList : UserControl
 
         using var line = new Pen(Theme.Border);
         using var iconFont = Theme.Icon(12f);
+        using var arrowFont = Theme.Icon(8f);
         var y = -_scroll.Value;
         for (var i = 0; i < _rows.Count && y < ClientSize.Height; i++)
         {
@@ -225,6 +249,8 @@ internal sealed class ActivityList : UserControl
             else if (entry is not null)
             {
                 var look = Look(entry.Kind);
+                if (ReferenceEquals(entry, _over))
+                    using (var bg = new SolidBrush(Theme.WindowBg)) g.FillRectangle(bg, 0, y, ContentWidth, h - 1);
                 var circle = new Rectangle(16, y + (h - 32) / 2, 32, 32);
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var bg = new SolidBrush(look.Back)) g.FillEllipse(bg, circle);
@@ -240,8 +266,11 @@ internal sealed class ActivityList : UserControl
                 if (!string.IsNullOrEmpty(entry.Detail))
                     TextRenderer.DrawText(g, entry.Detail, Theme.Hint, new Rectangle(textX, y + 28, textW, 18), Theme.TextSecondary,
                         TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, time, Theme.Body, new Rectangle(ContentWidth - timeW - 16, y, timeW, h), Theme.TextSecondary,
+                TextRenderer.DrawText(g, time, Theme.Body, new Rectangle(ContentWidth - timeW - 16 - ArrowWidth, y, timeW, h), Theme.TextSecondary,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
+                if (CanOpen(entry))
+                    TextRenderer.DrawText(g, Theme.Glyph.ChevronRight, arrowFont, new Rectangle(ContentWidth - 16 - ArrowWidth, y, ArrowWidth, h), Theme.TextSecondary,
+                        TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 if (entry.CanUndo)
                 {
                     var undo = UndoArea(entry, y);
