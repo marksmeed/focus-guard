@@ -67,7 +67,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     private static IEnumerable<string> AiModeAddresses(IEnumerable<string> sites) => sites.SelectMany(s => new[] { $"{s}/ai", $"{s}/search?udm=50", $"{s}/?udm=50" });
 
     /// <summary>No website is restricted. The browsers' own games can still be off, and safe search on.</summary>
-    public bool IsNone => !Blocklist.Except(Core.SafeSearch.OtherAddresses).Except(NoAiAnswers.OtherSearches).Any() && !ChecksLists;
+    public bool IsNone => !Blocklist.Except(Core.SafeSearch.OtherAddresses).Except(Core.SafeSearch.NotCovered).Except(NoAiAnswers.OtherSearches).Any() && !ChecksLists;
 
     private bool HasExtension(string policyKey) => NoAiInstalled.Contains(policyKey);
 
@@ -119,10 +119,15 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     {
         if (!config.Enabled || !config.WebsitesOn || !config.SafeSearchOn) return policy;
         var engine = new RuleEngine(config, state, zone, lists);
+        var notCovered = Core.SafeSearch.NotCovered.Where(s => !engine.EvaluateSite(s, now).Allowed).ToList();
+        // A parent can have allowed only part of one, such as uk.search.yahoo.com.
+        var allowedPart = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key)
+            .Concat(state.Overrides.Where(o => o.Until > now && o.Kind == OverrideKind.UnlockItem).Select(o => SiteNames.FromId(o.RuleId) ?? ""))
+            .Where(d => notCovered.Any(s => SiteNames.IsUnder(SiteNames.HostOf(d), s)) && engine.EvaluateSite(d, now).Allowed);
         return policy with
         {
-            SafeSearch = true, Blocklist = policy.Blocklist.Union(Core.SafeSearch.OtherAddresses).Order(StringComparer.Ordinal).ToList(),
-            Allowlist = policy.Allowlist.Except(Core.SafeSearch.OtherAddresses).ToList(), RedirectsSearch = Core.SafeSearch.Sites.Any(s => engine.EvaluateSite(s, now).Allowed),
+            SafeSearch = true, Blocklist = policy.Blocklist.Union(Core.SafeSearch.OtherAddresses).Union(notCovered).Order(StringComparer.Ordinal).ToList(),
+            Allowlist = policy.Allowlist.Except(Core.SafeSearch.OtherAddresses).Union(allowedPart).Order(StringComparer.Ordinal).ToList(), RedirectsSearch = Core.SafeSearch.Sites.Any(s => engine.EvaluateSite(s, now).Allowed),
         };
     }
 

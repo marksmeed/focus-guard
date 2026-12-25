@@ -453,7 +453,7 @@ public sealed class LimiterRuntime
             {
                 // The same countdown applies whether or not the tab is showing.
                 var decision = engine.EvaluateSite(host, now);
-                var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
+                var id = SiteWatch.IdOf(decision, host);
                 verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
             }
             QueueLooks(engine, verdicts.Where(v => v.Allowed).Select(v => v.Page), now);

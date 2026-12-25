@@ -223,9 +223,8 @@ public sealed class RuleEngine
         host = NormalizeHost(host);
 
         // A parent can unlock one site that is on no list, without unlocking all the others.
-        if (_state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&
-                SiteNames.FromId(o.RuleId) is { } site && SiteNames.IsUnder(host, site)))
-            return Decision.Allow("Unlocked by a parent", null);
+        if (IsUnlockedSite(host, at)) return Decision.Allow("Unlocked by a parent", null);
+        if (LacksSafeSearch(host)) return Decision.Block("Safe search doesn't work on it", null);
         if (ListRule(host) is var (listRule, listed)) return EvaluateListed(host, listRule, listed, at, from);
         var decision = Evaluate(null, at, from, null, _config.SiteDefaultGroup);
         if (decision.Allowed && ActiveMode(at)?.Kind != OverrideKind.FreeTime && SiteCatalog.WaysRound.Any(d => SiteNames.IsUnder(host, d)))
@@ -233,11 +232,19 @@ public sealed class RuleEngine
         return decision;
     }
 
+    private bool IsUnlockedSite(string host, DateTimeOffset at) => _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem &&
+        SiteNames.FromId(o.RuleId) is { } site && SiteNames.IsUnder(host, site));
+
+    /// <summary>Safe search is on and doesn't cover this search engine. Only for sites a parent has no rule for.</summary>
+    private bool LacksSafeSearch(string host) =>
+        _config.WebsitesOn && _config.SafeSearchOn && SafeSearch.NotCoveredEntry(host) is not null;
+
     /// <summary>What a parent's rule or another ready-made group says about the site an AI helper is on, or null when nothing does.</summary>
     private Decision? WithoutAiGroup(string host, DateTimeOffset at, DateTimeOffset from)
     {
         if (MatchSite(host) is { } rule) return Evaluate(rule, at, from, null);
         host = NormalizeHost(host);
+        if (LacksSafeSearch(host) && !IsUnlockedSite(host, at)) return Decision.Block("Safe search doesn't work on it", null);
         if (_lists?.Find(host) is not { } listed) return null;
         var choice = SiteListGroups.ChoiceFor(_config, listed);
         var site = SiteLists.NameFor(host, _lists);

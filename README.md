@@ -87,6 +87,9 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - "School and homework" is a ready-made group of about 270 websites that schools set work on, allowed unless a parent changes
   it. The list is `src/FocusGuard.Core/school-sites.json`; newer copies come signed from focusguard.uk, so a missing site
   doesn't need a new version (raise its "version", then `tools/sign-list.sh`). Sign-in checks those sites use stay allowed.
+- Safe search is a switch on the Websites page, on to start with, and works while website rules are on, in free time too.
+  Google, YouTube and Bing in Edge have a browser setting for it. Bing elsewhere and DuckDuckGo are connected to their own
+  safe addresses. Most other search engines (`SafeSearch.NotCovered`) are blocked while it's on, unless a parent has listed them.
 - A switch on the Websites page blocks the browsers' own games, including the dinosaur Chrome shows with no internet
   (`AllowDinosaurEasterEgg`, and `AllowSurfGame` in Edge). Off to start with, and separate from the website rules. The
   browsers read it when they start.
