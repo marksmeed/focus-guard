@@ -9,6 +9,7 @@ using System.Reflection;
 using System.ServiceProcess;
 using System.Text.RegularExpressions;
 using System.Threading;
+using FocusGuard.Core;
 using Microsoft.Win32;
 
 namespace FocusGuard.Setup;
@@ -49,7 +50,8 @@ internal sealed class InstallOptions
 /// <summary>A reply from the FocusGuard service.</summary>
 internal sealed class ServiceReply
 {
-    public ServiceReply(bool ok, string? error) { Ok = ok; Error = error; }
+    public ServiceReply(bool ok, string? error, bool answered = true) { Ok = ok; Error = error; Answered = answered; }
+    public bool Answered { get; }
     public bool Ok { get; }
     public string? Error { get; }
 }
@@ -336,31 +338,160 @@ internal sealed class Installer
 
     public void Update(string pin)
     {
+        // Unpacked before anything is stopped, so a damaged Setup or a full disk changes nothing.
+        TryDelete(NewFilesDir);
+        TryDelete(OldFilesDir);
+        try
+        {
+            ExtractPayload(NewFilesDir);
+            Replace(pin);
+        }
+        finally
+        {
+            TryDelete(NewFilesDir);
+            TryDelete(OldFilesDir);
+        }
+    }
+
+    // Beside the program folder, where only administrators can write.
+    private static string NewFilesDir => InstallDir + " Update";
+    private static string OldFilesDir => InstallDir + " Previous";
+
+    private void Replace(string pin)
+    {
+        WaitForOwnUpdate();
         Step("Asking FocusGuard to pause for the update…");
         var reply = Send("maintenance", pin, 15);
+        if (!reply.Answered)
+        {
+            StartStopped();
+            reply = Send("maintenance", pin, 15);
+        }
         if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
         Thread.Sleep(4000); // Let both watchdogs see maintenance mode.
 
-        Step("Stopping FocusGuard…");
-        StopTray();
-        StopService(GuardName);
-        StopService(EnforcerName);
-        Thread.Sleep(1500);
+        Exception? failed = null;
+        var whole = true; // The program folder holds one version, not parts of two.
+        try
+        {
+            WaitForOwnUpdate(); // One can have started just before the pause.
+            Step("Stopping FocusGuard…");
+            StopTray();
+            StopService(GuardName);
+            StopService(EnforcerName);
+            Thread.Sleep(1500);
 
-        Step("Copying the new version…");
-        UnlockProgramDir();
-        ExtractPayload(InstallDir);
-        CopySetupIn();
+            Step("Copying the new version…");
+            UnlockProgramDir();
+            UpdateFiles.Copy(InstallDir, OldFilesDir);
+            whole = false;
+            try
+            {
+                UpdateFiles.Copy(NewFilesDir, InstallDir);
+                whole = true;
+            }
+            catch (Exception)
+            {
+                Step("Putting the old version back…");
+                UpdateFiles.Copy(OldFilesDir, InstallDir);
+                whole = true;
+                throw;
+            }
+            CopySetupIn();
+        }
+        catch (Exception ex)
+        {
+            failed = ex;
+        }
 
+        const string advice = " Security software can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
+        // Parts of two versions may not work together. The startup check has a whole one, and uses it once the pause is over.
+        if (!whole) throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + advice, failed);
+
+        // Whichever version is there now, FocusGuard has to run again.
         Step("Starting FocusGuard again…");
-        StartService(EnforcerName);
-        StartService(GuardName);
+        try
+        {
+            StartService(EnforcerName);
+            StartService(GuardName);
+        }
+        catch (Exception ex) when (failed is not null)
+        {
+            Step($"Note: FocusGuard didn't start ({ex.Message}).");
+        }
         Thread.Sleep(2000);
         reply = Send("endMaintenance", pin);
         if (!reply.Ok) Step("Note: maintenance mode ends by itself within 15 minutes.");
-        RegisterInAppsList();
         StartTray();
+        if (failed is UpdateFiles.BlockedException blocked)
+            throw new InvalidOperationException("The update didn’t install, because another program stopped " +
+                string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f))) +
+                " from being replaced. The version you had is still there." + advice, blocked);
+        if (failed is not null) throw new InvalidOperationException($"The update didn’t install: {failed.Message}", failed);
+        RegisterInAppsList();
         Step("Done. Your settings and apps list are unchanged.");
+    }
+
+    /// <summary>FocusGuard may be installing an update itself. Two at once would leave parts of both.</summary>
+    private void WaitForOwnUpdate()
+    {
+        for (var waited = 0; IsUpdatingItself(); waited++)
+        {
+            if (waited == 0) Step("FocusGuard is installing an update itself. Waiting for it to finish…");
+            if (waited >= 300) throw new InvalidOperationException("FocusGuard is still installing an update itself. Restart the PC, wait 10 minutes, and run Setup again if it is still needed.");
+            Thread.Sleep(2000);
+        }
+    }
+
+    private static bool IsUpdatingItself()
+    {
+        var updates = Path.Combine(DataDir, "updates") + Path.DirectorySeparatorChar;
+        var found = false;
+        foreach (var p in Process.GetProcessesByName("FocusGuard.Service"))
+            using (p) found |= PathOf(p.Id)?.StartsWith(updates, StringComparison.OrdinalIgnoreCase) == true;
+        return found;
+    }
+
+    private static string? PathOf(int processId)
+    {
+        var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            var path = new System.Text.StringBuilder(1024);
+            var length = path.Capacity;
+            return QueryFullProcessImageName(handle, 0, path, ref length) ? path.ToString() : null;
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(int access, bool inherit, int processId);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, System.Text.StringBuilder path, ref int length);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>
+    /// FocusGuard isn't answering, and only it can check the PIN. Its startup check puts right what keeps it from running;
+    /// it runs every few minutes anyway, so this only asks for it now.
+    /// </summary>
+    private void StartStopped()
+    {
+        Step("FocusGuard isn’t answering. Starting it again, which can take a few minutes…");
+        try
+        {
+            StartService(EnforcerName); // Windows only lets Setup do this while FocusGuard is paused, such as after an update that failed.
+            StartService(GuardName);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException) { /* the startup check may manage */ }
+        Run("schtasks.exe", $"/Run /TN \"{StartupCheckName}\"");
+        for (var waited = 0; waited < 100; waited++)
+        {
+            Thread.Sleep(3000);
+            if (Send("status", "").Answered) return;
+        }
+        throw new InvalidOperationException("FocusGuard isn’t answering and couldn’t be started. Security software may be stopping it: check its rules for FocusGuard, restart the PC, and run Setup again.");
     }
 
     public void Uninstall(string pin, bool keepSettings)
@@ -667,7 +798,7 @@ internal sealed class Installer
         }
         catch (Exception)
         {
-            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.");
+            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.", answered: false);
         }
     }
 

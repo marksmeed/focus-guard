@@ -12,7 +12,7 @@ namespace FocusGuard.Service;
 /// </summary>
 public static class UpdateApplier
 {
-    private static readonly TimeSpan ServiceTimeout = TimeSpan.FromSeconds(45);
+    private static readonly TimeSpan ServiceTimeout = TimeSpan.FromSeconds(90);
     private static string _logPath = "";
 
     public static int Run(string[] args)
@@ -37,8 +37,11 @@ public static class UpdateApplier
             return 2;
         }
 
+        var installed = false;
+        var whole = true; // The program folder holds one version, not parts of two.
         try
         {
+            TryDeleteFile(Path.Combine(updatesDir, FailedNoteFile)); // About an earlier try.
             Thread.Sleep(TimeSpan.FromSeconds(5)); // Let both watchdogs see maintenance mode.
             StopTrayIcons();
             StopService(ServiceRoles.GuardServiceName);
@@ -46,44 +49,56 @@ public static class UpdateApplier
             WaitForOldProcesses(target);
 
             if (Directory.Exists(backup)) Directory.Delete(backup, recursive: true);
-            CopyFolder(target, backup);
+            UpdateFiles.Copy(target, backup);
             Log("Backed up the current version");
 
             try
             {
-                CopyFolder(source, target);
+                whole = false;
+                UpdateFiles.Copy(source, target);
+                whole = true;
                 Log("New files copied");
                 StartServices();
+                installed = true;
                 TryDeleteFile(Path.Combine(updatesDir, FailedVersionFile));
             }
             catch (Exception ex)
             {
                 Log($"New version failed ({ex.Message}); putting the previous version back");
+                NoteFailed(updatesDir, ex);
+                whole = false;
                 StopService(ServiceRoles.GuardServiceName);
                 StopService(ServiceRoles.EnforcerServiceName);
                 WaitForOldProcesses(target);
-                CopyFolder(backup, target);
+                UpdateFiles.Copy(backup, target);
+                whole = true;
                 // The older program may not know the health check's command; the older version makes its own if it has one.
                 if (OperatingSystem.IsWindows()) HealthTask.Remove();
                 // Nor would it look after the startup check, whose copy could be the version that just failed.
                 if (OperatingSystem.IsWindows()) RecoveryCopy.Remove(store.Directory);
                 StartServices();
                 Log("Previous version restored");
-                NoteFailed(updatesDir);
             }
         }
         catch (Exception ex)
         {
             Log($"Update failed: {ex}");
-            NoteFailed(updatesDir);
-            TryStartServices();
+            NoteFailed(updatesDir, ex);
+            // Parts of two versions may start but not work, and the service would then take them for the right files. The
+            // startup check has a whole version, and puts it in place within a few minutes when nothing is running.
+            if (!whole && OperatingSystem.IsWindows() && RecoveryCopy.Record() is not null) Log("Left for the startup check to put back");
+            else
+            {
+                whole = true;
+                TryStartServices();
+            }
         }
         finally
         {
             EndMaintenance(store);
-            UpdateAppsListVersion();
+            if (installed) UpdateAppsListVersion();
             if (args.Contains("--open-parent")) AskTrayToOpenParent(store);
-            SessionLauncher.StartInEverySession(Path.Combine(target, "FocusGuard.Tray.exe"), Log);
+            if (whole) SessionLauncher.StartInEverySession(Path.Combine(target, "FocusGuard.Tray.exe"), Log);
         }
         Log("Done");
         return 0;
@@ -106,8 +121,17 @@ public static class UpdateApplier
     /// <summary>Remembers a version that failed to install, so the updater doesn't try it again every few minutes.</summary>
     public const string FailedVersionFile = "failed-version.txt";
 
-    private static void NoteFailed(string updatesDir)
+    /// <summary>What to tell the parent about it. Whichever version runs next says it, once.</summary>
+    public const string FailedNoteFile = "failed-note.txt";
+
+    private static void NoteFailed(string updatesDir, Exception why)
     {
+        var text = $"The update to version {LimiterRuntime.AppVersion} didn't install, so the version before it is used. " + (why is UpdateFiles.BlockedException blocked
+            ? $"Another program, perhaps security software, stopped {string.Join(", ", blocked.Files.Take(3).Select(Path.GetFileName))} from being replaced."
+            : "FocusGuard didn't stop or start in time.") + " To try again, press Check for updates on the About page.";
+        var note = Path.Combine(updatesDir, FailedNoteFile);
+        try { if (!File.Exists(note)) File.WriteAllText(note, text); } // The first reason is the one that matters.
+        catch (Exception ex) { Log($"Could not leave a note about it: {ex.Message}"); }
         try { File.WriteAllText(Path.Combine(updatesDir, FailedVersionFile), LimiterRuntime.AppVersion); }
         catch (Exception ex) { Log($"Could not note the failed version: {ex.Message}"); }
     }
@@ -162,41 +186,10 @@ public static class UpdateApplier
     private static bool IsUnder(string? path, string folder) =>
         path is not null && path.StartsWith(folder + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
-    private static void CopyFolder(string from, string to)
-    {
-        foreach (var dir in Directory.EnumerateDirectories(from, "*", SearchOption.AllDirectories))
-            Directory.CreateDirectory(Path.Combine(to, Path.GetRelativePath(from, dir)));
-        Directory.CreateDirectory(to);
-        foreach (var file in Directory.EnumerateFiles(from, "*", SearchOption.AllDirectories))
-        {
-            var dest = Path.Combine(to, Path.GetRelativePath(from, file));
-            for (var attempt = 1; ; attempt++)
-            {
-                try
-                {
-                    File.Copy(file, dest, overwrite: true);
-                    break;
-                }
-                catch (IOException) when (attempt < 10)
-                {
-                    Thread.Sleep(1000); // A file still in use; try again.
-                }
-            }
-        }
-    }
-
     private static void StartServices()
     {
-        foreach (var name in new[] { ServiceRoles.EnforcerServiceName, ServiceRoles.GuardServiceName })
-        {
-            using var sc = new ServiceController(name);
-            if (sc.Status != ServiceControllerStatus.Running)
-            {
-                if (sc.Status != ServiceControllerStatus.StartPending) sc.Start();
-                sc.WaitForStatus(ServiceControllerStatus.Running, ServiceTimeout);
-            }
-            Log($"Started {name}");
-        }
+        StartService(ServiceRoles.EnforcerServiceName);
+        StartService(ServiceRoles.GuardServiceName);
         // A service that crashes straight after starting would otherwise look fine.
         Thread.Sleep(TimeSpan.FromSeconds(10));
         using var enforcer = new ServiceController(ServiceRoles.EnforcerServiceName);
@@ -204,10 +197,42 @@ public static class UpdateApplier
             throw new InvalidOperationException("FocusGuard stopped soon after starting");
     }
 
+    /// <summary>
+    /// Windows gives a service 30 seconds to start. Security software looking at a new program can take longer the first
+    /// time, more so on a busy network, so it is tried again.
+    /// </summary>
+    private static void StartService(string name)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var sc = new ServiceController(name);
+                if (sc.Status == ServiceControllerStatus.StopPending) sc.WaitForStatus(ServiceControllerStatus.Stopped, ServiceTimeout);
+                if (sc.Status != ServiceControllerStatus.Running)
+                {
+                    if (sc.Status != ServiceControllerStatus.StartPending) sc.Start();
+                    sc.WaitForStatus(ServiceControllerStatus.Running, ServiceTimeout);
+                }
+                Log($"Started {name}");
+                return;
+            }
+            catch (Exception ex) when (attempt < 3 && ex is InvalidOperationException or System.ServiceProcess.TimeoutException)
+            {
+                Log($"{name} didn't start (try {attempt}): {ex.InnerException?.Message ?? ex.Message}");
+                Thread.Sleep(5000);
+            }
+        }
+    }
+
+    /// <summary>Each by itself, so that one that can't start doesn't keep the other from it.</summary>
     private static void TryStartServices()
     {
-        try { StartServices(); }
-        catch (Exception ex) { Log($"Could not start the services: {ex.Message}"); }
+        foreach (var name in new[] { ServiceRoles.EnforcerServiceName, ServiceRoles.GuardServiceName })
+        {
+            try { StartService(name); }
+            catch (Exception ex) { Log($"Could not start {name}: {ex.Message}"); }
+        }
     }
 
     private static void EndMaintenance(Store store)

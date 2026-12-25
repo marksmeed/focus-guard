@@ -50,6 +50,7 @@ public sealed class ServiceHealth
             if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
             if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
             if (_role.IsEnforcer) TellPutBack();
+            if (_role.IsEnforcer) TellUpdateFailed();
             var marker = MarkerPath(Me);
             if (File.Exists(marker))
             {
@@ -75,6 +76,15 @@ public sealed class ServiceHealth
         var path = StartupCheck.NotePath(_runtime.DataDirectory);
         if (FocusGuard.Core.Recovery.Note.Load(path) is not { } note) return;
         _runtime.Alert("put-back", "FocusGuard", note.Text(), TimeSpan.Zero);
+        File.Delete(path);
+    }
+
+    /// <summary>The last update didn't go in: tell the parent why, once.</summary>
+    private void TellUpdateFailed()
+    {
+        var path = Path.Combine(_runtime.DataDirectory, "updates", UpdateApplier.FailedNoteFile);
+        if (!File.Exists(path)) return;
+        _runtime.Alert("update-failed", "FocusGuard", File.ReadAllText(path).Trim(), TimeSpan.Zero);
         File.Delete(path);
     }
 

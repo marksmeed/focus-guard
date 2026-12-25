@@ -25,6 +25,7 @@ public sealed class BrowserPolicyService : BackgroundService
     private DateTimeOffset _trayCheckedAt = TrustedClock.Now;
     private bool _childAtPc = true;
     private readonly Dictionary<int, TrayWatch> _trays = new();
+    private readonly Dictionary<int, StartTrouble> _trayTrouble = new();
 
     public BrowserPolicyService(LimiterRuntime runtime, ILogger<BrowserPolicyService> log)
     {
@@ -154,8 +155,12 @@ public sealed class BrowserPolicyService : BackgroundService
         foreach (var p in Process.GetProcessesByName("FocusGuard.Tray"))
             using (p)
                 running.Add(p.SessionId);
-        foreach (var session in childSessions.Where(s => !running.Contains(s)))
+        foreach (var session in childSessions)
         {
+            if (!_trayTrouble.TryGetValue(session, out var trouble)) _trayTrouble[session] = trouble = new StartTrouble();
+            if (trouble.Look(running.Contains(session), TimeSpan.FromMilliseconds(Environment.TickCount64)))
+                _runtime.Alert("tray-start", "FocusGuard", "FocusGuard's icon by the clock and its windows can't open. Security software may be stopping them: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+            if (running.Contains(session)) continue;
             if (_trays.TryGetValue(session, out var watch)) watch.WasMissing(TrustedClock.Now);
             SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));
         }
