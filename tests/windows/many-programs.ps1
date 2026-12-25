@@ -14,7 +14,7 @@
 .PARAMETER Trace
   Folder for a 20-second recording of what the service was doing. Leave it out to skip that.
 #>
-param([Parameter(Mandatory)] [string] $Build, [double] $Limit = 25, [int] $Seconds = 30, [string] $Trace,
+param([Parameter(Mandatory)] [string] $Build, [double] $Limit = 15, [int] $Seconds = 30, [string] $Trace,
     [ValidateSet('On', 'Off', 'NobodyLimited')] [string] $Blocking = 'On', [switch] $Defender)
 
 $ErrorActionPreference = 'Stop'
@@ -90,7 +90,7 @@ Start-Sleep 10
 $quiet = Measure-Used 10
 Write-Host "NOTE  before the extra programs: $($quiet[0])% of a core ($(@(Get-Process).Count) programs)"
 
-# 4 apps with a WebView2 each, which starts 5 parts: 28 in all, one WebView2 file as on a real PC.
+# 4 apps with a WebView2 each, which starts 5 parts: 24 WebView2 programs from one file, as on a real PC.
 $view = "$root\EdgeWebView\msedgewebview2.exe"
 Copy-Item (Split-Path (Get-Command pwsh).Source) (Split-Path $view) -Recurse
 Rename-Item "$(Split-Path $view)\pwsh.exe" 'msedgewebview2.exe'
