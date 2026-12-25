@@ -694,7 +694,8 @@ internal sealed class Toast : Form
         badge.Set(glyph, tint, circle);
         var t = Theme.Label(title, Theme.BodyBold);
         t.Location = new Point(64, 16);
-        t.MaximumSize = new Size(280, 0);
+        t.Size = new Size(Math.Min(280, t.PreferredWidth), t.PreferredHeight);
+        (t.AutoSize, t.AutoEllipsis) = (false, true); // One line: a second would cover the text below.
         var d = Theme.Label(text, Theme.Hint, Theme.TextSecondary);
         d.Location = new Point(64, 40);
         d.MaximumSize = new Size(280, 0);
