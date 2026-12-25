@@ -141,7 +141,7 @@ $pin | & "$Build\FocusGuard.Service.exe" configure --pin - --enabled --send-unkn
 $running = @(Get-CimInstance Win32_Process | Where-Object { $_.Name -ne 'kept.exe' })
 $needed = @($running | ForEach-Object { $_.Name }) + @(Get-Process | Where-Object Name -ne 'kept' | ForEach-Object { "$($_.Name).exe" }) +
     'Runner.Worker.exe', 'Runner.Listener.exe', 'node.exe', 'git.exe', 'bash.exe', 'cmd.exe', 'conhost.exe', (Split-Path $shell -Leaf) | Sort-Object -Unique
-$folders = @($running | Where-Object ExecutablePath | ForEach-Object { Split-Path $_.ExecutablePath -Parent } | Where-Object { -not "$scan\".StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) | Sort-Object -Unique
+$folders = @($running | Where-Object ExecutablePath | ForEach-Object { Split-Path $_.ExecutablePath -Parent } | Where-Object { $_ -notmatch '\\Temp$' -and -not "$scan\".StartsWith("$_\", [StringComparison]::OrdinalIgnoreCase) }) | Sort-Object -Unique
 Write-Host "NOTE  left open for the test machine: $($needed -join ', ')"
 Write-Host "NOTE  and anything in: $($folders -join ', ')"
 $config = Get-Content "$data\config.json" -Raw | ConvertFrom-Json
@@ -167,7 +167,8 @@ $b = $box.Current.BoundingRectangle
 [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 1
 [System.Windows.Forms.SendKeys]::SendWait("$pin{ENTER}")
 if (-not (Until 30 { [Win]::Find($panel) -ne [IntPtr]::Zero })) { throw 'The Parent panel did not open' }
-Start-Sleep 3
+# It asks about the websites list the first time.
+if (Until 15 { [Win]::Find('Websites visited') -ne [IntPtr]::Zero }) { [System.Windows.Forms.SendKeys]::SendWait('{ENTER}'); Start-Sleep 2 }
 Press $panel 'Apps'
 Press $panel 'Not needed?*'
 if (-not (Until 150 { Named $panel 'Uninstall QuickTime 7' })) { throw 'QuickTime 7 is not under "Not needed?"' }
