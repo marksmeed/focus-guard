@@ -231,9 +231,9 @@ internal sealed class ParentForm : ChromeForm
         homeworkList.Saved += (_, status) => ShowStatus(status);
         homeworkList.PageWanted += (child, name, status) =>
         {
-            ChildPageWanted?.Invoke(child, status);
-            // The child may sit down to sign in, so the panel doesn't stay open behind their page.
+            // First, because the child may sit down to sign in, so the panel never stays open behind their page.
             Lock($"It locks when you open {(name is null ? "your child’s" : FirstLook.Whose(name))} page.");
+            ChildPageWanted?.Invoke(child, status);
         };
         _homeworkPage = new HomeworkPage(SendAsync, ShowHomeworkMenu, EndNowAsync, homeworkList);
         _pages["homework"] = _homeworkPage;

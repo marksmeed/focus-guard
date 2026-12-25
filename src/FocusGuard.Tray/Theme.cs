@@ -372,7 +372,7 @@ internal sealed class Segmented : Control
     /// <summary>Shows people's names, cutting long ones when they don't all fit.</summary>
     public void SetNames(List<(string Name, object Value)> names, int selected, int room)
     {
-        for (var most = names.Select(n => n.Name.Length).DefaultIfEmpty(0).Max(); most > 2; most--)
+        for (var most = names.Select(n => n.Name.Length).Append(3).Max(); most > 2; most--)
         {
             SetItems(names.Select(n => (n.Name.Length <= most ? n.Name : n.Name[..(most - 1)].TrimEnd() + "…", n.Value)), Math.Max(0, selected));
             Width = Math.Max(LogicalToDeviceUnits(80) * names.Count, NeededWidth + LogicalToDeviceUnits(12) * names.Count);
