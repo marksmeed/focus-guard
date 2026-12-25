@@ -510,6 +510,47 @@ internal static class NativeMethods
         }
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessExtendedBasicInformation
+    {
+        public IntPtr Size;
+        public IntPtr ExitStatus;
+        public IntPtr PebBaseAddress;
+        public IntPtr AffinityMask;
+        public IntPtr BasePriority;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
+        public uint Flags;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, ref ProcessExtendedBasicInformation value, int size, out int needed);
+
+    /// <summary>True when Windows already has the process part-way through ending. A hung driver can leave it stuck like this until a restart.</summary>
+    private static bool IsEnding(int processId)
+    {
+        const int basicInformation = 0;
+        const uint isDeleting = 0x4; // PROCESS_EXTENDED_BASIC_INFORMATION Flags: IsProcessDeleting is the third bit.
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            var size = Marshal.SizeOf<ProcessExtendedBasicInformation>();
+            var info = new ProcessExtendedBasicInformation { Size = (IntPtr)size };
+            return NtQueryInformationProcess(handle, basicInformation, ref info, size, out _) == 0 && (info.Flags & isDeleting) != 0;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    /// <summary>
+    /// True when no program could close this one: Windows protects it (some copy protection and security software), or it is
+    /// already ending. A close being refused for one of these isn't anyone getting round FocusGuard, so it shouldn't alert a parent.
+    /// </summary>
+    public static bool CannotBeClosedByAnyone(int processId) => IsProtected(processId) || IsEnding(processId);
+
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);
 

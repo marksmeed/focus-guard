@@ -155,6 +155,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var now = TrustedClock.Now;
         _grace.NoGraceUntil = _runtime.NoGraceUntil;
         if (_runtime.InMaintenance(now)) { _lastScan = DateTimeOffset.MinValue; return; }
+        _refusedNow.Clear();
 
         var engine = _runtime.CreateEngine(now);
         var config = _runtime.Config;
@@ -326,6 +327,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _grace.EndScan(now);
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
+        _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
         foreach (var id in _webParts.Keys.Where(k => !running.Contains(k)).ToList()) _webParts.Remove(id);
         foreach (var id in _webViews.Keys.Where(k => !running.Contains(k)).ToList()) _webViews.Remove(id);
         _runtime.EndScan(running, now);
@@ -366,20 +368,21 @@ public sealed class ProcessEnforcer : BackgroundService
         closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at);
     }
 
-    private readonly Dictionary<int, int> _refusals = new();
+    private readonly CloseRefusals _refusals = new();
+    /// <summary>Process ids whose close was refused this scan, so the count only grows while refusals come in a row.</summary>
+    private readonly HashSet<int> _refusedNow = new();
 
     /// <summary>
-    /// Puts a program that can't be closed in the history, at most once an hour. Only after five tries, because Windows also
-    /// refuses for a moment while a program is closing.
+    /// Notes a program FocusGuard was stopped from closing: in Activity after a few refused tries, and on the parent's phone
+    /// if the tries keep coming, because another program is stopping the close. For a program nobody could close (one Windows
+    /// protects, or one already ending) the Activity note still goes, but not the phone alert, since that is nobody's doing.
     /// </summary>
-    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now)
+    private void NoteRefused(int processId, AppInfo app, Decision decision, DateTimeOffset now, bool canAlert)
     {
-        if (_refusals.Count > 1000) _refusals.Clear();
-        if ((_refusals[processId] = _refusals.GetValueOrDefault(processId) + 1) < 5) return;
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
-        if (_lastLogged.TryGetValue("refused:" + name, out var last) && now - last < TimeSpan.FromHours(1)) return;
-        _lastLogged["refused:" + name] = now;
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
+        var refusal = _refusals.Refused(processId, name, now, canAlert);
+        if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
+        if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
     }
 
     /// <summary>The app a program belongs to and what started it, from this scan's list of what started what.</summary>
@@ -399,7 +402,10 @@ public sealed class ProcessEnforcer : BackgroundService
         }
         catch (System.ComponentModel.Win32Exception)
         {
-            NoteRefused(process.Id, app, decision, now);
+            // Still noted in Activity, but only alert the parent when it's something that could be closed: not one Windows
+            // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
+            _refusedNow.Add(process.Id);
+            NoteRefused(process.Id, app, decision, now, canAlert: !NativeMethods.CannotBeClosedByAnyone(process.Id));
             return; // Windows refused; try again next scan.
         }
 
