@@ -16,8 +16,9 @@ $windows = "$caption $($os.DisplayVersion) (build $($os.CurrentBuildNumber).$($o
 function Look([string] $who, [string[]] $lines) {
     $said = ($lines | Where-Object { $_ -like 'windows=*' }) -replace '^windows=', ''
     Check "$who`: the Windows edition and version" ($said -eq $windows) "$said; Windows itself says $windows"
+    # The older list has Defender under its old name.
     $said = ($lines | Where-Object { $_ -like 'antivirus listed=*' }) -replace '^antivirus listed=', ''
-    Check "$who`: the antivirus Windows lists" ($listed.Count -gt 0 -and -not ($listed | Where-Object { $said -notlike "*$_ (*)*" })) $said
+    Check "$who`: the antivirus Windows lists" ($listed.Count -gt 0 -and -not ($listed | Where-Object { $said -notlike "*$($_ -replace '^Windows Defender$', 'Microsoft Defender Antivirus') (*)*" })) $said
 }
 Look 'administrator' (& $exe check-app $exe)
 
