@@ -949,11 +949,12 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>The line under the mode's name wraps rather than running under the buttons, and the card gets taller when that takes more room than it has.</summary>
     private void FitStatusCard()
     {
-        if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid || grid.GetColumnWidths() is not { Length: > 1 } widths) return;
-        _statusSub.MaximumSize = new Size(Math.Max(Px(60), widths[1] - _statusSub.Margin.Horizontal), 0);
-        var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.PreferredSize.Height + l.Margin.Vertical);
-        // The title wraps in a narrow window, which its preferred size doesn't show.
-        words += Math.Max(0, _statusTitle.Height - _statusTitle.PreferredSize.Height);
+        if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid) return;
+        // Worked out here, as the grid's own column widths can still be those from before the window changed.
+        var buttons = grid.GetControlFromPosition(2, 0)!;
+        var room = grid.ClientSize.Width - Px(64) - buttons.PreferredSize.Width - buttons.Margin.Horizontal;
+        _statusSub.MaximumSize = new Size(Math.Max(Px(60), room - _statusSub.Margin.Horizontal), 0);
+        var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.GetPreferredSize(new Size(Math.Max(Px(60), room - l.Margin.Horizontal), 0)).Height + l.Margin.Vertical);
         var height = Math.Max(Px(_statusTall ? 146 : 104), words + card.Padding.Vertical + card.Margin.Vertical);
         if ((int)row.Height == height) return;
         row.Height = height;
