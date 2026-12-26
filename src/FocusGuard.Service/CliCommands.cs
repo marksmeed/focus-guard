@@ -220,6 +220,7 @@ public static class CliCommands
         using var logs = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Debug));
         var found = WindowsLogReader.Newest(logs.CreateLogger("logs"));
         Console.WriteLine(found is null ? "stopped=nothing found" : $"stopped={found.By} {WindowsLogs.Describe(found, DateTimeOffset.Now)}");
+        Console.WriteLine($"online={InternetCheck.Online(logs.CreateLogger("online"))}");
         return 0;
     }
 

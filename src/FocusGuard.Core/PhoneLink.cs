@@ -193,7 +193,7 @@ public sealed class PhoneLink
     /// <summary>Tells every phone about something a parent would want to know, except the one that did it.</summary>
     /// <param name="again">False when a phone that was told the same in the last <see cref="SameNewsGap"/> needn't hear it again.</param>
     /// <param name="item">The app it is about, so that several that couldn't be closed can share one alert.</param>
-    public void Tell(string title, string body, string? exceptPhoneId = null, bool again = true, string? item = null)
+    public void Tell(string title, string body, string? exceptPhoneId = null, bool again = true, string? item = null, string? kind = null)
     {
         var now = _host.Now;
         lock (_gate)
@@ -202,7 +202,7 @@ public sealed class PhoneLink
             foreach (var phone in _data.Phones.Where(p => p.Push is not null && p.Id != exceptPhoneId))
             {
                 waiting.RemoveAll(n => n.Phone == phone.Id && n.Title == title && n.Body == body);
-                waiting.Add(new WaitingNews(phone.Id, title, body, now, again, item));
+                waiting.Add(new WaitingNews(phone.Id, title, body, now, again, item, kind));
                 if (waiting.Count(n => n.Phone == phone.Id) > MaxWaiting) waiting.Remove(waiting.First(n => n.Phone == phone.Id));
             }
             // Saved, so a restart doesn't lose what couldn't be sent yet.
@@ -662,7 +662,7 @@ public sealed class PhoneLink
                     : news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName, news[^1].Body);
                 if (!ReferenceEquals(together.Key, late)) body = LateNews.Dated(body, news[^1].At, now);
                 // Each kind has its own place on the phone, so one that hasn't been read isn't replaced by another.
-                await SendAsync(title, body, $"news-{PhoneSnapshots.AppId(title)}", "activity");
+                await SendAsync(title, body, ReferenceEquals(together.Key, late) ? WaitingNews.TagFor("late") : news.Count == 1 ? news[0].Tag : WaitingNews.TagFor("can't close"), "activity");
                 lock (_gate)
                 {
                     foreach (var notice in news.Where(n => !n.Again)) view.Told[(notice.Title, notice.Body)] = now;

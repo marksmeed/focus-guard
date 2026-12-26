@@ -42,6 +42,10 @@ if (args.Length > 0 && args[0] == "apply-update")
     return UpdateApplier.Run(args.Skip(1).ToArray());
 
 var role = ServiceRoles.Parse(args);
+#if DEBUG
+// For a test of what a parent hears when the main service can't start. Not in released versions.
+if (role.IsEnforcer && Environment.GetEnvironmentVariable("FOCUSGUARD_TEST_NO_START") is { Length: > 0 } flag && File.Exists(flag)) return 1;
+#endif
 
 // Without the usual defaults, which read settings from the PC's environment variables: nothing outside FocusGuard should
 // decide how it runs. SafeEventLog sets up the logging.

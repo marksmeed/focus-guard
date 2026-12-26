@@ -34,8 +34,8 @@ public class SelfCheckTests
         <Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><EventID>{id}</EventID><TimeCreated SystemTime='2026-12-21T16:02:03.1234567Z'/></System>{data}</Event>
         """;
 
-    private static string Rule(string program, string action = "2", string active = "1") =>
-        $"<EventData><Data Name='RuleName'>x</Data><Data Name='ApplicationPath'>{program}</Data><Data Name='Action'>{action}</Data><Data Name='Active'>{active}</Data></EventData>";
+    private static string Rule(string program, string action = "2", string active = "1", string direction = "2") =>
+        $"<EventData><Data Name='RuleName'>x</Data><Data Name='ApplicationPath'>{program}</Data><Data Name='Action'>{action}</Data><Data Name='Active'>{active}</Data><Data Name='Direction'>{direction}</Data></EventData>";
 
     private const string Ours = @"C:\Program Files\FocusGuard\FocusGuard.Service.exe";
 
@@ -48,6 +48,7 @@ public class SelfCheckTests
         Assert.Equal(StoppedBy.Firewall, WindowsLogs.Read(Event(id, Rule(Ours)))?.By);
         Assert.Null(WindowsLogs.Read(Event(id, Rule(Ours, action: "3"))));
         Assert.Null(WindowsLogs.Read(Event(id, Rule(Ours, active: "0"))));
+        Assert.Null(WindowsLogs.Read(Event(id, Rule(Ours, direction: "1"))));
         Assert.Null(WindowsLogs.Read(Event(id, Rule(@"C:\Games\game.exe"))));
     }
 
@@ -74,6 +75,6 @@ public class SelfCheckTests
         Assert.Null(WindowsLogs.Read("not xml"));
         Assert.Null(WindowsLogs.Read("<Event/>"));
         Assert.Null(WindowsLogs.Read(Event(9999, Rule(Ours))));
-        Assert.StartsWith("*[System[(EventID=1 or EventID=2) and TimeCreated[timediff(@SystemTime) <= 604800000]]]", WindowsLogs.Query(new[] { 1, 2 }));
+        Assert.StartsWith("*[System[(EventID=1 or EventID=2) and TimeCreated[timediff(@SystemTime) <= 604800000]]]", WindowsLogs.Query(new[] { 1, 2 }, TimeSpan.FromDays(7)));
     }
 }

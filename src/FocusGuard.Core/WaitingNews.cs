@@ -5,8 +5,15 @@ namespace FocusGuard.Core;
 /// <summary>A warning for one phone that hasn't been sent yet.</summary>
 /// <param name="Phone">The phone's id.</param>
 /// <param name="Again">Whether it is sent even if the phone was told the same a while ago (<see cref="PhoneLink.SameNewsGap"/>).</param>
+/// <param name="Kind">What sort of warning it is, or null.</param>
 /// <param name="Item">The app it is about, so that several that couldn't be closed can share one alert.</param>
-public sealed record WaitingNews(string Phone, string Title, string Body, DateTimeOffset At, bool Again, string? Item);
+public sealed record WaitingNews(string Phone, string Title, string Body, DateTimeOffset At, bool Again, string? Item, string? Kind = null)
+{
+    /// <summary>Its place on the phone. A later warning of the same kind replaces it there, but others don't.</summary>
+    public string Tag => TagFor(Kind ?? $"{Title}|{Body}");
+
+    public static string TagFor(string kind) => $"news-{PhoneSnapshots.AppId(kind)}";
+}
 
 /// <summary>Words for warnings that reach a phone late, because the PC couldn't send them when they happened.</summary>
 public static class LateNews

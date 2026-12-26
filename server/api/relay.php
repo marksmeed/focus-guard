@@ -375,20 +375,6 @@ function watch(PDO $db, array $config): void {
     }
     if ($start > $now - QUIET_SECONDS) return;
 
-    // PCs that said goodbye. This server having been off for a while makes no difference over two days.
-    $away = run($db, 'SELECT w.phone, w.endpoint, w.body FROM fg_away w JOIN fg_alarms a ON a.phone = w.phone JOIN fg_pcs c ON c.id = w.pc
-        WHERE a.off = 1 AND c.seen < ? AND c.seen > ? AND c.seen > w.sent AND w.tried < ? ORDER BY RAND() LIMIT 200', [$now - AWAY_SECONDS, $now - 5 * AWAY_SECONDS, $now - QUIET_AGAIN_SECONDS])->fetchAll();
-    foreach ($away as $a) {
-        if (time() > $now + 120) break;
-        // Noted first, so two runs at once can't both send it.
-        if (run($db, 'UPDATE fg_away SET sent = ?, tried = ? WHERE phone = ? AND tried < ?', [$now, $now, $a['phone'], $now - QUIET_AGAIN_SECONDS])->rowCount() !== 1) continue;
-        try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/')), QUIET_KEEP_SECONDS); }
-        catch (Refusal $e) {
-            if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_away WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
-            else run($db, 'UPDATE fg_away SET sent = 0 WHERE phone = ?', [$a['phone']]); // Try again in an hour.
-        }
-    }
-
     // Once for each time it goes quiet: it must have been heard from since the last one, unless that one was refused (off = 2).
     $quiet = run($db, 'SELECT a.phone, a.endpoint, a.body, a.sent FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc
         WHERE (a.off = 2 OR a.off = 0 AND c.seen > a.sent) AND c.seen < ? AND c.seen > ? AND a.sent < ? ORDER BY RAND() LIMIT 500', [$now - QUIET_SECONDS, $now - 86400, $now - QUIET_AGAIN_SECONDS])->fetchAll();
@@ -399,6 +385,20 @@ function watch(PDO $db, array $config): void {
         catch (Refusal $e) {
             if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_alarms WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
             else run($db, 'UPDATE fg_alarms SET off = 2 WHERE phone = ? AND sent = ? AND off = 0', [$a['phone'], $now]); // Try again in an hour.
+        }
+    }
+
+    // PCs that said goodbye. This server having been off for a while makes no difference over two days.
+    $away = run($db, 'SELECT w.phone, w.endpoint, w.body FROM fg_away w JOIN fg_alarms a ON a.phone = w.phone JOIN fg_pcs c ON c.id = w.pc
+        WHERE a.off = 1 AND c.seen < ? AND c.seen > ? AND c.seen > w.sent AND w.tried < ? ORDER BY RAND() LIMIT 200', [$now - AWAY_SECONDS, $now - 5 * AWAY_SECONDS, $now - QUIET_AGAIN_SECONDS])->fetchAll();
+    foreach ($away as $a) {
+        if (time() > $now + 240) return;
+        // Noted first, so two runs at once can't both send it.
+        if (run($db, 'UPDATE fg_away SET sent = ?, tried = ? WHERE phone = ? AND tried < ?', [$now, $now, $a['phone'], $now - QUIET_AGAIN_SECONDS])->rowCount() !== 1) continue;
+        try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/')), QUIET_KEEP_SECONDS); }
+        catch (Refusal $e) {
+            if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_away WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
+            else run($db, 'UPDATE fg_away SET sent = 0 WHERE phone = ?', [$a['phone']]); // Try again in an hour.
         }
     }
 }

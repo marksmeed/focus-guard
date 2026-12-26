@@ -62,8 +62,8 @@ public sealed class SelfCheckService : BackgroundService
                 // Paused for an update or a removal: its files are being replaced.
                 if (_runtime.InMaintenance(TrustedClock.Now)) continue;
                 _runtime.SelfCheck = _runtime.SelfCheck with { Running = true };
-                if (asked) await TryWebsiteAsync(stoppingToken);
-                var result = new SelfCheckResult(TrustedClock.Now, await Task.Run(Look, stoppingToken));
+                var known = !asked || await TryWebsiteAsync(stoppingToken);
+                var result = new SelfCheckResult(TrustedClock.Now, await Task.Run(() => Look(known), stoppingToken));
                 _runtime.SelfCheck = new SelfCheckInfo(result, true);
                 Tell(result);
             }
@@ -85,23 +85,28 @@ public sealed class SelfCheckService : BackgroundService
     }
 
     /// <summary>Looks for newer lists, which come from the same place as updates. Otherwise the last regular look counts.</summary>
-    private async Task TryWebsiteAsync(CancellationToken ct)
+    /// <returns>False when that takes too long, so there is no answer yet.</returns>
+    private async Task<bool> TryWebsiteAsync(CancellationToken ct)
     {
         _updates.CheckListsNow();
         for (var i = 0; i < 60 && _runtime.ListsChecking; i++) await Task.Delay(500, ct);
+        return !_runtime.ListsChecking;
     }
 
-    private List<SelfCheckItem> Look()
+    private List<SelfCheckItem> Look(bool updatesKnown)
     {
         var items = TryPrograms();
         items.Add(new(SelfCheck.Files, TryFiles()));
         items.Add(new(SelfCheck.Guard, GuardRuns()));
         items.Add(new(SelfCheck.Icon, IconRuns()));
         items.Add(new(SelfCheck.Rules, _runtime.Config is { Enabled: true, WebsitesOn: true } ? !_runtime.WebsiteRulesFailing : null));
-        var website = _runtime.RelayWorks ?? _runtime.UpdatesReached;
-        var offline = website is false && !InternetCheck.Online(_log) ? "PC is offline" : null;
+        var looked = _runtime.UpdatesReached;
+        bool? updates = updatesKnown ? looked?.Ok : null;
+        // Without a phone FocusGuard only goes there every few hours, and an old answer says nothing about now.
+        var website = _runtime.RelayWorks ?? (looked is { } l && TrustedClock.Now - l.At < TimeSpan.FromMinutes(30) ? updates : null);
+        var offline = (website is false || updates is false) && !InternetCheck.Online(_log) ? "PC is offline" : null;
         items.Add(new(SelfCheck.Website, website, offline));
-        items.Add(new(SelfCheck.Updates, _runtime.UpdatesReached, offline));
+        items.Add(new(SelfCheck.Updates, updates, offline));
         return items;
     }
 

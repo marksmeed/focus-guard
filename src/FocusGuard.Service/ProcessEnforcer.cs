@@ -337,6 +337,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
+        TellRefused();
         _refusedLast.Clear();
         _refusedLast.UnionWith(_refusedNow); // Remember for next scan, so a refusing app skips the grace countdown.
         // Fresh snapshots: the runtime keeps these until the next scan, so they mustn't be the dictionaries we reuse.
@@ -383,6 +384,22 @@ public sealed class ProcessEnforcer : BackgroundService
     }
 
     private readonly CloseRefusals _refusals = new();
+    /// <summary>Apps that couldn't be closed in this scan, for one look at why.</summary>
+    private readonly List<(string Name, int Error)> _toTell = new();
+
+    /// <summary>Tells the parent about them together. In the background: Windows' logs can take a while to read, and other apps still need closing.</summary>
+    private void TellRefused()
+    {
+        if (_toTell.Count == 0) return;
+        var apps = _toTell.ToList();
+        _toTell.Clear();
+        _ = Task.Run(() =>
+        {
+            var why = _runtime.WhyStopped();
+            foreach (var (name, error) in apps) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert(why, error), TimeSpan.FromHours(1));
+        });
+    }
+
     /// <summary>Process ids whose close was refused this scan, so the count only grows while refusals come in a row.</summary>
     private readonly HashSet<int> _refusedNow = new();
     /// <summary>Last scan's refused ids: a program already being refused skips the grace countdown (SC4).</summary>
@@ -397,8 +414,7 @@ public sealed class ProcessEnforcer : BackgroundService
     {
         var refusal = _refusals.Refused(processId, name, now, canAlert);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
-        // Windows' logs can take a while to read, and the other apps still need closing meanwhile.
-        if (refusal.Alert) _ = Task.Run(() => _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert(_runtime.WhyStopped(), error), TimeSpan.FromHours(1)));
+        if (refusal.Alert) _toTell.Add((name, error));
         return refusal;
     }
 

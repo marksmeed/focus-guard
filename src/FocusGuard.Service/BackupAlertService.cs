@@ -8,12 +8,13 @@ namespace FocusGuard.Service;
 /// </summary>
 public sealed class BackupAlertService : BackgroundService
 {
-    private static readonly TimeSpan TryEvery = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan FirstWait = TimeSpan.FromSeconds(30), LongestWait = TimeSpan.FromMinutes(30);
 
     private readonly ILogger<BackupAlertService> _log;
     private readonly BackupAlert _alert;
     private readonly object _gate = new();
-    private (string Title, string Body)? _new;
+    private (string Title, string Body, string Kind)? _new;
+    private bool _over;
 
     public BackupAlertService(Store store, ILogger<BackupAlertService> log)
     {
@@ -25,30 +26,50 @@ public sealed class BackupAlertService : BackgroundService
 #else
         var relay = new PhoneRelay(http);
 #endif
-        _alert = new BackupAlert(relay, () => (OperatingSystem.IsWindows() ? ConfigVault.LoadPhones(log) : null) ?? store.TryLoad<PhoneLinkData>(store.PhoneLinkPath).Item1);
+        _alert = new BackupAlert(relay, () => (OperatingSystem.IsWindows() ? ConfigVault.LoadPhones(log) : null)
+            ?? (File.Exists(store.PhoneLinkPath) ? store.TryLoad<PhoneLinkData>(store.PhoneLinkPath).Value : new PhoneLinkData()));
     }
 
-    public void Tell(string title, string body)
+    public void Tell(string title, string body, string kind)
     {
-        lock (_gate) _new = (title, body);
+        lock (_gate) (_new, _over) = ((title, body, kind), false);
+    }
+
+    /// <summary>The main service runs. Called often.</summary>
+    public void Over()
+    {
+        lock (_gate) _over = true;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(1));
         var due = 0L;
+        var wait = FirstWait;
+        var since = TrustedClock.Now;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
+            var now = TrustedClock.Now;
             lock (_gate)
             {
-                if (_new is { } news) { _alert.Tell(news.Title, news.Body, TrustedClock.Now); due = 0; }
+                if (_new is { } news)
+                {
+                    _alert.Tell(news.Title, news.Body, news.Kind, now);
+                    (due, wait, since) = (0, FirstWait, now);
+                }
+                else if (_over && _alert.Waiting) _alert.Over($"FocusGuard's main service couldn't start from {LateNews.When(since, now)} to {LateNews.When(now, now)}, so nothing was blocked then. It works again.");
                 _new = null;
+                _over = false;
             }
             if (!_alert.Waiting || Environment.TickCount64 < due) continue;
-            due = Environment.TickCount64 + (long)TryEvery.TotalMilliseconds;
-            try { await _alert.StepAsync(TrustedClock.Now, stoppingToken); }
+            try { await _alert.StepAsync(now, stoppingToken); }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
-            catch (Exception ex) { _log.LogInformation(ex, "Could not tell the phones yet that the main service can't start"); }
+            catch (Exception ex)
+            {
+                _log.LogInformation(ex, "Could not tell every phone yet that the main service can't start");
+                due = Environment.TickCount64 + (long)wait.TotalMilliseconds;
+                wait = wait * 2 > LongestWait ? LongestWait : wait * 2;
+            }
         }
     }
 }

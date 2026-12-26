@@ -15,11 +15,11 @@ internal static class WindowsLogReader
     public static LogFinding? Newest(ILogger log, bool? online = null)
     {
         LogFinding? newest = null;
-        foreach (var (_, name, events) in WindowsLogs.Places.Where(p => online is null || online == (p.By == StoppedBy.Firewall)))
+        foreach (var (_, name, since, events) in WindowsLogs.Places.Where(p => online is null || online == (p.By == StoppedBy.Firewall)))
         {
             try
             {
-                using var reader = new EventLogReader(new EventLogQuery(name, PathType.LogName, WindowsLogs.Query(events)) { ReverseDirection = true });
+                using var reader = new EventLogReader(new EventLogQuery(name, PathType.LogName, WindowsLogs.Query(events, since)) { ReverseDirection = true });
                 for (var i = 0; i < MostRead && reader.ReadEvent() is { } e; i++)
                 {
                     using (e)

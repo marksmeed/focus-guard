@@ -514,22 +514,80 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task Warnings_from_FocusGuard_itself_have_a_place_for_each_kind()
+    {
+        var read = await ConnectAndReadAsync();
+        _link.Tell("FocusGuard on SAM-PC", "Can't close.", again: false, kind: "close");
+        _link.Tell("FocusGuard on SAM-PC", "Cut off until 10.", again: false, kind: "cut-off");
+        await _link.StepAsync(default);
+        _link.Tell("FocusGuard on SAM-PC", "Cut off until 12.", again: false, kind: "cut-off");
+        await _link.StepAsync(default);
+        var tags = new[] { read(0), read(1), read(2) }.Select(a => a.GetProperty("tag").GetString()).ToList();
+        Assert.NotEqual(tags[0], tags[1]);
+        Assert.Equal(tags[1], tags[2]);
+    }
+
+    private BackupAlert Backup(Func<PhoneLinkData?>? load = null) => new(new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), load ?? _host.LoadLink);
+    private static readonly DateTimeOffset Afternoon = new(2026, 12, 21, 16, 2, 0, TimeSpan.Zero);
+
+    [Fact]
     public async Task The_guard_can_tell_the_phones_when_the_main_service_can_not_start()
     {
         var read = await ConnectAndReadAsync();
-        var backup = new BackupAlert(new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), _host.LoadLink);
-        var now = new DateTimeOffset(2026, 12, 21, 16, 2, 0, TimeSpan.Zero);
-        await backup.StepAsync(now, default);
+        var backup = Backup();
+        await backup.StepAsync(Afternoon, default);
         _relay.Unreachable = true;
-        backup.Tell("FocusGuard on SAM-PC", "It can't start.", now);
-        await Assert.ThrowsAsync<HttpRequestException>(() => backup.StepAsync(now, default));
+        backup.Tell("FocusGuard on SAM-PC", "It can't start.", "start", Afternoon);
+        await Assert.ThrowsAsync<HttpRequestException>(() => backup.StepAsync(Afternoon, default));
         Assert.True(backup.Waiting);
         _relay.Unreachable = false;
-        await backup.StepAsync(now.AddMinutes(1), default);
-        await backup.StepAsync(now.AddMinutes(2), default);
+        await backup.StepAsync(Afternoon.AddMinutes(1), default);
+        await backup.StepAsync(Afternoon.AddMinutes(2), default);
         Assert.False(backup.Waiting);
         Assert.Single(_relay.Alerts);
         Assert.Equal("It can't start.", read(0).GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task The_guard_says_that_it_is_over_when_it_could_not_say_so_in_time()
+    {
+        var read = await ConnectAndReadAsync();
+        var backup = Backup();
+        backup.Over("Never said.");
+        Assert.False(backup.Waiting);
+        backup.Tell("FocusGuard on SAM-PC", "It can't start.", "start", Afternoon);
+        backup.Over("It couldn't start from 16:02 to 17:00.");
+        await backup.StepAsync(Afternoon.AddHours(1), default);
+        Assert.Equal("It couldn't start from 16:02 to 17:00.", read(0).GetProperty("body").GetString());
+    }
+
+    [Theory]
+    [InlineData("https://push.test/gone", null)]
+    [InlineData("https://push.test/1", "not a key")]
+    public async Task The_guard_passes_over_a_phone_that_can_not_be_told(string endpoint, string? key)
+    {
+        await ConnectAndReadAsync();
+        var data = _host.LoadLink();
+        var good = data.Phones[0];
+        var bad = good with { Id = "bad", Push = good.Push! with { Endpoint = endpoint, P256dh = key ?? good.Push!.P256dh } };
+        var backup = Backup(() => data with { Phones = new() { bad, good } });
+        backup.Tell("FocusGuard on SAM-PC", "It can't start.", "start", Afternoon);
+        await backup.StepAsync(Afternoon, default);
+        Assert.False(backup.Waiting);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
+    public async Task The_guard_waits_when_the_phones_can_not_be_read()
+    {
+        await ConnectAndReadAsync();
+        PhoneLinkData? data = null;
+        var backup = Backup(() => data);
+        backup.Tell("FocusGuard on SAM-PC", "It can't start.", "start", Afternoon);
+        await Assert.ThrowsAsync<IOException>(() => backup.StepAsync(Afternoon, default));
+        data = _host.LoadLink();
+        await backup.StepAsync(Afternoon, default);
+        Assert.Single(_relay.Alerts);
     }
 
     private static ActivityEntry Change(DateTimeOffset at, string name = "Roblox") => new(at, ActivityType.Sorted, name, "Put in Games, because it's on FocusGuard's app list") { RuleId = "roblox" };

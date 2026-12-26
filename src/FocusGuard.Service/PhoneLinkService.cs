@@ -43,7 +43,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     }
 
     /// <summary>A parent might not look at Activity for days, so these go to their phones as well.</summary>
-    private void TellProtected(ActivityEntry entry, bool again) => _link.Tell($"{entry.ItemName} on {PcName}", entry.Detail?.TrimEnd('.') + ".", again: again, item: entry.ItemName);
+    private void TellProtected(ActivityEntry entry, bool again, string? kind) => _link.Tell($"{entry.ItemName} on {PcName}", entry.Detail?.TrimEnd('.') + ".", again: again, item: entry.ItemName, kind: kind);
 
     private void CheckNow()
     {

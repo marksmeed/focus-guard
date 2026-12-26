@@ -76,39 +76,40 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
-    private readonly List<(ActivityEntry Entry, bool Again)> _notedEarly = new();
-    private Action<ActivityEntry, bool>? _tellPhones;
+    private readonly List<(ActivityEntry Entry, bool Again, string? Kind)> _notedEarly = new();
+    private Action<ActivityEntry, bool, string?>? _tellPhones;
 
     /// <summary>
     /// Sends <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entries to parents' phones as
     /// alerts, starting with any made before the phone link was ready.
     /// </summary>
-    public void TellPhonesWith(Action<ActivityEntry, bool> tell)
+    public void TellPhonesWith(Action<ActivityEntry, bool, string?> tell)
     {
-        List<(ActivityEntry Entry, bool Again)> early;
+        List<(ActivityEntry Entry, bool Again, string? Kind)> early;
         lock (_notedEarly)
         {
             _tellPhones = tell;
             early = _notedEarly.ToList();
             _notedEarly.Clear();
         }
-        early.ForEach(e => tell(e.Entry, e.Again));
+        early.ForEach(e => tell(e.Entry, e.Again, e.Kind));
     }
 
     /// <summary>Adds an entry to Activity and tells the phones.</summary>
+    /// <param name="kind">A later one of the same kind takes its place on the phone.</param>
     /// <param name="again">Whether they are told even if they heard the same in the last few hours (<see cref="PhoneLink.SameNewsGap"/>).</param>
-    private void NoteForPhones(ActivityEntry entry, bool again = false)
+    private void NoteForPhones(ActivityEntry entry, bool again = false, string? kind = null)
     {
         _activity.Add(entry);
         lock (_notedEarly)
         {
             if (_tellPhones is null)
             {
-                if (_notedEarly.Count < 20) _notedEarly.Add((entry, again));
+                if (_notedEarly.Count < 20) _notedEarly.Add((entry, again, kind));
                 return;
             }
         }
-        _tellPhones(entry, again);
+        _tellPhones(entry, again, kind);
     }
 
     /// <summary>
@@ -352,7 +353,8 @@ public sealed class LimiterRuntime
     /// <summary>Whether the phones' relay could be reached lately. Null without a phone.</summary>
     public bool? RelayWorks { get; set; }
     /// <summary>Whether updates or lists could be fetched the last time.</summary>
-    public bool? UpdatesReached { get; set; }
+    public (bool Ok, DateTimeOffset At)? UpdatesReached { get; private set; }
+    public void NoteUpdatesReached(bool ok) => UpdatesReached = (ok, TrustedClock.Now);
     public bool WebsiteRulesFailing { get; set; }
     public string? ListsResult { get; set; }
 
@@ -1474,7 +1476,7 @@ public sealed class LimiterRuntime
             if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return false;
             _lastAlert[key] = now;
         }
-        NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail), again: quiet == TimeSpan.Zero);
+        NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail), again: quiet == TimeSpan.Zero, kind: key);
         return true;
     }
 
@@ -1673,13 +1675,20 @@ public sealed class LimiterRuntime
     {
         if (LogSaysWhy(online: false) is { } said) return said;
         AntivirusNews? came;
+        bool known;
         var now = TrustedClock.Now;
-        lock (_gate) came = _state.AntivirusNews?.LastOrDefault(n => n.Change == AntivirusChange.New && now - n.At < TimeSpan.FromDays(7));
-        return $"{MayBlock}{(came is null ? "" : $" (new here, {LateNews.When(came.At, now)})")} may be stopping it: check its rules for FocusGuard, and put a password on it.";
+        lock (_gate)
+        {
+            came = _state.AntivirusNews?.LastOrDefault(n => n.Change == AntivirusChange.New && now - n.At < TimeSpan.FromDays(7));
+            known = _state.Antivirus?.Any(a => a.Confirmed) == true;
+        }
+        // Kept short: a phone shows 200 characters.
+        return came is not null ? $"{MayBlock} (new here, {LateNews.When(came.At, now)}) may be stopping it: check its rules for FocusGuard."
+            : $"{MayBlock} may be stopping it: check its rules for FocusGuard{(known ? ", and put a password on it" : "")}.";
     }
 
     public void AlertStartBlocked() => Alert("start-blocked", "FocusGuard",
-        $"FocusGuard can't start the Windows tools it uses, so it can't update itself. Blocking still works. {WhyStopped()}", TimeSpan.FromHours(12));
+        $"FocusGuard can't start Windows tools, so it can't update itself. Blocking still works. {WhyStopped()}", TimeSpan.FromHours(12));
 
     /// <summary>A parent says an antivirus has a password, or has none. False when that was already noted.</summary>
     public bool SetAntivirusPassword(string id, bool has)

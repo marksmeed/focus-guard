@@ -118,7 +118,7 @@ Requests for time still go within 30 minutes or not at all.
 When the relay can be reached again after at least 15 minutes in which Windows said the PC was online, the PC tells the parent from when to when it was cut off.
 An answer from the relay, even an error, doesn't count as being cut off, and neither does time asleep.
 
-The main service normally sends everything. If it can't start, the guard service sends one alert about that itself (`BackupAlert`). It only reads the list of phones.
+The main service normally sends everything. If it can't start, the guard service sends one alert about that itself (`BackupAlert`), or says from when to when it was if it could only get through afterwards. It only reads the list of phones.
 
 ### How FocusGuard checks itself
 
@@ -126,7 +126,8 @@ Every 10 minutes the main service starts and closes a copy of its own program th
 service, the icon by the clock and the website rules are in place and whether focusguard.uk could be reached. `now` holds the result as `check`, and a phone can ask
 for another check (`checkSelfNow`). The child's page doesn't get it. A thing that fails twice in a row is told as an alert.
 
-When something is refused, FocusGuard looks in Windows' logs for Microsoft Defender, a firewall rule or an app rule that stopped it, and says so in the alert.
+When something is refused, FocusGuard looks in the last 5 minutes of Windows' logs for Microsoft Defender or an app rule that stopped it, and after being cut off for a
+firewall rule against it from the last week, and says so in the alert.
 Otherwise the alert names the antivirus on the PC. None of this is in reports.
 
 ## How often the PC connects

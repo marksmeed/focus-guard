@@ -15,21 +15,24 @@ public sealed record LogFinding(DateTimeOffset At, StoppedBy By);
 /// </summary>
 public static class WindowsLogs
 {
-    private static readonly TimeSpan LookBack = TimeSpan.FromDays(7);
+    /// <summary>Defender and app rules note each time they stop something, so what is refused now is only a moment ago in the log.</summary>
+    private static readonly TimeSpan JustNow = TimeSpan.FromMinutes(5);
+    /// <summary>The firewall only notes that a rule was added, which can be a while before anyone hears of it.</summary>
+    private static readonly TimeSpan RuleAdded = TimeSpan.FromDays(7);
 
     /// <summary>The logs and the numbers of the events in them. Newer Windows 11 numbers the firewall's differently.</summary>
-    public static readonly (StoppedBy By, string Log, int[] Events)[] Places =
+    public static readonly (StoppedBy By, string Log, TimeSpan Since, int[] Events)[] Places =
     {
         // An attack surface reduction rule, and controlled folder access:
         // https://learn.microsoft.com/defender-endpoint/attack-surface-reduction-windows-events
-        (StoppedBy.Defender, "Microsoft-Windows-Windows Defender/Operational", new[] { 1121, 1123 }),
-        (StoppedBy.Firewall, "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", new[] { 2004, 2071, 2097 }),
-        (StoppedBy.AppRule, "Microsoft-Windows-AppLocker/EXE and DLL", new[] { 8004 }),
+        (StoppedBy.Defender, "Microsoft-Windows-Windows Defender/Operational", JustNow, new[] { 1121, 1123 }),
+        (StoppedBy.Firewall, "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", RuleAdded, new[] { 2004, 2071, 2097 }),
+        (StoppedBy.AppRule, "Microsoft-Windows-AppLocker/EXE and DLL", JustNow, new[] { 8004 }),
     };
 
-    /// <summary>The query for one of them, for the last week.</summary>
-    public static string Query(int[] events) =>
-        $"*[System[({string.Join(" or ", events.Select(e => $"EventID={e}"))}) and TimeCreated[timediff(@SystemTime) <= {(long)LookBack.TotalMilliseconds}]]]";
+    /// <summary>The query for one of them.</summary>
+    public static string Query(int[] events, TimeSpan since) =>
+        $"*[System[({string.Join(" or ", events.Select(e => $"EventID={e}"))}) and TimeCreated[timediff(@SystemTime) <= {(long)since.TotalMilliseconds}]]]";
 
     /// <summary>What an event says, or null when it isn't about FocusGuard being stopped.</summary>
     public static LogFinding? Read(string xml)
@@ -47,8 +50,8 @@ public static class WindowsLogs
         return id switch
         {
             1121 or 1123 when IsOurs(Value("Process Name")) => new LogFinding(at, StoppedBy.Defender),
-            // 2 is block. A rule that is off does nothing.
-            2004 or 2071 or 2097 when Value("Action") == "2" && Value("Active") != "0" && IsOurs(Value("ApplicationPath")) => new LogFinding(at, StoppedBy.Firewall),
+            // Action 2 is block and direction 2 is out. A rule that is off does nothing.
+            2004 or 2071 or 2097 when Value("Action") == "2" && Value("Direction") == "2" && Value("Active") != "0" && IsOurs(Value("ApplicationPath")) => new LogFinding(at, StoppedBy.Firewall),
             8004 when IsOurs(Value("FullFilePath")) || IsOurs(Value("FilePath")) => new LogFinding(at, StoppedBy.AppRule),
             _ => null,
         };
