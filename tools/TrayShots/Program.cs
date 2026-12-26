@@ -881,7 +881,7 @@ internal static class Program
             WordsWhole(name, "_statusSub");
             var steps = (Control)typeof(ParentForm).GetField("_gettingStartedSteps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
             foreach (Control step in steps.Controls)
-                if (step.Right > steps.ClientSize.Width || step.Bottom > steps.ClientSize.Height) Fault(name, step, steps);
+                if (step.Right > steps.ClientSize.Width || step.Bottom > steps.ClientSize.Height) CutOff(name, step, steps);
         }
 
         // Measured at the width the words really have: a label's own preferred size can be for another width.
@@ -890,10 +890,10 @@ internal static class Program
             var line = (Label)typeof(ParentForm).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
             var room = line.Parent!.ClientSize;
             var tall = TextRenderer.MeasureText(line.Text, line.Font, new Size(Math.Min(line.Width, room.Width - line.Left), int.MaxValue), TextFormatFlags.WordBreak).Height;
-            if (tall > line.Height || line.Top + tall > room.Height) Fault(name, line, line.Parent);
+            if (tall > line.Height || line.Top + tall > room.Height) CutOff(name, line, line.Parent);
         }
 
-        void Fault(string name, Control what, Control room)
+        void CutOff(string name, Control what, Control room)
         {
             faults++;
             Console.WriteLine($"FAULT {name}: \"{what.Text}\" is cut off: {what.Bounds} in {room.ClientSize}");
