@@ -62,12 +62,13 @@ try {
     Check 'the first version runs' 60 { (Status).appVersion -eq '9.0.0' }
     Publish 'beta' '9.0.0.1'
     Send @{ command = 'checkForUpdates' } | Out-Null
-    Check 'without the switch there is no beta' 60 { (Status).updateStatus -like 'Up to date*' }
+    # Each check refreshes the lists from the website first, which can take GitHub's machines a minute or more.
+    Check 'without the switch there is no beta' 240 { (Status).updateStatus -like 'Up to date*' }
     Remove-Item "$feeds\beta.json*"
 
     $reply = Send @{ command = 'setBetaUpdates'; enabled = $true }
     Check 'the switch turns on' 5 { $reply.ok -and (Status).betaUpdates }
-    Check 'no beta is there yet' 60 { (Status).updateStatus -like 'Up to date*' }
+    Check 'no beta is there yet' 240 { (Status).updateStatus -like 'Up to date*' }
     Publish 'beta' '9.0.0.1'
     # Nobody asks for this one. The look every 5 minutes finds it.
     Check 'a new beta installs by itself' 480 { (Status).appVersion -eq '9.0.0.1' }
@@ -85,7 +86,7 @@ try {
     $reply = Send @{ command = 'setBetaUpdates'; enabled = $false }
     Publish 'latest' '9.0.0' ('a' * 64)
     Send @{ command = 'checkForUpdates' } | Out-Null
-    Check 'with the switch off it looks' 60 { -not (Status).betaUpdates -and (Status).updateStatus -like 'Up to date*' }
+    Check 'with the switch off it looks' 240 { -not (Status).betaUpdates -and (Status).updateStatus -like 'Up to date*' }
     Check 'and never goes back a version' 5 { (Status).appVersion -eq '9.1.0' }
 } finally {
     Stop-Process $server -ErrorAction SilentlyContinue
