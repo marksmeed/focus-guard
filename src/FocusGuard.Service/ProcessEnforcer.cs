@@ -337,6 +337,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
+        TellRefused();
         _refusedLast.Clear();
         _refusedLast.UnionWith(_refusedNow); // Remember for next scan, so a refusing app skips the grace countdown.
         // Fresh snapshots: the runtime keeps these until the next scan, so they mustn't be the dictionaries we reuse.
@@ -383,6 +384,22 @@ public sealed class ProcessEnforcer : BackgroundService
     }
 
     private readonly CloseRefusals _refusals = new();
+    /// <summary>Apps that couldn't be closed in this scan, for one look at why.</summary>
+    private readonly List<(string Name, int Error)> _toTell = new();
+
+    /// <summary>Tells the parent about them together. In the background: Windows' logs can take a while to read, and other apps still need closing.</summary>
+    private void TellRefused()
+    {
+        if (_toTell.Count == 0) return;
+        var apps = _toTell.ToList();
+        _toTell.Clear();
+        _ = Task.Run(() =>
+        {
+            var why = _runtime.WhyStopped();
+            foreach (var (name, error) in apps) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert(why, error), TimeSpan.FromHours(1));
+        });
+    }
+
     /// <summary>Process ids whose close was refused this scan, so the count only grows while refusals come in a row.</summary>
     private readonly HashSet<int> _refusedNow = new();
     /// <summary>Last scan's refused ids: a program already being refused skips the grace countdown (SC4).</summary>
@@ -393,11 +410,11 @@ public sealed class ProcessEnforcer : BackgroundService
     /// if the tries keep coming, because another program is stopping the close. For a program nobody could close (one Windows
     /// protects, or one already ending) the Activity note still goes, but not the phone alert, since that is nobody's doing.
     /// </summary>
-    private CloseRefusals.Refusal NoteRefused(int processId, string name, DateTimeOffset now, bool canAlert)
+    private CloseRefusals.Refusal NoteRefused(int processId, string name, DateTimeOffset now, bool canAlert, int error)
     {
         var refusal = _refusals.Refused(processId, name, now, canAlert);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
-        if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
+        if (refusal.Alert) _toTell.Add((name, error));
         return refusal;
     }
 
@@ -433,13 +450,13 @@ public sealed class ProcessEnforcer : BackgroundService
         {
             return; // Already exited.
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception ex)
         {
             // Still noted in Activity, but only alert the parent when it's something that could be closed: not one Windows
             // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
             _refusedNow.Add(process.Id);
             var canClose = !NativeMethods.CannotBeClosedByAnyone(process.Id);
-            var refusal = NoteRefused(process.Id, name, now, canAlert: canClose);
+            var refusal = NoteRefused(process.Id, name, now, canAlert: canClose, ex.NativeErrorCode);
             // Asking the app to close its own window can work even while something else is stopping FocusGuard from closing
             // it, so have the tray in that session try it. Only for an app that could be closed, and never a quiet helper.
             if (!quiet && canClose && _blockingOn)

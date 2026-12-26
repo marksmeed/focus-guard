@@ -105,7 +105,7 @@ async function open(address) {
   await page.waitForSelector('nav button');
 }
 
-const HEALTH = { title: 'FocusGuard on HOME-PC', body: 'FocusGuard’s health check was removed, and couldn’t be put back.', pc: 'a', tag: 'a-news', waiting: 0 };
+const HEALTH = { title: 'FocusGuard on HOME-PC', body: 'FocusGuard’s health check was removed, and couldn’t be put back.', pc: 'a', tag: 'a-news-Ab_3-xYz9012', waiting: 0 };
 await arrives(HEALTH);
 const address = await tap(HEALTH.title, { closed: true });
 check('A tap opens the app at the alert, from a PC that doesn’t say where', /^\.\/#alert\/a\/\d+$/.test(address), address);

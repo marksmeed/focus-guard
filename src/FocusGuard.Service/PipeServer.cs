@@ -13,6 +13,8 @@ public sealed class PipeServer : BackgroundService
 {
     private readonly LimiterRuntime _runtime;
     private readonly UpdateService _updates;
+    /// <summary>Set by <see cref="SelfCheckService"/>.</summary>
+    public Action? CheckSelf { get; set; }
     private readonly ILogger<PipeServer> _log;
 
     /// <summary>Set by <see cref="PhoneLinkService"/>, which also runs phones' commands through <see cref="HandleFromPhone"/>.</summary>
@@ -193,6 +195,8 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.CheckPrograms:
             case IpcCommands.CheckLists:
             case IpcCommands.SetBetaUpdates:
+            case IpcCommands.SelfCheck:
+            case IpcCommands.CheckSelfNow:
             case IpcCommands.StartLearning:
             case IpcCommands.EndLearning:
             case IpcCommands.KeepLearning:
@@ -251,6 +255,14 @@ public sealed class PipeServer : BackgroundService
     {
         _updates.CheckListsNow();
         return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse CheckSelfNow()
+    {
+        if (_runtime.InMaintenance(TrustedClock.Now)) return IpcResponse.Fail("FocusGuard is paused. Try again once it is back.");
+        if (CheckSelf is not { } check) return IpcResponse.Fail("FocusGuard can't check itself here.");
+        check();
+        return new IpcResponse { Ok = true, SelfCheck = _runtime.SelfCheck };
     }
 
     /// <summary>For a parent's phone, so the Parent panel isn't opened on the PC afterwards.</summary>
@@ -360,6 +372,8 @@ public sealed class PipeServer : BackgroundService
         },
         IpcCommands.CheckLists => CheckLists(now),
         IpcCommands.CheckForUpdates => CheckForUpdates(now), // From a phone. At the PC it needs no PIN, so it never gets here.
+        IpcCommands.SelfCheck => new IpcResponse { Ok = true, SelfCheck = _runtime.SelfCheck },
+        IpcCommands.CheckSelfNow => CheckSelfNow(),
         IpcCommands.SetBetaUpdates => SetBetaUpdates(request, now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),

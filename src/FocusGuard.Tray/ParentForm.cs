@@ -413,6 +413,7 @@ internal sealed class ParentForm : ChromeForm
         if (key is "apps" or "names") _ = _apps.LoadAsync();
         if (key == "settings") _ = LoadAntivirusAsync();
         if (key == "about") _ = LoadPcFactsAsync();
+        if (key == "about") _ = LoadSelfCheckAsync();
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -1519,6 +1520,52 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _betaHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private Action? _fitAbout;
 
+    // How FocusGuard's last check of itself went: laid out like the lists.
+    private readonly Label _selfNames = Theme.Label("", Theme.Body), _selfSaid = Theme.Label("", Theme.Body, Theme.TextSecondary), _selfNote = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _checkSelf = new("Check now") { Anchor = AnchorStyles.Right, Margin = Padding.Empty };
+    private bool _askingSelf;
+
+    /// <param name="now">Has it check itself again first.</param>
+    private async Task LoadSelfCheckAsync(bool now = false)
+    {
+        if (_askingSelf) return;
+        _askingSelf = true;
+        try
+        {
+            var command = now ? IpcCommands.CheckSelfNow : IpcCommands.SelfCheck;
+            // A check takes a few seconds, and longer when the website can't be reached.
+            for (var i = 0; i < 60; i++)
+            {
+                var response = await SendChecked(new IpcRequest { Command = command, Pin = _pin });
+                if (IsDisposed || IsLocked) return;
+                if (response is not { Ok: true, SelfCheck: { } info })
+                {
+                    if (now) ShowMessage(false, response.Error);
+                    _checkSelf.SetBusy(null);
+                    return;
+                }
+                ShowSelfCheck(info);
+                if (!info.Running) return;
+                command = IpcCommands.SelfCheck;
+                await Task.Delay(1000);
+                if (IsDisposed || IsLocked) return;
+            }
+        }
+        finally { _askingSelf = false; }
+    }
+
+    private void ShowSelfCheck(SelfCheckInfo info)
+    {
+        var lines = info.Last is { } last ? SelfCheck.Lines(last) : new();
+        _selfNames.Text = string.Join("\n", lines.Select(l => l.Name));
+        _selfSaid.Text = string.Join("\n", lines.Select(l => l.Said));
+        _selfNames.Visible = _selfSaid.Visible = lines.Count > 0;
+        _selfNote.Text = SelfCheck.Summary(info.Last) + (info.Last is { } at ? $" Checked at {at.At.ToLocalTime():HH:mm}." : "");
+        _selfNote.ForeColor = lines.Any(l => !l.Ok) ? Theme.Stop : Theme.TextSecondary;
+        if (info.Running == _checkSelf.Enabled) _checkSelf.SetBusy(info.Running ? "Checking…" : null);
+        _fitAbout?.Invoke();
+    }
+
     // The Windows edition and version, and the antivirus. For working out what went wrong on a PC.
     private readonly Label _pcFacts = Theme.Label("Looking…", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _copyFacts = new("Copy details") { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0), Enabled = false };
@@ -1629,6 +1676,26 @@ internal sealed class ParentForm : ChromeForm
         listGrid.SetColumnSpan(_listsNote, 2);
         lists.Controls.Add(listGrid);
 
+        var self = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        var selfGrid = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        selfGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        selfGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var selfTitle = Theme.Label("Is FocusGuard working?", Theme.CardTitle);
+        selfTitle.Anchor = AnchorStyles.Left;
+        _checkSelf.Click += async (_, _) => await LoadSelfCheckAsync(now: true);
+        selfGrid.Controls.Add(selfTitle, 0, 0);
+        selfGrid.Controls.Add(_checkSelf, 1, 0);
+        _selfNote.Margin = PxPad(3, 6, 0, 0);
+        selfGrid.Controls.Add(_selfNote, 0, 1);
+        selfGrid.SetColumnSpan(_selfNote, 2);
+        _selfNames.Margin = PxPad(3, 6, 12, 0);
+        _selfSaid.Margin = PxPad(0, 6, 3, 0);
+        _selfSaid.TextAlign = ContentAlignment.TopRight;
+        _selfSaid.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        selfGrid.Controls.Add(_selfNames, 0, 2);
+        selfGrid.Controls.Add(_selfSaid, 1, 2);
+        self.Controls.Add(selfGrid);
+
         var pc = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         var pcGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         pcGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -1683,7 +1750,7 @@ internal sealed class ParentForm : ChromeForm
         var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files. Ready-made website groups: IPFire Domain Blocklist, © IPFire Team, CC BY-SA 4.0.", Theme.Hint, Theme.TextSecondary);
         credits.Margin = PxPad(4, 4, 0, 0);
 
-        var rows = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (pc, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
+        var rows = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (self, SizeType.AutoSize, 0), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (pc, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0));
         rows.Dock = DockStyle.Top;
         // The panel scrolls, not the rows: rows that scroll by themselves keep the greatest length and width they ever had.
@@ -1700,7 +1767,7 @@ internal sealed class ParentForm : ChromeForm
             _pcFacts.MaximumSize = Beside(int.MaxValue, _copyFacts);
             supHint.MaximumSize = Beside(Px(340), help, email);
             var line = new Size(Math.Min(Px(590), inCard), 0);
-            _listsNote.MaximumSize = line;
+            _listsNote.MaximumSize = _selfNote.MaximumSize = line;
             foreach (var l in privacyText.Controls.OfType<Label>().Skip(1)) l.MaximumSize = line;
             credits.MaximumSize = new Size(Math.Min(Px(610), wide - Px(8)), 0);
             var tall = Px(12);

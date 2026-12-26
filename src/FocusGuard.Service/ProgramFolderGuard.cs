@@ -206,7 +206,9 @@ public sealed class ProgramFolderGuard : BackgroundService
 
     private static IEnumerable<string> FilesInFolder() =>
         Directory.EnumerateFiles(Folder, "*", SearchOption.AllDirectories)
-            .Where(p => !string.Equals(Path.GetRelativePath(Folder, p), SetupCopy, StringComparison.OrdinalIgnoreCase));
+            .Where(p => !NotRecorded.Contains(Path.GetRelativePath(Folder, p), StringComparer.OrdinalIgnoreCase));
+
+    private static readonly string[] NotRecorded = { SetupCopy, SelfCheckService.TestFile, SelfCheckService.NewTestFile };
 
     /// <summary>The record and copy for this build, made now if there isn't one yet (just after an install or update).</summary>
     private Manifest? LoadOrMake()

@@ -2,7 +2,7 @@
 // A new version is saved as a whole and used from the next opening on, so old and new files are never mixed. Phones only
 // notice one when this file changes: give CACHE a new number with every change in this folder, and upload this file last.
 
-const CACHE = 'focusguard-28';
+const CACHE = 'focusguard-29';
 const FILES = ['./', 'opening.js', 'app.js', 'link.js', 'lock.js', 'style.css', 'manifest.js', 'manifest.webmanifest', 'vendor/inter.woff2', 'vendor/jsQR.js', 'vendor/qrcode.mjs', 'icons/icon-192.png', 'icons/shield.svg'];
 
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' }))))));
@@ -34,8 +34,8 @@ async function keep(alert) {
   for (const [i, [at, request]] of saved.entries()) if (i >= KEEP_MOST || alert.at - at > KEEP_FOR) await cache.delete(request);
 }
 
-/** News, and "Not heard from", open on the alert itself. Older PCs don't say so. */
-const opens = alert => /-(news|quiet)$/.test(alert.tag ?? '') ? 'alert' : alert.open;
+/** News, "Not heard from" and "No word from", open on the alert itself. Older PCs don't say so. */
+const opens = alert => /-(news(-[\w-]+)?|quiet|away)$/.test(alert.tag ?? '') ? 'alert' : alert.open;
 
 self.addEventListener('push', e => {
   let alert = {};

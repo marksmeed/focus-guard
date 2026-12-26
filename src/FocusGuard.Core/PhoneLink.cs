@@ -28,6 +28,10 @@ public interface IPhoneHost
     Task<SitePreview> PreviewAsync(string? rule, string? site) => throw new NotSupportedException();
     /// <summary>Something is ready for a phone that is waiting for it.</summary>
     void CheckNow() { }
+    /// <summary>The relay can be reached again. The PC was online the whole time, so something may have been in the way.</summary>
+    void WasCutOff(DateTimeOffset from, DateTimeOffset to) { }
+    /// <summary>How FocusGuard's last check of itself went.</summary>
+    SelfCheckInfo? SelfCheck => null;
     /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
     void PhoneChanged(string phoneName, string what);
     PhoneLinkData LoadLink();
@@ -59,6 +63,11 @@ public sealed class PhoneLink
     private const int MaxAlertsPerPeriod = 6;
     /// <summary>A warning that keeps coming back in the same words is sent again only after this long. Activity has them all.</summary>
     public static readonly TimeSpan SameNewsGap = TimeSpan.FromHours(6);
+    /// <summary>A warning that can't be sent waits this long, which is as far back as the phone's Activity goes.</summary>
+    public static readonly TimeSpan NewsLife = TimeSpan.FromDays(7);
+    private const int MaxWaiting = 20;
+    /// <summary>More late ones than this share one alert, so a phone isn't flooded once the PC is back.</summary>
+    private const int MaxLate = 3;
 
     private sealed record Offer(string PairId, byte[] Secret, ECDiffieHellman Key, DateTimeOffset Expires);
 
@@ -71,12 +80,12 @@ public sealed class PhoneLink
         public readonly Dictionary<string, (DateTimeOffset Asked, DateTimeOffset Sent)> Asked = new();
         /// <summary>When alerts about requests were sent. One alert can be about several items.</summary>
         public readonly List<DateTimeOffset> AskAlerts = new();
-        /// <summary>Other news waiting to be sent, e.g. that another phone was connected.</summary>
-        public readonly List<Notice> Notices = new();
         /// <summary>When news that needn't be repeated was last sent, by its words.</summary>
         public readonly Dictionary<(string Title, string Body), DateTimeOffset> Told = new();
         /// <summary>What the alert left at the relay was made from, or null when none is there.</summary>
         public string? Alarm;
+        /// <summary>The same for the alert about a PC that says it is turning off and then isn't heard from for days.</summary>
+        public string? Away;
         /// <summary>The report this phone asked for last, once it is made. Kept until it is sent or gets old.</summary>
         public PhoneReport? Report;
         /// <summary>The id of the command that asked for the report being made now, or null.</summary>
@@ -93,8 +102,6 @@ public sealed class PhoneLink
     /// <summary>The phone keeps it once it has it, so it doesn't stay at the relay.</summary>
     private static readonly TimeSpan PreviewLife = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ReportLife = TimeSpan.FromMinutes(30);
-
-    private sealed record Notice(string Title, string Body, DateTimeOffset At, bool Again, string? Item);
 
     private readonly IPhoneHost _host;
     private readonly PhoneRelay _relay;
@@ -176,7 +183,7 @@ public sealed class PhoneLink
         {
             phone = _data.Phones.FirstOrDefault(p => p.Id == phoneId);
             if (phone is null) return false;
-            Save(_data with { Phones = _data.Phones.Where(p => p.Id != phoneId).ToList(), Removed = _data.Removed.Append(phoneId).ToList() });
+            Save(_data with { Phones = _data.Phones.Where(p => p.Id != phoneId).ToList(), Waiting = _data.Waiting.Where(n => n.Phone != phoneId).ToList(), Removed = _data.Removed.Append(phoneId).ToList() });
             _views.Remove(phoneId);
         }
         _host.PhoneChanged(phone.Name, "Removed");
@@ -186,18 +193,54 @@ public sealed class PhoneLink
     /// <summary>Tells every phone about something a parent would want to know, except the one that did it.</summary>
     /// <param name="again">False when a phone that was told the same in the last <see cref="SameNewsGap"/> needn't hear it again.</param>
     /// <param name="item">The app it is about, so that several that couldn't be closed can share one alert.</param>
-    public void Tell(string title, string body, string? exceptPhoneId = null, bool again = true, string? item = null)
+    public void Tell(string title, string body, string? exceptPhoneId = null, bool again = true, string? item = null, string? kind = null)
     {
         var now = _host.Now;
         lock (_gate)
         {
+            var waiting = _data.Waiting.ToList();
             foreach (var phone in _data.Phones.Where(p => p.Push is not null && p.Id != exceptPhoneId))
             {
-                var notices = ViewOf(phone.Id).Notices;
-                notices.RemoveAll(n => n.Title == title); // Only the latest of a kind.
-                notices.Add(new Notice(title, body, now, again, item));
+                waiting.RemoveAll(n => n.Phone == phone.Id && n.Title == title && n.Body == body);
+                waiting.Add(new WaitingNews(phone.Id, title, body, now, again, item, kind));
+                if (waiting.Count(n => n.Phone == phone.Id) > MaxWaiting) waiting.Remove(waiting.First(n => n.Phone == phone.Id));
             }
+            // Saved, so a restart doesn't lose what couldn't be sent yet.
+            if (!waiting.SequenceEqual(_data.Waiting)) Save(_data with { Waiting = waiting });
         }
+    }
+
+    /// <summary>What <see cref="CutOff.Online"/> was when it was last saved.</summary>
+    private TimeSpan _cutOffSaved;
+
+    /// <summary>The relay couldn't be reached.</summary>
+    /// <param name="online">Windows says that the PC is online, so it isn't just the internet being off.</param>
+    public void CouldNotReach(bool online)
+    {
+        var now = _host.Now;
+        lock (_gate)
+        {
+            var cutOff = CutOff.Failed(_data.CutOff, now, online);
+            // Not at every try, which would write the file every couple of minutes.
+            if (_data.CutOff is null || cutOff.Online - _cutOffSaved >= CutOff.SaveEvery)
+            {
+                Save(_data with { CutOff = cutOff });
+                _cutOffSaved = cutOff.Online;
+            }
+            else _data = _data with { CutOff = cutOff };
+        }
+    }
+
+    private void Reached()
+    {
+        CutOff? was;
+        lock (_gate)
+        {
+            was = _data.CutOff;
+            if (was is null) return;
+            Save(_data with { CutOff = null });
+        }
+        if (was.WorthTelling) _host.WasCutOff(was.Since, _host.Now);
     }
 
     /// <summary>Has the phones told straight away, instead of at the next check.</summary>
@@ -229,11 +272,12 @@ public sealed class PhoneLink
             // The relay has lost its data. Put this PC and its phones back, so nobody has to scan a code again.
             _host.Log("The relay no longer knows this PC; registering again");
             await _relay.RegisterAsync(pc, token, PhonesNow(), ct);
-            lock (_gate) foreach (var view in _views.Values) view.Alarm = null;
+            lock (_gate) foreach (var view in _views.Values) view.Alarm = view.Away = null;
             poll = await _relay.PollAsync(pc, token, Array.Empty<long>(), Line?.IsOpen == true, Asleep, ct);
         }
 
         _host.RelayTime(DateTimeOffset.FromUnixTimeMilliseconds(poll.Time));
+        Reached();
         if (poll.Line is not null) Line?.Use(poll.Line);
         _done.Clear();
         foreach (var message in poll.Messages)
@@ -260,6 +304,7 @@ public sealed class PhoneLink
                     await SendAlertsAsync(pc, token, phone, status, weeks, poll.Time, now, ct);
                     await SendSnapshotsAsync(pc, token, phone, status, weeks, watching, poll.Time, now, ct);
                     await LeaveAlarmAsync(pc, token, phone, status, ct);
+                    await LeaveAwayAsync(pc, token, phone, status, ct);
                 }
                 catch (Exception ex) when (!ct.IsCancellationRequested)
                 {
@@ -374,6 +419,7 @@ public sealed class PhoneLink
             case "setPush":
                 if (c.Push is not null && !c.Push.IsValid()) return new PhoneResult(c.Id, false, "This phone's browser gave alert details that can't be used.");
                 Update(phone.Id, p => p with { Push = c.Push });
+                if (c.Push is null) lock (_gate) Forget(n => n.Phone == phone.Id);
                 return new PhoneResult(c.Id, true);
 
             case "setChangeAlerts":
@@ -384,6 +430,11 @@ public sealed class PhoneLink
             case "setWeekAlerts":
                 if (c.On is not { } weekly) return new PhoneResult(c.Id, false, "Say whether to send it.");
                 Update(phone.Id, p => p with { NoWeekAlerts = !weekly });
+                return new PhoneResult(c.Id, true);
+
+            case "setAwayAlerts":
+                if (c.On is not { } away) return new PhoneResult(c.Id, false, "Say whether to send it.");
+                Update(phone.Id, p => p with { NoAwayAlerts = !away });
                 return new PhoneResult(c.Id, true);
 
             case "invite":
@@ -438,6 +489,7 @@ public sealed class PhoneLink
             case IpcCommands.SetParentLock:
             case IpcCommands.SetPinAtPc:
             case IpcCommands.CheckForUpdates:
+            case IpcCommands.CheckSelfNow:
                 return Run(phone, c, new IpcRequest
                 {
                     Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, EndMinutes = c.EndMinutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin, Code = c.Ask, SeenUpTo = c.SeenUpTo,
@@ -492,7 +544,7 @@ public sealed class PhoneLink
         });
     }
 
-    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null, !phone.NoChangeAlerts, !phone.NoWeekAlerts);
+    private static PhoneSummary SummaryOf(PairedPhone phone) => new(phone.Id, phone.Name, phone.PairedAt, phone.Push is not null, !phone.NoChangeAlerts, !phone.NoWeekAlerts, !phone.NoAwayAlerts);
 
     private PhoneResult Run(PairedPhone phone, PhoneCommand c, IpcRequest request)
     {
@@ -511,7 +563,7 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
         var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);
@@ -587,12 +639,12 @@ public sealed class PhoneLink
         var view = ViewOf(phone.Id);
         try
         {
-            List<Notice> notices;
+            List<WaitingNews> notices;
             lock (_gate)
             {
                 foreach (var old in view.Told.Where(t => now < t.Value || now - t.Value >= SameNewsGap).Select(t => t.Key).ToList()) view.Told.Remove(old);
-                view.Notices.RemoveAll(n => now - n.At > AlertWindow || (!n.Again && view.Told.ContainsKey((n.Title, n.Body))));
-                notices = view.Notices.ToList();
+                Forget(n => n.Phone == phone.Id && (now - n.At > NewsLife || (!n.Again && view.Told.ContainsKey((n.Title, n.Body)))));
+                notices = _data.Waiting.Where(n => n.Phone == phone.Id).ToList();
             }
             if (notices.Count > 0)
             {
@@ -600,19 +652,21 @@ public sealed class PhoneLink
                 try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now)), relayTime, ct); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { _host.Log($"Couldn't send {phone.Name} the latest activity before an alert", ex); }
             }
+            var late = notices.Where(n => now - n.At > LateNews.Late).ToList();
+            if (late.Count <= MaxLate) late.Clear();
             // What stops one app from being closed usually stops them all, so those share one alert.
-            foreach (var together in notices.GroupBy(n => n.Item is not null && n.Body == AppReport.CannotCloseAlert ? n.Body : (object)n))
+            foreach (var together in notices.GroupBy(n => late.Contains(n) ? late : n.Item is not null && AppReport.IsCannotClose(n.Body) ? "can't close" : (object)n))
             {
                 var news = together.ToList();
-                var (title, body) = news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName);
-                await SendAsync(title, body, "news", "activity");
+                var (title, body) = ReferenceEquals(together.Key, late) ? LateNews.Several(news, _host.PcName, now)
+                    : news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName, news[^1].Body);
+                if (!ReferenceEquals(together.Key, late)) body = LateNews.Dated(body, news[^1].At, now);
+                // Each kind has its own place on the phone, so one that hasn't been read isn't replaced by another.
+                await SendAsync(title, body, ReferenceEquals(together.Key, late) ? WaitingNews.TagFor("late") : news.Count == 1 ? news[0].Tag : WaitingNews.TagFor("can't close"), "activity");
                 lock (_gate)
                 {
-                    foreach (var notice in news)
-                    {
-                        view.Notices.Remove(notice);
-                        if (!notice.Again) view.Told[(notice.Title, notice.Body)] = now;
-                    }
+                    foreach (var notice in news.Where(n => !n.Again)) view.Told[(notice.Title, notice.Body)] = now;
+                    Forget(news.Contains);
                 }
             }
 
@@ -637,6 +691,7 @@ public sealed class PhoneLink
             _host.Log($"{phone.Name} no longer takes alerts", ex);
             // Unless the phone has just given a new address.
             Update(phone.Id, p => p.Push == phone.Push ? p with { Push = null } : p);
+            lock (_gate) if (_data.Phones.Any(p => p.Id == phone.Id && p.Push is null)) Forget(n => n.Phone == phone.Id);
         }
         catch (Exception ex) when (ex is RelayException or HttpRequestException)
         {
@@ -667,10 +722,20 @@ public sealed class PhoneLink
 
         async Task SendAsync(string title, string body, string about, string? open = null)
         {
-            var alert = JsonSerializer.SerializeToUtf8Bytes(new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", open, waiting = Asks.From(status.PendingRequests).Count }, PhoneSnapshots.Json);
-            var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(phone.Push.P256dh), PhoneCrypto.Decode(phone.Push.Auth));
-            await _relay.PushAsync(pc, token, phone.Push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
+            var alert = new { title, body = Shorten(body), pc, tag = $"{pc}-{about}", open, waiting = Asks.From(status.PendingRequests).Count };
+            await _relay.PushAsync(pc, token, phone.Push.Endpoint, Sealed(alert, phone.Push), ct);
         }
+    }
+
+    /// <summary>An alert that only this phone can read.</summary>
+    internal static string Sealed(object alert, PushSubscription push) =>
+        PhoneCrypto.Encode(PhoneCrypto.EncryptPush(JsonSerializer.SerializeToUtf8Bytes(alert, PhoneSnapshots.Json), PhoneCrypto.Decode(push.P256dh), PhoneCrypto.Decode(push.Auth)));
+
+    /// <summary>Takes news off the list of what still has to be sent.</summary>
+    private void Forget(Func<WaitingNews, bool> which)
+    {
+        var left = _data.Waiting.Where(n => !which(n)).ToList();
+        if (left.Count < _data.Waiting.Count) Save(_data with { Waiting = left });
     }
 
     /// <summary>
@@ -693,24 +758,63 @@ public sealed class PhoneLink
         }
         else
         {
-            var alert = JsonSerializer.SerializeToUtf8Bytes(new
+            var alert = new
             {
                 title = $"Not heard from {(child is null ? _host.PcName : $"{child}’s PC")}",
                 body = $"It stopped answering and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look.",
                 pc, tag = $"{pc}-quiet", open = "activity",
-            }, PhoneSnapshots.Json);
-            var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(push.P256dh), PhoneCrypto.Decode(push.Auth));
-            await _relay.AlarmAsync(pc, token, phone.Id, push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);
+            };
+            await _relay.AlarmAsync(pc, token, phone.Id, push.Endpoint, Sealed(alert, push), ct);
         }
         view.Alarm = made;
     }
 
+    /// <summary>
+    /// Leaves another alert there, for when the PC says it is turning off and then nothing is heard for two days. From outside,
+    /// a PC that is off looks the same as one that is used while something keeps FocusGuard from getting online.
+    /// </summary>
+    private async Task LeaveAwayAsync(string pc, string token, PairedPhone phone, StatusInfo status, CancellationToken ct)
+    {
+        var view = ViewOf(phone.Id);
+        PushSubscription? push;
+        lock (_gate) push = _data.Phones.FirstOrDefault(p => p.Id == phone.Id) is { NoAwayAlerts: false } p ? p.Push : null;
+        if (!status.Enabled) push = null;
+        var name = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? $"{user.Split('\\').Last()}’s PC" : _host.PcName;
+        var made = push is null ? "" : $"{push.Endpoint}|{push.P256dh}|{name}";
+        if (made == view.Away) return;
+        try
+        {
+            await _relay.AwayAsync(pc, token, phone.Id, push?.Endpoint, push is null ? null : Sealed(new
+            {
+                title = $"No word from {name} for 2 days",
+                body = "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusGuard from getting online.",
+                pc, tag = $"{pc}-away", open = "activity",
+            }, push), ct);
+        }
+        catch (RelayException ex) when (ex.Code == "bad op") { _host.Log("The relay doesn't take this alert yet", ex); }
+        view.Away = made;
+    }
+
     /// <summary>Tells the relay that this PC is about to go quiet, so that parents aren't alerted. The next step undoes it, unless <see cref="Asleep"/>.</summary>
-    public async Task SayGoodbyeAsync(CancellationToken ct)
+    /// <param name="removing">FocusGuard is being removed with the PIN, so parents needn't be told after two days either.</param>
+    public async Task SayGoodbyeAsync(CancellationToken ct, bool removing = false)
     {
         string? pc, token;
-        lock (_gate) (pc, token) = _data.Phones.Count > 0 ? (_data.PcId, _data.PcToken) : (null, null);
-        if (pc is not null && token is not null) await _relay.ByeAsync(pc, token, ct);
+        List<string> phones;
+        lock (_gate)
+        {
+            (pc, token) = _data.Phones.Count > 0 ? (_data.PcId, _data.PcToken) : (null, null);
+            phones = _data.Phones.Select(p => p.Id).ToList();
+        }
+        if (pc is null || token is null) return;
+        await _relay.ByeAsync(pc, token, ct);
+        if (!removing) return;
+        foreach (var phone in phones)
+        {
+            ViewOf(phone).Away = null; // Left again if FocusGuard stays after all.
+            try { await _relay.AwayAsync(pc, token, phone, null, null, ct); }
+            catch (RelayException ex) { _host.Log("Couldn't take back the alert for days without word", ex); }
+        }
     }
 
     private static string Shorten(string text) => text.Length <= 200 ? text : text[..199] + "…";
@@ -751,7 +855,7 @@ public sealed class PhoneLink
             missing = _data.Phones.Where(p => !known.Contains(p.Id)).ToList();
             if (missing.Count == 0) return;
             foreach (var p in missing) _views.Remove(p.Id);
-            Save(_data with { Phones = _data.Phones.Except(missing).ToList() });
+            Save(_data with { Phones = _data.Phones.Except(missing).ToList(), Waiting = _data.Waiting.Where(n => missing.All(p => p.Id != n.Phone)).ToList() });
         }
         foreach (var p in missing) _host.PhoneChanged(p.Name, LeftByItself);
     }

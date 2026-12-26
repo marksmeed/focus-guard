@@ -2,7 +2,7 @@ name: Phone link
 
 on:
   pull_request:
-    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', '.github/workflows/phone.yml']
+    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', 'tests/e2e/cut-off.ps1', 'tests/e2e/fake-relay.mjs', '.github/workflows/phone.yml']
   workflow_dispatch:
     inputs:
       show:
@@ -123,3 +123,21 @@ jobs:
         run: |
           npm install --no-save --prefix tests/e2e playwright-core@1
           tests/e2e/phone-lock.ps1 -Build out/FocusGuard
+
+  cut-off:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -p:DefineConstants=DEBUG -o out/FocusGuard # Released versions only talk to focusguard.uk.
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Warnings about being cut off, and about a main service that can't start
+        shell: pwsh
+        run: tests/e2e/cut-off.ps1 -Build out/FocusGuard

@@ -305,8 +305,8 @@ async function readAlerts() {
   alerts = await loadAlerts().catch(() => alerts);
   if (JSON.stringify(alerts) !== before) refresh();
 }
-/** A PC that stopped answering can't note that itself, so the alert about it goes in the list here. */
-const wentQuiet = () => alerts.filter(a => a.pc === pc.id && a.tag?.endsWith('-quiet')).map(a => ({ at: new Date(a.at).toISOString(), kind: 'Quiet', name: a.title, detail: a.body }));
+/** A PC that can't be heard from can't note that itself, so the alert about it goes in the list here. */
+const wentQuiet = () => alerts.filter(a => a.pc === pc.id && /-(quiet|away)$/.test(a.tag ?? '')).map(a => ({ at: new Date(a.at).toISOString(), kind: 'Quiet', name: a.title, detail: a.body }));
 function activityItems() {
   const items = pc.data.activity?.items, quiet = wentQuiet();
   return quiet.length ? [...items ?? [], ...quiet].sort((a, b) => new Date(b.at) - new Date(a.at)) : items;
@@ -1093,6 +1093,16 @@ function chooseSiteDefault(data) {
 const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('div', { id: `l-${key}` }, h('b', {}, label), h('p', { class: 'quiet' }, hint)),
   h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `l-${key}`, 'data-key': key, onclick: act }));
 
+/** How the PC's last check of itself went. PCs before this send nothing about it. */
+function selfCheck(check) {
+  if (!check) return null;
+  const wrong = check.lines?.some(l => !l.ok);
+  return h('section', { class: 'card', 'data-key': 'self-check' }, h('h2', {}, 'Is FocusGuard working?'),
+    h('p', { class: wrong ? 'error' : 'quiet' }, `${check.summary}${check.at ? ` Checked ${day(check.at) === 'Today' ? '' : `${day(check.at)} `}at ${time(check.at)}.` : ''}`),
+    check.lines?.length > 0 && h('ul', { class: 'rows' }, check.lines.map(l => h('li', {}, h('span', { class: 'grow' }, l.name), h('span', { class: l.ok ? 'quiet' : 'error' }, l.said)))),
+    h('button', { class: 'secondary', 'data-key': 'check-self', disabled: check.running, onclick: busy(() => tell({ do: 'checkSelfNow' }, `${pcName()} is checking. It takes a few seconds.`)) }, check.running ? 'Checking…' : 'Check now'));
+}
+
 /** Only betas have a fourth number. */
 const versionName = version => /^\d+\.\d+\.\d+\.[1-9]/.test(version) ? `${version} (beta)` : version;
 
@@ -1123,6 +1133,9 @@ function settings() {
       })),
       alertsOn() && mine?.alerts && mine.week !== undefined && toggle('week-alerts', 'Weekly summary', 'On Sunday evening: time used, what was closed and what was asked for.', mine.week, busy(async () => {
         await tell({ do: 'setWeekAlerts', on: !mine.week }, mine.week ? 'You won’t get the weekly summary. You can still see the week on Home.' : 'You’ll get the weekly summary on Sunday evenings.');
+      })),
+      alertsOn() && mine?.alerts && mine.away !== undefined && toggle('away-alerts', 'PC off for 2 days', 'In case it was used while something kept FocusGuard offline. Turn this off for holidays.', mine.away, busy(async () => {
+        await tell({ do: 'setAwayAlerts', on: !mine.away }, mine.away ? 'You won’t be told when the PC is off for 2 days.' : 'You’ll be told when the PC hasn’t been heard from for 2 days.');
       }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
@@ -1141,6 +1154,7 @@ function settings() {
     s.update !== undefined && h('section', { class: 'card' }, h('h2', {}, 'Updates'),
       h('p', { class: 'quiet' }, `${pcName()} has FocusGuard ${versionName(s.version)}. ${s.update}`),
       h('button', { class: 'secondary', 'data-key': 'check-updates', onclick: busy(() => tell({ do: 'checkForUpdates' }, `${pcName()} is looking for updates. If there is one, it installs by itself.`)) }, 'Check for updates')),
+    selfCheck(s.check),
     reportCard(),
     h('section', { class: 'card' }, h('h2', {}, 'This phone'),
       h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),

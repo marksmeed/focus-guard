@@ -338,6 +338,25 @@ $reply = Send-FocusGuard @{ command = 'checkLists'; pin = '4821' }
 Check 'checking the lists starts straight away' ($reply.ok -and $reply.status.listsChecking) "$($reply.error)"
 for ($i = 0; $i -lt 90 -and $reply.status.listsChecking; $i++) { Start-Sleep 1; $reply = Send-FocusGuard @{ command = 'status' } }
 Check 'the list check finishes and says what it found' (-not $reply.status.listsChecking -and $reply.status.listsResult) "$($reply.status.listsResult) after $i s"
+# FocusGuard checking itself: everything it tries works on this PC, and its test files are gone again.
+$reply = Send-FocusGuard @{ command = 'selfCheck' }
+Check 'how the self-check went needs the PIN' (-not $reply.ok)
+$self = Send-FocusGuard @{ command = 'checkSelfNow'; pin = '4821' }
+Check 'the self-check starts straight away' ($self.ok -and $self.selfCheck.running) "$($self.error)"
+for ($i = 0; $i -lt 60 -and $self.selfCheck.running; $i++) { Start-Sleep 1; $self = Send-FocusGuard @{ command = 'selfCheck'; pin = '4821' } }
+$items = @{}; $self.selfCheck.last.items | ForEach-Object { $items[$_.id] = $_.ok }
+$said = $self.selfCheck.last | ConvertTo-Json -Compress -Depth 5
+Check 'the self-check can start and close a program and replace a file' ($items.start -eq $true -and $items.close -eq $true -and $items.files -eq $true) "$said after $i s"
+Check 'the self-check sees the guard service and the website rules' ($items.guard -eq $true -and $items.rules -ne $false) $said
+Check 'the self-check reaches the website' ($items.updates -eq $true) $said
+$left = @(Get-ChildItem (Split-Path $service) -Filter 'self-check*'; Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object { $_.CommandLine -like '*self-check-wait*' })
+Check 'the self-check leaves nothing behind' ($left.Count -eq 0) "$left"
+# A firewall rule that blocks FocusGuard is found in Windows' log. It is for a port nothing uses.
+New-NetFirewallRule -DisplayName 'fg smoke' -Direction Outbound -Program $service -Action Block -Protocol TCP -RemotePort 9 | Out-Null
+Start-Sleep 2
+$why = (& $service why-stopped) -join ' '
+Remove-NetFirewallRule -DisplayName 'fg smoke'
+Check "Windows' log says that a firewall rule blocks FocusGuard" ($why -like '*stopped=Firewall*') $why
 Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
 $reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
 $before = & $service check-app "$scan\unknown.exe"
