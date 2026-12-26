@@ -18,7 +18,7 @@ internal sealed class SiteTimePage : UserControl
     private readonly FlatButton _save = new("Add limit", FlatButton.Kind.Primary) { Margin = PxPad(0, 0, 8, 0) };
     private readonly FlatButton _cancel = new("Cancel") { Visible = false, Margin = Padding.Empty };
     private readonly TableLayoutPanel _list = new() { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
-    private readonly PageRows _layout;
+    private readonly PlanPage.ScrollingPage _layout;
     /// <summary>The limit being changed, or null while a new one is being added.</summary>
     private SiteLimit? _changing;
     private string _shown = "?";
@@ -184,26 +184,33 @@ internal static class PlanPage
         return card;
     }
 
-    public static PageRows Of(params Control[] cards)
+    public static ScrollingPage Of(params Control[] cards)
     {
-        // The last row takes what is left over, so the cards keep their own height.
-        var page = new PageRows { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = cards.Length + 1, BackColor = Theme.WindowBg };
-        page.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        var rows = new TableLayoutPanel { Dock = DockStyle.Top, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, RowCount = cards.Length, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < cards.Length; i++)
         {
-            page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-            cards[i].Dock = DockStyle.Fill; // Otherwise Windows measures it as well, and leaves empty space below once the page is scrolled.
-            page.Controls.Add(cards[i], 0, i);
+            rows.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            cards[i].Dock = DockStyle.Fill;
+            rows.Controls.Add(cards[i], 0, i);
         }
-        page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        page.ScrollUpAndDown();
-        // It scrolls once the cards need more than there is room for. Windows doesn't work that out for cards as wide as the page.
-        page.Layout += (_, _) =>
-        {
-            if (!page.IsHandleCreated) return;
-            var tall = new Size(0, cards[^1].Bottom + cards[^1].Margin.Bottom - cards[0].Top + cards[0].Margin.Top);
-            if (page.AutoScrollMinSize != tall) page.BeginInvoke(() => page.AutoScrollMinSize = tall); // Not while it is still being laid out.
-        };
+        var page = new ScrollingPage { Dock = DockStyle.Fill, BackColor = Theme.WindowBg };
+        page.Controls.Add(rows);
         return page;
+    }
+
+    /// <summary>Scrolls up and down when what is in it is taller than the page, and never sideways.</summary>
+    internal sealed class ScrollingPage : Panel
+    {
+        public ScrollingPage()
+        {
+            HorizontalScroll.Maximum = 0; // The same as on PageRows: without this the room the scroll bar takes adds a sideways one.
+            HorizontalScroll.Enabled = false;
+            HorizontalScroll.Visible = false;
+            AutoScroll = true;
+        }
+
+        /// <summary>Always as wide as the room there is. Left to itself, Windows keeps the width from before the window was made narrower.</summary>
+        public override Rectangle DisplayRectangle => new(0, base.DisplayRectangle.Y, ClientSize.Width, base.DisplayRectangle.Height);
     }
 }

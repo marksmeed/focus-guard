@@ -536,7 +536,7 @@ Extra 'holidays-smallest' { [Win]::SetWidth((Window $panel), 760); Start-Sleep 2
 # A website's own daily limit, typed in and added.
 Extra 'website-limits' {
     Press $panel 'Website limits'
-    Press $panel 'Website'
+    Press $panel 'Website' 0 28
     Keys 'youtube.com'
     Press $panel 'Add limit'
     Start-Sleep 2
