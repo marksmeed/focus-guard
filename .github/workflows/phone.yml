@@ -2,7 +2,7 @@ name: Phone link
 
 on:
   pull_request:
-    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', '.github/workflows/phone.yml']
+    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', 'tests/e2e/cut-off.ps1', 'tests/e2e/fake-relay.mjs', '.github/workflows/phone.yml']
   workflow_dispatch:
     inputs:
       show:
