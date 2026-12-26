@@ -170,25 +170,12 @@ Check 'after the pause: it comes back' ($reply.ok -and (Wait-Until 90 { Test-Run
 Check 'after the pause: the second copy is still there' (Wait-Ready)
 
 # 4. Removed with the PIN by the live version's uninstaller, which may not know about the startup check.
-# The hosting sometimes answers a test PC with a robot-check page instead of the feed. Try again for a minute, and say what came back.
-function Get-LiveFeed {
-    for ($try = 1; $try -le 6; $try++) {
-        try {
-            $text = (Invoke-WebRequest 'https://focusguard.uk/updates/latest.json' -Headers @{ 'Cache-Control' = 'no-cache' }).Content
-            $feed = $text | ConvertFrom-Json -ErrorAction Stop
-            if ($feed.url) { return $feed }
-        } catch { $text = $_.Exception.Message }
-        Write-Host "NOTE  try $try`: the update feed answered: $(([string]$text).Substring(0, [Math]::Min(200, ([string]$text).Length)))"
-        Start-Sleep -Seconds 10
-    }
-    throw 'The update feed could not be read.'
-}
-$feed = Get-LiveFeed
-Write-Host "Live version: $($feed.version)"
+# .github/actions/live-version puts it in live/.
+if (-not (Test-Path live/live.zip)) { throw 'The live version is missing.' }
+Write-Host "Live version: $((Get-Content live/latest.json -Raw | ConvertFrom-Json).version)"
 $old = 'C:\fgold'
 New-Item -ItemType Directory -Force $old | Out-Null
-Invoke-WebRequest $feed.url -OutFile "$old\old.zip"
-Expand-Archive "$old\old.zip" "$old\files" -Force
+Expand-Archive live/live.zip "$old\files" -Force
 Push-Location "$old\files"; .\uninstall.ps1 -Pin 4821 -KeepSettings; Pop-Location
 if (Test-Task $taskName) { Start-ScheduledTask -TaskName $taskName }
 Check 'older uninstaller: the startup check removes itself' (Wait-Until 60 { -not (Test-Task $taskName) })

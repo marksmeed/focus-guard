@@ -5,7 +5,13 @@ namespace FocusGuard.Core;
 /// <param name="Publisher">The signer's certificate subject, only when the signature is valid. Null otherwise.</param>
 /// <param name="Details">The description, product name and original file name from the file's details, in one text.</param>
 /// <param name="HasBrowserEngine">Chrome's or Firefox's engine is in the program's folder or one folder below. Null when the folder can't be looked in.</param>
-public sealed record ProgramFacts(string? Publisher, string Details, bool? HasBrowserEngine = false);
+public sealed record ProgramFacts(string? Publisher, string Details, bool? HasBrowserEngine = false)
+{
+    private readonly bool? _engine = HasBrowserEngine;
+    /// <summary>Looks for the engine only when it is asked about: that reads the folder and every folder in it.</summary>
+    public Lazy<bool?>? Engine { get; init; }
+    public bool? HasBrowserEngine { get => Engine is { } look ? look.Value : _engine; init => _engine = value; }
+}
 
 /// <summary>What a program's own file says about it, empty for what it leaves out.</summary>
 public sealed record OwnWords(string Description, string Product, string Original, string Internal, string Version = "")
@@ -70,11 +76,12 @@ public static class PcHelpers
         if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
         var makers = list.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (makers.Count == 0) return false;
-        var (publisher, details, isBrowser) = lookup.Facts(fullPath);
-        if (publisher is null || isBrowser is not false) return false;
+        var facts = lookup.Facts(fullPath);
+        if (facts is not { Publisher: { } publisher, Details: var details }) return false;
         var file = below[(below.LastIndexOf('\\') + 1)..];
         if (OrdinaryApps.Any(a => IsIn(details, a) || IsIn(file, a))) return false;
-        return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
+        return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d)))) &&
+               facts.HasBrowserEngine is false;
     }
 
     /// <summary>

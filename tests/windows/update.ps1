@@ -34,25 +34,12 @@ function Invoke-AsSystem([string] $script) {
 # Only the service can read FocusGuard's data folder.
 function Read-Locked([string] $path) { Invoke-AsSystem "Get-Content '$path' -ErrorAction SilentlyContinue" }
 
-# The hosting sometimes answers a test PC with a robot-check page instead of the feed. Try again for a minute, and say what came back.
-function Get-LiveFeed {
-    for ($try = 1; $try -le 6; $try++) {
-        try {
-            $text = (Invoke-WebRequest 'https://focusguard.uk/updates/latest.json' -Headers @{ 'Cache-Control' = 'no-cache' }).Content
-            $feed = $text | ConvertFrom-Json -ErrorAction Stop
-            if ($feed.url) { return $feed }
-        } catch { $text = $_.Exception.Message }
-        Write-Host "NOTE  try $try`: the update feed answered: $(([string]$text).Substring(0, [Math]::Min(200, ([string]$text).Length)))"
-        Start-Sleep -Seconds 10
-    }
-    throw 'The update feed could not be read.'
-}
-$feed = Get-LiveFeed
-Write-Host "Live version: $($feed.version)"
+# .github/actions/live-version puts it in live/.
+if (-not (Test-Path live/live.zip)) { throw 'The live version is missing.' }
+Write-Host "Live version: $((Get-Content live/latest.json -Raw | ConvertFrom-Json).version)"
 $old = 'C:\fgold'
 New-Item -ItemType Directory -Force $old | Out-Null
-Invoke-WebRequest $feed.url -OutFile "$old\old.zip"
-Expand-Archive "$old\old.zip" "$old\files" -Force
+Expand-Archive live/live.zip "$old\files" -Force
 
 # An install from before the folder lock-down: Users could read the settings folder.
 $data = Join-Path $env:ProgramData 'FocusGuard'

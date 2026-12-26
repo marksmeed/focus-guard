@@ -136,6 +136,14 @@ public class AntivirusTests
     }
 
     [Fact]
+    public void WhatMayBeStoppingFocusGuardIsNamedWhenKnown()
+    {
+        Assert.Equal("Security software", Antivirus.MayBlock(Array.Empty<string>()));
+        Assert.Equal("ESET", Antivirus.MayBlock(new[] { "eset" }));
+        Assert.Equal("ESET or Malwarebytes", Antivirus.MayBlock(new[] { "eset", "malwarebytes" }));
+    }
+
+    [Fact]
     public void EveryCompanyIsAlsoLeftOpen() =>
         Assert.All(Antivirus.Products.SelectMany(p => p.Companies), c => Assert.Contains(c, KnownPrograms.BuiltIn.Security));
 }
