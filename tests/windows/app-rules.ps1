@@ -14,8 +14,8 @@ $Build = (Resolve-Path $Build).Path
 function Check([string] $name, [bool] $ok, [string] $detail = '') {
     if ($ok) { Write-Host "PASS  $name $detail" } else { Write-Host "FAIL  $name $detail"; $script:failures += $name }
 }
-function Send([hashtable] $request) {
-    $request.pin = '4821'
+function Send([hashtable] $request, [switch] $NoPin) {
+    if (-not $NoPin) { $request.pin = '4821' }
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
     $pipe.Connect(10000)
     try {
@@ -81,10 +81,8 @@ Check 'on: Windows then refuses to start it' ($took -ne '') $took
 Check 'an app with no rule starts' ((Try-Start $free) -eq 0)
 Check "Windows' own programs start" ((Try-Start "$env:WINDIR\System32\ping.exe") -eq 0)
 Check 'the Parent panel names it' ((Note) -like '*blocked*') (Note)
-$open = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut); $open.Connect(10000)
-$w = New-Object System.IO.StreamWriter($open); $w.AutoFlush = $true; $w.WriteLine('{"command":"status"}')
-$plain = (New-Object System.IO.StreamReader($open)).ReadLine(); $open.Dispose()
-Check 'without the PIN nothing says how it is going' ($plain -like '*stopAppsOpening*' -and $plain -notlike '*appRulesNote*' -and $plain -notlike "*Windows won't open*")
+$plain = (Send @{ command = 'status' } -NoPin) | ConvertTo-Json -Depth 20 -Compress
+Check 'without the PIN nothing says how it is going' ($plain -like '*stopAppsOpening*' -and $plain -notlike '*appRulesNote*' -and $plain -notlike "*Windows won't open*") "$("$plain".Length) characters of status"
 Start-Sleep 3
 $activity = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*Windows didn't let it open*" }
 Check 'Activity says Windows refused it' ($null -ne $activity) "$(@($activity).Count) entries"
