@@ -12,8 +12,12 @@
   FocusGuard-Setup.exe with a version above that inside.
 .PARAMETER Released
   Build is as released. Then Firefox has to refuse the extension, and FocusGuard has to close that Firefox.
+.PARAMETER Signed
+  Build is as released and has the extension signed by Mozilla, and Firefox is the ordinary one. Real websites are looked at too.
+.PARAMETER Old
+  With Signed: a Firefox from before version 140, which can't use the extension.
 #>
-param([Parameter(Mandatory)] [string] $Build, [Parameter(Mandatory)] [string] $Firefox, [string] $Newer, [string] $Setup, [switch] $Released)
+param([Parameter(Mandatory)] [string] $Build, [Parameter(Mandatory)] [string] $Firefox, [string] $Newer, [string] $Setup, [switch] $Released, [switch] $Signed, [string] $Old)
 
 $ErrorActionPreference = 'Stop'
 $pin = '4821'; $port = 8123; $failed = 0
@@ -46,6 +50,18 @@ function TabNames {
     $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
     @([System.Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle).FindAll('Descendants', $tab) | ForEach-Object { $_.Current.Name })
 }
+# What is in the address bar, and the words on the page.
+function Elements([string] $kind) {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $window = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    if (-not $window) { return @() }
+    $is = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::$kind)
+    @([System.Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle).FindAll('Descendants', $is))
+}
+function Address {
+    foreach ($box in Elements 'Edit') { if ($box.Current.AutomationId -eq 'urlbar-input' -or $box.Current.Name -match 'enter address') { return $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } }
+}
+function Words { (Elements 'Text' | ForEach-Object { $_.Current.Name } | Where-Object { $_.Trim() }) -join ' | ' }
 function Check([string] $what, [int] $seconds, [scriptblock] $test) {
     $watch = [Diagnostics.Stopwatch]::StartNew()
     do {
@@ -104,15 +120,16 @@ from http.server import *
 class H(BaseHTTPRequestHandler):
     def do_GET(self):
         host = self.headers['Host'].split(':')[0]
-        body = ('<title>Real ' + host + '</title><h1>' + host + '</h1>').encode()
+        article = '<article>' + '<p>Some words to read, enough of them for reader view to take this as an article, and then a few more.</p>' * 20 + '</article>'
+        body = ('<title>Real ' + host + '</title><h1>' + host + '</h1>' + (article if 'article' in self.path else '')).encode()
         self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
     def log_message(self, *a): pass
 ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
 "@ | Set-Content $server
 Start-Process python "`"$server`"" -WindowStyle Hidden
 
-# This PC has settings of its own for Firefox, which have to be left alone. The first lets this Firefox take the extension
-# before Mozilla has signed it.
+# This PC has settings of its own for Firefox, which have to be left alone. The first lets the Firefox for companies take the
+# extension before Mozilla has signed it. The ordinary one never does.
 $signing = "$policies\Preferences\xpinstall.signatures.required"
 New-Item $signing -Force | Out-Null
 Set-ItemProperty $signing -Name Value -Value 0 -Type DWord
@@ -121,7 +138,7 @@ Set-ItemProperty $signing -Name Status -Value 'locked'
 Set-ItemProperty $policies -Name DisableTelemetry -Value 1 -Type DWord
 Set-ItemProperty $policies -Name DisableDeveloperTools -Value 0 -Type DWord
 
-if (-not $Released) { [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_UNSIGNED', '1', 'Machine'); $env:FOCUSGUARD_TEST_UNSIGNED = '1' }
+if (-not $Released -and -not $Signed) { [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_UNSIGNED', '1', 'Machine'); $env:FOCUSGUARD_TEST_UNSIGNED = '1' }
 & (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
 Start-Sleep 5
 Write-Host "Firefox $((Get-Item $Firefox).VersionInfo.ProductVersion)"
@@ -306,6 +323,77 @@ Check 'On again: the extension is back' 40 { Shows 'other.test is blocked' }
 Open "http://school.test:$port/"
 Check 'On again: allowed websites open' 20 { Shows 'Real school.test' }
 CloseFirefox
+
+if ($Signed) {
+    Open "about:reader?url=$([uri]::EscapeDataString("http://school.test:$port/article"))"
+    Start-Sleep 6
+    Check 'Reader view: an allowed page opens' 20 { (Words) -match 'enough of them for reader view' }
+    Open "about:reader?url=$([uri]::EscapeDataString("http://other.test:$port/article"))"
+    Check 'Reader view: a page on no list is blocked' 20 { Shows 'other.test is blocked' }
+
+    # The real websites. A search website can show this machine a robot check, but its address then still has the search in it.
+    foreach ($site in 'google.com', 'bing.com', 'duckduckgo.com', 'youtube.com') { Send @{ command = 'setSiteGroup'; site = $site; group = 'Always' } | Out-Null }
+    Start-Sleep 3
+    foreach ($search in @('Google', 'https://www.google.com/search?q=flowers', 'safe(=|%3D)active'), @('Bing', 'https://www.bing.com/search?q=flowers', 'adlt=strict'), @('DuckDuckGo', 'https://duckduckgo.com/?q=flowers', 'kp=1')) {
+        Open $search[1]
+        Start-Sleep 8
+        Check "Safe search: $($search[0])" 20 { (Address) -match $search[2] }
+        Write-Host "      $(Title) at $(Address)"
+        Shot "search-$($search[0])"
+    }
+    Open 'https://www.youtube.com/check_content_restrictions'
+    Start-Sleep 10
+    Check 'YouTube gets the setting that keeps restricted mode on' 20 { (Words) -match 'HTTP header.{0,80}(Moderate|restricted)' }
+    Write-Host "      $(Title): $(Words)"
+    Shot 'youtube'
+
+    # Two at once: each is judged by itself, also when one was opened from the other.
+    Add-Type @"
+using System; using System.ComponentModel; using System.Runtime.InteropServices;
+public static class From {
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Info { public int cb; public string a, b, c; public int d, e, f, g, h, i, j, k; public short l, m; public IntPtr n, o, p, q, list; }
+    [StructLayout(LayoutKind.Sequential)] struct Made { public IntPtr process, thread; public int pid, tid; }
+    [DllImport("kernel32", SetLastError = true)] static extern IntPtr OpenProcess(uint access, bool inherit, int pid);
+    [DllImport("kernel32", SetLastError = true)] static extern bool InitializeProcThreadAttributeList(IntPtr list, int count, int flags, ref IntPtr size);
+    [DllImport("kernel32", SetLastError = true)] static extern bool UpdateProcThreadAttribute(IntPtr list, uint flags, IntPtr which, IntPtr value, IntPtr size, IntPtr a, IntPtr b);
+    [DllImport("kernel32", SetLastError = true, CharSet = CharSet.Unicode)] static extern bool CreateProcessW(string app, System.Text.StringBuilder line, IntPtr a, IntPtr b, bool inherit, uint flags, IntPtr env, string dir, ref Info info, out Made made);
+    public static int Start(int parent, string line) {
+        var size = IntPtr.Zero;
+        InitializeProcThreadAttributeList(IntPtr.Zero, 1, 0, ref size);
+        var list = Marshal.AllocHGlobal(size);
+        var value = Marshal.AllocHGlobal(IntPtr.Size);
+        var owner = OpenProcess(0x80, false, parent);
+        if (owner == IntPtr.Zero) throw new Win32Exception();
+        Marshal.WriteIntPtr(value, owner);
+        if (!InitializeProcThreadAttributeList(list, 1, 0, ref size) || !UpdateProcThreadAttribute(list, 0, (IntPtr)0x20000, value, (IntPtr)IntPtr.Size, IntPtr.Zero, IntPtr.Zero)) throw new Win32Exception();
+        var info = new Info { cb = Marshal.SizeOf(typeof(Info)), list = list };
+        Made made;
+        if (!CreateProcessW(null, new System.Text.StringBuilder(line), IntPtr.Zero, IntPtr.Zero, false, 0x80000, IntPtr.Zero, null, ref info, out made)) throw new Win32Exception();
+        return made.pid;
+    }
+}
+"@
+    function Windows([string] $exe) { @(Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.Path -eq $exe }) }
+    Send @{ command = 'setAppGroup'; exePath = $Old; group = 'Always' } | Out-Null
+    Open "http://school.test:$port/"
+    Check 'Two at once: the first is open' 30 { Shows 'Real school.test' }
+    $first = (Windows $Firefox)[0].Id
+    $firstProfile = $profileDir
+    NewProfile
+    [From]::Start($first, "`"$Firefox`" -no-remote -profile `"$profileDir`" http://other.test:$port/") | Out-Null
+    Check 'Two at once: the rules work in the second' 40 { (Windows $Firefox).MainWindowTitle -like 'other.test is blocked*' }
+    Start-Sleep 40
+    Check 'Two at once: both stay open' 1 { (Windows $Firefox).Count -eq 2 }
+    Windows $Firefox | Where-Object Id -ne $first | Stop-Process -Force
+    NewProfile
+    [From]::Start($first, "`"$Old`" -no-remote -profile `"$profileDir`" http://school.test:$port/") | Out-Null
+    Check 'Two at once: one too old for the extension opens' 40 { Windows $Old }
+    Write-Host "      it is $((Get-Item $Old).VersionInfo.ProductVersion), from $((Get-CimInstance Win32_Process -Filter "ParentProcessId=$first and Name='firefox.exe'" | Where-Object ExecutablePath -eq $Old).ProcessId)"
+    Check 'Two at once: it is closed' 60 { -not (Windows $Old) }
+    Check 'Two at once: the first stays open' 1 { (Windows $Firefox).Id -contains $first }
+    $script:profileDir = $firstProfile
+    CloseFirefox
+}
 
 ServiceLog
 if ($failed) { Write-Host "$failed failed"; exit 1 }
