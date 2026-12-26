@@ -1262,7 +1262,7 @@ public sealed class PipeServer : BackgroundService
         {
             Ok = true, FirefoxSearch = _runtime.FirefoxSearch,
             Verdicts = request.Command == IpcCommands.FirefoxTabs
-                ? _runtime.Firefox.Report(firefox, session, pages, (request.BackgroundSites ?? new()).Where(SiteNames.IsPage).ToList(), request.Searches ?? new(), Environment.TickCount64)
+                ? _runtime.Firefox.Report(firefox, session, pages, (request.BackgroundSites ?? new()).Where(SiteNames.IsPage).ToList(), request.Searches ?? new(), Environment.TickCount64, SiteNames.IsPage(request.FirefoxFront) ? request.FirefoxFront : null)
                 : pages.Take(1).Select(p => _runtime.FirefoxAllows(p, TrustedClock.Now) is var allowed ? new SiteVerdict(p, allowed, !allowed) : null!).ToList(),
         };
     }

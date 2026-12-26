@@ -130,12 +130,13 @@ public class FirefoxTests
     {
         var asked = new List<IpcRequest>();
         var link = Link(_ => new() { Ok = true, FirefoxSearch = new(true, false), Verdicts = new() { new("game.org/play", false, true), new("school.org", true, false), new("soon.org", false, false) } }, asked);
-        var answer = await link.AnswerAsync(new() { Tabs = new() { new("https://game.org/play?level=2", true), new("https://school.org/", false), new("https://soon.org/", true), new("about:blank", true), new("moz-extension://5f2c/x.html", false) } });
+        var answer = await link.AnswerAsync(new() { Tabs = new() { new("https://game.org/play?level=2", true), new("https://school.org/", false), new("https://soon.org/", true, Front: true), new("about:blank", true), new("moz-extension://5f2c/x.html", false) } });
         Assert.Equal(new[] { 0 }, answer!.Close); // By their place in the list.
         Assert.Equal(new[] { 1 }, answer.Open);
         Assert.True(answer.SafeSearch!.Value);
         Assert.Equal(new[] { "game.org/play", "soon.org" }, asked.Single().Sites);
         Assert.Equal(new[] { "school.org", "extension-pages.local" }, asked.Single().BackgroundSites);
+        Assert.Equal("soon.org", asked.Single().FirefoxFront);
     }
 
     [Fact]
@@ -251,6 +252,16 @@ public class FirefoxTests
         Assert.Equal(job, FirefoxWatch.IsNotABrowser(parts));
         // With a window it's a browser, whatever it was started with.
         Assert.Single(FirefoxWatch.BrowsersIn(new[] { new FirefoxProcess(10, 5, null, parts, true, null) }));
+    }
+
+    [Fact]
+    public void KnowsThePageInFront()
+    {
+        var pages = new FirefoxPages();
+        pages.Report(10, 1, new() { "game.org", "school.org" }, new(), new(), 1000, "school.org");
+        Assert.Equal("school.org", pages.PageInFront(10, 2000));
+        Assert.Null(pages.PageInFront(20, 2000));
+        Assert.Null(pages.PageInFront(10, 9000));
     }
 
     [Fact]

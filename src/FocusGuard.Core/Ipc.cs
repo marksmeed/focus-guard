@@ -247,6 +247,8 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For FirefoxTabs: the page in front, among those in Sites.</summary>
+    public string? FirefoxFront { get; init; }
     /// <summary>For SitesOpen: processes with a Firefox window. Their pages come from Firefox's extension.</summary>
     public List<int>? FirefoxWindows { get; init; }
     /// <summary>For DeleteSiteVisits.</summary>

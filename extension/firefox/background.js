@@ -79,10 +79,11 @@ browser.webRequest.onBeforeSendHeaders.addListener(({ requestHeaders }) =>
 async function look() {
   const [tabs, windows, newTab] = await Promise.all([browser.tabs.query({}), browser.windows.getAll(), browser.browserSettings.newTabPageOverride.get({}).catch(() => ({}))]);
   const minimised = new Set(windows.filter(w => w.state === 'minimized').map(w => w.id));
+  const inFront = windows.find(w => w.focused)?.id;
   const pages = tabs.map(tab => ({ tab, url: addressOf(tab.url ?? '') }))
     // Many people have a new tab page that comes from an extension. That's not a page someone went to.
     .filter(({ tab, url }) => /^(https?|file|data|blob|view-source|moz-extension):/i.test(url) && tab.url !== newTab.value);
-  const answer = await ask({ tabs: pages.map(({ tab, url }) => ({ url: toAsk(url), showing: (tab.active && !minimised.has(tab.windowId)) || (tab.audible === true && !tab.mutedInfo?.muted) })) });
+  const answer = await ask({ tabs: pages.map(({ tab, url }) => ({ url: toAsk(url), showing: (tab.active && !minimised.has(tab.windowId)) || (tab.audible === true && !tab.mutedInfo?.muted), front: tab.active && tab.windowId === inFront })) });
   if (!answer) return;
   safeSearch = answer.safeSearch === true;
   // The answer names the pages by their place in the list.

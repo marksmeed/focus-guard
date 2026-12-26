@@ -129,7 +129,8 @@ public sealed record FirefoxQuestion
 }
 
 /// <param name="Showing">It's in front in its window, or playing sound.</param>
-public sealed record FirefoxTab(string Url, bool Showing);
+/// <param name="Front">It's the page in the window being used, if that is Firefox's.</param>
+public sealed record FirefoxTab(string Url, bool Showing, bool Front = false);
 
 public sealed record FirefoxAnswer
 {
@@ -195,12 +196,13 @@ public sealed class FirefoxLink
     {
         if (question.Tabs is { } tabs)
         {
-            var pages = tabs.Select((t, place) => (t.Url, t.Showing, Place: place, Page: PageOf(t.Url))).Where(t => t.Page is not null).ToList();
+            var pages = tabs.Select((t, place) => (t.Url, t.Showing, t.Front, Place: place, Page: PageOf(t.Url))).Where(t => t.Page is not null).ToList();
             var showing = pages.Where(p => p.Showing).ToList();
             var reply = await _send(new IpcRequest
             {
                 Command = IpcCommands.FirefoxTabs, Sites = showing.Select(p => p.Page!).Distinct().ToList(),
                 BackgroundSites = pages.Where(p => !p.Showing).Select(p => p.Page!).Distinct().ToList(),
+                FirefoxFront = pages.FirstOrDefault(p => p.Front).Page,
                 Searches = showing.Select(p => SearchWords.FromAddress(p.Url)).OfType<SiteSearch>().Distinct().ToList(),
             });
             if (!reply.Ok) return null;
@@ -263,18 +265,18 @@ public sealed class FirefoxPages
     /// <summary>The extension reports every second and a half.</summary>
     private const long Fresh = 6000;
     private readonly object _gate = new();
-    private readonly Dictionary<int, (int Session, long At, List<string> Showing, List<string> Background, List<SiteSearch> Searches)> _open = new();
+    private readonly Dictionary<int, (int Session, long At, List<string> Showing, List<string> Background, List<SiteSearch> Searches, string? Front)> _open = new();
     private readonly Dictionary<int, (long At, Dictionary<string, SiteVerdict> Verdicts)> _decided = new();
 
     /// <param name="firefox">The process the extension runs in.</param>
     /// <param name="tick">Milliseconds since the PC started.</param>
     /// <returns>What was last decided about these pages.</returns>
-    public List<SiteVerdict> Report(int firefox, int session, List<string> showing, List<string> background, List<SiteSearch> searches, long tick)
+    public List<SiteVerdict> Report(int firefox, int session, List<string> showing, List<string> background, List<SiteSearch> searches, long tick, string? front = null)
     {
         lock (_gate)
         {
             foreach (var old in _open.Where(o => tick - o.Value.At > 60_000).Select(o => o.Key).ToList()) _open.Remove(old);
-            _open[firefox] = (session, tick, showing, background, searches);
+            _open[firefox] = (session, tick, showing, background, searches, front);
             if (!_decided.TryGetValue(session, out var last) || tick - last.At > Fresh) return new();
             return showing.Concat(background).Distinct().Select(p => last.Verdicts.GetValueOrDefault(p)).OfType<SiteVerdict>().ToList();
         }
@@ -292,6 +294,12 @@ public sealed class FirefoxPages
     public void Decided(int session, IEnumerable<SiteVerdict> verdicts, long tick)
     {
         lock (_gate) _decided[session] = (tick, verdicts.GroupBy(v => v.Page).ToDictionary(g => g.Key, g => g.First()));
+    }
+
+    /// <summary>The page in front in this Firefox, or null. Whether its window is the one being used is for the tray to say.</summary>
+    public string? PageInFront(int firefox, long tick)
+    {
+        lock (_gate) return _open.TryGetValue(firefox, out var o) && tick - o.At <= Fresh ? o.Front : null;
     }
 
     private readonly Dictionary<int, HashSet<int>> _windows = new();
