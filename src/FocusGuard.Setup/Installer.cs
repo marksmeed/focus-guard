@@ -9,7 +9,9 @@ using System.Reflection;
 using System.ServiceProcess;
 using System.Text.RegularExpressions;
 using System.Threading;
+using FocusGuard.Core;
 using Microsoft.Win32;
+using FocusGuard.Service;
 
 namespace FocusGuard.Setup;
 
@@ -26,8 +28,9 @@ internal enum PcState
 
 internal sealed class InstallOptions
 {
-    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null, bool sendUnknown = false)
+    public InstallOptions(string pin, string? childAccount, bool startBlocking, bool harden, string? parentEmail = null, bool sendUnknown = false, bool sendSites = false)
     {
+        SendSites = sendSites;
         SendUnknown = sendUnknown;
         ParentEmail = parentEmail;
         Pin = pin;
@@ -42,6 +45,8 @@ internal sealed class InstallOptions
     public bool StartBlocking { get; }
     /// <summary>The parent said yes to sending the names of unknown programs.</summary>
     public bool SendUnknown { get; }
+    /// <summary>The parent said yes to sending the names of unknown websites.</summary>
+    public bool SendSites { get; }
     public bool Harden { get; }
     public string? ParentEmail { get; }
 }
@@ -49,7 +54,16 @@ internal sealed class InstallOptions
 /// <summary>A reply from the FocusGuard service.</summary>
 internal sealed class ServiceReply
 {
-    public ServiceReply(bool ok, string? error) { Ok = ok; Error = error; }
+    public ServiceReply(bool ok, string? error, bool answered = true, bool dropped = false, bool paused = false)
+    {
+        Ok = ok; Error = error; Answered = answered; Dropped = dropped; Paused = paused;
+    }
+
+    public bool Answered { get; }
+    /// <summary>The service took the request, and closed the connection without a reply.</summary>
+    public bool Dropped { get; }
+    /// <summary>FocusGuard says it is paused. Only a reply to "status" tells.</summary>
+    public bool Paused { get; }
     public bool Ok { get; }
     public string? Error { get; }
 }
@@ -287,10 +301,19 @@ internal sealed class Installer
 
     public void Install(InstallOptions options, bool keepExistingSettings)
     {
-        Step("Copying FocusGuard into Program Files…");
-        UnlockProgramDir();
-        Directory.CreateDirectory(InstallDir);
-        ExtractPayload(InstallDir);
+        using (var payload = Payload.Open())
+        {
+            Step("Copying FocusGuard into Program Files…");
+            StopTray();
+            EndLeftOver();
+            UnlockProgramDir();
+            try { UpdateFiles.Put(payload.Files, payload.Write, InstallDir); }
+            catch (UpdateFiles.BlockedException blocked)
+            {
+                throw new InvalidOperationException("FocusGuard didn’t install, because another program stopped " + Names(blocked) +
+                    " from being replaced." + Advice, blocked);
+            }
+        }
         CopySetupIn();
 
         if (keepExistingSettings && (File.Exists(ConfigPath) || SettingsCopyExists()))
@@ -311,6 +334,7 @@ internal sealed class Installer
             if (options.ParentEmail is { Length: > 0 } email) args += $" --email \"{email.Replace("\"", "")}\"";
             args += options.StartBlocking ? " --enabled" : " --learn";
             args += options.SendUnknown ? " --send-unknown yes" : " --send-unknown no";
+            args += options.SendSites ? " --send-sites yes" : " --send-sites no";
             if (options.Harden) args += " --harden";
             if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }
@@ -336,37 +360,331 @@ internal sealed class Installer
 
     public void Update(string pin)
     {
+        // Read through before anything is stopped, so a damaged Setup changes nothing.
+        using var payload = Payload.Open();
+        // A new name each time. What goes back from it is checked against what is noted in memory.
+        var oldFilesDir = InstallDir + " Previous " + Guid.NewGuid().ToString("N");
+        try { Replace(pin, payload, oldFilesDir); }
+        finally { TryDelete(oldFilesDir); }
+    }
+
+    /// <summary>The new version's files, straight from this Setup: they are never in a folder where they could be changed first.</summary>
+    private sealed class Payload : IDisposable
+    {
+        private readonly ZipArchive _zip;
+        private readonly Dictionary<string, ZipArchiveEntry> _entries = new(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>Each file's path in the program folder and its SHA-256.</summary>
+        public Dictionary<string, byte[]> Files { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        private Payload(Stream stream)
+        {
+            _zip = new ZipArchive(stream, ZipArchiveMode.Read);
+            var root = Path.GetFullPath(InstallDir) + Path.DirectorySeparatorChar;
+            foreach (var entry in _zip.Entries.Where(e => !string.IsNullOrEmpty(e.Name)))
+            {
+                var target = Path.GetFullPath(Path.Combine(root, entry.FullName));
+                if (!target.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue; // Never outside the program folder.
+                var path = target.Substring(root.Length);
+                using var file = entry.Open();
+                using var sha = System.Security.Cryptography.SHA256.Create();
+                Files[path] = sha.ComputeHash(file);
+                _entries[path] = entry;
+            }
+        }
+
+        public static Payload Open() => new(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")
+            ?? throw new FileNotFoundException("This Setup doesn't contain FocusGuard. Download it again."));
+
+        public void Write(string path, string target) => _entries[path].ExtractToFile(target, overwrite: true);
+        public void Dispose() => _zip.Dispose();
+    }
+
+    private void Replace(string pin, Payload payload, string oldFilesDir)
+    {
+        WaitForOwnUpdate();
         Step("Asking FocusGuard to pause for the update…");
         var reply = Send("maintenance", pin, 15);
-        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        if (!reply.Answered)
+        {
+            StartStopped();
+            reply = Send("maintenance", pin, 15);
+        }
+        if (reply.Dropped) FinishPause(pin);
+        else if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
         Thread.Sleep(4000); // Let both watchdogs see maintenance mode.
 
-        Step("Stopping FocusGuard…");
-        StopTray();
-        StopService(GuardName);
-        StopService(EnforcerName);
-        Thread.Sleep(1500);
+        Exception? failed = null;
+        var whole = true; // The program folder holds one version, not parts of two.
+        try
+        {
+            WaitForOwnUpdate(); // One can have started just before the pause.
+            Step("Stopping FocusGuard…");
+            StopTray();
+            StopService(GuardName);
+            StopService(EnforcerName);
+            Thread.Sleep(1500);
+            EndLeftOver();
 
-        Step("Copying the new version…");
-        UnlockProgramDir();
-        ExtractPayload(InstallDir);
-        CopySetupIn();
+            Step("Copying the new version…");
+            UnlockProgramDir();
+            var oldFiles = UpdateFiles.In(InstallDir);
+            UpdateFiles.Copy(oldFiles, InstallDir, oldFilesDir);
+            whole = false;
+            try
+            {
+                UpdateFiles.Put(payload.Files, payload.Write, InstallDir);
+                whole = true;
+            }
+            catch (Exception)
+            {
+                Step("Putting the old version back…");
+                UpdateFiles.Copy(oldFiles, oldFilesDir, InstallDir);
+                whole = true;
+                throw;
+            }
+            CopySetupIn();
+        }
+        catch (Exception ex)
+        {
+            failed = ex;
+        }
 
+        // Parts of two versions may not work together. The startup check has a whole one, and uses it once the pause is over.
+        if (!whole)
+        {
+            LockServices();
+            throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + Advice, failed);
+        }
+
+        // Whichever version is there now, FocusGuard has to run again.
         Step("Starting FocusGuard again…");
-        StartService(EnforcerName);
-        StartService(GuardName);
+        try
+        {
+            StartService(EnforcerName);
+            StartService(GuardName);
+        }
+        catch (Exception ex) when (failed is not null)
+        {
+            Step($"Note: FocusGuard didn't start ({ex.Message}).");
+        }
+        if (failed is not null) LockServices();
         Thread.Sleep(2000);
         reply = Send("endMaintenance", pin);
         if (!reply.Ok) Step("Note: maintenance mode ends by itself within 15 minutes.");
-        RegisterInAppsList();
         StartTray();
+        if (failed is UpdateFiles.BlockedException blocked)
+            throw new InvalidOperationException("The update didn’t install, because another program stopped " +
+                Names(blocked) + " from being replaced. The version you had is still there." + Advice, blocked);
+        if (failed is not null) throw new InvalidOperationException($"The update didn’t install: {failed.Message}", failed);
+        RegisterInAppsList();
         Step("Done. Your settings and apps list are unchanged.");
+    }
+
+    private static string Advice => $" {AntivirusHere() ?? "Security software"} can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
+
+    /// <summary>The antivirus on this PC by the name it gives Windows, leaving out Windows' own, and one that is on first. Only for a message.</summary>
+    private static string? AntivirusHere() =>
+        PcFactsReader.Antivirus()?.Where(a => a.Name.IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0)
+            .OrderBy(a => a.State == "on" ? 0 : 1).Select(a => a.Name).FirstOrDefault();
+
+    private static string Names(UpdateFiles.BlockedException blocked) =>
+        string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f)));
+
+    /// <summary>
+    /// Ends a FocusGuard program that still runs from the program folder after it was asked to stop, such as one that
+    /// hangs. It would keep its own file in use, so that it couldn't be replaced.
+    /// </summary>
+    private void EndLeftOver()
+    {
+        var program = InstallDir + Path.DirectorySeparatorChar;
+        // The services run as SYSTEM, and Windows only lets an administrator end those with this right turned on.
+        try { Process.EnterDebugMode(); }
+        catch (System.ComponentModel.Win32Exception ex) { Step($"Note: Setup may not end what hangs ({ex.Message})."); }
+        try
+        {
+            foreach (var name in new[] { "FocusGuard.Service", "FocusGuard.Tray" })
+                foreach (var p in Process.GetProcessesByName(name))
+                    using (p)
+                    {
+                        if (PathOf(p.Id)?.StartsWith(program, StringComparison.OrdinalIgnoreCase) != true) continue;
+                        try
+                        {
+                            if (p.WaitForExit(5000)) continue;
+                            p.Kill();
+                            Step($"Note: {name} was still running, so Setup ended it.");
+                            p.WaitForExit(5000);
+                        }
+                        catch (InvalidOperationException) { /* closed already */ }
+                        catch (System.ComponentModel.Win32Exception ex) { Step($"Note: {name} is still running, and Setup couldn't end it ({ex.Message})."); }
+                    }
+        }
+        finally
+        {
+            try { Process.LeaveDebugMode(); } catch (System.ComponentModel.Win32Exception) { /* it wasn't on */ }
+        }
+    }
+
+    /// <summary>FocusGuard may be installing an update itself. Two at once would leave parts of both.</summary>
+    private void WaitForOwnUpdate()
+    {
+        for (var waited = 0; IsUpdatingItself(); waited++)
+        {
+            if (waited == 0) Step("FocusGuard is installing an update itself. Waiting for it to finish…");
+            if (waited >= 300) throw new InvalidOperationException("FocusGuard is still installing an update itself. Restart the PC, wait 10 minutes, and run Setup again if it is still needed.");
+            Thread.Sleep(2000);
+        }
+    }
+
+    private static bool IsUpdatingItself()
+    {
+        var updates = Path.Combine(DataDir, "updates") + Path.DirectorySeparatorChar;
+        var found = false;
+        foreach (var p in Process.GetProcessesByName("FocusGuard.Service"))
+            using (p) found |= PathOf(p.Id)?.StartsWith(updates, StringComparison.OrdinalIgnoreCase) == true;
+        return found;
+    }
+
+    private static string? PathOf(int processId)
+    {
+        var handle = OpenProcess(0x1000 /* PROCESS_QUERY_LIMITED_INFORMATION */, false, processId);
+        if (handle == IntPtr.Zero) return null;
+        try
+        {
+            var path = new System.Text.StringBuilder(1024);
+            var length = path.Capacity;
+            return QueryFullProcessImageName(handle, 0, path, ref length) ? path.ToString() : null;
+        }
+        finally { CloseHandle(handle); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    private static extern IntPtr OpenProcess(int access, bool inherit, int processId);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true, CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, System.Text.StringBuilder path, ref int length);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>
+    /// Versions up to 0.9.5 can't finish a pause on a PC where they can't start Windows' own tools: they check the PIN and
+    /// pause, but then don't answer, and leave their services locked. Setup does the rest of it, and only if FocusGuard
+    /// says that it paused.
+    /// </summary>
+    private void FinishPause(string pin)
+    {
+        _lockAgain = !MayStop(EnforcerName);
+        if (!Send("status", "").Paused)
+            throw new InvalidOperationException("FocusGuard didn’t answer when Setup asked it to pause, so nothing was changed. Restart the PC and run Setup again.");
+        Step("FocusGuard paused but couldn’t get ready for the update. Setup is doing that…");
+        const string task = "FocusGuard Setup";
+        var file = InstallDir + " Task " + Guid.NewGuid().ToString("N") + ".xml";
+        try
+        {
+            var sc = Path.Combine(Environment.SystemDirectory, "sc.exe");
+            // Only the SYSTEM account may do this. The same permissions as the service gives itself for a pause.
+            var actions = string.Concat(new[] { EnforcerName, GuardName }.Select(name =>
+                $"<Exec><Command>{sc}</Command><Arguments>sdset {name} {OpenPermissions}</Arguments></Exec>"));
+            File.WriteAllText(file, $"""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+                  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+                  <Settings>
+                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+                  </Settings>
+                  <Actions Context="Author">{actions}</Actions>
+                </Task>
+                """, System.Text.Encoding.Unicode);
+            Run("schtasks.exe", $"/Create /TN \"{task}\" /XML \"{file}\" /F", mustSucceed: true);
+            Run("schtasks.exe", $"/Run /TN \"{task}\"", mustSucceed: true);
+            for (var waited = 0; waited < 30 && !(MayStop(EnforcerName) && MayStop(GuardName)); waited++) Thread.Sleep(1000);
+            if (!MayStop(EnforcerName) || !MayStop(GuardName)) throw new InvalidOperationException("Windows didn’t allow it.");
+        }
+        catch (Exception ex)
+        {
+            LockServices();
+            Send("endMaintenance", pin); // Nothing goes in, so blocking comes back now.
+            throw new InvalidOperationException("FocusGuard couldn’t get ready for the update, so nothing was changed." + Advice, ex);
+        }
+        finally
+        {
+            Run("schtasks.exe", $"/Delete /TN \"{task}\" /F");
+            try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* only the text above */ }
+        }
+    }
+
+    private bool _lockAgain;
+
+    /// <summary>After an update that didn't go in: the old version can't lock its services again, so Setup does, if it opened them.</summary>
+    private void LockServices()
+    {
+        if (!_lockAgain) return;
+        foreach (var name in new[] { EnforcerName, GuardName }) Run("sc.exe", $"sdset {name} {LockedPermissions}");
+    }
+
+    /// <summary>The same as ServiceSecurity.Hardened in the service.</summary>
+    private const string LockedPermissions =
+        "D:(A;;CCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCLCSWLOCRRC;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
+    /// <summary>The same as ServiceSecurity.Default in the service: Windows' usual permissions, so that Setup can stop it.</summary>
+    private const string OpenPermissions =
+        "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
+    /// <summary>Whether Windows would let Setup stop this service. It isn't stopped here.</summary>
+    private static bool MayStop(string name)
+    {
+        var manager = OpenSCManager(null, null, 0x1 /* SC_MANAGER_CONNECT */);
+        if (manager == IntPtr.Zero) return false;
+        var service = OpenService(manager, name, 0x20 /* SERVICE_STOP */);
+        if (service != IntPtr.Zero) CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        return service != IntPtr.Zero;
+    }
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    /// <summary>
+    /// FocusGuard isn't answering, and only it can check the PIN. Its startup check puts right what keeps it from running;
+    /// it runs every few minutes anyway, so this only asks for it now.
+    /// </summary>
+    private void StartStopped()
+    {
+        Step("FocusGuard isn’t answering. Starting it again, which can take a few minutes…");
+        try
+        {
+            StartService(EnforcerName); // Windows only lets Setup do this while FocusGuard is paused, such as after an update that failed.
+            StartService(GuardName);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or System.ServiceProcess.TimeoutException) { /* the startup check may manage */ }
+        Run("schtasks.exe", $"/Run /TN \"{StartupCheckName}\"");
+        for (var waited = 0; waited < 100; waited++)
+        {
+            Thread.Sleep(3000);
+            if (Send("status", "").Answered) return;
+        }
+        throw new InvalidOperationException("FocusGuard isn’t answering and couldn’t be started." + Advice);
     }
 
     public void Uninstall(string pin, bool keepSettings)
     {
         Step("Asking FocusGuard to pause so it can be removed…");
         var reply = Send("maintenance", pin, 30);
+        if (!reply.Answered)
+        {
+            StartStopped();
+            reply = Send("maintenance", pin, 30);
+        }
+        if (reply.Dropped)
+        {
+            Send("endMaintenance", pin); // It can have paused all the same.
+            throw new InvalidOperationException("FocusGuard couldn’t pause, so nothing was removed. Run this Setup again and choose Update, then remove FocusGuard." + Advice);
+        }
         if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
         Thread.Sleep(4000);
 
@@ -385,6 +703,7 @@ internal sealed class Installer
         if (File.Exists(service)) Run(service, "remove-website-rules");
         Registry.LocalMachine.DeleteSubKeyTree(UninstallKey, throwOnMissingSubKey: false);
         Thread.Sleep(2000);
+        EndLeftOver();
 
         Step("Deleting the program files…");
         UnlockProgramDir();
@@ -404,7 +723,9 @@ internal sealed class Installer
                 }
                 catch (Exception) { /* not there, or not allowed */ }
             }
+            SettingsLeft = SettingsCopyExists();
         }
+        DeleteHomeworkSignIns();
         // The services' Safe Mode entries go whether or not settings are kept.
         try
         {
@@ -428,7 +749,36 @@ internal sealed class Installer
         }
         catch (Exception) { /* not there, or not allowed */ }
         if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
+        else if (SettingsLeft) Step("FocusGuard has been removed, but Windows wouldn't delete a copy of its settings.");
         else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+    }
+
+    /// <summary>The sign-ins to homework websites, in each account's own folder. They go even when the settings are kept.</summary>
+    private void DeleteHomeworkSignIns()
+    {
+        try
+        {
+            using var hklm = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry64);
+            using var profiles = hklm.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList");
+            foreach (var sid in profiles?.GetSubKeyNames() ?? Array.Empty<string>())
+            {
+                using var profile = profiles!.OpenSubKey(sid);
+                if (profile?.GetValue("ProfileImagePath") is not string { Length: > 0 } home) continue;
+                var own = Path.Combine(Environment.ExpandEnvironmentVariables(home), "AppData", "Local", "FocusGuard");
+                var folder = Path.Combine(own, "Homework");
+                // A link here could point anywhere, and this runs as an administrator.
+                if (!Directory.Exists(folder) || new[] { own, folder }.Any(f => (File.GetAttributes(f) & FileAttributes.ReparsePoint) != 0)) continue;
+                // Its browser can take a few seconds to close after the tray has.
+                for (var tries = 0; tries < 10 && Directory.Exists(folder); tries++)
+                {
+                    if (tries > 0) Thread.Sleep(1000);
+                    try { Directory.Delete(folder, recursive: true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* in use, or not allowed */ }
+                }
+                if (Directory.Exists(folder)) NotDeleted.Add(folder);
+            }
+        }
+        catch (Exception) { /* Windows wouldn't say where the accounts are */ }
     }
 
     /// <summary>
@@ -548,19 +898,46 @@ internal sealed class Installer
         sc.WaitForStatus(ServiceControllerStatus.Running, TimeSpan.FromSeconds(45));
     }
 
-    private static void StopService(string name)
+    /// <summary>
+    /// Stops a service. One that hangs is ended instead. Windows starts an ended service again after a second, so it is
+    /// looked at again then. If nothing helps, copying says which file is in use.
+    /// </summary>
+    private void StopService(string name)
     {
-        if (!ServiceExists(name)) return;
+        for (var attempt = 0; attempt < 3; attempt++)
+        {
+            if (!ServiceExists(name) || TryStop(name)) return;
+            EndLeftOver();
+            Thread.Sleep(3000);
+        }
+    }
+
+    private static bool TryStop(string name)
+    {
         using var sc = new ServiceController(name);
-        if (sc.Status == ServiceControllerStatus.Stopped) return;
+        var limit = TimeSpan.FromSeconds(45);
         try
         {
-            if (sc.Status != ServiceControllerStatus.StopPending) sc.Stop();
-            sc.WaitForStatus(ServiceControllerStatus.Stopped, TimeSpan.FromSeconds(45));
+            if (sc.Status == ServiceControllerStatus.StartPending) sc.WaitForStatus(ServiceControllerStatus.Running, limit);
+            if (sc.Status is not (ServiceControllerStatus.Stopped or ServiceControllerStatus.StopPending))
+            {
+                // A service that works takes the request at once. Windows waits for one that hangs, on some PCs for
+                // minutes, so that wait is left behind; it ends when the service is ended.
+                var asked = System.Threading.Tasks.Task.Run(() =>
+                {
+                    using var own = new ServiceController(name);
+                    own.Stop();
+                });
+                if (!asked.Wait(TimeSpan.FromSeconds(20))) return false;
+            }
+            sc.WaitForStatus(ServiceControllerStatus.Stopped, limit);
+            return true;
         }
-        catch (InvalidOperationException)
+        // It hangs, or stopped by its own failure in between.
+        catch (Exception ex) when (ex is InvalidOperationException or AggregateException or System.ServiceProcess.TimeoutException)
         {
-            // Already stopping or stopped by its own failure; carry on.
+            try { sc.Refresh(); return sc.Status == ServiceControllerStatus.Stopped; }
+            catch (InvalidOperationException) { return false; }
         }
     }
 
@@ -632,13 +1009,15 @@ internal sealed class Installer
             var reader = new StreamReader(pipe);
             writer.WriteLine($"{{\"command\":\"{command}\",\"pin\":\"{pin}\",\"minutes\":{minutes}}}");
             var line = reader.ReadLine() ?? "";
-            if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true")) return new ServiceReply(true, null);
+            if (line.Length == 0) return new ServiceReply(false, "No reply from FocusGuard.", dropped: true);
+            if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true"))
+                return new ServiceReply(true, null, paused: Regex.IsMatch(line, "\"maintenanceUntil\"\\s*:\\s*\""));
             var error = Regex.Match(line, "\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
             return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusGuard.");
         }
         catch (Exception)
         {
-            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.");
+            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.", answered: false);
         }
     }
 
@@ -667,6 +1046,8 @@ internal sealed class Installer
 
     /// <summary>Folders that Windows wouldn't delete while removing FocusGuard.</summary>
     public List<string> NotDeleted { get; } = new();
+    /// <summary>A protected copy of the settings is still there after a removal that should have deleted it.</summary>
+    public bool SettingsLeft { get; private set; }
 
     private void DeleteOrNote(string dir)
     {

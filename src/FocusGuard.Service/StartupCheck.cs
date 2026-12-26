@@ -111,7 +111,10 @@ public static class StartupCheck
         log.LogWarning("FocusGuard isn't running and wasn't removed with the PIN; putting it back");
         try { RegistryAccess.OwnWhatIsMade(); }
         catch (System.ComponentModel.Win32Exception ex) { log.LogWarning(ex, "Could not make SYSTEM the owner of new files"); }
-        var files = PutFilesBack(log);
+        // Whatever happens to the files, the services are started: one file that is held shouldn't keep blocking off.
+        var files = false;
+        try { files = PutFilesBack(log); }
+        catch (Exception ex) { log.LogError(ex, "Could not put the program files back"); }
         AllowToStart(log);
 
         var services = false;
@@ -173,11 +176,11 @@ public static class StartupCheck
         Directory.CreateDirectory(ProgramFolder);
         ProgramFolderGuard.Lock(log, ProgramFolder);
         SetAside(extra, log);
-        foreach (var file in wrong)
+        try { UpdateFiles.Copy(wrong.ToDictionary(f => f.Path, f => Convert.FromHexString(f.Sha256)), RecoveryCopy.Folder, ProgramFolder, rounds: 10); }
+        catch (UpdateFiles.BlockedException ex)
         {
-            var target = Path.Combine(ProgramFolder, file.Path);
-            Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            File.Copy(Path.Combine(RecoveryCopy.Folder, file.Path), target, overwrite: true);
+            log.LogError(ex, "{Count} program files couldn't be put back", ex.Files.Count);
+            return ex.Files.Count < wrong.Count;
         }
         log.LogWarning("Put back {Count} of {All} program files, and set aside {Extra} others", wrong.Count, record.Files.Count, extra.Count);
         return true;

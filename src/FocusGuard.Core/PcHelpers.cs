@@ -5,7 +5,26 @@ namespace FocusGuard.Core;
 /// <param name="Publisher">The signer's certificate subject, only when the signature is valid. Null otherwise.</param>
 /// <param name="Details">The description, product name and original file name from the file's details, in one text.</param>
 /// <param name="HasBrowserEngine">Chrome's or Firefox's engine is in the program's folder or one folder below. Null when the folder can't be looked in.</param>
-public sealed record ProgramFacts(string? Publisher, string Details, bool? HasBrowserEngine = false);
+public sealed record ProgramFacts(string? Publisher, string Details, bool? HasBrowserEngine = false)
+{
+    private readonly bool? _engine = HasBrowserEngine;
+    /// <summary>Looks for the engine only when it is asked about: that reads the folder and every folder in it.</summary>
+    public Lazy<bool?>? Engine { get; init; }
+    public bool? HasBrowserEngine { get => Engine is { } look ? look.Value : _engine; init => _engine = value; }
+}
+
+/// <summary>What a program's own file says about it, empty for what it leaves out.</summary>
+public sealed record OwnWords(string Description, string Product, string Original, string Internal, string Version = "")
+{
+    /// <summary>All but the version as one text, empty when there are none.</summary>
+    public string Details => new[] { Description, Product, Original, Internal } is var all && all.Any(w => w.Length > 0) ? string.Join(" | ", all) : "";
+    /// <summary>The name it gives itself.</summary>
+    public string? Name => NameIn(Description, Product);
+
+    /// <summary>The description, or else the product's name.</summary>
+    public static string? NameIn(string? description, string? product) =>
+        !string.IsNullOrWhiteSpace(description) ? description.Trim() : string.IsNullOrWhiteSpace(product) ? null : product.Trim();
+}
 
 /// <summary>What <see cref="PcHelpers"/> needs to ask Windows about programs.</summary>
 /// <param name="Facts">Reads a file's signer and details. Slow, so only asked for programs already in a maker's folder.</param>
@@ -43,14 +62,26 @@ public static class PcHelpers
             return lookup.PackageFolder(package) is { } folder &&
                    fullPath.Replace('/', '\\').StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
+        return IsBy(KnownPrograms.Current.Makers, fullPath, folders, lookup);
+    }
+
+    /// <summary>
+    /// True for an app on FocusGuard's list that may stay open though the PC doesn't need it. Unlike a helper, the web pages
+    /// it shows are only left open when a parent's own rule allows it.
+    /// </summary>
+    public static bool IsOpenApp(string fullPath, SystemFolders folders, ProgramLookup lookup) => IsBy(KnownPrograms.Current.Apps, fullPath, folders, lookup);
+
+    private static bool IsBy(List<KnownMaker> list, string fullPath, SystemFolders folders, ProgramLookup lookup)
+    {
         if (BelowProgramFiles(fullPath, folders) is not { } below) return false;
-        var makers = KnownPrograms.Current.Makers.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
+        var makers = list.Where(m => below.StartsWith(m.Folder, StringComparison.OrdinalIgnoreCase)).ToList();
         if (makers.Count == 0) return false;
-        var (publisher, details, isBrowser) = lookup.Facts(fullPath);
-        if (publisher is null || isBrowser is not false) return false;
+        var facts = lookup.Facts(fullPath);
+        if (facts is not { Publisher: { } publisher, Details: var details }) return false;
         var file = below[(below.LastIndexOf('\\') + 1)..];
         if (OrdinaryApps.Any(a => IsIn(details, a) || IsIn(file, a))) return false;
-        return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d))));
+        return makers.Any(m => m.Companies.Any(c => Signers.IsBy(publisher, c)) && (m.Details is null || m.Details.Any(d => Has(details, d)))) &&
+               facts.HasBrowserEngine is false;
     }
 
     /// <summary>
@@ -81,9 +112,9 @@ public static class PcHelpers
         (p.Name.EndsWith('.') ? name.StartsWith(p.Name, StringComparison.OrdinalIgnoreCase)
                               : string.Equals(name, p.Name, StringComparison.OrdinalIgnoreCase)));
 
-    /// <summary>True for a helper that people open themselves, such as Snipping Tool. Those stay on the apps list.</summary>
-    public static bool IsShown(string fullPath, SystemFolders folders) =>
-        PackageOf(fullPath, folders)?.Split('_') is { } parts && Listed(parts[0], parts[4])?.Show == true;
+    /// <summary>True for one left open that people open themselves, such as Snipping Tool or Microsoft Access. Those stay on the apps list.</summary>
+    public static bool IsShown(string fullPath, SystemFolders folders, ProgramLookup lookup) =>
+        PackageOf(fullPath, folders)?.Split('_') is { } parts ? Listed(parts[0], parts[4])?.Show == true : IsOpenApp(fullPath, folders, lookup);
 
     // ---------- WebView2 ----------
 
@@ -138,6 +169,10 @@ public static class PcHelpers
                (path.StartsWith(Path.Combine(folders.Windows, "SystemApps").Replace('/', '\\') + "\\", StringComparison.OrdinalIgnoreCase) ||
                 path.StartsWith(Path.Combine(folders.Windows, "ImmersiveControlPanel").Replace('/', '\\') + "\\", StringComparison.OrdinalIgnoreCase));
     }
+
+    /// <summary>True for FocusGuard's own tray program, directly in its install folder.</summary>
+    public static bool IsOwnWebViewHost(string hostPath, SystemFolders folders) =>
+        string.Equals(hostPath.Replace('/', '\\'), folders.InstallDir.Replace('/', '\\').TrimEnd('\\') + @"\FocusGuard.Tray.exe", StringComparison.OrdinalIgnoreCase);
 
     private static string? BelowProgramFiles(string fullPath, SystemFolders folders)
     {

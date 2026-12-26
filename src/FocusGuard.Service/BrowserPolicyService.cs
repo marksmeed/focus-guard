@@ -25,6 +25,7 @@ public sealed class BrowserPolicyService : BackgroundService
     private DateTimeOffset _trayCheckedAt = TrustedClock.Now;
     private bool _childAtPc = true;
     private readonly Dictionary<int, TrayWatch> _trays = new();
+    private readonly Dictionary<int, StartTrouble> _trayTrouble = new();
 
     public BrowserPolicyService(LimiterRuntime runtime, ILogger<BrowserPolicyService> log)
     {
@@ -60,6 +61,7 @@ public sealed class BrowserPolicyService : BackgroundService
         if (sessions.Count > 0) _childAtPc = childSessions.Count > 0;
 
         var policy = _childAtPc ? _runtime.CurrentSitePolicy(now) : SitePolicy.None;
+        policy = CheckExtension(policy, childSessions.Select(s => s.Id).ToList());
         ApplyOrCloseBrowsers(policy, childSessions.Select(s => s.Id).ToList(), now);
         WatchTray(childSessions.Select(s => s.Id).ToList(), now);
 
@@ -68,6 +70,43 @@ public sealed class BrowserPolicyService : BackgroundService
         _runtime.DropOldSiteVisits(now);
         if (_runtime.Config.Enabled) KeepTrayRunning(childSessions.Select(s => s.Id));
     }
+
+    private readonly ExtensionCheck _extension = new();
+    /// <summary>Browsers seen running, with the folder each was told to keep its profiles in.</summary>
+    private readonly Dictionary<int, (DateTime? At, string[] Browsers, string? Folder)> _started = new();
+
+    /// <summary>Sees which browsers have the extension against AI answers, and closes one started so that it leaves extensions out.</summary>
+    private SitePolicy CheckExtension(SitePolicy policy, List<int> childSessions)
+    {
+        if (policy.NoAiExtension is not { } id)
+        {
+            _runtime.NoAiAnswersWaiting = false;
+            _started.Clear();
+            return policy;
+        }
+        var running = new HashSet<int>();
+        foreach (var p in BrowserProcesses(childSessions))
+            using (p)
+            {
+                running.Add(p.Id);
+                var at = NativeMethods.GetProcessStart(p.Id);
+                if (_started.TryGetValue(p.Id, out var seen) && seen.At == at) continue; // The way it was started doesn't change.
+                if (NativeMethods.CommandLineParts(p.Id) is not { } parts) continue;
+                var folder = NoAiAnswers.OwnProfiles(parts);
+                _started[p.Id] = (at, folder is null ? Array.Empty<string>() : RulesReadBy(p), folder);
+                if (NoAiAnswers.LeavesExtensionsOut(parts) && Kill(p))
+                    _runtime.Alert("browsers-closed", "Website rules", "A browser was started without its extensions, so it was closed");
+            }
+        foreach (var gone in _started.Keys.Except(running).ToList()) _started.Remove(gone);
+        var (installed, waiting) = _extension.Look(id, childSessions, _started.Values.SelectMany(s => s.Browsers.Select(b => (b, s.Folder!))).Distinct().ToList());
+        _runtime.NoAiAnswersWaiting = waiting;
+        return policy with { NoAiInstalled = installed };
+    }
+
+    /// <summary>Which rules a running browser may read. Google's build for testing has the same file name as Chrome, so its folder counts for both.</summary>
+    private static string[] RulesReadBy(Process p) =>
+        Browsers.Controlled.FirstOrDefault(b => string.Equals(b.ExeName, p.ProcessName + ".exe", StringComparison.OrdinalIgnoreCase)).PolicyKey is not { } key ? Array.Empty<string>()
+        : key == @"Google\Chrome" ? new[] { key, @"Google\Chrome for Testing" } : new[] { key };
 
     private DateTimeOffset? _failingSince;
 
@@ -78,11 +117,13 @@ public sealed class BrowserPolicyService : BackgroundService
         {
             BrowserPolicies.Apply(policy, _log);
             _failingSince = null;
+            _runtime.WebsiteRulesFailing = false;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or System.ComponentModel.Win32Exception)
         {
             if (_failingSince is null) _log.LogWarning(ex, "Could not write the website rules");
             _failingSince ??= now;
+            _runtime.WebsiteRulesFailing = now - _failingSince >= GiveUpAfter;
             if (policy.IsNone || now - _failingSince < GiveUpAfter) return;
             CloseBrowsers(childSessions, "Website rules couldn't be put in place, so the browser was closed");
         }
@@ -154,8 +195,12 @@ public sealed class BrowserPolicyService : BackgroundService
         foreach (var p in Process.GetProcessesByName("FocusGuard.Tray"))
             using (p)
                 running.Add(p.SessionId);
-        foreach (var session in childSessions.Where(s => !running.Contains(s)))
+        foreach (var session in childSessions)
         {
+            if (!_trayTrouble.TryGetValue(session, out var trouble)) _trayTrouble[session] = trouble = new StartTrouble();
+            if (trouble.Look(running.Contains(session), TimeSpan.FromMilliseconds(Environment.TickCount64)))
+                _runtime.Alert("tray-start", "FocusGuard", $"FocusGuard's icon by the clock and its windows can't open. {_runtime.MayBlock} may be stopping them: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+            if (running.Contains(session)) continue;
             if (_trays.TryGetValue(session, out var watch)) watch.WasMissing(TrustedClock.Now);
             SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));
         }

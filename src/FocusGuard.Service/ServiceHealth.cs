@@ -50,6 +50,7 @@ public sealed class ServiceHealth
             if (safeMode) _runtime.Alert("safe-mode", "Safe Mode", "Windows was started in Safe Mode. FocusGuard is still blocking.", TimeSpan.FromHours(1));
             if (_role.IsEnforcer) CheckEarlierStarts(safeMode);
             if (_role.IsEnforcer) TellPutBack();
+            if (_role.IsEnforcer) TellUpdateFailed();
             var marker = MarkerPath(Me);
             if (File.Exists(marker))
             {
@@ -75,6 +76,15 @@ public sealed class ServiceHealth
         var path = StartupCheck.NotePath(_runtime.DataDirectory);
         if (FocusGuard.Core.Recovery.Note.Load(path) is not { } note) return;
         _runtime.Alert("put-back", "FocusGuard", note.Text(), TimeSpan.Zero);
+        File.Delete(path);
+    }
+
+    /// <summary>The last update didn't go in: tell the parent why, once.</summary>
+    private void TellUpdateFailed()
+    {
+        var path = Path.Combine(_runtime.DataDirectory, "updates", UpdateApplier.FailedNoteFile);
+        if (!File.Exists(path)) return;
+        _runtime.Alert("update-failed", "FocusGuard", File.ReadAllText(path).Trim(), TimeSpan.Zero);
         File.Delete(path);
     }
 
@@ -112,12 +122,18 @@ public sealed class ServiceHealth
         {
             var first = _lastTaskCheck == DateTimeOffset.MinValue;
             _lastTaskCheck = now;
-            if (HealthTask.Ensure(_log) is { } wrong && !first)
+            var task = HealthTask.Ensure(_log);
+            _tasksRefused = task is { What: HealthTask.CouldNotLook } ? _tasksRefused + 1 : 0;
+            if (_tasksRefused > 1) // Once can be a PC that is busy.
+                _runtime.AlertStartBlocked();
+            else if (_tasksRefused == 0 && task is { } wrong && !first)
                 _runtime.Alert("health-task", "FocusGuard", wrong.Fixed
                     ? $"FocusGuard's health check was {wrong.What}. It was put back."
                     : $"FocusGuard's health check was {wrong.What}, and couldn't be put back.", TimeSpan.FromHours(1));
         }
     }
+
+    private int _tasksRefused;
 
     /// <summary>
     /// Writes this service's heartbeat: Windows' awake time, which doesn't count sleep and can't be changed, so

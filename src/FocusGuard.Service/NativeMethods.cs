@@ -16,14 +16,63 @@ internal static class NativeMethods
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern bool GetExitCodeProcess(IntPtr process, out uint exitCode);
+
     [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, StringBuilder name, ref int size);
+    private static extern bool QueryFullProcessImageName(IntPtr process, int flags, [Out] char[] name, ref int size);
 
     [DllImport("wtsapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
     private static extern bool WTSQuerySessionInformation(IntPtr server, int sessionId, int infoClass, out IntPtr buffer, out int bytes);
 
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
+
+    // ---------- File details ----------
+
+    /// <summary>Only what is in the file itself.</summary>
+    private const uint OwnFileOnly = 0x02; // FILE_VER_GET_NEUTRAL
+
+    [DllImport("version.dll", EntryPoint = "GetFileVersionInfoSizeExW", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern uint GetFileVersionInfoSizeEx(uint flags, string file, out uint handle);
+
+    [DllImport("version.dll", EntryPoint = "GetFileVersionInfoExW", SetLastError = true, CharSet = CharSet.Unicode)]
+    private static extern bool GetFileVersionInfoEx(uint flags, string file, uint handle, uint size, byte[] data);
+
+    [DllImport("version.dll", EntryPoint = "VerQueryValueW", CharSet = CharSet.Unicode)]
+    private static extern bool VerQueryValue(IntPtr data, string name, out IntPtr value, out uint length);
+
+    /// <summary>What is written in a program's own file, which its signature covers. Null when there is nothing.</summary>
+    public static OwnWords? OwnWords(string path)
+    {
+        var size = GetFileVersionInfoSizeEx(OwnFileOnly, path, out _);
+        if (size is 0 or > 1024 * 1024) return null;
+        var data = new byte[size];
+        if (!GetFileVersionInfoEx(OwnFileOnly, path, 0, size, data)) return null;
+        var pin = GCHandle.Alloc(data, GCHandleType.Pinned);
+        try
+        {
+            var block = pin.AddrOfPinnedObject();
+            // The languages the file says it has, then the usual ones, for files that say it wrongly.
+            var languages = new List<string>();
+            if (VerQueryValue(block, @"\VarFileInfo\Translation", out var list, out var bytes))
+                for (var i = 0; i + 4 <= bytes; i += 4)
+                    languages.Add($"{(ushort)Marshal.ReadInt16(list, i):X4}{(ushort)Marshal.ReadInt16(list, i + 2):X4}");
+            languages.AddRange(new[] { "040904B0", "040904E4", "04090000", "000004B0" });
+            foreach (var language in languages.Take(20))
+            {
+                string Read(string name) => VerQueryValue(block, $@"\StringFileInfo\{language}\{name}", out var text, out var length) && length > 0
+                    ? (Marshal.PtrToStringUni(text, (int)length) ?? "").Split('\0')[0] : "";
+                var words = new OwnWords(Read("FileDescription"), Read("ProductName"), Read("OriginalFilename"), Read("InternalName"), Read("FileVersion"));
+                if (words.Details.Length > 0) return words;
+            }
+            return null;
+        }
+        finally
+        {
+            pin.Free();
+        }
+    }
 
     // ---------- Signature checks (WinVerifyTrust) ----------
 
@@ -141,22 +190,28 @@ internal static class NativeMethods
     /// </summary>
     public static string? FileStamp(string path)
     {
-        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3, readFileUsnData = 0x000900EB;
+        const uint readAttributes = 0x80, shareAll = 7, openExisting = 3;
         try
         {
             using var file = CreateFile(path, readAttributes, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
-            var record = new byte[1024];
-            if (file.IsInvalid || !DeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out var size, IntPtr.Zero) || size < 48) return null;
-            // USN_RECORD_V2 has 8-byte file numbers and USN_RECORD_V3 has 16-byte ones; the file's, its folder's, then the change.
-            var idSize = BitConverter.ToUInt16(record, 4) switch { 2 => 8, 3 => 16, _ => 0 };
-            if (idSize == 0) return null;
-            var change = BitConverter.ToInt64(record, 8 + 2 * idSize);
-            return change == 0 ? null : Convert.ToHexString(record, 8, idSize) + "|" + change;
+            return file.IsInvalid ? null : FileStamp(file);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             return null;
         }
+    }
+
+    private static string? FileStamp(Microsoft.Win32.SafeHandles.SafeFileHandle file)
+    {
+        const uint readFileUsnData = 0x000900EB;
+        var record = new byte[1024];
+        if (!DeviceIoControl(file, readFileUsnData, IntPtr.Zero, 0, record, record.Length, out var size, IntPtr.Zero) || size < 48) return null;
+        // USN_RECORD_V2 has 8-byte file numbers and USN_RECORD_V3 has 16-byte ones; the file's, its folder's, then the change.
+        var idSize = BitConverter.ToUInt16(record, 4) switch { 2 => 8, 3 => 16, _ => 0 };
+        if (idSize == 0) return null;
+        var change = BitConverter.ToInt64(record, 8 + 2 * idSize);
+        return change == 0 ? null : Convert.ToHexString(record, 8, idSize) + "|" + change;
     }
 
     // ---------- Store packages ----------
@@ -345,6 +400,8 @@ internal static class NativeMethods
         }
     }
 
+    [ThreadStatic] private static char[]? _path; // Kept, because every program is asked for its path each second.
+
     /// <summary>Full path of a process's program, or null if it cannot be read (it exited, or it is protected).</summary>
     public static string? GetProcessPath(int processId)
     {
@@ -352,9 +409,9 @@ internal static class NativeMethods
         if (handle == IntPtr.Zero) return null;
         try
         {
-            var size = 32768;
-            var sb = new StringBuilder(size);
-            return QueryFullProcessImageName(handle, 0, sb, ref size) ? sb.ToString(0, size) : null;
+            var name = _path ??= new char[32768];
+            var size = name.Length;
+            return QueryFullProcessImageName(handle, 0, name, ref size) ? new string(name, 0, size) : null;
         }
         finally
         {
@@ -365,14 +422,59 @@ internal static class NativeMethods
     [DllImport("ntdll.dll")]
     private static extern int NtQueryInformationProcess(IntPtr process, int kind, ref IntPtr value, int size, IntPtr returned);
 
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, IntPtr value, int size, out int needed);
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    private static extern IntPtr CommandLineToArgvW(string line, out int count);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    /// <summary>The parts of the command line a program was started with, or null when Windows doesn't say.</summary>
+    public static List<string>? CommandLineParts(int processId)
+    {
+        if (CommandLine(processId) is not { Length: > 0 } line) return null; // An empty one would give this program's own.
+        var parts = CommandLineToArgvW(line, out var count);
+        if (parts == IntPtr.Zero) return null;
+        try { return Enumerable.Range(0, count).Select(i => Marshal.PtrToStringUni(Marshal.ReadIntPtr(parts, i * IntPtr.Size)) ?? "").ToList(); }
+        finally { LocalFree(parts); }
+    }
+
+    private static string? CommandLine(int processId)
+    {
+        const int commandLine = 60;
+        var process = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (process == IntPtr.Zero) return null;
+        var buffer = IntPtr.Zero;
+        try
+        {
+            NtQueryInformationProcess(process, commandLine, IntPtr.Zero, 0, out var size);
+            if (size is <= 0 or > 1024 * 1024) return null;
+            buffer = Marshal.AllocHGlobal(size);
+            if (NtQueryInformationProcess(process, commandLine, buffer, size, out _) != 0) return null;
+            // A UNICODE_STRING: its length in bytes, then a pointer to the text, which follows in the same buffer.
+            return Marshal.ReadIntPtr(buffer, IntPtr.Size) is var text && text != IntPtr.Zero ? Marshal.PtrToStringUni(text, (ushort)Marshal.ReadInt16(buffer) / 2) : null;
+        }
+        finally
+        {
+            Marshal.FreeHGlobal(buffer);
+            CloseHandle(process);
+        }
+    }
+
     /// <summary>
     /// Whether the file at this path is the one the process was started from. Windows can keep giving the old path after a
     /// folder is renamed, so the path alone doesn't say. Also yes for a program that has closed and for one that
     /// Windows itself protects.
     /// </summary>
-    public static OwnFile RunsFrom(int processId, string path)
+    public static OwnFile RunsFrom(int processId, string path) => RunsFrom(processId, path, out _);
+
+    /// <param name="stamp">The <see cref="FileStamp(string)"/> of the very file that was compared, or null when there is none.</param>
+    public static OwnFile RunsFrom(int processId, string path, out string? stamp)
     {
-        const uint queryInformation = 0x400, execute = 0x100020, shareAll = 7, openExisting = 3; // execute = SYNCHRONIZE | FILE_EXECUTE
+        stamp = null;
+        const uint queryInformation = 0x400, execute = 0x1000A0, shareAll = 7, openExisting = 3; // execute = SYNCHRONIZE | FILE_EXECUTE | FILE_READ_ATTRIBUTES
         const int imageFileMapping = 44, notTheSame = unchecked((int)0xC0000001), noSuchProcess = 87;
         var process = OpenProcess(queryInformation, false, processId);
         if (process == IntPtr.Zero)
@@ -381,16 +483,24 @@ internal static class NativeMethods
         {
             using var file = CreateFile(path, execute, shareAll, IntPtr.Zero, openExisting, 0, IntPtr.Zero);
             if (file.IsInvalid) return OwnFile.NotConfirmed;
+            stamp = FileStamp(file);
             var handle = file.DangerousGetHandle();
             return NtQueryInformationProcess(process, imageFileMapping, ref handle, IntPtr.Size, IntPtr.Zero) switch
             {
-                0 => OwnFile.Yes, notTheSame => OwnFile.No, _ => OwnFile.NotConfirmed,
+                // One that is just closing may already have let go of its file, which could look the same. Not seen for certain.
+                0 => OwnFile.Yes, notTheSame when !HasEnded(process) => OwnFile.No, _ => OwnFile.NotConfirmed,
             };
         }
         finally
         {
             CloseHandle(process);
         }
+    }
+
+    private static bool HasEnded(IntPtr process)
+    {
+        const uint stillActive = 259;
+        return GetExitCodeProcess(process, out var code) && code != stillActive;
     }
 
     /// <summary>True for a program that Windows protects from every other, which it only does for ones Microsoft approved.</summary>
@@ -409,6 +519,47 @@ internal static class NativeMethods
             CloseHandle(handle);
         }
     }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessExtendedBasicInformation
+    {
+        public IntPtr Size;
+        public IntPtr ExitStatus;
+        public IntPtr PebBaseAddress;
+        public IntPtr AffinityMask;
+        public IntPtr BasePriority;
+        public IntPtr UniqueProcessId;
+        public IntPtr InheritedFromUniqueProcessId;
+        public uint Flags;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQueryInformationProcess(IntPtr process, int kind, ref ProcessExtendedBasicInformation value, int size, out int needed);
+
+    /// <summary>True when Windows already has the process part-way through ending. A hung driver can leave it stuck like this until a restart.</summary>
+    private static bool IsEnding(int processId)
+    {
+        const int basicInformation = 0;
+        const uint isDeleting = 0x4; // PROCESS_EXTENDED_BASIC_INFORMATION Flags: IsProcessDeleting is the third bit.
+        var handle = OpenProcess(ProcessQueryLimitedInformation, false, processId);
+        if (handle == IntPtr.Zero) return false;
+        try
+        {
+            var size = Marshal.SizeOf<ProcessExtendedBasicInformation>();
+            var info = new ProcessExtendedBasicInformation { Size = (IntPtr)size };
+            return NtQueryInformationProcess(handle, basicInformation, ref info, size, out _) == 0 && (info.Flags & isDeleting) != 0;
+        }
+        finally
+        {
+            CloseHandle(handle);
+        }
+    }
+
+    /// <summary>
+    /// True when no program could close this one: Windows protects it (some copy protection and security software), or it is
+    /// already ending. A close being refused for one of these isn't anyone getting round FocusGuard, so it shouldn't alert a parent.
+    /// </summary>
+    public static bool CannotBeClosedByAnyone(int processId) => IsProtected(processId) || IsEnding(processId);
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientSessionId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe, out uint sessionId);

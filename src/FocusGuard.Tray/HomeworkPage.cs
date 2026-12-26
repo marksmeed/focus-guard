@@ -9,24 +9,25 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class HomeworkPage : UserControl
 {
-    private enum View { Times, Works, Add }
+    private enum View { Times, Works, Add, List }
 
     /// <summary>Sends a change to the service with the PIN and shows the message. Returns false if it was refused.</summary>
     private readonly Func<IpcRequest, string, Task<bool>> _send;
 
     private readonly List<ParentForm.FilterPill> _pills = new();
-    private readonly SearchBox _search = new() { Width = 260 };
-    private readonly Card _timesCard = new() { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12), Margin = Padding.Empty };
+    private readonly SearchBox _search = new() { Width = Px(260) };
+    private readonly Card _timesCard = new() { Dock = DockStyle.Fill, Padding = PxPad(16, 12, 16, 12), Margin = Padding.Empty };
     private readonly Card _listCard = new() { Dock = DockStyle.Fill, Padding = new Padding(1), Margin = Padding.Empty };
     private readonly HomeworkList _list = new() { Dock = DockStyle.Fill };
-    private readonly Label _note = new() { Dock = DockStyle.Bottom, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Padding = new Padding(16, 8, 16, 8) };
+    private readonly Label _note = new() { Dock = DockStyle.Bottom, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Padding = PxPad(16, 8, 16, 8) };
 
-    private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
+    private readonly ToggleSwitch _on = new() { Margin = PxPad(0, 3, 10, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill, PaintColour = Theme.Homework };
-    private readonly Label _summary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(3, 0, 3, 4) };
+    private readonly Label _summary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(3, 0, 3, 4) };
     private readonly Label _hint = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary };
     private readonly FlatButton _save = new("Save changes", FlatButton.Kind.Primary);
 
+    private readonly HomeworkListPage _childList;
     private View _view = View.Times;
     private StatusInfo? _last;
     private bool _dirty;
@@ -35,28 +36,30 @@ internal sealed class HomeworkPage : UserControl
 
     /// <param name="start">Asks for how long, below the button, and starts homework mode.</param>
     /// <param name="end">Ends it.</param>
-    public HomeworkPage(Func<IpcRequest, string, Task<bool>> send, Action<Control> start, Func<Task> end)
+    /// <param name="list">The part about the child's homework list.</param>
+    public HomeworkPage(Func<IpcRequest, string, Task<bool>> send, Action<Control> start, Func<Task> end, HomeworkListPage list)
     {
+        _childList = list;
         _start.Click += async (_, _) => { if (_last?.Mode == "HomeworkMode") await end(); else start(_start); };
         _send = send;
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
         var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty };
-        head.Controls.Add(new Label { Text = "Homework", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
-        head.Controls.Add(Theme.Label("Choose when homework mode runs, and what works while it's on.", Theme.Body, Theme.TextSecondary));
+        head.Controls.Add(new Label { Text = "Homework", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 2) });
+        head.Controls.Add(Theme.Label("Choose when homework mode runs, and what works while it's on. Your child can have a homework list too.", Theme.Body, Theme.TextSecondary));
 
-        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 6, 0, 0) };
-        foreach (var (view, text) in new[] { (View.Times, "Times"), (View.Works, "What works"), (View.Add, "Add more") })
+        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = PxPad(0, 6, 0, 0) };
+        foreach (var (view, text) in new[] { (View.Times, "Times"), (View.Works, "What works"), (View.Add, "Add more"), (View.List, "Homework list") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = view == _view };
             pill.Click += (_, _) => Show(view);
             _pills.Add(pill);
             pills.Controls.Add(pill);
         }
-        _search.Location = new Point(16, 10);
+        _search.Location = PxPoint(16, 10);
         _search.Box.TextChanged += (_, _) => Fill();
-        var searchRow = new Panel { Dock = DockStyle.Top, Height = _search.Height + 20, BackColor = Theme.CardBg };
+        var searchRow = new Panel { Dock = DockStyle.Top, Height = _search.Height + Px(20), BackColor = Theme.CardBg };
         searchRow.Controls.Add(_search);
 
         BuildTimes();
@@ -74,11 +77,12 @@ internal sealed class HomeworkPage : UserControl
         var body = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         body.Controls.Add(_timesCard);
         body.Controls.Add(_listCard);
+        body.Controls.Add(_childList);
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.WindowBg };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(46)));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var top = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, ColumnCount = 2, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         top.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -96,13 +100,13 @@ internal sealed class HomeworkPage : UserControl
 
     private void BuildTimes()
     {
-        var onRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
-        var onText = new Label { Text = "Start homework mode by itself at these times", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        var onRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Px(38), WrapContents = false, BackColor = Theme.CardBg };
+        var onText = new Label { Text = "Start homework mode by itself at these times", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(0, 8, 0, 0) };
         _on.AccessibleName = onText.Text;
         _on.Toggled += (_, _) => { _on.Checked = !_on.Checked; Change(); };
         onRow.Controls.AddRange(new Control[] { _on, onText });
 
-        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = Theme.CardBg };
+        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Px(40), FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = Theme.CardBg };
         var afterSchool = new FlatButton("After school");
         var clear = new FlatButton("Clear");
         afterSchool.Click += (_, _) => { foreach (var w in HomeworkTimes.Starter.Schedule) _grid.Fill(w.Days, w.Start, w.End); };
@@ -110,21 +114,25 @@ internal sealed class HomeworkPage : UserControl
         new ToolTip().SetToolTip(afterSchool, "Adds Monday to Friday, 16:00 to 18:00");
         presets.Controls.AddRange(new Control[] { clear, afterSchool });
 
-        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
+        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(64), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         info.Controls.AddRange(new Control[] { _summary, _hint });
         info.Layout += (_, _) =>
         {
-            var room = new Size(Math.Max(200, info.ClientSize.Width - 8), 0);
+            var room = new Size(Math.Max(Px(200), info.ClientSize.Width - Px(8)), 0);
             _summary.MaximumSize = _hint.MaximumSize = room;
             var height = info.Padding.Vertical + new[] { _summary, _hint }.Sum(l => l.GetPreferredSize(room).Height + l.Margin.Vertical) + LogicalToDeviceUnits(6);
-            if (info.Height != height) info.Height = height;
+            if (info.Height == height) return;
+            info.Height = height;
+            // A page shown while its parent's layout is held (ParentForm.ShowPage) misses this change, so the grid above
+            // would keep its old height and run under these lines. Lay the card out again once that is over.
+            if (info.IsHandleCreated) info.BeginInvoke(() => info.Parent?.PerformLayout());
         };
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(44), FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         buttons.Controls.Add(_save);
         _save.Click += async (_, _) => await SaveAsync();
 
-        var gridHolder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.CardBg, Padding = new Padding(0, 10, 0, 0) };
+        var gridHolder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.CardBg, Padding = PxPad(0, 10, 0, 0) };
         gridHolder.Controls.Add(_grid);
         _grid.Changed += (_, _) => Change();
         _timesCard.Controls.AddRange(new Control[] { gridHolder, info, buttons, presets, onRow });
@@ -135,7 +143,8 @@ internal sealed class HomeworkPage : UserControl
         _view = view;
         for (var i = 0; i < _pills.Count; i++) _pills[i].Selected = i == (int)view;
         _timesCard.Visible = view == View.Times;
-        _listCard.Visible = view != View.Times;
+        _listCard.Visible = view is View.Works or View.Add;
+        _childList.Visible = view == View.List;
         _list.Adding = view == View.Add;
         _search.Box.PlaceholderText = view == View.Add ? "Search, or type a website" : "Search";
         if (_search.Box.Text.Length > 0) _search.Box.Clear(); // Fills the list too.
@@ -146,6 +155,7 @@ internal sealed class HomeworkPage : UserControl
     public void ShowStatus(StatusInfo status)
     {
         _last = status;
+        _childList.ShowStatus(status);
         _start.SetText(status.Mode == "HomeworkMode" ? "End now" : "Start now…");
         _start.Enabled = status.Enabled;
         if (_dirty) ShowSummary();
@@ -197,7 +207,7 @@ internal sealed class HomeworkPage : UserControl
         if (_last is not { } status) return;
         var all = HomeworkItem.From(status);
         _pills[(int)View.Works].Text = $"What works ({all.Count(i => i.Works)})";
-        if (_view == View.Times) return;
+        if (_view is View.Times or View.List) return;
 
         var term = _search.Box.Text.Trim();
         var shown = all.Where(i => (i.Kind == HomeworkKind.Group ? _view == View.Works : i.Works == (_view == View.Works)) && (term.Length == 0 || i.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase)

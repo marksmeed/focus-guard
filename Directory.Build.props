@@ -1,7 +1,7 @@
 <Project>
   <PropertyGroup>
     <!-- Bump this for every release: the auto-updater only installs a version higher than the one running. -->
-    <Version>0.9.0</Version>
+    <Version>0.9.7</Version>
     <!-- Shown in each file's Properties. The same on every file, as signing services ask for. -->
     <Product>FocusGuard</Product>
   </PropertyGroup>

@@ -230,14 +230,32 @@ public sealed record LimiterConfig
     /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
     public PcHours? PcHours { get; init; }
 
+    /// <summary>A parent locked the limited accounts by hand. Null when they aren't. Holds while blocking is off too.</summary>
+    public ParentLock? ParentLock { get; init; }
+
+    /// <summary>
+    /// Since when a parent has stopped this PC taking the parent PIN, from their phone. Null while it is taken. Only holds
+    /// while a phone is connected, and a new PIN set with Forgot PIN ends it, so a parent always has a way in.
+    /// </summary>
+    public DateTimeOffset? PinOffSince { get; init; }
+
     /// <summary>When homework mode starts and ends by itself. Null until a parent sets it: then it only runs when started by hand.</summary>
     public HomeworkTimes? Homework { get; init; }
+
+    /// <summary>The list of homework on the child's page. Null while it is off (see <see cref="ChildHomework"/>).</summary>
+    public HomeworkListSettings? HomeworkList { get; init; }
+
+    /// <summary>School holidays and one-off days, when weekend times apply and homework mode doesn't start by itself.</summary>
+    public List<SpecialDay> SpecialDays { get; init; } = new();
 
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
     /// <summary>Install signed updates from the parent's hosting automatically. On by default.</summary>
     public bool AutoUpdate { get; init; } = true;
+
+    /// <summary>Install beta versions on this PC too (see <see cref="Updates.BetaFeedUrl"/>). Off unless a parent turns it on.</summary>
+    public bool BetaUpdates { get; init; }
 
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
@@ -250,6 +268,15 @@ public sealed record LimiterConfig
 
     /// <summary>Keep the words searched for on Google, Bing and YouTube in that list too. Off unless a parent turns it on.</summary>
     public bool SearchWordsOn { get; init; }
+
+    /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results, and most other search engines are blocked. On by default.</summary>
+    public bool SafeSearchOn { get; init; } = true;
+
+    /// <summary>With the website rules on, Google shows no AI answers (see <see cref="NoAiAnswers"/>). Off by default, because it also closes Incognito windows.</summary>
+    public bool NoAiAnswersOn { get; init; }
+
+    /// <summary>Send the names of websites on no list, so they can be looked up (see <see cref="UnknownSites"/>). Null until a parent chooses; only yes sends.</summary>
+    public bool? SendSites { get; init; }
 
     /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
     public bool BrowserGamesOff { get; init; }
@@ -282,6 +309,9 @@ public sealed record LimiterConfig
 
     /// <summary>Hash of the parent's <see cref="MemorableWord"/>, which can set a new PIN by itself. Null when there is none.</summary>
     public PinHash? MemorableWord { get; init; }
+
+    /// <summary>Antivirus (<see cref="AntivirusProduct.Id"/>) that a parent said has a password on its settings.</summary>
+    public List<string> AntivirusWithPassword { get; init; } = new();
 
     /// <summary>A parent who can't use their phone pressed Forgot PIN, and this is the wait before a code is enough by itself. Null when there is none.</summary>
     public WaitingPinReset? PinReset { get; init; }
@@ -336,8 +366,19 @@ public sealed record LimiterState
     /// <summary>The version that ran last, to notice an update.</summary>
     public string? RanVersion { get; init; }
 
+    /// <summary>The antivirus on this PC. Null until FocusGuard has looked.</summary>
+    public List<FoundAntivirus>? Antivirus { get; init; }
+
+    /// <summary>Antivirus that came or went since a parent last looked.</summary>
+    public List<AntivirusNews> AntivirusNews { get; init; } = new();
+
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
+
+    /// <summary>How long each app group was open on each of the last days, for the weekly summary (see <see cref="Core.OpenTime"/>).</summary>
+    public List<GroupUsage> OpenTime { get; init; } = new();
+    /// <summary>The first day that was counted, as yyyy-MM-dd.</summary>
+    public string? OpenTimeSince { get; init; }
 
     /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
     public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
@@ -356,7 +397,7 @@ public sealed record LimiterState
     public double ClockCorrectionSeconds { get; init; }
 }
 
-/// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>
+/// <summary>Seconds per app group on one day.</summary>
 public sealed record GroupUsage
 {
     /// <summary>The local day this counts, as yyyy-MM-dd.</summary>

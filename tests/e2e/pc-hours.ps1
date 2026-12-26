@@ -120,6 +120,39 @@ Start-Sleep 5
 Check 'The screen stays on' 1 { (SessionState) -eq 'Active' }
 Picture 'allowed'
 
+# ---- A parent locks it by hand: at once, with no hours set, and with blocking off
+# Before the parts below, which leave Windows' own lock on, where there is nothing left to lock.
+Send @{ command = 'clearOverrides' } | Out-Null
+Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
+Send @{ command = 'setEnabled'; enabled = $false } | Out-Null
+Check 'Signed in, unlocked, with no hours set' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime -and -not (Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) }
+Check 'Locking it needs the PIN' 1 { -not (Send @{ command = 'setParentLock'; pin = ''; enabled = $true }).ok }
+Check 'Turning the PIN off can only be done from a phone' 1 { -not (Send @{ command = 'setPinAtPc'; enabled = $false }).ok -and -not (Status).pinOff }
+$locks = LocksSeen
+Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
+Check 'A parent locks it: no notice, also with blocking off' 10 { LockedSince $locks }
+Check 'The child cannot ask for time instead' 1 { -not (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
+SignIn
+Check 'Signed back in: the screen is covered again' 15 { $t = (Status).pcTime; $t.signedInOutside -and $t.byParent }
+Start-Sleep 5
+Picture 'cover-by-parent'
+Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
+Check 'Unlocked with the PIN: the cover goes' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime -and -not $s.parentLock }
+Start-Sleep 5
+Check 'The screen stays on after unlocking' 1 { (SessionState) -eq 'Active' }
+# A lock with an end time
+Send @{ command = 'setParentLock'; enabled = $true; endMinutes = 1 } | Out-Null
+Check 'Locked again, with an end time' 5 { $s = Status; $s.parentLock.until -and $s.pcOpensAt -and -not $s.pcAllowed }
+Check 'The lock ends by itself' 75 { $s = Status; $s.pcAllowed -and -not $s.parentLock }
+$lastCover = Get-Date # At the latest.
+SignIn
+Check 'Signed in after it ended: nothing covers the screen' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime }
+# Back to how it was.
+Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
+Send @{ command = 'setPcHours'; confirmed = $true; pcHours = @{ on = $true; schedule = $later } } | Out-Null
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
+Check 'Hours are back on, with time allowed' 5 { $s = Status; $s.pcAllowed -and -not $s.pcTime }
+
 # ---- Ending FocusGuard during the minute of notice doesn't give another one
 Send @{ command = 'clearOverrides' } | Out-Null
 Check 'Extra time ended early: a warning again' 5 { (Status).pcTime }
@@ -132,13 +165,26 @@ $policies = 'Software\Microsoft\Windows\CurrentVersion\Policies\System'
 New-Item "HKCU:\$policies" -Force | Out-Null
 Set-ItemProperty "HKLM:\$policies" HideFastUserSwitching 1 -Type DWord
 Set-ItemProperty "HKCU:\$policies" DisableLockWorkstation 1 -Type DWord
-Start-Sleep 5
+# After three covers, and FocusGuard ended, the screen locks at once without a cover, until five minutes after the last one.
+# So there is time allowed until then, less the minute of notice.
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
 SignIn
-Check 'Signed in again with locking turned off' 15 { (SessionState) -eq 'Active' }
+Check 'Allowed meanwhile: signed in and unlocked' 15 { (SessionState) -eq 'Active' -and -not (Status).pcTime -and -not (Get-Process LogonUI -ErrorAction SilentlyContinue | Where-Object SessionId -eq $session) }
+$wait = [int][Math]::Max(0, ($lastCover.AddSeconds(245) - (Get-Date)).TotalSeconds)
+Write-Host "NOTE  waiting $wait seconds, so that signing in gives a cover again"
+Start-Sleep $wait
+$locks = LocksSeen
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'It locks with locking turned off' 75 { LockedSince $locks }
+SignIn
+Check 'Signed in again with locking turned off: the screen is covered' 15 { (SessionState) -eq 'Active' -and (Status).pcTime.signedInOutside }
 $signedIn = Get-Date
 $script:steps = ''
 $locks = LocksSeen
-Check 'Without the cover it locks early' 45 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; LockedSince $locks }
+# This cover is for 30 seconds, and a missing one is noticed after 20. So there must have been time left on it: at 0 it ends by itself.
+# (It is that short because three were used by now. That needs this machine to have signed itself in during the lock with an end time.)
+$script:lastLeft = 0
+Check 'Without the cover it locks early' 25 { Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; $left = (Status).pcTime.secondsLeft; if ($left) { $script:lastLeft = $left }; $script:steps += " $([int]((Get-Date) - $signedIn).TotalSeconds)s:$left"; (LockedSince $locks) -and $script:lastLeft -gt 4 }
 Write-Host "NOTE  time since signing in, and seconds the cover had left:$steps"
 Write-Host "NOTE  locked after $([int]((Get-Date) - $signedIn).TotalSeconds) s; HideFastUserSwitching is now '$((Get-ItemProperty "HKLM:\$policies").HideFastUserSwitching)', DisableLockWorkstation '$((Get-ItemProperty "HKCU:\$policies").DisableLockWorkstation)'"
 
@@ -164,6 +210,17 @@ schtasks /end /tn FgAgain | Out-Null
 schtasks /delete /tn FgAgain /f | Out-Null
 
 Send @{ command = 'setPcHours'; pcHours = @{ on = $false; schedule = $later } } | Out-Null
+
+# ---- A parent's lock is still there after FocusGuard was ended
+Send @{ command = 'setParentLock'; enabled = $true } | Out-Null
+Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'enforcer' | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Start-Sleep 2
+Check "FocusGuard ended: a parent's lock is still on when it is back" 35 { try { $s = Status; $s.parentLock -and -not $s.pcAllowed } catch { $false } }
+Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
+
+# Not the locks before that one: this machine signs in again within a second, and those are too short to be noted. Unlocking is checked in sign-ins.ps1.
+Check "Windows' own lock, which held, is noted" 1 { @((Send @{ command = 'activity' }).activity | Where-Object kind -eq 'ScreenLocked').Count -ge 1 }
+Check 'Locking and unlocking was never taken for signing in or out' 1 { -not ((Send @{ command = 'activity' }).activity | Where-Object kind -in 'SignedIn', 'SignedOut') }
 Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
 Stop-Job $watch
 Receive-Job $watch | ForEach-Object { Write-Host "STATE $_" }

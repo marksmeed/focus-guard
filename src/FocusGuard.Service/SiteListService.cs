@@ -81,7 +81,7 @@ public sealed class SiteListService : BackgroundService
         _checkerTriedAt = now;
         try
         {
-            _checker = new SiteChecker(_runtime.CheckListedSite, _runtime.SiteScript);
+            _checker = new SiteChecker(_runtime.CheckListedSite, _runtime.SiteScript, _runtime.SafeAddressOf);
             _runtime.UseChecker(_checker);
         }
         catch (Exception ex)

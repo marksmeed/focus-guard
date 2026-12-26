@@ -9,9 +9,9 @@ internal sealed class PcTimePage : UserControl
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
 
-    private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
+    private readonly ToggleSwitch _on = new() { Margin = PxPad(0, 3, 10, 0) };
     private readonly WeekGrid _grid = new() { Dock = DockStyle.Fill };
-    private readonly Label _summary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(3, 0, 3, 4) };
+    private readonly Label _summary = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(3, 0, 3, 4) };
     private readonly Label _about = Theme.Label(PcHours.About(Array.Empty<string>(), others: false), Theme.Body, Theme.TextSecondary);
     private readonly Label _hint = new() { AutoSize = true, Font = Theme.Body, ForeColor = Theme.TextSecondary };
     private readonly FlatButton _save = new("Save changes", FlatButton.Kind.Primary);
@@ -28,12 +28,12 @@ internal sealed class PcTimePage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 10) };
-        head.Controls.Add(new Label { Text = PcHours.Name, Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 2) });
+        var head = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 10) };
+        head.Controls.Add(new Label { Text = PcHours.Name, Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 2) });
         head.Controls.Add(_about);
 
-        var onRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 38, WrapContents = false, BackColor = Theme.CardBg };
-        var onText = new Label { Text = "Lock the account at other times", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        var onRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Px(38), WrapContents = false, BackColor = Theme.CardBg };
+        var onText = new Label { Text = "Lock the account at other times", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(0, 8, 0, 0) };
         _on.AccessibleName = onText.Text;
         _on.Toggled += (_, _) => { _on.Checked = !_on.Checked; Change(); };
         onRow.Controls.AddRange(new Control[] { _on, onText });
@@ -42,7 +42,7 @@ internal sealed class PcTimePage : UserControl
         tip.SetToolTip(_on, help);
         tip.SetToolTip(onText, help);
 
-        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 40, FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = Theme.CardBg };
+        var presets = new FlowLayoutPanel { Dock = DockStyle.Top, Height = Px(40), FlowDirection = FlowDirection.RightToLeft, WrapContents = false, BackColor = Theme.CardBg };
         var afterSchool = new FlatButton("After school");
         var weekends = new FlatButton("Weekends");
         var clear = new FlatButton("Clear");
@@ -54,26 +54,30 @@ internal sealed class PcTimePage : UserControl
         tip.SetToolTip(weekends, "Adds Saturday and Sunday, 09:00 to 20:00");
         presets.Controls.AddRange(new Control[] { clear, weekends, afterSchool });
 
-        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 64, FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
+        var info = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(64), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         info.Controls.AddRange(new Control[] { _summary, _hint });
         // As tall as its text, which takes more lines in a small window or with many times.
         info.Layout += (_, _) =>
         {
-            var room = new Size(Math.Max(200, info.ClientSize.Width - 8), 0);
+            var room = new Size(Math.Max(Px(200), info.ClientSize.Width - Px(8)), 0);
             _summary.MaximumSize = _hint.MaximumSize = room;
             var height = info.Padding.Vertical + new[] { _summary, _hint }.Sum(l => l.GetPreferredSize(room).Height + l.Margin.Vertical) + LogicalToDeviceUnits(6);
-            if (info.Height != height) info.Height = height;
+            if (info.Height == height) return;
+            info.Height = height;
+            // A page shown while its parent's layout is held (ParentForm.ShowPage) misses this change, so the grid above
+            // would keep its old height and run under these lines. Lay the card out again once that is over.
+            if (info.IsHandleCreated) info.BeginInvoke(() => info.Parent?.PerformLayout());
         };
 
-        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = 44, FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = new Padding(0, 6, 0, 0) };
+        var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(44), FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         buttons.Controls.Add(_save);
         _save.Click += async (_, _) => await SaveAsync();
 
-        var gridHolder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.CardBg, Padding = new Padding(0, 10, 0, 0) };
+        var gridHolder = new Panel { Dock = DockStyle.Fill, BackColor = Theme.CardBg, Padding = PxPad(0, 10, 0, 0) };
         gridHolder.Controls.Add(_grid);
         _grid.Changed += (_, _) => Change();
 
-        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12), Margin = Padding.Empty };
+        var card = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 12, 16, 12), Margin = Padding.Empty };
         card.Controls.AddRange(new Control[] { gridHolder, info, buttons, presets, onRow });
 
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.WindowBg };

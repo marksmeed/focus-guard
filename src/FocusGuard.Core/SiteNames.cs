@@ -185,6 +185,9 @@ public static class SiteNames
         return string.Join('.', labels[^Math.Min(keep, labels.Length)..]);
     }
 
+    /// <summary>Somebody's own website at an address many people have one at, e.g. "sam.github.io".</summary>
+    public static bool IsPersonalPage(string host) => host.Split('.') is { Length: >= 2 } labels && SharedHosts.Contains(string.Join('.', labels[^2..]));
+
     /// <summary>True when <paramref name="host"/> is the domain itself or a subdomain of it.</summary>
     public static bool IsUnder(string host, string domain) =>
         host == domain || host.EndsWith("." + domain, StringComparison.Ordinal);

@@ -47,6 +47,15 @@ public static class IpcCommands
     public const string SetSendProgram = "setSendProgram";
     /// <summary>Make the message for "Not right?" about one program (ExePath), for the parent to read. SendReport sends it. Needs the PIN.</summary>
     public const string MakeFeedback = "makeFeedback";
+    /// <summary>
+    /// A parent is about to uninstall an app (ItemName): its uninstaller (ExePath) may run. Without ExePath, Windows removes it.
+    /// Gives back UninstallId. Needs the PIN.
+    /// </summary>
+    public const string Uninstalling = "uninstalling";
+    /// <summary>More about that, by the UninstallId that only the Parent panel was given: the uninstaller has started (ProcessId). No PIN.</summary>
+    public const string UninstallStarted = "uninstallStarted";
+    /// <summary>The same: the app has gone (Enabled), or its uninstaller never started. No PIN, because the panel may have locked by then.</summary>
+    public const string UninstallEnded = "uninstallEnded";
     /// <summary>Check the running programs and leave the unknown ones open until they are sorted. Needs the PIN.</summary>
     public const string CheckPrograms = "checkPrograms";
     /// <summary>Put a seen app into a group, adding a rule for it. Needs the PIN.</summary>
@@ -55,10 +64,19 @@ public static class IpcCommands
     public const string SetDefaultGroup = "setDefaultGroup";
     /// <summary>Check the PIN without changing anything, to unlock the Parent panel.</summary>
     public const string VerifyPin = "verifyPin";
+    /// <summary>A parent typed the PIN at the stuck-app cover: give this session 10 minutes free of that cover. Needs the PIN.</summary>
+    public const string ReprieveStuck = "reprieveStuck";
     /// <summary>End maintenance mode early, after an update. Needs the PIN.</summary>
     public const string EndMaintenance = "endMaintenance";
     /// <summary>Check the update feed now instead of waiting for the next automatic check. No PIN.</summary>
     public const string CheckForUpdates = "checkForUpdates";
+    /// <summary>Look for newer lists now, without looking for a new version of FocusGuard. Needs the PIN.</summary>
+    public const string CheckLists = "checkLists";
+    public const string SetBetaUpdates = "setBetaUpdates";
+    /// <summary>How FocusGuard's last check of itself went. Needs the PIN, so a child can't see what they managed to stop.</summary>
+    public const string SelfCheck = "selfCheck";
+    /// <summary>Has FocusGuard check itself now. Needs the PIN.</summary>
+    public const string CheckSelfNow = "checkSelfNow";
     /// <summary>Turn down a request for more time (by its RuleId). Needs the PIN.</summary>
     public const string DeclineRequest = "declineRequest";
     /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
@@ -87,6 +105,14 @@ public static class IpcCommands
     public const string Activity = "activity";
     /// <summary>A parent has seen the things to check up to SeenUpTo, so the Now page stops counting them. Needs the PIN.</summary>
     public const string AlertsSeen = "alertsSeen";
+    /// <summary>Which antivirus is on this PC, and whether it has a password. Needs the PIN, so a child can't see that it has none.</summary>
+    public const string Antivirus = "antivirus";
+    /// <summary>The Windows edition and version, and the antivirus, for About. Needs the PIN.</summary>
+    public const string PcFacts = "pcFacts";
+    /// <summary>The parent has put a password on an antivirus (ItemId), or it has none any more (Enabled). Needs the PIN.</summary>
+    public const string SetAntivirusPassword = "setAntivirusPassword";
+    /// <summary>A parent has seen which antivirus came or went, up to SeenUpTo. Needs the PIN.</summary>
+    public const string AntivirusNewsSeen = "antivirusNewsSeen";
     /// <summary>A parent has seen what FocusGuard changed by itself up to SeenUpTo. Needs the PIN.</summary>
     public const string ChangesSeen = "changesSeen";
     /// <summary>Take an app out of the group FocusGuard put it in (RuleId, from the Activity entry). Needs the PIN.</summary>
@@ -107,6 +133,16 @@ public static class IpcCommands
     public const string DeleteSiteVisits = "deleteSiteVisits";
     /// <summary>Block the browsers' own games, such as Chrome's dinosaur (Enabled). Needs the PIN.</summary>
     public const string SetBrowserGamesOff = "setBrowserGamesOff";
+    /// <summary>Safe search in the search engines and YouTube (Enabled). Needs the PIN.</summary>
+    public const string SetSafeSearch = "setSafeSearch";
+    /// <summary>Google without AI answers (Enabled). Needs the PIN.</summary>
+    public const string SetNoAiAnswers = "setNoAiAnswers";
+    /// <summary>Whether the names of websites on no list may be sent to be looked up.</summary>
+    public const string SetSendSites = "setSendSites";
+    /// <summary>The websites whose names were sent.</summary>
+    public const string SitesSent = "sitesSent";
+    /// <summary>"Not now" to allowing a website that looks fine.</summary>
+    public const string DismissSite = "dismissSite";
     /// <summary>Block browsers the website rules can't reach (Enabled). Needs the PIN.</summary>
     public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
@@ -123,6 +159,8 @@ public static class IpcCommands
     public const string SetWebsites = "setWebsites";
     /// <summary>Put a website (Site), or a ready-made group of them ("group:porn"), into a group. Needs the PIN.</summary>
     public const string SetSiteGroup = "setSiteGroup";
+    /// <summary>What is in a ready-made group (Site, "group:ai"), or whether one website (ItemName) is. Changes nothing. Needs the PIN.</summary>
+    public const string LookInGroup = "lookInGroup";
     /// <summary>Take a website off the list (RuleId). Needs the PIN.</summary>
     public const string RemoveSite = "removeSite";
     /// <summary>Choose what happens to websites on no list: Blocked (default) or Always. Needs the PIN.</summary>
@@ -133,10 +171,38 @@ public static class IpcCommands
     public const string SendReport = "sendReport";
     /// <summary>Set when the PC itself can be used (PcHours). Needs the PIN.</summary>
     public const string SetPcHours = "setPcHours";
+    /// <summary>Lock the limited accounts now, until a parent unlocks them, or unlock them (Enabled). Needs the PIN, or a connected phone.</summary>
+    public const string SetParentLock = "setParentLock";
+    /// <summary>Whether this PC takes the parent PIN (Enabled). Only from a connected phone.</summary>
+    public const string SetPinAtPc = "setPinAtPc";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
+    public const string AddSpecialDay = "addSpecialDay";
+    /// <summary>Remove one, by the Id in SpecialDay. Needs the PIN.</summary>
+    public const string RemoveSpecialDay = "removeSpecialDay";
     /// <summary>Let one app (ExePath or RuleId), website (Site) or app group (GroupId) work in homework mode, or not (Enabled). Needs the PIN.</summary>
     public const string SetHomeworkItem = "setHomeworkItem";
+    /// <summary>Turn the homework list on the child's page on or off (Enabled). Off deletes it, after a question. Needs the PIN.</summary>
+    public const string SetHomeworkList = "setHomeworkList";
+    /// <summary>Add a child who shares the account (ChildName, and FirstChildName with the second one), or change a name (with HomeworkChildId). Needs the PIN.</summary>
+    public const string SetHomeworkChild = "setHomeworkChild";
+    /// <summary>Remove one (HomeworkChildId), which deletes their homework. Needs the PIN, and Confirmed.</summary>
+    public const string RemoveHomeworkChild = "removeHomeworkChild";
+    /// <summary>Add a homework website (HomeworkSource: Id, Child and Day), change it, or agree to its new address. Needs the PIN.</summary>
+    public const string AddHomeworkSource = "addHomeworkSource";
+    /// <summary>Stop using one (HomeworkSource: Id and Child), which deletes what came from it. Needs the PIN.</summary>
+    public const string RemoveHomeworkSource = "removeHomeworkSource";
+    /// <summary>The child types homework in (HomeworkTask). No PIN: it changes nothing but the list.</summary>
+    public const string AddHomework = "addHomework";
+    /// <summary>The child ticks a line of the list (ItemId), or takes the tick back (Enabled = false). No PIN.</summary>
+    public const string TickHomework = "tickHomework";
+    /// <summary>A picture of the front page of the website a request is about (RuleId), or of any website (Site). Needs the PIN.</summary>
+    public const string PreviewSite = "previewSite";
+    /// <summary>The tray took the picture it was asked for, or couldn't (Preview). No PIN: only one the service is waiting for is used.</summary>
+    public const string PreviewTaken = "previewTaken";
+    /// <summary>The tray read a homework website, or couldn't (HomeworkFound). No PIN: it changes nothing but the list.</summary>
+    public const string HomeworkFound = "homeworkFound";
 }
 
 public sealed record IpcRequest
@@ -150,9 +216,15 @@ public sealed record IpcRequest
     /// <summary>For unlocking: requests to turn down in the same go, because the parent allowed only some of them.</summary>
     public List<string>? DeclineRuleIds { get; init; }
     public int Minutes { get; init; }
+    /// <summary>For <see cref="IpcCommands.SetParentLock"/>: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
+    public int? EndMinutes { get; init; }
     public string? NewPin { get; init; }
     public bool? Enabled { get; init; }
     public string? ExePath { get; init; }
+    /// <summary>For UninstallStarted and UninstallEnded.</summary>
+    public string? UninstallId { get; init; }
+    /// <summary>For UninstallStarted.</summary>
+    public int? ProcessId { get; init; }
     public Group? Group { get; init; }
     public string? Email { get; init; }
     public string? Code { get; init; }
@@ -189,6 +261,24 @@ public sealed record IpcRequest
     public PcHours? PcHours { get; init; }
     /// <summary>For SetHomeworkTimes.</summary>
     public HomeworkTimes? HomeworkTimes { get; init; }
+    /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
+    public SpecialDay? SpecialDay { get; init; }
+    /// <summary>For SetHomeworkChild and RemoveHomeworkChild. Only a new child has no Id.</summary>
+    public string? HomeworkChildId { get; init; }
+    /// <summary>For SetHomeworkChild.</summary>
+    public string? ChildName { get; init; }
+    /// <summary>For SetHomeworkChild with the second child: the name of the first.</summary>
+    public string? FirstChildName { get; init; }
+    /// <summary>For AddHomeworkSource and RemoveHomeworkSource.</summary>
+    public HomeworkSource? HomeworkSource { get; init; }
+    /// <summary>For AddHomework.</summary>
+    public HomeworkTask? HomeworkTask { get; init; }
+    /// <summary>For PreviewTaken.</summary>
+    public SitePreview? Preview { get; init; }
+    /// <summary>For HomeworkFound.</summary>
+    public HomeworkFound? HomeworkFound { get; init; }
+    /// <summary>For TickHomework and SetAntivirusPassword.</summary>
+    public string? ItemId { get; init; }
     /// <summary>For SetPcHours: the parent has said yes to <see cref="IpcResponse.Confirm"/>. For SetSendUnknown: they have read the list, so sending starts at once.</summary>
     public bool Confirmed { get; init; }
     /// <summary>For Status, from the tray: the cover shown outside the PC's hours is on the screen.</summary>
@@ -228,6 +318,14 @@ public sealed record IpcResponse
     public string? Confirm { get; init; }
     /// <summary>For WhatWeFound.</summary>
     public List<FoundItem>? Found { get; init; }
+    /// <summary>For WhatWeFound: advice about uninstalling, for apps known by their name on Windows' list.</summary>
+    public List<GuideEntry>? UninstallAdvice { get; init; }
+    /// <summary>For Uninstalling.</summary>
+    public string? UninstallId { get; init; }
+    /// <summary>For PreviewSite.</summary>
+    public SitePreview? Preview { get; init; }
+    /// <summary>For LookInGroup.</summary>
+    public SiteListContents? Contents { get; init; }
     /// <summary>For MakeReport and MakeFeedback: exactly the text that SendReport would send.</summary>
     public string? Report { get; init; }
     /// <summary>For RequestPinReset: a code was emailed. False when the wait was started instead.</summary>
@@ -239,6 +337,14 @@ public sealed record IpcResponse
     public string? PinAskId { get; init; }
     /// <summary>For PinResetAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
+    public List<SentSite>? SentSites { get; init; }
+    /// <summary>For Antivirus, SetAntivirusPassword and AntivirusNewsSeen.</summary>
+    public AntivirusInfo? Antivirus { get; init; }
+    /// <summary>For SelfCheck and CheckSelfNow.</summary>
+    public SelfCheckInfo? SelfCheck { get; init; }
+    /// <summary>For PcFacts, in words (see <see cref="Core.PcFacts"/>).</summary>
+    public string? Windows { get; init; }
+    public string? AntivirusNames { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 
@@ -269,6 +375,8 @@ public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Gr
 {
     /// <summary>What the parent chose for this one thing on the Homework page. Null when it goes by its group.</summary>
     public bool? AllowInHomework { get; init; }
+    /// <summary>Rules with the same name and this are one app to a parent (<see cref="SameApp"/>). Null when only this rule is.</summary>
+    public string? Same { get; init; }
 }
 
 public sealed record StatusInfo
@@ -304,6 +412,15 @@ public sealed record StatusInfo
     /// <summary>When homework mode next starts by itself. Null when it has no set times, or blocking is off.</summary>
     public DateTimeOffset? HomeworkStartsAt { get; init; }
 
+    /// <summary>What the child's own page shows. It opens without the PIN, so it only holds what a child may see.</summary>
+    public DaySummary? Day { get; init; }
+    /// <summary>The homework on the child's page. Null while a parent has that list off.</summary>
+    public HomeworkCard? HomeworkToDo { get; init; }
+    /// <summary>The homework websites a parent can choose from.</summary>
+    public List<HomeworkProvider> HomeworkWebsites { get; init; } = new();
+    /// <summary>Holidays and one-off days that aren't over yet, soonest first.</summary>
+    public List<SpecialDay> SpecialDays { get; init; } = new();
+
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }
     /// <summary>Names of the accounts on this PC that FocusGuard limits, and whether there are others.</summary>
@@ -315,6 +432,10 @@ public sealed record StatusInfo
     public bool PcAllowed { get; init; } = true;
     /// <summary>When the PC's hours next start, while it can't be used.</summary>
     public DateTimeOffset? PcOpensAt { get; init; }
+    /// <summary>Set while a parent has locked the limited accounts.</summary>
+    public ParentLock? ParentLock { get; init; }
+    /// <summary>A parent has stopped this PC taking the parent PIN, from their phone.</summary>
+    public bool PinOff { get; init; }
     /// <summary>App groups on set times that are closed now, and when they open again today.</summary>
     public List<ClosedGroup> ClosedNow { get; init; } = new();
     /// <summary>The next time today that a group's times open or close.</summary>
@@ -323,12 +444,27 @@ public sealed record StatusInfo
     public bool SeriousBlocked { get; init; }
     /// <summary>Set for the person asking, when their screen is about to lock.</summary>
     public PcTimeLeft? PcTime { get; init; }
+    /// <summary>Blocked apps in this session the tray should ask to close the normal way, before the screen is covered.</summary>
+    public List<CloseNormally> CloseNormally { get; init; } = new();
+
+    /// <summary>A website the tray should take a picture of now.</summary>
+    public PreviewAsk? PreviewWanted { get; init; }
 
     /// <summary>Website rules are applied in Chrome and Edge.</summary>
     public bool WebsitesOn { get; init; }
     public Group SiteDefaultGroup { get; init; } = Group.Blocked;
     /// <summary>The browsers' own games are blocked.</summary>
     public bool BrowserGamesOff { get; init; }
+    /// <summary>Search engines and YouTube leave out adult results, while the website rules are on.</summary>
+    public bool SafeSearchOn { get; init; } = true;
+    public bool NoAiAnswersOn { get; init; }
+    /// <summary>The extension it needs is in Chrome's store, so a parent can turn it on.</summary>
+    public bool NoAiAnswersReady { get; init; }
+    /// <summary>A browser in use doesn't have the extension yet, so Google's results are blocked there.</summary>
+    public bool NoAiAnswersWaiting { get; init; }
+    public bool? SendSites { get; init; }
+    /// <summary>Websites that look fine but are blocked, to ask a parent about.</summary>
+    public List<SiteQuestion> SiteQuestions { get; init; } = new();
     /// <summary>Browsers the website rules can't reach are blocked unless listed.</summary>
     public bool OtherBrowsersBlocked { get; init; } = true;
     /// <summary>Settings from before the switch: other browsers follow the website rules switch, so turning rules on blocks them.</summary>
@@ -389,10 +525,16 @@ public sealed record StatusInfo
     public string AppVersion { get; init; } = "";
     /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
     public string UpdateStatus { get; init; } = "";
+    /// <summary>A parent asked for beta versions on this PC.</summary>
+    public bool BetaUpdates { get; init; }
     /// <summary>The lists that are updated separately from the program itself, for the About page.</summary>
     public List<ListInUse> Lists { get; init; } = new();
     /// <summary>When FocusGuard last looked for newer ones. Null when it hasn't since it started.</summary>
     public DateTimeOffset? ListsCheckedAt { get; init; }
+    /// <summary>A check for newer lists that a parent asked for hasn't finished yet.</summary>
+    public bool ListsChecking { get; init; }
+    /// <summary>What the last check found, if a parent asked for it (see <see cref="ListCheck"/>). Null after an automatic one.</summary>
+    public string? ListsResult { get; init; }
     /// <summary>How much of an update has downloaded (0 to 100), or null when nothing is downloading.</summary>
     public int? UpdatePercent { get; init; }
     /// <summary>The version being installed right now: FocusGuard is about to close and open again. Null otherwise.</summary>

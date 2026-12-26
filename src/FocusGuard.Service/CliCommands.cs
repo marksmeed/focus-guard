@@ -6,7 +6,13 @@ namespace FocusGuard.Service;
 public static class CliCommands
 {
     /// <summary>"-" means read the value from standard input, so a PIN doesn't show up in the list of running programs.</summary>
-    private static string? Secret(string? value) => value == "-" ? Console.In.ReadLine()?.Trim() : value;
+    private static string? Secret(string? value) => value == "-" ? ReadSecret() : value;
+
+    /// <summary>
+    /// A line from standard input. Setup puts an invisible mark (U+FEFF) before it on a PC where Windows is set to use UTF-8
+    /// for every language, and that isn't part of the PIN.
+    /// </summary>
+    internal static string? ReadSecret() => Console.In.ReadLine()?.TrimStart('\uFEFF').Trim();
 
     /// <summary>set-pin &lt;new&gt; [current]. The current PIN is required once one exists.</summary>
     public static int SetPin(string[] args)
@@ -102,6 +108,7 @@ public static class CliCommands
                 SendUnknown = Value("--send-unknown") switch { "yes" => true, "no" => false, _ => null },
                 SendUnknownFrom = Value("--send-unknown") == "yes" ? DateTimeOffset.Now + UnknownPrograms.Grace : null,
                 SendSoon = Value("--send-unknown") == "yes",
+                SendSites = Value("--send-sites") switch { "yes" => true, "no" => false, _ => null },
                 HardenServices = args.Contains("--harden"),
                 ParentEmail = string.IsNullOrEmpty(email) ? null : email,
             };
@@ -189,13 +196,31 @@ public static class CliCommands
         Console.WriteLine($"essential={essential}");
         Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
+        Console.WriteLine($"antivirus={string.Join(",", AntivirusService.Look().Found)}"); // On this PC, whatever the program.
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
+        Console.WriteLine($"antivirus listed={PcFacts.Antivirus(PcFactsReader.Antivirus())}");
+        Console.WriteLine($"windows={PcFactsReader.Windows()}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
+        Console.WriteLine($"pc maker={ProgramFiles.PcManufacturer ?? "(none)"}; by it={PcMaker.Of(ProgramFiles.PcManufacturer, publisher) ?? "no"}");
+        Console.WriteLine($"name={ProgramFiles.OwnName(path) ?? "(none)"}");
+        Console.WriteLine($"details={NativeMethods.OwnWords(path)?.Details}");
+        Console.WriteLine($"part={ProgramFiles.IsAppPart(path)}");
         Console.WriteLine($"setup={ProgramFiles.IsOwnSetup(path)}");
         Console.WriteLine($"stamp={NativeMethods.FileStamp(path) ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
         if (PcHelpers.PackageOf(path, ProgramFiles.Folders) is { } package) Console.WriteLine($"package={NativeMethods.DescribePackage(package)}");
+        return 0;
+    }
+
+    /// <summary>Says what Windows' logs hold about FocusGuard being stopped in the last week. For working out a problem on a PC.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int WhyStopped()
+    {
+        using var logs = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Debug));
+        var found = WindowsLogReader.Newest(logs.CreateLogger("logs"));
+        Console.WriteLine(found is null ? "stopped=nothing found" : $"stopped={found.By} {WindowsLogs.Describe(found, DateTimeOffset.Now)}");
+        Console.WriteLine($"online={InternetCheck.Online(logs.CreateLogger("online"))}");
         return 0;
     }
 

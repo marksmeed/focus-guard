@@ -30,7 +30,7 @@ internal sealed class TrayContext : ApplicationContext
         menu.Items.Add(_askItem);
         menu.Items.Add(_historyItem);
         menu.Items.Add("Parent…", null, async (_, _) => await OpenParentAsync());
-        menu.Opening += (_, _) => BuildAskMenu();
+        menu.Opening += (_, _) => FillAskMenu(_askItem.DropDownItems);
         MenuRenderer.Apply(menu);
         menu.ShowImageMargin = false;
 
@@ -41,8 +41,10 @@ internal sealed class TrayContext : ApplicationContext
             ContextMenuStrip = menu,
             Visible = true,
         };
-        _icon.DoubleClick += async (_, _) => await OpenParentAsync();
+        // A double-click starts with a click, so both open the same window.
+        _icon.MouseClick += (_, e) => { if (e.Button == MouseButtons.Left) ShowDay(); };
 
+        _homework.Finished += status => _day?.Redraw(_status = status ?? _status);
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
@@ -91,7 +93,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Double-click the FocusGuard icon to look.", ToolTipIcon.Info);
+        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusGuard", Learning.Text(learning) + " Click the FocusGuard icon and then Parent sign-in to look.", ToolTipIcon.Info);
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2), _exampleHandled = DateTime.UtcNow.AddMinutes(-2);
@@ -142,11 +144,19 @@ internal sealed class TrayContext : ApplicationContext
         {
             _statusItem.Text = response.Error ?? "FocusGuard is not responding";
             _icon.Text = "FocusGuard: not running";
+            _day?.ShowStatus(null);
             _timeLeft.Set(new(), null); // Nothing closes while it isn't running.
             return;
         }
 
+        // The covered screen says for itself that the account can be used.
+        if (_pcCover is not { IsDisposed: false }) foreach (var answer in AskAnswer.Between(_status, response.Status, DateTimeOffset.Now)) _answers.Enqueue(answer);
+        if (_answers.TryDequeue(out var told)) Toast.Pop(told.Title, told.Text); // One at a time, as they show in the same place.
         _status = response.Status;
+        PinPromptDialog.PinOff = _status.PinOff;
+        _day?.ShowStatus(_status);
+        ShowHomework(_status.HomeworkToDo);
+        _pictures.Take(_status.PreviewWanted);
         _historyItem.Visible = _status.SiteHistoryOn;
         _historyItem.Text = _status.SearchWordsOn ? "Your parent can see which websites you visit and what you search for" : "Your parent can see which websites you visit";
         var text = Format.Status(_status);
@@ -161,6 +171,7 @@ internal sealed class TrayContext : ApplicationContext
                 _icon.ShowBalloonTip(5000, "FocusGuard", Format.Block(setup), ToolTipIcon.Info); // blocking is off
         }
         TellAboutLearning(_status.Learning);
+        _stuckClose.Ask(_status.CloseNormally);
         ShowPcTime(_status.PcTime);
         _timeLeft.Set(_status.ClosingSoon, _status.PcTime is { SignedInOutside: false } pc ? pc.SecondsLeft : null);
         ShowNotices(fresh.Where(b => b.RuleId is not null).Select(NoticeItem.From).ToList(), _status.ClosingSoon);
@@ -175,30 +186,131 @@ internal sealed class TrayContext : ApplicationContext
         await OpenParentIfSetupAskedAsync();
     }
 
-    private void BuildAskMenu()
+    /// <summary>What a parent allowed from their phone and the child hasn't been told yet.</summary>
+    private readonly Queue<AskAnswer> _answers = new();
+
+    private readonly HomeworkReader _homework = new();
+    private readonly SitePicture _pictures = new();
+    private HomeworkSignIn? _homeworkSignIn;
+
+    private void ShowHomework(HomeworkCard? card)
     {
-        _askItem.DropDownItems.Clear();
+        // A parent turned the list or this website off, so its page closes too.
+        if (_homeworkSignIn is { IsDisposed: false } open && card?.Read.Any(s => s.Stamp == open.Stamp && !s.ParentNeeded) != true) open.Close();
+        _homework.Update(card, _day is { IsDisposed: false, Visible: true }, _homeworkSignIn is { IsDisposed: false } signing ? signing.Stamp : null);
+    }
+
+    private void SignInToHomework(HomeworkSourceInfo source)
+    {
+        if (_homeworkSignIn is { IsDisposed: false } open)
+        {
+            if (open.Stamp == source.Stamp)
+            {
+                open.BringToForeground();
+                return;
+            }
+            open.Close(); // It was for another website, or another child.
+        }
+        var window = _homeworkSignIn = new HomeworkSignIn(source, _status?.HomeworkToDo?.Children.FirstOrDefault(c => c.Id == source.Child)?.Name);
+        window.FormClosed += (_, _) =>
+        {
+            if (_homeworkSignIn == window) _homeworkSignIn = null;
+            if (window.SignedIn) ReadHomeworkAgain(source, signedIn: true);
+        };
+        window.Show();
+    }
+
+    /// <summary>Reads a website now, and says so on the child's page.</summary>
+    private void ReadHomeworkAgain(HomeworkSourceInfo source, bool signedIn)
+    {
+        _homework.Again(source.Stamp, signedIn);
+        _day?.Redraw(_status);
+        _homework.Update(_status?.HomeworkToDo, looking: true, signingIn: null);
+    }
+
+    /// <returns>What went wrong, or null.</returns>
+    private async Task<string?> SendHomeworkAsync(IpcRequest request)
+    {
+        var response = await PipeClient.SendAsync(request);
+        if (response is { Ok: true, Status: { } status }) _day?.ShowStatus(_status = status);
+        return response.Ok ? null : response.Error ?? "That didn’t work. Try again.";
+    }
+
+    /// <summary>Opens a page in the person's own browser, where the usual website rules apply.</summary>
+    internal static void OpenInBrowser(string address)
+    {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.Scheme != Uri.UriSchemeHttps) return;
+        try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true })?.Dispose(); }
+        catch (System.ComponentModel.Win32Exception) { } // No browser to open it with.
+    }
+
+    private DayWindow? _day;
+
+    /// <summary>The child's day, which needs no PIN. A parent signs in from it.</summary>
+    private void ShowDay()
+    {
+        if (_day is { IsDisposed: false } open)
+        {
+            if (!open.Visible) open.Show(); // It was put away for the parent PIN box.
+            if (open.WindowState == FormWindowState.Minimized) open.WindowState = FormWindowState.Normal;
+            open.BringToForeground();
+            return;
+        }
+        var day = _day = new DayWindow(OpenParentAsync, AskFromDay,
+            new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => ReadHomeworkAgain(source, signedIn: false), _homework.Step, source => OpenInBrowser(source.Provider.Start)));
+        day.FormClosed += (_, _) => { if (_day == day) _day = null; };
+        day.ShowStatus(_status);
+        day.Show();
+    }
+
+    /// <summary>The child's day, unless a box of its own is open over it: that box would be left behind, or lose what was typed.</summary>
+    private DayWindow? DayToPutAway() => _day is { IsDisposed: false } day && !day.OwnedForms.Any(f => f.Visible) ? day : null;
+
+    /// <summary>Puts the child's day back after a parent cancelled signing in.</summary>
+    private static void BringBack(DayWindow? day)
+    {
+        if (day is not { IsDisposed: false, Visible: false }) return;
+        day.Show();
+        if (day.WindowState != FormWindowState.Minimized) day.BringToForeground();
+    }
+
+    private ContextMenuStrip? _dayAsk;
+
+    private void AskFromDay(Control button)
+    {
+        _dayAsk?.Dispose();
+        _dayAsk = new ContextMenuStrip { ShowImageMargin = false };
+        FillAskMenu(_dayAsk.Items);
+        MenuRenderer.Apply(_dayAsk);
+        _dayAsk.Show(button, new Point(0, button.Height));
+    }
+
+    private void FillAskMenu(ToolStripItemCollection items)
+    {
+        items.Clear();
         var rules = _status?.Rules.Where(r => !_status.NeverCloses(r)).ToList() ?? new();
         var websites = new ToolStripMenuItem("Websites");
-        foreach (var rule in rules)
+        // One line per app: a parent's yes for it opens every copy of it.
+        var copies = SameApp.Lines(rules.Where(r => r.Kind == RuleKind.App)).SelectMany(l => l.Ids.Skip(1)).ToHashSet();
+        foreach (var rule in rules.Where(r => !copies.Contains(r.Id)))
         {
             if (rule.Kind == RuleKind.Site && _status is { WebsitesOn: false }) continue; // Nothing to ask for.
             var item = new ToolStripMenuItem(rule.Name);
             foreach (var minutes in new[] { 15, 30, 60 })
                 item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes));
-            (rule.Kind == RuleKind.Site ? websites : _askItem).DropDownItems.Add(item);
+            (rule.Kind == RuleKind.Site ? websites.DropDownItems : items).Add(item);
         }
-        if (websites.DropDownItems.Count > 0) _askItem.DropDownItems.Add(websites);
+        if (websites.DropDownItems.Count > 0) items.Add(websites);
         var other = new ToolStripMenuItem("Something else");
         foreach (var minutes in new[] { 15, 30, 60 })
             other.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(RuleEngine.UnlistedRuleId, "Something else", minutes));
-        _askItem.DropDownItems.Add(other);
+        items.Add(other);
         if (_status is { Enabled: true, PcHours.On: true })
         {
             var pc = new ToolStripMenuItem(PcHours.MoreTime);
             foreach (var minutes in new[] { 30, 60, 120 })
                 pc.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(PcHours.RuleId, "time on the account", minutes));
-            _askItem.DropDownItems.Add(pc);
+            items.Add(pc);
         }
     }
 
@@ -246,28 +358,41 @@ internal sealed class TrayContext : ApplicationContext
     private PcCover? _pcCover;
     private PcLocksSoonDialog? _pcSoon;
     private int _pcStage;
+    private PcTimeLeft? _pcAbout;
+    private readonly StuckClose _stuckClose = new();
 
     /// <summary>Warns 10 minutes and again 1 minute before the account locks, or covers the screen after signing in outside its hours.</summary>
     private void ShowPcTime(PcTimeLeft? time)
     {
-        if (time is not { SignedInOutside: true })
+        if (time is not { Covered: true } || _pcCover?.IsAbout(time) == false)
         {
             _pcCover?.Finish();
             _pcCover = null;
         }
-        if (time is null or { SignedInOutside: true })
+        if (time is null or { Covered: true })
+        {
+            _pcSoon?.Close();
+            _pcSoon = null;
+            _pcStage = 0;
+            _pcAbout = null;
+        }
+        if (time is null) return;
+        if (time.Covered)
+        {
+            if (_pcCover is { IsDisposed: false }) _pcCover.Update(time, _status?.HomeworkToDo);
+            else (_pcCover = new PcCover(time, _status?.HomeworkToDo, onCloseApp: CloseStuckApp, onSignOut: SignOutStuck)).Show();
+            return;
+        }
+        // The warning changed what it's about (an app stuck while the hours were warning, the app closed, or one stuck app
+        // then another): start the stage again so a fresh warning with the right words and PIN action is made, even if the
+        // child has already closed the earlier one (SD2/SE1). Compare with the last subject shown, not just an open window.
+        if (_pcAbout is { } last && !PcLocksSoonDialog.SameSubject(last, time))
         {
             _pcSoon?.Close();
             _pcSoon = null;
             _pcStage = 0;
         }
-        if (time is null) return;
-        if (time.SignedInOutside)
-        {
-            if (_pcCover is { IsDisposed: false }) _pcCover.SetLeft(time.SecondsLeft);
-            else (_pcCover = new PcCover(time)).Show();
-            return;
-        }
+        _pcAbout = time;
         if (_pcSoon is { IsDisposed: false }) _pcSoon.SetLeft(time.SecondsLeft);
         var stage = time.SecondsLeft <= 75 ? 1 : 10;
         if (stage == _pcStage) return;
@@ -280,6 +405,19 @@ internal sealed class TrayContext : ApplicationContext
         (_pcSoon = new PcLocksSoonDialog(time)).Show();
     }
 
+    /// <summary>"Close the app" on the stuck cover: ask that blocked app's windows to close the normal way.</summary>
+    private void CloseStuckApp() => _stuckClose.Force(_status?.CloseNormally);
+
+    /// <summary>"Sign out" on the stuck cover: confirm (unsaved work is lost), then log the session off.</summary>
+    private void SignOutStuck()
+    {
+        const string text = "Sign out now? Anything you haven't saved in the open app will be lost.";
+        var answer = _pcCover is { IsDisposed: false } cover
+            ? MessageBox.Show(cover, text, "FocusGuard", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning)
+            : MessageBox.Show(text, "FocusGuard", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning);
+        if (answer == DialogResult.OK) StuckClose.SignOut();
+    }
+
     private async Task AskAsync(string ruleId, string name, int minutes)
     {
         var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleId = ruleId, Minutes = minutes });
@@ -290,19 +428,24 @@ internal sealed class TrayContext : ApplicationContext
 
     private bool _unlocking;
 
+    /// <summary>Asks for the PIN, then opens the Parent panel. The child's day goes away meanwhile, and only comes back if the parent cancels.</summary>
     private async Task OpenParentAsync()
     {
         if (_parentForm is { IsDisposed: false, IsLocked: false })
         {
+            DayToPutAway()?.Close();
             _parentForm.Activate();
             return;
         }
         if (_unlocking) return;
         _unlocking = true;
+        var day = DayToPutAway();
+        day?.Hide();
         try
         {
             var pin = await UnlockAsync();
             if (pin is null) return;
+            DayToPutAway()?.Close(); // Also one opened while the PIN box was up.
             // A panel that locked itself comes back as it was left, so changes not yet saved aren't lost.
             if (_parentForm is { IsDisposed: false, IsLocked: true } locked) locked.Unlock(pin);
             else ShowParent(pin);
@@ -310,6 +453,7 @@ internal sealed class TrayContext : ApplicationContext
         finally
         {
             _unlocking = false;
+            BringBack(day);
         }
     }
 
@@ -328,7 +472,7 @@ internal sealed class TrayContext : ApplicationContext
         string? error = null;
         while (true)
         {
-            using var prompt = new PinPromptDialog("This opens the Parent panel, where every rule can be changed.", error);
+            using var prompt = new PinPromptDialog(null, error);
             if (prompt.ShowDialog() != DialogResult.OK) return null;
             var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.VerifyPin, Pin = prompt.Pin });
             if (response.Ok) return prompt.Pin;
@@ -341,7 +485,15 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            $"{why} Double-click the FocusGuard icon and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            _status is { PinOff: true } ? why : $"{why} Click the FocusGuard icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+        _parentForm.ChildPageWanted += (child, status) =>
+        {
+            // The next status comes in a few seconds, and until then this one may not know a child who was just added.
+            if (status is not null) _status = status;
+            ShowDay();
+            _day?.ShowStatus(_status);
+            _day?.Choose(child);
+        };
         if (_status is not null) _parentForm.ShowStatus(_status);
         _parentForm.Show();
     }
@@ -354,6 +506,11 @@ internal sealed class TrayContext : ApplicationContext
         {
             _poll.Dispose();
             _browsers.Dispose();
+            _homework.Dispose();
+            _pictures.Dispose();
+            _homeworkSignIn?.Dispose();
+            _day?.Dispose();
+            _dayAsk?.Dispose();
             _icon.Visible = false;
             _icon.Dispose();
         }

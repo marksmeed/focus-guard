@@ -14,6 +14,9 @@ public enum StartedBy
 /// <param name="Id">The app's main process. The program itself, unless it is a part of the app.</param>
 public sealed record Origin(int Id, RunningProgram App, StartedBy By)
 {
+    /// <summary>The program that started the app, or null when that has gone.</summary>
+    public string? Starter { get; init; }
+
     /// <summary>
     /// Finds the app, past its own parts: a browser and many other apps start themselves several times over, and a
     /// WebView2 is the web part of the program that started it. Null when the program has gone.
@@ -31,14 +34,14 @@ public sealed record Origin(int Id, RunningProgram App, StartedBy By)
                 // A web part left behind by an app that has closed has nothing to tell the child about.
                 return new(processId, app, isWebView ? StartedBy.Windows : IsStoreApp(path) ? StartedBy.Person : StartedBy.Program);
             if (!isWebView && !Same(above, path))
-                return new(processId, app, IsStoreApp(path) || Same(above, desktop) ? StartedBy.Person : Same(above, serviceHost) ? StartedBy.Windows : StartedBy.Program);
+                return new(processId, app, IsStoreApp(path) || Same(above, desktop) ? StartedBy.Person : Same(above, serviceHost) ? StartedBy.Windows : StartedBy.Program) { Starter = above };
             (processId, app, path) = (app.ParentId, parent, above);
         }
         return new(processId, app, StartedBy.Program);
     }
 
     /// <summary>Windows starts Store apps for the person, so there is no telling. Better one message too many.</summary>
-    private static bool IsStoreApp(string path) => path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsStoreApp(string path) => path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase);
 
     private static bool Same(string a, string b) => string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 }
@@ -85,6 +88,16 @@ public sealed class QuietStart
         _closed[path] = now;
         return true;
     }
+
+    /// <summary>
+    /// The same for a background part of an app (see <see cref="AppParts"/>), at any time and also when it was open until now.
+    /// Only one that the child opened is explained: from the desktop, or from a web page or download in a browser.
+    /// </summary>
+    public bool AppliesToPart(Origin? origin) =>
+        origin is { App.Path: { } path } && (origin.By != StartedBy.Person || Origin.IsStoreApp(path)) &&
+        !(origin.Starter is { } starter && IsBrowser(starter) && !path.StartsWith(starter[..(starter.LastIndexOf('\\') + 1)], StringComparison.OrdinalIgnoreCase)); // A browser's own parts are below its folder.
+
+    private static bool IsBrowser(string path) => new AppInfo(path).ExeName is var exe && (Browsers.IsControlled(exe) || Browsers.IsUncontrolled(exe));
 
     /// <summary>Forgets programs that have closed.</summary>
     public void KeepOnly(IReadOnlySet<int> running) => _wasOpen.IntersectWith(running);

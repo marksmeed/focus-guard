@@ -34,6 +34,14 @@ public enum ActivityType
     Locked,
     /// <summary>Something else FocusGuard changed by itself (see <see cref="OwnChanges"/>). The name says what.</summary>
     Changed,
+    /// <summary>Someone signed in to Windows. The name is their account's.</summary>
+    SignedIn,
+    /// <summary>Someone signed out of Windows, or the PC was turned off.</summary>
+    SignedOut,
+    /// <summary>Someone's screen was locked, by them, by itself or by FocusGuard, or someone else went on using the PC.</summary>
+    ScreenLocked,
+    /// <summary>They are using the PC again.</summary>
+    ScreenUnlocked,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>
@@ -46,6 +54,10 @@ public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string 
     /// <summary>A parent can undo it. Worked out when the list is shown, not kept.</summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool CanUndo { get; init; }
+
+    /// <summary>For a website FocusGuard put in a group: what a parent says to undo it, e.g. "It isn't a gambling website".</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? NotThis { get; init; }
 
     /// <summary>A website was closed, not an app. Entries from before <see cref="Site"/> was kept are known by their text.</summary>
     [JsonIgnore]
@@ -66,8 +78,12 @@ public sealed class ActivityLog
     private readonly string _path;
     private readonly List<ActivityEntry> _entries;
 
-    public ActivityLog(string path)
+    private readonly bool _tidy;
+
+    /// <param name="tidy">Whether this one takes old entries out of the file. Only one of the two services may: the other doesn't know what was written since it started.</param>
+    public ActivityLog(string path, bool tidy = true)
     {
+        _tidy = tidy;
         _path = path;
         _entries = Load(path);
     }
@@ -78,9 +94,13 @@ public sealed class ActivityLog
         {
             _entries.Add(entry);
             var cutoff = entry.At - KeepFor;
-            var stale = _entries.Count > MaxEntries || (_entries.Count > 0 && _entries[0].At < cutoff);
+            var stale = _tidy && (_entries.Count > MaxEntries || (_entries.Count > 0 && _entries[0].At < cutoff));
             if (stale)
             {
+                // The other service adds entries of its own.
+                var known = _entries.ToHashSet();
+                _entries.AddRange(Load(_path).Where(e => !known.Contains(e)));
+                _entries.Sort((a, b) => a.At.CompareTo(b.At));
                 _entries.RemoveAll(e => e.At < cutoff);
                 if (_entries.Count > MaxEntries) _entries.RemoveRange(0, _entries.Count - MaxEntries);
                 Rewrite();

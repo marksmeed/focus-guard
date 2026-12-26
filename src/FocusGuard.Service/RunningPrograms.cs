@@ -20,7 +20,8 @@ internal static class RunningPrograms
         void Look(string path, Func<bool> isHelper)
         {
             if (found.ContainsKey(path)) return;
-            var name = Name(path);
+            // The shown name can only add a reason not to leave it open: what its own file says is in its facts.
+            var name = ProgramFiles.ShownName(path);
             if (!RunningScan.MayLeaveOpen(path, name, ProgramFiles.FactsFor(path), ProgramFiles.Folders, categories, storeCategory(path))) return;
             if (Essentials.IsEssential(path, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsSecuritySoftware(path) ||
                 ProgramFiles.IsOwnSetup(path) || isHelper()) return;
@@ -38,11 +39,11 @@ internal static class RunningPrograms
                 var id = process.Id;
                 var stamp = ProgramFiles.KeyFor(path);
                 if (found.ContainsKey(path)) continue;
-                Look(path, () => ProgramFiles.IsHelper(id, path));
+                Look(path, () => ProgramFiles.StaysOpen(id, path));
                 // What was read only counts if the program's own file was there the whole time.
                 if (NativeMethods.RunsFrom(id, path) != OwnFile.Yes || ProgramFiles.KeyFor(path) != stamp) found.Remove(path);
             }
-        foreach (var path in StartingWithWindows().Concat((also ?? Array.Empty<string>()).Where(File.Exists))) Look(path, () => ProgramFiles.IsHelper(path));
+        foreach (var path in StartingWithWindows().Concat((also ?? Array.Empty<string>()).Where(File.Exists))) Look(path, () => ProgramFiles.StaysOpen(path));
         return found.Values.ToList();
     }
 
@@ -66,18 +67,5 @@ internal static class RunningPrograms
         var paths = commands.Select(c => RunningScan.ProgramIn(c is null ? null : Environment.ExpandEnvironmentVariables(c)));
         return paths.Concat(InstalledAppsScanner.ShortcutsIn(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartup)))
             .OfType<string>().Where(File.Exists).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
-    }
-
-    private static string? Name(string path)
-    {
-        try
-        {
-            var info = FileVersionInfo.GetVersionInfo(path);
-            return !string.IsNullOrWhiteSpace(info.FileDescription) ? info.FileDescription.Trim() : string.IsNullOrWhiteSpace(info.ProductName) ? null : info.ProductName.Trim();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
     }
 }

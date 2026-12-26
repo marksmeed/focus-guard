@@ -1,11 +1,12 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
-import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
+import { alertKey, decode, encode, forget, leave, loadAlerts, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
 import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, toldFaceGone, turnOffFace, turnOnFace } from './lock.js';
 
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
 const RESULT_WAIT = 45_000;
+const PREVIEW_WAIT = 45_000; // the PC opens the website first
 const REPORT_WAIT = 180_000; // the PC checks who made each program it closed
 const OTHERS_EVERY = 30_000; // how often to check a PC that isn't on screen
 const ALL_DAY = -1; // until midnight tonight
@@ -62,6 +63,7 @@ const ICONS = {
   phone: 'M7.5 3h9v18h-9zM11 18h2', close: 'M6 6l12 12M18 6 6 18', chat: 'M4 5h16v11h-9l-4 3.5V16H4zM8.5 10.5h7',
   blocked: 'M12 20.5a8.5 8.5 0 1 0 0-17 8.5 8.5 0 0 0 0 17zM6 6l12 12', share: 'M12 14.5V3.5M8.5 6.5 12 3l3.5 3.5M8 10H5.5v10.5h13V10H16',
   add: 'M4 4h16v16H4zM12 8.5v7M8.5 12h7', camera: 'M3.5 7.5H8L9.5 5h5L16 7.5h4.5v11h-17zM12 16a3.3 3.3 0 1 0 0-6.6 3.3 3.3 0 0 0 0 6.6z',
+  person: 'M12 11.5a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM4.5 20.5c.6-4 3.5-6 7.5-6s6.9 2 7.5 6',
   back: 'm15 5-7 7 7 7', lock: 'M6 11h12v9H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11',
   face: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M9 9.5v1M15 9.5v1M12 9.5v3.5h-1M9 15.5c1.8 1.3 4.2 1.3 6 0',
 };
@@ -112,7 +114,9 @@ const askGroups = (p = pc) => {
   for (const r of p?.data.now?.requests ?? []) groups.set(r.at, [...(groups.get(r.at) ?? []), r]);
   return [...groups.values()];
 };
-const asks = p => askGroups(p).length;
+/** Websites that were looked up, look fine and are blocked: the PC asks whether to allow them. */
+const questions = p => p?.data.now?.questions ?? [];
+const asks = p => askGroups(p).length + questions(p).length;
 const othersAsking = () => pcs.filter(p => p !== pc && asks(p) > 0);
 const online = (p = pc) => Date.now() - (p?.seenAt ?? 0) < OFFLINE_AFTER;
 
@@ -158,7 +162,7 @@ async function tell(command, done, target = pc, toast = say) {
   clearTimeout(slow);
   if (!result) toast(`No answer from ${pcName(target)} yet. Check it’s on and online.`, true);
   else if (!result.ok) toast(result.error ?? 'That didn’t work. Try again.', true);
-  else if (done) toast(done);
+  else if (done) toast(typeof done === 'function' ? done(target.data.now) : done);
   return result?.ok ? result : null;
 }
 
@@ -255,6 +259,8 @@ async function check(target) {
   }
   const report = target.data.report;
   if (report?.id) { waiting.get(`report ${report.id}`)?.done(report); waiting.delete(`report ${report.id}`); }
+  const preview = target.data.preview;
+  if (preview?.id) { waiting.get(`preview ${preview.id}`)?.done(preview); waiting.delete(`preview ${preview.id}`); }
   if ((target === pc && changed.length) || before !== look()) refresh();
   if (changed.includes('now')) { badge(); keepAlerts(target); }
 }
@@ -262,6 +268,8 @@ let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); closeLines(); return; }
   shownAt = Date.now();
+  badge();
+  readAlerts();
   if (hiddenAt && Math.abs(Date.now() - hiddenAt) > LOCK_AFTER) lockApp();
   wake();
 });
@@ -289,6 +297,25 @@ async function dropped(target) {
 }
 
 // ---------- Alerts ----------
+
+let alerts = []; // what this phone was sent lately (sw.js keeps them)
+let tapped = 0; // when the alert that opened the app arrived, while Activity shows it
+async function readAlerts() {
+  const before = JSON.stringify(alerts);
+  alerts = await loadAlerts().catch(() => alerts);
+  if (JSON.stringify(alerts) !== before) refresh();
+}
+/** A PC that can't be heard from can't note that itself, so the alert about it goes in the list here. */
+const wentQuiet = () => alerts.filter(a => a.pc === pc.id && /-(quiet|away)$/.test(a.tag ?? '')).map(a => ({ at: new Date(a.at).toISOString(), kind: 'Quiet', name: a.title, detail: a.body }));
+function activityItems() {
+  const items = pc.data.activity?.items, quiet = wentQuiet();
+  return quiet.length ? [...items ?? [], ...quiet].sort((a, b) => new Date(b.at) - new Date(a.at)) : items;
+}
+function tappedAlert() {
+  const alert = tapped && alerts.find(a => a.at === tapped && a.pc === pc.id);
+  return alert && h('section', { class: 'card warn', 'data-key': 'tapped' }, h('h2', {}, alert.title ?? 'FocusGuard'), alert.body && h('p', {}, alert.body),
+    h('p', { class: 'small-print' }, `Notification from ${day(alert.at) === 'Today' ? 'today' : day(alert.at)} at ${time(alert.at)}`));
+}
 
 const canAlert = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
 const alertsOn = () => canAlert() && Notification.permission === 'granted' && localStorage.alerts !== 'off';
@@ -347,12 +374,13 @@ async function putAlertsRight(target) {
 const root = document.getElementById('app');
 const TABS = [['home', 'Home', 'home'], ['requests', 'Requests', 'bell'], ['apps', 'Apps', 'apps'], ['websites', 'Websites', 'globe'], ['settings', 'Settings', 'settings']];
 const LISTS = { apps: drawApps, websites: drawSites };
-const SCREENS = { home, requests, apps, websites, settings, activity };
+const SCREENS = { home, requests, apps, websites, settings, activity, week };
 
 function show(name, focus = true) {
   stopCamera?.();
   if (SCREENS[name] && !hasLock()) { firstPin(name); return; }
   screen = name;
+  if (name !== 'activity') tapped = 0;
   if (SCREENS[name]) {
     draw();
     scrollTo(0, 0);
@@ -391,7 +419,7 @@ function draw() {
 function drawTabs() {
   const count = asks(pc);
   document.getElementById('tabs').replaceChildren(...TABS.map(([key, label, glyph]) => {
-    const on = key === screen || (key === 'home' && screen === 'activity');
+    const on = key === screen || (key === 'home' && (screen === 'activity' || screen === 'week'));
     return h('button', { class: on ? 'on' : '', 'aria-current': on ? 'page' : null, 'data-key': `tab-${key}`, onclick: () => { history.replaceState(null, '', `#${key}`); show(key); } },
       icon(glyph), label, key === 'requests' && count > 0 && h('span', { class: 'count', 'aria-label': `, ${count} waiting` }, String(count)));
   }));
@@ -440,8 +468,14 @@ function startBlocking() {
     h('button', { class: 'primary', onclick: busy(async () => { closeSheet(); await tell({ do: 'endLearning' }, 'Blocking has started.', target); }) }, 'Start blocking')]);
 }
 
+const paused = s => !!s.paused && new Date(s.paused.until) > new Date();
+
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
+  if (s.parentLock?.on && paused(s)) return ['amber', 'lock', 'PC not locked yet', s.paused.updating ? `FocusGuard is updating itself on ${pcName()}. It locks as soon as that’s done, in a minute or two.`
+    : `FocusGuard was paused on ${pcName()}, for Setup or to remove it. It locks again at ${time(s.paused.until)}, or now if you press Lock it now.`];
+  if (s.parentLock?.on && s.parentLock.until) return ['amber', 'lock', `PC locked until ${opensAt(s.parentLock.opens ?? s.parentLock.until)}`, `Locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}. ${s.parentLock.opens && s.parentLock.opens !== s.parentLock.until ? `Your lock ends at ${opensAt(s.parentLock.until)}, and the hours you set start after that. ` : ''}Your child can see this time on the PC.`];
+  if (s.parentLock?.on) return ['amber', 'lock', 'PC locked', `${child() ? `${child()}’s account` : 'Your child’s account'} has been locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}, and stays locked until you unlock it. Everything open stays open.`];
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `Account locked until ${opensAt(s.pcHours.opens)}` : 'Account locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
@@ -464,7 +498,7 @@ function normalLine(closed) {
 }
 
 // "Next: Games times at 16:00", only under normal rules. Homework mode's next start can be on another day.
-const nextLine = s => !s.enabled || s.mode !== 'Normal' || s.unlocks.length || s.learning || pcLocked(s) ? null
+const nextLine = s => s.parentLock?.on || !s.enabled || s.mode !== 'Normal' || s.unlocks.length || s.learning || pcLocked(s) ? null
   : s.next && !s.next.homework ? `Next: ${s.next.name} times ${s.next.opens ? 'at' : 'end at'} ${endTime(s.next.at)}`
   : s.homeworkTimes?.next ? `Next: homework mode ${day(s.homeworkTimes.next) === 'Today' ? 'at ' : ''}${opensAt(s.homeworkTimes.next)}` : null;
 
@@ -500,8 +534,8 @@ function home() {
   return [
     title('Home'),
     h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
-    s.requests.length > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
-      h('span', {}, asks(pc) === 1 ? askedFor(askGroups()[0]) : `${asks(pc)} requests for more time`), icon('chevron', 'end')),
+    asks(pc) > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
+      h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
     elsewhere(),
     forgotPin(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
@@ -509,24 +543,72 @@ function home() {
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
         canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
           h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
-      pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
+      s.parentLock?.on && s.parentLock.canEnd && !paused(s) && lockEnds(s),
+      s.parentLock?.on && paused(s) && !s.paused.updating ? h('button', { class: 'small', 'data-key': 'lock-again', onclick: busy(lockPc) }, 'Lock it now')
+      : s.parentLock?.on ? h('button', { class: 'small', 'data-key': 'unlock-pc', onclick: busy(unlockPc) }, 'Unlock the PC')
+      : pcLocked(s) ? h('button', { class: 'small', 'data-key': 'pc-time', onclick: busy(() => start('UnlockItem', minutes, s.pcHours.rule, `Account allowed until ${until(minutes)}.`)) }, `Allow the account for ${long(minutes)}`)
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
         if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
       })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
-      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock))),
+      action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock),
+      s.parentLock && action('lock-pc', 'lock', s.parentLock.on && !paused(s) ? 'PC locked' : 'Lock the PC now', s.parentLock.on && !paused(s), busy(s.parentLock.on && !paused(s) ? unlockPc : lockPc)),
+      s.parentLock && action('pin-off', 'blocked', s.pinOff ? 'PC PIN turned off' : 'Turn off the PC PIN', s.pinOff, busy(s.pinOff ? pinOn : pinOff)))),
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
       usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
-    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().slice(0, 3), 'Nothing yet today.')),
+    h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().filter(i => i.kind !== 'ScreenLocked' && i.kind !== 'ScreenUnlocked').slice(0, 3), 'Nothing yet today.')),
+    s.weeks?.this && weekCard(s.weeks.this),
   ];
 }
 
+/** One tap, because it may be urgent, and it only makes things stricter. Unlocking needs the phone PIN. */
+const lockPc = () => tell({ do: 'setParentLock', on: true }, s => paused(s) ? `${pcName()} locks when FocusGuard has updated.` : `${pcName()} is locked.`);
+async function unlockPc() {
+  const target = pc;
+  if (await sure('Unlock the PC?', `${child() ?? 'Your child'} can use ${pcName(target)} again, with your usual rules.`, 'Unlock it', false)) await tell({ do: 'setParentLock', on: false }, `${pcName(target)} is unlocked.`, target);
+}
+// When the lock ends by itself. Unlocking needs the phone PIN, so setting a time for it does too.
+let endPicked = null; // The choice behind the time that is set, to show which one it was.
+const nextNine = () => {
+  const at = new Date();
+  if (at.getHours() >= 9) at.setDate(at.getDate() + 1);
+  at.setHours(9, 0, 0, 0);
+  return at;
+};
+function lockEnds(s) {
+  const target = pc;
+  const nine = nextNine();
+  const choices = [['1h', 'In 1 hour', () => 60], ['2h', 'In 2 hours', () => 120],
+    ['nine', `${day(nine) === 'Today' ? 'Today' : 'Tomorrow'} at 09:00`, () => Math.max(1, Math.ceil((nextNine() - Date.now()) / 60_000))], ['me', 'When I unlock it', () => 0]];
+  const ends = s.parentLock.until;
+  const on = !ends ? 'me' : endPicked?.pc === target.id && endPicked.until === ends ? endPicked.key : new Date(ends).getTime() === nine.getTime() ? 'nine' : null;
+  const choose = (key, minutes) => busy(async () => {
+    if (key === on) return;
+    if (key !== 'me' && !await sure('Unlock the PC by itself?', `${child() ?? 'Your child'} can use ${pcName(target)} again ${key === 'nine' ? `at 09:00 ${day(nextNine()) === 'Today' ? 'today' : 'tomorrow'}` : `in ${long(minutes())}`}, with your usual rules.`, 'Set the time', false)) return;
+    const done = await tell({ do: 'setParentLock', on: true, endMinutes: minutes() }, key === 'me' ? `${pcName(target)} stays locked until you unlock it.` : 'The end time is set.', target);
+    if (!done) return;
+    endPicked = { pc: target.id, key, until: target.data.now?.parentLock?.until };
+    refresh();
+  });
+  return h('fieldset', { class: 'chips ends' }, h('legend', {}, 'Unlock by itself'),
+    choices.map(([key, label, minutes]) => h('button', { class: key === on ? 'chip on' : 'chip', 'aria-pressed': String(key === on), 'data-key': `end-${key}`, onclick: choose(key, minutes) }, label)));
+}
+async function pinOff() {
+  const target = pc;
+  if (await confirm('Turn off the PC PIN?', `Nobody can use the parent PIN on ${pcName(target)}, not even with the right number, until you turn it back on here. Your phone keeps working.`, 'Turn it off'))
+    await tell({ do: 'setPinAtPc', on: false }, 'The PC PIN is turned off.', target);
+}
+async function pinOn() {
+  const target = pc;
+  if (await sure('Turn the PC PIN back on?', `The parent PIN works on ${pcName(target)} again.`, 'Turn it on', false)) await tell({ do: 'setPinAtPc', on: true }, 'The PC PIN works again.', target);
+}
+
 const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
-const todayItems = () => (pc.data.activity?.items ?? []).filter(i => day(i.at) === 'Today');
+const todayItems = () => (activityItems() ?? []).filter(i => day(i.at) === 'Today');
 const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
 const isSite = r => r.rule.startsWith('site:');
 /** The PC's own wording starts with a capital, which is wrong in the middle of a sentence. */
@@ -538,8 +620,10 @@ const WHAT = {
   Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${inLine(i.name)}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
   Phone: ['phone', i => i.name], Protected: ['shield', i => i.name], Alert: ['shield', i => `Check this: ${i.name}`], Setting: ['settings', i => i.name],
   Locked: ['lock', i => `${i.name} locked`],
+  SignedIn: ['person', i => `${i.name} signed in`], SignedOut: ['person', i => `${i.name} signed out`],
+  ScreenLocked: ['lock', i => `${i.name}’s screen locked`], ScreenUnlocked: ['unlock', i => `${i.name}’s screen unlocked`],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
-  Changed: ['settings', i => i.name],
+  Changed: ['settings', i => i.name], Quiet: ['pc', i => i.name],
 };
 /** Whether what was asked for is still waiting for an answer. */
 const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
@@ -550,7 +634,7 @@ function timeline(items, empty, review) {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
     return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
       review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end')),
-      review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, 'Undo')));
+      review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': i.notThis ? `${i.name}: ${i.notThis}` : `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, i.notThis ?? 'Undo')));
   }));
 }
 
@@ -576,12 +660,17 @@ function noteSeen(items) {
 
 /** Undoing can let an app work that was limited, so it needs the PIN. */
 async function undo(item) {
+  if (item.notThis) {
+    if (await sure(`Allow ${item.name}?`, `${item.notThis}? Then it’s always allowed on ${pcName()}, and we look at it again if you said yes to looking up websites.`, 'Allow it', false))
+      await tell({ do: 'undoChange', rule: item.undo }, `${item.name} is always allowed. You can change that on the Websites page.`);
+    return;
+  }
   if (await sure(`Undo this for ${item.name}?`, `${item.name} leaves the group FocusGuard put it in, and won’t be put back. You can choose its place on the Apps page.`, 'Undo', false))
     await tell({ do: 'undoChange', rule: item.undo }, `Undone. ${item.name} is on the Apps page if you want to move it.`);
 }
 
 function activity() {
-  const all = pc.data.activity?.items;
+  const all = activityItems();
   const canFilter = !!now()?.changes; // An older PC doesn't say.
   const only = changesOnly && canFilter;
   const items = only ? all?.filter(isChange) : all;
@@ -591,11 +680,70 @@ function activity() {
   return [
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
+    now() && forgotPin(now()), // An alert about it opens this page.
+    tappedAlert(),
     canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
-    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
+    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or locked the screen show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
     reportCard(),
   ];
+}
+
+// ---------- The week ----------
+
+let lastWeek = false; // the Week screen shows the week before this one
+
+/** The PC sends days without a time, as 2027-01-04. */
+const dayOf = d => new Date(`${d}T12:00:00`);
+const dates = w => {
+  const from = dayOf(w.from), to = dayOf(w.to);
+  const words = (d, withMonth) => d.toLocaleDateString('en-GB', withMonth ? { day: 'numeric', month: 'long' } : { day: 'numeric' });
+  return `${words(from, from.getMonth() !== to.getMonth())} to ${words(to, true)}`;
+};
+const times = (n, what) => `${n} ${what}${n === 1 ? '' : 's'}`;
+
+function weekCard(w) {
+  const line = [w.groups.slice(0, 3).map(g => `${g.name} ${short(g.minutes)}`).join(', '), w.appsClosed > 0 && `${times(w.appsClosed, 'app')} closed`].filter(Boolean).join('. ');
+  return h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'This week'), h('button', { class: 'link', 'data-key': 'week', 'aria-label': 'See this week', onclick: () => { lastWeek = false; show('week'); } }, 'See more')),
+    h('p', { class: 'quiet' }, line ? `${line}.` : 'Nothing yet this week.'));
+}
+
+function week() {
+  const weeks = now()?.weeks;
+  const w = lastWeek ? weeks?.last : weeks?.this;
+  const choice = (label, last) => h('button', { class: last === lastWeek ? 'chip on' : 'chip', 'aria-pressed': String(last === lastWeek), 'data-key': last ? 'last-week' : 'this-week', onclick: () => { lastWeek = last; refresh(); } }, label);
+  const top = [
+    h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
+    title(child() ? `${child()}${/s$/i.test(child()) ? '’' : '’s'} week` : 'The week'),
+  ];
+  if (!w) return [...top, h('p', { class: 'quiet' }, weeks || !now() ? 'Waiting for the PC…' : `${pcName()} needs a newer FocusGuard to show this. It updates by itself.`)];
+  const most = Math.max(...w.groups.map(g => g.minutes), 1);
+  const notCounted = w.timeFrom > w.to; // Both are written so that the later one is the larger.
+  const unanswered = w.asked - w.allowed - w.declined;
+  return [
+    ...top,
+    h('div', { class: 'filters' }, choice('This week', false), choice('Last week', true)),
+    h('p', { class: 'quiet' }, `${dates(w)}${lastWeek ? '' : ', so far'}`),
+    h('section', { class: 'card' }, h('h2', {}, 'Time in each group'),
+      w.groups.length ? h('ul', { class: 'rows week' }, w.groups.map(g => h('li', {}, h('span', { class: 'grow' }, g.name), h('b', {}, short(g.minutes)), h('span', { class: 'bar', 'aria-hidden': 'true' }, bar(g.minutes / most)))))
+        : h('p', { class: 'quiet' }, notCounted ? 'FocusGuard wasn’t counting this yet.' : 'No time counted.'),
+      !notCounted && h('p', { class: 'quiet small-print' }, `How long an app or website from each group was open, including extra time you allowed. Groups that are always allowed aren’t counted.${w.timeFrom ? ` Counted since ${dayOf(w.timeFrom).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.` : ''}`)),
+    h('section', { class: 'card' }, h('h2', {}, 'Closed by FocusGuard'),
+      !w.appsClosed && !w.sitesClosed ? h('p', { class: 'quiet' }, 'Nothing was closed.') : [
+        h('p', {}, [w.appsClosed && times(w.appsClosed, 'app'), w.sitesClosed && times(w.sitesClosed, 'website')].filter(Boolean).join(' and ')),
+        w.apps.length > 0 && h('ul', { class: 'rows' }, w.apps.map(a => h('li', {}, h('span', { class: 'grow' }, a.name), h('span', { class: 'quiet' }, times(a.times, 'time')))))]),
+    h('section', { class: 'card' }, h('h2', {}, 'Asked for more time'),
+      !w.asked ? h('p', { class: 'quiet' }, 'Nothing was asked for.') : h('ul', { class: 'rows' },
+        [['Asked', w.asked], ['Allowed', w.allowed], ['Not now', w.declined], ['Not answered', unanswered]].filter(([, n], i) => i < 2 || n > 0).map(([label, n]) => h('li', {}, h('span', { class: 'grow' }, label), h('b', {}, times(n, 'time')))))),
+  ];
+}
+
+/** A bar as long as this part of the whole. Drawn, because the page's rules don't allow styles in the text. */
+function bar(part) {
+  const make = (tag, props) => { const el = document.createElementNS('http://www.w3.org/2000/svg', tag); for (const [k, v] of Object.entries(props)) el.setAttribute(k, v); return el; };
+  const svg = make('svg', { width: '100%', height: '8' });
+  svg.append(make('rect', { width: `${Math.max(2, Math.round(part * 100))}%`, height: '8', rx: '4' }));
+  return svg;
 }
 
 /** The PC only lists websites while its website rules are on. */
@@ -605,10 +753,23 @@ function chooseUnlock() {
   const rules = pc.data.apps?.rules;
   let query = '';
   const list = h('ul', { class: 'pick' });
+  // One line per app: the PC says which rules are copies or helpers of the same app, and they are unlocked together.
+  const lines = [];
+  for (const r of rules ?? []) {
+    const key = `${r.name.toLowerCase()}\n${r.same ?? `rule:${r.id}`}`;
+    const line = lines.find(l => l.key === key);
+    if (line) line.ids.push(r.id); else lines.push({ key, name: r.name, ids: [r.id] });
+  }
   const fill = () => {
-    const found = (rules ?? []).filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
-    list.replaceChildren(...[...found, ...(query ? [] : [{ id: UNLISTED, name: 'Anything not on a list' }])].map(r =>
-      h('li', {}, h('button', { onclick: busy(async () => { closeSheet(); if (await sureOf([r.id], minutes)) await start('UnlockItem', minutes, r.id, `${r.name} allowed until ${until(minutes)}.`); }) }, r.name))));
+    const found = lines.filter(r => r.name.toLowerCase().includes(query)).sort((a, b) => a.name.localeCompare(b.name));
+    list.replaceChildren(...[...found, ...(query ? [] : [{ ids: [UNLISTED], name: 'Anything not on a list' }])].map(r =>
+      h('li', {}, h('button', { onclick: busy(async () => {
+        closeSheet();
+        const done = `${r.name} allowed until ${until(minutes)}.`;
+        if (!await sureOf(r.ids, minutes)) return;
+        if (r.ids.length === 1) await start('UnlockItem', minutes, r.ids[0], done);
+        else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(minutes), rule: r.ids[0], rules: r.ids }, done);
+      }) }, r.name))));
     if (!list.children.length) list.append(h('li', { class: 'quiet' }, 'Nothing matches that.'));
   };
   fill();
@@ -626,11 +787,94 @@ function forgetAnswered() {
   if (!now()) return;
   const waiting = new Set(now().requests.map(tickKey));
   for (const key of unticked) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) unticked.delete(key);
+  for (const key of chosenTimes.keys()) if (key.startsWith(`${pc.id} `) && !waiting.has(key)) chosenTimes.delete(key);
 }
+
+/** The time the parent picked for each waiting request, by "PC rule". Like the ticks, it stays until that is answered, even if the child asks again. */
+const chosenTimes = new Map();
+/** Requests that had their own times and are now asked for together get the shortest of them. */
+const chosenTime = g => g.map(r => chosenTimes.get(tickKey(r))).filter(m => m !== undefined).sort((a, b) => lengthOf(a) - lengthOf(b))[0];
+
+/** How long to allow, starting at what was asked for, and the button that allows it. */
+function answerTime(g, allowed, allow) {
+  const asked = g[0].minutes, m = chosenTime(g) ?? asked;
+  const pick = value => { for (const r of g) chosenTimes.set(tickKey(r), value); refresh(); };
+  const times = DURATIONS.some(([d]) => d === asked) ? DURATIONS : [...DURATIONS, [asked, short(asked).replace(' min', 'm')]].sort(([a], [b]) => (a === ALL_DAY) - (b === ALL_DAY) || a - b);
+  const other = !times.some(([d]) => d === m);
+  const chip = (on, label, name, id, onclick) => h('button', { class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), 'aria-label': name, 'data-key': `${id}-${g[0].at}`, onclick }, label);
+  return [
+    h('fieldset', { class: 'chips' }, h('legend', {}, 'How long to allow'),
+      times.map(([d, label]) => chip(d === m, label, long(d), `time${d}`, () => pick(d))),
+      chip(other, other ? short(m) : 'Other…', other ? `Another time, now ${long(m)}` : 'Another time', 'time-other', () => askMinutes(m, pick))),
+    h('button', { class: 'primary', 'data-key': `allow-${g[0].at}`, onclick: allow(m) }, m === ALL_DAY ? `${allowed} until midnight` : `${allowed} ${allowed === 'Allow' ? '' : 'for '}${short(m)}`),
+  ];
+}
+
+function askMinutes(current, done) {
+  const most = now()?.maxMinutes ?? 720;
+  const error = h('p', { class: 'error', role: 'alert' });
+  sheet('How long to allow', h('form', { novalidate: true, onsubmit: e => {
+    e.preventDefault();
+    const typed = e.target.elements.minutes.value.trim(), value = Number(typed);
+    if (!/^\d+$/.test(typed) || value < 1 || value > most) { error.textContent = `Type a number of minutes from 1 to ${most}.`; return; }
+    closeSheet();
+    done(value);
+  } }, h('label', { class: 'field' }, 'Minutes', h('input', { name: 'minutes', inputmode: 'numeric', maxlength: '4', autocomplete: 'off', value: current === ALL_DAY ? '' : String(current) })),
+    error, h('button', { class: 'primary' }, 'Use this time')));
+}
+
+/** Pictures of websites' front pages, by PC and item. Kept only while the app is open. */
+const previews = new Map();
+const PREVIEW_AGAIN = 10 * 60_000;
+
+let lastPreview = Promise.resolve(); // The PC keeps one picture for a phone at a time, so the next is asked for when this one is here.
+
+/** Asks the PC for a picture of a website, and draws it where the page has room for it. */
+async function loadPreview(target, rule) {
+  const key = `${target.id} ${rule}`;
+  const mine = { at: Date.now() };
+  previews.set(key, mine);
+  const before = lastPreview;
+  let done;
+  lastPreview = new Promise(resolve => { done = resolve; });
+  await before;
+  const asked = await tell({ do: 'previewSite', rule }, null, target, () => {}).catch(() => null);
+  let got = null;
+  if (asked) {
+    const id = asked.id;
+    got = target.data.preview?.id === id ? target.data.preview : await new Promise(resolve => {
+      waiting.set(`preview ${id}`, { target, done: resolve, until: Date.now() + PREVIEW_WAIT });
+      wake();
+    });
+  }
+  Object.assign(mine, got ? { site: got.site, picture: got.picture, problem: got.problem, blurred: !!got.blurred, about: got.about } : { problem: 'the PC didn’t send one' });
+  done();
+  document.querySelectorAll('.preview').forEach(box => { if (box.dataset.for === key) box.replaceWith(previewBox(target, rule)); });
+}
+
+function previewBox(target, rule) {
+  const key = `${target.id} ${rule}`;
+  const old = previews.get(key);
+  if (!old || Date.now() - old.at > PREVIEW_AGAIN) loadPreview(target, rule);
+  const p = previews.get(key);
+  // A question says it above the picture already.
+  const about = p.about && !questions(target).some(q => rule === `site:${q.site}`) && h('p', { class: 'about' }, p.about);
+  const box = (...content) => h('div', { class: 'preview', 'data-for': key }, [about, ...content].filter(Boolean));
+  if (!p.picture && !p.problem) return box(h('p', { class: 'no-picture', role: 'status' }, 'Opening its front page on the PC…'));
+  const site = p.site || rule.replace(/^site:/, '');
+  const open = /^[a-z0-9.-]+\.[a-z0-9-]+$/i.test(site.split('/')[0]) && h('a', { class: 'open-here', href: `https://${site}`, target: '_blank', rel: 'noopener noreferrer', 'data-key': `open-${rule}` }, 'Open it on this phone');
+  if (!p.picture) return box(h('p', { class: 'no-picture' }, `There’s no picture of this one, because ${p.problem}.`), open);
+  const picture = h('img', { src: `data:image/jpeg;base64,${p.picture}`, alt: p.blurred ? '' : `The front page of ${site}`, class: p.blurred ? 'blurred' : '' });
+  return box(h('div', { class: 'picture' }, h('p', { class: 'address' }, site), h('div', { class: 'inside' }, picture,
+    p.blurred && h('button', { class: 'reveal', 'data-key': `reveal-${rule}`, onclick: () => { p.blurred = false; document.querySelectorAll('.preview').forEach(b => { if (b.dataset.for === key) b.replaceWith(previewBox(target, rule)); }); } }, 'Tap to show'))),
+    h('p', { class: 'quiet' }, 'Its front page today, seen from the PC and signed out.'), open);
+}
+
+/** One website, not a group of them. PCs from before pictures don't say they can take them. */
+const canPreview = rule => !!now()?.previews && (rule.startsWith('site:') || !!pc.data.sites?.sites.find(s => s.rule === rule));
 
 /** Several apps asked for in one go: every one is named, with a tick, so none is allowed unseen. */
 function askCard(g) {
-  const other = g[0].minutes === 15 ? 30 : 15;
   const allow = m => busy(async () => {
     const yes = g.filter(r => !unticked.has(tickKey(r)));
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
@@ -644,25 +888,36 @@ function askCard(g) {
     h('ul', { class: 'ticks', 'aria-label': 'Allow these' }, g.map(r => h('li', {}, h('label', {},
       h('input', { type: 'checkbox', checked: !unticked.has(tickKey(r)), 'data-key': `tick-${tickKey(r)}`, onchange: e => e.target.checked ? unticked.delete(tickKey(r)) : unticked.add(tickKey(r)) }),
       h('span', {}, itemName(r)))))),
-    h('button', { class: 'primary', 'data-key': `allow-${g[0].at}`, onclick: allow(g[0].minutes) }, `Allow ticked for ${short(g[0].minutes)}`),
-    h('button', { class: 'secondary', 'data-key': `other-${g[0].at}`, onclick: allow(other) }, `Allow ticked for ${short(other)}`),
-    h('button', { class: 'secondary', 'data-key': `day-${g[0].at}`, onclick: allow(ALL_DAY) }, 'Allow ticked until midnight'),
+    answerTime(g, 'Allow ticked', allow),
     h('button', { class: 'secondary', 'data-key': `no-${g[0].at}`, onclick: busy(() => tell({ do: 'declineRequest', rules: g.map(r => r.rule) }, 'Request turned down.')) }, 'Not now'));
+}
+
+function questionCard(q, i) {
+  const rule = `site:${q.site}`;
+  // The PC sends one picture at a time, so only the first is asked for by itself.
+  const picture = i === 0 && !askGroups().length || previews.has(`${pc.id} ${rule}`);
+  return h('section', { class: 'card request' },
+    h('div', { class: 'glyph' }, icon('globe')),
+    h('h2', {}, `Allow ${q.site}?`), h('p', { class: 'quiet' }, `${q.about} It’s blocked on ${pcName()} until you choose.`),
+    canPreview(rule) && (picture ? previewBox(pc, rule) : h('button', { class: 'link', 'data-key': `see-${q.site}`, onclick: () => { loadPreview(pc, rule); refresh(); } }, 'See its front page')),
+    h('button', { class: 'primary', 'data-key': `yes-${q.site}`, onclick: busy(() => tell({ do: 'setSiteGroup', site: q.site, group: q.groupId ? 'Scheduled' : 'Always', groupId: q.groupId ?? undefined },
+      q.groupId ? `${q.site} can be opened at ${q.group} times.` : `${q.site} is always allowed.`)) }, q.groupId ? `Allow at ${q.group} times` : 'Allow'),
+    !q.groupId && h('button', { class: 'secondary', 'data-key': `group-${q.site}`, onclick: () => chooseSite({ site: q.site, name: q.site, group: 'Blocked' }) }, 'Put it in a group with times'),
+    h('button', { class: 'secondary', 'data-key': `keep-${q.site}`, onclick: busy(() => tell({ do: 'dismissSite', site: q.site }, `${q.site} stays blocked.`)) }, 'Keep it blocked'));
 }
 
 function requests() {
   const s = now();
   const list = askGroups();
   return [
-    title(list.length === 1 ? 'Request' : 'Requests'),
+    title(asks(pc) === 1 ? 'Request' : 'Requests'),
     elsewhere(),
     s.pinAsk && forgotPin(s), // An alert opens this page.
-    list.length === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
+    asks(pc) === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(g => {
       if (g.length > 1) return askCard(g);
       const [r] = g;
-      const other = r.minutes === 15 ? 30 : 15;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
       const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
@@ -670,11 +925,11 @@ function requests() {
         h('div', { class: 'glyph' }, icon('clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
         group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
-        h('button', { class: 'primary', 'data-key': `allow-${r.rule}`, onclick: allow(r.minutes) }, `Allow ${short(r.minutes)}`),
-        h('button', { class: 'secondary', 'data-key': `other-${r.rule}`, onclick: allow(other) }, `Allow ${short(other)}`),
-        h('button', { class: 'secondary', 'data-key': `day-${r.rule}`, onclick: allow(ALL_DAY) }, 'Allow until midnight'),
+        canPreview(r.rule) && previewBox(pc, r.rule),
+        answerTime(g, 'Allow', allow),
         h('button', { class: 'secondary', 'data-key': `no-${r.rule}`, onclick: busy(() => tell({ do: 'declineRequest', rule: r.rule }, 'Request turned down.')) }, 'Not now'));
     }),
+    questions(pc).map(questionCard),
   ];
 }
 
@@ -838,6 +1093,19 @@ function chooseSiteDefault(data) {
 const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('div', { id: `l-${key}` }, h('b', {}, label), h('p', { class: 'quiet' }, hint)),
   h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `l-${key}`, 'data-key': key, onclick: act }));
 
+/** How the PC's last check of itself went. PCs before this send nothing about it. */
+function selfCheck(check) {
+  if (!check) return null;
+  const wrong = check.lines?.some(l => !l.ok);
+  return h('section', { class: 'card', 'data-key': 'self-check' }, h('h2', {}, 'Is FocusGuard working?'),
+    h('p', { class: wrong ? 'error' : 'quiet' }, `${check.summary}${check.at ? ` Checked ${day(check.at) === 'Today' ? '' : `${day(check.at)} `}at ${time(check.at)}.` : ''}`),
+    check.lines?.length > 0 && h('ul', { class: 'rows' }, check.lines.map(l => h('li', {}, h('span', { class: 'grow' }, l.name), h('span', { class: l.ok ? 'quiet' : 'error' }, l.said)))),
+    h('button', { class: 'secondary', 'data-key': 'check-self', disabled: check.running, onclick: busy(() => tell({ do: 'checkSelfNow' }, `${pcName()} is checking. It takes a few seconds.`)) }, check.running ? 'Checking…' : 'Check now'));
+}
+
+/** Only betas have a fourth number. */
+const versionName = version => /^\d+\.\d+\.\d+\.[1-9]/.test(version) ? `${version} (beta)` : version;
+
 function settings() {
   const s = now();
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
@@ -862,6 +1130,12 @@ function settings() {
       alertsOn() && mine?.alerts && mine.changes !== undefined && toggle('change-alerts', 'Tell me what FocusGuard changes', 'At most one a day, when it sorts an app or updates by itself.', mine.changes, busy(async () => {
         if (mine.changes && !await sure('Turn these off?', 'You can still see what changed in Activity.', 'Turn off')) return;
         await tell({ do: 'setChangeAlerts', on: !mine.changes }, mine.changes ? 'You won’t be told about changes.' : 'You’ll be told about changes, at most once a day.');
+      })),
+      alertsOn() && mine?.alerts && mine.week !== undefined && toggle('week-alerts', 'Weekly summary', 'On Sunday evening: time used, what was closed and what was asked for.', mine.week, busy(async () => {
+        await tell({ do: 'setWeekAlerts', on: !mine.week }, mine.week ? 'You won’t get the weekly summary. You can still see the week on Home.' : 'You’ll get the weekly summary on Sunday evenings.');
+      })),
+      alertsOn() && mine?.alerts && mine.away !== undefined && toggle('away-alerts', 'PC off for 2 days', 'In case it was used while something kept FocusGuard offline. Turn this off for holidays.', mine.away, busy(async () => {
+        await tell({ do: 'setAwayAlerts', on: !mine.away }, mine.away ? 'You won’t be told when the PC is off for 2 days.' : 'You’ll be told when the PC hasn’t been heard from for 2 days.');
       }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
@@ -876,6 +1150,11 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
+    // PCs before this could be asked send no "update".
+    s.update !== undefined && h('section', { class: 'card' }, h('h2', {}, 'Updates'),
+      h('p', { class: 'quiet' }, `${pcName()} has FocusGuard ${versionName(s.version)}. ${s.update}`),
+      h('button', { class: 'secondary', 'data-key': 'check-updates', onclick: busy(() => tell({ do: 'checkForUpdates' }, `${pcName()} is looking for updates. If there is one, it installs by itself.`)) }, 'Check for updates')),
+    selfCheck(s.check),
     reportCard(),
     h('section', { class: 'card' }, h('h2', {}, 'This phone'),
       h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),
@@ -1391,22 +1670,34 @@ function askInstall() {
 // ---------- Start ----------
 
 function go(hash) {
-  let [name, id] = hash.replace(/^#/, '').split('/');
+  let [name, id, at] = hash.replace(/^#/, '').split('/');
   changesOnly = name === 'changes'; // from the daily notification
   if (changesOnly) name = 'activity';
+  lastWeek = name === 'lastweek'; // from the weekly summary, when the PC was off on Sunday evening
+  if (lastWeek) name = 'week';
+  tapped = name === 'alert' ? Number(at) : 0; // from news about the PC
+  if (name === 'alert') name = 'activity';
   const target = pcs.find(p => p.id === id);
   if (target) pick(target);
+  readAlerts();
   if (pc) show(SCREENS[name] ? name : 'home', false);
   wake();
 }
 
 addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (screen === 'welcome' || (screen === 'setup' && !pcs.length && root.querySelector('.steps'))) welcome(); });
+let ready = false; // Until the lock is up, nothing else may put a screen up. begin() reads the address itself.
 addEventListener('hashchange', () => {
+  if (!ready) return;
   const code = readCode(location.hash);
   if (code && iPhone && !installed) location.reload(); // for manifest.js
   else if (code) arrive(code); else go(location.hash);
 });
-navigator.serviceWorker?.addEventListener('message', e => { if (typeof e.data?.go === 'string') { closeSheet(); go(e.data.go); } });
+navigator.serviceWorker?.addEventListener('message', e => {
+  if (typeof e.data?.go !== 'string') return;
+  if (!ready) { history.replaceState(null, '', e.data.go); return; }
+  closeSheet();
+  go(e.data.go);
+});
 
 /**
  * Opened by the phone's own camera app, or from an iPhone's Home Screen with the code that was scanned before (manifest.js).
@@ -1422,20 +1713,32 @@ const usedUp = code => installed && (localStorage.usedCode === code.pcPublic || 
 
 async function begin() {
   navigator.serviceWorker?.register('sw.js').catch(e => console.warn(e));
-  faceReady = await canUseFace();
-  try { pcs = await loadPcs(); await loadLock(); }
-  catch {
+  canUseFace().then(yes => { faceReady = yes; if (screen === 'settings') refresh(); }); // Not waited for: some phones are slow to say.
+  window.opening?.step('opening your saved PCs');
+  try {
+    const saved = await loadPcs();
+    await loadLock(); // Before the PCs are used, or it looks as if no phone PIN has been chosen yet.
+    pcs = saved;
+  }
+  catch (e) {
+    if (e.code === 'slow') throw e;
+    window.opening?.done();
     page(title('FocusGuard can’t save anything here'), h('p', {}, 'Private browsing stops it remembering your PC. Open this page in a normal tab.'));
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();
   faceDropped = await dropOldFace().catch(() => true); // It isn't used either way.
+  window.opening?.step('drawing the screen');
   lockApp();
+  ready = true;
   const code = readCode(location.hash);
   if (pcs.length) pick(pcs.find(p => p.id === localStorage.pc) ?? pcs[0]);
   if (code && !usedUp(code)) arrive(code);
   else if (pc) go(code ? '' : location.hash);
   else welcome();
+  window.opening?.done();
+  badge(); // An alert that isn't a request leaves a 1 on the icon.
+  readAlerts();
   follow();
 }
-begin();
+begin().catch(e => { if (!window.opening) throw e; window.opening.failed(e); });

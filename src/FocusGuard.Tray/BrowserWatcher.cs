@@ -306,6 +306,14 @@ internal sealed class BrowserWatcher : IDisposable
             moved = true;
             Thread.Sleep(400);
             var page = SiteNames.PageFromAddress(browsers.Address(window.Handle));
+            if (browsers.IsBehind(tab))
+            {
+                // Another tab is showing by now, so the address isn't this one's.
+                _tabsTried[key] = (now + TabRetrySoon, tries - 1);
+                Say($"another tab came up before \"{tab.Name}\" was looked at");
+                moved = !browsers.IsBehind(current); // Unless this tab is only slow to show, stay on the one just picked.
+                break;
+            }
             Say($"looked at the tab \"{tab.Name}\": {page ?? "no address"}");
             if (page is null) continue;
             // The tab may be on a different page from the one remembered, with a rule of its own.

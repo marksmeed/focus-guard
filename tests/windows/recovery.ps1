@@ -71,6 +71,31 @@ Unregister-ScheduledTask -TaskName $taskName -Confirm:$false
 Invoke-AsSystem "Remove-Item '$recovery\FocusGuard.Core.dll' -Force" | Out-Null
 Check 'a file missing from the second copy is put back' (Wait-Until 100 { Test-Path "$recovery\FocusGuard.Core.dll" })
 
+# Another build of the same version is installed over it with the PIN: its files are the right ones now, so nobody is told
+# they were changed, and they aren't replaced by the first build's. A real change is still put back and reported.
+function Get-Different([string] $from, [string] $to) {
+    @(Get-ChildItem $from -Recurse -File | Where-Object { $there = Join-Path $to $_.FullName.Substring("$from".Length + 1); -not (Test-Path $there) -or (Get-FileHash $there).Hash -ne (Get-FileHash $_.FullName).Hash })
+}
+$second = Resolve-Path 'out/SameVersion'
+$new = @(Get-Different $second $program | ForEach-Object Name)
+Check 'same version: the second build differs' ($new -contains 'FocusGuard.Service.dll' -and $new -contains 'FocusGuard.Core.dll') "$new"
+Wait-Until 60 { @(Get-Alerts '*second copy*').Count -gt 0 } | Out-Null # from the file deleted above
+$before = @(Get-Alerts '*second copy*').Count
+Push-Location $second; .\install.ps1 -Pin 4821; Pop-Location
+Check 'same version: the second copy follows it' (Wait-Until 180 { -not (Get-Different $second $recovery) }) "$((Get-Different $second $recovery).Name -join ', ')"
+Start-Sleep -Seconds 130 # The files are checked every minute.
+Check 'same version: its files are kept' (-not (Get-Different $second $program)) "$((Get-Different $second $program).Name -join ', ')"
+$told = @(Get-Alerts "*program files (*") + @(Get-Alerts "Files were added*")
+Check 'same version: nothing is reported' ($told.Count -eq 0 -and @(Get-Alerts '*second copy*').Count -eq $before) (($told | ForEach-Object detail) -join ' / ')
+$victim = "$program\FocusGuard.Tray.runtimeconfig.json"
+Check 'same version: the file to delete is there' (Test-Path $victim)
+$gone = Invoke-AsSystem "Remove-Item '$victim' -Force; -not (Test-Path '$victim')"
+Check 'same version: a deleted file is still put back' ("$gone" -match 'True' -and (Wait-Until 100 { Test-Path $victim })) "deleted: $gone"
+Check 'same version: and reported' (Wait-Until 30 { (Get-Alerts '*program files (FocusGuard.Tray.runtimeconfig.json*').Count -eq 1 })
+# Back to the first build, which the checks below compare with.
+Push-Location $out; .\install.ps1 -Pin 4821; Pop-Location
+Check 'same version: back to the first build' (Wait-Until 180 { (Test-Running) -and -not (Get-Different $out $recovery) })
+
 # Settings that change every .NET program are removed; one that only quietens a developer's tools is left.
 $pcEnvironment = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager\Environment'
 Set-ItemProperty $pcEnvironment 'DOTNET_TieredPGO' '1'; Set-ItemProperty $pcEnvironment 'DOTNET_NOLOGO' '1'
@@ -92,6 +117,19 @@ Check 'turned off: a file outside the folder is left' (Test-Path C:\fgoutside\ke
 Check 'turned off: the PIN still works' (Wait-Until 60 { (Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }).ok })
 Check 'turned off: the parent is told once' ((Get-Alerts '*startup check put*').Count -eq 1) (Get-Alerts '*startup check*' | ForEach-Object detail)
 Check 'turned off: the services are locked again' (Wait-Until 60 { (sc.exe sdshow FocusGuard) -join '' -match '\(A;;CCLCSWLOCRRC;;;BA\)' }) ((sc.exe sdshow FocusGuard) -join '')
+
+# A file that is held the whole time doesn't keep the rest from coming back, or FocusGuard from starting.
+$held = "$program\FocusGuard.Tray.runtimeconfig.json"
+Invoke-AsSystem "$unlock $stopAll Add-Content '$held' ' '; Remove-Item '$program\FocusGuard.Core.dll' -Force" | ForEach-Object { Write-Host "NOTE  $_" }
+$off = -not (Test-Running) -and -not (Test-Path "$program\FocusGuard.Core.dll")
+$hold = [System.IO.File]::Open($held, 'Open', 'Read', 'Read')
+try {
+    Start-ScheduledTask -TaskName $taskName
+    Check 'held file: FocusGuard still starts' ($off -and (Wait-Until 180 { Test-Running })) "was off: $off"
+    Check 'held file: the other file is back' (Test-Path "$program\FocusGuard.Core.dll")
+} finally { $hold.Dispose() }
+Show-Log
+Check 'held file: put back once it is free' (Wait-Until 150 { (Get-FileHash $held).Hash -eq (Get-FileHash "$out\FocusGuard.Tray.runtimeconfig.json").Hash })
 
 # 2. Removed: services, program folder, settings folder and the other task all gone.
 Invoke-AsSystem "$unlock $stopAll sc.exe delete FocusGuardGuard; sc.exe delete FocusGuard; Remove-Item '$program', '$data' -Recurse -Force" | ForEach-Object { Write-Host "NOTE  $_" }
@@ -132,12 +170,12 @@ Check 'after the pause: it comes back' ($reply.ok -and (Wait-Until 90 { Test-Run
 Check 'after the pause: the second copy is still there' (Wait-Ready)
 
 # 4. Removed with the PIN by the live version's uninstaller, which may not know about the startup check.
-$feed = Invoke-RestMethod 'https://focusguard.uk/updates/latest.json'
-Write-Host "Live version: $($feed.version)"
+# .github/actions/live-version puts it in live/.
+if (-not (Test-Path live/live.zip)) { throw 'The live version is missing.' }
+Write-Host "Live version: $((Get-Content live/latest.json -Raw | ConvertFrom-Json).version)"
 $old = 'C:\fgold'
 New-Item -ItemType Directory -Force $old | Out-Null
-Invoke-WebRequest $feed.url -OutFile "$old\old.zip"
-Expand-Archive "$old\old.zip" "$old\files" -Force
+Expand-Archive live/live.zip "$old\files" -Force
 Push-Location "$old\files"; .\uninstall.ps1 -Pin 4821 -KeepSettings; Pop-Location
 if (Test-Task $taskName) { Start-ScheduledTask -TaskName $taskName }
 Check 'older uninstaller: the startup check removes itself' (Wait-Until 60 { -not (Test-Task $taskName) })

@@ -50,6 +50,9 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The running build. Differs between two builds of one version (see <see cref="ProgramRecord"/>).</summary>
+    public static readonly string AppBuild = ProgramRecord.BuildOf(typeof(LimiterRuntime).Assembly);
+
     private volatile string _updateStatus = "Not checked yet";
 
     /// <summary>A short line for the Parent panel, set by the updater.</summary>
@@ -73,38 +76,40 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
-    private readonly List<ActivityEntry> _notedEarly = new();
-    private Action<ActivityEntry>? _tellPhones;
+    private readonly List<(ActivityEntry Entry, bool Again, string? Kind)> _notedEarly = new();
+    private Action<ActivityEntry, bool, string?>? _tellPhones;
 
     /// <summary>
     /// Sends <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entries to parents' phones as
     /// alerts, starting with any made before the phone link was ready.
     /// </summary>
-    public void TellPhonesWith(Action<ActivityEntry> tell)
+    public void TellPhonesWith(Action<ActivityEntry, bool, string?> tell)
     {
-        List<ActivityEntry> early;
+        List<(ActivityEntry Entry, bool Again, string? Kind)> early;
         lock (_notedEarly)
         {
             _tellPhones = tell;
             early = _notedEarly.ToList();
             _notedEarly.Clear();
         }
-        early.ForEach(tell);
+        early.ForEach(e => tell(e.Entry, e.Again, e.Kind));
     }
 
     /// <summary>Adds an entry to Activity and tells the phones.</summary>
-    private void NoteForPhones(ActivityEntry entry)
+    /// <param name="kind">A later one of the same kind takes its place on the phone.</param>
+    /// <param name="again">Whether they are told even if they heard the same in the last few hours (<see cref="PhoneLink.SameNewsGap"/>).</param>
+    private void NoteForPhones(ActivityEntry entry, bool again = false, string? kind = null)
     {
         _activity.Add(entry);
         lock (_notedEarly)
         {
             if (_tellPhones is null)
             {
-                if (_notedEarly.Count < 20) _notedEarly.Add(entry);
+                if (_notedEarly.Count < 20) _notedEarly.Add((entry, again, kind));
                 return;
             }
         }
-        _tellPhones(entry);
+        _tellPhones(entry, again, kind);
     }
 
     /// <summary>
@@ -117,7 +122,7 @@ public sealed class LimiterRuntime
     {
         _store = store;
         _owner = role.IsEnforcer;
-        _activity = new ActivityLog(store.ActivityPath);
+        _activity = new ActivityLog(store.ActivityPath, tidy: _owner);
         if (_owner) _siteVisits = new SiteVisitLog(store.SiteVisitsPath, TrustedClock.Now);
         _log = log;
         if (_owner && OperatingSystem.IsWindows()) DataFolderSecurity.Apply(store, log);
@@ -204,10 +209,14 @@ public sealed class LimiterRuntime
                 if (_config.ParentPin is not null) _configSavePending = !TrySave(() => store.SaveConfig(_config), "settings");
             }
         }
+        // Windows can start this service again in the middle of a removal. Locking the settings then would leave them behind.
+        // Asked before the first save, which takes the mark away.
+        var removing = _owner && OperatingSystem.IsWindows() && ConfigVault.MarkedForRemoval() && Recovery.IsPaused(_state, DateTimeOffset.Now);
+        if (removing && OperatingSystem.IsWindows()) UnlockSettings();
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
         // At every start, so a copy from an older version gets the newer lock.
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null) ConfigVault.Save(_config, log);
-        if (_owner && OperatingSystem.IsWindows()) RecoveryCopy.EndRemoval(); // As the registry's mark is, when the settings are saved.
+        if (_owner && !removing && OperatingSystem.IsWindows()) RecoveryCopy.EndRemoval(); // As the registry's mark is, when the settings are saved.
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
         if (_owner) NoteUpdate(hadConfig, hadState);
@@ -225,9 +234,16 @@ public sealed class LimiterRuntime
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
         _seenSites = new SeenSitesTracker(TryLoadSeenSites(store, log));
+        try { _foundSites = new FoundSites(store.LoadFoundSites()); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read what was found out about websites; starting again"); _foundSites = new(); }
         SchoolSites.Use(store.LoadDownloadedSchoolSites());
         AiSites.Use(store.LoadDownloadedAiSites());
+        HomeworkProviders.Use(store.LoadDownloadedHomeworkProviders());
+        if (_config.HomeworkList is { On: true }) _homework = ChildHomework.Keep(store.LoadHomework(), _config);
+        else if (_owner) SaveHomework(new());
         ProgramAnswers.Use(store.LoadProgramAnswers());
+        try { _unknownSites = new UnknownSites(store.LoadSentSites()); }
+        catch (Exception ex) { log.LogWarning(ex, "Could not read which websites were sent; starting again"); _unknownSites = new(); }
         _categories = AppCategories.Newest(store.LoadDownloadedCategories());
         if (OperatingSystem.IsWindows()) KnownPrograms.Use(store.LoadDownloadedKnownPrograms(), ConfigVault.LoadKnownProgramsVersion());
         try { _storeCategories = store.LoadStoreCategories(); }
@@ -328,8 +344,21 @@ public sealed class LimiterRuntime
 
     /// <summary>When the lists were last looked for on focusguard.uk.</summary>
     public DateTimeOffset? ListsCheckedAt { get; set; }
+    /// <summary>A parent asked for newer lists and the check hasn't finished; and what the last one they asked for found.</summary>
+    public bool ListsChecking { get; set; }
 
-    private List<ListInUse> ListsInUse()
+    // For the self-check. Null until it has been tried.
+    private volatile SelfCheckInfo _selfCheck = new(null, false);
+    public SelfCheckInfo SelfCheck { get => _selfCheck; set => _selfCheck = value; }
+    /// <summary>Whether the phones' relay could be reached lately. Null without a phone.</summary>
+    public bool? RelayWorks { get; set; }
+    /// <summary>Whether updates or lists could be fetched the last time.</summary>
+    public (bool Ok, DateTimeOffset At)? UpdatesReached { get; private set; }
+    public void NoteUpdatesReached(bool ok) => UpdatesReached = (ok, TrustedClock.Now);
+    public bool WebsiteRulesFailing { get; set; }
+    public string? ListsResult { get; set; }
+
+    public List<ListInUse> ListsInUse()
     {
         DateTimeOffset? Downloaded(bool inUse, string path) => inUse && File.Exists(path) ? File.GetLastWriteTimeUtc(path) : null;
         return new()
@@ -338,6 +367,7 @@ public sealed class LimiterRuntime
             new("App groups", _categories.Version, Downloaded(_categories.Version > AppCategories.BuiltIn.Version, _store.CategoriesPath)),
             new("School websites", SchoolSites.Current.Version, Downloaded(SchoolSites.Current.Version > SchoolSites.BuiltIn.Version, _store.SchoolSitesPath)),
             new("AI helpers", AiSites.Current.Version, Downloaded(AiSites.Current.Version > AiSites.BuiltIn.Version, _store.AiSitesPath)),
+            new("Homework websites", HomeworkProviders.Current.Version, Downloaded(HomeworkProviders.Current.Version > HomeworkProviders.BuiltIn.Version, _store.HomeworkProvidersPath)),
         };
     }
 
@@ -395,6 +425,7 @@ public sealed class LimiterRuntime
     private bool _seenSitesDirty;
     private List<ClosingSoon> _sitesClosingSoon = new();
     private HashSet<string> _siteGroupsInUse = new();
+    private HashSet<string> _siteGroupsOpen = new();
     private DateTimeOffset _sitesReportedAt = DateTimeOffset.MinValue;
     /// <summary>A tray that stops reporting (closed, or the PC slept) shouldn't leave old sites counting.</summary>
     private static readonly TimeSpan SiteReportLife = TimeSpan.FromSeconds(6);
@@ -420,6 +451,7 @@ public sealed class LimiterRuntime
             {
                 _sitesClosingSoon = new();
                 _siteGroupsInUse = new();
+                _siteGroupsOpen = new();
                 if (!locked) NoteVisits(hosts, searches, now);
                 return verdicts;
             }
@@ -428,6 +460,7 @@ public sealed class LimiterRuntime
             scan = _siteWatch.Check(engine, hosts, now, LatestRequestAt, (id, name) => WantsCloseNow(id, name, now));
             _sitesClosingSoon = scan.ClosingSoon;
             _siteGroupsInUse = scan.GroupsInUse;
+            _siteGroupsOpen = scan.GroupsOpen;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
             // The browser's own "blocked" page isn't a visit. Those are on the Activity page.
@@ -436,9 +469,11 @@ public sealed class LimiterRuntime
             {
                 // The same countdown applies whether or not the tab is showing.
                 var decision = engine.EvaluateSite(host, now);
-                var id = decision.Rule?.Id ?? SiteNames.IdFor(SiteNames.MainSite(SiteNames.HostOf(host)));
+                var id = SiteWatch.IdOf(decision, host);
                 verdicts.Add(new SiteVerdict(host, decision.Allowed, !decision.Allowed && scan.ClosingSoon.All(c => c.RuleId != id)));
             }
+            QueueLooks(engine, verdicts.Where(v => v.Allowed).Select(v => v.Page), now);
+            if (_config.SendSites == true) foreach (var v in verdicts) _unknownSites.Saw(v.Page, engine);
         }
         foreach (var block in scan.Blocked)
         {
@@ -470,6 +505,28 @@ public sealed class LimiterRuntime
         lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsInUse : Array.Empty<string>();
     }
 
+    /// <summary>App groups with an open website, for the weekly summary.</summary>
+    public IReadOnlyCollection<string> SiteGroupsOpen(DateTimeOffset now)
+    {
+        lock (_gate) return now - _sitesReportedAt <= SiteReportLife ? _siteGroupsOpen : Array.Empty<string>();
+    }
+
+    /// <summary>This week and the last one, for parents' phones. Not part of the status, which the child's own page also gets.</summary>
+    public Weeks WeeksFor(DateTimeOffset now)
+    {
+        LimiterConfig config;
+        LimiterState state;
+        lock (_gate) (config, state) = (_config, _state);
+        // Two weeks, and a day more for the time zone.
+        return Weeks.Of(state, config, _activity.Recent(now.AddDays(-15), int.MaxValue), RulesZone(config), now);
+    }
+
+    /// <summary>
+    /// A parent has stopped this PC taking the parent PIN. Without a phone to turn it back on, the PIN works. Until the
+    /// phone link is ready it isn't known, so a restart is no way round it.
+    /// </summary>
+    public bool PinOff => Config.PinOffSince is not null && PhonesSource?.Invoke() is not { Count: 0 };
+
     private volatile Dictionary<int, PcTimeLeft> _pcTime = new();
 
     /// <summary>Which Windows sessions are about to be locked, set by <see cref="PcHoursService"/>.</summary>
@@ -481,6 +538,77 @@ public sealed class LimiterRuntime
     public void CoverUp(int session) => _coverSeen[session] = Environment.TickCount64;
 
     public long? CoverSeen(int session) => _coverSeen.TryGetValue(session, out var at) ? at : null;
+
+    // ---------- Pictures of websites ----------
+
+    public SitePreviews Previews { get; } = new();
+    /// <summary>When a tray last asked for the status, so when there is one to take a picture.</summary>
+    private long _statusAskedAt = long.MinValue;
+
+    public PreviewAsk? PreviewFor(int? session, DateTimeOffset now)
+    {
+        if (session is null or 0) return null;
+        Interlocked.Exchange(ref _statusAskedAt, Environment.TickCount64);
+        return Previews.Wanted(now);
+    }
+
+    public async Task<SitePreview> PreviewAsync(string? ruleId, string? wanted)
+    {
+        var now = TrustedClock.Now;
+        string? site;
+        RuleEngine engine;
+        string? kind;
+        lock (_gate)
+        {
+            site = SitePreviews.SiteOf(_config, ruleId) ?? SiteNames.FromAddress(wanted);
+            engine = new RuleEngine(_config, _state, RulesZone(_config), _siteLists);
+            kind = site is null ? null : _unknownSites.KindOf(SiteNames.MainSite(SiteNames.HostOf(site)));
+        }
+        if (site is null) return new SitePreview { Problem = SitePreviews.NotOnTheInternet };
+        if (SitePreviews.WhyNot(site, engine) is { } problem) return new SitePreview { Site = site, Problem = problem };
+        var picture = await Previews.AskAsync(site, Environment.TickCount64 - Interlocked.Read(ref _statusAskedAt) is >= 0 and < 20_000, now, looksFine: SiteKinds.CanAsk(kind));
+        return picture with { About = SiteKinds.About(kind) };
+    }
+
+    /// <summary>A session with a blocked app that keeps refusing to close, with the app named for the cover, stamped so a stale set is ignored.</summary>
+    public readonly record struct StuckSession(string App, string? RuleId, long At);
+
+    private volatile IReadOnlyDictionary<int, StuckSession> _stuck = new Dictionary<int, StuckSession>();
+    private volatile IReadOnlyDictionary<int, List<CloseNormally>> _closeNormally = new Dictionary<int, List<CloseNormally>>();
+
+    /// <summary>
+    /// Sessions a blocked app is stuck open in (something is stopping FocusGuard closing it), set by <see cref="ProcessEnforcer"/>
+    /// so <see cref="PcHoursService"/> can cover them. Empty in maintenance and when blocking is off.
+    /// </summary>
+    public void SetStuckSessions(IReadOnlyDictionary<int, StuckSession> sessions, IReadOnlyDictionary<int, List<CloseNormally>> closeNormally)
+    {
+        _stuck = sessions;
+        _closeNormally = closeNormally;
+    }
+
+    /// <summary>The stuck app in this session, if the set is fresh (within <paramref name="within"/> of <paramref name="tick"/>).</summary>
+    public StuckSession? StuckFor(int session, long tick, long within = 5000) =>
+        _stuck.TryGetValue(session, out var s) && tick - s.At < within ? s : null;
+
+    public List<CloseNormally> CloseNormallyFor(int? session) =>
+        session is { } id && _closeNormally.TryGetValue(id, out var list) ? list : new();
+
+    // ---------- A short reprieve from the stuck-app cover after a correct PIN ----------
+
+    private static readonly long ReprieveMs = (long)TimeSpan.FromMinutes(10).TotalMilliseconds;
+    private readonly ConcurrentDictionary<string, long> _stuckReprieve = new();
+
+    /// <summary>
+    /// A correct parent PIN at the stuck-app cover, or opening the Parent panel, gives this person 10 minutes free of the
+    /// stuck-app cover/lock (the app stays blocked; this is not account time, and it never lifts an hours or parent lock).
+    /// </summary>
+    public void ReprieveStuck(string? sid)
+    {
+        if (!string.IsNullOrEmpty(sid)) _stuckReprieve[sid] = Environment.TickCount64;
+    }
+
+    public bool StuckReprieved(string? sid, long tick) =>
+        !string.IsNullOrEmpty(sid) && _stuckReprieve.TryGetValue(sid, out var at) && tick - at < ReprieveMs;
 
     private volatile HashSet<int> _cannotLock = new();
 
@@ -516,19 +644,31 @@ public sealed class LimiterRuntime
 
     public DateTimeOffset? TrayLastHeard(int session) => _trayHeard.TryGetValue(session, out var at) ? at : null;
 
+    /// <summary>Chrome or Brave is still adding the extension that keeps AI answers out of Google.</summary>
+    public bool NoAiAnswersWaiting { get; set; }
+
     public SitePolicy CurrentSitePolicy(DateTimeOffset now)
     {
         lock (_gate)
         {
             var policy = SitePolicy.Build(_config, _state, now, RulesZone(_config), _siteLists,
                 _siteLists is null ? null : _seenSites.Snapshot(now).Select(s => s.Site));
-            if (!policy.ChecksLists || _checker is not { } checker || _siteLists is not { } lists) return policy;
+            if (_checker is not { } checker) return policy;
+            _safeOnly = !policy.ChecksLists || _siteLists is null;
+            if (_safeOnly || _siteLists is not { } lists)
+            {
+                // Nothing is blocked by this one, so the browser may do without it.
+                return !policy.RedirectsSearch ? policy : policy with
+                {
+                    ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl("safe"), ProxyPacMandatory = false }),
+                };
+            }
             if (_scriptFor.Lists != lists || !ReferenceEquals(_scriptFor.Rules, _config.Rules) || _scriptFor.Own != (SchoolSites.Current.Version, AiSites.Current.Version))
                 _scriptFor = (lists, _config.Rules, (SchoolSites.Current.Version, AiSites.Current.Version), $"{lists.Version}-{Math.Abs(string.Join(",", RuledSites()).GetHashCode()):x}");
             return policy with
             {
                 // "Mandatory": if FocusGuard isn't answering, the browser waits for it rather than doing without the check.
-                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version), ProxyPacMandatory = true }),
+                ProxySettings = JsonSerializer.Serialize(new { ProxyMode = "pac_script", ProxyPacUrl = checker.ScriptUrl(_scriptFor.Version + (policy.SafeSearch ? "-safe" : "")), ProxyPacMandatory = true }),
             };
         }
     }
@@ -560,6 +700,8 @@ public sealed class LimiterRuntime
 
     private SiteLists? _siteLists;
     private SiteChecker? _checker;
+    /// <summary>The browsers only need the script for safe search, not for the lists.</summary>
+    private bool _safeOnly;
     private (SiteLists? Lists, List<Rule>? Rules, (int School, int Ai) Own, string Version) _scriptFor = (null, null, (0, 0), "");
 
     public SiteLists? SiteLists { get { lock (_gate) return _siteLists; } }
@@ -574,9 +716,156 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _siteLists = lists;
+            _siteLists = lists.WithFound(_foundSites.Keys());
             SiteListsChecked = checkedAt;
         }
+    }
+
+    private readonly FoundSites _foundSites;
+    /// <summary>Open websites on no list, for <see cref="SiteLookService"/> to look at.</summary>
+    private readonly HashSet<string> _toLookAt = new();
+
+    /// <summary>Only matters while a parent has porn blocked or at set times, and only for pages that aren't blocked anyway.</summary>
+    private void QueueLooks(RuleEngine engine, IEnumerable<string> open, DateTimeOffset now)
+    {
+        if (_siteLists is null || SiteListGroups.Find("porn") is not { } porn || SiteListGroups.ChoiceFor(_config, porn).Group == Group.Always) return;
+        foreach (var page in open)
+            if (_toLookAt.Count < 20 && _foundSites.ToCheck(page, engine, now) is { } site) _toLookAt.Add(site);
+    }
+
+    /// <summary>The next website to look at, or null.</summary>
+    public string? NextToLookAt()
+    {
+        lock (_gate)
+        {
+            if (_toLookAt.FirstOrDefault() is not { } site) return null;
+            _toLookAt.Remove(site);
+            return site;
+        }
+    }
+
+    public void CouldNotLookAt(string site)
+    {
+        lock (_gate) _foundSites.CouldNotLook(site, TrustedClock.Now);
+    }
+
+    /// <summary>Notes what a website is. If it belongs in a blocked group, the page closes at the tray's next look.</summary>
+    public void NoteLook(string site, (string Group, FoundBy By)? what)
+    {
+        FoundSite? found;
+        lock (_gate)
+        {
+            found = _foundSites.Note(site, what, TrustedClock.Now);
+            FoundSitesChanged();
+        }
+        if (found is null) return;
+        RecordActivity(FoundSites.Entry(found));
+        _log.LogInformation("Found what {Site} is: {Group}, by its {How}", found.Site, found.Group, found.By);
+    }
+
+    private readonly UnknownSites _unknownSites;
+
+    /// <summary>The next website whose name may be sent, or null. Never one with the name of somebody here or of the PC in it.</summary>
+    public (string Site, bool Again)? NextSiteToSend(DateTimeOffset now)
+    {
+        lock (_gate) if (_config.SendSites != true || !_unknownSites.HasNext) return null;
+        var people = People();
+        lock (_gate) return _config.SendSites == true ? _unknownSites.Next(people, now) : null;
+    }
+
+    public void NoteSiteSent(string site, DateTimeOffset now)
+    {
+        lock (_gate) { _unknownSites.NoteSent(site, now); SaveSentSites(); }
+    }
+
+    public void NoteSiteRefused(string site)
+    {
+        lock (_gate) { _unknownSites.NoteRefused(site); SaveSentSites(); }
+    }
+
+    private (LimiterConfig Config, SiteLists? Lists, List<SiteQuestion> Questions)? _questions;
+
+    /// <summary>Only worked out again when something changed, as every status asks for it. Call while holding the lock.</summary>
+    private List<SiteQuestion> SiteQuestionsNow()
+    {
+        if (_questions is { } q && ReferenceEquals(q.Config, _config) && ReferenceEquals(q.Lists, _siteLists)) return q.Questions;
+        var questions = _unknownSites.Questions(_config, new RuleEngine(_config, _state, RulesZone(_config), _siteLists), s => _foundSites.Find(s) is { By: FoundBy.LookUp } f ? f.Group : null);
+        _questions = (_config, _siteLists, questions);
+        return questions;
+    }
+
+    /// <summary>Names were sent that have no answer yet.</summary>
+    public bool SitesWaiting { get { lock (_gate) return _unknownSites.Waiting; } }
+
+    public List<SentSite> SentSites { get { lock (_gate) return _unknownSites.List(); } }
+
+    /// <summary>Uses the answers about websites. One in a group a parent blocks closes at the tray's next look.</summary>
+    public void TakeSiteAnswers(SiteAnswers answers)
+    {
+        List<SentSite> news;
+        lock (_gate)
+        {
+            news = _unknownSites.Take(answers);
+            if (news.Count == 0) return;
+            SaveSentSites();
+        }
+        foreach (var s in news)
+        {
+            // An answer never takes back what was found before, as that could open the website. It only counts instead of an
+            // earlier one when nothing is stricter. A parent is asked about the others (see UnknownSites.Questions).
+            if (SiteKinds.GroupOf(s.Kind) is not { } group) continue;
+            lock (_gate) if (_foundSites.Find(s.Site) is not null && !(group.Serious && SiteListGroups.ChoiceFor(_config, group).Group == Group.Blocked)) continue;
+            NoteLook(s.Site, (group.Id, FoundBy.LookUp));
+        }
+        _log.LogInformation("Collected answers about {Count} websites", news.Count);
+    }
+
+    /// <summary>A parent says that a website isn't what FocusGuard found it to be: it is allowed here, and looked up once more.</summary>
+    public string? SayWrong(string site, DateTimeOffset now)
+    {
+        string? group;
+        lock (_gate) group = SiteListGroups.Find(_foundSites.Find(site)?.Group)?.OneOf;
+        if (group is null) return null;
+        UpdateConfig(c => SiteRules.Set(c, site, Group.Always));
+        lock (_gate)
+        {
+            _foundSites.Forget(site);
+            FoundSitesChanged();
+            _unknownSites.SayWrong(site, _config.SendSites == true);
+            SaveSentSites();
+        }
+        RecordActivity(new ActivityEntry(now, ActivityType.Setting, SiteNames.Display(site), $"A parent said it isn’t {group}. It’s always allowed now", Site: true));
+        return $"{SiteNames.Display(site)} is always allowed now. You can change that on the Websites page.";
+    }
+
+    public bool DismissSite(string? site)
+    {
+        lock (_gate)
+        {
+            if (!_unknownSites.Decide(site)) return false;
+            SaveSentSites();
+            return true;
+        }
+    }
+
+    public void StopSendingSites()
+    {
+        lock (_gate) _unknownSites.Stop();
+    }
+
+    private void SaveSentSites()
+    {
+        _questions = null;
+        try { _store.SaveSentSites(_unknownSites.Snapshot()); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which websites were sent"); }
+    }
+
+    private void FoundSitesChanged()
+    {
+        _questions = null;
+        if (_siteLists is { } lists) _siteLists = lists.WithFound(_foundSites.Keys());
+        try { _store.SaveFoundSites(_foundSites.Snapshot()); }
+        catch (Exception ex) { _log.LogWarning(ex, "Could not save what was found out about websites"); }
     }
 
     public void UseChecker(SiteChecker checker)
@@ -592,7 +881,13 @@ public sealed class LimiterRuntime
     /// <summary>The script that decides, inside the browser, which sites to have checked.</summary>
     public string? SiteScript(int port)
     {
-        lock (_gate) return _siteLists?.Script(RuledSites(), port);
+        lock (_gate) return _safeOnly || _siteLists is null ? SafeSearch.Script(port) : _siteLists.Script(RuledSites(), port, _config.SafeSearchOn);
+    }
+
+    /// <summary>For the checker: where to connect for a search engine's safe results, or null for the site's own address.</summary>
+    public string? SafeAddressOf(string host)
+    {
+        lock (_gate) return _config.Enabled && _config.WebsitesOn && _config.SafeSearchOn && !InMaintenance(TrustedClock.Now) ? SafeSearch.HostFor(host) : null;
     }
 
     /// <summary>For the checker: may this site be opened now? Null for a site the script wouldn't have sent.</summary>
@@ -600,10 +895,10 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            if (_siteLists is not { } lists || !lists.MightHave(host)) return null;
+            if (SafeSearch.HostFor(host) is null && _siteLists?.MightHave(host) != true) return null;
             var now = TrustedClock.Now;
             if (!_config.Enabled || !_config.WebsitesOn || InMaintenance(now)) return Decision.Allow("Website rules are off", null);
-            return new RuleEngine(_config, _state, RulesZone(_config), lists).EvaluateSite(host, now);
+            return new RuleEngine(_config, _state, RulesZone(_config), _siteLists).EvaluateSite(host, now);
         }
     }
 
@@ -634,10 +929,10 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>Notes a running app for the parent's list. Saved to disk at most every 30 seconds.</summary>
-    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName, bool keptOpen = false)
+    public void ObserveApp(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName, bool keptOpen = false, string? partOf = null)
     {
         if (OperatingSystem.IsWindows() && ProgramFiles.IsAnyOwnSetup(path)) return;
-        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName, keptOpen);
+        lock (_gate) _seenDirty |= _seen.Observe(processId, path, rule, group, now, displayName, keptOpen, partOf);
     }
 
     private List<ClosingSoon> _closingSoon = new();
@@ -701,7 +996,7 @@ public sealed class LimiterRuntime
     /// The time zone the rules go by: the one saved when FocusGuard was set up, so changing Windows' time zone
     /// doesn't move the allowed times. A change is noted.
     /// </summary>
-    private TimeZoneInfo RulesZone(LimiterConfig config)
+    internal TimeZoneInfo RulesZone(LimiterConfig config)
     {
         if (config.TimeZoneId is not { } id) return TimeZoneInfo.Local;
         if (id != TimeZoneInfo.Local.Id)
@@ -827,6 +1122,8 @@ public sealed class LimiterRuntime
     private SeenApp WithGroup(SeenApp app)
     {
         var own = _config.Rules.FirstOrDefault(r => r.Id == app.RuleId);
+        // A part with a rule of its own or a place in the Start menu, or whose app has no rule any more, is an app like any other.
+        if (app.PartOf is not null && (own is not null || app.Installed || _config.Rules.All(r => r.Id != app.PartOf))) app = app with { PartOf = null };
         app = app with { InHomework = own is null ? app.Group == Group.Always : HomeworkRules.Works(_config, own) };
         app = app with { Unchecked = app.RuleId is not null && _config.Rules.FirstOrDefault(r => r.Id == app.RuleId)?.Unchecked == true };
         if (app.Group != Group.Scheduled || app.RuleId is null)
@@ -937,7 +1234,7 @@ public sealed class LimiterRuntime
                         if (loaded is not null && (loaded.MaintenanceUntil is null || loaded.MaintenanceUntil < kept.MaintenanceUntil))
                             kept = kept with { MaintenanceUntil = loaded.MaintenanceUntil };
                         if (loaded is not null) kept = KeepUsage(kept, loaded.Usage);
-                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage }) != Store.ToJson(kept);
+                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage, OpenTime = kept.OpenTime, OpenTimeSince = kept.OpenTimeSince }) != Store.ToJson(kept);
                         _state = kept;
                         if (outside)
                         {
@@ -988,6 +1285,41 @@ public sealed class LimiterRuntime
             SaveConfigNow();
             _configStamp = Stamp(_store.ConfigPath);
         }
+    }
+
+    /// <summary>The homework on the child's page.</summary>
+    private HomeworkBook _homework = new();
+
+    /// <summary>Changes the settings of the homework list, and deletes the homework that no longer belongs on it.</summary>
+    public void UpdateHomeworkSettings(Func<LimiterConfig, LimiterConfig> change)
+    {
+        lock (_gate)
+        {
+            UpdateConfig(change);
+            SaveHomework(ChildHomework.Keep(_config.HomeworkList is { On: true } ? _homework : new(), _config));
+        }
+    }
+
+    public void UpdateHomework(Func<HomeworkBook, LimiterConfig, TimeZoneInfo, HomeworkBook> change)
+    {
+        lock (_gate)
+        {
+            if (_config.HomeworkList is not { On: true }) throw new ArgumentException("The homework list is off.");
+            SaveHomework(change(_homework, _config, RulesZone(_config)));
+        }
+    }
+
+    /// <summary>Why the last look at a homework website didn't work, if it didn't.</summary>
+    public HomeworkProblem? HomeworkProblemOf(string stamp)
+    {
+        lock (_gate) return _config.HomeworkList?.Sources.FirstOrDefault(s => s.Stamp == stamp) is { } source && _homework.Problems.TryGetValue(source.Key, out var problem) ? problem : null;
+    }
+
+    private void SaveHomework(HomeworkBook book)
+    {
+        _homework = book;
+        try { _store.SaveHomework(_config.HomeworkList is { On: true } ? book : null); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save the homework list"); }
     }
 
     /// <summary>Lets one app, website or group work in homework mode, or not.</summary>
@@ -1066,7 +1398,7 @@ public sealed class LimiterRuntime
     {
         List<string> waiting;
         lock (_gate) waiting = _seen.Snapshot().Where(a => RunningScan.RuleFor(_config, a.Path) is not null).Select(a => a.Path).ToList();
-        var known = waiting.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToList();
+        var known = waiting.Where(p => ProgramFiles.StaysOpen(p) || ProgramFiles.IsSecuritySoftware(p)).ToList();
         if (known.Count == 0) return;
         UpdateConfig(c => RunningScan.Settle(c, known));
         RecordActivity(OwnChanges.NowKnown(known.Select(NameOf).ToList(), wereWaiting: true, TrustedClock.Now));
@@ -1085,7 +1417,7 @@ public sealed class LimiterRuntime
             unlisted = _seen.Snapshot(a => Classify(engine, a)).Where(a => a.RuleId is null).Select(a => a.Path).ToList();
         }
         // Outside the lock, because the first look at a program reads its signature.
-        return unlisted.Where(p => ProgramFiles.IsHelper(p) || ProgramFiles.IsSecuritySoftware(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return unlisted.Where(p => ProgramFiles.StaysOpen(p) || ProgramFiles.IsSecuritySoftware(p)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
     /// <summary>After a new list: notes the programs that were being closed and now aren't.</summary>
@@ -1132,18 +1464,20 @@ public sealed class LimiterRuntime
     /// <summary>
     /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
     /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
+    /// With zero every one counts, so phones are also told each time.
     /// </summary>
-    public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
+    /// <returns>False if it was left out, because the last one with this key was too recent.</returns>
+    public bool Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
         var now = TrustedClock.Now;
         lock (_gate)
         {
-            if (_lastAlert.TryGetValue(key, out var last) && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
+            if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return false;
             _lastAlert[key] = now;
         }
-        var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);
-        NoteForPhones(entry);
+        NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail), again: quiet == TimeSpan.Zero, kind: key);
+        return true;
     }
 
     private void NoteProtected(string detail)
@@ -1163,7 +1497,8 @@ public sealed class LimiterRuntime
     /// Adds time used to app groups for today's daily limits. Kept in memory and written at most once a minute
     /// (and straight away when a limit is reached), so a busy PC doesn't rewrite the file every second.
     /// </summary>
-    public void AddUsage(IReadOnlyCollection<string> groupIds, int seconds, DateTimeOffset now)
+    /// <param name="openIds">The groups that were open at all, for the weekly summary.</param>
+    public void AddUsage(IReadOnlyCollection<string> groupIds, IReadOnlyCollection<string> openIds, int seconds, DateTimeOffset now)
     {
         var reached = new List<(AppGroup Group, int Limit)>();
         lock (_gate)
@@ -1171,7 +1506,7 @@ public sealed class LimiterRuntime
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
             var day = engine.DayKey(now);
             var newDay = _state.Usage.Day != day;
-            if (groupIds.Count == 0 && !newDay) return;
+            if (groupIds.Count == 0 && openIds.Count == 0 && !newDay && _state.OpenTimeSince is not null) return;
             var map = newDay ? new Dictionary<string, int>() : new Dictionary<string, int>(_state.Usage.Seconds);
             foreach (var id in groupIds.Distinct())
             {
@@ -1181,7 +1516,7 @@ public sealed class LimiterRuntime
                     before < limit * 60 && map[id] >= limit * 60)
                     reached.Add((g, limit));
             }
-            _state = _state with { Usage = new GroupUsage { Day = day, Seconds = map } };
+            _state = OpenTime.Add(_state with { Usage = new GroupUsage { Day = day, Seconds = map } }, day, openIds, seconds);
             if (newDay || reached.Count > 0 || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
         }
         foreach (var (g, limit) in reached)
@@ -1284,6 +1619,88 @@ public sealed class LimiterRuntime
         _todayAt = DateTimeOffset.MinValue; // Count again at once.
     }
 
+    /// <summary>The antivirus on this PC, for the Parent panel.</summary>
+    public AntivirusInfo AntivirusInfo
+    {
+        get
+        {
+            lock (_gate)
+                return new((_state.Antivirus ?? new()).Where(a => a.Confirmed).Select(a => a.Id).ToList(), _config.AntivirusWithPassword.ToList(), _state.AntivirusNews.ToList());
+        }
+    }
+
+    /// <summary>The antivirus as Windows lists it, in words, or the ones FocusGuard found when Windows has no list.</summary>
+    public string AntivirusNames() => PcFacts.Antivirus(PcFactsReader.Antivirus(), AntivirusInfo.Found.Select(Antivirus.NameOf).ToList());
+
+    /// <summary>Notes which antivirus is there now, and tells the parent about any that came or went.</summary>
+    public void AntivirusSeen(IReadOnlySet<string> found, IReadOnlySet<string> unsure, DateTimeOffset now)
+    {
+        List<AntivirusNews> news;
+        lock (_gate)
+        {
+            (var here, news) = Antivirus.Compare(_state.Antivirus, found, unsure, now);
+            if (_state.Antivirus is { } before && before.SequenceEqual(here)) return;
+            // The password went with it, so one installed again starts without.
+            var gone = news.Where(n => n.Change == AntivirusChange.Gone).Select(n => n.Id).ToHashSet();
+            if (_config.AntivirusWithPassword.Any(gone.Contains)) UpdateConfig(c => c with { AntivirusWithPassword = c.AntivirusWithPassword.Where(id => !gone.Contains(id)).ToList() });
+            UpdateState(s => s with { Antivirus = here, AntivirusNews = Antivirus.Add(s.AntivirusNews, news) });
+        }
+        foreach (var entry in news.Select(Antivirus.Entry))
+        {
+            _log.LogWarning("Alert: {Item}: {Detail}", entry.ItemName, entry.Detail);
+            NoteForPhones(entry);
+        }
+    }
+
+    /// <summary>What may be stopping FocusGuard, to begin a sentence with (see <see cref="Antivirus.MayBlock"/>).</summary>
+    public string MayBlock
+    {
+        get { lock (_gate) return Antivirus.MayBlock((_state.Antivirus ?? new()).Where(a => a.Confirmed).Select(a => a.Id).ToList()); }
+    }
+
+    /// <summary>What Windows' logs say stopped FocusGuard lately, as a sentence, or null.</summary>
+    /// <param name="online">Whether it was stopped from getting online, or from doing something on the PC.</param>
+    public string? LogSaysWhy(bool online)
+    {
+        try { return OperatingSystem.IsWindows() && WindowsLogReader.Newest(_log, online) is { } found ? WindowsLogs.Describe(found, TrustedClock.Now) : null; }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not look in Windows' logs");
+            return null;
+        }
+    }
+
+    /// <summary>What stopped FocusGuard doing something, as far as it can tell, and what a parent can do. Reads Windows' logs, so not while holding a lock.</summary>
+    public string WhyStopped()
+    {
+        if (LogSaysWhy(online: false) is { } said) return said;
+        AntivirusNews? came;
+        bool known;
+        var now = TrustedClock.Now;
+        lock (_gate)
+        {
+            came = _state.AntivirusNews?.LastOrDefault(n => n.Change == AntivirusChange.New && now - n.At < TimeSpan.FromDays(7));
+            known = _state.Antivirus?.Any(a => a.Confirmed) == true;
+        }
+        // Kept short: a phone shows 200 characters.
+        return came is not null ? $"{MayBlock} (new here, {LateNews.When(came.At, now)}) may be stopping it: check its rules for FocusGuard."
+            : $"{MayBlock} may be stopping it: check its rules for FocusGuard{(known ? ", and put a password on it" : "")}.";
+    }
+
+    public void AlertStartBlocked() => Alert("start-blocked", "FocusGuard",
+        $"FocusGuard can't start Windows tools, so it can't update itself. Blocking still works. {WhyStopped()}", TimeSpan.FromHours(12));
+
+    /// <summary>A parent says an antivirus has a password, or has none. False when that was already noted.</summary>
+    public bool SetAntivirusPassword(string id, bool has)
+    {
+        lock (_gate)
+        {
+            if (_config.AntivirusWithPassword.Contains(id) == has) return false;
+            UpdateConfig(c => c with { AntivirusWithPassword = has ? c.AntivirusWithPassword.Append(id).ToList() : c.AntivirusWithPassword.Where(i => i != id).ToList() });
+            return true;
+        }
+    }
+
     /// <summary>A parent has seen what FocusGuard changed by itself up to this time.</summary>
     public void MarkChangesSeen(DateTimeOffset upTo, DateTimeOffset now)
     {
@@ -1336,8 +1753,8 @@ public sealed class LimiterRuntime
         }
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
-        return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
-            p => ProgramFiles.Publisher(p), p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.IsHelper(p), ProgramFiles.Folders,
+        return AppReport.Build(AppVersion, PcFactsReader.Windows(), AntivirusNames(), config, closed, now,
+            p => ProgramFiles.Publisher(p), p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.StaysOpen(p), ProgramFiles.Folders,
             OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers,
             apps.Where(p => p.Unchecked).ToList());
     }
@@ -1370,7 +1787,7 @@ public sealed class LimiterRuntime
     {
         lock (_gate)
         {
-            _sentPrograms = Sent().Append(UnknownPrograms.Key(program)).Distinct().TakeLast(5000).ToList();
+            _sentPrograms = Sent().Concat(UnknownPrograms.KeysOf(program)).Distinct().TakeLast(5000).ToList();
             try { _store.SaveSentPrograms(_sentPrograms); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _log.LogWarning(ex, "Could not save which programs were sent"); }
         }
@@ -1378,9 +1795,23 @@ public sealed class LimiterRuntime
 
     /// <summary>The Windows accounts on this PC and their folders, and the PC's name: never sent anywhere.</summary>
     private List<string> People() => Config.EnforcedUsers.Select(u => u.Split('\\').Last()).Append(Environment.MachineName)
+        .Concat(Config.HomeworkList?.Children.Select(c => c.Name) ?? Array.Empty<string>())
         .Concat(OperatingSystem.IsWindows() ? Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder }) : Array.Empty<string>()).ToList();
 
     public string HidePeople(string text) => AppReport.HidePeople(text, People());
+
+    /// <summary>The app a parent is uninstalling, if any.</summary>
+    public UninstallWatch Uninstalling { get; } = new();
+
+    /// <summary>Takes programs whose files have gone off the apps list, after an uninstall. Their rules stay, for if they come back.</summary>
+    public void ForgetGone()
+    {
+        List<string> paths;
+        lock (_gate) paths = _seen.Snapshot().Select(a => a.Path).ToList();
+        var gone = paths.Where(ProgramFiles.IsGone).ToDictionary(p => p, _ => (string?)null, StringComparer.OrdinalIgnoreCase);
+        lock (_gate)
+            if (_seen.Forget(gone)) SaveSeenNow();
+    }
 
     /// <summary>When the newest program came onto the list.</summary>
     public DateTimeOffset NewestListed { get { lock (_gate) return _seen.NewestListed; } }
@@ -1399,7 +1830,7 @@ public sealed class LimiterRuntime
         {
             (config, categories) = (_config, _categories);
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
-            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).ToList();
+            apps = _seen.Snapshot(a => Classify(engine, a)).Select(WithGroup).Where(a => a.PartOf is null).ToList();
         }
         var (sent, people) = (SentPrograms, People());
         var afterLearning = WithoutLearning(config, new LimiterState());
@@ -1415,6 +1846,7 @@ public sealed class LimiterRuntime
             }
             return File.Exists(path);
         }
+        bool MayTell(string path) => afterLearning.MatchApp(ProgramFiles.AppFor(path, config)) is not { } rule || AppGroups.IsAlways(config, rule.Group, rule.GroupId);
         foreach (var app in apps)
         {
             var decided = app.RuleId is not null && !app.Unchecked;
@@ -1432,7 +1864,7 @@ public sealed class LimiterRuntime
             var facts = ProgramFiles.FactsFor(app.Path);
             var security = ProgramFiles.IsSecuritySoftware(app.Path);
             // One that is never closed, such as OneDrive's helpers, can still be on the list from an older version that did close it.
-            var helper = !security && (ProgramFiles.IsHelper(app.Path) || Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive));
+            var helper = !security && (ProgramFiles.StaysOpen(app.Path) || Essentials.IsEssential(app.Path, ProgramFiles.Folders, ProgramFiles.IsOneDrive));
             var package = ProgramFiles.TrustedPackage(app.Path);
             var store = StoreAnswerFor(app.Path);
             var key = UnknownPrograms.KeyOf(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher);
@@ -1440,21 +1872,30 @@ public sealed class LimiterRuntime
                 AppCategories.MayBeTool(categories, app.Path) ? ProgramFiles.Sha256(app.Path) : null), categories, ProgramFiles.Folders, ProgramAnswers.Current.For(key));
             // A Store app is only unknown once the Store has been asked whether it is a game.
             var looking = package is not null && store is null;
-            var unknown = !known.Known && !decided && !looking;
+            // One nobody could explain is kept here too: it may be sent once more, and its details tell the parent something.
+            var unknown = (!known.Known || known.What == ProgramGuide.NotFoundOutText) && !decided && !looking;
+            var need = ProgramGuide.NeedFor(new ProgramToExplain(app.Path, app.DisplayName, facts, package), ProgramFiles.Folders);
             items.Add(new FoundItem
             {
-                Path = app.Path, Name = known.Name, What = known.What, Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                Need = need?.Need, Why = need?.Why, After = need?.After,
+                Path = app.Path, What = known.What,
+                // One whose own file gives no name is listed by its file name. Windows may show a better one.
+                Name = known.Name == Path.GetFileNameWithoutExtension(app.Path) ? ProgramFiles.ShownName(app.Path) ?? known.Name : known.Name,
+                Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                PcMaker = PcMaker.Of(ProgramFiles.PcManufacturer, facts.Publisher),
                 StillLooking = looking,
                 Answered = known.Known && key is not null && sent.Contains(key),
                 Known = known.Known, AlwaysOpen = known.AlwaysOpen, Decided = decided, LeftOpen = app.Unchecked, Group = decided ? app.Group : null, InGroupId = app.GroupId,
                 WouldClose = !known.AlwaysOpen && app.RuleId is null && afterLearning.GroupForPath(null, app.Path) != Group.Always,
-                Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people) is { } send ? send : null,
+                Send = unknown && UnknownPrograms.From(app.Path, ProgramFiles.OwnName(app.Path), facts.Publisher, ProgramFiles.FileVersion(app.Path), ProgramFiles.Sha256(app.Path), ProgramFiles.Folders, people,
+                    ProgramFiles.MoreFacts(app.Path, categories, StoreAnswerFor, MayTell)) is { } send ? send : null,
                 ListedAt = app.ListedAt ?? (app.FirstSeen == DateTimeOffset.MinValue ? null : app.FirstSeen), LeftOut = config.SendLeaveOut.Contains(app.Path, StringComparer.OrdinalIgnoreCase),
             });
             // The same test as for the programs that are running when blocking starts, so what a parent is told is what happens.
             if (!decided && !known.AlwaysOpen && (!known.Known || known.What == ProgramGuide.NotFoundOutText) &&
                 RunningScan.MayLeaveOpen(app.Path, app.DisplayName, facts, ProgramFiles.Folders, categories, store)) items[^1] = items[^1] with { StaysOpen = true };
-            if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine))) items[^1] = items[^1] with { Sent = true };
+            if (items[^1].Send is { } mine && sent.Contains(UnknownPrograms.Key(mine)))
+                items[^1] = items[^1] with { Sent = true, Again = known.Known && mine.HasMore && !sent.Contains(UnknownPrograms.MoreKey(mine)) };
         }
         lock (_gate)
             (_suggestionsWaiting, _stillChecking, _stillUnknown, _toChoose) =
@@ -1478,14 +1919,18 @@ public sealed class LimiterRuntime
     /// <summary>The installed Store apps have been looked up since FocusGuard started.</summary>
     public bool StoreAsked { get; set; }
 
-    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max) => OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
+    public List<ActivityEntry> RecentActivity(DateTimeOffset since, int max)
+    {
+        var entries = OwnChanges.MarkUndoable(_activity.Recent(since, max), Config);
+        lock (_gate) return _foundSites.MarkUndoable(entries, _config);
+    }
 
     /// <summary>The name to show for a rule id, e.g. "Minecraft", or "Other apps and sites" for unlisted ones.</summary>
     public string NameForRule(string? ruleId)
     {
         lock (_gate)
         {
-            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
+            if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return SameApp.Name(rule);
             if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
@@ -1530,14 +1975,43 @@ public sealed class LimiterRuntime
         var apps = new List<SeenApp>();
         foreach (var app in status.SeenApps)
         {
-            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !PcHelpers.IsShown(app.Path, ProgramFiles.Folders))) continue;
+            if (app.PartOf is not null) continue; // Goes with its app, so there is nothing to choose.
+            if (ProgramFiles.IsKnownSecuritySoftware(app.Path) || (app is { KeptOpen: true, RuleId: null } && !ProgramFiles.IsShown(app.Path))) continue;
             if ((app.RuleId is null || app.Unchecked) && !app.OpenedLately(now) && ProgramFiles.IsGone(app.Path)) continue; // Nothing left to sort.
-            if (app.RuleId is not null || !ProgramFiles.IsHelper(app.Path)) apps.Add(app);
-            else if (PcHelpers.IsShown(app.Path, ProgramFiles.Folders)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
+            if (app.RuleId is not null || !ProgramFiles.StaysOpen(app.Path)) apps.Add(app);
+            else if (ProgramFiles.IsShown(app.Path)) apps.Add(app with { Group = Group.Always, KeptOpen = true });
         }
         if (status.Enabled && status.StopStartupApps && StartupStoppedPrograms is { Count: > 0 } stopped)
             apps = apps.Select(a => StartupApps.IsStopped(a, stopped) ? a with { StartupStopped = true } : a).ToList();
-        return status with { SeenApps = apps };
+        return status with { SeenApps = apps, Rules = WithMakers(status.Rules, status.SeenApps, Config) };
+    }
+
+    /// <summary>
+    /// Adds the maker to rules that share a name with another and have nothing else in common with it (<see cref="SameApp"/>):
+    /// a parent's choice keeps no maker on the rule, so it comes from the copies of the program on this PC, when they all agree.
+    /// </summary>
+    private static List<RuleSummary> WithMakers(List<RuleSummary> rules, IReadOnlyList<SeenApp> seen, LimiterConfig config)
+    {
+        var shared = rules.Where(r => r.Kind == RuleKind.App).GroupBy(r => r.Name, StringComparer.OrdinalIgnoreCase).Where(g => g.Count() > 1)
+            .SelectMany(g => g).Where(r => r.Same is null).Select(r => r.Id).ToHashSet();
+        if (shared.Count == 0) return rules;
+        var byId = config.Rules.GroupBy(r => r.Id).ToDictionary(g => g.Key, g => g.First());
+        string? MakerOfCopies(string id)
+        {
+            // A copy that has gone has no maker to read, and says nothing either way.
+            var makers = seen.Where(a => a.RuleId == id && !ProgramFiles.IsGone(a.Path)).Select(a => Signers.Organisation(ProgramFiles.Publisher(a.Path))).Distinct().ToList();
+            return makers is [{ } one] ? one : null;
+        }
+        return rules.Select(r => shared.Contains(r.Id) && byId.TryGetValue(r.Id, out var rule) && MakerOfCopies(r.Id) is { } maker ? r with { Same = SameApp.Key(rule, maker) } : r).ToList();
+    }
+
+    /// <summary>These rules and the other copies of the same apps, so unlocking one opens the app whichever copy starts.</summary>
+    public List<string> WithSameApp(List<string> ids)
+    {
+        var rules = BuildStatus(TrustedClock.Now).Rules;
+        var more = ids.Select(id => rules.FirstOrDefault(r => r.Id == id)).Where(r => r?.Same is not null)
+            .SelectMany(r => rules.Where(o => o.Same == r!.Same && string.Equals(o.Name, r.Name, StringComparison.OrdinalIgnoreCase)).Select(o => o.Id));
+        return ids.Concat(more).Distinct().Take(Asks.MaxItems).ToList();
     }
 
     private StatusInfo StatusWithHelpers(DateTimeOffset now)
@@ -1556,7 +2030,8 @@ public sealed class LimiterRuntime
                 ActiveOverrides = _state.Overrides.ToList(),
                 RecentBlocks = _recentBlocks.ToList(),
                 PendingRequests = _state.PendingRequests.ToList(),
-                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, r.Name, r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework }).ToList(),
+                // Makers read from the programs' files are added in BuildStatus, outside the lock.
+                Rules = _config.Rules.Select(r => new RuleSummary(r.Id, SameApp.Name(r), r.Kind, r.Group, r.GroupId) { AllowInHomework = r.AllowInHomework, Same = SameApp.Key(r) }).ToList(),
                 PinSet = _config.ParentPin is not null,
                 MaintenanceUntil = _state.MaintenanceUntil > now ? _state.MaintenanceUntil : null,
                 Enabled = _config.Enabled,
@@ -1577,6 +2052,12 @@ public sealed class LimiterRuntime
                 SiteHistoryOn = _config.SiteHistoryOn,
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
+                SafeSearchOn = _config.SafeSearchOn,
+                NoAiAnswersOn = _config.NoAiAnswersOn,
+                NoAiAnswersReady = NoAiAnswers.Extension is not null,
+                NoAiAnswersWaiting = NoAiAnswersWaiting,
+                SendSites = _config.SendSites,
+                SiteQuestions = SiteQuestionsNow(),
                 OtherBrowsersBlocked = _config.BlocksOtherBrowsers,
                 OtherBrowsersFollowWebsites = _config.OtherBrowsersBlocked is null,
                 SiteHistoryTold = _config.SiteHistoryTold,
@@ -1593,11 +2074,17 @@ public sealed class LimiterRuntime
                 HomeworkChoices = HomeworkRules.HasChoices(_config),
                 HomeworkTimeUntil = engine.HomeworkUntil(now),
                 HomeworkStartsAt = engine.HomeworkStartsAt(now),
+                Day = DaySummary.For(_config, _state, now, RulesZone(_config)),
+                HomeworkToDo = ChildHomework.Card(_config, _homework, HomeworkProviders.Current, now, RulesZone(_config)),
+                HomeworkWebsites = HomeworkProviders.Current.Providers,
+                SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
                 PcHours = _config.PcHours,
+                ParentLock = _config.ParentLock,
+                PinOff = PinOff,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
-                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
-                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null),
+                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
+                Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
                 SeriousBlocked = _config.WebsitesOn && SiteListGroups.All.Any(g => g.Serious && SiteListGroups.ChoiceFor(_config, g).Group == Group.Blocked),
                 WebsitesOn = _config.WebsitesOn,
                 SiteDefaultGroup = _config.SiteDefaultGroup,
@@ -1616,7 +2103,10 @@ public sealed class LimiterRuntime
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 Lists = ListsInUse(),
                 ListsCheckedAt = ListsCheckedAt,
+                ListsChecking = ListsChecking,
+                ListsResult = ListsResult,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
+                BetaUpdates = _config.BetaUpdates,
                 UpdatePercent = UpdatePercent,
                 UpdatingTo = UpdatingTo,
             };

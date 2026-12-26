@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Drawing.Drawing2D;
 using System.Drawing.Text;
 using FocusGuard.Core;
@@ -60,10 +61,12 @@ internal static class Theme
         public const string Info = "\uE946";
         public const string Search = "\uE721";
         public const string ChevronDown = "\uE70D";
+        public const string ChevronRight = "\uE76C";
         public const string Check = "\uE73E";
         public const string Unlock = "\uE785";
         public const string History = "\uE81C";
         public const string Phone = "\uE8EA";
+        public const string Person = "\uE77B";
         public const string Calendar = "\uE787";
     }
 
@@ -102,9 +105,9 @@ internal static class Theme
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var size = TextRenderer.MeasureText(g, text, font, Size.Empty, TextFormatFlags.NoPadding);
-        var left = dashed ? 10 : 22; // A dashed one has no dot.
-        var w = size.Width + left + (dashed ? 10 : 8);
-        var h = Math.Min(bounds.Height, size.Height + 10);
+        var left = Px(dashed ? 10 : 22); // A dashed one has no dot.
+        var w = size.Width + left + Px(dashed ? 10 : 8);
+        var h = Math.Min(bounds.Height, size.Height + Px(10));
         var r = new Rectangle(bounds.X, bounds.Y + (bounds.Height - h) / 2, w, h);
         using (var path = Rounded(r, h / 2))
         using (var b = new SolidBrush(back))
@@ -115,7 +118,7 @@ internal static class Theme
         }
         if (!dashed)
             using (var dot = new SolidBrush(fore))
-                g.FillEllipse(dot, r.X + 10, r.Y + h / 2 - 4, 8, 8);
+                g.FillEllipse(dot, r.X + Px(10), r.Y + h / 2 - Px(4), Px(8), Px(8));
         TextRenderer.DrawText(g, text, font, new Rectangle(r.X + left, r.Y, w - left, h), fore,
             TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding);
     }
@@ -124,8 +127,34 @@ internal static class Theme
     {
         Text = text, AutoSize = true, Font = font ?? Body, ForeColor = color ?? Text, BackColor = Color.Transparent,
         // Card headings get a little room below them, so they don't sit on the first line of text.
-        Margin = ReferenceEquals(font, CardTitle) ? new Padding(3, 0, 3, 6) : new Padding(3, 0, 3, 0),
+        Margin = ReferenceEquals(font, CardTitle) ? PxPad(3, 0, 3, 6) : PxPad(3, 0, 3, 0),
     };
+}
+
+/// <summary>A page of cards, one under the other.</summary>
+internal class PageRows : TableLayoutPanel
+{
+    private bool _upAndDown;
+
+    /// <summary>Lets the page scroll up and down, never sideways: its cards are always as wide as the room beside the scroll bar.</summary>
+    public void ScrollUpAndDown()
+    {
+        _upAndDown = true;
+        HorizontalScroll.Maximum = 0; // Without this, the room the scroll bar takes makes Windows add a sideways one too.
+        HorizontalScroll.Enabled = false;
+        HorizontalScroll.Visible = false;
+        AutoScroll = true;
+    }
+
+    /// <summary>Where the cards go. Left to itself, Windows keeps the width from before the window was made narrower.</summary>
+    public override Rectangle DisplayRectangle
+    {
+        get
+        {
+            var all = base.DisplayRectangle;
+            return _upAndDown ? new Rectangle(Padding.Left, all.Y, Math.Max(0, ClientSize.Width - Padding.Horizontal), all.Height) : all;
+        }
+    }
 }
 
 /// <summary>A white card with a thin border and rounded corners.</summary>
@@ -138,7 +167,7 @@ internal class Card : Panel
     {
         DoubleBuffered = true;
         BackColor = Theme.WindowBg;
-        Padding = new Padding(16);
+        Padding = PxPad(16);
         SetStyle(ControlStyles.ResizeRedraw, true);
     }
 
@@ -146,7 +175,7 @@ internal class Card : Panel
     {
         e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(0, 0, Width - 1, Height - 1);
-        using var path = Theme.Rounded(r, 8);
+        using var path = Theme.Rounded(r, Px(8));
         using var fill = new SolidBrush(Fill);
         using var pen = new Pen(Outline);
         e.Graphics.FillPath(fill, path);
@@ -166,14 +195,15 @@ internal sealed class FlatButton : Button
         Style = kind;
         FlatStyle = FlatStyle.Flat;
         Font = Theme.Body;
-        Height = 34;
+        Height = Px(34);
         Cursor = Cursors.Hand;
         AutoSize = false;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
-        var textWidth = TextRenderer.MeasureText(text, Theme.Body).Width;
-        Width = Math.Max(84, textWidth + 32 + (glyph is null ? 0 : 24));
+        Width = WidthFor(text);
         ApplyStyle();
     }
+
+    private int WidthFor(string text) => Math.Max(Px(84), TextRenderer.MeasureText(text, Font).Width + Px(Glyph is null ? 32 : 56));
 
     public string? Glyph { get; }
     public Kind Style { get; private set; }
@@ -186,7 +216,7 @@ internal sealed class FlatButton : Button
         if (what is not null) _idleText ??= Text;
         Text = what ?? _idleText ?? Text;
         if (what is null) _idleText = null;
-        else Width = Math.Max(Width, TextRenderer.MeasureText(what, Font).Width + 32);
+        else Width = Math.Max(Width, TextRenderer.MeasureText(what, Font).Width + Px(32));
         Enabled = what is null;
         Update(); // Draw it now, before the work starts.
     }
@@ -197,7 +227,7 @@ internal sealed class FlatButton : Button
         if (_idleText is not null) { _idleText = text; return; } // Busy: it is shown afterwards.
         if (Text == text) return;
         Text = text;
-        Width = Math.Max(84, TextRenderer.MeasureText(text, Font).Width + 32 + (Glyph is null ? 0 : 24));
+        Width = WidthFor(text);
     }
 
     public void SetKind(Kind kind)
@@ -235,7 +265,7 @@ internal sealed class FlatButton : Button
         // Rounded like the text boxes (FieldFrame), on whatever the button sits on.
         g.Clear(Parent?.BackColor is { A: 255 } under ? under : Theme.CardBg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6))
+        using (var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), Px(6)))
         using (var fill = new SolidBrush(back))
         {
             g.FillPath(fill, path);
@@ -251,8 +281,7 @@ internal sealed class FlatButton : Button
         }
         else
         {
-            var scale = DeviceDpi / 96f;
-            var gap = (int)Math.Round(22 * scale);
+            var gap = Px(22);
             var textSize = TextRenderer.MeasureText(g, Text, Font, Size.Empty, TextFormatFlags.NoPadding);
             var x = (Width - gap - textSize.Width) / 2;
             using var icon = Theme.Icon(11f);
@@ -275,7 +304,7 @@ internal sealed class ToggleSwitch : Control
     public ToggleSwitch()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
-        Size = new Size(52, 28);
+        Size = PxSize(52, 28);
         Cursor = Cursors.Hand;
         BackColor = Color.Transparent;
         TabStop = true;
@@ -310,10 +339,10 @@ internal sealed class ToggleSwitch : Control
         using (var path = Theme.Rounded(r, r.Height / 2))
         using (var fill = new SolidBrush(_checked ? Theme.Accent : Color.FromArgb(203, 213, 213)))
             g.FillPath(fill, path);
-        var knob = r.Height - 6;
-        var x = _checked ? r.Right - knob - 3 : r.X + 3;
+        var knob = r.Height - Px(6);
+        var x = _checked ? r.Right - knob - Px(3) : r.X + Px(3);
         using var white = new SolidBrush(Color.White);
-        g.FillEllipse(white, x, r.Y + 3, knob, knob);
+        g.FillEllipse(white, x, r.Y + Px(3), knob, knob);
         if (Focused) ControlPaint.DrawFocusRectangle(g, ClientRectangle);
     }
 }
@@ -327,7 +356,7 @@ internal sealed class Segmented : Control
     public Segmented()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        Height = 34;
+        Height = Px(34);
         Font = Theme.Body;
         Cursor = Cursors.Hand;
     }
@@ -351,25 +380,34 @@ internal sealed class Segmented : Control
         Invalidate();
     }
 
-    /// <summary>Wider parts for longer words, instead of all the same.</summary>
+    /// <summary>Wider parts for longer words, instead of all the same. Without it, only when the longest wouldn't fit.</summary>
     public bool FitWords { get; init; }
 
     /// <summary>Where one of the choices is drawn.</summary>
     private Rectangle Cell(int index)
     {
-        if (!FitWords)
-        {
-            var w = (float)Width / _items.Count;
-            return new Rectangle((int)(index * w), 0, (int)w, Height - 1);
-        }
         var words = _items.Select(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width).ToList();
+        var w = (float)Width / _items.Count;
+        if (!FitWords && words.Max() <= w) return new Rectangle((int)(index * w), 0, (int)w, Height - 1);
         var spare = (Width - words.Sum()) / (float)_items.Count;
         var left = words.Take(index).Sum() + index * spare;
         return new Rectangle((int)left, 0, (int)(words[index] + spare), Height - 1);
     }
 
+    /// <summary>Shows people's names, cutting long ones when they don't all fit.</summary>
+    public void SetNames(List<(string Name, object Value)> names, int selected, int room)
+    {
+        for (var most = names.Select(n => n.Name.Length).Append(3).Max(); most > 2; most--)
+        {
+            SetItems(names.Select(n => (n.Name.Length <= most ? n.Name : n.Name[..(most - 1)].TrimEnd() + "…", n.Value)), Math.Max(0, selected));
+            Width = Math.Max(Px(80) * names.Count, NeededWidth + Px(12) * names.Count);
+            if (Width <= room) return;
+        }
+        Width = Math.Min(Width, room);
+    }
+
     /// <summary>The narrowest this can be with room round every word.</summary>
-    public int NeededWidth => _items.Sum(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width + 12);
+    public int NeededWidth => _items.Sum(i => TextRenderer.MeasureText(i.Label, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPadding).Width + Px(12));
 
     public object? SelectedValue => _items.Count == 0 ? null : _items[_selected].Value;
     public int SelectedIndex => _selected;
@@ -395,7 +433,7 @@ internal sealed class Segmented : Control
         g.SmoothingMode = SmoothingMode.AntiAlias;
         if (_items.Count == 0) return;
         var outer = new Rectangle(0, 0, Width - 1, Height - 1);
-        using (var path = Theme.Rounded(outer, 6))
+        using (var path = Theme.Rounded(outer, Px(6)))
         using (var white = new SolidBrush(Color.White))
         using (var pen = new Pen(Theme.Border))
         {
@@ -408,13 +446,13 @@ internal sealed class Segmented : Control
             if (i == _selected)
             {
                 using var sel = new SolidBrush(Theme.Accent);
-                using var path = Theme.Rounded(Rectangle.Inflate(cell, -2, -2), 5);
+                using var path = Theme.Rounded(Rectangle.Inflate(cell, -Px(2), -Px(2)), Px(5));
                 g.FillPath(sel, path);
             }
             else if (i > 0 && i != _selected + 1)
             {
                 using var pen = new Pen(Theme.Border);
-                g.DrawLine(pen, cell.X, 6, cell.X, Height - 7);
+                g.DrawLine(pen, cell.X, Px(6), cell.X, Height - Px(7));
             }
             TextRenderer.DrawText(g, _items[i].Label, i == _selected ? Theme.BodyBold : Font, cell,
                 i == _selected ? Color.White : Theme.Text, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
@@ -425,10 +463,11 @@ internal sealed class Segmented : Control
 /// <summary>A round tinted circle with an icon glyph, used in the status card and pop-ups.</summary>
 internal sealed class GlyphBadge : Control
 {
+    /// <param name="size">At 100% display scaling.</param>
     public GlyphBadge(int size = 48)
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.SupportsTransparentBackColor, true);
-        Size = new Size(size, size);
+        Size = PxSize(size, size);
         BackColor = Color.Transparent;
     }
 
@@ -450,7 +489,7 @@ internal sealed class GlyphBadge : Control
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var b = new SolidBrush(Circle)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
-        using var font = Theme.Icon(Width * 0.36f);
+        using var font = Theme.Icon(Width / Zoom * 0.36f);
         TextRenderer.DrawText(g, Glyph, font, ClientRectangle, Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 }
@@ -465,22 +504,65 @@ internal static class AppIcons
         ColorTranslator.FromHtml("#DB2777"), ColorTranslator.FromHtml("#EA580C"), ColorTranslator.FromHtml("#4D7C0F"),
     };
 
-    public static Image For(string path, string name, int size = 32)
+    // Everything on show that draws icons: each may be showing the tile of an icon that another one asked for first.
+    private static readonly HashSet<Control> Showing = new();
+
+    // The newest first: those are the rows on show now, not the ones already scrolled past.
+    private static readonly ConcurrentStack<(string Key, string Path, int Size, SynchronizationContext Ui)> Waiting = new();
+    private static readonly SemaphoreSlim Readers = new(3);
+
+    /// <summary>
+    /// For controls that ask while they draw: a lettered tile at once, and the icon as soon as it has been read. Opening a
+    /// program's file can take long (a virus check, a drive that has gone to sleep or isn't there), and the page mustn't wait for it.
+    /// </summary>
+    public static Image Soon(string path, string name, Control owner, int width = 32)
     {
+        var size = Px(width);
+        if (Showing.Add(owner)) owner.Disposed += (_, _) => Showing.Remove(owner);
         var key = path + "|" + size;
         if (Cache.TryGetValue(key, out var cached)) return cached;
-        Image? image = null;
+        if (SynchronizationContext.Current is not { } ui) return Cache[key] = Read(path, size) ?? Lettered(name, size);
+        // The tile is kept until the icon takes its place. A program without one keeps the tile.
+        var tile = Cache[key] = Lettered(name, size);
+        Waiting.Push((key, path, size, ui));
+        _ = Task.Run(ReadNextAsync);
+        return tile;
+    }
+
+    private static async Task ReadNextAsync()
+    {
+        await Readers.WaitAsync();
         try
         {
-            if (File.Exists(path))
-                using (var icon = System.Drawing.Icon.ExtractAssociatedIcon(path))
-                    if (icon is not null) image = new Bitmap(icon.ToBitmap(), size, size);
+            if (!Waiting.TryPop(out var next) || Read(next.Path, next.Size) is not { } icon) return;
+            // The cache belongs to the thread that draws.
+            next.Ui.Post(_ =>
+            {
+                Cache[next.Key] = icon;
+                foreach (var control in Showing) control.Invalidate();
+            }, null);
+        }
+        finally
+        {
+            Readers.Release();
+        }
+    }
+
+    /// <summary>The program's own icon, or null when its file has none or can't be read.</summary>
+    private static Image? Read(string path, int size)
+    {
+        try
+        {
+            if (!File.Exists(path)) return null;
+            using var icon = System.Drawing.Icon.ExtractAssociatedIcon(path);
+            if (icon is null) return null;
+            using var full = icon.ToBitmap();
+            return new Bitmap(full, size, size);
         }
         catch
         {
-            // Not readable by this user: fall back to a lettered tile.
+            return null; // Not readable by this user.
         }
-        return Cache[key] = image ?? Lettered(name, size);
     }
 
     private static Image Lettered(string name, int size)
@@ -508,14 +590,15 @@ internal sealed class SearchBox : Control
     public SearchBox()
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        Height = 36;
-        Width = 260;
+        TabStop = false; // The Tab key goes to the text box itself.
+        Height = Px(36);
+        Width = Px(260);
         Cursor = Cursors.IBeam;
         Controls.Add(Box);
         Box.GotFocus += (_, _) => Invalidate();
         Box.LostFocus += (_, _) => Invalidate();
         Click += (_, _) => Box.Focus();
-        Layout += (_, _) => Box.SetBounds(36, (Height - Box.PreferredHeight) / 2, Width - 48, Box.PreferredHeight);
+        Layout += (_, _) => Box.SetBounds(Px(36), (Height - Box.PreferredHeight) / 2, Width - Px(48), Box.PreferredHeight);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -532,7 +615,7 @@ internal sealed class SearchBox : Control
             g.DrawPath(pen, path);
         }
         using var icon = Theme.Icon(10f);
-        TextRenderer.DrawText(g, Theme.Glyph.Search, icon, new Rectangle(10, 0, 22, Height), Theme.TextSecondary, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
+        TextRenderer.DrawText(g, Theme.Glyph.Search, icon, new Rectangle(Px(10), 0, Px(22), Height), Theme.TextSecondary, TextFormatFlags.VerticalCenter | TextFormatFlags.HorizontalCenter);
     }
 }
 
@@ -544,13 +627,15 @@ internal sealed class FieldFrame : Control
 {
     public readonly TextBox Box;
 
+    /// <param name="width">Like the height, at 100% display scaling.</param>
     public FieldFrame(TextBox box, int width, int height = 36)
     {
         Box = box;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
+        TabStop = false; // The Tab key goes to the text box itself, not to the frame first.
         box.BorderStyle = BorderStyle.None;
         box.BackColor = Color.White;
-        Size = new Size(width, Math.Max(height, box.PreferredHeight + 12));
+        Size = new Size(Px(width), Math.Max(Px(height), box.PreferredHeight + Px(12)));
         Margin = box.Margin;
         box.Margin = Padding.Empty;
         Cursor = Cursors.IBeam;
@@ -558,7 +643,7 @@ internal sealed class FieldFrame : Control
         box.GotFocus += (_, _) => Invalidate();
         box.LostFocus += (_, _) => Invalidate();
         Click += (_, _) => box.Focus();
-        Layout += (_, _) => box.SetBounds(10, (Height - box.PreferredHeight) / 2, Width - 20, box.PreferredHeight);
+        Layout += (_, _) => box.SetBounds(Px(10), (Height - box.PreferredHeight) / 2, Width - Px(20), box.PreferredHeight);
     }
 
     protected override void OnPaint(PaintEventArgs e)
@@ -567,7 +652,7 @@ internal sealed class FieldFrame : Control
         g.Clear(Parent?.BackColor ?? Theme.WindowBg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var focused = Box.Focused;
-        using var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6);
+        using var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), Px(6));
         using var fill = new SolidBrush(Color.White);
         using var pen = new Pen(focused ? Theme.Accent : Theme.Border, focused ? 2 : 1);
         g.FillPath(fill, path);
@@ -581,21 +666,21 @@ internal static class EmptyState
     public static void Draw(Graphics g, Rectangle area, string glyph, string title, string text)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        const int circle = 64;
-        var textW = Math.Min(area.Width - 32, 360);
+        var circle = Px(64);
+        var textW = Math.Min(area.Width - Px(32), Px(360));
         var titleH = TextRenderer.MeasureText(g, title, Theme.CardTitle, new Size(textW, 0), TextFormatFlags.WordBreak).Height;
         var bodyH = TextRenderer.MeasureText(g, text, Theme.Body, new Size(textW, 0), TextFormatFlags.WordBreak).Height;
-        var total = circle + 16 + titleH + 6 + bodyH;
-        var y = area.Top + Math.Max(16, (area.Height - total) / 2 - 20);
+        var total = circle + Px(16) + titleH + Px(6) + bodyH;
+        var y = area.Top + Math.Max(Px(16), (area.Height - total) / 2 - Px(20));
         var cx = area.Left + area.Width / 2;
         using (var b = new SolidBrush(Theme.AccentLight)) g.FillEllipse(b, cx - circle / 2, y, circle, circle);
         using (var icon = Theme.Icon(22f))
             TextRenderer.DrawText(g, glyph, icon, new Rectangle(cx - circle / 2, y, circle, circle), Theme.Accent,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        y += circle + 16;
+        y += circle + Px(16);
         var flags = TextFormatFlags.HorizontalCenter | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
         TextRenderer.DrawText(g, title, Theme.CardTitle, new Rectangle(cx - textW / 2, y, textW, titleH), Theme.Text, flags);
-        y += titleH + 6;
+        y += titleH + Px(6);
         TextRenderer.DrawText(g, text, Theme.Body, new Rectangle(cx - textW / 2, y, textW, bodyH), Theme.TextSecondary, flags);
     }
 }

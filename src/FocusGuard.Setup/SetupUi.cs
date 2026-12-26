@@ -55,10 +55,11 @@ internal static class Ui
         return path;
     }
 
+    /// <param name="width">The widest it gets, at 100% scaling.</param>
     public static Label Para(string text, int width, Font? font = null, Color? color = null, int bottom = 8) => new()
     {
-        Text = text, AutoSize = true, MaximumSize = new Size(width, 0), Font = font ?? Body, ForeColor = color ?? Text,
-        Margin = new Padding(0, 0, 0, bottom), BackColor = Color.Transparent,
+        Text = text, AutoSize = true, MaximumSize = PxSize(width, 0), Font = font ?? Body, ForeColor = color ?? Text,
+        Margin = PxPad(0, 0, 0, bottom), BackColor = Color.Transparent,
     };
 }
 
@@ -71,9 +72,9 @@ internal sealed class FlatButton : Button
     {
         FlatStyle = FlatStyle.Flat;
         Font = Ui.Body;
-        Height = 34;
+        Height = Px(34);
         Cursor = Cursors.Hand;
-        Margin = new Padding(8, 0, 0, 0);
+        Margin = PxPad(8, 0, 0, 0);
         Text = text;
         Primary = primary;
     }
@@ -90,7 +91,7 @@ internal sealed class FlatButton : Button
         set
         {
             base.Text = value;
-            Width = Math.Max(96, TextRenderer.MeasureText(value ?? "", Ui.Body).Width + 36);
+            Width = Math.Max(Px(96), TextRenderer.MeasureText(value ?? "", Ui.Body).Width + Px(36));
         }
     }
 
@@ -118,15 +119,16 @@ internal sealed class PinBox : Panel
     public readonly TextBox Box = new()
     {
         UseSystemPasswordChar = true, MaxLength = 12, Font = new Font(Ui.Body.FontFamily, 13f), BorderStyle = BorderStyle.None,
-        Width = 190, Location = new Point(10, 9),
+        Width = Px(190), Location = PxPoint(10, 9),
     };
 
+    /// <param name="width">At 100% scaling.</param>
     public PinBox(bool digitsOnly = true, int width = 250)
     {
-        Size = new Size(width, 40);
+        Size = PxSize(width, 40);
         BackColor = Color.White;
-        Margin = new Padding(0, 4, 0, 10);
-        Box.Width = width - 20;
+        Margin = PxPad(0, 4, 0, 10);
+        Box.Width = Px(width - 20);
         Controls.Add(Box);
         if (digitsOnly)
         {
@@ -137,7 +139,7 @@ internal sealed class PinBox : Panel
             Box.UseSystemPasswordChar = false;
             Box.MaxLength = 254;
             Box.Font = Ui.Body;
-            Box.Location = new Point(10, 11);
+            Box.Location = PxPoint(10, 11);
         }
         Box.GotFocus += (_, _) => Invalidate();
         Box.LostFocus += (_, _) => Invalidate();
@@ -170,8 +172,8 @@ internal sealed class ChoiceCard : Control
         AccessibleDescription = detail;
         AccessibleRole = AccessibleRole.RadioButton;
         Glyph = glyph;
-        Size = new Size(212, 64);
-        Margin = new Padding(0, 0, 10, 10);
+        Size = PxSize(212, 64);
+        Margin = PxPad(0, 0, 10, 10);
         Cursor = Cursors.Hand;
         TabStop = true;
     }
@@ -206,14 +208,14 @@ internal sealed class ChoiceCard : Control
         g.Clear(Parent?.BackColor ?? Color.White);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var r = new Rectangle(1, 1, Width - 3, Height - 3);
-        using (var path = Ui.Rounded(r, 8))
+        using (var path = Ui.Rounded(r, Px(8)))
         using (var fill = new SolidBrush(_selected ? Color.FromArgb(236, 247, 245) : _hover ? Ui.WindowBg : Color.White))
         using (var pen = new Pen(_selected || Focused ? Ui.Accent : Ui.Border, _selected ? 2 : 1))
         {
             g.FillPath(fill, path);
             g.DrawPath(pen, path);
         }
-        var avatar = new Rectangle(12, (Height - 38) / 2, 38, 38);
+        var avatar = new Rectangle(Px(12), (Height - Px(38)) / 2, Px(38), Px(38));
         using (var b = new SolidBrush(_selected ? Ui.Accent : Ui.AccentLight)) g.FillEllipse(b, avatar);
         var fore = _selected ? Color.White : Ui.Accent;
         if (Picture is not null)
@@ -237,10 +239,10 @@ internal sealed class ChoiceCard : Control
             var letter = string.IsNullOrEmpty(Title) ? "?" : Title.Substring(0, 1).ToUpperInvariant();
             TextRenderer.DrawText(g, letter, Ui.BodyBold, avatar, fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         }
-        var textW = Width - 70;
-        TextRenderer.DrawText(g, Title, Ui.BodyBold, new Rectangle(60, Height / 2 - 21, textW, 22), Ui.Text,
+        var textW = Width - Px(70);
+        TextRenderer.DrawText(g, Title, Ui.BodyBold, new Rectangle(Px(60), Height / 2 - Px(21), textW, Px(22)), Ui.Text,
             TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, Detail, Ui.Hint, new Rectangle(60, Height / 2 + 1, textW, 18), Ui.TextSecondary,
+        TextRenderer.DrawText(g, Detail, Ui.Hint, new Rectangle(Px(60), Height / 2 + 1, textW, Px(18)), Ui.TextSecondary,
             TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
     }
 }
@@ -255,7 +257,7 @@ internal sealed class StepPanel : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         BackColor = Ui.Accent;
-        Width = 220;
+        Width = Px(220);
     }
 
     public string Version { get; set; } = "";
@@ -273,20 +275,20 @@ internal sealed class StepPanel : Control
         g.Clear(Ui.Accent);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using (var icon = Ui.Icon(26f))
-            TextRenderer.DrawText(g, Ui.GlyphShield, icon, new Rectangle(24, 28, 44, 44), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, Ui.GlyphShield, icon, new Rectangle(Px(24), Px(28), Px(44), Px(44)), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
         using (var name = new Font(Ui.Title.FontFamily, 15f, FontStyle.Bold))
-            TextRenderer.DrawText(g, "FocusGuard", name, new Point(72, 36), Color.White);
-        TextRenderer.DrawText(g, "Setup", Ui.Hint, new Point(74, 62), Ui.AccentLight);
+            TextRenderer.DrawText(g, "FocusGuard", name, PxPoint(72, 36), Color.White);
+        TextRenderer.DrawText(g, "Setup", Ui.Hint, PxPoint(74, 62), Ui.AccentLight);
 
-        var y = 120;
-        var pitch = _steps.Count > 8 ? 36 : 40; // The version below it needs its room.
+        var y = Px(120);
+        var pitch = Px(_steps.Count > 9 ? 34 : _steps.Count > 8 ? 36 : 40); // The version below it needs its room.
         for (var i = 0; i < _steps.Count; i++)
         {
-            var row = new Rectangle(16, y, Width - 32, 34);
-            var dot = new Rectangle(row.X + 10, row.Y + 9, 16, 16);
+            var row = new Rectangle(Px(16), y, Width - Px(32), Px(34));
+            var dot = new Rectangle(row.X + Px(10), row.Y + Px(9), Px(16), Px(16));
             if (i == _current)
             {
-                using var pill = Ui.Rounded(row, 17);
+                using var pill = Ui.Rounded(row, Px(17));
                 using var b = new SolidBrush(Color.FromArgb(40, 255, 255, 255));
                 g.FillPath(b, pill);
                 using var white = new SolidBrush(Color.White);
@@ -304,11 +306,11 @@ internal sealed class StepPanel : Control
                 using var ring = new Pen(Ui.AccentLight, 1.5f);
                 g.DrawEllipse(ring, dot);
             }
-            TextRenderer.DrawText(g, _steps[i], i == _current ? Ui.BodyBold : Ui.Body, new Rectangle(row.X + 36, row.Y, row.Width - 40, row.Height),
+            TextRenderer.DrawText(g, _steps[i], i == _current ? Ui.BodyBold : Ui.Body, new Rectangle(row.X + Px(36), row.Y, row.Width - Px(40), row.Height),
                 i > _current ? Ui.AccentLight : Color.White, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             y += pitch;
         }
-        TextRenderer.DrawText(g, "Version " + Version, Ui.Hint, new Rectangle(24, Height - 36, Width - 40, 20), Ui.AccentLight, TextFormatFlags.Left);
+        TextRenderer.DrawText(g, "Version " + Version, Ui.Hint, new Rectangle(Px(24), Height - Px(36), Width - Px(40), Px(20)), Ui.AccentLight, TextFormatFlags.Left);
     }
 }
 
@@ -322,8 +324,8 @@ internal sealed class CheckRow : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         Text = text;
-        Size = new Size(420, 30);
-        Margin = new Padding(0, 0, 0, 2);
+        Size = PxSize(420, 30);
+        Margin = PxPad(0, 0, 0, 2);
     }
 
     public State Status
@@ -337,7 +339,7 @@ internal sealed class CheckRow : Control
         var g = e.Graphics;
         g.Clear(Parent?.BackColor ?? Color.White);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        var dot = new Rectangle(2, 6, 18, 18);
+        var dot = new Rectangle(Px(2), Px(6), Px(18), Px(18));
         switch (_state)
         {
             case State.Done:
@@ -346,7 +348,7 @@ internal sealed class CheckRow : Control
                 break;
             case State.Running:
                 using (var ring = new Pen(Ui.Accent, 2f)) g.DrawEllipse(ring, dot);
-                using (var b = new SolidBrush(Ui.Accent)) g.FillEllipse(b, Rectangle.Inflate(dot, -5, -5));
+                using (var b = new SolidBrush(Ui.Accent)) g.FillEllipse(b, Rectangle.Inflate(dot, -Px(5), -Px(5)));
                 break;
             case State.Failed:
                 using (var b = new SolidBrush(Ui.Stop)) g.FillEllipse(b, dot);
@@ -356,7 +358,7 @@ internal sealed class CheckRow : Control
                 using (var ring = new Pen(Ui.Border, 1.5f)) g.DrawEllipse(ring, dot);
                 break;
         }
-        TextRenderer.DrawText(g, Text, _state == State.Running ? Ui.BodyBold : Ui.Body, new Rectangle(30, 0, Width - 30, Height),
+        TextRenderer.DrawText(g, Text, _state == State.Running ? Ui.BodyBold : Ui.Body, new Rectangle(Px(30), 0, Width - Px(30), Height),
             _state == State.Waiting ? Ui.TextSecondary : Ui.Text, TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
     }
 }
@@ -405,9 +407,10 @@ internal sealed class QrBox : Control
 /// <summary>One thing FocusGuard is doing now: a picture, a bold line and a smaller one that wraps.</summary>
 internal sealed class InfoRow : Control
 {
-    private const int Left0 = 50;
+    private static readonly int Left0 = Px(50);
     private readonly string _glyph, _detail;
 
+    /// <param name="width">At 100% scaling.</param>
     public InfoRow(string glyph, string title, string detail, int width)
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
@@ -416,24 +419,24 @@ internal sealed class InfoRow : Control
         AccessibleName = title;
         AccessibleDescription = detail;
         AccessibleRole = AccessibleRole.StaticText;
-        Margin = new Padding(0, 0, 0, 8);
-        Size = new Size(width, 10 + Ui.BodyBold.Height + DetailHeight(width) + 10);
+        Margin = PxPad(0, 0, 0, 8);
+        Size = new Size(Px(width), Px(10) + Ui.BodyBold.Height + DetailHeight(Px(width)) + Px(10));
     }
 
     private const TextFormatFlags Wrapped = TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix;
-    private int DetailHeight(int width) => TextRenderer.MeasureText(_detail, Ui.Hint, new Size(width - Left0 - 12, 0), Wrapped).Height;
+    private int DetailHeight(int width) => TextRenderer.MeasureText(_detail, Ui.Hint, new Size(width - Left0 - Px(12), 0), Wrapped).Height;
 
     protected override void OnPaint(PaintEventArgs e)
     {
         var g = e.Graphics;
         g.Clear(Color.White);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var path = Ui.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 8))
+        using (var path = Ui.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Px(8)))
         using (var fill = new SolidBrush(Ui.WindowBg))
             g.FillPath(fill, path);
         using var icon = Ui.Icon(13f);
-        TextRenderer.DrawText(g, _glyph, icon, new Rectangle(10, 0, 32, Height), Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-        TextRenderer.DrawText(g, Text, Ui.BodyBold, new Rectangle(Left0, 9, Width - Left0 - 12, Ui.BodyBold.Height + 2), Ui.Text, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-        TextRenderer.DrawText(g, _detail, Ui.Hint, new Rectangle(Left0, 10 + Ui.BodyBold.Height, Width - Left0 - 12, Height - Ui.BodyBold.Height - 12), Ui.TextSecondary, Wrapped);
+        TextRenderer.DrawText(g, _glyph, icon, new Rectangle(Px(10), 0, Px(32), Height), Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        TextRenderer.DrawText(g, Text, Ui.BodyBold, new Rectangle(Left0, Px(9), Width - Left0 - Px(12), Ui.BodyBold.Height + 2), Ui.Text, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
+        TextRenderer.DrawText(g, _detail, Ui.Hint, new Rectangle(Left0, Px(10) + Ui.BodyBold.Height, Width - Left0 - Px(12), Height - Ui.BodyBold.Height - Px(12)), Ui.TextSecondary, Wrapped);
     }
 }

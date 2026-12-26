@@ -15,6 +15,7 @@ internal sealed class NamesPage : UserControl
     private readonly NamesList _list = new() { Dock = DockStyle.Fill };
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _sending = new("Start sending", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
+    private readonly FlatButton _now = new("Send them now", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Visible = false };
     private StatusInfo? _status;
 
     /// <summary>The parent wants to go back to the unsorted apps.</summary>
@@ -36,14 +37,15 @@ internal sealed class NamesPage : UserControl
         about.AutoSize = false;
         about.TextAlign = ContentAlignment.MiddleLeft;
 
-        var listCard = new Card { Padding = new Padding(1), Margin = new Padding(0, 0, 0, 10) };
+        var listCard = new Card { Padding = new Padding(1), Margin = PxPad(0, 0, 0, 10) };
         listCard.Controls.Add(_list);
         _list.SendChanged += async (_, item) => await _apps.SetSendAsync(item);
         _apps.FoundChanged += (_, _) => Fill();
 
-        var bar = new Card { Padding = new Padding(16, 10, 12, 10), Margin = Padding.Empty };
-        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        var bar = new Card { Padding = PxPad(16, 10, 12, 10), Margin = Padding.Empty };
+        var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _hint.AutoSize = false;
@@ -51,17 +53,19 @@ internal sealed class NamesPage : UserControl
         _hint.TextAlign = ContentAlignment.MiddleLeft;
         _sending.Click += async (_, _) => await ToggleSendingAsync();
         grid.Controls.Add(_hint, 0, 0);
-        grid.Controls.Add(_sending, 1, 0);
+        _now.Click += async (_, _) => await _apps.SendNowAsync();
+        grid.Controls.Add(_now, 1, 0);
+        grid.Controls.Add(_sending, 2, 0);
         bar.Controls.Add(grid);
 
         var rows = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5, BackColor = Theme.WindowBg };
         rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        foreach (var (control, type, size) in new (Control, SizeType, float)[]
+        foreach (var (control, type, size) in new (Control, SizeType, int)[]
                  {
-                     (back, SizeType.Absolute, 24), (title, SizeType.Absolute, 40), (about, SizeType.Absolute, 40), (listCard, SizeType.Percent, 100), (bar, SizeType.Absolute, 84),
+                     (back, SizeType.Absolute, Px(24)), (title, SizeType.Absolute, Px(40)), (about, SizeType.Absolute, Px(40)), (listCard, SizeType.Percent, 100), (bar, SizeType.Absolute, Px(84)),
                  })
         {
-            rows.RowStyles.Add(new RowStyle(type, size));
+            rows.RowStyles.Add(new RowStyle(type, type == SizeType.Absolute ? Px(size) : size));
             if (control is not LinkLabel) control.Dock = DockStyle.Fill;
             rows.Controls.Add(control);
         }
@@ -82,13 +86,16 @@ internal sealed class NamesPage : UserControl
         _list.SetItems(_apps.Found.Where(i => i.Send is not null || i.Answered)
             .OrderBy(i => i.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(i => i.Path, StringComparer.OrdinalIgnoreCase).ToList());
         var on = _status?.SendUnknown == true;
+        var waiting = _apps.WaitingADay;
+        _now.Visible = waiting > 0;
         _sending.SetText(on ? "Stop sending" : "Start sending");
         _sending.SetKind(on ? FlatButton.Kind.Secondary : FlatButton.Kind.Primary);
         _hint.Text = _status switch
         {
             { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
             { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names are sent within a few minutes.",
-            { SendUnknown: true } => "Sending is on, and each name waits a day first. We can answer sooner now: to send names within minutes, press Stop sending, then Start sending.",
+            { SendUnknown: true } when waiting > 0 => "Each name waits a day first. Take off any you’d rather keep, then send the rest now.",
+            { SendUnknown: true } => "Sending is on, and each new name waits a day first.",
             _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
     }
@@ -106,12 +113,13 @@ internal sealed class NamesPage : UserControl
 /// <summary>One row for each name: everything that is sent about the program, how far it has got, and "Take off".</summary>
 internal sealed class NamesList : Control
 {
-    private const int RowHeight = 68;
-    private const int StageWidth = 200;
-    private const int TextLeft = 62;
+    private static readonly int RowHeight = Px(106);
+    private static readonly int StageWidth = Px(200);
+    private static readonly int TextLeft = Px(62);
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight, LargeChange = RowHeight * 5, Visible = false };
     private List<FoundItem> _rows = new();
+    private readonly ToolTip _tip = new() { AutoPopDelay = 30_000 };
     private int _hover = -1;
 
     public NamesList()
@@ -162,11 +170,24 @@ internal sealed class NamesList : Control
 
     private int RowAt(int y) => (y + _scroll.Value) / RowHeight is var i && i >= 0 && i < _rows.Count ? i : -1;
     private Rectangle RowBounds(int i) => new(0, i * RowHeight - _scroll.Value, ContentWidth, RowHeight);
-    private static Rectangle StageBounds(Rectangle row) => new(row.Right - StageWidth - 12, row.Y + 8, StageWidth, 30);
-    private static Rectangle TakeOffBounds(Rectangle row) => new(row.Right - StageWidth - 12, row.Y + 42, StageWidth, 18);
+    private static Rectangle StageBounds(Rectangle row) => new(row.Right - StageWidth - Px(12), row.Y + Px(8), StageWidth, Px(30));
+    private static Rectangle TakeOffBounds(Rectangle row) => new(row.Right - StageWidth - Px(12), row.Y + Px(42), StageWidth, Px(18));
+
+    /// <summary>The facts that newer versions send too, on up to two lines.</summary>
+    private static IEnumerable<string> MoreLines(UnknownProgram? sent)
+    {
+        if (sent is null) yield break;
+        string Join(params (string Label, string Value)[] facts) => string.Join(". ", facts.Where(f => f.Value.Length > 0).Select(f => $"{f.Label}: {f.Value}"));
+        if (Join(("Product", sent.Product), ("Original file name", sent.Original)) is { Length: > 0 } file) yield return file;
+        if (Join(("Folder names", sent.Folders), ("Opened by", sent.Opener)) is { Length: > 0 } place) yield return place;
+    }
+
+    /// <summary>Everything that is sent about it in full, for where a line is too narrow.</summary>
+    private static string TipFor(FoundItem item) => item.Send is not { } sent ? "" : string.Join(Environment.NewLine,
+        new[] { sent.Name, sent.Company, sent.Version.Length > 0 ? $"Version {sent.Version}" : "", $"Kind of folder: {sent.Folder}" }.Concat(MoreLines(sent)).Append($"File fingerprint: {sent.Sha256}").Where(l => l.Length > 0));
 
     /// <summary>What has been sent can't be called back.</summary>
-    private static bool CanTakeOff(FoundItem item) => item is { Sent: false, Answered: false };
+    private static bool CanTakeOff(FoundItem item) => item is { Sent: false, Answered: false } or { Again: true };
 
     protected override void OnMouseMove(MouseEventArgs e)
     {
@@ -175,6 +196,7 @@ internal sealed class NamesList : Control
         Cursor = i >= 0 && CanTakeOff(_rows[i]) && TakeOffBounds(RowBounds(i)).Contains(e.Location) ? Cursors.Hand : Cursors.Default;
         if (i == _hover) return;
         _hover = i;
+        _tip.SetToolTip(this, i >= 0 ? TipFor(_rows[i]) : "");
         Invalidate();
     }
 
@@ -196,6 +218,8 @@ internal sealed class NamesList : Control
     private (Color Fore, Color Back, string Text) Pill(FoundItem item) => UnknownPrograms.StageOf(item, SendingNames.On, SendingNames.From, SendingNames.Soon) switch
     {
         { Stage: NameStage.Answered } => (Theme.Ok, Theme.OkBg, "Answered"),
+        { Stage: NameStage.NotFound } when item is { Again: true, LeftOut: false } && SendingNames.On == true => (Theme.Ok, Theme.OkBg, "To be sent once more"),
+        { Stage: NameStage.NotFound } => (Theme.Neutral, Theme.NeutralBg, "Couldn’t find out"),
         { Stage: NameStage.Waiting } => (Theme.Warn, Theme.WarnBg, "Waiting for an answer"),
         { Stage: NameStage.LeftOut } => (Theme.Neutral, Theme.NeutralBg, "Won’t be sent"),
         { Stage: NameStage.Due, Due: { } due } when due > DateTimeOffset.Now => (Theme.Ok, Theme.OkBg, $"Sends after {Format.When(due)}"),
@@ -209,7 +233,7 @@ internal sealed class NamesList : Control
         g.Clear(BackColor);
         if (_rows.Count == 0)
         {
-            TextRenderer.DrawText(g, EmptyText, Theme.Body, new Rectangle(0, 0, ContentWidth, 90), Theme.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(g, EmptyText, Theme.Body, new Rectangle(0, 0, ContentWidth, Px(90)), Theme.TextSecondary, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
         const TextFormatFlags line = TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
@@ -220,25 +244,30 @@ internal sealed class NamesList : Control
             var row = RowBounds(i);
             if (i == _hover)
                 using (var hover = new SolidBrush(Theme.WindowBg)) g.FillRectangle(hover, row);
-            if (i < _rows.Count - 1) g.DrawLine(border, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
+            if (i < _rows.Count - 1) g.DrawLine(border, row.X + Px(16), row.Bottom - 1, row.Right - Px(16), row.Bottom - 1);
 
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(AppIcons.For(item.Path, item.Name, 32), row.X + 16, row.Y + 16, 32, 32);
+            g.DrawImage(AppIcons.Soon(item.Path, item.Name, this), row.X + Px(16), row.Y + Px(16), Px(32), Px(32));
 
             var x = row.X + TextLeft;
-            var width = StageBounds(row).X - x - 12;
+            var width = StageBounds(row).X - x - Px(12);
             var name = item.Send?.Name ?? item.Name;
             var nameWidth = Math.Min(width, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
-            TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(x, row.Y + 5, nameWidth, 22), Theme.Text, line);
-            if (width - nameWidth > 60) TextRenderer.DrawText(g, item.Company ?? "", Theme.Hint, new Rectangle(x + nameWidth + 4, row.Y + 6, width - nameWidth - 4, 22), Theme.TextSecondary, line);
+            TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(x, row.Y + Px(5), nameWidth, Px(22)), Theme.Text, line);
+            if (width - nameWidth > Px(60)) TextRenderer.DrawText(g, item.Company ?? "", Theme.Hint, new Rectangle(x + nameWidth + Px(4), row.Y + Px(6), width - nameWidth - Px(4), Px(22)), Theme.TextSecondary, line);
             var (what, note) = item.Send is { } sent
                 ? ($"{(sent.Version.Length > 0 ? $"Version {sent.Version}. " : "")}Kind of folder: {sent.Folder}", $"File fingerprint: {sent.Sha256}")
-                : (item.What, "This is on FocusGuard’s list now");
-            TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + 25, width, 20), Theme.Text, line);
-            TextRenderer.DrawText(g, note, Theme.Hint, new Rectangle(x, row.Bottom - 23, width, 17), Theme.TextSecondary, line);
+                : (item.What, item.What != ProgramGuide.NotFoundOutText ? "This is on FocusGuard’s list now" : item.Decided ? "You’ve chosen where it goes" : "You can choose where it goes on the Apps page");
+            TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + Px(25), width, Px(20)), Theme.Text, line);
+            var y = row.Y + Px(45);
+            foreach (var more in MoreLines(item.Send).Append(note))
+            {
+                TextRenderer.DrawText(g, more, Theme.Hint, new Rectangle(x, y, width, Px(18)), Theme.TextSecondary, line);
+                y += Px(19);
+            }
 
             var (fore, back, text) = Pill(item);
-            Theme.DrawPill(g, Rectangle.Inflate(StageBounds(row), -4, -3), fore, back, text, Theme.Hint);
+            Theme.DrawPill(g, Rectangle.Inflate(StageBounds(row), -Px(4), -Px(3)), fore, back, text, Theme.Hint);
             if (CanTakeOff(item)) TextRenderer.DrawText(g, item.LeftOut ? "Put back" : "Take off", Theme.Hint, TakeOffBounds(row), Theme.Accent, TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
         }
     }

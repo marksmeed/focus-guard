@@ -36,6 +36,18 @@ public sealed record GuideEntry
     /// <summary>Store packages, as "Name_PublisherId".</summary>
     [JsonPropertyName("packages")] public List<string> Packages { get; init; } = new();
 
+    public const string NotNeeded = "no", Depends = "depends";
+    /// <summary>Whether a family needs it: "no" for one that can probably be uninstalled, "depends", or null when nothing is said. Added in version 8.</summary>
+    [JsonPropertyName("need")] public string? Need { get; init; }
+    /// <summary>With <see cref="Need"/>: why, in one line.</summary>
+    [JsonPropertyName("why")] public string? Why { get; init; }
+    /// <summary>What uninstalling it does, when there is something to know first.</summary>
+    [JsonPropertyName("after")] public string? After { get; init; }
+    /// <summary>The start of the name on Windows' list of installed apps. Only for the advice about uninstalling, never for what may be open.</summary>
+    [JsonPropertyName("installed")] public List<string> Installed { get; init; } = new();
+
+    private static bool IsLine(string? s) => s is { Length: >= 10 and <= 200 } && s == s.Trim() && !s.Any(char.IsControl);
+
     internal bool IsSound() =>
         What is { Length: >= 10 and <= 200 } && What == What.Trim() && !What.Any(char.IsControl) &&
         (Name is null || Name.Trim().Length is >= 2 and <= 60) &&
@@ -45,7 +57,9 @@ public sealed record GuideEntry
         (Companies.Count == 0 || Details.Count > 0 || Folder is not null) &&
         Details.All(d => d is not null && d.Trim().Length >= 3) &&
         (Folder is null || (Folder.Length >= 3 && Folder[^1] == '\\' && !Folder.Contains(':') && !Folder.Contains(".."))) &&
-        Packages.All(StartupApps.IsPackageFamily);
+        Packages.All(StartupApps.IsPackageFamily) &&
+        Need is null or NotNeeded or Depends && (Need is null ? Why is null && After is null : IsLine(Why)) && (After is null || IsLine(After)) &&
+        Installed is not null && Installed.All(n => n is not null && n.Trim().Length >= 5) && (Installed.Count == 0 || (Need is not null && Companies.Count > 0));
 }
 
 /// <summary>A program to explain.</summary>
@@ -68,6 +82,8 @@ public sealed record FoundItem
     public string What { get; init; } = "";
     /// <summary>The company that signed it, if any.</summary>
     public string? Company { get; init; }
+    /// <summary>That company when it also made this PC, in short, such as "HP" (see <see cref="Core.PcMaker"/>).</summary>
+    public string? PcMaker { get; init; }
     public Advice Advice { get; init; }
     public string? GroupId { get; init; }
     public bool Known { get; init; }
@@ -83,6 +99,8 @@ public sealed record FoundItem
     public bool LeftOpen { get; init; }
     /// <summary>What FocusGuard would be told about it, when it is one that can be sent. Null when it never is.</summary>
     public UnknownProgram? Send { get; init; }
+    /// <summary>Nobody could explain it when only its name was sent, so it goes once more with the rest of <see cref="Send"/>.</summary>
+    public bool Again { get; init; }
     /// <summary>When it came onto the list.</summary>
     public DateTimeOffset? ListedAt { get; init; }
     /// <summary>The parent took it off the list to send.</summary>
@@ -92,6 +110,10 @@ public sealed record FoundItem
     public bool Answered { get; init; }
     /// <summary>The Store hasn't said yet whether it is a game, so it isn't decided whether its name can be sent.</summary>
     public bool StillLooking { get; init; }
+    /// <summary>What FocusGuard's checked list says about needing it (see <see cref="GuideEntry.Need"/>), why, and what uninstalling it does.</summary>
+    public string? Need { get; init; }
+    public string? Why { get; init; }
+    public string? After { get; init; }
     /// <summary>Its file couldn't be found, so nothing is known about it, not even whether a company signed it.</summary>
     public bool Missing { get; init; }
     /// <summary>Nobody could say what it is, so it stays open when blocking starts, until a parent decides.</summary>
@@ -183,6 +205,9 @@ public static class ProgramGuide
              (e.Folder is null || Below(e.Folder)) &&
              (e.Details.Count == 0 || e.Details.Any(d => program.Facts.Details.Contains(d, StringComparison.OrdinalIgnoreCase)))));
     }
+
+    /// <summary>What the list says about needing a program, or null.</summary>
+    public static GuideEntry? NeedFor(ProgramToExplain program, SystemFolders folders) => Find(program, folders) is { Need: not null } entry ? entry : null;
 
     /// <summary>
     /// Puts programs where the parent chose, all in one go. One that is left open is tied to the company that signed it,

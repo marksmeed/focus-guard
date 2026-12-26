@@ -52,18 +52,41 @@ public class PcHelpersTests
     [Theory]
     [InlineData(@"C:\Program Files\NVIDIA Corporation\NvContainer\nvcontainer.exe", "CN=NVIDIA Corporation, O=NVIDIA Corporation, C=US", "NVIDIA Container")]
     [InlineData(@"C:\Program Files\Realtek\Audio\HDA\RtkNGUI64.exe", "CN=x, O=Realtek Semiconductor Corp., C=TW", "Realtek HD Audio Manager")]
+    [InlineData(@"C:\Program Files\VIA\VIAudioi\VDeck\VDeck.exe", "CN=x, O=VIA Technologies Inc., C=TW", "VIA HD Audio CPL")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeUpdate\MicrosoftEdgeUpdate.exe", "CN=x, O=Microsoft Corporation", "Microsoft Edge Update")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\Edge\Application\159.0.4402.72\identity_helper.exe", "CN=x, O=Microsoft Corporation", "PWA Identity Proxy Host")]
     [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "CN=x, O=Google LLC", "Google Chrome")]
     [InlineData(@"c:\program files\lghub\lghub_agent.exe", "O=Logitech Inc", "LGHUB Agent")]
     [InlineData(@"C:\Program Files (x86)\Lenovo\VantageService\3.13.43.0\LenovoVantage-(LenovoServiceBridgeAddin).exe", "O=Lenovo", " | Lenovo.Vantage.AddinHost | Lenovo.Vantage.AddinHost.exe | Lenovo.Vantage.AddinHost.exe")]
     [InlineData(@"C:\Program Files\Adobe\Acrobat DC\Acrobat\Browser\WCChromeExtn\WCChromeNativeMessagingHost.exe", "CN=Adobe Inc., O=Adobe Inc., C=US", "Adobe Create PDF plug-in listener for Chrome")]
+    [InlineData(@"C:\Program Files\Common Files\microsoft shared\ClickToRun\AppVShNotify.exe", "CN=x, O=Microsoft Corporation", "Microsoft Application Virtualization Client Shell Notifier | Microsoft Office | AppVShNotify.exe")]
     [InlineData(@"C:\Program Files (x86)\Common Files\Adobe\Adobe Desktop Common\IPCBox\AdobeIPCBroker.exe", "CN=Adobe Inc., O=Adobe Inc., C=US", "Creative Cloud Interprocess Service")]
     public void SignedHelpersInTheirMakersFolderAreLeftOpen(string path, string publisher, string details)
     {
         Assert.True(IsHelper(path, publisher, details));
         Assert.False(IsHelper(path, null, details)); // unsigned, or changed since it was signed
         Assert.False(IsHelper(path, "O=Valve Corp.", details)); // someone else's program put in the folder
+    }
+
+    [Theory]
+    [InlineData("root\\Office16\\MSACCESS.EXE", "Microsoft Access | Microsoft Office | MSACCESS.EXE", false, true)]
+    [InlineData("Office16\\MSPUB.EXE", "Microsoft Publisher | Microsoft Publisher | MSPUB.EXE", false, true)]
+    [InlineData("root\\Office16\\VISIO.EXE", "Microsoft Visio | Microsoft Office | VISIO.EXE", false, true)]
+    [InlineData("root\\Office16\\WINPROJ.EXE", "Microsoft Project | Microsoft Office | WINPROJ.EXE", false, true)]
+    [InlineData("root\\Office16\\ONENOTEM.EXE", "Send to OneNote Tool | Microsoft OneNote | OneNoteM.exe", true, false)]
+    [InlineData("root\\vfs\\ProgramFilesCommonX64\\Microsoft Shared\\OFFICE16\\ai.exe", "Artificial Intelligence (AI) Host for the Microsoft® Windows® Operating System and Platform x64. | Microsoft Office | ai.exe", true, false)]
+    [InlineData("root\\Office16\\OUTLOOK.EXE", "Microsoft Outlook | Microsoft Outlook | Outlook.exe", false, false)] // Up to each parent.
+    [InlineData("root\\Office16\\lync.exe", "Skype for Business | Microsoft Office | Lync.exe", false, false)]
+    public void OfficePartsAreHelpersAndSomeAppsOnlyStayOpen(string file, string details, bool helper, bool app)
+    {
+        const string microsoft = "CN=Microsoft Corporation, O=Microsoft Corporation";
+        bool IsOpenApp(string path, string publisher) => PcHelpers.IsOpenApp(path, Folders, new ProgramLookup(_ => new ProgramFacts(publisher, details), _ => null));
+        var path = @"C:\Program Files\Microsoft Office\" + file;
+        Assert.Equal(helper, IsHelper(path, microsoft, details)); // Only a helper's web pages are left open with it.
+        Assert.Equal(app, IsOpenApp(path, microsoft));
+        Assert.Equal(app, PcHelpers.IsShown(path, Folders, new ProgramLookup(_ => new ProgramFacts(microsoft, details), _ => null)));
+        foreach (var (other, publisher) in new[] { (path, "O=Valve Corp."), (path.Replace("Program Files", "Games"), microsoft) })
+            Assert.False(IsHelper(other, publisher, details) || IsOpenApp(other, publisher));
     }
 
     [Fact]
@@ -89,6 +112,7 @@ public class PcHelpersTests
     [InlineData(@"C:\Program Files\Google\Chrome\Application\PlatformExperienceHelper\platform_experience_helper.exe", "O=Google LLC", "Google Chrome | Google Chrome | chrome.exe | chrome_exe")]
     [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\Application\1\msedgewebview2.exe", "O=Microsoft Corporation", "Microsoft Edge WebView2")]
     [InlineData(@"C:\Program Files\Common Files\microsoft shared\ink\game.exe", null, "TabTip")]
+    [InlineData(@"C:\Program Files\Common Files\microsoft shared\ClickToRun\appvlp.exe", "O=Microsoft Corporation", "Microsoft Application Virtualization Virtual Process Launcher")] // opens other programs
     public void OtherProgramsAreStillOrdinaryApps(string path, string? publisher, string details) =>
         Assert.False(IsHelper(path, publisher, details));
 
@@ -170,7 +194,7 @@ public class AppReportTests
     private static ActivityEntry Closed(string name, int minutesAgo) => new(Now.AddMinutes(-minutesAgo), ActivityType.Blocked, name, "Not on the allowed list");
 
     private static string Report(SeenApp[] apps, params ActivityEntry[] activity) =>
-        AppReport.Build("0.7.1", "Windows 10.0.26100.0", new LimiterConfig { Enabled = true }, AppReport.Closed(apps, activity), Now,
+        AppReport.Build("0.7.1", "Windows 11 Home 24H2 (build 26100.4652)", "ESET Security (on)", new LimiterConfig { Enabled = true }, AppReport.Closed(apps, activity), Now,
             p => p.Contains("Sound") ? "CN=\"Sound, Inc.\", O=\"Sound, Inc.\", C=US" : null, _ => false,
             new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard"), new[] { "Sam Smith", "sam" });
 
@@ -178,7 +202,7 @@ public class AppReportTests
     public void ListsClosedProgramsWithTheirPathSignerAndCount()
     {
         var text = Report(new[] { App(@"C:\Program Files\Sound\snd.exe", "Sound helper") }, Closed("snd", 60), Closed("snd", 5));
-        Assert.StartsWith("FocusGuard 0.7.1, Windows 10.0.26100.0", text);
+        Assert.StartsWith("FocusGuard 0.7.1, Windows 11 Home 24H2 (build 26100.4652)" + Environment.NewLine + "Antivirus: ESET Security (on)", text);
         Assert.Contains("snd.exe (Sound helper)", text);
         Assert.Contains(@"C:\Program Files\Sound\snd.exe", text);
         Assert.Contains("Signed by: Sound, Inc.", text);

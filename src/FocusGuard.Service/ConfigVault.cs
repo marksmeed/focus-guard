@@ -63,6 +63,13 @@ public static class ConfigVault
         return key?.GetValue(RemovalName) is not null;
     }
 
+    /// <summary>The same, and false when Windows won't say.</summary>
+    public static bool MarkedForRemoval()
+    {
+        try { return IsRemovalAllowed(); }
+        catch { return false; }
+    }
+
     /// <summary>Both copies are there and are these settings.</summary>
     public static bool Holds(LimiterConfig config)
     {

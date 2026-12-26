@@ -160,6 +160,39 @@ Check 'explorer is exempt' ($result -contains 'essential=True') ($result -join '
 $result = & $service check-app (Join-Path $env:WINDIR 'System32\mshta.exe')
 Check 'mshta is not exempt' ($result -contains 'essential=False') ($result -join ' ')
 
+# A program's details come from its own file.
+$tried = $false
+foreach ($name in 'notepad', 'charmap', 'mspaint', 'write', 'calc') {
+    $from = "$env:WINDIR\System32\$name.exe"
+    $words = "$env:WINDIR\System32\en-US\$name.exe.mui"
+    if (-not (Test-Path $from) -or -not (Test-Path $words)) { continue }
+    $folder = "C:\fgtest\details-$name"
+    $copy = "$folder\$name.exe"
+    New-Item -ItemType Directory -Force "$folder\en-US" | Out-Null
+    Copy-Item $from $copy
+    $read = { "$((& $service check-app $copy) | Where-Object { $_ -like 'name=*' -or $_ -like 'details=*' })" }
+    $before = & $read
+    $says = [Diagnostics.FileVersionInfo]::GetVersionInfo($from).FileDescription
+    if ($before -notlike 'name=(none)*' -and $says.Length -ge 7) {
+        # The same length, so that nothing else in the language file moves.
+        $utf16 = [Text.Encoding]::Unicode
+        $latin = [Text.Encoding]::GetEncoding(28591)
+        $text = $latin.GetString([IO.File]::ReadAllBytes($words))
+        $text = $text.Replace($latin.GetString($utf16.GetBytes($says)), $latin.GetString($utf16.GetBytes('Updater'.PadRight($says.Length))))
+        [IO.File]::WriteAllBytes("$folder\en-US\$name.exe.mui", $latin.GetBytes($text))
+        # It only counts when Windows itself takes the new words.
+        if ("$([Diagnostics.FileVersionInfo]::GetVersionInfo($copy).FileDescription)".Trim() -eq 'Updater') {
+            $tried = $true
+            $result = & $service check-app $copy
+            $after = & $read
+            Check 'the name and details come from the program itself' (($after -eq $before) -and ($after -notmatch 'Updater') -and ($result -contains 'part=False')) "$name, before $before, after $($result -join ' ')"
+        }
+    }
+    Remove-Item $folder -Recurse -Force
+    if ($tried) { break }
+}
+if (-not $tried) { Write-Host 'SKIP  No program here could be used to check where details come from' }
+
 # WebView2 is a web browser, so it is only left open for programs that may show web content, never from PowerShell.
 $webview = Get-ChildItem "${env:ProgramFiles(x86)}\Microsoft\EdgeWebView\Application\*\msedgewebview2.exe" -ErrorAction SilentlyContinue | Select-Object -First 1
 if ($webview) {
@@ -221,6 +254,9 @@ $reply = Send-FocusGuard @{ command = 'makeReport' }
 Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
+Check 'the report names Windows and the antivirus' ($reply.report -match '^FocusGuard \S+, Windows .+\(build \d+\.\d+\)\r?\nAntivirus: \S') "$(($reply.report -split "`n")[0..1])"
+$reply = Send-FocusGuard @{ command = 'pcFacts' }
+Check 'the PC details need the PIN' (-not $reply.ok)
 
 # A running program is known by its own file, also after that file or its folder is moved and another is put there.
 foreach ($what in 'file', 'folder') {
@@ -250,6 +286,15 @@ foreach ($what in 'file', 'folder') {
     Start-Sleep -Seconds 1
     Remove-Item $work -Recurse -Force -ErrorAction SilentlyContinue
 }
+# Windows keeps a program that has ended for as long as another has it open. It has no file any more, which isn't the same as a moved one.
+$ended = Start-Process (Join-Path $env:WINDIR 'System32\ping.exe') -ArgumentList '-n 60 127.0.0.1' -WindowStyle Hidden -PassThru
+$null = $ended.Handle
+Start-Sleep -Seconds 1
+Stop-Process -Id $ended.Id -Force
+$result = 1..5 | ForEach-Object { (& $service check-process $ended.Id) -join ' ' }
+$ended.Dispose()
+Write-Host "NOTE  a program that has ended: $($result -join '; ')"
+Check 'own file: a program that has ended does not look moved' (-not ($result -match 'ownfile=No$')) ($result -join '; ')
 $others = Get-Process | Where-Object { $_.SessionId -ne 0 } | ForEach-Object { $r = & $service check-process $_.Id; if ($r -notcontains 'ownfile=Yes') { "$($_.Name): $($r -join ' ')" } }
 $others | ForEach-Object { Write-Host "NOTE  own file not confirmed: $_" }
 Check 'no ordinary program looks moved' (-not ($others -match 'ownfile=No$')) ($others -join '; ')
@@ -285,7 +330,33 @@ $row = $reply.status.seenApps | Where-Object { $_.path -eq "$scan\unknown.exe" }
 Check 'an unknown running program waits for a parent' ($reply.ok -and $row.unchecked -and $row.group -eq 'Always') "$($reply.error) session $($running.SessionId) $($row | ConvertTo-Json -Compress)"
 Check 'the check says how many it found and that the child is signed in' ($reply.leftOpen -ge 1 -and $reply.childSignedIn -eq $true) "$($reply.leftOpen) $($reply.childSignedIn)"
 $lists = @($reply.status.lists | ForEach-Object { "$($_.name) $($_.version)" })
-Check 'the About page has the four lists' ($lists.Count -eq 4 -and -not ($lists -match ' 0$')) ($lists -join ', ')
+Check 'the About page has the five lists' ($lists.Count -eq 5 -and -not ($lists -match ' 0$')) ($lists -join ', ')
+# "Check lists now" on the About page answers at once and finishes by itself.
+$reply = Send-FocusGuard @{ command = 'checkLists' }
+Check 'checking the lists needs the PIN' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'checkLists'; pin = '4821' }
+Check 'checking the lists starts straight away' ($reply.ok -and $reply.status.listsChecking) "$($reply.error)"
+for ($i = 0; $i -lt 90 -and $reply.status.listsChecking; $i++) { Start-Sleep 1; $reply = Send-FocusGuard @{ command = 'status' } }
+Check 'the list check finishes and says what it found' (-not $reply.status.listsChecking -and $reply.status.listsResult) "$($reply.status.listsResult) after $i s"
+# FocusGuard checking itself: everything it tries works on this PC, and its test files are gone again.
+$reply = Send-FocusGuard @{ command = 'selfCheck' }
+Check 'how the self-check went needs the PIN' (-not $reply.ok)
+$self = Send-FocusGuard @{ command = 'checkSelfNow'; pin = '4821' }
+Check 'the self-check starts straight away' ($self.ok -and $self.selfCheck.running) "$($self.error)"
+for ($i = 0; $i -lt 60 -and $self.selfCheck.running; $i++) { Start-Sleep 1; $self = Send-FocusGuard @{ command = 'selfCheck'; pin = '4821' } }
+$items = @{}; $self.selfCheck.last.items | ForEach-Object { $items[$_.id] = $_.ok }
+$said = $self.selfCheck.last | ConvertTo-Json -Compress -Depth 5
+Check 'the self-check can start and close a program and replace a file' ($items.start -eq $true -and $items.close -eq $true -and $items.files -eq $true) "$said after $i s"
+Check 'the self-check sees the guard service and the website rules' ($items.guard -eq $true -and $items.rules -ne $false) $said
+Check 'the self-check reaches the website' ($items.updates -eq $true) $said
+$left = @(Get-ChildItem (Split-Path $service) -Filter 'self-check*'; Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object { $_.CommandLine -like '*self-check-wait*' })
+Check 'the self-check leaves nothing behind' ($left.Count -eq 0) "$left"
+# A firewall rule that blocks FocusGuard is found in Windows' log. It is for a port nothing uses.
+New-NetFirewallRule -DisplayName 'fg smoke' -Direction Outbound -Program $service -Action Block -Protocol TCP -RemotePort 9 | Out-Null
+Start-Sleep 2
+$why = (& $service why-stopped) -join ' '
+Remove-NetFirewallRule -DisplayName 'fg smoke'
+Check "Windows' log says that a firewall rule blocks FocusGuard" ($why -like '*stopped=Firewall*') $why
 Write-Host "NOTE  checking the running programs took $([int]$took.TotalSeconds) s and left $($reply.leftOpen) open"
 $reply.status.seenApps | Where-Object { $_.unchecked } | ForEach-Object { Write-Host "WAIT  $($_.displayName) $($_.path)" }
 $before = & $service check-app "$scan\unknown.exe"
@@ -360,6 +431,49 @@ Check 'learning: at the end, an unknown running program waits for a parent' ($ro
 $late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
 for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
 Check 'learning: after the end, one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
+
+# Uninstalling from the Parent panel: with blocking on, the uninstaller and what it starts stay open, and nothing else does.
+New-Item -ItemType Directory -Force "$scan\old" | Out-Null
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\old\part.exe"
+Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\other.exe"
+# Starts another program and ends at once, as many uninstallers do. Its own few lines, because cmd.exe is part of Windows.
+@'
+public static class Remove
+{
+    public static void Main(string[] args)
+    {
+        System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(args[0], "-n 200 127.0.0.1") { UseShellExecute = false, CreateNoWindow = true });
+        System.Threading.Thread.Sleep(4000);
+    }
+}
+'@ | Set-Content "$scan\old\remove.cs"
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo "/out:$scan\old\remove.exe" "$scan\old\remove.cs" | Write-Host
+$reply = Send-FocusGuard @{ command = 'uninstalling'; itemName = 'Old app'; exePath = "$scan\old\remove.exe" }
+Check 'uninstalling: it needs the PIN' (-not $reply.ok -and -not $reply.uninstallId)
+$reply = Send-FocusGuard @{ command = 'uninstalling'; pin = '4821'; itemName = 'Old app'; exePath = (Join-Path $env:ProgramFiles 'FocusGuard\FocusGuard.Service.exe') }
+Check 'uninstalling: never FocusGuard itself' (-not $reply.ok)
+$reply = Send-FocusGuard @{ command = 'uninstalling'; pin = '4821'; itemName = 'Old app'; exePath = "$scan\old\remove.exe" }
+$id = $reply.uninstallId
+Check 'uninstalling: a parent can begin it' ($reply.ok -and $id) "$($reply.error)"
+$remove = Start-Process "$scan\old\remove.exe" -ArgumentList "`"$scan\old\part.exe`"" -PassThru -WindowStyle Hidden
+Send-FocusGuard @{ command = 'uninstallStarted'; uninstallId = $id; processId = $remove.Id } | Out-Null
+# Another copy, which the panel didn't start.
+$null = Start-Process "$scan\old\remove.exe" -ArgumentList "`"$scan\old\part.exe`"" -PassThru -WindowStyle Hidden
+$other = Start-Process "$scan\other.exe" -ArgumentList '-n 200 127.0.0.1' -PassThru -WindowStyle Hidden
+Start-Sleep 2
+for ($i = 0; $i -lt 60 -and (-not $other.HasExited -or @(Get-Process part -ErrorAction SilentlyContinue).Count -gt 1); $i++) { Start-Sleep 1 }
+Start-Sleep 5
+$part = @(Get-Process part -ErrorAction SilentlyContinue)
+Check 'uninstalling: another program is still closed' $other.HasExited
+Check 'uninstalling: only what that uninstaller started stays open' ($remove.HasExited -and $part.Count -eq 1) "uninstaller ended: $($remove.HasExited), parts: $($part.Count), after $i s"
+$reply = Send-FocusGuard @{ command = 'uninstallEnded'; uninstallId = 'wrong'; enabled = $true }
+Check 'uninstalling: nobody else can say that it has gone' (-not $reply.ok)
+$part | Stop-Process -Force
+Start-Sleep 1
+Remove-Item "$scan\old" -Recurse -Force
+$reply = Send-FocusGuard @{ command = 'uninstallEnded'; uninstallId = $id; enabled = $true }
+Check 'uninstalling: the end is noted' $reply.ok "$($reply.error)"
+
 Send-FocusGuard @{ command = 'setEnabled'; pin = '4821'; enabled = $false } | Out-Null
 Send-FocusGuard @{ command = 'setStartup'; pin = '4821'; enabled = $true } | Out-Null
 (Send-FocusGuard @{ command = 'status' }).status.recentBlocks | ForEach-Object { Write-Host "NOTE  closed so far: $($_.itemName) at $($_.at) $($_.reason)" }
@@ -434,7 +548,8 @@ Check 'protected copies put back' (($gone -lt 2) -and (Get-Copies) -eq 2) "$gone
 
 # With the settings files and the first copy deleted at once, the old PIN still works and there is no way to choose a new one.
 # The services are ended first, or a running one puts the files back before it can lose them.
-Invoke-AsSystem "`$running = Get-Process FocusGuard.Service | Where-Object SessionId -eq 0; `$running | Stop-Process -Force; `$running | Wait-Process -Timeout 5; Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])'" | Out-Null
+# Windows starts them again after a second, so if one was back before the files were gone, it is done again.
+Invoke-AsSystem "foreach (`$try in 1..5) { `$running = Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0; `$running | Stop-Process -Force; `$running | Wait-Process -Timeout 5; Remove-Item -Force '$data\config.json*'; Remove-Item -Recurse -Force '$($copies[0])' -ErrorAction SilentlyContinue; if (-not (Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0)) { break }; 'a service was back too soon, try ' + `$try }" | ForEach-Object { Write-Host "NOTE  $_" }
 Start-Sleep -Seconds 20
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
 Check 'the PIN still works after the settings were deleted' ([bool]$reply.ok) "$($reply.error)"

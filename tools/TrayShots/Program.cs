@@ -6,18 +6,44 @@ using FocusGuard.Tray;
 namespace TrayShots;
 
 /// <summary>
-/// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
+/// TrayShots.exe &lt;folder&gt; [percent]: saves a picture of the Phones page with no phones, with a code, and with phones, then
 /// the Activity page, the Homework and Account hours pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
-/// Fails when something on the page is cut off or covers something else.
+/// Fails when something on the page is cut off or covers something else, or when Windows didn't start it at the scaling asked for
+/// (tests/e2e/scaled.ps1 runs it at 125% and 150%).
 /// </summary>
 internal static class Program
 {
     [STAThread]
+    /// <summary>Made-up lessons for some children, on the five days after this one.</summary>
+    private static HomeworkCard LessonsOf(int children, DateOnly today)
+    {
+        var subjects = new[] { "French", "Maths", "Art and Design", "Geography", "Computing", "Religious Studies", "English" };
+        var at = new[] { "08:50", "09:50", "11:10", "12:10", "14:00", "15:00" };
+        var names = new[] { "Sam", "Ben", "Alexandrina", "Max" };
+        LessonsDay Day(int child, int ahead)
+        {
+            var date = today.AddDays(ahead);
+            var none = ahead == 0 || child == 1 && ahead == 2; // One child has a day off that the other doesn't.
+            return new LessonsDay
+            {
+                Date = date, Title = ahead == 0 ? $"Today, {date:dddd}" : ahead == 1 ? $"Tomorrow, {date:dddd}" : $"{date:dddd}", Text = none ? "School is closed." : null,
+                Lessons = none ? new() : at.Take(5 + ahead % 2).Select((t, i) => new LessonLine(t, subjects[(i + child * 2 + ahead) % subjects.Length], i == 4 ? "Sports hall" : $"M{i + 1}", false)).ToList(),
+            };
+        }
+        return new HomeworkCard
+        {
+            Children = children == 1 ? new() : Enumerable.Range(0, children).Select(c => new HomeworkChild { Id = $"c{c}", Name = names[c] }).ToList(),
+            Lessons = Enumerable.Range(0, children).Select(c => new LessonsCard { Child = children == 1 ? "" : $"c{c}", From = "From GO 4 Schools", Days = Enumerable.Range(0, 6).Select(d => Day(c, d)).ToList() }).ToList(),
+        };
+    }
+
     private static int Main(string[] args)
     {
+        Application.SetHighDpiMode(HighDpiMode.SystemAware); // As the real one is.
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         using var form = new ParentForm("1234");
         form.Show();
         var showPage = typeof(ParentForm).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -42,24 +68,40 @@ internal static class Program
         SaveWhole("now-changes-narrow");
         form.Size = size;
         form.ShowStatus(status);
+        // Locked by a parent, with a long phone name, and the PIN box while the PIN is turned off.
+        form.ShowStatus(status with { ParentLock = new ParentLock(DateTimeOffset.Now.AddDays(-1), "Alexandrina-Maximiliana’s iPhone"), PcAllowed = false });
+        SaveWindow("now-locked", form);
+        form.Size = form.MinimumSize;
+        SaveWindow("now-locked-narrow", form, check: false);
+        ModeLineWhole("now-locked-narrow");
+        form.Size = size;
+        form.ShowStatus(status);
+        PinPromptDialog.PinOff = true;
+        using (var off = new PinPromptDialog(null)) { off.Show(); SaveWindow("pin-off", off); }
+        PinPromptDialog.PinOff = false;
         // Learning mode: the Now page while it lasts and at its end, and what was found.
         var all = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
         var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), NeedYou = 5 } };
         form.ShowStatus(learning);
         SaveWindow("now-learning", form, check: false);
+        ModeLineWhole("now-learning");
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
         SaveWindow("now-learning-finished", form, check: false);
+        ModeLineWhole("now-learning-finished");
         // Everything was checked before the days were over: with suggestions, in a small window, and with nothing left to do.
         var ready = learning with { Learning = learning.Learning! with { Finished = true, Early = true, NeedYou = 14, Unknown = 2, Choose = 3 } };
         form.ShowStatus(ready);
         SaveWindow("now-ready", form, check: false);
+        ModeLineWhole("now-ready");
         form.Size = form.MinimumSize;
         SaveWindow("now-ready-narrow", form, check: false);
+        ModeLineWhole("now-ready-narrow");
         form.Size = size;
         form.ShowStatus(ready with { Learning = ready.Learning! with { NeedYou = 0, Unknown = 0, Choose = 0 } });
         SaveWindow("now-ready-nothing-left", form, check: false);
         form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
         SaveWindow("now-learning-homework", form, check: false);
+        ModeLineWhole("now-learning-homework");
         var apps = (AppsPage)typeof(ParentForm).GetField("_apps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         // The Apps page: while FocusGuard looks at the programs, then each view of them.
@@ -71,13 +113,13 @@ internal static class Program
             show.Invoke(on, new[] { Enum.Parse(show.GetParameters()[0].ParameterType, value) });
         }
         void Page(string name, string page = "apps") { SaveWindow(name, form, check: false); Check(name, pages[page]); }
-        UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64));
+        UnknownProgram Sent(string name) => new(name, "Example Audio Ltd", "2.1.0", "Program Files", new string('a', 64), "Example Audio Suite", "exaudhlp.exe", "Example Audio / Telemetry / collectors", "Example Audio Service");
         FoundItem Item(string name, string company, string what, Advice advice, string? group = null, bool known = true) => new()
             { Path = $@"C:\Program Files\{name}\{name}.exe", Name = name, Company = company, What = what, Advice = advice, GroupId = group, Known = known, WouldClose = true, Send = known ? null : Sent(name) };
         var items = new List<FoundItem>
         {
             Item("Dolby Atmos", "Dolby Laboratories, Inc.", "Controls the sound on this PC. It came with the PC.", Advice.LeaveOpen),
-            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen),
+            Item("HP Wolf Security", "HP Inc", "HP’s protection against viruses and unsafe attachments.", Advice.LeaveOpen) with { PcMaker = "HP" },
             Item("Armoury Crate", "ASUSTeK COMPUTER INC.", "Controls fans, lights and speed on ASUS gaming PCs. It can also start games, which keep their own rules.", Advice.LeaveOpen),
             Item("7-Zip", "Igor Pavlov", "An everyday tool.", Advice.LeaveOpen, "utilities"),
             Item("OMEN Gaming Hub", "HP Inc", "Controls the speed and lights on an HP gaming PC. It can also open games and play them online.", Advice.SetTimes, "games"),
@@ -88,7 +130,10 @@ internal static class Program
         items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
         items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
-        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 5), Sent = item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
+        items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
+        items.Add(Item("Device Platform", "HP Inc.", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, PcMaker = "HP", StaysOpen = true });
+        // Less than a day ago, so that where each name waits a day, some still do.
+        items = items.Select((item, i) => item with { ListedAt = DateTimeOffset.Now.AddHours(-i * 2), Sent = item.Sent || item.Name is "Sound Helper" or "Example Capture", LeftOut = item.Name == "Example Scanner" }).ToList();
         SeenApp Unsorted(FoundItem i) => new() { ExeName = Path.GetFileName(i.Path), DisplayName = i.Name, Path = i.Path, Starts = 2, LastSeen = DateTimeOffset.Now, Group = Group.Always };
         SeenApp Sorted(string name, Group group, string? kind = null) => new()
         {
@@ -114,6 +159,7 @@ internal static class Program
         typeof(AppsPage).GetField("_showNeeded", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(apps, true);
         AppsView("All");
         Page("apps-needed");
+        DrawUninstall();
         AppsView("Unsorted");
         form.ShowStatus(finished);
         Page("apps-finished");
@@ -127,6 +173,17 @@ internal static class Program
         AppsTab(others: true);
         form.ShowStatus(learning);
         Page("apps-unknown-off");
+        form.ShowStatus(learning with { SendUnknown = true, SendUnknownFrom = DateTimeOffset.Now.AddDays(-2) });
+        Page("apps-unknown-wait");
+        AppsView("All");
+        Page("apps-wait");
+        form.Size = form.MinimumSize;
+        Page("apps-wait-narrow");
+        showPage.Invoke(form, new object[] { "names" });
+        Page("names-wait-narrow", "names");
+        form.Size = size;
+        AppsView("Unsorted");
+        AppsTab(others: true);
         form.ShowStatus(learning with { SendUnknown = true, SendSoon = true });
         Page("apps-unknown");
         form.ShowStatus(learning with { SendUnknown = true, SendSoon = true, Learning = null, SeenApps = learning.SeenApps.Select(a => a.IsUnsorted ? a with { Group = Group.Blocked } : a).ToList() });
@@ -147,6 +204,44 @@ internal static class Program
         form.ShowStatus(finished with { SeenApps = accepted });
         AppsView("All");
         Page("apps-start");
+        // "Not needed?", and what is asked and said on the way. The apps are taken from the real list, with made-up use.
+        void DrawUninstall()
+        {
+            var guide = KnownPrograms.BuiltIn.Guide.ToList();
+            var longAgo = DateTimeOffset.Now.AddDays(-40);
+            InstalledProgram Has(string name, string maker) => new(name, maker, new[] { $@"C:\Program Files\{name}" }, $@"C:\Program Files\{name}\uninstall.exe", "", Key: "PC|" + name);
+            var game = Sorted("Example Racing", Group.Scheduled, "games") with { LastSeen = DateTimeOffset.Now.AddDays(-23), ListedAt = longAgo };
+            var drop = Sorted("HP QuickDrop", Group.Always) with { Starts = 0, LastSeen = DateTimeOffset.MinValue, Installed = true, ListedAt = longAgo };
+            var about = guide.First(e => e.Name == "HP QuickDrop");
+            form.ShowStatus(learning with { SeenApps = learning.SeenApps.Append(game).Append(drop).ToList() });
+            apps.SetFound(known.Append(Item("Example Racing", "Example Games Ltd", "A game, or an app that opens games.", Advice.SetTimes, "games"))
+                .Append(Item("HP QuickDrop", "HP Inc.", about.What, Advice.YouChoose) with { Need = about.Need, Why = about.Why }).ToList());
+            AppsView("NotNeeded");
+            Page("apps-not-needed-looking");
+            apps.SetInstalled(new() { Has("Wondershare NativePush", "Wondershare Software"), Has("QuickTime 7", "Apple Inc."), Has("McAfee WebAdvisor", "McAfee, LLC"), Has("HP QuickDrop", "HP Inc."), Has("Example Racing", "Example Games Ltd") }, guide);
+            Page("apps-not-needed");
+            form.Size = form.MinimumSize;
+            Page("apps-not-needed-narrow");
+            form.Size = size;
+            var offers = (List<UninstallOffer>)typeof(AppsPage).GetField("_offers", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(apps)!;
+            foreach (var (name, app) in new[] { ("uninstall-ask", "Wondershare NativePush"), ("uninstall-ask-plain", "HP QuickDrop"), ("uninstall-ask-game", "Example Racing") })
+            {
+                using var ask = new UninstallDialog(offers.First(o => o.Name == app), canBlock: true);
+                ask.Show();
+                SaveWindow(name, ask);
+            }
+            foreach (var (name, make) in new (string, Func<UninstallOffer, Form>)[] { ("uninstall-waiting", UninstallNews.Waiting), ("uninstall-gone", UninstallNews.Gone) })
+            {
+                using var news = make(offers.First(o => o.NotNeeded));
+                news.Show();
+                SaveWindow(name, news);
+            }
+            apps.SetInstalled(new(), guide);
+            Page("apps-not-needed-none");
+            form.ShowStatus(learning);
+            apps.SetFound(known);
+        }
+
         // After "Check running programs": what is waiting, and what it says when nothing is.
         void AfterCheck(string name, int count, bool signedIn, string page)
         {
@@ -161,8 +256,53 @@ internal static class Program
         AfterCheck("checked-not-signed-in", 0, false, "handling");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
         showPage.Invoke(form, new object[] { "about" });
+        // No service here, so what it would answer.
+        var showFacts = typeof(ParentForm).GetMethod("ShowPcFacts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Wait(300);
+        showFacts.Invoke(form, new object[] { "Windows 11 Home 25H2 (build 26200.7462)", "ESET Security (on), Microsoft Defender Antivirus (off)" });
+        var showSelf = typeof(ParentForm).GetMethod("ShowSelfCheck", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        SelfCheckInfo Self(bool running, params string[] wrong) => new(new SelfCheckResult(DateTimeOffset.Now, new[] { SelfCheck.Start, SelfCheck.Close, SelfCheck.Files, SelfCheck.Guard, SelfCheck.Icon, SelfCheck.Rules, SelfCheck.Website, SelfCheck.Updates }
+            .Select(id => new SelfCheckItem(id, !wrong.Contains(id))).ToList()), running);
+        showSelf.Invoke(form, new object[] { Self(false, SelfCheck.Close, SelfCheck.Files) });
+        SaveWindow("about-self-check-wrong", form, check: false);
+        Check("about-self-check-wrong", pages["about"]);
+        showSelf.Invoke(form, new object[] { Self(true) });
+        SaveWindow("about-self-check-running", form, check: false);
+        showSelf.Invoke(form, new object[] { Self(false) });
         SaveWindow("about-lists", form, check: false);
         Check("about-lists", pages["about"]);
+        // After "Check lists now": while it looks, and the longest answer.
+        var five = status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 7, null), new("App groups", 2, null), new("School websites", 1, null), new("AI helpers", 1, null), new("Homework websites", 1, null) } };
+        form.ShowStatus(five with { ListsChecking = true });
+        SaveWindow("about-lists-checking", form, check: false);
+        form.ShowStatus(five with { ListsResult = "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites." });
+        SaveWindow("about-lists-checked", form, check: false);
+        Check("about-lists-checked", pages["about"]);
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Up to date (checked 19:06)" });
+        SaveWindow("about-beta-on", form, check: false);
+        Check("about-beta-on", pages["about"]);
+        CheckAboutLength("about-beta-on");
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 });
+        SaveWindow("about-beta-off-again", form, check: false);
+        Check("about-beta-off-again", pages["about"]);
+        form.Size = form.MinimumSize;
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Version 0.9.6.2 didn't install last time; press Check for updates to try again" });
+        SaveWindow("about-beta-narrow", form, check: false);
+        Check("about-beta-narrow", pages["about"]);
+        CheckAboutLength("about-beta-narrow");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-narrow-bottom", form, check: false);
+        form.Size = size;
+        Wait(200);
+        CheckAboutLength("about, wide again");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-bottom", form, check: false);
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 0);
+        using (var beta = new BetaDialog())
+        {
+            beta.Show();
+            SaveWindow("beta-ask", beta);
+        }
         form.ShowStatus(learning);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })
@@ -196,6 +336,42 @@ internal static class Program
         Save("activity-joined");
         typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { 1 });
         Save("activity-to-check");
+        // Pressing an entry goes to the setting behind it: a choice of two for a used-up limit, straight there for the rest.
+        form.ShowStatus(status with
+        {
+            Groups = all,
+            SeenApps = new() { new() { ExeName = "WhatsApp.Root.exe", DisplayName = "WhatsApp", Path = @"C:\WhatsApp.Root.exe", Starts = 1, LastSeen = now, RuleId = "wa", RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social", GroupName = "Social" } },
+            Sites = new() { new() { Site = "youtube.com", Name = "YouTube", Domains = new() { "youtube.com" }, RuleId = "yt", Group = Group.Blocked } },
+        });
+        var used = new ActivityEntry(now, ActivityType.Blocked, "WhatsApp.Root", "Social limit reached for today");
+        var links = new List<ActivityEntry>
+        {
+            used,
+            new(now.AddMinutes(-3), ActivityType.LimitReached, "Social", "Used today's 1 hour"),
+            new(now.AddMinutes(-9), ActivityType.Blocked, "YouTube", "Blocked unless a parent allows it. It's on the Parent panel's Websites page", Site: true),
+            new(now.AddMinutes(-20), ActivityType.Alert, "Safe Mode", "Windows was started in Safe Mode."),
+        };
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.All });
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { links, "Nothing here yet", ActivityList.NoActivity });
+        SaveWindow("activity-links", form, check: false);
+        var goTo = typeof(ParentForm).GetMethod("GoTo", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var both = ActivityPlaces.For(used, status with { Groups = all, SeenApps = new() { new() { RuleName = "WhatsApp.Root", Group = Group.Scheduled, GroupId = "social" } } });
+        goTo.Invoke(form, new object[] { both[0] });
+        SaveWindow("activity-to-times", form, check: false);
+        // Changes that aren't saved yet are still there after a look at Activity.
+        var dirty = typeof(ParentForm).GetField("_groupDirty", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var week = (WeekGrid)typeof(ParentForm).GetField("_grid", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+        week.ClearAll();
+        showPage.Invoke(form, new object[] { "activity" });
+        goTo.Invoke(form, new object[] { both[0] });
+        if (dirty.GetValue(form) is not true || week.GetWindows().Count > 0) { faults++; Console.WriteLine("FAULT activity-to-times: the unsaved changes are gone"); }
+        else Console.WriteLine("OK activity-to-times: the unsaved changes are kept");
+        dirty.SetValue(form, false);
+        goTo.Invoke(form, new object[] { both[0] });
+        goTo.Invoke(form, new object[] { both[1] });
+        SaveWindow("activity-to-app", form, check: false);
+        goTo.Invoke(form, new object[] { new SettingPlace(SettingPage.Website, "", "YouTube") });
+        SaveWindow("activity-to-website", form, check: false);
         // What FocusGuard changed by itself, with Undo on what can be undone.
         var changes = new List<ActivityEntry>
         {
@@ -209,7 +385,23 @@ internal static class Program
         SaveWindow("activity-changes", form, check: false);
         form.Size = form.MinimumSize;
         SaveWindow("activity-changes-narrow", form, check: false);
+        // Who signed in and out, with every filter's words in the narrowest window.
+        var signIns = new List<ActivityEntry>
+        {
+            new(now.AddMinutes(-5), ActivityType.SignedIn, "Sam"),
+            new(now.AddMinutes(-7), ActivityType.SignedOut, "Mum"),
+            new(now.AddMinutes(-20), ActivityType.ScreenUnlocked, "Mum"),
+            new(now.AddMinutes(-31), ActivityType.ScreenLocked, "Mum"),
+            new(now.AddMinutes(-48), ActivityType.SignedIn, "Mum"),
+            new(now.AddMinutes(-95), ActivityType.SignedIn, "Sam", SignInTracker.ByWindows),
+            new(now.AddDays(-1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen),
+            new(now.AddDays(-1).AddHours(-3), ActivityType.SignedIn, "Sam"),
+        };
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { signIns, "Nothing here yet", ActivityList.NoActivity });
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.SignIns });
+        SaveWindow("activity-sign-ins-narrow", form, check: false);
         form.Size = size;
+        SaveWindow("activity-sign-ins", form, check: false);
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "handling" });
@@ -217,6 +409,7 @@ internal static class Program
         Check("handling", pages["handling"]);
         ((ScrollableControl)pages["handling"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("handling-bottom", form, check: false);
+        form.ShowStatus(status with { NoAiAnswersReady = true, NoAiAnswersOn = true });
         showPage.Invoke(form, new object[] { "webrules" });
         Save("webrules");
         Check("webrules", pages["webrules"]);
@@ -225,6 +418,28 @@ internal static class Program
         Check("settings", pages["settings"]);
         ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 2000);
         SaveWindow("settings-bottom", form, check: false);
+        // An antivirus, without a password, with one, two at once, and one with no such setting. Then its windows.
+        var showAntivirus = typeof(ParentForm).GetMethod("ShowAntivirus", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 0);
+        foreach (var (name, found, with) in new[] { ("settings-antivirus", "eset", ""), ("settings-antivirus-password", "bitdefender", "bitdefender"), ("settings-antivirus-two", "eset malwarebytes", "eset"), ("settings-antivirus-none", "mcafee", "") })
+        {
+            showAntivirus.Invoke(form, new object[] { new AntivirusInfo(found.Split(' ').ToList(), with.Split(' ').ToList(), new()) });
+            Save(name);
+            Check(name, pages["settings"]);
+        }
+        showAntivirus.Invoke(form, new object[] { new AntivirusInfo(new(), new(), new()) });
+        foreach (var product in Antivirus.Products.Where(p => p.Steps.Length > 0))
+        {
+            using var steps = new AntivirusDialog(product, hasPassword: product.Id == "kaspersky");
+            steps.Show();
+            SaveWindow($"antivirus-{product.Id}", steps);
+        }
+        foreach (var change in Enum.GetValues<AntivirusChange>())
+        {
+            using var news = new AntivirusNewsDialog(new AntivirusNews(change == AntivirusChange.New ? "avast" : "eset", change, DateTimeOffset.Now.AddHours(-3)));
+            news.Show();
+            SaveWindow($"antivirus-news-{change}".ToLowerInvariant(), news);
+        }
         showPage.Invoke(form, new object[] { "about" });
         SaveWindow("about", form, check: false);
         Check("about", pages["about"]);
@@ -255,6 +470,7 @@ internal static class Program
             SaveWindow("schedule-" + group, form, check: false);
             Check("schedule-" + group, pages["schedule"]);
         }
+        CheckCopyTimes();
         // Homework times on a group's chart, then the Homework page's three views, also at the narrowest window.
         var homework = status with
         {
@@ -330,7 +546,7 @@ internal static class Program
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
             StaysQuiet("time-left", bar);
             var corner = Screen.PrimaryScreen!.WorkingArea;
-            if (bar.Right != corner.Right - 16 || bar.Bottom != corner.Bottom - 16) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
+            if (bar.Right != corner.Right - FocusGuard.Scaling.Px(16) || bar.Bottom != corner.Bottom - FocusGuard.Scaling.Px(16)) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
             SaveWindow("time-left", bar);
             game.TopMost = false;
             game.TopMost = true; // On top again, above the bar.
@@ -369,6 +585,18 @@ internal static class Program
                 locks.Show();
                 StaysQuiet("pc-locks-soon", locks);
             }
+            // The small warning for a blocked app that wouldn't close (SC9): it must stay above the game, like the hours' one.
+            using (var stuck = new PcLocksSoonDialog(new PcTimeLeft(50, false, null, Reason: PcLockReason.Stuck, StuckApp: "Roblox", StuckRuleId: "r1")))
+            {
+                stuck.Show();
+                SaveWindow("pc-locks-soon-stuck", stuck);
+                StaysQuiet("pc-locks-soon-stuck", stuck);
+            }
+            using (var stuck = new PcLocksSoonDialog(new PcTimeLeft(50, false, null, Reason: PcLockReason.Stuck, StuckApp: "Alexandrina-Maximiliana", StuckRuleId: "r1")))
+            {
+                stuck.Show();
+                SaveWindow("pc-locks-soon-stuck-long", stuck);
+            }
 
             // It has to stay up in front of the game, and never be the window in use, not even for a moment.
             void StaysQuiet(string name, Form window)
@@ -389,11 +617,12 @@ internal static class Program
         var usual = Screen.PrimaryScreen!.Bounds.Size;
         foreach (var (name, area) in new[] { ("", new Size(1280, 720)), ("-small", new Size(800, 600)), ("-large", new Size(1920, 1080)) })
         {
+            if (FocusGuard.Scaling.Zoom != 1 && area != usual) continue; // On another size of screen Windows would also change its scaling.
             if (!SetScreen(area)) { Console.WriteLine($"cover{name}: this machine can't show {area}"); continue; }
             Wait(500);
             var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
             var go = typeof(PcCover).GetMethod("Go", BindingFlags.Instance | BindingFlags.NonPublic)!;
-            PcCover Cover(double hour, double opens, string who) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), who, () => day.AddHours(hour)); c.Show(); return c; }
+            PcCover Cover(double hour, double opens, string who, HomeworkCard? homework = null) { var c = new PcCover(new PcTimeLeft(48, true, day.AddHours(opens)), homework, who, () => day.AddHours(hour)); c.Show(); return c; }
             using (var cover = Cover(7.7, 9, "Sam"))
             {
                 if (cover.ClientSize != area) Fault($"cover{name}: it is {cover.ClientSize}, not {area}");
@@ -405,8 +634,8 @@ internal static class Program
                 SaveWindow("cover-parent" + name, cover);
                 cover.Finish();
             }
-            // Windows' scaling at 150%, which makes the fonts bigger as well.
-            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), "Sam", () => day.AddHours(7.7), 1.5f))
+            // Windows' scaling at 150%, which makes the fonts bigger as well. Only while Windows itself is at 100%.
+            if (FocusGuard.Scaling.Zoom == 1) using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), null, "Sam", () => day.AddHours(7.7), 1.5f))
             {
                 void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
                 cover.Show();
@@ -415,8 +644,82 @@ internal static class Program
                 if (area.Width >= 1280) SaveWindow("cover-parent-150" + name, cover);
                 cover.Finish();
             }
+            // A parent's own lock, and with the PIN turned off as well.
+            foreach (var off in new[] { false, true })
+            {
+                var end = (off ? "-pin-off" : "") + name;
+                using var cover = new PcCover(new PcTimeLeft(48, true, null, ByParent: true, PinOff: off), null, "Sam", () => day.AddHours(16.5));
+                cover.Show();
+                if (!off) SaveWindow("cover-locked" + end, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                SaveWindow("cover-locked-parent" + end, cover);
+                cover.Finish();
+            }
             using (var cover = Cover(21.25, 33, "Sam")) { SaveWindow("cover-night" + name, cover); cover.Finish(); }
             using (var cover = Cover(14, 24 * 9 + 9, "Alexandrina-Maximiliana")) { SaveWindow("cover-long" + name, cover); cover.Finish(); }
+            // With the lessons of one child, of two, and of four, who don't fit beside each other.
+            foreach (var children in new[] { 1, 2, 4 })
+            {
+                using var cover = Cover(21.25, 40, "Sam", LessonsOf(children, DateOnly.FromDateTime(day.Date)));
+                SaveWindow($"cover-lessons-{children}{name}", cover);
+                var card = cover.Controls.OfType<SkyLessons>().Single();
+                foreach (Control arrow in card.Controls) if (arrow.Visible && !card.ClientRectangle.Contains(arrow.Bounds)) Fault($"cover-lessons-{children}{name}: an arrow is outside the card");
+                foreach (Control c in cover.Controls) if (c != card && c.Visible && c.Bounds.IntersectsWith(card.Bounds)) Fault($"cover-lessons-{children}{name}: {c.GetType().Name} \"{c.Text}\" is over the lessons");
+                var arrows = card.Controls.OfType<SkyArrow>().ToList();
+                arrows.Single(a => a.AccessibleName == "The next school day").PerformClick();
+                if (children > 2) arrows.Single(a => a.AccessibleName == "The next child").PerformClick();
+                SaveWindow($"cover-lessons-{children}-next{name}", cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                if (card.Visible) Fault($"cover-lessons-{children}{name}: the lessons are still there behind the PIN");
+                cover.Finish();
+            }
+            // A parent's lock that ends by itself, by day.
+            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(15.5), ByParent: true), LessonsOf(2, DateOnly.FromDateTime(day.Date)), "Sam", () => day.AddHours(14.1)))
+            {
+                cover.Show();
+                SaveWindow("cover-locked-until" + name, cover);
+                cover.Update(new PcTimeLeft(40, true, null, ByParent: true), LessonsOf(2, DateOnly.FromDateTime(day.Date)));
+                SaveWindow("cover-locked-lessons" + name, cover);
+                cover.Finish();
+            }
+            // The stuck-app cover (an app FocusGuard was stopped from closing): four buttons in one row — Close app, Ask a
+            // parent, Parent is here, Sign out — which may not fit a small screen or at 150% (SC9). The callbacks are no-ops here.
+            PcCover Stuck(double hour, string app, bool pinOff = false, float? zoom = null) =>
+                new(new PcTimeLeft(48, true, null, PinOff: pinOff, Reason: PcLockReason.Stuck, StuckApp: app, StuckRuleId: "r1"),
+                    null, "Sam", () => day.AddHours(hour), zoom, onCloseApp: () => { }, onSignOut: () => { });
+            void ButtonsFit(string shot, PcCover c)
+            {
+                var btns = c.Controls.OfType<SkyButton>().Where(b => b.Visible).ToList();
+                foreach (var b in btns) if (!c.ClientRectangle.Contains(b.Bounds)) Fault($"{shot}: a button is off the screen");
+                for (var i = 0; i < btns.Count; i++) for (var j = i + 1; j < btns.Count; j++)
+                    if (btns[i].Bounds.IntersectsWith(btns[j].Bounds)) Fault($"{shot}: two buttons overlap");
+            }
+            foreach (var (app, tag) in new[] { ("Roblox", ""), ("Alexandrina-Maximiliana", "-long") })
+            {
+                using var cover = Stuck(16.5, app);
+                cover.Show();
+                SaveWindow("cover-stuck" + tag + name, cover);
+                ButtonsFit("cover-stuck" + tag + name, cover);
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) }); // Allow = "Parent is here".
+                SaveWindow("cover-stuck-parent" + tag + name, cover);
+                cover.Finish();
+            }
+            using (var cover = Stuck(21.25, "Roblox")) { cover.Show(); SaveWindow("cover-stuck-night" + name, cover); cover.Finish(); }
+            using (var cover = Stuck(16.5, "Roblox", pinOff: true))
+            {
+                cover.Show();
+                go.Invoke(cover, new[] { Enum.ToObject(go.GetParameters()[0].ParameterType, 2) });
+                SaveWindow("cover-stuck-pin-off" + name, cover);
+                cover.Finish();
+            }
+            // Windows' scaling at 150%: PcCover sizes its own buttons from the zoom, so the fonts and widths stay in step.
+            if (FocusGuard.Scaling.Zoom == 1) using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
+            {
+                cover.Show();
+                SaveWindow("cover-stuck-150" + name, cover);
+                ButtonsFit("cover-stuck-150" + name, cover);
+                cover.Finish();
+            }
         }
         SetScreen(usual);
         Wait(500);
@@ -458,13 +761,87 @@ internal static class Program
         var asked = DateTimeOffset.Now;
         form.ShowStatus(status with
         {
-            PendingRequests = new() { new(asked, "a", "Steam", 30), new(asked, "b", "Steam Client WebHelper", 30), new(asked, "c", "Counter-Strike 2", 30), new(asked.AddMinutes(-3), "d", "Minecraft", 15) },
+            PendingRequests = new() { new(asked, "a", "Steam", 30), new(asked, "b", "Steam Client WebHelper", 30), new(asked, "c", "Counter-Strike 2", 30), new(asked.AddMinutes(-3), "d", "Minecraft", 60), new(asked.AddMinutes(-9), "e", "A program with a name too long to fit beside the buttons on its row", 45) },
         });
         showPage.Invoke(form, new object[] { "requests" });
         SaveWindow("requests-several", form, check: false);
+        using (var menu = (ContextMenuStrip)typeof(ParentForm).GetMethod("ShowTimeMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { form, "Minecraft", 60, (Func<object?, Task>)(_ => Task.CompletedTask) })!)
+        {
+            Application.DoEvents();
+            using var picture = new Bitmap(menu.Width, menu.Height);
+            menu.DrawToBitmap(picture, new Rectangle(Point.Empty, menu.Size));
+            var file = Path.Combine(folder, "requests-time.png");
+            picture.Save(file, ImageFormat.Png);
+            Console.WriteLine($"SHOT requests-time {Convert.ToBase64String(File.ReadAllBytes(file))}");
+        }
+        using (var time = new LimitDialog("How long to allow", "Minecraft. The time starts now.", 60))
+        {
+            time.Show();
+            SaveWindow("requests-other-time", time);
+        }
         showPage.Invoke(form, new object[] { "now" });
         SaveWindow("now-several", form, check: false);
+        var asking = new StatusInfo { PendingRequests = new() { new(asked, "d", "Minecraft", 60), new(asked.AddMinutes(-1), "e", "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWW", 60) } };
+        var allowed = new StatusInfo { ActiveOverrides = new() { new() { Kind = OverrideKind.UnlockItem, RuleId = "d", Until = asked.AddMinutes(15), Source = "phone" }, new() { Kind = OverrideKind.UnlockItem, RuleId = "e", Until = asked.AddMinutes(90), Source = "phone" } } };
+        foreach (var answer in AskAnswer.Between(asking, allowed, DateTimeOffset.Now))
+        {
+            Toast.Pop(answer.Title, answer.Text);
+            var toast = Application.OpenForms.OfType<Toast>().Last();
+            var fits = answer.Title.StartsWith('M');
+            SaveWindow(fits ? "child-allowed" : "child-allowed-long", toast, check: fits); // The long title is meant to end in dots.
+            toast.Close();
+        }
+        form.ShowStatus(status with
+        {
+            PendingRequests = new() { new(asked, "d", "Minecraft", 15), new(asked.AddMinutes(-1), "site:mathsmill.example", "mathsmill.example", 60), new(asked.AddMinutes(-2), "site:long.example", "a-rather-long-name-for-videos-and-more.example", 60) },
+            SiteQuestions = new() { new("mathsmill.example", SiteKinds.About("learning")!), new("puzzleyard.example", SiteKinds.About("games")!, "games", "Games"), new("a-rather-long-name-for-videos.example", SiteKinds.About("streaming")!, "games", "Games") },
+        });
+        SaveWindow("now-allow-website", form, check: false);
+        showPage.Invoke(form, new object[] { "requests" });
+        SaveWindow("requests-allow-website", form, check: false);
+        using (var sent = new SentSitesDialog(new SentSite[]
+               {
+                   new("mathsmill.example", asked, "learning"), new("luckyspins.example", asked.AddMinutes(-20), "gambling"),
+                   new("newplace.example", asked.AddMinutes(-31)), new("oddcorner.example", asked.AddDays(-1), SiteKinds.Unclear),
+               }))
+        {
+            sent.Show();
+            SaveWindow("websites-sent", sent);
+        }
+        byte[] page;
+        using (var drawn = new Bitmap(640, 480))
+        using (var bytes = new MemoryStream())
+        {
+            using (var g = Graphics.FromImage(drawn))
+            {
+                g.Clear(Color.FromArgb(234, 241, 255));
+                using var heading = new Font("Segoe UI", 34, FontStyle.Bold, GraphicsUnit.Pixel);
+                using var text = new Font("Segoe UI", 20, GraphicsUnit.Pixel);
+                g.DrawString("Maths Mill", heading, Brushes.RoyalBlue, 36, 36);
+                g.DrawString("Practise maths, a little every day", text, Brushes.Black, 38, 96);
+                for (var i = 0; i < 3; i++) g.FillRectangle(Brushes.RoyalBlue, 40 + i * 190, 170, 170, 130);
+            }
+            drawn.Save(bytes, System.Drawing.Imaging.ImageFormat.Jpeg);
+            page = bytes.ToArray();
+        }
+        foreach (var blurred in new[] { false, true })
+        {
+            var answer = new IpcResponse { Ok = true, Preview = new SitePreview { Site = "mathsmill.example", Picture = page, Blurred = blurred, About = blurred ? null : SiteKinds.About("learning") } };
+            using var window = new SitePreviewWindow("mathsmill.example", () => Task.FromResult(answer));
+            window.Show();
+            SaveWindow(blurred ? "website-preview-blurred" : "website-preview", window, check: false);
+        }
         return faults == 0 ? 0 : 1;
+
+        // The About page scrolls to the end of its words, and not on into empty space.
+        void CheckAboutLength(string name)
+        {
+            var about = (ScrollableControl)pages["about"];
+            var end = about.Controls[0].Controls.OfType<Control>().Max(c => c.Top + c.GetPreferredSize(new Size(c.Width, 0)).Height);
+            var length = about.DisplayRectangle.Height;
+            Console.WriteLine($"{name}: the words end at {end}, the page at {length}, the window shows {about.ClientSize.Height}");
+            if (length < end || length > Math.Max(end + 40, about.ClientSize.Height)) Fault($"{name}: the page's length doesn't match its words");
+        }
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
 
@@ -486,6 +863,107 @@ internal static class Program
                 if (w == first) return true;
                 else if (w == second) return false;
             return false;
+        }
+
+        // Copying another group's times: shown but not saved, with the open group's own name, and a refresh keeps it.
+        void CheckCopyTimes()
+        {
+            const BindingFlags inside = BindingFlags.Instance | BindingFlags.NonPublic;
+            object Field(string name) => typeof(ParentForm).GetField(name, inside)!.GetValue(form)!;
+            object? Call(string name, params object[] with) => typeof(ParentForm).GetMethod(name, inside)!.Invoke(form, with);
+            void Expect(bool ok, string what)
+            {
+                Console.WriteLine($"{(ok ? "PASS" : "FAULT")} copy times: {what}");
+                if (!ok) faults++;
+            }
+            var games = new AppGroup
+            {
+                Id = "games", Name = "Games", DailyLimitMinutes = 45, WeekendLimitMinutes = 180,
+                Schedule = new()
+                {
+                    new() { Days = new() { DayOfWeek.Monday, DayOfWeek.Wednesday }, Start = new(16, 0), End = new(18, 0) },
+                    new() { Days = new() { DayOfWeek.Saturday }, Start = new(10, 0), End = new(20, 0) },
+                },
+            };
+            var social = new AppGroup { Id = "social", Name = "Social", Schedule = AppGroups.StarterSchedule() };
+            var tools = new AppGroup { Id = "tools", Name = "Tools & more", AlwaysAllowed = true, DailyLimitMinutes = 30 };
+            var three = status with { Groups = new() { games, social, tools } };
+            form.ShowStatus(three);
+            Call("SelectGroup", "social");
+            var grid = (WeekGrid)Field("_grid");
+            var expected = new WeekGrid();
+            expected.SetWindows(games.Schedule);
+            string Times(WeekGrid g) => string.Join("; ", g.GetWindows().Select(w => $"{string.Join(",", w.Days)} {w.Start}-{w.End}"));
+
+            using (var menu = (ContextMenuStrip)Call("CopyMenu")!)
+            {
+                Expect(menu.Items.Cast<ToolStripItem>().Select(i => i.Text).SequenceEqual(new[] { "Games", "Tools && more" }), "the menu lists the other groups");
+                menu.Show(form, new Point(300, 300));
+                Application.DoEvents();
+                using (var picture = new Bitmap(menu.Width, menu.Height))
+                {
+                    menu.DrawToBitmap(picture, new Rectangle(Point.Empty, menu.Size));
+                    var file = Path.Combine(folder, "schedule-copy-menu.png");
+                    picture.Save(file, ImageFormat.Png);
+                    Console.WriteLine($"SHOT schedule-copy-menu {Convert.ToBase64String(File.ReadAllBytes(file))}");
+                }
+                menu.Close();
+                menu.Items[0].PerformClick();
+            }
+            Expect(Times(grid) == Times(expected), "the chart shows the other group's times");
+            Expect(((Segmented)Field("_limit")).SelectedValue is 45 && ((Segmented)Field("_weekendLimit")).SelectedValue is 180, "both daily limits are copied, a custom one too");
+            Expect(((TextBox)Field("_groupName")).Text == "Social" && (string)Field("_groupId") == "social", "the open group keeps its name");
+            Expect(((FlatButton)Field("_saveGroup")).Enabled, "it waits for Save changes");
+            form.ShowStatus(three);
+            Expect(Times(grid) == Times(expected), "a refresh keeps the copied times");
+            SaveWindow("schedule-copied", form, check: false);
+            Check("schedule-copied", pages["schedule"]);
+            var wide = form.Size;
+            form.Size = form.MinimumSize;
+            SaveWindow("schedule-copied-narrow", form, check: false);
+            WordsWhole("schedule-copied-narrow", "_groupSummary");
+            WordsWhole("schedule-copied-narrow", "_groupApps");
+            // By the room it takes: HorizontalScroll.Visible can say yes with no bar on the screen.
+            Expect(pages["schedule"].ClientSize.Height == pages["schedule"].Height, "Group times doesn't scroll sideways in the narrowest window");
+            var copy = (FlatButton)Field("_copyTimes");
+            var name = ((TextBox)Field("_groupName")).Parent!;
+            Expect(copy.Parent!.ClientRectangle.Contains(copy.Bounds) && !copy.RectangleToScreen(copy.ClientRectangle).IntersectsWith(name.RectangleToScreen(name.ClientRectangle)), "the button fits beside the name in the narrowest window");
+            form.Size = wide;
+
+            Call("CopyTimesFrom", "tools");
+            Expect(grid.IsFull && ((Segmented)Field("_limit")).SelectedValue is 0, "an always-allowed group copies as all day with no limit");
+
+            // Put the page back as it was, with nothing waiting to be saved.
+            typeof(ParentForm).GetField("_groupDirty", inside)!.SetValue(form, false);
+            form.ShowStatus(status with { Groups = new() { games } });
+            Expect(!((FlatButton)Field("_copyTimes")).Enabled, "nothing to copy from when there is only one group");
+        }
+
+        // Now's words that wrap, all of them: the line under the mode, and the Getting started steps.
+        void ModeLineWhole(string name)
+        {
+            var page = (Control)typeof(ParentForm).GetField("_nowPage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            foreach (Control card in page.Controls)
+                if (card.Visible && card.Right > page.ClientSize.Width) CutOff(name, card, page);
+            WordsWhole(name, "_statusSub");
+            var steps = (Control)typeof(ParentForm).GetField("_gettingStartedSteps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            foreach (Control step in steps.Controls)
+                if (step.Right > steps.ClientSize.Width || step.Bottom > steps.ClientSize.Height) CutOff(name, step, steps);
+        }
+
+        // Measured at the width the words really have: a label's own preferred size can be for another width.
+        void WordsWhole(string name, string field)
+        {
+            var line = (Label)typeof(ParentForm).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            var room = line.Parent!.ClientSize;
+            var tall = TextRenderer.MeasureText(line.Text, line.Font, new Size(Math.Min(line.Width, room.Width - line.Left), int.MaxValue), TextFormatFlags.WordBreak).Height;
+            if (tall > line.Height || line.Top + tall > room.Height) CutOff(name, line, line.Parent);
+        }
+
+        void CutOff(string name, Control what, Control room)
+        {
+            faults++;
+            Console.WriteLine($"FAULT {name}: \"{what.Text}\" is cut off: {what.Bounds} in {room.ClientSize}");
         }
 
         void SaveWindow(string name, Form window, bool check = true)
@@ -520,28 +998,7 @@ internal static class Program
             Check(name, strip);
         }
 
-        void Check(string name, Control parent)
-        {
-            var shown = parent.Controls.Cast<Control>().Where(c => c.Visible).ToList();
-            var area = parent.DisplayRectangle;
-            // A page that scrolls can be taller than the window: what matters is that it fits in the part you can scroll to.
-            var height = parent is ScrollableControl { AutoScroll: true } ? Math.Max(area.Bottom, parent.ClientSize.Height) : parent.ClientSize.Height;
-            foreach (var c in shown)
-            {
-                Console.WriteLine($"  {parent.GetType().Name} > {c.GetType().Name} {c.Bounds} {c.Text.ReplaceLineEndings(" / ")}");
-                if (c.Left < 0 || c.Top < Math.Min(0, area.Top) || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
-                if (c is Label or ButtonBase)
-                {
-                    var needs = c.GetPreferredSize(c is Label ? new Size(c.Width, 0) : Size.Empty);
-                    if (needs.Width > c.Width || needs.Height > c.Height) Fault($"\"{c.Text}\" needs {needs} but has {c.Size}");
-                }
-                foreach (var other in shown.Where(o => o != c && shown.IndexOf(o) > shown.IndexOf(c) && o.Bounds.IntersectsWith(c.Bounds)))
-                    Fault($"{c.GetType().Name} \"{c.Text}\" covers {other.GetType().Name} \"{other.Text}\"");
-                Check(name, c);
-            }
-
-            void Fault(string what) { faults++; Console.WriteLine($"FAULT {name}: {what}"); }
-        }
+        void Check(string name, Control parent) => faults += Fit.Check(name, parent);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

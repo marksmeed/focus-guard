@@ -17,17 +17,22 @@ internal sealed class WebsitesPage : UserControl
     private readonly RulesStrip _rules;
     private readonly ParentForm.RadioCard _blockSites = new("Blocked (stricter)", "Any website not on a list is blocked. Best once you've sorted the websites.");
     private readonly ParentForm.RadioCard _allowSites = new("Allowed, except websites I block", "Any website not on a list can be opened.");
-    private readonly GroupPicker _groups = new() { Width = 150 };
+    private readonly GroupPicker _groups = new() { Width = Px(150) };
     private readonly Label _state = Theme.Label("", Theme.CardTitle);
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
-    private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
+    private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = Px(240) };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
-    private readonly SearchBox _search = new() { Width = 260 };
+    private readonly ToggleSwitch _noAiAnswers = new() { Anchor = AnchorStyles.Right };
+    private const string NoAiHint = "Adds our extension to Chrome and Brave, and a child can't remove it.\nBlocks Incognito, searching in Edge, Bing and others, in free time too.";
+    private readonly Card _noAiCard;
+    private readonly Label _noAiHint;
+    private readonly ToggleSwitch _safeSearch = new() { Anchor = AnchorStyles.Right };
+    private readonly SearchBox _search = new() { Width = Px(260) };
     private readonly List<ParentForm.FilterPill> _filters = new();
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true };
-    private readonly Card _selectionBar = new() { Height = 60, Dock = DockStyle.Bottom, Padding = new Padding(16, 12, 12, 12), Visible = false };
+    private readonly Card _selectionBar = new() { Height = Px(60), Dock = DockStyle.Bottom, Padding = PxPad(16, 12, 12, 12), Visible = false };
     private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     private int _filter;
     private StatusInfo? _status;
@@ -36,6 +41,8 @@ internal sealed class WebsitesPage : UserControl
     public Control RulesPage { get; }
     /// <summary>The strip's Change button was pressed.</summary>
     public event EventHandler? OpenRules;
+    /// <summary>The parent wants to see what is in a ready-made group.</summary>
+    public event EventHandler<SeenApp>? LookInside;
     /// <summary>"Back to websites" on the rules page.</summary>
     public event EventHandler? Back;
 
@@ -49,14 +56,14 @@ internal sealed class WebsitesPage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var title = new Label { Text = "Websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
+        var title = new Label { Text = "Websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = PxPoint(0, 4) };
         var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
 
-        var switchCard = new Card { Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0, 0, 0, 8) };
+        var switchCard = new Card { Padding = PxPad(16, 10, 16, 10), Margin = PxPad(0, 0, 0, 8) };
         var switchGrid = Columns(Theme.CardBg);
         var switchText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
-        _state.Margin = new Padding(3, 0, 3, 2);
-        _hint.MaximumSize = new Size(520, 0);
+        _state.Margin = PxPad(3, 0, 3, 2);
+        _hint.MaximumSize = PxSize(520, 0);
         switchText.Controls.AddRange(new Control[] { _state, _hint });
         switchGrid.Controls.Add(switchText, 0, 0);
         switchGrid.Controls.Add(_on, 1, 0);
@@ -66,7 +73,7 @@ internal sealed class WebsitesPage : UserControl
 
         var addRow = Columns(Theme.WindowBg);
         var addBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Left };
-        _add.Margin = new Padding(0, 0, 8, 0);
+        _add.Margin = PxPad(0, 0, 8, 0);
         var addFrame = new FieldFrame(_add, 260);
         _addButton.Margin = Padding.Empty;
         _addButton.Height = addFrame.Height; // Level with the text box, top and bottom.
@@ -76,10 +83,10 @@ internal sealed class WebsitesPage : UserControl
         _add.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowAddMenu(); } };
 
         // The same first choice, drawn the same way, as on Rules for apps.
-        var unlisted = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var unlisted = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
         var unlistedTitle = Theme.Label("Unsorted websites are", Theme.CardTitle);
         unlistedTitle.Dock = DockStyle.Top;
-        var radios = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        var radios = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 0) };
         radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _blockSites.Dock = _allowSites.Dock = DockStyle.Fill;
@@ -93,22 +100,49 @@ internal sealed class WebsitesPage : UserControl
         // Two cards side by side, in the style of the website rules card above them.
         var browserCards = new TableLayoutPanel { ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         browserCards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        void BrowserCard(ToggleSwitch toggle, string name, string hint, Padding margin)
+        Card SwitchCard(ToggleSwitch toggle, string name, string hint, Padding margin)
         {
-            var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 6, 16, 6), Margin = margin };
+            var card = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 6, 16, 6), Margin = margin };
             var grid = Columns(Theme.CardBg);
             var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
             var label = Theme.Label(name, Theme.CardTitle);
-            label.Margin = new Padding(3, 0, 3, 2);
+            label.Margin = PxPad(3, 0, 3, 2);
             text.Controls.AddRange(new Control[] { label, Theme.Label(hint, Theme.Body, Theme.TextSecondary) });
             grid.Controls.Add(text, 0, 0);
             grid.Controls.Add(toggle, 1, 0);
             card.Controls.Add(grid);
-            browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            browserCards.Controls.Add(card);
+            return card;
         }
-        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", new Padding(0, 0, 4, 8));
-        BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", new Padding(4, 0, 0, 8));
+        void BrowserCard(ToggleSwitch toggle, string name, string hint, Padding margin)
+        {
+            browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
+            browserCards.Controls.Add(SwitchCard(toggle, name, hint, margin));
+        }
+        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results.\nMost other search engines are blocked unless you allow them.", PxPad(0, 0, 0, 8));
+        _safeSearch.AccessibleName = "Safe search";
+        _safeSearch.Toggled += async (_, _) =>
+        {
+            if (_status is not { } status) return;
+            var on = !status.SafeSearchOn;
+            if (!await _send(new IpcRequest { Command = IpcCommands.SetSafeSearch, Enabled = on },
+                    !on ? "Safe search is off, so each search engine goes by its own setting and your website rules."
+                    : status.WebsitesOn ? "Safe search is on. Pages already open change when they're next loaded."
+                    : "Safe search will work once website rules are on.")) ShowStatus(_status);
+        };
+        _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", NoAiHint, PxPad(0, 0, 0, 8));
+        _noAiHint = _noAiCard.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().Last();
+        _noAiAnswers.AccessibleName = "Google without AI answers";
+        _noAiAnswers.Toggled += async (_, _) =>
+        {
+            if (_status is not { } status) return;
+            var on = !status.NoAiAnswersOn;
+            if (!await _send(new IpcRequest { Command = IpcCommands.SetNoAiAnswers, Enabled = on },
+                    !on ? "Google can show AI answers again."
+                    : status.WebsitesOn ? "Chrome is adding the extension. Google searches are blocked until it has."
+                    : "AI answers will be off once website rules are on.")) ShowStatus(_status);
+        };
+        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", PxPad(0, 0, 4, 8));
+        BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", PxPad(4, 0, 0, 8));
         _othersBlocked.AccessibleName = "Block other browsers";
         _othersBlocked.Toggled += async (_, _) =>
         {
@@ -129,10 +163,10 @@ internal sealed class WebsitesPage : UserControl
         };
 
         var pillRow = new Panel { BackColor = Theme.WindowBg };
-        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
-        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
-        _search.Location = new Point(10, 4);
-        _search.Box.PlaceholderText = "Search websites";
+        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = PxPad(0, 6, 0, 0) };
+        var searchHolder = new Panel { Dock = DockStyle.Right, Width = Px(270), BackColor = Theme.WindowBg };
+        _search.Location = PxPoint(10, 4);
+        _search.Box.PlaceholderText = _search.Box.AccessibleName = "Search websites";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
         pillRow.Controls.Add(pills);
@@ -142,19 +176,13 @@ internal sealed class WebsitesPage : UserControl
         _groups.Dock = DockStyle.Right;
         _groups.Margin = Padding.Empty;
         _groups.Chosen += (_, _) => Fill();
-        var groupsHolder = new Panel { Dock = DockStyle.Right, Width = 150, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
+        var groupsHolder = new Panel { Dock = DockStyle.Right, Width = Px(150), BackColor = Theme.WindowBg, Padding = PxPad(0, 6, 0, 0) };
         groupsHolder.Controls.Add(_groups);
         pillRow.Controls.Add(groupsHolder);
         foreach (var (i, text) in new[] { (0, "All"), (1, "Unsorted"), (2, "Allowed"), (3, "Blocked") })
         {
             var pill = new ParentForm.FilterPill(text) { Selected = i == 0 };
-            pill.Click += (_, _) =>
-            {
-                _filter = i;
-                _list.NewFirst = i == 0;
-                for (var n = 0; n < _filters.Count; n++) _filters[n].Selected = n == i;
-                Fill();
-            };
+            pill.Click += (_, _) => ShowFilter(i);
             _filters.Add(pill);
             pills.Controls.Add(pill);
         }
@@ -164,6 +192,7 @@ internal sealed class WebsitesPage : UserControl
         listCard.Controls.Add(new SelectAllHeader(_list) { Dock = DockStyle.Top });
         _list.CheckedChanged += (_, _) => UpdateSelectionBar();
         _list.GroupChosen += async (_, e) => await SetAsync(new[] { e.App }, e.Group, e.GroupId);
+        _list.LookInside += (_, group) => LookInside?.Invoke(this, group);
         _list.RemoveChosen += async (_, app) => await RemoveAsync(new[] { app });
 
         var selection = Columns(Theme.CardBg);
@@ -186,29 +215,45 @@ internal sealed class WebsitesPage : UserControl
         buttons.Controls.AddRange(new Control[] { allow, times, block, remove });
         // No space above or below the buttons, or the bar's padding cuts off their bottom edge.
         buttons.Margin = Padding.Empty;
-        foreach (Control b in buttons.Controls) b.Margin = new Padding(8, 0, 0, 0);
+        foreach (Control b in buttons.Controls) b.Margin = PxPad(8, 0, 0, 0);
         selection.Controls.Add(_selectionText, 0, 0);
         selection.Controls.Add(buttons, 1, 0);
         _selectionBar.Controls.Add(selection);
 
-        var gap = new Panel { Dock = DockStyle.Bottom, Height = 10, BackColor = Theme.WindowBg, Visible = false };
+        var gap = new Panel { Dock = DockStyle.Bottom, Height = Px(10), BackColor = Theme.WindowBg, Visible = false };
         _selectionBar.VisibleChanged += (_, _) => gap.Visible = _selectionBar.Visible;
         var listArea = new Panel { BackColor = Theme.WindowBg };
         listArea.Controls.Add(listCard);
         listArea.Controls.Add(gap);
         listArea.Controls.Add(_selectionBar);
 
-        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (addRow, SizeType.Absolute, 42),
-            (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100)));
+        Controls.Add(Stack((header, SizeType.Absolute, Px(50)), (_rules, SizeType.Absolute, Px(56)), (addRow, SizeType.Absolute, Px(42)),
+            (pillRow, SizeType.Absolute, Px(46)), (listArea, SizeType.Percent, 100)));
 
-        var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
-        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
+        var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 4, 0, 4) };
+        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
-        var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 144), (switchCard, SizeType.Absolute, 102),
-            (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(144)), (switchCard, SizeType.Absolute, Px(102)),
+            (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(82)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         rulesPage.AutoScroll = true;
-        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(460));
+        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562));
         RulesPage = rulesPage;
+    }
+
+    private void ShowFilter(int filter)
+    {
+        _filter = filter;
+        _list.NewFirst = filter == 0;
+        for (var n = 0; n < _filters.Count; n++) _filters[n].Selected = n == filter;
+        Fill();
+    }
+
+    /// <summary>Opens the page at one website, wherever it is sorted.</summary>
+    public void Find(string name)
+    {
+        _groups.Selected = null;
+        _search.Box.Text = name;
+        ShowFilter(0);
     }
 
     private static TableLayoutPanel Stack(params (Control Control, SizeType Type, float Size)[] rows)
@@ -256,6 +301,10 @@ internal sealed class WebsitesPage : UserControl
         _blockSites.Checked = status.SiteDefaultGroup != Group.Always;
         _allowSites.Checked = status.SiteDefaultGroup == Group.Always;
         _gamesOff.Checked = status.BrowserGamesOff;
+        _safeSearch.Checked = status.SafeSearchOn;
+        _noAiAnswers.Checked = status.NoAiAnswersOn;
+        _noAiHint.Text = status.NoAiAnswersWaiting ? "The browser is still adding the extension, which needs the internet.\nGoogle searches are blocked until it has." : NoAiHint;
+        ShowNoAiCard(status.NoAiAnswersReady || status.NoAiAnswersOn);
         _othersBlocked.Checked = status.OtherBrowsersBlocked;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
@@ -268,6 +317,18 @@ internal sealed class WebsitesPage : UserControl
         _list.SetGroups(status.Groups);
         _list.NewFirst = _filter == 0;
         Fill();
+    }
+
+    /// <summary>The card for AI answers, once there is something to turn on.</summary>
+    private void ShowNoAiCard(bool show)
+    {
+        var page = (TableLayoutPanel)RulesPage;
+        var row = page.RowStyles[page.GetRow(_noAiCard)];
+        var height = show ? LogicalToDeviceUnits(102) : 0;
+        if (row.Height == height) return;
+        _noAiCard.Visible = show;
+        row.Height = height;
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562) + height);
     }
 
     /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>
@@ -319,11 +380,11 @@ internal sealed class WebsitesPage : UserControl
     private SeenApp AsRow(SiteListSummary l) => new()
     {
         Path = l.Id, DisplayName = l.Name, InHomework = l.InHomework, RuleId = InList, RuleName = l.Name, Group = l.Group, GroupId = l.GroupId, GroupName = l.GroupName, GroupAlways = l.Group == Group.Scheduled && _status?.IsAlways(l.Group, l.GroupId) == true,
-        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"Ready-made group · {l.Count:N0} websites and their apps" : l.Count > 0 ? $"Ready-made group · {l.Count:N0} websites" : "Ready-made group · downloads when website rules are on",
+        ExeName = l.Id == SiteListGroups.IdFor(SiteListGroups.Ai) ? $"{l.Count:N0} websites and their apps" : l.Count > 0 ? $"{l.Count:N0} websites" : "Downloads when website rules are on",
     };
 
     /// <summary>Marks a row that goes by a ready-made group and not by a rule of its own.</summary>
-    private const string InList = "*list*";
+    internal const string InList = "*list*";
 
     /// <summary>Only a website the parent (or the starter list) has a rule for can be taken off the list.</summary>
     internal static bool CanRemove(SeenApp row) => row.RuleId is not null and not InList;

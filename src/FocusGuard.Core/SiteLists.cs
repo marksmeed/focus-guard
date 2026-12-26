@@ -11,6 +11,13 @@ public sealed record SiteListGroup(string Id, string Name, string[] Sources, str
 {
     /// <summary>What applies until a parent changes it.</summary>
     public Group StartsAs { get; init; } = GroupId is null ? Group.Blocked : Group.Scheduled;
+
+    /// <summary>One website in it, e.g. "a gambling website".</summary>
+    public string OneOf => Id switch
+    {
+        "porn" => "a porn website", "gambling" => "a gambling website", "dating" => "a dating website", "violence" => "a violent website", "piracy" => "a website for pirated films or games",
+        "vpn" => "a VPN or proxy", "games" => "a games website", "streaming" => "a website for video or music", "social" => "a social website", _ => $"in {Name}",
+    };
 }
 
 /// <summary>What a parent chose for a ready-made group. One that isn't here is still as it started.</summary>
@@ -156,17 +163,25 @@ public sealed class SiteLists
     /// <summary>Changes whenever the lists do.</summary>
     public string Version { get; }
 
-    public SiteLists(IReadOnlyDictionary<string, ulong[]> sources)
+    /// <summary>Websites found some other way, by the id of their group (see <see cref="FoundSites"/>).</summary>
+    private readonly Dictionary<string, ulong[]> _found;
+
+    public SiteLists(IReadOnlyDictionary<string, ulong[]> sources, IReadOnlyDictionary<string, ulong[]>? found = null)
     {
         _sources = new(sources);
-        var sum = _sources.OrderBy(s => s.Key, StringComparer.Ordinal).Aggregate(17UL, (n, s) =>
+        _found = new(found ?? new Dictionary<string, ulong[]>());
+        var sum = _sources.Concat(_found.Select(f => new KeyValuePair<string, ulong[]>("found-" + f.Key, f.Value))).OrderBy(s => s.Key, StringComparer.Ordinal).Aggregate(17UL, (n, s) =>
             s.Value.Aggregate(n * 31 + (ulong)s.Value.Length, (a, b) => unchecked(a * 31 + b)));
         Version = sum.ToString("x");
     }
 
     public IReadOnlyDictionary<string, ulong[]> Sources => _sources;
 
-    public bool IsEmpty => _sources.Values.All(s => s.Length == 0);
+    public SiteLists WithFound(IReadOnlyDictionary<string, ulong[]> found) => new(_sources, found);
+
+    private IEnumerable<ulong[]> Everything => _sources.Values.Concat(_found.Values);
+
+    public bool IsEmpty => Everything.All(s => s.Length == 0);
 
     public int CountOf(SiteListGroup group) => group.Sources.Sum(s => _sources.TryGetValue(s, out var keys) ? keys.Length : 0);
 
@@ -175,9 +190,16 @@ public sealed class SiteLists
     {
         if (SiteListGroups.Corrected(host) is { } corrected) return SiteListGroups.Find(corrected);
         var keys = Endings(host).Select(KeyOf).ToList();
-        return SiteListGroups.All.FirstOrDefault(g => g.Sources.Any(s =>
-            _sources.TryGetValue(s, out var list) && keys.Any(k => Array.BinarySearch(list, k) >= 0)));
+        return InLists(keys) ?? SiteListGroups.All.FirstOrDefault(g => IsIn(_found, g.Id, keys));
     }
+
+    /// <summary>In a group only because of what was found out about it, not because a list has it. See <see cref="RuleEngine"/> for what that changes.</summary>
+    public bool IsOnlyFound(string host) => _found.Count > 0 && SiteListGroups.Corrected(host) is null && InLists(Endings(host).Select(KeyOf).ToList()) is null && Find(host) is not null;
+
+    private SiteListGroup? InLists(List<ulong> keys) => SiteListGroups.All.FirstOrDefault(g => g.Sources.Any(s => IsIn(_sources, s, keys)));
+
+    private static bool IsIn(Dictionary<string, ulong[]> lists, string name, List<ulong> keys) =>
+        lists.TryGetValue(name, out var list) && keys.Any(k => Array.BinarySearch(list, k) >= 0);
 
     /// <summary>What to call the site an address is on, whether or not the lists have been downloaded.</summary>
     public static string NameFor(string host, SiteLists? lists)
@@ -207,7 +229,7 @@ public sealed class SiteLists
         "cloudfront.net", "amazonaws.com", "cloudflare.com", "github.com",
     };
 
-    private static bool CanBeListed(string name) => !NeverListed.Contains(name) &&
+    internal static bool CanBeListed(string name) => !NeverListed.Contains(name) &&
         (name.Contains('.') ? !SiteNames.IsEnding(name.Split('.')) : ListedEndings.Contains(name));
 
     /// <summary>"a.example.com" gives itself, "example.com" and "com": the lists name some whole endings, such as "xxx".</summary>
@@ -279,9 +301,9 @@ public sealed class SiteLists
     private byte[] Marks()
     {
         if (_marks is { } made) return made;
-        var bits = (int)Math.Clamp(_sources.Values.Sum(s => (long)s.Length) * BitsPerSite, 2400, MostBits) / 24 * 24;
+        var bits = (int)Math.Clamp(Everything.Sum(s => (long)s.Length) * BitsPerSite, 2400, MostBits) / 24 * 24;
         var marks = new byte[bits / 8];
-        foreach (var key in _sources.Values.SelectMany(s => s))
+        foreach (var key in Everything.SelectMany(s => s))
             foreach (var place in Places(key, bits)) marks[place >> 3] |= (byte)(1 << (place & 7));
         return _marks = marks;
     }
@@ -301,9 +323,9 @@ public sealed class SiteLists
 
     /// <summary>
     /// The proxy script for the browsers: sites that may be on a list go through the checker on this PC, and everything
-    /// else connects as usual. Sites a parent has a rule for never need checking.
+    /// else connects as usual. Sites a parent has a rule for never need checking, only sending to their safe results.
     /// </summary>
-    public string Script(IEnumerable<string> ruled, int port)
+    public string Script(IEnumerable<string> ruled, int port, bool safeSearch = false)
     {
         var marks = Marks();
         var own = string.Join(",", ruled.Where(d => d.All(c => char.IsAsciiLetterOrDigit(c) || c is '.' or '-' or '_')).Distinct().Order(StringComparer.Ordinal).Select(d => $"\"{d}\":1"));
@@ -315,9 +337,10 @@ public sealed class SiteLists
             function listed(s){var a=hash(s,2166136261),b=(hash(s,84696351)|1)>>>0;for(var i=0;i<LOOKS;i++)if(!bit(((a+Math.imul(i,b))>>>0)%M))return false;return true}
             function FindProxyForURL(url,host){
               var p=host.toLowerCase().replace(/\.+$/,"").split("."),i;
+              SAFE
               for(i=0;i<p.length;i++)if(Object.prototype.hasOwnProperty.call(O,p.slice(i).join(".")))return"DIRECT";
               for(i=0;i<p.length;i++)if(listed(p.slice(i).join(".")))return"PROXY 127.0.0.1:PORT";
               return"DIRECT"}
-            """.Replace("LOOKS", Looks.ToString()).Replace("PORT", port.ToString())).ToString();
+            """.Replace("LOOKS", Looks.ToString()).Replace("PORT", port.ToString()).Replace("SAFE", safeSearch ? SafeSearch.ScriptLine(port) : "")).ToString();
     }
 }

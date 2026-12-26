@@ -18,6 +18,7 @@ public sealed class Store
     public string StatePath => Path.Combine(Directory, "state.json");
     public string SeenAppsPath => Path.Combine(Directory, "seen-apps.json");
     public string SeenSitesPath => Path.Combine(Directory, "seen-sites.json");
+    public string FoundSitesPath => Path.Combine(Directory, "found-sites.json");
     public string SiteVisitsPath => Path.Combine(Directory, "site-visits.jsonl");
     public string ActivityPath => Path.Combine(Directory, "activity.jsonl");
     /// <summary>A newer app list from the update feed, with its signature beside it (.sig).</summary>
@@ -25,6 +26,9 @@ public sealed class Store
 
     public string SchoolSitesPath => Path.Combine(Directory, "school-sites.json");
     public string AiSitesPath => Path.Combine(Directory, "ai-sites.json");
+    public string HomeworkProvidersPath => Path.Combine(Directory, "homework-providers.json");
+    /// <summary>The homework on the child's page. Only there while a parent has that list on.</summary>
+    public string HomeworkPath => Path.Combine(Directory, "homework.json");
     public string KnownProgramsPath => Path.Combine(Directory, "known-programs.json");
     /// <summary>Microsoft Store categories already looked up, by Store package.</summary>
     public string StoreCategoriesPath => Path.Combine(Directory, "store-categories-2.json");
@@ -120,6 +124,18 @@ public sealed class Store
 
     public void SaveSeenSites(List<SeenSite> sites) => Save(SeenSitesPath, sites);
 
+    /// <summary>The websites whose names were sent to be looked up (see <see cref="UnknownSites"/>).</summary>
+    public string SentSitesPath => Path.Combine(Directory, "sent-sites.json");
+
+    public SentSitesData LoadSentSites() => Load(SentSitesPath, () => new SentSitesData());
+
+    public void SaveSentSites(SentSitesData sites) => Save(SentSitesPath, sites);
+
+    /// <summary>What this PC worked out about websites on no list (see <see cref="FoundSites"/>).</summary>
+    public FoundSitesData LoadFoundSites() => Load(FoundSitesPath, () => new FoundSitesData());
+
+    public void SaveFoundSites(FoundSitesData sites) => Save(FoundSitesPath, sites);
+
     public Dictionary<string, string> LoadStoreCategories() => Load(StoreCategoriesPath, () => new Dictionary<string, string>());
 
     public void SaveStoreCategories(Dictionary<string, string> categories) => Save(StoreCategoriesPath, categories);
@@ -128,6 +144,23 @@ public sealed class Store
     public List<string> LoadSentPrograms() => Load(SentProgramsPath, () => new List<string>());
 
     public void SaveSentPrograms(List<string> keys) => Save(SentProgramsPath, keys);
+
+    public HomeworkBook LoadHomework() => TryRead<HomeworkBook>(HomeworkPath) ?? new();
+
+    /// <summary>Saved without a spare copy, so deleting it leaves nothing behind. Null deletes it.</summary>
+    public void SaveHomework(HomeworkBook? book)
+    {
+        var temp = HomeworkPath + ".tmp";
+        if (book is null)
+        {
+            File.Delete(temp);
+            File.Delete(HomeworkPath);
+            return;
+        }
+        System.IO.Directory.CreateDirectory(Directory);
+        File.WriteAllText(temp, ToJson(book));
+        File.Move(temp, HomeworkPath, overwrite: true);
+    }
 
     public PhoneLinkData LoadPhoneLink() => Load(PhoneLinkPath, () => new PhoneLinkData());
 
@@ -147,6 +180,8 @@ public sealed class Store
     public SchoolSites? LoadDownloadedSchoolSites() => LoadSigned(SchoolSitesPath, SchoolSites.Parse);
 
     public AiSites? LoadDownloadedAiSites() => LoadSigned(AiSitesPath, AiSites.Parse);
+
+    public HomeworkProviders? LoadDownloadedHomeworkProviders(string publicKey = Updates.PublicKey) => LoadSigned(HomeworkProvidersPath, HomeworkProviders.Parse, publicKey);
 
     /// <summary>The downloaded answers about programs, if there are any and their signature is still valid.</summary>
     public ProgramAnswers? LoadProgramAnswers(string publicKey = ProgramAnswers.PublicKey)
@@ -182,6 +217,8 @@ public sealed class Store
     public void SaveDownloadedSchoolSites(byte[] data, byte[] signature) => SaveSigned(SchoolSitesPath, data, signature);
 
     public void SaveDownloadedAiSites(byte[] data, byte[] signature) => SaveSigned(AiSitesPath, data, signature);
+
+    public void SaveDownloadedHomeworkProviders(byte[] data, byte[] signature) => SaveSigned(HomeworkProvidersPath, data, signature);
 
     private void SaveSigned(string path, byte[] data, byte[] signature)
     {

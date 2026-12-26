@@ -46,17 +46,17 @@ internal sealed class BlockedDialog : ChromeForm
     private static readonly (string Label, object Value)[] AskChoices = { ("15 min", 15), ("30 min", 30), ("1 hour", 60) };
 
     private readonly TitleBar _strip;
-    private readonly GlyphBadge _badge = new(48) { Location = new Point(22, 24) };
-    private readonly Label _title = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.DialogTitle, ForeColor = Theme.Text, Location = new Point(84, 22) };
-    private readonly Label _detail = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.TextSecondary };
-    private readonly Panel _lines = new() { Width = DialogWidth - 106, AutoScroll = true, BackColor = Color.White };
-    private readonly CountdownBar _countdown = new() { Height = 6, Width = DialogWidth - 106 };
+    private readonly GlyphBadge _badge = new(48) { Location = PxPoint(22, 24) };
+    private readonly Label _title = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.DialogTitle, ForeColor = Theme.Text, Location = PxPoint(84, 22) };
+    private readonly Label _detail = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.TextSecondary };
+    private readonly Panel _lines = new() { Width = Px(DialogWidth - 106), AutoScroll = true, BackColor = Color.White };
+    private readonly CountdownBar _countdown = new() { Height = Px(6), Width = Px(DialogWidth - 106) };
     private readonly Label _howLong = Theme.Label("How much more time?", Theme.BodyBold);
-    private readonly Segmented _minutes = new() { Width = DialogWidth - 106 };
-    private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.Ok };
+    private readonly Segmented _minutes = new() { Width = Px(DialogWidth - 106) };
+    private readonly Label _result = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.Ok };
     private readonly FlowLayoutPanel _buttons = new()
     {
-        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Theme.WindowBg, Padding = new Padding(16, 12, 16, 12),
+        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Theme.WindowBg, Padding = PxPad(16, 12, 16, 12),
     };
     private readonly Panel _body = new() { Dock = DockStyle.Fill, BackColor = Color.White };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
@@ -164,30 +164,30 @@ internal sealed class BlockedDialog : ChromeForm
     {
         SuspendLayout();
         _buttons.Controls.Clear();
-        var y = _title.Bottom + 6;
-        _detail.Location = new Point(84, y);
-        y = _detail.Bottom + 12;
+        var y = _title.Bottom + Px(6);
+        _detail.Location = new Point(Px(84), y);
+        y = _detail.Bottom + Px(12);
 
         var choosing = !_asked && (!IsWarning || _asking);
         _lines.Visible = Several;
-        if (Several) { FillLines(choosing); _lines.Location = new Point(84, y); y = _lines.Bottom + 12; }
+        if (Several) { FillLines(choosing); _lines.Location = new Point(Px(84), y); y = _lines.Bottom + Px(12); }
 
         // Not read back from Visible, which is false for everything until the window itself is showing.
         var counting = _group.NextClose is not null && (!_asked || HasCountdown);
         _countdown.Visible = counting;
-        if (counting) { _countdown.Location = new Point(84, y); y = _countdown.Bottom + 14; }
+        if (counting) { _countdown.Location = new Point(Px(84), y); y = _countdown.Bottom + Px(14); }
 
         _howLong.Visible = _minutes.Visible = choosing;
         if (choosing)
         {
-            _howLong.Location = new Point(84, y);
-            _minutes.Location = new Point(84, _howLong.Bottom + 6);
-            y = _minutes.Bottom + 12;
+            _howLong.Location = new Point(Px(84), y);
+            _minutes.Location = new Point(Px(84), _howLong.Bottom + Px(6));
+            y = _minutes.Bottom + Px(12);
         }
 
         var answered = _result.Text.Length > 0;
         _result.Visible = answered;
-        if (answered) { _result.Location = new Point(84, y); y = _result.Bottom + 12; }
+        if (answered) { _result.Location = new Point(Px(84), y); y = _result.Bottom + Px(12); }
 
         if (_asked)
         {
@@ -226,13 +226,13 @@ internal sealed class BlockedDialog : ChromeForm
             AcceptButton = ask;
         }
 
-        ClientSize = new Size(DialogWidth, Math.Max(y, _badge.Bottom + 16) + 8 + _strip.Height + _buttons.Height + 2);
+        ClientSize = new Size(Px(DialogWidth), Math.Max(y, _badge.Bottom + Px(16)) + Px(8) + _strip.Height + _buttons.Height + Px(2));
         ResumeLayout();
     }
 
     private FlatButton AddButton(string text, FlatButton.Kind kind, string? glyph = null)
     {
-        var b = new FlatButton(text, kind, glyph) { Margin = new Padding(8, 0, 0, 0) };
+        var b = new FlatButton(text, kind, glyph) { Margin = PxPad(8, 0, 0, 0) };
         _buttons.Controls.Add(b);
         return b;
     }
@@ -245,7 +245,7 @@ internal sealed class BlockedDialog : ChromeForm
         foreach (var old in _lines.Controls.Cast<Control>().ToList()) old.Dispose();
         _states.Clear();
         var now = DateTimeOffset.Now;
-        var rowHeight = Math.Max(26, _title.Font.Height + 4);
+        var rowHeight = Math.Max(Px(26), _title.Font.Height + Px(4));
         var width = _lines.Width - (_group.Items.Count > LinesShown ? SystemInformation.VerticalScrollBarWidth : 0);
         var y = 0;
         foreach (var item in _group.Items)
@@ -253,7 +253,7 @@ internal sealed class BlockedDialog : ChromeForm
             var state = new Label
             {
                 AutoSize = false, Font = Theme.Body, ForeColor = Theme.TextSecondary, TextAlign = ContentAlignment.MiddleRight,
-                Size = new Size(140, rowHeight), Location = new Point(width - 140, y), Text = StateOf(item, now),
+                Size = new Size(Px(140), rowHeight), Location = new Point(width - Px(140), y), Text = StateOf(item, now),
             };
             Control name;
             if (choosing && !item.Asked)
@@ -270,7 +270,7 @@ internal sealed class BlockedDialog : ChromeForm
             name.Font = Theme.BodyBold;
             name.ForeColor = Theme.Text;
             name.Text = item.Name.Replace("&", "&&");
-            name.Bounds = new Rectangle(0, y, width - 144, rowHeight);
+            name.Bounds = new Rectangle(0, y, width - Px(144), rowHeight);
             if (name is CheckBox box) box.AutoEllipsis = true;
             _lines.Controls.Add(name);
             _lines.Controls.Add(state);
