@@ -51,6 +51,12 @@ builder.Services.AddSingleton(new Store(Store.DefaultDirectory));
 builder.Services.AddSingleton<LimiterRuntime>();
 builder.Services.AddHostedService<Watchdog>();
 
+if (!role.IsEnforcer)
+{
+    builder.Services.AddSingleton<BackupAlertService>();
+    builder.Services.AddHostedService(sp => sp.GetRequiredService<BackupAlertService>());
+}
+
 if (role.IsEnforcer)
 {
     builder.Services.AddHostedService<ProcessEnforcer>();

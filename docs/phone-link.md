@@ -62,6 +62,7 @@ name.
 | The latest sealed snapshots | Until replaced |
 | Sealed messages waiting for the PC | 10 minutes |
 | Where to send each phone an alert if its PC goes quiet, and that alert, sealed for the phone | Until replaced, or alerts or blocking are turned off |
+| The same for a PC that said goodbye and isn't heard from for two days | The same, or this alert is turned off |
 | Hashed connection address, for rate limits | About an hour |
 
 It holds no names, email addresses, PINs, rules, app lists or website names.
@@ -104,7 +105,20 @@ A laptop can stay half awake with its lid shut. Contact it makes with the screen
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
 - One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
 - The push service keeps it for 24 hours for a phone that is off. If it refuses the alert, the relay tries again an hour later.
+- A PC that said goodbye and then isn't heard from for two days gets another alert (`pc.away`), once for each time away. It says that all is well if the
+  PC has only been off. Each phone can turn it off, for holidays (`setAwayAlerts`). Removing FocusGuard with the PIN takes it away.
 - If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
+
+### When an alert can't be sent
+
+Warnings (Activity's "alert" and "protected" entries) wait in the phone link's file until they have been sent, for a week at most and up to 20 for each phone,
+so a restart doesn't lose them. One sent more than 10 minutes late starts with its time, and more than three late ones share one alert.
+Requests for time still go within 30 minutes or not at all.
+
+When the relay can be reached again after at least 15 minutes in which Windows said the PC was online, the PC tells the parent from when to when it was cut off.
+An answer from the relay, even an error, doesn't count as being cut off, and neither does time asleep.
+
+The main service normally sends everything. If it can't start, the guard service sends one alert about that itself (`BackupAlert`). It only reads the list of phones.
 
 ## How often the PC connects
 

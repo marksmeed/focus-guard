@@ -25,6 +25,8 @@ public sealed record PairedPhone
     public bool NoWeekAlerts { get; init; }
     /// <summary>The Monday of the week it was last told about. Kept, so a restart doesn't send it again.</summary>
     public DateOnly? WeekTold { get; init; }
+    /// <summary>Don't tell this phone when the PC said it was turning off and wasn't heard from for two days.</summary>
+    public bool NoAwayAlerts { get; init; }
     /// <summary>Hash of the phone's password at the relay, so the PC can put the phone back if the relay loses its data.</summary>
     public string TokenHash { get; init; } = "";
 }
@@ -57,10 +59,14 @@ public sealed record PhoneLinkData
     public List<PairedPhone> Phones { get; init; } = new();
     /// <summary>Phones removed here that the relay hasn't been told about yet.</summary>
     public List<string> Removed { get; init; } = new();
+    /// <summary>Warnings that haven't reached a phone yet.</summary>
+    public List<WaitingNews> Waiting { get; init; } = new();
+    /// <summary>Set while the relay can't be reached.</summary>
+    public CutOff? CutOff { get; init; }
 }
 
 /// <summary>A paired phone, as shown in the Parent panel.</summary>
-public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true, bool WeekAlerts = true);
+public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true, bool WeekAlerts = true, bool AwayAlerts = true);
 
 /// <summary>A message from a phone, once opened.</summary>
 public sealed record PhoneCommand
@@ -69,7 +75,7 @@ public sealed record PhoneCommand
     public long N { get; init; }
     /// <summary>Lets the phone match the result to what it asked.</summary>
     public string Id { get; init; } = "";
-    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "invite" or "removePhone".</summary>
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "setAwayAlerts", "invite" or "removePhone".</summary>
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
@@ -162,7 +168,7 @@ public static class PhoneSnapshots
         version = s.AppVersion,
         // Also tells the app that it can ask this PC to look ("checkForUpdates"). Without the percentage, which would be news every second.
         update = s.UpdatePercent is null ? s.UpdateStatus : "Downloading a new version…",
-        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts }).ToList(),
+        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts, away = p.AwayAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.
         changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },
         // This week changes every minute, so it is left out when only looking whether there is news.

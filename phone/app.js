@@ -305,8 +305,8 @@ async function readAlerts() {
   alerts = await loadAlerts().catch(() => alerts);
   if (JSON.stringify(alerts) !== before) refresh();
 }
-/** A PC that stopped answering can't note that itself, so the alert about it goes in the list here. */
-const wentQuiet = () => alerts.filter(a => a.pc === pc.id && a.tag?.endsWith('-quiet')).map(a => ({ at: new Date(a.at).toISOString(), kind: 'Quiet', name: a.title, detail: a.body }));
+/** A PC that can't be heard from can't note that itself, so the alert about it goes in the list here. */
+const wentQuiet = () => alerts.filter(a => a.pc === pc.id && /-(quiet|away)$/.test(a.tag ?? '')).map(a => ({ at: new Date(a.at).toISOString(), kind: 'Quiet', name: a.title, detail: a.body }));
 function activityItems() {
   const items = pc.data.activity?.items, quiet = wentQuiet();
   return quiet.length ? [...items ?? [], ...quiet].sort((a, b) => new Date(b.at) - new Date(a.at)) : items;
@@ -1123,6 +1123,9 @@ function settings() {
       })),
       alertsOn() && mine?.alerts && mine.week !== undefined && toggle('week-alerts', 'Weekly summary', 'On Sunday evening: time used, what was closed and what was asked for.', mine.week, busy(async () => {
         await tell({ do: 'setWeekAlerts', on: !mine.week }, mine.week ? 'You won’t get the weekly summary. You can still see the week on Home.' : 'You’ll get the weekly summary on Sunday evenings.');
+      })),
+      alertsOn() && mine?.alerts && mine.away !== undefined && toggle('away-alerts', 'PC off for 2 days', 'In case it was used while something kept FocusGuard offline. Turn this off for holidays.', mine.away, busy(async () => {
+        await tell({ do: 'setAwayAlerts', on: !mine.away }, mine.away ? 'You won’t be told when the PC is off for 2 days.' : 'You’ll be told when the PC hasn’t been heard from for 2 days.');
       }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),

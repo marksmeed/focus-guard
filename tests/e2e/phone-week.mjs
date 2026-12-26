@@ -17,7 +17,7 @@ export async function poll(pc) { pc.seenAt = Date.now(); return ['now']; }
 export async function send(pc, command) {
   sent.push(command);
   const id = String(sent.length);
-  const phones = command.do === 'setWeekAlerts' ? pc.data.now.phones.map(p => ({ ...p, week: command.on })) : pc.data.now.phones;
+  const phones = command.do === 'setWeekAlerts' ? pc.data.now.phones.map(p => ({ ...p, week: command.on })) : command.do === 'setAwayAlerts' ? pc.data.now.phones.map(p => ({ ...p, away: command.on })) : pc.data.now.phones;
   pc.data.now = { ...pc.data.now, phones, results: [{ id, ok: true }] };
   return id;
 }`;
@@ -49,7 +49,7 @@ const picture = name => pictures && page.screenshot({ path: join(pictures, `${na
 
 const now = {
   pc: 'HOME-PC', child: 'Sam', enabled: true, mode: 'Normal', maxMinutes: 1440, results: [], unlocks: [], requests: [], defaultGroup: 'Blocked',
-  phones: [{ id: 'b', name: 'Mum’s phone', you: true, alerts: true, changes: true, week: true }],
+  phones: [{ id: 'b', name: 'Mum’s phone', you: true, alerts: true, changes: true, week: true, away: true }],
   groups: [{ id: 'games', name: 'Games', limit: 90, used: 40 }],
   weeks: {
     this: { from: '2027-01-04', to: '2027-01-10', groups: [{ name: 'Games', minutes: 380 }, { name: 'Videos', minutes: 180 }, { name: 'Social', minutes: 45 }], appsClosed: 12, sitesClosed: 3,
@@ -103,6 +103,10 @@ await page.click('[data-key=week-alerts]');
 await page.waitForSelector('[data-key=week-alerts][aria-checked=false]');
 check('Turning the summary off is what the PC is told', await page.evaluate(() => sent.some(s => s.do === 'setWeekAlerts' && s.on === false)));
 
+await page.click('[data-key=away-alerts]');
+await page.waitForSelector('[data-key=away-alerts][aria-checked=false]');
+check('So is turning off the alert for two days without word', await page.evaluate(() => sent.some(s => s.do === 'setAwayAlerts' && s.on === false)));
+
 check('A PC that can’t be asked for updates has no button for it', await page.locator('[data-key=check-updates]').count() === 0);
 await open({ ...now, version: '0.9.6.1', update: 'Up to date (checked 19:06)' });
 await page.click('[data-key=tab-settings]');
@@ -122,11 +126,11 @@ await has('A week with nothing in it', 'No time counted.', 'Nothing was closed.'
 await page.click('[data-key=last-week]');
 await has('A week before counting began', 'FocusGuard wasn’t counting this yet.');
 const { weeks, ...old } = now;
-await open({ ...old, phones: [{ ...now.phones[0], week: undefined }] });
+await open({ ...old, phones: [{ ...now.phones[0], week: undefined, away: undefined }] });
 check('An older PC: nothing about the week', !(await text()).includes('This week'));
 await page.click('[data-key=tab-settings]');
 await page.locator('[data-key=change-alerts]').waitFor();
-check('An older PC: no switch for the summary', await page.locator('[data-key=week-alerts]').count() === 0);
+check('An older PC: no switch for the summary', await page.locator('[data-key=week-alerts], [data-key=away-alerts]').count() === 0);
 await browser.close();
 server.close();
 process.exitCode = bad ? 1 : 0;

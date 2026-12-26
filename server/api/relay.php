@@ -7,7 +7,7 @@
 // Settings (database and alert-signing key) are in ../../fg-relay/config.php, outside public_html. server/relay-setup.php
 // makes that file's key and the tables.
 //
-// Run from the command line every 5 minutes, it sends the alert a PC left for when it goes quiet:
+// Run from the command line every 5 minutes, it sends the alerts a PC left for when it goes quiet:
 //   php relay.php watch
 //
 // With 'nudge_url' and 'nudge_secret' in that file, PCs keep a line open to cloudflare/worker.js and are told when to ask.
@@ -29,6 +29,7 @@ const WATCHING_SECONDS = 45;      // a phone that asked this recently has the ap
 const UNUSED_SECONDS = 31536000;  // ids unused for a year are removed
 const QUIET_SECONDS = 900;        // a PC that is on asks at least every 5 minutes, so after this long something is wrong
 const QUIET_AGAIN_SECONDS = 3600; // between two of those alerts to one phone
+const AWAY_SECONDS = 172800;      // a PC that said goodbye can be off for this long before parents are told
 const QUIET_KEEP_SECONDS = 86400; // a phone that is off still gets one when it is next on
 const MAX_PHONES = 10;
 const MAX_WAITING = 50;
@@ -333,6 +334,16 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
             run($db, 'INSERT INTO fg_alarms (phone, pc, endpoint, body, off, sent) VALUES (?, ?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE endpoint = VALUES(endpoint), body = VALUES(body)', [$phone, $pc, $endpoint, $body]);
             return [];
 
+        case 'pc.away': // The same for a PC that said goodbye and then isn't heard from for two days.
+            $phone = id($in, 'phone');
+            limit($db, "alarm:$pc", 120);
+            if (($in['endpoint'] ?? null) === null) { quietAlerts($db, 'DELETE FROM fg_away WHERE phone = ? AND pc = ?', [$phone, $pc]); return []; }
+            $endpoint = text($in, 'endpoint', '/^https?:\/\/[\x21-\x7e]{1,1000}$/D');
+            $body = body($in, 5400);
+            if (!run($db, 'SELECT 1 FROM fg_phones WHERE id = ? AND pc = ?', [$phone, $pc])->fetchColumn()) throw new Refusal('gone', 410);
+            run($db, 'INSERT INTO fg_away (phone, pc, endpoint, body, sent, tried) VALUES (?, ?, ?, ?, 0, 0) ON DUPLICATE KEY UPDATE endpoint = VALUES(endpoint), body = VALUES(body)', [$phone, $pc, $endpoint, $body]);
+            return [];
+
         case 'pc.push':
             limit($db, "push:$pc", 120);
             $endpoint = text($in, 'endpoint', '/^https?:\/\/[\x21-\x7e]{1,1000}$/D');
@@ -342,7 +353,7 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
     throw new Refusal('bad op');
 }
 
-/** For a database from before there were alarms: `relay.php watch` adds the table. */
+/** For a database from before there were alarms: `relay.php watch` adds the tables. */
 function quietAlerts(PDO $db, string $sql, array $args): void {
     try { run($db, $sql, $args); }
     catch (PDOException $e) { if ($e->getCode() !== '42S02') throw $e; }
@@ -352,6 +363,7 @@ function quietAlerts(PDO $db, string $sql, array $args): void {
 function watch(PDO $db, array $config): void {
     $ascii = 'CHARACTER SET ascii COLLATE ascii_bin';
     $db->exec("CREATE TABLE IF NOT EXISTS fg_alarms (phone CHAR(22) $ascii PRIMARY KEY, pc CHAR(22) $ascii NOT NULL, endpoint TEXT $ascii NOT NULL, body TEXT $ascii NOT NULL, off TINYINT UNSIGNED NOT NULL, sent INT UNSIGNED NOT NULL, KEY (pc)) ENGINE=InnoDB");
+    $db->exec("CREATE TABLE IF NOT EXISTS fg_away (phone CHAR(22) $ascii PRIMARY KEY, pc CHAR(22) $ascii NOT NULL, endpoint TEXT $ascii NOT NULL, body TEXT $ascii NOT NULL, sent INT UNSIGNED NOT NULL, tried INT UNSIGNED NOT NULL, KEY (pc)) ENGINE=InnoDB");
     $now = time();
 
     // If this server was off, every PC looks quiet. So it has to have been running all along itself.
@@ -362,6 +374,20 @@ function watch(PDO $db, array $config): void {
         run($db, 'INSERT INTO fg_limits (id, hour, uses) VALUES (?, ?, ?) ON DUPLICATE KEY UPDATE hour = VALUES(hour), uses = VALUES(uses)', [$id, intdiv($now, 3600) + 1, $at]);
     }
     if ($start > $now - QUIET_SECONDS) return;
+
+    // PCs that said goodbye. This server having been off for a while makes no difference over two days.
+    $away = run($db, 'SELECT w.phone, w.endpoint, w.body FROM fg_away w JOIN fg_alarms a ON a.phone = w.phone JOIN fg_pcs c ON c.id = w.pc
+        WHERE a.off = 1 AND c.seen < ? AND c.seen > ? AND c.seen > w.sent AND w.tried < ? ORDER BY RAND() LIMIT 200', [$now - AWAY_SECONDS, $now - 5 * AWAY_SECONDS, $now - QUIET_AGAIN_SECONDS])->fetchAll();
+    foreach ($away as $a) {
+        if (time() > $now + 120) break;
+        // Noted first, so two runs at once can't both send it.
+        if (run($db, 'UPDATE fg_away SET sent = ?, tried = ? WHERE phone = ? AND tried < ?', [$now, $now, $a['phone'], $now - QUIET_AGAIN_SECONDS])->rowCount() !== 1) continue;
+        try { push($config, $a['endpoint'], (string)base64_decode(strtr($a['body'], '-_', '+/')), QUIET_KEEP_SECONDS); }
+        catch (Refusal $e) {
+            if (in_array($e->reason, ['gone', 'bad endpoint'], true)) run($db, 'DELETE FROM fg_away WHERE phone = ? AND endpoint = ?', [$a['phone'], $a['endpoint']]);
+            else run($db, 'UPDATE fg_away SET sent = 0 WHERE phone = ?', [$a['phone']]); // Try again in an hour.
+        }
+    }
 
     // Once for each time it goes quiet: it must have been heard from since the last one, unless that one was refused (off = 2).
     $quiet = run($db, 'SELECT a.phone, a.endpoint, a.body, a.sent FROM fg_alarms a JOIN fg_pcs c ON c.id = a.pc
@@ -382,6 +408,7 @@ function removePhone(PDO $db, string $pc, string $phone): void {
     run($db, 'DELETE FROM fg_slots WHERE phone = ?', [$phone]);
     run($db, 'DELETE FROM fg_messages WHERE phone = ?', [$phone]);
     quietAlerts($db, 'DELETE FROM fg_alarms WHERE phone = ?', [$phone]);
+    quietAlerts($db, 'DELETE FROM fg_away WHERE phone = ?', [$phone]);
 }
 
 function tidy(PDO $db, int $now): void {

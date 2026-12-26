@@ -1455,16 +1455,18 @@ public sealed class LimiterRuntime
     /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
     /// With zero every one counts, so phones are also told each time.
     /// </summary>
-    public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
+    /// <returns>False if it was left out, because the last one with this key was too recent.</returns>
+    public bool Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
         var now = TrustedClock.Now;
         lock (_gate)
         {
-            if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
+            if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return false;
             _lastAlert[key] = now;
         }
         NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail), again: quiet == TimeSpan.Zero);
+        return true;
     }
 
     private void NoteProtected(string detail)

@@ -15,12 +15,14 @@ public sealed class Watchdog : BackgroundService
     private readonly ServiceRoles _role;
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<Watchdog> _log;
+    private readonly BackupAlertService? _backup;
 
-    public Watchdog(ServiceRoles role, LimiterRuntime runtime, ILogger<Watchdog> log)
+    public Watchdog(ServiceRoles role, LimiterRuntime runtime, ILogger<Watchdog> log, BackupAlertService? backup = null)
     {
         _role = role;
         _runtime = runtime;
         _log = log;
+        _backup = backup;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -81,10 +83,12 @@ public sealed class Watchdog : BackgroundService
         var recreated = !exists;
 
         using var sc = new ServiceController(partner);
-        if (_partnerTrouble.Look(sc.Status == ServiceControllerStatus.Running, TimeSpan.FromMilliseconds(Environment.TickCount64)))
+        if (_partnerTrouble.Look(sc.Status == ServiceControllerStatus.Running, TimeSpan.FromMilliseconds(Environment.TickCount64)) &&
             _runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
                 ? $"Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard."
-                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6)))
+            // Activity is read later, but this arrives while it is still happening.
+            _backup?.Tell($"FocusGuard on {Environment.MachineName}", $"FocusGuard's main service can't start, so nothing is being blocked. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.");
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)
         {
             _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);

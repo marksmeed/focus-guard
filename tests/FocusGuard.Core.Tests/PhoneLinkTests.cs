@@ -327,6 +327,211 @@ public class PhoneLinkTests
         Assert.False(Assert.Single(_link.Phones).Alerts);
     }
 
+    // ---------- Warnings that couldn't be sent when they happened ----------
+
+    /// <summary>The same PC after a restart.</summary>
+    private PhoneLink Restarted() => new(_host, new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), "https://app.test/");
+
+    private async Task<Func<int, JsonElement>> ConnectAndReadAsync()
+    {
+        var phone = await ConnectAsync("Mum");
+        var browser = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        var auth = PhoneCrypto.RandomId();
+        phone.Send(new { @do = "setPush", id = "a", push = new { endpoint = "https://push.test/1", p256dh = PhoneCrypto.Encode(PhoneCrypto.PublicBytes(browser)), auth } });
+        await _link.StepAsync(default);
+        return i => ReadPush(_relay.Bodies[i], browser, PhoneCrypto.Decode(auth));
+    }
+
+    /// <summary>Opens an alert as a phone's browser does (RFC 8291).</summary>
+    private static JsonElement ReadPush(string sent, ECDiffieHellman browser, byte[] auth)
+    {
+        var bytes = PhoneCrypto.Decode(sent);
+        var server = bytes[21..86];
+        using var other = ECDiffieHellman.Create(new ECParameters { Curve = ECCurve.NamedCurves.nistP256, Q = new ECPoint { X = server[1..33], Y = server[33..] } });
+        var secret = HKDF.DeriveKey(HashAlgorithmName.SHA256, browser.DeriveRawSecretAgreement(other.PublicKey), 32, auth,
+            Encoding.ASCII.GetBytes("WebPush: info\0").Concat(PhoneCrypto.PublicBytes(browser)).Concat(server).ToArray());
+        var key = HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, 16, bytes[..16], Encoding.ASCII.GetBytes("Content-Encoding: aes128gcm\0"));
+        var nonce = HKDF.DeriveKey(HashAlgorithmName.SHA256, secret, 12, bytes[..16], Encoding.ASCII.GetBytes("Content-Encoding: nonce\0"));
+        var plain = new byte[bytes.Length - 86 - 16];
+        using var aes = new AesGcm(key, 16);
+        aes.Decrypt(nonce, bytes.AsSpan(86, plain.Length), bytes.AsSpan(86 + plain.Length), plain);
+        return JsonSerializer.Deserialize<JsonElement>(plain.AsSpan(0, Array.LastIndexOf(plain, (byte)2)));
+    }
+
+    [Fact]
+    public async Task A_warning_waits_through_a_restart_until_it_can_be_sent()
+    {
+        var read = await ConnectAndReadAsync();
+        var start = new DateTimeOffset(2026, 12, 21, 16, 2, 0, TimeSpan.Zero); // A Monday.
+        _host.Clock = start;
+        _relay.Unreachable = true;
+        _link.Tell("FocusGuard on SAM-PC", "An update was blocked.", again: false);
+        await Assert.ThrowsAsync<HttpRequestException>(() => _link.StepAsync(default));
+
+        var again = Restarted();
+        _host.Clock = start.AddHours(20);
+        await Assert.ThrowsAsync<HttpRequestException>(() => again.StepAsync(default));
+        _relay.Unreachable = false;
+        await again.StepAsync(default);
+        await again.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        Assert.Equal("Mon 16:02: An update was blocked.", read(0).GetProperty("body").GetString());
+        await Restarted().StepAsync(default);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
+    public async Task A_warning_sent_at_once_has_no_time_and_each_kind_its_own_place()
+    {
+        var read = await ConnectAndReadAsync();
+        _host.Clock = DateTimeOffset.Now;
+        _link.Tell("FocusGuard on SAM-PC", "One.", again: false);
+        _link.Tell("Safe Mode on SAM-PC", "Two.", again: false);
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { "One.", "Two." }, new[] { read(0), read(1) }.Select(a => a.GetProperty("body").GetString()));
+        Assert.NotEqual(read(0).GetProperty("tag").GetString(), read(1).GetProperty("tag").GetString());
+        Assert.Matches("-news-[A-Za-z0-9_-]+$", read(0).GetProperty("tag").GetString());
+    }
+
+    [Fact]
+    public async Task Two_warnings_from_the_same_part_are_both_sent()
+    {
+        await ConnectAndReadAsync();
+        _link.Tell("FocusGuard on SAM-PC", "One.", again: false);
+        _link.Tell("FocusGuard on SAM-PC", "Two.", again: false);
+        _link.Tell("FocusGuard on SAM-PC", "Two.", again: false);
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
+    }
+
+    [Fact]
+    public async Task Many_late_warnings_share_one_alert()
+    {
+        var read = await ConnectAndReadAsync();
+        var start = new DateTimeOffset(2026, 12, 21, 16, 2, 0, TimeSpan.Zero);
+        for (var i = 0; i < 5; i++) { _host.Clock = start.AddMinutes(i); _link.Tell("FocusGuard on SAM-PC", $"Number {i}.", again: false); }
+        _host.Clock = start.AddHours(3);
+        _link.Tell("Safe Mode on SAM-PC", "Now.", again: false);
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
+        Assert.Equal("5 earlier warnings from SAM-PC", read(0).GetProperty("title").GetString());
+        Assert.Contains("from 16:02 to 16:06", read(0).GetProperty("body").GetString());
+        Assert.Equal("Now.", read(1).GetProperty("body").GetString());
+    }
+
+    [Fact]
+    public async Task Warnings_do_not_wait_for_ever_or_for_a_phone_that_has_gone()
+    {
+        await ConnectAndReadAsync();
+        var start = DateTimeOffset.Now;
+        _host.Clock = start;
+        for (var i = 0; i < 30; i++) _link.Tell("FocusGuard on SAM-PC", $"Number {i}.", again: false);
+        Assert.Equal(20, _host.LoadLink().Waiting.Count);
+        Assert.Equal("Number 29.", _host.LoadLink().Waiting[^1].Body);
+        _host.Clock = start.AddDays(8);
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+        Assert.Empty(_host.LoadLink().Waiting);
+        _link.Tell("FocusGuard on SAM-PC", "One more.", again: false);
+        _link.Remove(_link.Phones[0].Id);
+        Assert.Empty(_host.LoadLink().Waiting);
+    }
+
+    private async Task CutOffAsync(PhoneLink link, DateTimeOffset from, int minutes, bool online)
+    {
+        for (var i = 0; i <= minutes; i += 2) { _host.Clock = from.AddMinutes(i); link.CouldNotReach(online); }
+        _host.Clock = from.AddMinutes(minutes + 1);
+        await link.StepAsync(default);
+    }
+
+    [Fact]
+    public async Task Being_cut_off_while_the_PC_is_online_is_told_once_it_is_over()
+    {
+        await ConnectAndReadAsync();
+        var start = DateTimeOffset.Now;
+        await CutOffAsync(_link, start, 10, online: true);
+        Assert.Empty(_host.CutOffs); // Too short to matter.
+        await CutOffAsync(_link, start.AddHours(1), 60, online: false);
+        Assert.Empty(_host.CutOffs); // The internet was off.
+        await CutOffAsync(_link, start.AddHours(3), 30, online: true);
+        Assert.Equal((start.AddHours(3), start.AddHours(3).AddMinutes(31)), Assert.Single(_host.CutOffs));
+        await _link.StepAsync(default);
+        Assert.Single(_host.CutOffs);
+    }
+
+    [Fact]
+    public async Task Being_cut_off_is_remembered_over_a_restart_and_sleep_does_not_count()
+    {
+        await ConnectAndReadAsync();
+        var start = DateTimeOffset.Now;
+        for (var i = 0; i <= 20; i += 2) { _host.Clock = start.AddMinutes(i); _link.CouldNotReach(online: true); }
+        var again = Restarted();
+        await CutOffAsync(again, start.AddHours(1), 2, online: true);
+        Assert.Equal(start, Assert.Single(_host.CutOffs).From);
+
+        _host.Clock = start.AddHours(2);
+        again.CouldNotReach(online: true);
+        _host.Clock = start.AddHours(12); // It slept.
+        again.CouldNotReach(online: true);
+        await again.StepAsync(default);
+        Assert.Single(_host.CutOffs);
+    }
+
+    [Fact]
+    public async Task An_alert_for_two_days_without_word_is_left_once_and_can_be_turned_off()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Equal(new[] { "https://push.test/1" }, _relay.Aways.Where(a => a is not null));
+        phone.Send(new { @do = "setAwayAlerts", on = false, id = "b" });
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.Null(_relay.Aways[^1]);
+        Assert.False(_link.Phones[0].AwayAlerts);
+        Assert.NotNull(_relay.Alarms[^1]); // The other one stays.
+        phone.Send(new { @do = "setAwayAlerts", on = true, id = "c" });
+        await _link.StepAsync(default);
+        await _link.StepAsync(default);
+        Assert.NotNull(_relay.Aways[^1]);
+        await _link.SayGoodbyeAsync(default);
+        Assert.NotNull(_relay.Aways[^1]);
+        await _link.SayGoodbyeAsync(default, removing: true);
+        Assert.Null(_relay.Aways[^1]);
+    }
+
+    [Fact]
+    public async Task A_relay_that_does_not_know_that_alert_yet_is_asked_once()
+    {
+        _relay.NoAway = true;
+        var phone = await ConnectWithAlertsAsync("Mum");
+        await _link.StepAsync(default);
+        _relay.NoAway = false;
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Aways);
+        Assert.Equal("SAM-PC", phone.Read("now").GetProperty("pc").GetString()); // The rest went on.
+    }
+
+    [Fact]
+    public async Task The_guard_can_tell_the_phones_when_the_main_service_can_not_start()
+    {
+        var read = await ConnectAndReadAsync();
+        var backup = new BackupAlert(new PhoneRelay(new HttpClient(_relay), "https://relay.test/"), _host.LoadLink);
+        var now = new DateTimeOffset(2026, 12, 21, 16, 2, 0, TimeSpan.Zero);
+        await backup.StepAsync(now, default);
+        _relay.Unreachable = true;
+        backup.Tell("FocusGuard on SAM-PC", "It can't start.", now);
+        await Assert.ThrowsAsync<HttpRequestException>(() => backup.StepAsync(now, default));
+        Assert.True(backup.Waiting);
+        _relay.Unreachable = false;
+        await backup.StepAsync(now.AddMinutes(1), default);
+        await backup.StepAsync(now.AddMinutes(2), default);
+        Assert.False(backup.Waiting);
+        Assert.Single(_relay.Alerts);
+        Assert.Equal("It can't start.", read(0).GetProperty("body").GetString());
+    }
+
     private static ActivityEntry Change(DateTimeOffset at, string name = "Roblox") => new(at, ActivityType.Sorted, name, "Put in Games, because it's on FocusGuard's app list") { RuleId = "roblox" };
 
     [Fact]
@@ -841,6 +1046,8 @@ public class PhoneLinkTests
             Reports.Add($"{report}|{note}|{email}|{phone.Name}");
             return Task.FromResult(ReportError is null ? IpcResponse.Success() : IpcResponse.Fail(ReportError));
         }
+        public readonly List<(DateTimeOffset From, DateTimeOffset To)> CutOffs = new();
+        public void WasCutOff(DateTimeOffset from, DateTimeOffset to) { CheckNotLocked(); CutOffs.Add((from, to)); }
         public readonly SemaphoreSlim Checks = new(0);
         public void CheckNow() { CheckNotLocked(); Checks.Release(); }
         public readonly List<string> Noted = new();
@@ -932,6 +1139,11 @@ public class PhoneLinkTests
         public int Puts;
         public string? RefusePuts;
         public bool RefusePushes;
+        public bool Unreachable;
+        /// <summary>As relay.php was before it took these.</summary>
+        public bool NoAway;
+        public readonly List<string?> Aways = new();
+        public readonly List<string> Bodies = new();
         public bool SlowPuts;
         public TimeSpan TimeOffset;
 
@@ -941,6 +1153,7 @@ public class PhoneLinkTests
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             var r = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            if (Unreachable) throw new HttpRequestException("No such host is known.");
             string S(string name) => r.GetProperty(name).GetString()!;
             var op = S("op");
             if (op == "pc.register")
@@ -958,7 +1171,9 @@ public class PhoneLinkTests
                 "pc.remove" => Remove(S("phone")),
                 "pc.push" when S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
                 "pc.push" when RefusePushes => new { ok = false, error = "push 503" },
-                "pc.push" => Push(S("endpoint")),
+                "pc.push" => Push(S("endpoint"), S("body")),
+                "pc.away" when NoAway => new { ok = false, error = "bad op" },
+                "pc.away" => Away(r.TryGetProperty("endpoint", out var a) ? a.GetString() : null),
                 "pc.alarm" => Alarm(r.TryGetProperty("endpoint", out var e) ? e.GetString() : null),
                 "pc.bye" => Bye(),
                 _ => new { ok = true },
@@ -980,6 +1195,7 @@ public class PhoneLinkTests
         private object Remove(string phone) { Phones.Remove(phone); _messages.RemoveAll(m => m.Phone == phone); return new { ok = true }; }
         private object Alarm(string? endpoint) { Alarms.Add(endpoint); return new { ok = true }; }
         private object Bye() { Goodbyes++; return new { ok = true }; }
-        private object Push(string endpoint) { Alerts.Add(endpoint); return new { ok = true }; }
+        private object Away(string? endpoint) { Aways.Add(endpoint); return new { ok = true }; }
+        private object Push(string endpoint, string body) { Alerts.Add(endpoint); Bodies.Add(body); return new { ok = true }; }
     }
 }
