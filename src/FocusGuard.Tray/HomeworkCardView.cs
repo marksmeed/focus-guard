@@ -14,6 +14,8 @@ internal sealed class HomeworkCardView : Card
     private readonly TableLayoutPanel _head = new() { Dock = DockStyle.Top, Height = Px(38), ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg };
     private readonly Panel _bars = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private readonly Panel _rows = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
+    /// <summary>Websites this list can't show the homework of. They stay in view, or a full list would look like all of it.</summary>
+    private readonly Panel _links = new() { Dock = DockStyle.Bottom, Height = 0, BackColor = Theme.CardBg };
     private HomeworkCard? _card;
     private string _child = "";
     private bool _started;
@@ -32,18 +34,20 @@ internal sealed class HomeworkCardView : Card
         _head.Controls.Add(_add, 2, 0);
         _add.Click += (_, _) => { using var dialog = new AddHomeworkDialog(_do.Send, _child); dialog.ShowDialog(FindForm()); };
         Controls.Add(_rows);
+        Controls.Add(_links);
         Controls.Add(_bars);
         Controls.Add(_head);
     }
 
     private const int RowHeight = 54, BarHeight = 46;
     private int S(int size) => Px(size);
-    private int Around => Padding.Vertical + _head.Height + _bars.Height + S(4);
+    private int Lines => _card?.Rows.Count(r => !r.Link) ?? 0;
+    private int Around => Padding.Vertical + _head.Height + _bars.Height + _links.Height + S(4);
 
     /// <summary>As tall as all of it.</summary>
-    public int Wanted => Around + S(RowHeight) * Math.Max(1, _card?.Rows.Count ?? 0);
+    public int Wanted => Around + S(RowHeight) * Math.Max(1, Lines);
     /// <summary>With at least two lines showing. The rest scrolls.</summary>
-    public int Least => Around + S(RowHeight) * Math.Clamp(_card?.Rows.Count ?? 0, 1, 2);
+    public int Least => Around + S(RowHeight) * Math.Clamp(Lines, 1, 2);
 
     public bool Shown => _card is not null;
 
@@ -55,7 +59,7 @@ internal sealed class HomeworkCardView : Card
     }
 
     /// <summary>Four lines, which is what it gets before the cards below it get all of theirs.</summary>
-    public int Comfortable => Around + S(RowHeight) * Math.Clamp(_card?.Rows.Count ?? 0, 1, 4);
+    public int Comfortable => Around + S(RowHeight) * Math.Clamp(Lines, 1, 4);
 
     /// <param name="child">Whose it is, for homework they add.</param>
     public void Set(HomeworkCard? card, string child)
@@ -65,7 +69,7 @@ internal sealed class HomeworkCardView : Card
         Visible = card is not null;
         if (!_started) return;
         SuspendLayout();
-        foreach (var old in _bars.Controls.Cast<Control>().Concat(_rows.Controls.Cast<Control>()).ToList()) old.Dispose();
+        foreach (var old in _bars.Controls.Cast<Control>().Concat(_rows.Controls.Cast<Control>()).Concat(_links.Controls.Cast<Control>()).ToList()) old.Dispose();
         if (card is not null) FillIn(card);
         ResumeLayout(true);
     }
@@ -76,13 +80,17 @@ internal sealed class HomeworkCardView : Card
         var problems = card.Read.Select(s => (Source: s, Text: ChildHomework.ProblemText(s, _do.Step(s.Stamp)))).Where(p => p.Text is not null).ToList();
         _bars.Height = problems.Count * S(BarHeight + 6);
         foreach (var (source, text) in Enumerable.Reverse(problems)) _bars.Controls.Add(Bar(source, text!));
-        if (card.Rows.Count == 0)
+        var links = card.Rows.Where(r => r.Link).ToList();
+        var rows = card.Rows.Where(r => !r.Link).ToList();
+        _links.Height = links.Count * S(RowHeight);
+        foreach (var link in Enumerable.Reverse(links)) _links.Controls.Add(Row(card, link, true));
+        if (rows.Count == 0)
         {
             // Only ever about this list: homework may well be set somewhere it can't see.
             _rows.Controls.Add(new Label { Text = problems.Count > 0 ? "Nothing on this list yet." : "Nothing on this list right now.", Dock = DockStyle.Top, Height = S(RowHeight), Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, TextAlign = ContentAlignment.MiddleLeft });
             return;
         }
-        for (var i = card.Rows.Count - 1; i >= 0; i--) _rows.Controls.Add(Row(card, card.Rows[i], i > 0));
+        for (var i = rows.Count - 1; i >= 0; i--) _rows.Controls.Add(Row(card, rows[i], i > 0));
     }
 
     private Control Bar(HomeworkSourceInfo source, string text)

@@ -525,6 +525,7 @@ public class ChildHomeworkTests
         var typed = ChildHomework.Add(new(), config, new() { Subject = "Zoology" }, At(16), Utc);
         var row = Card(config, typed)!.Rows[^1]; // After everything that says when it is due, or was typed in.
         Assert.Equal(("Google Classroom", "googleclassroom", false, false, false), (row.Subject, row.Source, row.CanTick, row.Soon, row.Late));
+        Assert.Equal(row, Assert.Single(Card(config, typed)!.Rows, r => r.Link));
         Assert.Throws<ArgumentException>(() => ChildHomework.Tick(typed, config, Known, row.Id, true, At(16), Utc));
         Assert.Throws<ArgumentException>(() => ChildHomework.Take(new(), config, Known, new() { Source = "googleclassroom", Stamp = config.HomeworkList!.Sources[0].Stamp }, At(16)));
         Assert.Null(ChildHomework.NextStep(Card(On(("googleclassroom", null)), new())!, "", null));

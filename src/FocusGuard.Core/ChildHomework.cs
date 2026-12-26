@@ -120,6 +120,8 @@ public sealed record HomeworkRow
     /// <summary>The child ticks it here. Homework read from a website is ticked on that website.</summary>
     public bool CanTick { get; init; }
     public bool Done { get; init; }
+    /// <summary>Not homework, but a website to look on as well.</summary>
+    public bool Link { get; init; }
 }
 
 /// <summary>A website in use, for the tray to read or open.</summary>
@@ -391,7 +393,7 @@ public static class ChildHomework
             AddRow($"{KeyOf(source)}|{due:yyyy-MM-dd}", source.Child, source.Provider.Subject ?? source.Provider.Name, source.Provider.Name, due, $"Every {English.DateTimeFormat.GetDayName(day)}", source.ParentNeeded ? null : source.Provider.Id, true);
         }
         // Homework there can't be seen from here, so the line stays: the rest of the list isn't all of it.
-        var links = sources.Where(s => s.Provider.IsLink && !s.ParentNeeded).Select(s => new HomeworkRow { Id = $"{KeyOf(s)}|open", Child = s.Child, Subject = s.Provider.Name, Title = LinkText, Due = "Look here too", Source = s.Provider.Id });
+        var links = sources.Where(s => s.Provider.IsLink && !s.ParentNeeded).Select(s => new HomeworkRow { Id = $"{KeyOf(s)}|open", Child = s.Child, Subject = s.Provider.Name, Title = LinkText, Due = "Look here too", Link = true, Source = s.Provider.Id });
         return new HomeworkCard
         {
             // Before the first good look at the website, the card above says what to do.
