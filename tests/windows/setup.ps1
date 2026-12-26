@@ -1,4 +1,4 @@
-# Checks what Setup does when a file is in use or FocusGuard hangs, on a throwaway Windows machine (the CI runner).
+# Checks what Setup does when a file is in use, or FocusGuard hangs or can't start other programs, on a throwaway Windows machine (the CI runner).
 # It runs the code behind the Setup wizard's buttons, without the wizard. Needs Windows PowerShell, as Setup is a .NET
 # Framework program, and an administrator.
 param([Parameter(Mandatory)] [string] $Setup)
@@ -88,6 +88,67 @@ Check 'both services hung for the removal' (@($hung -like '*: 0').Count -eq 2) "
 Check 'FocusGuard is removed although it hangs' ($why -eq '' -and -not (Test-Path $program)) $why
 Start-Sleep 10
 Check 'no service and no program is left' (-not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and (Get-Ids).Count -eq 0) "$(Get-Ids)"
+
+# ---- The live version can't start Windows' own tools. Up to 0.9.5 it then pauses without an answer.
+function Send-FocusGuard([string] $command) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $writer.WriteLine((@{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress))
+        return (New-Object System.IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json
+    } finally { $pipe.Dispose() }
+}
+# Windows looks for a tool beside the program that starts it first, so these stop only FocusGuard. Its folder is locked: SYSTEM puts them there.
+function Block-Tools {
+    $names = 'sc.exe', 'icacls.exe', 'schtasks.exe'
+    $script = ($names | ForEach-Object { "Set-Content -LiteralPath '$program\$_' -Value 'not a program'" }) -join '; '
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command `"$script`""
+    Register-ScheduledTask -TaskName 'FgBlockTools' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FgBlockTools'
+    for ($i = 0; $i -lt 30 -and @($names | Where-Object { Test-Path "$program\$_" }).Count -lt 3; $i++) { Start-Sleep 1 }
+    Start-Sleep 2
+    Unregister-ScheduledTask -TaskName 'FgBlockTools' -Confirm:$false
+    return @($names | Where-Object { Test-Path "$program\$_" }).Count -eq 3
+}
+$live = 'C:\fglive'
+Expand-Archive live/live.zip $live -Force
+Push-Location $live
+.\install.ps1 -Pin $pin -Harden
+Pop-Location
+Start-Sleep 60
+$version = (Send-FocusGuard 'status').status.appVersion
+Write-Host "Live version: $version"
+Check 'the tools are blocked for the live version' (Block-Tools)
+if ([version]$version -le [version]'0.9.5') {
+    $reply = Send-FocusGuard 'maintenance'
+    Check 'the live version drops the request to pause' ($null -eq $reply) "$($reply | ConvertTo-Json -Compress -Depth 1)"
+    Check 'and is paused all the same' ($null -ne (Send-FocusGuard 'status').status.maintenanceUntil)
+    Send-FocusGuard 'endMaintenance' | Out-Null
+    Start-Sleep 15
+    $why = Invoke-Setup 'Uninstall' @($pin, $true)
+    Check 'a removal that can not go on says so' ($why -like '*choose Update*') $why
+    Check 'and leaves nothing paused' ($null -eq (Send-FocusGuard 'status').status.maintenanceUntil -and (Test-Running))
+}
+$why = Invoke-Setup 'Update' @($pin)
+Check 'Setup updates it although its tools are blocked' ($why -eq '' -and (Test-Running)) $why
+Start-Sleep 30
+$status = (Send-FocusGuard 'status').status
+Check 'the new version runs, and is not paused' ($status.appVersion -eq (Get-Item "$program\FocusGuard.Service.exe").VersionInfo.ProductVersion.Split('+')[0] -and $null -eq $status.maintenanceUntil) "$($status.appVersion), paused until $($status.maintenanceUntil)"
+Check 'no task of Setup''s is left' (-not (Get-ScheduledTask -TaskName 'FocusGuard Setup' -ErrorAction SilentlyContinue))
+
+# ---- This version, with its tools blocked, pauses and answers by itself
+Check 'the tools are blocked for this version' (Block-Tools)
+$why = Invoke-Setup 'Update' @($pin)
+Check 'this version pauses without help' ($why -eq '' -and (Test-Running) -and -not ($said -like '*Setup is doing that*')) $why
+Start-Sleep 30
+Block-Tools | Out-Null
+# FocusGuard starts one of the tools every five minutes.
+$told = $null
+for ($i = 0; $i -lt 24 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start the Windows tools*" | Select-Object -First 1 }
+Check 'and the parent is told that something blocks them' ($null -ne $told)
+$why = Invoke-Setup 'Uninstall' @($pin, $false)
+Check 'it can be removed with its tools blocked' ($why -eq '' -and -not (Test-Path $program)) $why
 
 # What Windows says about the services, to tell who ended them.
 Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7000, 7009, 7011, 7031, 7034 } -ErrorAction SilentlyContinue |

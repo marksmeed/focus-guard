@@ -53,8 +53,16 @@ internal sealed class InstallOptions
 /// <summary>A reply from the FocusGuard service.</summary>
 internal sealed class ServiceReply
 {
-    public ServiceReply(bool ok, string? error, bool answered = true) { Ok = ok; Error = error; Answered = answered; }
+    public ServiceReply(bool ok, string? error, bool answered = true, bool dropped = false, bool paused = false)
+    {
+        Ok = ok; Error = error; Answered = answered; Dropped = dropped; Paused = paused;
+    }
+
     public bool Answered { get; }
+    /// <summary>The service took the request, and closed the connection without a reply.</summary>
+    public bool Dropped { get; }
+    /// <summary>FocusGuard says it is paused. Only a reply to "status" tells.</summary>
+    public bool Paused { get; }
     public bool Ok { get; }
     public string? Error { get; }
 }
@@ -401,7 +409,8 @@ internal sealed class Installer
             StartStopped();
             reply = Send("maintenance", pin, 15);
         }
-        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        if (reply.Dropped) FinishPause(pin);
+        else if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
         Thread.Sleep(4000); // Let both watchdogs see maintenance mode.
 
         Exception? failed = null;
@@ -466,7 +475,23 @@ internal sealed class Installer
         Step("Done. Your settings and apps list are unchanged.");
     }
 
-    private const string Advice = " Security software can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
+    private static string Advice => $" {AntivirusHere() ?? "Security software"} can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
+
+    /// <summary>The antivirus on this PC by the name it gives Windows, leaving out Windows' own. Only for a message.</summary>
+    private static string? AntivirusHere()
+    {
+        try
+        {
+            using var search = new System.Management.ManagementObjectSearcher(@"root\SecurityCenter2", "SELECT displayName FROM AntiVirusProduct");
+            using var found = search.Get();
+            return found.Cast<System.Management.ManagementBaseObject>().Select(p => (p["displayName"] as string)?.Trim())
+                .FirstOrDefault(n => n is { Length: > 0 and <= 60 } && n.IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0);
+        }
+        catch (Exception)
+        {
+            return null; // Windows Server has no such list.
+        }
+    }
 
     private static string Names(UpdateFiles.BlockedException blocked) =>
         string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f)));
@@ -546,6 +571,75 @@ internal sealed class Installer
     private static extern bool CloseHandle(IntPtr handle);
 
     /// <summary>
+    /// Versions up to 0.9.5 can't finish a pause on a PC where they can't start Windows' own tools: they check the PIN and
+    /// pause, but then don't answer, and leave their services locked. Setup does the rest of it, and only if FocusGuard
+    /// says that it paused.
+    /// </summary>
+    private void FinishPause(string pin)
+    {
+        if (!Send("status", "").Paused)
+            throw new InvalidOperationException("FocusGuard didn’t answer when Setup asked it to pause, so nothing was changed. Restart the PC and run Setup again.");
+        Step("FocusGuard paused but couldn’t get ready for the update. Setup is doing that…");
+        const string task = "FocusGuard Setup";
+        var file = InstallDir + " Task " + Guid.NewGuid().ToString("N") + ".xml";
+        try
+        {
+            var sc = Path.Combine(Environment.SystemDirectory, "sc.exe");
+            // Only the SYSTEM account may do this. The same permissions as the service gives itself for a pause.
+            var actions = string.Concat(new[] { EnforcerName, GuardName }.Select(name =>
+                $"<Exec><Command>{sc}</Command><Arguments>sdset {name} {OpenPermissions}</Arguments></Exec>"));
+            File.WriteAllText(file, $"""
+                <?xml version="1.0" encoding="UTF-16"?>
+                <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+                  <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+                  <Settings>
+                    <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                    <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                    <ExecutionTimeLimit>PT1M</ExecutionTimeLimit>
+                  </Settings>
+                  <Actions Context="Author">{actions}</Actions>
+                </Task>
+                """, System.Text.Encoding.Unicode);
+            Run("schtasks.exe", $"/Create /TN \"{task}\" /XML \"{file}\" /F", mustSucceed: true);
+            Run("schtasks.exe", $"/Run /TN \"{task}\"", mustSucceed: true);
+            for (var waited = 0; waited < 30 && !(MayStop(EnforcerName) && MayStop(GuardName)); waited++) Thread.Sleep(1000);
+            if (!MayStop(EnforcerName) || !MayStop(GuardName)) throw new InvalidOperationException("Windows didn’t allow it.");
+        }
+        catch (Exception ex)
+        {
+            Send("endMaintenance", pin); // Nothing goes in, so blocking comes back now.
+            throw new InvalidOperationException("FocusGuard couldn’t get ready for the update, so nothing was changed." + Advice, ex);
+        }
+        finally
+        {
+            Run("schtasks.exe", $"/Delete /TN \"{task}\" /F");
+            try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* only the text above */ }
+        }
+    }
+
+    /// <summary>The same as ServiceSecurity.Default in the service: Windows' usual permissions, so that Setup can stop it.</summary>
+    private const string OpenPermissions =
+        "D:(A;;CCLCSWRPWPDTLOCRRC;;;SY)(A;;CCDCLCSWRPWPDTLOCRSDRCWDWO;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
+
+    /// <summary>Whether Windows would let Setup stop this service. It isn't stopped here.</summary>
+    private static bool MayStop(string name)
+    {
+        var manager = OpenSCManager(null, null, 0x1 /* SC_MANAGER_CONNECT */);
+        if (manager == IntPtr.Zero) return false;
+        var service = OpenService(manager, name, 0x20 /* SERVICE_STOP */);
+        if (service != IntPtr.Zero) CloseServiceHandle(service);
+        CloseServiceHandle(manager);
+        return service != IntPtr.Zero;
+    }
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr OpenSCManager(string? machine, string? database, uint access);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll", CharSet = System.Runtime.InteropServices.CharSet.Unicode)]
+    private static extern IntPtr OpenService(IntPtr manager, string name, uint access);
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    private static extern bool CloseServiceHandle(IntPtr handle);
+
+    /// <summary>
     /// FocusGuard isn't answering, and only it can check the PIN. Its startup check puts right what keeps it from running;
     /// it runs every few minutes anyway, so this only asks for it now.
     /// </summary>
@@ -564,7 +658,7 @@ internal sealed class Installer
             Thread.Sleep(3000);
             if (Send("status", "").Answered) return;
         }
-        throw new InvalidOperationException("FocusGuard isn’t answering and couldn’t be started. Security software may be stopping it: check its rules for FocusGuard, restart the PC, and run Setup again.");
+        throw new InvalidOperationException("FocusGuard isn’t answering and couldn’t be started." + Advice);
     }
 
     public void Uninstall(string pin, bool keepSettings)
@@ -575,6 +669,11 @@ internal sealed class Installer
         {
             StartStopped();
             reply = Send("maintenance", pin, 30);
+        }
+        if (reply.Dropped)
+        {
+            Send("endMaintenance", pin); // It can have paused all the same.
+            throw new InvalidOperationException("FocusGuard couldn’t pause, so nothing was removed. Run this Setup again and choose Update, then remove FocusGuard." + Advice);
         }
         if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
         Thread.Sleep(4000);
@@ -898,7 +997,9 @@ internal sealed class Installer
             var reader = new StreamReader(pipe);
             writer.WriteLine($"{{\"command\":\"{command}\",\"pin\":\"{pin}\",\"minutes\":{minutes}}}");
             var line = reader.ReadLine() ?? "";
-            if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true")) return new ServiceReply(true, null);
+            if (line.Length == 0) return new ServiceReply(false, "No reply from FocusGuard.", dropped: true);
+            if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true"))
+                return new ServiceReply(true, null, paused: Regex.IsMatch(line, "\"maintenanceUntil\"\\s*:\\s*\""));
             var error = Regex.Match(line, "\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
             return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusGuard.");
         }

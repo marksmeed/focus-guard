@@ -1631,6 +1631,12 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>What may be stopping FocusGuard, to begin a sentence with (see <see cref="Antivirus.MayBlock"/>).</summary>
+    public string MayBlock
+    {
+        get { lock (_gate) return Antivirus.MayBlock((_state.Antivirus ?? new()).Where(a => a.Confirmed).Select(a => a.Id).ToList()); }
+    }
+
     /// <summary>A parent says an antivirus has a password, or has none. False when that was already noted.</summary>
     public bool SetAntivirusPassword(string id, bool has)
     {

@@ -122,7 +122,11 @@ public sealed class ServiceHealth
         {
             var first = _lastTaskCheck == DateTimeOffset.MinValue;
             _lastTaskCheck = now;
-            if (HealthTask.Ensure(_log) is { } wrong && !first)
+            var task = HealthTask.Ensure(_log);
+            if (task is { What: HealthTask.CouldNotLook })
+                _runtime.Alert("start-blocked", "FocusGuard", "FocusGuard can't start the Windows tools it uses, so it can't update itself. Blocking still works. " +
+                    $"{_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.", TimeSpan.FromHours(12));
+            else if (task is { } wrong && !first)
                 _runtime.Alert("health-task", "FocusGuard", wrong.Fixed
                     ? $"FocusGuard's health check was {wrong.What}. It was put back."
                     : $"FocusGuard's health check was {wrong.What}, and couldn't be put back.", TimeSpan.FromHours(1));
