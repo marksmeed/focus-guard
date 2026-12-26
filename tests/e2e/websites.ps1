@@ -435,9 +435,9 @@ Shot 'site-limit'
 $limited = (Send @{ command = 'status' }).status.siteLimitsToday | Where-Object site -eq 'school.test'
 Check 'Website limit: other websites stay open' 1 { HasTab 'Song - video.test' }
 Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = $limited.ruleId; minutes = 10 } | Out-Null
-Check 'Website limit: a parent can give it more time' 40 { HasTab 'Welcome - Real school.test' }
+Check 'Website limit: a parent can give it more time' 40 { -not (HasTab 'school.test') -and (HasTab 'Welcome - Real school.test') }
 Send @{ command = 'clearOverrides' } | Out-Null
-Send @{ command = 'removeSiteLimit'; site = 'school.test' } | Out-Null
+Send @{ command = 'removeSiteLimit'; siteLimit = @{ site = 'school.test' } } | Out-Null
 Send @{ command = 'setRewards'; rewards = @{ on = $false } } | Out-Null
 Check 'Website limit: without it the website works as before' 40 { Open "http://school.test:$port/"; Start-Sleep 1; HasTab 'Welcome - Real school.test' }
 

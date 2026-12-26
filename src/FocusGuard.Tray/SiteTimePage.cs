@@ -92,7 +92,7 @@ internal sealed class SiteTimePage : UserControl
         var change = new FlatButton("Change") { AccessibleName = $"Change {limit.Name}", Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 8, 0) };
         change.Click += (_, _) => Change(limit);
         var remove = new FlatButton("Remove", FlatButton.Kind.Danger) { AccessibleName = $"Remove {limit.Name}", Anchor = AnchorStyles.Right, Margin = Padding.Empty };
-        remove.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.RemoveSiteLimit, Site = limit.Site }, $"{limit.Name} has no limit now.");
+        remove.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.RemoveSiteLimit, SiteLimit = limit }, $"{limit.Name} has no limit now.");
         row.Controls.Add(text, 0, 0);
         row.Controls.Add(change, 1, 0);
         row.Controls.Add(remove, 2, 0);
