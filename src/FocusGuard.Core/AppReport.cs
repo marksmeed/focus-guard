@@ -45,12 +45,13 @@ public static class AppReport
     /// <param name="isLeftAlone">True for a program this version no longer closes.</param>
     /// <param name="waiting">Programs left open until a parent sorts them (see <see cref="RunningScan"/>).</param>
     /// <param name="people">The names of the Windows accounts on this PC and their folders, which are taken out.</param>
-    public static string Build(string version, string windows, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
+    public static string Build(string version, string windows, string antivirus, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
         Func<string, string?> publisherOf, Func<string, bool> isLeftAlone, SystemFolders folders, IEnumerable<string> people,
         IReadOnlyList<SeenApp>? waiting = null)
     {
         var text = new StringBuilder();
         text.AppendLine($"FocusGuard {version}, {windows}");
+        text.AppendLine($"Antivirus: {antivirus}");
         text.AppendLine($"Report made {Date(now)}");
         text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.UnlistedGroup == Group.Always ? "allowed" : "blocked")}{(config.Learning is null ? "" : " while FocusGuard learns about this PC")}.");
         text.AppendLine();

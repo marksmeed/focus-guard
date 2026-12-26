@@ -412,6 +412,7 @@ internal sealed class ParentForm : ChromeForm
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
         if (key == "settings") _ = LoadAntivirusAsync();
+        if (key == "about") _ = LoadPcFactsAsync();
     }
 
     /// <summary>The Apps page at the ones waiting to be sorted.</summary>
@@ -1518,6 +1519,40 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _betaHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private Action? _fitAbout;
 
+    // The Windows edition and version, and the antivirus. For working out what went wrong on a PC.
+    private readonly Label _pcFacts = Theme.Label("Looking…", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _copyFacts = new("Copy details") { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0), Enabled = false };
+    private string? _factsToCopy;
+
+    private async Task LoadPcFactsAsync()
+    {
+        _copyFacts.Text = "Copy details";
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.PcFacts, Pin = _pin });
+        if (IsDisposed || IsLocked) return;
+        if (response is { Ok: true, Windows: { } windows, AntivirusNames: { } antivirus }) ShowPcFacts(windows, antivirus);
+        else if (_factsToCopy is null) _pcFacts.Text = "These couldn’t be read. Open this page again to try once more.";
+        _fitAbout?.Invoke();
+    }
+
+    private void ShowPcFacts(string windows, string antivirus)
+    {
+        _pcFacts.Text = $"{windows}\nAntivirus: {antivirus}";
+        _factsToCopy = PcFacts.Copy(_last?.AppVersion ?? "", windows, antivirus);
+        _copyFacts.Enabled = true;
+        _fitAbout?.Invoke();
+    }
+
+    private void CopyPcFacts()
+    {
+        if (_factsToCopy is null) return;
+        try
+        {
+            Clipboard.SetText(_factsToCopy);
+            _copyFacts.Text = "Copied";
+        }
+        catch (System.Runtime.InteropServices.ExternalException) { /* Another program is using the clipboard: the parent can try again. */ }
+    }
+
     private async Task SetBetaAsync()
     {
         if (_last is not { } status) return;
@@ -1594,6 +1629,18 @@ internal sealed class ParentForm : ChromeForm
         listGrid.SetColumnSpan(_listsNote, 2);
         lists.Controls.Add(listGrid);
 
+        var pc = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        var pcGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        pcGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        pcGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var pcText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        pcText.Controls.Add(Theme.Label("This PC", Theme.CardTitle));
+        pcText.Controls.Add(_pcFacts);
+        _copyFacts.Click += (_, _) => CopyPcFacts();
+        pcGrid.Controls.Add(pcText, 0, 0);
+        pcGrid.Controls.Add(_copyFacts, 1, 0);
+        pc.Controls.Add(pcGrid);
+
         var support = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
         var supGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -1636,7 +1683,7 @@ internal sealed class ParentForm : ChromeForm
         var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files. Ready-made website groups: IPFire Domain Blocklist, © IPFire Team, CC BY-SA 4.0.", Theme.Hint, Theme.TextSecondary);
         credits.Margin = PxPad(4, 4, 0, 0);
 
-        var rows = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
+        var rows = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (pc, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0));
         rows.Dock = DockStyle.Top;
         // The panel scrolls, not the rows: rows that scroll by themselves keep the greatest length and width they ever had.
@@ -1650,6 +1697,7 @@ internal sealed class ParentForm : ChromeForm
             var inCard = wide - updates.Padding.Horizontal - Px(6);
             Size Beside(int most, params Control[] buttons) => new(Math.Min(most, Math.Max(Px(120), inCard - buttons.Sum(b => b.Width + b.Margin.Horizontal) - Px(14))), 0);
             _updateStatus.MaximumSize = _betaHint.MaximumSize = Beside(int.MaxValue, check);
+            _pcFacts.MaximumSize = Beside(int.MaxValue, _copyFacts);
             supHint.MaximumSize = Beside(Px(340), help, email);
             var line = new Size(Math.Min(Px(590), inCard), 0);
             _listsNote.MaximumSize = line;

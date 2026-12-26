@@ -170,6 +170,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.Activity:
             case IpcCommands.AlertsSeen:
             case IpcCommands.Antivirus:
+            case IpcCommands.PcFacts:
             case IpcCommands.SetAntivirusPassword:
             case IpcCommands.AntivirusNewsSeen:
             case IpcCommands.ChangesSeen:
@@ -385,6 +386,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
         IpcCommands.AlertsSeen => AlertsSeen(request, now),
         IpcCommands.Antivirus => new IpcResponse { Ok = true, Antivirus = _runtime.AntivirusInfo },
+        IpcCommands.PcFacts => new IpcResponse { Ok = true, Windows = PcFactsReader.Windows(), AntivirusNames = _runtime.AntivirusNames() },
         IpcCommands.SetAntivirusPassword => SetAntivirusPassword(request, now),
         IpcCommands.AntivirusNewsSeen => AntivirusNewsSeen(request),
         IpcCommands.ChangesSeen => ChangesSeen(request, now),
@@ -943,7 +945,7 @@ public sealed class PipeServer : BackgroundService
     {
         if (_runtime.WhatWeFound(now).FirstOrDefault(i => i.Path.Equals(request.ExePath, StringComparison.OrdinalIgnoreCase)) is not { } item)
             return IpcResponse.Fail("That program isn't on the list any more.");
-        return new IpcResponse { Ok = true, Report = _report = _runtime.HidePeople(ProgramGuide.Feedback(item, LimiterRuntime.AppVersion, $"Windows {Environment.OSVersion.Version}")) };
+        return new IpcResponse { Ok = true, Report = _report = _runtime.HidePeople(ProgramGuide.Feedback(item, LimiterRuntime.AppVersion, PcFactsReader.Windows())) };
     }
 
     /// <summary>Puts a change that matters in the Activity history and tells the parents' other phones.</summary>

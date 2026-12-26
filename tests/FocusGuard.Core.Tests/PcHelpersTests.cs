@@ -192,7 +192,7 @@ public class AppReportTests
     private static ActivityEntry Closed(string name, int minutesAgo) => new(Now.AddMinutes(-minutesAgo), ActivityType.Blocked, name, "Not on the allowed list");
 
     private static string Report(SeenApp[] apps, params ActivityEntry[] activity) =>
-        AppReport.Build("0.7.1", "Windows 10.0.26100.0", new LimiterConfig { Enabled = true }, AppReport.Closed(apps, activity), Now,
+        AppReport.Build("0.7.1", "Windows 11 Home 24H2 (build 26100.4652)", "ESET Security (on)", new LimiterConfig { Enabled = true }, AppReport.Closed(apps, activity), Now,
             p => p.Contains("Sound") ? "CN=\"Sound, Inc.\", O=\"Sound, Inc.\", C=US" : null, _ => false,
             new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard"), new[] { "Sam Smith", "sam" });
 
@@ -200,7 +200,7 @@ public class AppReportTests
     public void ListsClosedProgramsWithTheirPathSignerAndCount()
     {
         var text = Report(new[] { App(@"C:\Program Files\Sound\snd.exe", "Sound helper") }, Closed("snd", 60), Closed("snd", 5));
-        Assert.StartsWith("FocusGuard 0.7.1, Windows 10.0.26100.0", text);
+        Assert.StartsWith("FocusGuard 0.7.1, Windows 11 Home 24H2 (build 26100.4652)" + Environment.NewLine + "Antivirus: ESET Security (on)", text);
         Assert.Contains("snd.exe (Sound helper)", text);
         Assert.Contains(@"C:\Program Files\Sound\snd.exe", text);
         Assert.Contains("Signed by: Sound, Inc.", text);
