@@ -254,6 +254,9 @@ public sealed record LimiterConfig
     /// <summary>Install signed updates from the parent's hosting automatically. On by default.</summary>
     public bool AutoUpdate { get; init; } = true;
 
+    /// <summary>Install beta versions on this PC too (see <see cref="Updates.BetaFeedUrl"/>). Off unless a parent turns it on.</summary>
+    public bool BetaUpdates { get; init; }
+
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 

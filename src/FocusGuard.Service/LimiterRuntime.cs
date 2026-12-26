@@ -2047,6 +2047,7 @@ public sealed class LimiterRuntime
                 ListsChecking = ListsChecking,
                 ListsResult = ListsResult,
                 UpdateStatus = _config.AutoUpdate ? _updateStatus : "Automatic updates are off",
+                BetaUpdates = _config.BetaUpdates,
                 UpdatePercent = UpdatePercent,
                 UpdatingTo = UpdatingTo,
             };

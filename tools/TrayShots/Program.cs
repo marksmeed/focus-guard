@@ -6,9 +6,10 @@ using FocusGuard.Tray;
 namespace TrayShots;
 
 /// <summary>
-/// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
+/// TrayShots.exe &lt;folder&gt; [percent]: saves a picture of the Phones page with no phones, with a code, and with phones, then
 /// the Activity page, the Homework and Account hours pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
-/// Fails when something on the page is cut off or covers something else.
+/// Fails when something on the page is cut off or covers something else, or when Windows didn't start it at the scaling asked for
+/// (tests/e2e/scaled.ps1 runs it at 125% and 150%).
 /// </summary>
 internal static class Program
 {
@@ -38,9 +39,11 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        Application.SetHighDpiMode(HighDpiMode.SystemAware); // As the real one is.
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         using var form = new ParentForm("1234");
         form.Show();
         var showPage = typeof(ParentForm).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -70,6 +73,7 @@ internal static class Program
         SaveWindow("now-locked", form);
         form.Size = form.MinimumSize;
         SaveWindow("now-locked-narrow", form, check: false);
+        ModeLineWhole("now-locked-narrow");
         form.Size = size;
         form.ShowStatus(status);
         PinPromptDialog.PinOff = true;
@@ -80,19 +84,24 @@ internal static class Program
         var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), NeedYou = 5 } };
         form.ShowStatus(learning);
         SaveWindow("now-learning", form, check: false);
+        ModeLineWhole("now-learning");
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
         SaveWindow("now-learning-finished", form, check: false);
+        ModeLineWhole("now-learning-finished");
         // Everything was checked before the days were over: with suggestions, in a small window, and with nothing left to do.
         var ready = learning with { Learning = learning.Learning! with { Finished = true, Early = true, NeedYou = 14, Unknown = 2, Choose = 3 } };
         form.ShowStatus(ready);
         SaveWindow("now-ready", form, check: false);
+        ModeLineWhole("now-ready");
         form.Size = form.MinimumSize;
         SaveWindow("now-ready-narrow", form, check: false);
+        ModeLineWhole("now-ready-narrow");
         form.Size = size;
         form.ShowStatus(ready with { Learning = ready.Learning! with { NeedYou = 0, Unknown = 0, Choose = 0 } });
         SaveWindow("now-ready-nothing-left", form, check: false);
         form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
         SaveWindow("now-learning-homework", form, check: false);
+        ModeLineWhole("now-learning-homework");
         var apps = (AppsPage)typeof(ParentForm).GetField("_apps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         // The Apps page: while FocusGuard looks at the programs, then each view of them.
@@ -256,6 +265,31 @@ internal static class Program
         form.ShowStatus(five with { ListsResult = "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites." });
         SaveWindow("about-lists-checked", form, check: false);
         Check("about-lists-checked", pages["about"]);
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Up to date (checked 19:06)" });
+        SaveWindow("about-beta-on", form, check: false);
+        Check("about-beta-on", pages["about"]);
+        CheckAboutLength("about-beta-on");
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 });
+        SaveWindow("about-beta-off-again", form, check: false);
+        Check("about-beta-off-again", pages["about"]);
+        form.Size = form.MinimumSize;
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Version 0.9.6.2 didn't install last time; press Check for updates to try again" });
+        SaveWindow("about-beta-narrow", form, check: false);
+        Check("about-beta-narrow", pages["about"]);
+        CheckAboutLength("about-beta-narrow");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-narrow-bottom", form, check: false);
+        form.Size = size;
+        Wait(200);
+        CheckAboutLength("about, wide again");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-bottom", form, check: false);
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 0);
+        using (var beta = new BetaDialog())
+        {
+            beta.Show();
+            SaveWindow("beta-ask", beta);
+        }
         form.ShowStatus(learning);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })
@@ -338,7 +372,23 @@ internal static class Program
         SaveWindow("activity-changes", form, check: false);
         form.Size = form.MinimumSize;
         SaveWindow("activity-changes-narrow", form, check: false);
+        // Who signed in and out, with every filter's words in the narrowest window.
+        var signIns = new List<ActivityEntry>
+        {
+            new(now.AddMinutes(-5), ActivityType.SignedIn, "Sam"),
+            new(now.AddMinutes(-7), ActivityType.SignedOut, "Mum"),
+            new(now.AddMinutes(-20), ActivityType.ScreenUnlocked, "Mum"),
+            new(now.AddMinutes(-31), ActivityType.ScreenLocked, "Mum"),
+            new(now.AddMinutes(-48), ActivityType.SignedIn, "Mum"),
+            new(now.AddMinutes(-95), ActivityType.SignedIn, "Sam", SignInTracker.ByWindows),
+            new(now.AddDays(-1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen),
+            new(now.AddDays(-1).AddHours(-3), ActivityType.SignedIn, "Sam"),
+        };
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { signIns, "Nothing here yet", ActivityList.NoActivity });
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.SignIns });
+        SaveWindow("activity-sign-ins-narrow", form, check: false);
         form.Size = size;
+        SaveWindow("activity-sign-ins", form, check: false);
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "handling" });
@@ -483,7 +533,7 @@ internal static class Program
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
             StaysQuiet("time-left", bar);
             var corner = Screen.PrimaryScreen!.WorkingArea;
-            if (bar.Right != corner.Right - 16 || bar.Bottom != corner.Bottom - 16) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
+            if (bar.Right != corner.Right - FocusGuard.Scaling.Px(16) || bar.Bottom != corner.Bottom - FocusGuard.Scaling.Px(16)) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
             SaveWindow("time-left", bar);
             game.TopMost = false;
             game.TopMost = true; // On top again, above the bar.
@@ -554,6 +604,7 @@ internal static class Program
         var usual = Screen.PrimaryScreen!.Bounds.Size;
         foreach (var (name, area) in new[] { ("", new Size(1280, 720)), ("-small", new Size(800, 600)), ("-large", new Size(1920, 1080)) })
         {
+            if (FocusGuard.Scaling.Zoom != 1 && area != usual) continue; // On another size of screen Windows would also change its scaling.
             if (!SetScreen(area)) { Console.WriteLine($"cover{name}: this machine can't show {area}"); continue; }
             Wait(500);
             var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
@@ -570,8 +621,8 @@ internal static class Program
                 SaveWindow("cover-parent" + name, cover);
                 cover.Finish();
             }
-            // Windows' scaling at 150%, which makes the fonts bigger as well.
-            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), null, "Sam", () => day.AddHours(7.7), 1.5f))
+            // Windows' scaling at 150%, which makes the fonts bigger as well. Only while Windows itself is at 100%.
+            if (FocusGuard.Scaling.Zoom == 1) using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), null, "Sam", () => day.AddHours(7.7), 1.5f))
             {
                 void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
                 cover.Show();
@@ -649,7 +700,7 @@ internal static class Program
                 cover.Finish();
             }
             // Windows' scaling at 150%: PcCover sizes its own buttons from the zoom, so the fonts and widths stay in step.
-            using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
+            if (FocusGuard.Scaling.Zoom == 1) using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
             {
                 cover.Show();
                 SaveWindow("cover-stuck-150" + name, cover);
@@ -769,6 +820,16 @@ internal static class Program
         }
         return faults == 0 ? 0 : 1;
 
+        // The About page scrolls to the end of its words, and not on into empty space.
+        void CheckAboutLength(string name)
+        {
+            var about = (ScrollableControl)pages["about"];
+            var end = about.Controls[0].Controls.OfType<Control>().Max(c => c.Top + c.GetPreferredSize(new Size(c.Width, 0)).Height);
+            var length = about.DisplayRectangle.Height;
+            Console.WriteLine($"{name}: the words end at {end}, the page at {length}, the window shows {about.ClientSize.Height}");
+            if (length < end || length > Math.Max(end + 40, about.ClientSize.Height)) Fault($"{name}: the page's length doesn't match its words");
+        }
+
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
 
         static bool SetScreen(Size size)
@@ -847,6 +908,10 @@ internal static class Program
             var wide = form.Size;
             form.Size = form.MinimumSize;
             SaveWindow("schedule-copied-narrow", form, check: false);
+            WordsWhole("schedule-copied-narrow", "_groupSummary");
+            WordsWhole("schedule-copied-narrow", "_groupApps");
+            // By the room it takes: HorizontalScroll.Visible can say yes with no bar on the screen.
+            Expect(pages["schedule"].ClientSize.Height == pages["schedule"].Height, "Group times doesn't scroll sideways in the narrowest window");
             var copy = (FlatButton)Field("_copyTimes");
             var name = ((TextBox)Field("_groupName")).Parent!;
             Expect(copy.Parent!.ClientRectangle.Contains(copy.Bounds) && !copy.RectangleToScreen(copy.ClientRectangle).IntersectsWith(name.RectangleToScreen(name.ClientRectangle)), "the button fits beside the name in the narrowest window");
@@ -859,6 +924,33 @@ internal static class Program
             typeof(ParentForm).GetField("_groupDirty", inside)!.SetValue(form, false);
             form.ShowStatus(status with { Groups = new() { games } });
             Expect(!((FlatButton)Field("_copyTimes")).Enabled, "nothing to copy from when there is only one group");
+        }
+
+        // Now's words that wrap, all of them: the line under the mode, and the Getting started steps.
+        void ModeLineWhole(string name)
+        {
+            var page = (Control)typeof(ParentForm).GetField("_nowPage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            foreach (Control card in page.Controls)
+                if (card.Visible && card.Right > page.ClientSize.Width) CutOff(name, card, page);
+            WordsWhole(name, "_statusSub");
+            var steps = (Control)typeof(ParentForm).GetField("_gettingStartedSteps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            foreach (Control step in steps.Controls)
+                if (step.Right > steps.ClientSize.Width || step.Bottom > steps.ClientSize.Height) CutOff(name, step, steps);
+        }
+
+        // Measured at the width the words really have: a label's own preferred size can be for another width.
+        void WordsWhole(string name, string field)
+        {
+            var line = (Label)typeof(ParentForm).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            var room = line.Parent!.ClientSize;
+            var tall = TextRenderer.MeasureText(line.Text, line.Font, new Size(Math.Min(line.Width, room.Width - line.Left), int.MaxValue), TextFormatFlags.WordBreak).Height;
+            if (tall > line.Height || line.Top + tall > room.Height) CutOff(name, line, line.Parent);
+        }
+
+        void CutOff(string name, Control what, Control room)
+        {
+            faults++;
+            Console.WriteLine($"FAULT {name}: \"{what.Text}\" is cut off: {what.Bounds} in {room.ClientSize}");
         }
 
         void SaveWindow(string name, Form window, bool check = true)
@@ -893,28 +985,7 @@ internal static class Program
             Check(name, strip);
         }
 
-        void Check(string name, Control parent)
-        {
-            var shown = parent.Controls.Cast<Control>().Where(c => c.Visible).ToList();
-            var area = parent.DisplayRectangle;
-            // A page that scrolls can be taller than the window: what matters is that it fits in the part you can scroll to.
-            var height = parent is ScrollableControl { AutoScroll: true } ? Math.Max(area.Bottom, parent.ClientSize.Height) : parent.ClientSize.Height;
-            foreach (var c in shown)
-            {
-                Console.WriteLine($"  {parent.GetType().Name} > {c.GetType().Name} {c.Bounds} {c.Text.ReplaceLineEndings(" / ")}");
-                if (c.Left < 0 || c.Top < Math.Min(0, area.Top) || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
-                if (c is Label or ButtonBase)
-                {
-                    var needs = c.GetPreferredSize(c is Label ? new Size(c.Width, 0) : Size.Empty);
-                    if (needs.Width > c.Width || needs.Height > c.Height) Fault($"\"{c.Text}\" needs {needs} but has {c.Size}");
-                }
-                foreach (var other in shown.Where(o => o != c && shown.IndexOf(o) > shown.IndexOf(c) && o.Bounds.IntersectsWith(c.Bounds)))
-                    Fault($"{c.GetType().Name} \"{c.Text}\" covers {other.GetType().Name} \"{other.Text}\"");
-                Check(name, c);
-            }
-
-            void Fault(string what) { faults++; Console.WriteLine($"FAULT {name}: {what}"); }
-        }
+        void Check(string name, Control parent) => faults += Fit.Check(name, parent);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

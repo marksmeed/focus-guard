@@ -15,6 +15,10 @@ on:
         description: Only uninstalling apps from the Parent panel
         type: boolean
         default: false
+      beta:
+        description: Only beta versions
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -63,7 +67,7 @@ jobs:
 
   # On a machine of its own, because it ends with blocking on.
   homework:
-    if: github.event_name != 'workflow_dispatch' || !inputs.uninstall
+    if: github.event_name != 'workflow_dispatch' || !(inputs.uninstall || inputs.beta)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -102,3 +106,17 @@ jobs:
         shell: pwsh
         timeout-minutes: 20
         run: ./tests/windows/uninstall.ps1 -Build out/FocusGuard
+
+  # On a machine of its own, as it takes a test build with feeds of its own.
+  beta:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows || inputs.beta
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: A beta, then the full version
+        shell: pwsh
+        run: ./tests/windows/beta.ps1

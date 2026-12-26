@@ -62,6 +62,24 @@ public static class Win {
   // The text a control in another program shows.
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern IntPtr SendMessage(IntPtr h, uint m, IntPtr w, System.Text.StringBuilder t);
   public static string TextOf(IntPtr h) { var t = new System.Text.StringBuilder(200); SendMessage(h, 0x0D, (IntPtr)200, t); return t.ToString(); }
+  // Changes the size of the screen until the PC restarts. 0 when it worked.
+  [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] struct Mode {
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Device; public short Spec, Driver, Size, Extra; public int Fields, X, Y, Turned, Output;
+    public short Colour, Duplex, YRes, TT, Collate; [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string Form;
+    public short LogPixels; public int Bits, Width, Height, Flags, Hertz, A, B, C, D, E, F, G, H; }
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern bool EnumDisplaySettings(string d, int n, ref Mode m);
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int ChangeDisplaySettings(ref Mode m, int f);
+  public static int Resolution(int w, int h) {
+    var m = new Mode(); m.Size = (short)Marshal.SizeOf(typeof(Mode)); EnumDisplaySettings(null, -1, ref m);
+    m.Width = w; m.Height = h; m.Fields = 0x80000 | 0x100000; return ChangeDisplaySettings(ref m, 0); }
+  // This script measures and draws in real pixels, also when Windows makes things bigger.
+  [DllImport("user32.dll")] public static extern IntPtr SetThreadDpiAwarenessContext(IntPtr c);
+  public static void RealPixels() { SetThreadDpiAwarenessContext((IntPtr)(-4)); }
+  [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint a, int n, IntPtr p, uint f);
+  [DllImport("user32.dll")] static extern int GetDpiForWindow(IntPtr h);
+  // Steps above the size Windows suggests: 1 is 125% and 2 is 150% where it suggests 100%.
+  public static void Scaling(int steps) { SystemParametersInfo(0x9F, steps, IntPtr.Zero, 1); }
+  public static int Percent(IntPtr h) { return GetDpiForWindow(h) * 100 / 96; }
   // What resizing answer the window a mouse meets at this screen point gives (WM_NCHITTEST).
   public static int HitTest(int x, int y) {
     var h = WindowFromPoint(new P { X = x, Y = y });
@@ -461,7 +479,7 @@ Extra 'homework-list-children' {
     $list = (Send @{ command = 'status' }).status.homeworkToDo
     $ben = $list.children | Where-Object name -eq 'Ben'
     $websites = @($list.sources | Where-Object child -eq $ben.id)
-    if (@($list.children).Count -ne 2 -or $websites.Count -ne 2) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
+    if (@($list.children).Count -ne 2 -or $websites.Count -ne 3) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
 }
 # Their page opens on them, and the panel locks, as they may sit down to sign in.
 $yourDay = "FocusGuard $([char]0x2013) Your day"
@@ -552,7 +570,7 @@ function TrayNames {
         Where-Object { $_.Current.Name } | ForEach-Object { "$($_.Current.ClassName) '$($_.Current.Name)' offscreen=$($_.Current.IsOffscreen)" }
 }
 function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 2 }
-Extra 'day-holiday' {
+function OpenDay {
     $icon = ShieldIcon
     if (-not $icon) {
         $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
@@ -561,7 +579,8 @@ Extra 'day-holiday' {
     }
     if (-not $icon) { WholeScreen 'missing-shield-icon'; Write-Host ('Near the clock: ' + ((TrayNames) -join ' | ')); throw 'The shield icon is not by the clock' }
     ClickMiddle $icon
-} $day
+}
+Extra 'day-holiday' { OpenDay } $day
 Extra 'day-ask' { Press $day 'Ask for more time' } $day
 Keys '{ESC}'
 Extra 'day-parent-sign-in' { Press $day 'Parent sign-in' } 'FocusGuard'
@@ -612,9 +631,9 @@ Extra 'day-homework-list' {
 function Lessons([int] $days, [object[]] $list) {
     @{ date = (Get-Date).AddDays($days).ToString('yyyy-MM-dd'); closed = $false; lessons = @($list | ForEach-Object { @{ from = "$($_[0]):00"; to = "$($_[1]):00"; subject = $_[2]; room = $_[3] } }) }
 }
-function Found([object[]] $days) {
+function Found([object[]] $days, [object[]] $more = @()) {
     Send @{ command = 'homeworkFound'; homeworkFound = @{ source = 'go4schools'; stamp = $source.stamp; lessons = $days; tasks = @(
-        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (Get-Date).AddDays(1).ToString('yyyy-MM-dd') }) } } | Out-Null
+        @{ key = '1'; subject = 'Science'; title = 'Revise for the forces test'; due = (Get-Date).AddDays(1).ToString('yyyy-MM-dd') }) + $more } } | Out-Null
     Start-Sleep 5
 }
 $monday = @(@('08:50', '09:50', 'Maths', 'M4'), @('09:50', '10:50', 'Science', 'S2'), @('11:10', '12:10', 'English', 'E7'), @('12:10', '13:10', 'History', 'H1'), @('22:00', '23:00', 'Physical Education', 'Sports hall'))
@@ -628,6 +647,79 @@ Extra 'day-homework-children' {
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools'; child = $ben.id } } | Out-Null
     Start-Sleep 5
 } $day
+# The wide page needs a wider screen than the test machine starts with.
+function Resolution([int] $width, [int] $height) {
+    $answer = [Win]::Resolution($width, $height)
+    if ($answer -ne 0) { throw "The screen can't be $width x $height ($answer)" }
+    Start-Sleep 3
+}
+function DayIs([int] $width, [int] $most) {
+    $r = [Win]::Rect((Window $day))
+    Write-Host "Your day is $($r[2]) x $($r[3]) at $($r[0]), $($r[1])"
+    if ($r[2] -ne $width -or $r[3] -gt $most) { throw "Your day is $($r[2]) x $($r[3]), not $width wide and at most $most tall" }
+}
+$usual = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+Extra 'day-wide-closed' {
+    Resolution 1920 1080
+    Found @(@{ date = (Get-Date).ToString('yyyy-MM-dd'); closed = $true; lessons = @() }, (Lessons 10 $monday), (Lessons 11 $tuesday), (Lessons 12 $monday))
+    DayIs 1080 1040
+} $day
+Extra 'day-wide-closed-later' { Press $day 'Later school day' } $day
+Extra 'day-wide' {
+    Send @{ command = 'startOverride'; kind = 'HomeworkMode'; minutes = 60 } | Out-Null
+    # Late, with the longest words there are for when it was due.
+    Found @((Lessons 0 $monday), (Lessons 1 $tuesday), (Lessons 2 $monday)) @(@{ key = '3'; subject = 'Geography'; title = 'Label the map of rivers and mountains'; due = (Get-Date).AddDays(-2).ToString('yyyy-MM-dd') })
+    DayIs 1080 1040
+} $day
+Extra 'day-wide-ask' { Press $day 'Ask for more time' } $day
+Keys '{ESC}'
+# A small laptop: everything still fits, and what is too long scrolls in its own card.
+Extra 'day-wide-laptop' {
+    Resolution 1366 768
+    Send @{ command = 'clearOverrides' } | Out-Null
+    Start-Sleep 5
+    DayIs 1080 728
+} $day
+Extra 'day-narrow-again' {
+    Resolution $usual.Width $usual.Height
+    Found @((Lessons 0 $monday), (Lessons 1 $tuesday))
+    DayIs 780 $usual.Height
+} $day
+# Screens where Windows makes everything bigger. The tray keeps the size it started with, as after signing in, so it is
+# started again each time, and Windows is told to give it the size of that moment.
+$tray = 'C:\Program Files\FocusGuard\FocusGuard.Tray.exe'
+$layers = 'HKCU:\Software\Microsoft\Windows NT\CurrentVersion\AppCompatFlags\Layers'
+function Scaled([int] $width, [int] $height, [int] $steps) {
+    Resolution $width $height
+    [Win]::Scaling($steps)
+    Start-Sleep 4
+    Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Process $tray
+    Start-Sleep 8
+    OpenDay
+    Start-Sleep 4
+    $percent = [Win]::Percent((Window $day))
+    if ($percent -ne 100 + 25 * $steps) { throw "The page is drawn at $percent%, not at $(100 + 25 * $steps)%" }
+}
+# At the page's edge, where no card scrolls by itself.
+function ScrollDay([int] $by) { $r = [Win]::Rect((Window $day)); [Win]::Wheel($r[0] + 8, $r[1] + 200, $by); Start-Sleep 1 }
+[Win]::RealPixels()
+New-Item -Force $layers | Out-Null
+Set-ItemProperty $layers $tray '~ PERPROCESSSYSTEMDPIFORCEON'
+Extra 'day-125-laptop' { Scaled 1366 768 1; DayIs 1350 768 } $day
+Extra 'day-125-laptop-bottom' { ScrollDay -2400 } $day
+Extra 'day-150' { Scaled 1920 1080 2; DayIs 1620 1080 } $day
+Extra 'day-150-bottom' { ScrollDay -2400 } $day
+Extra 'pin-150' { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 } 'FocusGuard'
+Extra 'now-150' {
+    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 }
+    Window 'FocusGuard' | Out-Null
+    Keys "$pin{ENTER}"
+    Window $panel | Out-Null
+    Start-Sleep 4
+} $panel
+Remove-ItemProperty $layers $tray
+Extra 'day-100-again' { Scaled $usual.Width $usual.Height 0; DayIs 780 $usual.Height } $day
 # As many children as there can be, with long names: they must all fit.
 Extra 'day-homework-six-children' {
     foreach ($name in 'Alexandra-Charlotte', 'Bartholomew James', 'Christopher-Robin', 'Wilhelmina Margaret') {

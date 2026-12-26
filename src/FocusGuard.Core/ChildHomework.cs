@@ -403,7 +403,7 @@ public static class ChildHomework
         };
     }
 
-    public const string LinkText = "FocusGuard can’t see what is due there.";
+    public const string LinkText = "Open it to see what’s due";
 
     /// <summary>"Due today", "Due Wednesday", "Due 4 January", or "Late: due Monday".</summary>
     public static string DueText(DateOnly due, DateOnly today)

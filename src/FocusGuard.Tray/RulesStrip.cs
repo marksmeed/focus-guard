@@ -11,12 +11,12 @@ internal sealed class RulesStrip : Card
     private readonly OneLine _summary = new() { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private readonly ToolTip _tip = new();
 
-    public FlatButton Change { get; } = new("Change", FlatButton.Kind.Secondary, Theme.Glyph.Settings) { Anchor = AnchorStyles.Right, Margin = new Padding(8, 0, 0, 0) };
+    public FlatButton Change { get; } = new("Change", FlatButton.Kind.Secondary, Theme.Glyph.Settings) { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0) };
 
     public RulesStrip(string title, ToggleSwitch? toggle = null)
     {
-        Padding = new Padding(16, 6, 10, 6);
-        Margin = new Padding(0, 0, 0, 8);
+        Padding = PxPad(16, 6, 10, 6);
+        Margin = PxPad(0, 0, 0, 8);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 4, RowCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -25,13 +25,13 @@ internal sealed class RulesStrip : Card
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         var name = Theme.Label(title + ":", Theme.BodyBold);
         name.Anchor = AnchorStyles.Left;
-        name.Margin = new Padding(0, 0, 6, 0);
+        name.Margin = PxPad(0, 0, 6, 0);
         grid.Controls.Add(name, 0, 0);
         grid.Controls.Add(_summary, 1, 0);
         if (toggle is not null)
         {
             toggle.Anchor = AnchorStyles.Right;
-            toggle.Margin = new Padding(8, 0, 0, 0);
+            toggle.Margin = PxPad(8, 0, 0, 0);
             grid.Controls.Add(toggle, 2, 0);
         }
         grid.Controls.Add(Change, 3, 0);

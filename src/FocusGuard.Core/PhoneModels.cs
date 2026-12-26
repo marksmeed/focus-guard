@@ -160,6 +160,8 @@ public static class PhoneSnapshots
         // Only while learning, when apps on no list stay open whatever defaultGroup says. A phone may end it on a PC that says "early".
         learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown, choose = l.Choose } : null,
         version = s.AppVersion,
+        // Also tells the app that it can ask this PC to look ("checkForUpdates"). Without the percentage, which would be news every second.
+        update = s.UpdatePercent is null ? s.UpdateStatus : "Downloading a new version…",
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.
         changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },

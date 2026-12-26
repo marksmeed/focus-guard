@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # Builds a release zip and the signed update feed for focusguard.uk/updates/.
-# Usage: tools/make-release.sh [--step app|setup|feed] <signing-key.pem> ["notes"]
+# Usage: tools/make-release.sh [--beta] [--step app|setup|feed] <signing-key.pem> ["notes"]
+# With --beta it writes beta.json, which only PCs with "Get beta versions" on read, and leaves latest.json alone. A beta has a
+# fourth number above the last full version (0.9.6.1, 0.9.6.2), and a full version never has one. Upload the zip first,
+# then beta.json.sig, and beta.json last.
 # Without --step it does everything, and Windows shows no publisher. To sign for Windows, do one step at a time and run
 # tools/sign-windows.ps1 on a PC with the certificate in between:
 #   --step app     builds out/FocusGuard.                         Then sign that folder.
@@ -11,6 +14,8 @@
 # homework-providers.json(.sig). Upload them all to
 # public_html/updates/ on the hosting. The version comes from Directory.Build.props; bump it first.
 set -euo pipefail
+beta=
+if [ "${1:-}" = --beta ]; then beta=1; shift; fi
 step=all
 if [ "${1:-}" = --step ]; then step="${2:?app, setup or feed}"; shift 2; fi
 case "$step" in all|app|setup|feed) ;; *) echo "Unknown step: $step" >&2; exit 1 ;; esac
@@ -19,6 +24,11 @@ notes="${2:-}"
 cd "$(dirname "$0")/.."
 version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
 out=out/release
+if [ "$step" = all ] || [ "$step" = feed ]; then
+  if [ -n "$beta" ]; then [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[1-9][0-9]*$ ]] || { echo "A beta needs a fourth number, such as 0.9.6.1, not $version" >&2; exit 1; }
+  else [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "$version is a beta's number: use --beta" >&2; exit 1; }; fi
+fi
+feed=latest; if [ -n "$beta" ]; then feed=beta; fi
 pub=out/FocusGuard
 zip="FocusGuard-$version.zip"
 setup="FocusGuard-Setup-$version.exe"
@@ -42,14 +52,17 @@ fi
 if [ "$step" = app ] || [ "$step" = setup ]; then echo "Step $step done for $version"; exit; fi
 sha=$(sha256sum "$out/$zip" | cut -d' ' -f1)
 size=$(stat -c %s "$out/$zip")
-python3 - "$version" "$zip" "$sha" "$size" "$notes" > "$out/latest.json" <<'PY'
+python3 - "$version" "$zip" "$sha" "$size" "$notes" "$beta" > "$out/$feed.json" <<'PY'
 import json, sys
-v, z, sha, size, notes = sys.argv[1:]
-print(json.dumps({"version": v, "url": f"https://focusguard.uk/updates/{z}", "sha256": sha, "size": int(size), "notes": notes}, indent=2))
+v, z, sha, size, notes, beta = sys.argv[1:]
+feed = {"version": v, "url": f"https://focusguard.uk/updates/{z}", "sha256": sha, "size": int(size), "notes": notes}
+if beta: feed["channel"] = "beta"
+print(json.dumps(feed, indent=2))
 PY
-openssl dgst -sha256 -sign "$key" -out "$out/latest.json.sig" "$out/latest.json"
-openssl dgst -sha256 -verify <(openssl ec -in "$key" -pubout 2>/dev/null) -signature "$out/latest.json.sig" "$out/latest.json"
+openssl dgst -sha256 -sign "$key" -out "$out/$feed.json.sig" "$out/$feed.json"
+openssl dgst -sha256 -verify <(openssl ec -in "$key" -pubout 2>/dev/null) -signature "$out/$feed.json.sig" "$out/$feed.json"
 # The list of school websites, the app list for sorting new apps (games, video, social) and the list of programs a PC needs and antivirus makers, signed
 # with the same key. Upload with the feed. To change only a list, raise its "version" and use tools/sign-list.sh.
-for list in app-categories known-programs school-sites ai-sites homework-providers; do tools/sign-list.sh "$key" "$list"; done
+# They are the same for everyone, so a beta leaves them alone.
+if [ -z "$beta" ]; then for list in app-categories known-programs school-sites ai-sites homework-providers; do tools/sign-list.sh "$key" "$list"; done; fi
 echo "Release $version ready in $out (Setup: $setup)"

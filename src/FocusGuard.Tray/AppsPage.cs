@@ -14,11 +14,11 @@ internal sealed class AppsPage : UserControl
 
     private readonly Func<IpcRequest, Task<IpcResponse>> _send;
     private readonly Action<bool, string?> _say;
-    private readonly Label _title = new() { Text = "Apps on this PC", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
-    private readonly SearchBox _search = new() { Width = 260 };
+    private readonly Label _title = new() { Text = "Apps on this PC", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = PxPoint(0, 4) };
+    private readonly SearchBox _search = new() { Width = Px(260) };
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
-    private readonly GroupPicker _groups = new() { Width = 150 };
+    private readonly GroupPicker _groups = new() { Width = Px(150) };
     private readonly RulesStrip _rules = new("Rules for apps");
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
     private readonly LineTab _noSuggestion = new("No suggestion");
@@ -30,13 +30,13 @@ internal sealed class AppsPage : UserControl
     private const string NotNeededText = "Not needed?";
     /// <summary>Under the All list: the programs that are never closed are only shown when asked for.</summary>
     private readonly LinkLabel _needed = PlainLink();
-    private readonly Card _selectionBar = new() { Padding = new Padding(16, 12, 12, 12), Margin = new Padding(0, 10, 0, 0), Visible = false };
+    private readonly Card _selectionBar = new() { Padding = PxPad(16, 12, 12, 12), Margin = PxPad(0, 10, 0, 0), Visible = false };
     private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     /// <summary>At the bottom of every view while there is something to accept: the suggestions, then what comes after them.</summary>
     private readonly StepBar _next = new() { Visible = false };
     /// <summary>Above the programs FocusGuard doesn't recognise: whether their names are sent.</summary>
-    private readonly StepBar _names = new() { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
-    private readonly Panel _bars = new() { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 10, 0, 0), Visible = false };
+    private readonly StepBar _names = new() { Dock = DockStyle.Fill, Margin = PxPad(0, 0, 0, 10) };
+    private readonly Panel _bars = new() { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = PxPad(0, 10, 0, 0), Visible = false };
     private readonly TableLayoutPanel _rows = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
     private const int PillsRow = 2, TabsRow = 3, NamesRow = 4, BarRow = 6;
 
@@ -88,10 +88,10 @@ internal sealed class AppsPage : UserControl
         // Title on the left, then the search box, which gives up width first in a narrow window.
         header.Resize += (_, _) =>
         {
-            var gap = 16 * DeviceDpi / 96;
+            var gap = Px(16);
             var width = header.ClientSize.Width;
-            _search.Width = Math.Clamp(width - _title.Right - gap, 120 * DeviceDpi / 96, 260 * DeviceDpi / 96);
-            _search.Location = new Point(width - _search.Width, 4);
+            _search.Width = Math.Clamp(width - _title.Right - gap, Px(120), Px(260));
+            _search.Location = new Point(width - _search.Width, Px(4));
         };
         _rules.Change.Click += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
 
@@ -116,8 +116,8 @@ internal sealed class AppsPage : UserControl
         var lists = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         _needed.AutoSize = false;
         _needed.Dock = DockStyle.Bottom;
-        _needed.Height = 34;
-        _needed.Padding = new Padding(16, 0, 16, 0);
+        _needed.Height = Px(34);
+        _needed.Padding = PxPad(16, 0, 16, 0);
         _needed.TextAlign = ContentAlignment.MiddleLeft;
         _needed.AutoEllipsis = true;
         _needed.Visible = false;
@@ -146,7 +146,7 @@ internal sealed class AppsPage : UserControl
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (lists, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
+                     (header, SizeType.Absolute, Px(50)), (_rules, SizeType.Absolute, Px(56)), (filters, SizeType.Absolute, Px(48)), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (lists, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
                  })
         {
             _rows.RowStyles.Add(new RowStyle(type, size));
@@ -193,7 +193,7 @@ internal sealed class AppsPage : UserControl
         buttons.Controls.AddRange(new Control[] { allow, times, block });
         // No space above or below the buttons, or the bar's padding cuts off their bottom edge.
         buttons.Margin = Padding.Empty;
-        foreach (Control b in buttons.Controls) b.Margin = new Padding(8, 0, 0, 0);
+        foreach (Control b in buttons.Controls) b.Margin = PxPad(8, 0, 0, 0);
         grid.Controls.Add(_selectionText, 0, 0);
         grid.Controls.Add(buttons, 1, 0);
         _selectionBar.Controls.Add(grid);
@@ -514,13 +514,13 @@ internal sealed class AppsPage : UserControl
     /// <summary>The list of groups sits at the right of the filters, or below them where the window is too narrow for both.</summary>
     private void PlaceFilters()
     {
-        if (Width < 50) return;
+        if (Width < Px(50)) return;
         var tight = _pills.Values.Sum(p => p.FullWidth) + _groups.Width > Width;
         foreach (var pill in _pills.Values) pill.Tight = tight;
-        _pillFlow.Location = new Point(0, 6);
+        _pillFlow.Location = PxPoint(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
         _groups.Location = fits ? new Point(Width - _groups.Width, LogicalToDeviceUnits(6)) : new Point(0, LogicalToDeviceUnits(46));
-        SetRow(PillsRow, LogicalToDeviceUnits(fits ? 48 : 88)); // Set after start-up, so not scaled for the display by Windows Forms.
+        SetRow(PillsRow, LogicalToDeviceUnits(fits ? 48 : 88));
     }
 
     // ---------- Changes ----------
@@ -600,12 +600,12 @@ internal sealed class StepBar : Card
 
     public StepBar()
     {
-        Padding = new Padding(16, 8, 12, 8);
+        Padding = PxPad(16, 8, 12, 8);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, BackColor = Theme.CardBg, Margin = Padding.Empty };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(22)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         foreach (var label in new[] { _title, _text })
         {
@@ -649,9 +649,9 @@ internal sealed class StepBar : Card
     /// <summary>Room for the title and for the text, which takes more lines in a narrow window.</summary>
     public int HeightFor(int width)
     {
-        var buttons = (_hasMain ? _main.Width + 6 : 0) + (_hasOther ? _other.Width + 6 : 0);
-        var room = Math.Max(80, width - Padding.Horizontal - buttons - 12);
-        return Math.Max(62, Padding.Vertical + 22 + TextRenderer.MeasureText(_text.Text, _text.Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 6);
+        var buttons = (_hasMain ? _main.Width + Px(6) : 0) + (_hasOther ? _other.Width + Px(6) : 0);
+        var room = Math.Max(Px(80), width - Padding.Horizontal - buttons - Px(12));
+        return Math.Max(Px(62), Padding.Vertical + Px(22) + TextRenderer.MeasureText(_text.Text, _text.Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(6));
     }
 }
 
@@ -664,8 +664,8 @@ internal sealed class LineTab : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         Font = Theme.BodyBold;
-        Height = 34;
-        Margin = new Padding(0, 0, 18, 0);
+        Height = Px(34);
+        Margin = PxPad(0, 0, 18, 0);
         Cursor = Cursors.Hand;
         AccessibleRole = AccessibleRole.PageTab;
         Text = text;
@@ -676,18 +676,18 @@ internal sealed class LineTab : Control
     protected override void OnTextChanged(EventArgs e)
     {
         base.OnTextChanged(e);
-        Width = TextRenderer.MeasureText(Text, Theme.BodyBold).Width + 8;
+        Width = TextRenderer.MeasureText(Text, Theme.BodyBold).Width + Px(8);
         Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(Theme.WindowBg);
-        TextRenderer.DrawText(e.Graphics, Text, _selected ? Theme.BodyBold : Theme.Body, new Rectangle(0, 0, Width, Height - 3), _selected ? Theme.Accent : Theme.TextSecondary,
+        TextRenderer.DrawText(e.Graphics, Text, _selected ? Theme.BodyBold : Theme.Body, new Rectangle(0, 0, Width, Height - Px(3)), _selected ? Theme.Accent : Theme.TextSecondary,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         if (!_selected) return;
         using var line = new SolidBrush(Theme.Accent);
-        e.Graphics.FillRectangle(line, 0, Height - 3, Width, 3);
+        e.Graphics.FillRectangle(line, 0, Height - Px(3), Width, Px(3));
     }
 }
 
@@ -704,7 +704,7 @@ internal sealed class GroupPicker : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         Font = Theme.Body;
-        Height = 32;
+        Height = Px(32);
         Cursor = Cursors.Hand;
         AccessibleRole = AccessibleRole.ComboBox;
         TabStop = true;
@@ -752,7 +752,7 @@ internal sealed class GroupPicker : Control
         foreach (var g in _groups) Add(g.Name, g.Id, _count(g.Id));
         menu.MinimumSize = new Size(Width, 0);
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
-        menu.Show(this, new Point(Width, Height + 2), ToolStripDropDownDirection.BelowLeft);
+        menu.Show(this, new Point(Width, Height + Px(2)), ToolStripDropDownDirection.BelowLeft);
     }
 
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
@@ -764,17 +764,17 @@ internal sealed class GroupPicker : Control
         g.Clear(Theme.WindowBg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var on = _selected is not null;
-        using (var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 6))
+        using (var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Px(6)))
         using (var pen = new Pen(on || Focused ? Theme.Accent : Theme.Border))
         {
             g.FillPath(Brushes.White, path);
             g.DrawPath(pen, path);
         }
         var colour = on ? Theme.Accent : Theme.Text;
-        TextRenderer.DrawText(g, Text, on ? Theme.BodyBold : Theme.Body, new Rectangle(10, 0, Width - 38, Height), colour,
+        TextRenderer.DrawText(g, Text, on ? Theme.BodyBold : Theme.Body, new Rectangle(Px(10), 0, Width - Px(38), Height), colour,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         using var chevron = Theme.Icon(9f);
-        TextRenderer.DrawText(g, Theme.Glyph.ChevronDown, chevron, new Rectangle(Width - 28, 0, 24, Height), on ? Theme.Accent : Theme.TextSecondary,
+        TextRenderer.DrawText(g, Theme.Glyph.ChevronDown, chevron, new Rectangle(Width - Px(28), 0, Px(24), Height), on ? Theme.Accent : Theme.TextSecondary,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 }

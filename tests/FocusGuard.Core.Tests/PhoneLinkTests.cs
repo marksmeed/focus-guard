@@ -145,6 +145,26 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task A_phone_can_ask_for_updates()
+    {
+        var phone = await ConnectAsync();
+        Assert.True(phone.Read("now").TryGetProperty("update", out _)); // How the app knows that this PC can be asked.
+        phone.Send(new { @do = "checkForUpdates", id = "a" });
+        phone.Send(new { @do = "setBetaUpdates", on = true, id = "b" }); // Only at the PC.
+        await _link.StepAsync(default);
+        Assert.Equal(IpcCommands.CheckForUpdates, Assert.Single(_host.Ran).Command);
+    }
+
+    [Fact]
+    public void Downloading_an_update_is_not_news_for_a_phone_every_second()
+    {
+        var host = new FakeHost();
+        string? Update(StatusInfo status) => JsonSerializer.SerializeToElement(PhoneSnapshots.Now(status, host.Config, "SAM-PC", Array.Empty<PhoneSummary>(), "x", Array.Empty<PhoneResult>())).GetProperty("update").GetString();
+        var status = host.Status(DateTimeOffset.Now) with { UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 };
+        Assert.Equal(Update(status), Update(status with { UpdateStatus = "Downloading version 0.9.7… 41%", UpdatePercent = 41 }));
+    }
+
+    [Fact]
     public async Task An_app_is_found_by_its_id()
     {
         var phone = await ConnectAsync();
