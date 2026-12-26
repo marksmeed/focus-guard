@@ -19,7 +19,9 @@ public class SignInsTests
     {
         var tracker = new SignInTracker(null);
         Look(tracker, Now, Sam);
-        Assert.Equal(new[] { new ActivityEntry(Now.AddMinutes(1), ActivityType.SignedIn, "Mum") }, Look(tracker, Now.AddMinutes(1), Sam, Mum));
+        Assert.Empty(Look(tracker, Now.AddMinutes(1).AddSeconds(-10), Sam, Mum));
+        // Noted a little later, with its own time.
+        Assert.Equal(new[] { new ActivityEntry(Now.AddMinutes(1).AddSeconds(-10), ActivityType.SignedIn, "Mum") }, Look(tracker, Now.AddMinutes(1), Sam, Mum));
         Assert.Empty(Look(tracker, Now.AddMinutes(1).AddSeconds(2), Sam, Mum));
         Assert.Empty(Look(tracker, Now.AddMinutes(1).AddSeconds(4), Mum));
         // The time is when they were last seen.
@@ -43,7 +45,7 @@ public class SignInsTests
         var tracker = new SignInTracker(null);
         Look(tracker, Now, Sam);
         var again = Sam with { Since = Now.AddSeconds(1) };
-        var news = Look(tracker, Now.AddSeconds(2), again).Concat(Look(tracker, Now.AddSeconds(4), again));
+        var news = Look(tracker, Now.AddSeconds(2), again).Concat(Look(tracker, Now.AddSeconds(4), again)).Concat(Look(tracker, Now.AddSeconds(12), again));
         Assert.Equal(new[] { ActivityType.SignedOut, ActivityType.SignedIn }, news.OrderBy(e => e.At).Select(e => e.Kind));
     }
 
@@ -52,9 +54,11 @@ public class SignInsTests
     {
         var tracker = new SignInTracker(null);
         Look(tracker, Now);
-        var signedIn = Assert.Single(Look(tracker, Now.AddSeconds(2), Sam));
+        Look(tracker, Now.AddSeconds(2), Sam);
         Look(tracker, Now.AddSeconds(4));
-        Assert.True(Assert.Single(Look(tracker, Now.AddSeconds(6))).At > signedIn.At);
+        var news = Look(tracker, Now.AddSeconds(6));
+        Assert.Equal(new[] { ActivityType.SignedIn, ActivityType.SignedOut }, news.Select(e => e.Kind));
+        Assert.True(news[1].At > news[0].At);
     }
 
     [Fact]
@@ -68,19 +72,62 @@ public class SignInsTests
         var morning = Now.AddHours(16);
         var again = new SignedInPerson(1, "Sam", morning.AddSeconds(-20));
         // Windows' clock is an hour ahead: how long ago it was still counts.
-        var first = tracker.Look(new[] { again with { Since = again.Since.AddHours(1) } }, morning, morning.AddHours(1));
-        Assert.Equal(new ActivityEntry(morning.AddSeconds(-20), ActivityType.SignedIn, "Sam"), Assert.Single(first));
-        var second = tracker.Look(new[] { again with { Since = again.Since.AddHours(1) } }, morning.AddSeconds(2), morning.AddHours(1).AddSeconds(2));
-        Assert.Equal(new ActivityEntry(Now.AddMilliseconds(1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen), Assert.Single(second));
+        List<ActivityEntry> After(int seconds) => tracker.Look(new[] { again with { Since = again.Since.AddHours(1) } }, morning.AddSeconds(seconds), morning.AddHours(1).AddSeconds(seconds));
+        Assert.Empty(After(0));
+        Assert.Equal(new ActivityEntry(Now.AddMilliseconds(1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen), Assert.Single(After(2)));
+        Assert.Equal(new ActivityEntry(morning.AddSeconds(-20), ActivityType.SignedIn, "Sam"), Assert.Single(After(10)));
     }
 
     [Fact]
     public void A_changed_clock_cant_put_signing_in_outside_the_time_nothing_was_looking()
     {
-        SignInTracker After() => new(new(Now, new()));
+        DateTimeOffset NotedAt(DateTimeOffset since, DateTimeOffset at)
+        {
+            var tracker = new SignInTracker(new(Now, new()));
+            Look(tracker, at, Sam with { Since = since });
+            return Assert.Single(Look(tracker, at.AddSeconds(10), Sam with { Since = since })).At;
+        }
         var back = Now.AddHours(1);
-        Assert.Equal(Now, Assert.Single(After().Look(new[] { Sam }, back, back)).At);
-        Assert.Equal(back, Assert.Single(After().Look(new[] { Sam with { Since = back.AddDays(3) } }, back, back)).At);
+        Assert.Equal(Now, NotedAt(Sam.Since, back));
+        Assert.Equal(back, NotedAt(back.AddDays(3), back));
+    }
+
+    [Theory]
+    [InlineData(0, 20, true)]     // Locked from the start.
+    [InlineData(6, 20, true)]     // The lock came a moment after signing in.
+    [InlineData(null, 20, false)] // Never locked.
+    [InlineData(0, 600, false)]   // Signed in long before FocusGuard could look, so they may have locked it themselves.
+    public void Signing_in_that_Windows_may_have_done_by_itself_says_so(int? lockedAfter, int signedInAgo, bool says)
+    {
+        var start = Now.AddHours(11);
+        var tracker = new SignInTracker(new(Now, new()));
+        var sam = Sam with { Since = start.AddSeconds(-signedInAgo) };
+        var news = new List<ActivityEntry>();
+        for (var s = 0; s <= 20; s += 2)
+            news.AddRange(tracker.Look(new[] { sam }, start.AddSeconds(s), start.AddSeconds(s), s >= lockedAfter ? new HashSet<int> { 1 } : new HashSet<int>()));
+        Assert.Equal(new ActivityEntry(sam.Since, ActivityType.SignedIn, "Sam", says ? SignInTracker.ByWindows : null), Assert.Single(news));
+    }
+
+    [Fact]
+    public void Locking_the_screen_later_changes_nothing()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now);
+        Look(tracker, Now.AddSeconds(2), Sam);
+        Assert.Null(Assert.Single(Look(tracker, Now.AddSeconds(12), Sam)).Detail);
+        Assert.Empty(tracker.Look(new[] { Sam }, Now.AddSeconds(14), Now.AddSeconds(14), new HashSet<int> { 1 }));
+    }
+
+    [Fact]
+    public void Someone_not_noted_yet_is_found_again_after_a_restart()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now);
+        var sam = Sam with { Since = Now.AddSeconds(1) };
+        Look(tracker, Now.AddSeconds(2), sam);
+        var after = new SignInTracker(tracker.Notes);
+        Look(after, Now.AddSeconds(20), sam);
+        Assert.Equal(ActivityType.SignedIn, Assert.Single(Look(after, Now.AddSeconds(30), sam)).Kind);
     }
 
     [Fact]

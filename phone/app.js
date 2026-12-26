@@ -658,7 +658,7 @@ function activity() {
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
     canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
-    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests and what you allowed show here.')
+    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or out show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
     reportCard(),
   ];

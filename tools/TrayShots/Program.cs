@@ -344,6 +344,7 @@ internal static class Program
             new(now.AddMinutes(-5), ActivityType.SignedIn, "Sam"),
             new(now.AddMinutes(-7), ActivityType.SignedOut, "Mum"),
             new(now.AddMinutes(-48), ActivityType.SignedIn, "Mum"),
+            new(now.AddMinutes(-95), ActivityType.SignedIn, "Sam", SignInTracker.ByWindows),
             new(now.AddDays(-1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen),
             new(now.AddDays(-1).AddHours(-3), ActivityType.SignedIn, "Sam"),
         };
