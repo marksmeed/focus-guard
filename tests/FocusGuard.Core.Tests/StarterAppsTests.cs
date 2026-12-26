@@ -89,7 +89,7 @@ public class StarterAppsTests
         var at = new DateTimeOffset(2026, 12, 22, 10, 0, 0, TimeSpan.Zero);
         var app = new SeenApp { ExeName = "eguiProxy.exe", DisplayName = "ESET Proxy GUI", Path = @"C:\Program Files\ESET\ESET Security\eguiProxy.exe", Starts = 1 };
         var closed = AppReport.Closed(new[] { app }, new[] { new ActivityEntry(at, ActivityType.Blocked, "eguiProxy", AppReport.CouldNotClose) });
-        var text = AppReport.Build("1", "Windows", new LimiterConfig(), closed, at, _ => null, _ => true, new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard"), Array.Empty<string>());
+        var text = AppReport.Build("1", "Windows", "ESET", new LimiterConfig(), closed, at, _ => null, _ => true, new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard"), Array.Empty<string>());
         Assert.Contains("Tried to close (it stayed open) 1 time", text);
     }
 }

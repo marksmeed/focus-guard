@@ -19,6 +19,10 @@ on:
         description: Only beta versions
         type: boolean
         default: false
+      pcfacts:
+        description: Only the PC's details
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -65,9 +69,28 @@ jobs:
         timeout-minutes: 15
         run: ./tests/windows/skip-learning.ps1
 
+  # On Windows 11, because Windows Server has no list of antivirus.
+  pc-facts:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows || inputs.pcfacts
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Setup -c Release -o out/setup
+      - name: The Windows edition, version and antivirus
+        shell: powershell
+        run: ./tests/windows/pc-facts.ps1 -Build out/FocusGuard -Setup out/setup/FocusGuard-Setup.exe
+
   # On a machine of its own, because it ends with blocking on.
   homework:
-    if: github.event_name != 'workflow_dispatch' || !(inputs.uninstall || inputs.beta)
+    if: github.event_name != 'workflow_dispatch' || !(inputs.uninstall || inputs.beta || inputs.pcfacts)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:

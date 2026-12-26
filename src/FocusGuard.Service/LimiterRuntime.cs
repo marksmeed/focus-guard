@@ -1614,6 +1614,9 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>The antivirus as Windows lists it, in words, or the ones FocusGuard found when Windows has no list.</summary>
+    public string AntivirusNames() => PcFacts.Antivirus(PcFactsReader.Antivirus(), AntivirusInfo.Found.Select(Antivirus.NameOf).ToList());
+
     /// <summary>Notes which antivirus is there now, and tells the parent about any that came or went.</summary>
     public void AntivirusSeen(IReadOnlySet<string> found, IReadOnlySet<string> unsure, DateTimeOffset now)
     {
@@ -1703,7 +1706,7 @@ public sealed class LimiterRuntime
         }
         var closed = AppReport.Closed(apps, _activity.Recent(now - ActivityLog.KeepFor, 5000));
         // Reading signatures can take a while, so not while holding the lock.
-        return AppReport.Build(AppVersion, $"Windows {Environment.OSVersion.Version}", config, closed, now,
+        return AppReport.Build(AppVersion, PcFactsReader.Windows(), AntivirusNames(), config, closed, now,
             p => ProgramFiles.Publisher(p), p => Essentials.IsEssential(p, ProgramFiles.Folders, ProgramFiles.IsOneDrive) || ProgramFiles.IsOwnSetup(p) || ProgramFiles.IsSecuritySoftware(p) || ProgramFiles.StaysOpen(p), ProgramFiles.Folders,
             OperatingSystem.IsWindows() ? config.EnforcedUsers.Concat(Accounts.LocalProfiles().SelectMany(p => new[] { p.Name, p.Folder })) : config.EnforcedUsers,
             apps.Where(p => p.Unchecked).ToList());
