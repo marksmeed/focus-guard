@@ -256,6 +256,10 @@ internal static class Program
         AfterCheck("checked-not-signed-in", 0, false, "handling");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
         showPage.Invoke(form, new object[] { "about" });
+        // No service here, so what it would answer.
+        var showFacts = typeof(ParentForm).GetMethod("ShowPcFacts", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        Wait(300);
+        showFacts.Invoke(form, new object[] { "Windows 11 Home 25H2 (build 26200.7462)", "ESET Security (on), Microsoft Defender Antivirus (off)" });
         SaveWindow("about-lists", form, check: false);
         Check("about-lists", pages["about"]);
         // After "Check lists now": while it looks, and the longest answer.

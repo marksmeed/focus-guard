@@ -175,7 +175,7 @@ public class RunningScanTests
     public void TheReportListsWhatIsWaiting()
     {
         var waiting = new SeenApp { ExeName = "acme.exe", DisplayName = "Acme Tray", Path = Tool, RuleId = "acme", Group = Group.Always, Unchecked = true };
-        var text = AppReport.Build("1", "Windows", Blocking(), Array.Empty<AppReport.ClosedApp>(), DateTimeOffset.UnixEpoch, _ => Signer, _ => false,
+        var text = AppReport.Build("1", "Windows", "ESET", Blocking(), Array.Empty<AppReport.ClosedApp>(), DateTimeOffset.UnixEpoch, _ => Signer, _ => false,
             new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard", @"C:\Program Files"), Array.Empty<string>(), new[] { waiting });
         Assert.Contains("left open until they are sorted: 1", text);
         Assert.Contains("acme.exe (Acme Tray)", text);

@@ -179,6 +179,10 @@ public static class HealthTask
 
     public const string StartupCheckName = "FocusGuard Startup Check";
 
+    /// <summary>Windows' own tool for tasks couldn't be started, so nothing is known about the task.</summary>
+    public const string CouldNotLook = "not looked at";
+    private const int NotStarted = -1;
+
     public static (string What, bool Fixed)? Ensure(ILogger log) => Ensure(HealthCheck, log);
     public static (string What, bool Fixed)? EnsureStartupCheck(ILogger log) => Ensure(StartupCheckJob, log);
 
@@ -190,6 +194,7 @@ public static class HealthTask
     {
         var (code, xml) = Schtasks("/Query", "/TN", job.Name, "/XML");
         string? wrong = null;
+        if (code == NotStarted) return (CouldNotLook, false);
         if (code != 0) wrong = "removed";
         else if (xml.Contains("<Enabled>false</Enabled>", StringComparison.OrdinalIgnoreCase)) wrong = "turned off";
         else if (!xml.Contains($"<Command>{System.Security.SecurityElement.Escape(job.Exe)}</Command>", StringComparison.OrdinalIgnoreCase) ||
@@ -224,14 +229,18 @@ public static class HealthTask
             var info = new ProcessStartInfo("schtasks.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
             foreach (var a in args) info.ArgumentList.Add(a);
             using var p = Process.Start(info);
-            if (p is null) return (-1, "");
+            if (p is null) return (NotStarted, "");
             var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
             p.WaitForExit(30_000);
             return (p.ExitCode, output);
         }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            return (NotStarted, ex.Message);
+        }
         catch (Exception ex)
         {
-            return (-1, ex.Message);
+            return (-2, ex.Message);
         }
     }
 

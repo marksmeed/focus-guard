@@ -198,6 +198,8 @@ public static class CliCommands
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
         Console.WriteLine($"antivirus={string.Join(",", AntivirusService.Look().Found)}"); // On this PC, whatever the program.
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
+        Console.WriteLine($"antivirus listed={PcFacts.Antivirus(PcFactsReader.Antivirus())}");
+        Console.WriteLine($"windows={PcFactsReader.Windows()}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
         Console.WriteLine($"pc maker={ProgramFiles.PcManufacturer ?? "(none)"}; by it={PcMaker.Of(ProgramFiles.PcManufacturer, publisher) ?? "no"}");
         Console.WriteLine($"name={ProgramFiles.OwnName(path) ?? "(none)"}");
