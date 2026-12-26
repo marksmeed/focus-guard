@@ -85,7 +85,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Card _nowRequests = new();
     private readonly Card _gettingStarted = new() { Padding = PxPad(16, 8, 16, 6), Margin = PxPad(0, 0, 0, 12) };
     private readonly LinkLabel _gettingStartedHide = new() { Text = "Hide", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.TextSecondary, ActiveLinkColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-    private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.CardBg };
+    private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, BackColor = Theme.CardBg };
     private RowStyle? _gettingStartedRow;
     private TableLayoutPanel? _nowPage;
     private bool _hasRequests;
@@ -594,6 +594,7 @@ internal sealed class ParentForm : ChromeForm
         gsHeader.Resize += (_, _) => _gettingStartedHide.Location = new Point(gsHeader.ClientSize.Width - _gettingStartedHide.Width, Px(3));
         _gettingStartedHide.LinkClicked += (_, _) => { StartFlags.Add("hidden"); if (_last is not null) ShowGettingStarted(_last); };
         _gettingStarted.Controls.Add(_gettingStartedSteps);
+        _gettingStartedSteps.SizeChanged += (_, _) => { if (_gettingStartedRow is { Height: > 0 }) FitGettingStarted(); };
         _gettingStarted.Controls.Add(gsHeader);
         _gettingStarted.Visible = false;
         var page = Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, Px(104)), (_gettingStarted, SizeType.Absolute, 0),
@@ -645,12 +646,25 @@ internal sealed class ParentForm : ChromeForm
             step.Margin = new Padding(0, LogicalToDeviceUnits(6), LogicalToDeviceUnits(20), 0);
             _gettingStartedSteps.Controls.Add(step);
         }
-        // As tall as its words at any display scaling: the row is set from their real height.
-        var stepHeight = _gettingStartedSteps.Controls.Cast<Control>().Max(c => c.PreferredSize.Height + c.Margin.Vertical);
-        if (_gettingStartedRow is not null)
-            _gettingStartedRow.Height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + stepHeight + LogicalToDeviceUnits(6) + _gettingStarted.Margin.Vertical;
-        FitNowPage();
+        FitGettingStarted();
         _gettingStartedSteps.ResumeLayout();
+    }
+
+    /// <summary>As tall as its words at any display scaling, with the steps on two lines in a narrow window.</summary>
+    private void FitGettingStarted()
+    {
+        if (_gettingStartedRow is not { } row || _gettingStartedSteps.Controls.Count == 0) return;
+        int lines = 1, x = 0, tallest = 0;
+        foreach (Control step in _gettingStartedSteps.Controls)
+        {
+            var size = step.PreferredSize;
+            tallest = Math.Max(tallest, size.Height + step.Margin.Vertical);
+            if (x > 0 && x + size.Width + step.Margin.Horizontal > _gettingStartedSteps.ClientSize.Width) (lines, x) = (lines + 1, 0);
+            x += size.Width + step.Margin.Horizontal;
+        }
+        var height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + lines * tallest + Px(6) + _gettingStarted.Margin.Vertical;
+        if ((int)row.Height != height) row.Height = height;
+        FitNowPage();
     }
 
     /// <summary>
@@ -936,7 +950,7 @@ internal sealed class ParentForm : ChromeForm
     private void FitStatusCard()
     {
         if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid || grid.GetColumnWidths() is not { Length: > 1 } widths) return;
-        _statusSub.MaximumSize = new Size(Math.Max(Px(200), widths[1] - Px(6)), 0);
+        _statusSub.MaximumSize = new Size(Math.Max(Px(60), widths[1] - _statusSub.Margin.Horizontal), 0);
         var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.PreferredSize.Height + l.Margin.Vertical);
         // The title wraps in a narrow window, which its preferred size doesn't show.
         words += Math.Max(0, _statusTitle.Height - _statusTitle.PreferredSize.Height);
@@ -2030,6 +2044,7 @@ internal sealed class ParentForm : ChromeForm
         var info = _groupInfo = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(64), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         info.Controls.Add(_groupSummary);
         info.Controls.Add(_groupApps);
+        info.SizeChanged += (_, _) => FitGroupInfo();
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(44), FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         var delete = new FlatButton("Delete group", FlatButton.Kind.Danger);
@@ -2168,6 +2183,15 @@ internal sealed class ParentForm : ChromeForm
 
     private static int? ChosenLimit(Segmented chooser) => chooser.SelectedValue is int m && m > 0 ? m : null;
 
+    /// <summary>As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.</summary>
+    private void FitGroupInfo()
+    {
+        if (_groupInfo is not { } info) return;
+        foreach (var line in new[] { _groupSummary, _groupApps })
+            line.MaximumSize = new Size(Math.Clamp(info.ClientSize.Width - line.Margin.Horizontal, Px(200), Px(640)), 0);
+        info.Height = Math.Max(Px(64), info.Padding.Vertical + _groupSummary.PreferredSize.Height + _groupSummary.Margin.Vertical + _groupApps.PreferredSize.Height + _groupApps.Margin.Vertical);
+    }
+
     private void UpdateGroupSummary()
     {
         var windows = _grid.GetWindows();
@@ -2190,9 +2214,7 @@ internal sealed class ParentForm : ChromeForm
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.
         if (_groupId == AppGroups.UtilitiesId && AllDayNoLimit) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
-        // As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.
-        if (_groupInfo is { } info)
-            info.Height = Math.Max(Px(64), info.Padding.Vertical + _groupSummary.Height + _groupSummary.Margin.Vertical + _groupApps.Height + _groupApps.Margin.Vertical);
+        FitGroupInfo();
         _usedToday.Text = limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
