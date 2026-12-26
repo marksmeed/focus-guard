@@ -1491,6 +1491,7 @@ internal sealed class ParentForm : ChromeForm
 
     private readonly ToggleSwitch _beta = new() { Anchor = AnchorStyles.Right, AccessibleName = "Get beta versions" };
     private readonly Label _betaHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private Action? _fitAbout;
 
     private async Task SetBetaAsync()
     {
@@ -1546,15 +1547,6 @@ internal sealed class ParentForm : ChromeForm
         upGrid.Controls.Add(betaText, 0, 2);
         upGrid.Controls.Add(_beta, 1, 2);
         updates.Controls.Add(upGrid);
-        // The words wrap at the room there really is beside the button, or the card is sized for fewer lines than they take.
-        void FitWords()
-        {
-            var room = new Size(Math.Max(Px(120), updates.Width - updates.Padding.Horizontal - check.Width - check.Margin.Horizontal - Px(20)), 0);
-            _updateStatus.MaximumSize = _betaHint.MaximumSize = room;
-        }
-        updates.SizeChanged += (_, _) => FitWords();
-        check.SizeChanged += (_, _) => FitWords();
-        FitWords();
 
         // Sized by its text, so nothing is cut off at any scaling.
         var lists = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
@@ -1571,22 +1563,20 @@ internal sealed class ParentForm : ChromeForm
         _listVersions.TextAlign = ContentAlignment.TopRight;
         _listVersions.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         _listsNote.Margin = PxPad(3, 8, 0, 0);
-        _listsNote.MaximumSize = PxSize(590, 0);
         listGrid.Controls.Add(_listNames, 0, 1);
         listGrid.Controls.Add(_listVersions, 1, 1);
         listGrid.Controls.Add(_listsNote, 0, 2);
         listGrid.SetColumnSpan(_listsNote, 2);
         lists.Controls.Add(listGrid);
 
-        var support = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
-        var supGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
+        var support = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        var supGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 1, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         supGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var supText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         supText.Controls.Add(Theme.Label("Help and support", Theme.CardTitle));
         var supHint = Theme.Label("Read the help pages, or email us. The email says which version you have, and nothing about your child or their apps.", Theme.Body, Theme.TextSecondary);
-        supHint.MaximumSize = PxSize(340, 0);
         supText.Controls.Add(supHint);
         var help = new FlatButton("Help pages") { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0) };
         help.Click += (_, _) => OpenLink("https://focusguard.uk/help.html");
@@ -1612,7 +1602,6 @@ internal sealed class ParentForm : ChromeForm
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
-            l.MaximumSize = PxSize(590, 0);
             privacyText.Controls.Add(l);
         }
         privacy.Controls.Add(privacyText);
@@ -1620,14 +1609,37 @@ internal sealed class ParentForm : ChromeForm
         privacy.AutoSizeMode = AutoSizeMode.GrowAndShrink;
 
         var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files. Ready-made website groups: IPFire Domain Blocklist, © IPFire Team, CC BY-SA 4.0.", Theme.Hint, Theme.TextSecondary);
-        credits.MaximumSize = PxSize(610, 0);
         credits.Margin = PxPad(4, 4, 0, 0);
 
-        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (support, SizeType.Absolute, Px(124)),
+        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
-        // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        KeepWordsWhole(page, () => 1170);
+        // The words wrap at the room there really is, beside the buttons too, and the page scrolls as far as its cards need.
+        _fitAbout = () =>
+        {
+            page.SuspendLayout();
+            var wide = Math.Max(Px(300), page.Width - SystemInformation.VerticalScrollBarWidth);
+            var inCard = wide - updates.Padding.Horizontal - Px(6);
+            Size Beside(int most, params Control[] buttons) => new(Math.Min(most, Math.Max(Px(120), inCard - buttons.Sum(b => b.Width + b.Margin.Horizontal) - Px(14))), 0);
+            _updateStatus.MaximumSize = _betaHint.MaximumSize = Beside(int.MaxValue, check);
+            supHint.MaximumSize = Beside(Px(340), help, email);
+            var line = new Size(Math.Min(Px(590), inCard), 0);
+            _listsNote.MaximumSize = line;
+            foreach (var l in privacyText.Controls.OfType<Label>().Skip(1)) l.MaximumSize = line;
+            credits.MaximumSize = new Size(Math.Min(Px(610), wide - Px(8)), 0);
+            var tall = 0;
+            foreach (Control row in page.Controls)
+            {
+                var style = page.RowStyles[page.GetRow(row)];
+                if (style.SizeType == SizeType.Absolute) tall += (int)style.Height;
+                else if (style.SizeType == SizeType.AutoSize) tall += row.GetPreferredSize(new Size(wide - row.Margin.Horizontal, 0)).Height + row.Margin.Vertical;
+            }
+            page.AutoScrollMinSize = new Size(0, tall + Px(12));
+            page.ResumeLayout(true);
+        };
+        page.SizeChanged += (_, _) => _fitAbout();
+        check.SizeChanged += (_, _) => _fitAbout();
+        _fitAbout();
         return page;
     }
 
@@ -1945,6 +1957,7 @@ internal sealed class ParentForm : ChromeForm
         _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {Updates.VersionName(status.AppVersion)}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;
         if (status.UpdatePercent is { } percent) _updateBar.Value = Math.Clamp(percent, 0, 100);
+        _fitAbout?.Invoke();
         if (status.UpdatingTo is { } version && _updatingShown != version)
         {
             _updatingShown = version;
