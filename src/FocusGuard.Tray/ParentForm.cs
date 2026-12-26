@@ -2399,7 +2399,7 @@ internal sealed class ParentForm : ChromeForm
         views.Controls.Add(_historySwitch);
         head.Controls.Add(views);
         head.Controls.Add(_activitySummary);
-        SetActivityFilters("Changed by FocusGuard");
+        SetActivityFilters(0);
         _activity.UndoClicked += async (_, entry) => await UndoAsync(entry);
         _activity.CanOpen = entry => _last is { } status && ActivityPlaces.For(entry, status).Count > 0;
         _activity.EntryClicked += (_, e) => OpenSetting(e.Entry, e.At);
@@ -2413,13 +2413,16 @@ internal sealed class ParentForm : ChromeForm
         head.Controls.Add(_activityFilter);
         head.SizeChanged += (_, _) =>
         {
-            _activityFilter.Width = Math.Clamp(head.ClientSize.Width - Px(2), Px(420), Px(660)); // Narrow windows too.
-            SetActivityFilters("Changed by FocusGuard");
-            if (_activityFilter.NeededWidth > _activityFilter.Width) SetActivityFilters("Changes");
+            _activityFilter.Width = Math.Clamp(head.ClientSize.Width - Px(2), Px(420), Px(720)); // Narrow windows too.
+            for (var shorter = 0; shorter <= 2; shorter++)
+            {
+                SetActivityFilters(shorter);
+                if (_activityFilter.NeededWidth <= _activityFilter.Width) break;
+            }
         };
         // The row's height is worked out before the words wrap, so without another look the filter's bottom edge is cut off.
         _activitySummary.SizeChanged += (_, _) => { if (IsHandleCreated) BeginInvoke(() => head.Parent?.PerformLayout(head, nameof(Bounds))); };
-        _activitySummary.Text = "Apps that were closed, requests for more time and what you allowed. Kept on this PC for 30 days.";
+        _activitySummary.Text = "Apps that were closed, requests for more time, what you allowed, and who signed in or locked the screen. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -2432,14 +2435,14 @@ internal sealed class ParentForm : ChromeForm
         return Rows((head, SizeType.AutoSize, 0), (card, SizeType.Percent, 100), (foot, SizeType.Absolute, Px(52)));
     }
 
-    private readonly Segmented _activityFilter = new() { Width = Px(660), FitWords = true };
+    private readonly Segmented _activityFilter = new() { Width = Px(720), FitWords = true };
 
-    /// <param name="changes">What to call the last one, which is shorter in a narrow window.</param>
-    private void SetActivityFilters(string changes) => _activityFilter.SetItems(new (string, object)[]
+    /// <param name="shorter">0 for all the words, 1 for a shorter last but one, 2 for shorter ones wherever they can be.</param>
+    private void SetActivityFilters(int shorter) => _activityFilter.SetItems(new (string, object)[]
     {
-        ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), ("Apps closed", ActivityFilter.Closed),
-        ("Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
-        (changes, ActivityFilter.Changed),
+        ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), (shorter > 1 ? "Apps" : "Apps closed", ActivityFilter.Closed),
+        (shorter > 1 ? "Sites" : "Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
+        (shorter > 0 ? "Changes" : "Changed by FocusGuard", ActivityFilter.Changed), ("Sign-ins", ActivityFilter.SignIns),
     }, _activityFilter.SelectedValue is ActivityFilter chosen ? (int)chosen : 0);
     private readonly FilterPill _happenedPill = new("What happened") { Selected = true };
     private readonly FilterPill _visitsPill = new("Websites visited");

@@ -95,6 +95,9 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   browsers read it when they start.
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
+- Every account signing in to Windows and out, and locking and unlocking its screen, is noted on the Activity page
+  (`SignInService`). Sleep is only noted when it locks the screen. `signed-in.json` holds who was signed in at the last look, so a
+  restart isn't taken for signing in again.
 - Websites visited, with when and roughly how long they were showing, are kept in `site-visits.jsonl` for 30 days, for the
   parent to read on the Activity page. Names only, never pages, and never sent with a report. A parent can also have the words
   searched for on Google, Bing and YouTube kept (off to start with); nothing else in an address ever is. On unless a parent
