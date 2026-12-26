@@ -80,6 +80,22 @@ public class SchoolLessonsTests
     }
 
     [Fact]
+    public void ItSaysWhyThereIsNoSchoolToday()
+    {
+        var days = SchoolLessons.FromPage(Go, Usual())!;
+        Assert.Null(Card(days, At(12)).NoSchool);
+        Assert.Null(Card(days, At(23)).NoSchool); // Over, but there was school.
+        days[1] = days[1] with { Lessons = new() };
+        Assert.Equal("No lessons today on GO 4 Schools", Card(days, At(12)).NoSchool);
+        days[1] = days[1] with { Closed = true };
+        Assert.Equal("School is closed today", Ipc.Deserialize<LessonsCard>(Ipc.Serialize(Card(days, At(12))))!.NoSchool);
+        Assert.Equal("It’s the weekend", Card(days, At(12, 16)).NoSchool);
+        // Not known is never the same as no school.
+        Assert.Null(Card(days.Where(d => d.Date.Day != 12).ToList(), At(12)).NoSchool);
+        Assert.Null(Card(new(), At(12)).NoSchool);
+    }
+
+    [Fact]
     public void ItReadsToTheEndOfNextWeek()
     {
         var one = SchoolLessons.FromPage(Go, Usual())!;

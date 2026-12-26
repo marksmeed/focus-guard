@@ -4,7 +4,7 @@ name: Pictures of the screens
 # checking the look and for the user guide.
 on:
   pull_request:
-    paths: ['src/FocusGuard.Tray/**', 'src/FocusGuard.Setup/**', 'tests/e2e/screens.ps1', '.github/workflows/screens.yml']
+    paths: ['src/FocusGuard.Tray/**', 'src/FocusGuard.Setup/**', 'tools/TrayShots/**', 'tools/SetupShots/**', 'tests/e2e/screens.ps1', 'tests/e2e/scaled.ps1', '.github/workflows/screens.yml']
   workflow_dispatch:
     inputs:
       show:
@@ -51,4 +51,38 @@ jobs:
         if: always()
         with:
           name: screens
+          path: out/shots
+
+  # Every page and window, Setup's too, on screens where Windows makes everything bigger. 1366 x 768 is a small
+  # laptop, where Windows goes no further than 125%.
+  scaled:
+    name: Screens at ${{ matrix.percent }}% on ${{ matrix.width }} x ${{ matrix.height }}
+    runs-on: windows-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { percent: 100, width: 1920, height: 1080 }
+          - { percent: 125, width: 1920, height: 1080 }
+          - { percent: 125, width: 1366, height: 768 }
+          - { percent: 150, width: 1920, height: 1080 }
+          - { percent: 175, width: 1920, height: 1080 }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Build the programs that draw them
+        shell: pwsh
+        run: |
+          dotnet publish tools/TrayShots -c Release -o out/tools
+          dotnet publish tools/SetupShots -c Release -o out/tools
+      - name: Draw them
+        shell: pwsh
+        run: tests/e2e/scaled.ps1 -Tools out/tools -Out out/shots -Percent ${{ matrix.percent }} -Width ${{ matrix.width }} -Height ${{ matrix.height }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scaled-${{ matrix.percent }}-${{ matrix.height }}
           path: out/shots
