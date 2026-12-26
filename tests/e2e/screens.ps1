@@ -533,6 +533,34 @@ Extra 'holidays' {
 $wide = [Win]::Rect((Window $panel))[2]
 Extra 'holidays-smallest' { [Win]::SetWidth((Window $panel), 760); Start-Sleep 2 }
 [Win]::SetWidth((Window $panel), $wide); Start-Sleep 2
+# A website's own daily limit, typed in and added.
+Extra 'website-limits' {
+    Press $panel 'Website limits'
+    Press $panel 'Website'
+    Keys 'youtube.com'
+    Press $panel 'Add limit'
+    Start-Sleep 2
+    $saved = @((Send @{ command = 'status' }).status.siteLimits)
+    if ($saved.Count -ne 1 -or $saved.name -ne 'YouTube' -or $saved.dailyLimitMinutes -ne 60) { throw "Saved: $($saved | ConvertTo-Json -Compress)" }
+}
+Extra 'website-limits-change' { Press $panel 'Change YouTube' }
+Extra 'website-limits-removed' {
+    Press $panel 'Cancel'
+    Press $panel 'Remove YouTube'
+    Start-Sleep 2
+    if (@((Send @{ command = 'status' }).status.siteLimits).Count -ne 0) { throw 'The limit is still there' }
+}
+# Rewards, turned on with the choices the page starts with.
+Extra 'rewards' {
+    Press $panel 'Rewards'
+    $toggle = $ui::FromHandle((Window $panel)).FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Rewards'))) | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -Last 1
+    $b = $toggle.Current.BoundingRectangle
+    [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+    Start-Sleep 3
+    $saved = (Send @{ command = 'status' }).status.rewards
+    if (-not $saved.on -or $saved.sites -ne 'go4schools.com' -or -not $saved.groupId) { throw "Saved: $($saved | ConvertTo-Json -Compress)" }
+}
+Send @{ command = 'setRewards'; rewards = @{ on = $false } } | Out-Null
 Press $panel 'Now'
 Extra 'now-holiday' { Start-Sleep 4 }
 Extra 'phones' { Press $panel 'Phones' }

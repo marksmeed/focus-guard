@@ -419,6 +419,28 @@ function VideoSeconds { [int](Send @{ command = 'status' }).status.usedToday.vid
 $before = VideoSeconds
 Check 'Playing: a hidden tab uses the daily time' 40 { (VideoSeconds) -ge $before + 10 }
 
+# Rewards and a website's own daily limit, on a website that is always allowed. Somebody is there: a key is pressed now and then.
+function BrowserInFront {
+    $window = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    if ($window) { (New-Object -ComObject WScript.Shell).AppActivate($window.Id) | Out-Null }
+    [Win32.Keys]::Press(0x10, 0x10)
+}
+function Reward { (Send @{ command = 'status' }).status.day.reward }
+Send @{ command = 'setRewards'; rewards = @{ on = $true; sites = @('school.test'); earnMinutes = 5; rewardMinutes = 10; maxMinutesADay = 20; groupId = 'videos' } } | Out-Null
+Check 'Rewards: the child sees them' 5 { (Reward).group -eq 'Videos' }
+Check 'Rewards: time on the page in front counts' 110 { BrowserInFront; (Reward).doneMinutes -ge 1 }
+Send @{ command = 'setSiteLimit'; siteLimit = @{ site = 'school.test'; dailyLimitMinutes = 1 } } | Out-Null
+Check 'Website limit: the page closes once its time is used up' 150 { BrowserInFront; HasTab 'school.test' }
+Shot 'site-limit'
+$limited = (Send @{ command = 'status' }).status.siteLimitsToday | Where-Object site -eq 'school.test'
+Check 'Website limit: other websites stay open' 1 { HasTab 'Song - video.test' }
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = $limited.ruleId; minutes = 10 } | Out-Null
+Check 'Website limit: a parent can give it more time' 40 { HasTab 'Welcome - Real school.test' }
+Send @{ command = 'clearOverrides' } | Out-Null
+Send @{ command = 'removeSiteLimit'; site = 'school.test' } | Out-Null
+Send @{ command = 'setRewards'; rewards = @{ on = $false } } | Out-Null
+Check 'Website limit: without it the website works as before' 40 { Open "http://school.test:$port/"; Start-Sleep 1; HasTab 'Welcome - Real school.test' }
+
 & $browser "--user-data-dir=$userData" "--app=http://video.test:$port/"
 Check 'Web app window: opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
 Start-Sleep 5
