@@ -408,29 +408,32 @@ public sealed class UpdateService : BackgroundService
         _runtime.UpdatingTo = manifest.Version; // Before the pause, so that nothing takes it for one a parent started.
         // Pause the watchdogs so they don't restart the services while the new version swaps the files.
         _runtime.UpdateState(s => s with { MaintenanceUntil = TrustedClock.Now.AddMinutes(10) });
-        ServiceSecurity.Apply(ServiceSecurity.Default, _log);
-
-        var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
-        _log.LogWarning("Installing FocusGuard {Version}; the services will restart", manifest.Version);
-        _runtime.UpdateStatus = $"Installing version {manifest.Version}. FocusGuard will close and open again in about a minute.";
-        // Give the tray a moment to see this and tell the parent what is about to happen.
-        await Task.Delay(TimeSpan.FromSeconds(4), ct);
         try
         {
-            Process.Start(new ProcessStartInfo(newExe)
+            ServiceSecurity.Apply(ServiceSecurity.Default, _log);
+
+            var installDir = AppContext.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar);
+            _log.LogWarning("Installing FocusGuard {Version}; the services will restart", manifest.Version);
+            _runtime.UpdateStatus = $"Installing version {manifest.Version}. FocusGuard will close and open again in about a minute.";
+            // Give the tray a moment to see this and tell the parent what is about to happen.
+            await Task.Delay(TimeSpan.FromSeconds(4), ct);
+            using var installer = Process.Start(new ProcessStartInfo(newExe)
             {
                 ArgumentList = { "apply-update", staging, installDir, reopenParent ? "--open-parent" : "--quiet" },
                 WorkingDirectory = staging,
                 UseShellExecute = false,
                 CreateNoWindow = true,
-            });
+            }) ?? throw new InvalidOperationException("The installer didn't start.");
+            // It stops this service, which ends the wait. One that ends first was ended itself, or gave up.
+            await installer.WaitForExitAsync(ct);
+            throw new InvalidOperationException($"The installer ended without installing anything (exit {installer.ExitCode}).");
         }
-        catch
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            // The installer didn't start: don't leave blocking paused.
+            // The installer didn't start, or did nothing: don't leave blocking paused.
             _runtime.UpdateState(s => s with { MaintenanceUntil = null });
             _runtime.UpdatingTo = null;
-            _runtime.Alert("update-blocked", "FocusGuard", $"The update to version {manifest.Version} couldn't start. Security software may be blocking FocusGuard.", TimeSpan.FromDays(1));
+            _runtime.Alert("update-blocked", "FocusGuard", $"The update to version {manifest.Version} couldn't install. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard, or install the update with Setup from focusguard.uk.", TimeSpan.FromDays(1));
             throw;
         }
         return true;

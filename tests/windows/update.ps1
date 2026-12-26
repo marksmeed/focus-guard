@@ -95,7 +95,14 @@ $mixed = @(Get-ChildItem "$old\files" -Recurse -File -Include *.dll, *.exe | Whe
     $there = Join-Path $installDir $_.FullName.Substring("$old\files".Length + 1)
     (Test-Path $there) -and (Get-FileHash $there).Hash -ne (Get-FileHash $_.FullName).Hash } | ForEach-Object Name)
 Check 'blocked file: no parts of the new version are left' ($mixed.Count -eq 0) ($mixed -join ', ')
-$note = "$(Read-Locked (Join-Path $data 'updates\failed-note.txt'))"
+# From 0.9.4 on, the version that was put back tells the parent when it starts, and deletes the note.
+for ($i = 0; $i -lt 10; $i++) {
+    $told = (Send-FocusGuard @{ command = 'activity'; pin = '4821' }).activity | Where-Object { "$($_.detail)" -match 'FocusGuard\.Tray\.dll' } | Select-Object -First 1
+    $note = if ($told) { "told: $($told.detail)" } else { "$(Read-Locked (Join-Path $data 'updates\failed-note.txt'))" }
+    if ($note) { break }
+    Start-Sleep -Seconds 3
+}
+Write-Host "NOTE  $note"
 Check 'blocked file: the reason is noted' ($note -match 'FocusGuard\.Tray\.dll') $note
 Write-Host (Read-Locked (Join-Path $data 'updates\update.log') | Out-String)
 # Pausing FocusGuard for the next update gives its files their normal permissions again.
