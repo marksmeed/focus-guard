@@ -846,15 +846,17 @@ public class PhoneLinkTests
         Assert.Equal(4, await TellAt(6.2, "It was removed.", again: true));
     }
 
+    private const string Why = "Security software may be stopping it: check its rules for FocusGuard, and put a password on it.";
+
     [Fact]
     public async Task Apps_that_could_not_be_closed_share_one_alert()
     {
         await ConnectWithAlertsAsync("Mum");
-        foreach (var app in new[] { "node", "CCXProcess", "CoreSync" }) _link.Tell($"{app} on SAM-PC", AppReport.CannotCloseAlert, again: false, item: app);
+        foreach (var app in new[] { "node", "CCXProcess", "CoreSync" }) _link.Tell($"{app} on SAM-PC", AppReport.CannotCloseAlert(Why, 5), again: false, item: app);
         _link.Tell("Parent PIN on SAM-PC", "Several wrong PINs were typed.", item: "Parent PIN");
         await _link.StepAsync(default);
         Assert.Equal(2, _relay.Alerts.Count);
-        _link.Tell("node on SAM-PC", AppReport.CannotCloseAlert, again: false, item: "node");
+        _link.Tell("node on SAM-PC", AppReport.CannotCloseAlert(Why, 5), again: false, item: "node");
         await _link.StepAsync(default);
         Assert.Equal(2, _relay.Alerts.Count);
     }
@@ -865,10 +867,10 @@ public class PhoneLinkTests
     [InlineData("a,b,c,d,e", "5 apps stayed open on PC", "closing a, b, c and 2 more.")]
     public void One_alert_names_the_apps_that_stayed_open(string names, string title, string part)
     {
-        var alert = AppReport.CannotCloseSeveral(names.Split(','), "PC");
+        var alert = AppReport.CannotCloseSeveral(names.Split(','), "PC", AppReport.CannotCloseAlert(Why, 5));
         Assert.Equal(title, alert.Title);
         Assert.Contains(part, alert.Body);
-        Assert.True(AppReport.CannotCloseSeveral(Enumerable.Repeat(new string('x', 60), 9).ToList(), "PC").Body.Length <= 200);
+        Assert.True(AppReport.CannotCloseSeveral(Enumerable.Repeat(new string('x', 60), 9).ToList(), "PC", AppReport.CannotCloseAlert(Why, 5)).Body.Length <= 200);
     }
 
     [Fact]

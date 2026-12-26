@@ -126,7 +126,7 @@ public static class PhoneSnapshots
     public static string AppId(string path) =>
         PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
 
-    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false) => new
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null) => new
     {
         pc = pcName,
         child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
@@ -171,6 +171,12 @@ public static class PhoneSnapshots
         phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts, away = p.AwayAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.
         changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },
+        // When it was changes every 10 minutes, which isn't news on its own.
+        check = check is null ? null : new
+        {
+            running = !quiet && check.Running, at = quiet ? null : check.Last?.At, summary = Core.SelfCheck.Summary(check.Last),
+            lines = check.Last is null ? null : Core.SelfCheck.Lines(check.Last).Select(l => new { name = l.Name, ok = l.Ok, said = l.Said }).ToList(),
+        },
         // This week changes every minute, so it is left out when only looking whether there is news.
         weeks = weeks is null ? null : new { @this = quiet ? null : Week(weeks.This), last = Week(weeks.Last) },
         results = results.ToList(),

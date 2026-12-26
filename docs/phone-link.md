@@ -120,6 +120,15 @@ An answer from the relay, even an error, doesn't count as being cut off, and nei
 
 The main service normally sends everything. If it can't start, the guard service sends one alert about that itself (`BackupAlert`). It only reads the list of phones.
 
+### How FocusGuard checks itself
+
+Every 10 minutes the main service starts and closes a copy of its own program that does nothing, replaces a test file in its own folder, and looks whether the guard
+service, the icon by the clock and the website rules are in place and whether focusguard.uk could be reached. `now` holds the result as `check`, and a phone can ask
+for another check (`checkSelfNow`). The child's page doesn't get it. A thing that fails twice in a row is told as an alert.
+
+When something is refused, FocusGuard looks in Windows' logs for Microsoft Defender, a firewall rule or an app rule that stopped it, and says so in the alert.
+Otherwise the alert names the antivirus on the PC. None of this is in reports.
+
 ## How often the PC connects
 
 The PC keeps one connection open to a small Cloudflare Worker (`cloudflare/worker.js`), and so does the phone app while it is on

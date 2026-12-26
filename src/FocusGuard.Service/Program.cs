@@ -11,6 +11,8 @@ using FocusGuard.Service;
 // and one the updater starts from the downloaded copy of a new version:
 //   FocusGuard.Service.exe apply-update <new files folder> <install folder>
 
+if (args.Length > 0 && args[0] == SelfCheckService.WaitArgument && OperatingSystem.IsWindows())
+    return SelfCheckService.Wait();
 if (args.Length > 0 && args[0] != "--role" && OperatingSystem.IsWindows()) Store.OpenLocked = RegistryAccess.OpenFileForBackup;
 if (args.Length > 0 && args[0] == "set-pin")
     return CliCommands.SetPin(args.Skip(1).ToArray());
@@ -24,6 +26,8 @@ if (args.Length > 0 && args[0] == "watch-setup" && OperatingSystem.IsWindows())
     return SetupWatch.Run(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "check-app" && OperatingSystem.IsWindows())
     return CliCommands.CheckApp(args.Skip(1).ToArray());
+if (args.Length > 0 && args[0] == "why-stopped" && OperatingSystem.IsWindows())
+    return CliCommands.WhyStopped();
 if (args.Length > 0 && args[0] == "check-webview" && OperatingSystem.IsWindows())
     return CliCommands.CheckWebView(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "check-process" && OperatingSystem.IsWindows())
@@ -77,6 +81,11 @@ if (role.IsEnforcer)
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ProgramFolderGuard>();
     builder.Services.AddSingleton<UpdateService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<UpdateService>());
+    if (OperatingSystem.IsWindows())
+    {
+        builder.Services.AddSingleton<SelfCheckService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<SelfCheckService>());
+    }
 }
 
 builder.Build().Run();

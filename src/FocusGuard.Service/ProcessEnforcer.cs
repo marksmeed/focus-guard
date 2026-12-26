@@ -393,11 +393,12 @@ public sealed class ProcessEnforcer : BackgroundService
     /// if the tries keep coming, because another program is stopping the close. For a program nobody could close (one Windows
     /// protects, or one already ending) the Activity note still goes, but not the phone alert, since that is nobody's doing.
     /// </summary>
-    private CloseRefusals.Refusal NoteRefused(int processId, string name, DateTimeOffset now, bool canAlert)
+    private CloseRefusals.Refusal NoteRefused(int processId, string name, DateTimeOffset now, bool canAlert, int error)
     {
         var refusal = _refusals.Refused(processId, name, now, canAlert);
         if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
-        if (refusal.Alert) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert, TimeSpan.FromHours(1));
+        // Windows' logs can take a while to read, and the other apps still need closing meanwhile.
+        if (refusal.Alert) _ = Task.Run(() => _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert(_runtime.WhyStopped(), error), TimeSpan.FromHours(1)));
         return refusal;
     }
 
@@ -433,13 +434,13 @@ public sealed class ProcessEnforcer : BackgroundService
         {
             return; // Already exited.
         }
-        catch (System.ComponentModel.Win32Exception)
+        catch (System.ComponentModel.Win32Exception ex)
         {
             // Still noted in Activity, but only alert the parent when it's something that could be closed: not one Windows
             // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
             _refusedNow.Add(process.Id);
             var canClose = !NativeMethods.CannotBeClosedByAnyone(process.Id);
-            var refusal = NoteRefused(process.Id, name, now, canAlert: canClose);
+            var refusal = NoteRefused(process.Id, name, now, canAlert: canClose, ex.NativeErrorCode);
             // Asking the app to close its own window can work even while something else is stopping FocusGuard from closing
             // it, so have the tray in that session try it. Only for an app that could be closed, and never a quiet helper.
             if (!quiet && canClose && _blockingOn)

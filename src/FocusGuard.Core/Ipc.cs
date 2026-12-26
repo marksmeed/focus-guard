@@ -73,6 +73,10 @@ public static class IpcCommands
     /// <summary>Look for newer lists now, without looking for a new version of FocusGuard. Needs the PIN.</summary>
     public const string CheckLists = "checkLists";
     public const string SetBetaUpdates = "setBetaUpdates";
+    /// <summary>How FocusGuard's last check of itself went. Needs the PIN, so a child can't see what they managed to stop.</summary>
+    public const string SelfCheck = "selfCheck";
+    /// <summary>Has FocusGuard check itself now. Needs the PIN.</summary>
+    public const string CheckSelfNow = "checkSelfNow";
     /// <summary>Turn down a request for more time (by its RuleId). Needs the PIN.</summary>
     public const string DeclineRequest = "declineRequest";
     /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
@@ -336,6 +340,8 @@ public sealed record IpcResponse
     public List<SentSite>? SentSites { get; init; }
     /// <summary>For Antivirus, SetAntivirusPassword and AntivirusNewsSeen.</summary>
     public AntivirusInfo? Antivirus { get; init; }
+    /// <summary>For SelfCheck and CheckSelfNow.</summary>
+    public SelfCheckInfo? SelfCheck { get; init; }
     /// <summary>For PcFacts, in words (see <see cref="Core.PcFacts"/>).</summary>
     public string? Windows { get; init; }
     public string? AntivirusNames { get; init; }

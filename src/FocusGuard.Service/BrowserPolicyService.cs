@@ -117,11 +117,13 @@ public sealed class BrowserPolicyService : BackgroundService
         {
             BrowserPolicies.Apply(policy, _log);
             _failingSince = null;
+            _runtime.WebsiteRulesFailing = false;
         }
         catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException or IOException or System.ComponentModel.Win32Exception)
         {
             if (_failingSince is null) _log.LogWarning(ex, "Could not write the website rules");
             _failingSince ??= now;
+            _runtime.WebsiteRulesFailing = now - _failingSince >= GiveUpAfter;
             if (policy.IsNone || now - _failingSince < GiveUpAfter) return;
             CloseBrowsers(childSessions, "Website rules couldn't be put in place, so the browser was closed");
         }

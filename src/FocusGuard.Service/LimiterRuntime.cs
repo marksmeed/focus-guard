@@ -345,6 +345,15 @@ public sealed class LimiterRuntime
     public DateTimeOffset? ListsCheckedAt { get; set; }
     /// <summary>A parent asked for newer lists and the check hasn't finished; and what the last one they asked for found.</summary>
     public bool ListsChecking { get; set; }
+
+    // For the self-check. Null until it has been tried.
+    private volatile SelfCheckInfo _selfCheck = new(null, false);
+    public SelfCheckInfo SelfCheck { get => _selfCheck; set => _selfCheck = value; }
+    /// <summary>Whether the phones' relay could be reached lately. Null without a phone.</summary>
+    public bool? RelayWorks { get; set; }
+    /// <summary>Whether updates or lists could be fetched the last time.</summary>
+    public bool? UpdatesReached { get; set; }
+    public bool WebsiteRulesFailing { get; set; }
     public string? ListsResult { get; set; }
 
     public List<ListInUse> ListsInUse()
@@ -1646,6 +1655,30 @@ public sealed class LimiterRuntime
     {
         get { lock (_gate) return Antivirus.MayBlock((_state.Antivirus ?? new()).Where(a => a.Confirmed).Select(a => a.Id).ToList()); }
     }
+
+    /// <summary>What Windows' logs say stopped FocusGuard lately, as a sentence, or null.</summary>
+    public string? LogSaysWhy()
+    {
+        try { return OperatingSystem.IsWindows() && WindowsLogReader.Newest(_log) is { } found ? WindowsLogs.Describe(found, TrustedClock.Now) : null; }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Could not look in Windows' logs");
+            return null;
+        }
+    }
+
+    /// <summary>What stopped FocusGuard doing something, as far as it can tell, and what a parent can do. Reads Windows' logs, so not while holding a lock.</summary>
+    public string WhyStopped()
+    {
+        if (LogSaysWhy() is { } said) return said;
+        AntivirusNews? came;
+        var now = TrustedClock.Now;
+        lock (_gate) came = _state.AntivirusNews?.LastOrDefault(n => n.Change == AntivirusChange.New && now - n.At < TimeSpan.FromDays(7));
+        return $"{MayBlock}{(came is null ? "" : $" (new here, {LateNews.When(came.At, now)})")} may be stopping it: check its rules for FocusGuard, and put a password on it.";
+    }
+
+    public void AlertStartBlocked() => Alert("start-blocked", "FocusGuard",
+        $"FocusGuard can't start the Windows tools it uses, so it can't update itself. Blocking still works. {WhyStopped()}", TimeSpan.FromHours(12));
 
     /// <summary>A parent says an antivirus has a password, or has none. False when that was already noted.</summary>
     public bool SetAntivirusPassword(string id, bool has)

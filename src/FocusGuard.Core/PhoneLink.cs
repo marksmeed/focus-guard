@@ -30,6 +30,8 @@ public interface IPhoneHost
     void CheckNow() { }
     /// <summary>The relay can be reached again. The PC was online the whole time, so something may have been in the way.</summary>
     void WasCutOff(DateTimeOffset from, DateTimeOffset to) { }
+    /// <summary>How FocusGuard's last check of itself went.</summary>
+    SelfCheckInfo? SelfCheck => null;
     /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
     void PhoneChanged(string phoneName, string what);
     PhoneLinkData LoadLink();
@@ -487,6 +489,7 @@ public sealed class PhoneLink
             case IpcCommands.SetParentLock:
             case IpcCommands.SetPinAtPc:
             case IpcCommands.CheckForUpdates:
+            case IpcCommands.CheckSelfNow:
                 return Run(phone, c, new IpcRequest
                 {
                     Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, EndMinutes = c.EndMinutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin, Code = c.Ask, SeenUpTo = c.SeenUpTo,
@@ -560,7 +563,7 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
         var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);
@@ -652,11 +655,11 @@ public sealed class PhoneLink
             var late = notices.Where(n => now - n.At > LateNews.Late).ToList();
             if (late.Count <= MaxLate) late.Clear();
             // What stops one app from being closed usually stops them all, so those share one alert.
-            foreach (var together in notices.GroupBy(n => late.Contains(n) ? late : n.Item is not null && n.Body == AppReport.CannotCloseAlert ? n.Body : (object)n))
+            foreach (var together in notices.GroupBy(n => late.Contains(n) ? late : n.Item is not null && AppReport.IsCannotClose(n.Body) ? "can't close" : (object)n))
             {
                 var news = together.ToList();
                 var (title, body) = ReferenceEquals(together.Key, late) ? LateNews.Several(news, _host.PcName, now)
-                    : news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName);
+                    : news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName, news[^1].Body);
                 if (!ReferenceEquals(together.Key, late)) body = LateNews.Dated(body, news[^1].At, now);
                 // Each kind has its own place on the phone, so one that hasn't been read isn't replaced by another.
                 await SendAsync(title, body, $"news-{PhoneSnapshots.AppId(title)}", "activity");

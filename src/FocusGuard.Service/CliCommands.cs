@@ -213,6 +213,16 @@ public static class CliCommands
         return 0;
     }
 
+    /// <summary>Says what Windows' logs hold about FocusGuard being stopped in the last week. For working out a problem on a PC.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int WhyStopped()
+    {
+        using var logs = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Debug));
+        var found = WindowsLogReader.Newest(logs.CreateLogger("logs"));
+        Console.WriteLine(found is null ? "stopped=nothing found" : $"stopped={found.By} {WindowsLogs.Describe(found, DateTimeOffset.Now)}");
+        return 0;
+    }
+
     /// <summary>
     /// check-process &lt;process id&gt;: says where Windows thinks a program is and whether its own file is still there.
     /// For testing on a real PC.

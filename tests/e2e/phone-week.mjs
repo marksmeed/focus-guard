@@ -116,6 +116,19 @@ await page.click('[data-key=check-updates]');
 await page.waitForFunction(() => sent.some(s => s.do === 'checkForUpdates'));
 check('The PC is asked to look for updates', true);
 
+const lines = [['Can close programs', false], ['Can start programs', true], ['Can change its own files', true], ['Backup service is running', true], ['Icon by the clock is running', true], ['Website rules are in place', true], ['Can reach focusguard.uk', true], ['Can look for updates', true]]
+  .map(([name, ok]) => ({ name, ok, said: ok ? 'Yes' : 'No' }));
+await open({ ...now, check: { running: false, at: new Date().toISOString(), summary: 'One thing isn’t working.', lines } });
+await page.click('[data-key=tab-settings]');
+await has('How the PC’s check of itself went', 'One thing isn’t working. Checked at', 'Can close programs No', 'Can start programs Yes');
+if (pictures) await page.locator('[data-key=self-check]').screenshot({ path: join(pictures, 'self-check.png') });
+await page.click('[data-key=check-self]');
+await page.waitForFunction(() => sent.some(s => s.do === 'checkSelfNow'));
+check('The PC is asked to check itself', true);
+await open({ ...now, check: { running: true, summary: 'Everything works.', lines: [] } });
+await page.click('[data-key=tab-settings]');
+check('Not asked again while it checks', await page.locator('[data-key=check-self]').isDisabled());
+
 await open(now, '#lastweek/a');
 await has('A late summary opens on last week', '28 December to 3 January');
 await open(now, '#week/a');
@@ -130,6 +143,7 @@ await open({ ...old, phones: [{ ...now.phones[0], week: undefined, away: undefin
 check('An older PC: nothing about the week', !(await text()).includes('This week'));
 await page.click('[data-key=tab-settings]');
 await page.locator('[data-key=change-alerts]').waitFor();
+check('An older PC: nothing about its check', await page.locator('[data-key=self-check]').count() === 0);
 check('An older PC: no switch for the summary', await page.locator('[data-key=week-alerts], [data-key=away-alerts]').count() === 0);
 await browser.close();
 server.close();
