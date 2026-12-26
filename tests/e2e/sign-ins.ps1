@@ -85,6 +85,9 @@ Check 'Signing in again is noted again' 20 { (Noted 'SignedIn').Count -eq 2 }
 SignSamOut
 Check 'And signing out again' 20 { (Noted 'SignedOut').Count -eq 2 }
 
+Check 'In the right order' 1 { "$((Send @{ command = 'activity' }).activity | Where-Object kind -like 'Signed*' | ForEach-Object kind)" -eq 'SignedOut SignedIn SignedOut SignedIn' }
+
 (Send @{ command = 'activity' }).activity | ForEach-Object { Write-Host "ACTIVITY $($_.at) $($_.kind) $($_.itemName) $($_.detail)" }
 if ($failures) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }
 Write-Host 'All sign-in checks passed.'
+exit 0 # Not the code that query session left behind.

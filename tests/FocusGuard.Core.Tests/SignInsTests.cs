@@ -23,7 +23,7 @@ public class SignInsTests
         Assert.Empty(Look(tracker, Now.AddMinutes(1).AddSeconds(2), Sam, Mum));
         Assert.Empty(Look(tracker, Now.AddMinutes(1).AddSeconds(4), Mum));
         // The time is when they were last seen.
-        Assert.Equal(new[] { new ActivityEntry(Now.AddMinutes(1).AddSeconds(2), ActivityType.SignedOut, "Sam") }, Look(tracker, Now.AddMinutes(1).AddSeconds(6), Mum));
+        Assert.Equal(new[] { new ActivityEntry(Now.AddMinutes(1).AddSeconds(2).AddMilliseconds(1), ActivityType.SignedOut, "Sam") }, Look(tracker, Now.AddMinutes(1).AddSeconds(6), Mum));
         Assert.Empty(Look(tracker, Now.AddMinutes(1).AddSeconds(8), Mum));
     }
 
@@ -48,6 +48,16 @@ public class SignInsTests
     }
 
     [Fact]
+    public void Someone_seen_only_once_still_signed_out_after_signing_in()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now);
+        var signedIn = Assert.Single(Look(tracker, Now.AddSeconds(2), Sam));
+        Look(tracker, Now.AddSeconds(4));
+        Assert.True(Assert.Single(Look(tracker, Now.AddSeconds(6))).At > signedIn.At);
+    }
+
+    [Fact]
     public void A_restart_of_FocusGuard_isnt_signing_in_again() =>
         Assert.Empty(Look(new SignInTracker(new(Now, new() { Sam })), Now.AddMinutes(5), Sam));
 
@@ -61,7 +71,7 @@ public class SignInsTests
         var first = tracker.Look(new[] { again with { Since = again.Since.AddHours(1) } }, morning, morning.AddHours(1));
         Assert.Equal(new ActivityEntry(morning.AddSeconds(-20), ActivityType.SignedIn, "Sam"), Assert.Single(first));
         var second = tracker.Look(new[] { again with { Since = again.Since.AddHours(1) } }, morning.AddSeconds(2), morning.AddHours(1).AddSeconds(2));
-        Assert.Equal(new ActivityEntry(Now, ActivityType.SignedOut, "Sam", SignInTracker.AboutThen), Assert.Single(second));
+        Assert.Equal(new ActivityEntry(Now.AddMilliseconds(1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen), Assert.Single(second));
     }
 
     [Fact]

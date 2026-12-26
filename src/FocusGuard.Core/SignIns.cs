@@ -61,7 +61,9 @@ public sealed class SignInTracker
             if (!was.Missed) { _here[key] = was with { Missed = true }; continue; }
             _here.Remove(key);
             var gap = _lookedAt is { } last && last - was.Seen > LongGap;
-            news.Add(new ActivityEntry(was.Seen < now ? was.Seen : now, ActivityType.SignedOut, was.Name, gap ? AboutThen : null));
+            // Just after they were last seen, so it never has the same time as signing in and the list keeps the two in order.
+            var at = was.Seen.AddMilliseconds(1);
+            news.Add(new ActivityEntry(at < now ? at : now, ActivityType.SignedOut, was.Name, gap ? AboutThen : null));
         }
         foreach (var p in people)
         {
