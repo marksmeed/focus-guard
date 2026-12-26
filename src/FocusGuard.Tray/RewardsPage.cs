@@ -94,7 +94,7 @@ internal sealed class RewardsPage : UserControl
 
     public void ShowStatus(StatusInfo status)
     {
-        var plan = status.Rewards;
+        var plan = status.Rewards ?? new RewardPlan();
         _on.Checked = plan.On;
         var state = plan.On ? "Rewards are on" : "Rewards are off";
         if (_state.Text != state) _state.Text = state;

@@ -138,6 +138,16 @@ A parent can set when the child's account can be used, on the Parent panel's **A
   checked, so guesses say nothing. Only a phone can turn it off or back on. For a parent without their phone, **Forgot PIN** still
   works, and a new PIN set that way turns it back on. So does disconnecting the last phone.
 
+## Website limits and rewards
+
+On the Parent panel's **Website limits** page a parent gives a website its own daily time, such as an hour of YouTube, with a different one at weekends.
+It counts as well as the website's other rules. When it's used up the website closes until the next day, and the child can ask for more.
+
+On the **Rewards** page, time spent on the websites a parent chooses, such as GO 4 Schools, earns extra time in one app group. Only the time is
+counted, while the page is in front and in use: nothing is read from the website. There is a most for each day, and a parent says yes to each reward
+unless they choose otherwise. The child starts the time from their own page, that day or the next, and homework mode still comes first.
+Both need the website rules to be on.
+
 ## The child's day and holidays
 
 Clicking the shield icon opens a page with the child's day: the mode, the time left in each group, what changes next, and what a parent can see.
