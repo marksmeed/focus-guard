@@ -47,9 +47,18 @@ public static class Browsers
     /// <summary>A browser that would ignore the website rules.</summary>
     public static bool IsUncontrolled(string exeName) => Others.Contains(exeName);
 
+    /// <summary>
+    /// Website rules work in it. In Firefox too, once FocusGuard has its extension, but it stays one of the browsers that are blocked
+    /// until a parent allows them: an update must not open it by itself.
+    /// </summary>
+    public static bool HasRules(string exeName) => IsControlled(exeName) || (FirefoxRules.Ready && FirefoxRules.IsFirefox(exeName));
+
+    /// <summary>The browsers the rules work in, as a parent reads it.</summary>
+    public static string Named => FirefoxRules.Ready ? "Chrome, Edge, Brave and Firefox" : "Chrome, Edge and Brave";
+
     /// <summary>The names of such browsers that a parent has listed and not blocked, so website rules don't reach everywhere.</summary>
     public static List<string> AllowedOthers(IEnumerable<SeenApp> apps) =>
-        apps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && IsUncontrolled(a.ExeName)).Select(a => a.DisplayName).Distinct().Order(StringComparer.Ordinal).ToList();
+        apps.Where(a => a.RuleId is not null && a.Group != Group.Blocked && IsUncontrolled(a.ExeName) && !HasRules(a.ExeName)).Select(a => a.DisplayName).Distinct().Order(StringComparer.Ordinal).ToList();
 
     public static bool IsControlled(string exeName) => Controlled.Any(b => string.Equals(b.ExeName, exeName, StringComparison.OrdinalIgnoreCase));
 }

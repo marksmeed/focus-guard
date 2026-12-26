@@ -1,0 +1,65 @@
+name: Website rules in Firefox on Windows
+
+# Installs FocusGuard on a real Windows machine and checks the website rules in a real Firefox.
+on:
+  pull_request:
+    paths: ['src/**', 'installer/**', 'extension/firefox/**', 'extension/firefox-signed/**', 'tests/e2e/firefox.ps1', '.github/workflows/firefox.yml']
+  workflow_dispatch:
+
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: firefox-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  firefox:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: rules
+            test: true
+          - name: as released
+            test: false
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish, with the extension as it is here
+        shell: pwsh
+        run: |
+          # Not signed by Mozilla, so only a Firefox that is told to can take it. The empty file makes FocusGuard use it.
+          New-Item -ItemType Directory -Force build-xpi/META-INF | Out-Null
+          Copy-Item -Recurse extension/firefox/* build-xpi/
+          'test' | Set-Content build-xpi/META-INF/mozilla.rsa
+          Remove-Item extension/firefox-signed/firefox.xpi -ErrorAction SilentlyContinue
+          Push-Location build-xpi; & "$env:ProgramFiles\7-Zip\7z.exe" a -tzip ../extension/firefox-signed/firefox.xpi * | Out-Null; Pop-Location
+          # Only a DEBUG build can be told to let Firefox take it.
+          function Publish($to, [string[]] $with) {
+              foreach ($part in 'Service', 'Tray') { dotnet publish "src/FocusGuard.$part" -c Release -o $to @with; if ($LASTEXITCODE) { exit 1 } }
+              Copy-Item installer/*.ps1, installer/*.cmd $to
+          }
+          if ('${{ matrix.test }}' -eq 'false') { Publish out/FocusGuard; exit 0 }
+          Publish out/FocusGuard '-p:DefineConstants=DEBUG'
+          Publish out/newer '-p:DefineConstants=DEBUG', '-p:Version=9.8.0'
+          Publish out/newest '-p:DefineConstants=DEBUG', '-p:Version=9.9.0'
+          Compress-Archive out/newest/* out/payload.zip
+          dotnet publish src/FocusGuard.Setup -c Release -o out/setup "-p:PayloadZip=$PWD/out/payload.zip" -p:Version=9.9.0
+      - name: Install the Firefox for companies
+        shell: pwsh
+        run: |
+          Invoke-WebRequest 'https://download.mozilla.org/?product=firefox-esr-latest-ssl&os=win64&lang=en-GB' -OutFile esr.exe
+          Start-Process -Wait ./esr.exe '/S /InstallDirectoryPath=C:\FirefoxEsr /MaintenanceService=false'
+          Test-Path C:\FirefoxEsr\firefox.exe
+      - name: Check the website rules in Firefox
+        if: matrix.test
+        shell: pwsh
+        run: tests/e2e/firefox.ps1 -Build out/FocusGuard -Newer out/newer -Setup out/setup/FocusGuard-Setup.exe -Firefox C:\FirefoxEsr\firefox.exe
+      - name: Check that the released version takes no other extension
+        if: ${{ !matrix.test }}
+        shell: pwsh
+        run: tests/e2e/firefox.ps1 -Build out/FocusGuard -Released -Firefox C:\FirefoxEsr\firefox.exe

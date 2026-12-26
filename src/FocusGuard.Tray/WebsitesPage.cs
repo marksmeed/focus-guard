@@ -141,7 +141,7 @@ internal sealed class WebsitesPage : UserControl
                     : status.WebsitesOn ? "Chrome is adding the extension. Google searches are blocked until it has."
                     : "AI answers will be off once website rules are on.")) ShowStatus(_status);
         };
-        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", PxPad(0, 0, 4, 8));
+        BrowserCard(_othersBlocked, "Block other browsers", FirefoxRules.Ready ? "Opera and others. Firefox until you allow it" : "Firefox, Opera and others", PxPad(0, 0, 4, 8));
         BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", PxPad(4, 0, 0, 8));
         _othersBlocked.AccessibleName = "Block other browsers";
         _othersBlocked.Toggled += async (_, _) =>
@@ -308,12 +308,12 @@ internal sealed class WebsitesPage : UserControl
         _othersBlocked.Checked = status.OtherBrowsersBlocked;
         _state.Text = status.WebsitesOn ? status.Enabled ? "Website rules are on" : "Website rules are ready" : "Website rules are off";
         _hint.Text = !status.WebsitesOn
-            ? "Look through the list first, then turn this on. Works in Chrome, Edge and Brave." + (Browsers.AllowedOthers(status.SeenApps).Count > 0 ? " " + Others(status) : "")
+            ? $"Look through the list first, then turn this on. Works in {Browsers.Named}." + (Browsers.AllowedOthers(status.SeenApps).Count > 0 ? " " + Others(status) : "")
             : status.SiteListsProblem is { } problem
                 ? problem
             : !status.Enabled
                 ? "Blocking is off, so nothing is blocked yet. Turn blocking on from the Now page."
-                : "Working in Chrome, Edge and Brave. " + Others(status);
+                : $"Working in {Browsers.Named}. " + Others(status);
         _list.SetGroups(status.Groups);
         _list.NewFirst = _filter == 0;
         Fill();
@@ -410,7 +410,7 @@ internal sealed class WebsitesPage : UserControl
         if (others.Count > 0)
             notes.Add($"You have allowed {string.Join(" and ", others)}, where website rules don't work. To limit websites there too, set it to Blocked on the Apps page.");
         else if (!status.OtherBrowsersBlocked && !status.OtherBrowsersFollowWebsites && !UnlistedBlocked(status))
-            notes.Add("Other browsers, such as Firefox, are allowed, and website rules don't work in them. You can block them under Rules for websites.");
+            notes.Add($"Other browsers, such as {(FirefoxRules.Ready ? "Opera" : "Firefox")}, are allowed, and website rules don't work in them. You can block them under Rules for websites.");
         if (on && notes.Count > 0 && MessageBox.Show(this,
                 string.Join("\n\n", notes) + "\n\nTurn website rules on?",
                 "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;

@@ -8,11 +8,15 @@ using FocusGuard.Service;
 //   FocusGuard.Service.exe set-pin <new> [current]
 //   FocusGuard.Service.exe init-config
 //   FocusGuard.Service.exe remove-website-rules   (for uninstalling: also lets stopped apps start with the PC again)
+// one that Firefox starts, as the person using it, to ask about websites (see FirefoxLink):
+//   FocusGuard.Service.exe <path of firefox-link.json> <extension id>
 // and one the updater starts from the downloaded copy of a new version:
 //   FocusGuard.Service.exe apply-update <new files folder> <install folder>
 
 if (args.Length > 0 && args[0] == SelfCheckService.WaitArgument && OperatingSystem.IsWindows())
     return SelfCheckService.Wait();
+if (FirefoxLink.IsStart(args) && OperatingSystem.IsWindows())
+    return FirefoxLinkProgram.Run();
 if (args.Length > 0 && args[0] != "--role" && OperatingSystem.IsWindows()) Store.OpenLocked = RegistryAccess.OpenFileForBackup;
 if (args.Length > 0 && args[0] == "set-pin")
     return CliCommands.SetPin(args.Skip(1).ToArray());
