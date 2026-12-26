@@ -96,6 +96,7 @@ public sealed class UpdateService : BackgroundService
             catch (Exception ex)
             {
                 _log.LogWarning(ex, "Update check failed");
+                if (ex is HttpRequestException or TaskCanceledException) _runtime.NoteUpdatesReached(false);
                 _runtime.UpdateStatus = $"Couldn't check for updates at {DateTime.Now:HH:mm}; will try again later";
                 due = Environment.TickCount64 + (long)TimeSpan.FromHours(1).TotalMilliseconds;
             }
@@ -133,6 +134,7 @@ public sealed class UpdateService : BackgroundService
             await LookAsync("School websites", RefreshSchoolSitesAsync);
             await LookAsync("AI helpers", RefreshAiSitesAsync);
             await LookAsync("Homework websites", RefreshHomeworkProvidersAsync);
+            _runtime.NoteUpdatesReached(missed.Count < 5);
             _runtime.ListsResult = asked ? ListCheck.Result(before, _runtime.ListsInUse(), missed) : null;
         }
         finally
@@ -315,6 +317,7 @@ public sealed class UpdateService : BackgroundService
             _runtime.UpdateStatus = $"Update feed failed its security check at {DateTime.Now:HH:mm}";
             return;
         }
+        _runtime.NoteUpdatesReached(true);
         var (feed, _, serverTime) = signed.Value;
         // The server's time (over HTTPS from our own site) puts FocusGuard's clock right if Windows' clock was changed.
         if (serverTime is { } time) TrustedClock.SetFromServer(time);
@@ -436,7 +439,6 @@ public sealed class UpdateService : BackgroundService
             _runtime.Alert("update-blocked", "FocusGuard", $"The update to version {manifest.Version} couldn't install. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard, or install the update with Setup from focusguard.uk.", TimeSpan.FromDays(1));
             throw;
         }
-        return true;
     }
 
     /// <summary>Keeps the updates folder small: removes earlier zips and unpacked folders (not the backup).</summary>

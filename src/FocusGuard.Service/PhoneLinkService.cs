@@ -43,7 +43,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     }
 
     /// <summary>A parent might not look at Activity for days, so these go to their phones as well.</summary>
-    private void TellProtected(ActivityEntry entry) => _link.Tell($"{entry.ItemName} on {PcName}", entry.Detail?.TrimEnd('.') + ".");
+    private void TellProtected(ActivityEntry entry, bool again, string? kind) => _link.Tell($"{entry.ItemName} on {PcName}", entry.Detail?.TrimEnd('.') + ".", again: again, item: entry.ItemName, kind: kind);
 
     private void CheckNow()
     {
@@ -87,7 +87,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         if (!_link.Active) return;
         using var time = new CancellationTokenSource(within);
         var free = _stepping.Wait(within / 3); // Contact already under way mustn't arrive after the goodbye.
-        try { Task.Run(() => _link.SayGoodbyeAsync(time.Token)).Wait(within); }
+        try { Task.Run(() => _link.SayGoodbyeAsync(time.Token, Removing)).Wait(within); }
         catch (AggregateException ex) { _log.LogInformation(ex.InnerException, "Could not say that this PC is going quiet"); }
         finally { if (free) _stepping.Release(); }
     }
@@ -99,8 +99,10 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         await RunAsync(stoppingToken);
         // Only then: a parent should hear about FocusGuard being stopped any other way, or not coming back after an update.
         if ((OperatingSystem.IsWindows() && ShutdownAwareLifetime.ShuttingDown) ||
-            (_runtime.InMaintenance(TrustedClock.Now) && _runtime.UpdatingTo is null)) SayGoodbye(TimeSpan.FromSeconds(3));
+            Removing) SayGoodbye(TimeSpan.FromSeconds(3));
     }
+
+    private bool Removing => _runtime.InMaintenance(TrustedClock.Now) && _runtime.UpdatingTo is null;
 
     private async Task RunAsync(CancellationToken stoppingToken)
     {
@@ -110,6 +112,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         DateTimeOffset? lastAsk = null;
         var lastOffer = 0;
         var told = false;
+        long? failing = null;
         var lastRound = Environment.TickCount64;
         var lastStep = lastRound - 1000;
         while (!stoppingToken.IsCancellationRequested)
@@ -118,7 +121,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             catch (OperationCanceledException) { break; }
 
             _commands.RemindAboutPinReset(TrustedClock.Now);
-            if (!_link.Active) { wasActive = told = false; _line.Close(); continue; }
+            if (!_link.Active) { wasActive = told = false; _runtime.RelayWorks = null; _line.Close(); continue; }
             var round = Environment.TickCount64;
             // The PC has been asleep, so the line is probably dead without knowing it.
             if (round - lastRound > 30_000) { _line.Close(); due = DateTime.UtcNow; }
@@ -147,6 +150,8 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
                 }
                 finally { _stepping.Release(); }
                 backOff = TimeSpan.FromSeconds(5);
+                failing = null;
+                _runtime.RelayWorks = true;
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -155,6 +160,11 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             catch (Exception ex)
             {
                 _log.LogDebug(ex, "Could not reach the phone relay");
+                // An answer, whatever it says, means that the way there is open.
+                failing = ex is RelayException ? null : failing ?? round;
+                _runtime.RelayWorks = failing is null || round - failing < 180_000; // One slow answer isn't trouble.
+                try { if (!KeepingQuiet) _link.CouldNotReach(online: ex is not RelayException && InternetCheck.Online(_log)); }
+                catch (Exception saving) { _log.LogWarning(saving, "Could not note that the relay can't be reached"); }
                 due = DateTime.UtcNow + backOff;
                 backOff = backOff * 2 > MaxBackOff ? MaxBackOff : backOff * 2;
             }
@@ -176,6 +186,10 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => _commands.SendReportAsync(report, note, email, phone, ct);
     public Task<SitePreview> PreviewAsync(string? rule, string? site) => _runtime.PreviewAsync(rule, site);
     void IPhoneHost.CheckNow() => CheckNow();
+    public SelfCheckInfo? SelfCheck => _runtime.SelfCheck;
+    public void WasCutOff(DateTimeOffset from, DateTimeOffset to) => _runtime.Alert("cut-off", "FocusGuard",
+        $"This PC was online, but FocusGuard couldn't reach focusguard.uk from {LateNews.When(from, to)} to {LateNews.When(to, to)}. " +
+        (_runtime.LogSaysWhy(online: true) ?? $"{_runtime.MayBlock} may have stopped it, or our website was down.") + " Blocking carried on.");
     public void PhoneChanged(string phoneName, string what)
     {
         NoteHadPhone();

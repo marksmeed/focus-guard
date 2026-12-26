@@ -15,12 +15,14 @@ public sealed class Watchdog : BackgroundService
     private readonly ServiceRoles _role;
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<Watchdog> _log;
+    private readonly BackupAlertService? _backup;
 
-    public Watchdog(ServiceRoles role, LimiterRuntime runtime, ILogger<Watchdog> log)
+    public Watchdog(ServiceRoles role, LimiterRuntime runtime, ILogger<Watchdog> log, BackupAlertService? backup = null)
     {
         _role = role;
         _runtime = runtime;
         _log = log;
+        _backup = backup;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -82,8 +84,9 @@ public sealed class Watchdog : BackgroundService
         var recreated = !exists;
 
         using var sc = new ServiceController(partner);
-        if (sc.Status == ServiceControllerStatus.Running) _rulesCleared = false;
-        if (_partnerTrouble.Look(sc.Status == ServiceControllerStatus.Running, TimeSpan.FromMilliseconds(Environment.TickCount64)))
+        var partnerRuns = sc.Status == ServiceControllerStatus.Running;
+        if (partnerRuns) _rulesCleared = false;
+        if (_partnerTrouble.Look(partnerRuns, TimeSpan.FromMilliseconds(Environment.TickCount64)))
         {
             // The main service keeps Windows' list of apps not to open up to date. Without it nobody could lift an entry,
             // so the list goes; the main service writes it again when it is back.
@@ -93,10 +96,13 @@ public sealed class Watchdog : BackgroundService
                 if (AppRulesWindows.TryRemove() is { } why) _log.LogWarning("Could not take the app rules away: {Why}", why);
                 else _rulesCleared = true;
             }
-            _runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
+            if (_runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
                 ? $"Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard."
-                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6)))
+                // Activity is read later, but this arrives while it is still happening.
+                _backup?.Tell($"FocusGuard on {Environment.MachineName}", $"FocusGuard's main service can't start, so nothing is being blocked. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.", "partner-start");
         }
+        if (partnerRuns) _backup?.Over();
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)
         {
             _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);

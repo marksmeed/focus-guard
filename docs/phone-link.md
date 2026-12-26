@@ -62,6 +62,7 @@ name.
 | The latest sealed snapshots | Until replaced |
 | Sealed messages waiting for the PC | 10 minutes |
 | Where to send each phone an alert if its PC goes quiet, and that alert, sealed for the phone | Until replaced, or alerts or blocking are turned off |
+| The same for a PC that said goodbye and isn't heard from for two days | The same, or this alert is turned off |
 | Hashed connection address, for rate limits | About an hour |
 
 It holds no names, email addresses, PINs, rules, app lists or website names.
@@ -71,6 +72,11 @@ It holds no names, email addresses, PINs, rules, app lists or website names.
 The phone sends its push subscription to the PC in a sealed message. The PC encrypts each alert for that phone (RFC 8291) and
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
 The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. Neither the relay nor the push service can read the alert, and the relay doesn't store it or where it goes, except as below.
+
+News about FocusGuard itself (`Alert` and `Protected` in Activity) goes out as it happens. The same words aren't sent to a phone again for 6 hours after it was told,
+except where every time counts, such as Forgot PIN and wrong PINs. Activity still lists each one. Apps that couldn't be closed share one alert.
+The PC sends `activity` just before such an alert. The phone keeps the alerts it is sent for 7 days, at most 50 (`sw.js`), so tapping one shows its words at the top of Activity.
+"Not heard from" alerts are listed there too, because the PC couldn't note them itself.
 
 ### What FocusGuard changed by itself
 
@@ -99,7 +105,30 @@ A laptop can stay half awake with its lid shut. Contact it makes with the screen
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
 - One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
 - The push service keeps it for 24 hours for a phone that is off. If it refuses the alert, the relay tries again an hour later.
+- A PC that said goodbye and then isn't heard from for two days gets another alert (`pc.away`), once for each time away. It says that all is well if the
+  PC has only been off. Each phone can turn it off, for holidays (`setAwayAlerts`). Removing FocusGuard with the PIN takes it away.
 - If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
+
+### When an alert can't be sent
+
+Warnings (Activity's "alert" and "protected" entries) wait in the phone link's file until they have been sent, for a week at most and up to 20 for each phone,
+so a restart doesn't lose them. One sent more than 10 minutes late starts with its time, and more than three late ones share one alert.
+Requests for time still go within 30 minutes or not at all.
+
+When the relay can be reached again after at least 15 minutes in which Windows said the PC was online, the PC tells the parent from when to when it was cut off.
+An answer from the relay, even an error, doesn't count as being cut off, and neither does time asleep.
+
+The main service normally sends everything. If it can't start, the guard service sends one alert about that itself (`BackupAlert`), or says from when to when it was if it could only get through afterwards. It only reads the list of phones.
+
+### How FocusGuard checks itself
+
+Every 10 minutes the main service starts and closes a copy of its own program that does nothing, replaces a test file in its own folder, and looks whether the guard
+service, the icon by the clock and the website rules are in place and whether focusguard.uk could be reached. `now` holds the result as `check`, and a phone can ask
+for another check (`checkSelfNow`). The child's page doesn't get it. A thing that fails twice in a row is told as an alert.
+
+When something is refused, FocusGuard looks in the last 5 minutes of Windows' logs for Microsoft Defender or an app rule that stopped it, and after being cut off for a
+firewall rule against it from the last week, and says so in the alert.
+Otherwise the alert names the antivirus on the PC. None of this is in reports.
 
 ## How often the PC connects
 

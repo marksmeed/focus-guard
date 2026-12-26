@@ -260,6 +260,15 @@ internal static class Program
         var showFacts = typeof(ParentForm).GetMethod("ShowPcFacts", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Wait(300);
         showFacts.Invoke(form, new object[] { "Windows 11 Home 25H2 (build 26200.7462)", "ESET Security (on), Microsoft Defender Antivirus (off)" });
+        var showSelf = typeof(ParentForm).GetMethod("ShowSelfCheck", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        SelfCheckInfo Self(bool running, params string[] wrong) => new(new SelfCheckResult(DateTimeOffset.Now, new[] { SelfCheck.Start, SelfCheck.Close, SelfCheck.Files, SelfCheck.Guard, SelfCheck.Icon, SelfCheck.Rules, SelfCheck.Website, SelfCheck.Updates }
+            .Select(id => new SelfCheckItem(id, !wrong.Contains(id))).ToList()), running);
+        showSelf.Invoke(form, new object[] { Self(false, SelfCheck.Close, SelfCheck.Files) });
+        SaveWindow("about-self-check-wrong", form, check: false);
+        Check("about-self-check-wrong", pages["about"]);
+        showSelf.Invoke(form, new object[] { Self(true) });
+        SaveWindow("about-self-check-running", form, check: false);
+        showSelf.Invoke(form, new object[] { Self(false) });
         SaveWindow("about-lists", form, check: false);
         Check("about-lists", pages["about"]);
         // After "Check lists now": while it looks, and the longest answer.

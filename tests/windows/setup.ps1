@@ -54,6 +54,24 @@ function Invoke-Setup([string] $method, [object[]] $arguments, [string] $hangAt 
 }
 function Test-Running { @(Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue | Where-Object Status -eq 'Running').Count -eq 2 }
 function Get-Ids { @(Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | ForEach-Object Id | Sort-Object) }
+function Send-FocusGuard([string] $command) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $writer.WriteLine((@{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress))
+        $line = (New-Object System.IO.StreamReader($pipe)).ReadLine()
+        if ($line) { return $line | ConvertFrom-Json } # Nothing, when the request is dropped.
+    } finally { $pipe.Dispose() }
+}
+# Which of the two saved copies of the settings an administrator can open.
+function Get-OpenCopies {
+    @('SOFTWARE\FocusGuard\Settings', 'SOFTWARE\FocusGuardRecovery' | Where-Object {
+        try { $key = [Microsoft.Win32.Registry]::LocalMachine.OpenSubKey($_); if ($key) { $key.Dispose(); $true } else { $false } }
+        catch [Security.SecurityException] { $false }
+    })
+}
+function Test-Copies { $type.GetMethod('SettingsCopyExists', $all).Invoke($null, @()) }
 
 $options = [Activator]::CreateInstance($assembly.GetType('FocusGuard.Setup.InstallOptions', $true), $all, $null, [object[]]($pin, $null, $false, $true, $null, $false, $false), $null)
 
@@ -80,6 +98,8 @@ $took = [int]((Get-Date) - $began).TotalSeconds
 Check 'and in a few minutes, well inside the pause' ($took -lt 240) "$took s"
 $after = Get-Ids
 Check 'nothing that hung is left' ($after.Count -eq 2 -and -not ($after | Where-Object { $_ -in $before })) "before $before, after $after"
+Start-Sleep 10
+Check 'the copies of the settings are locked after the update' ((Test-Copies) -and @(Get-OpenCopies).Count -eq 0) "open: $(Get-OpenCopies)"
 Start-Sleep 60
 
 # ---- Removing while both services hang
@@ -89,17 +109,40 @@ Check 'FocusGuard is removed although it hangs' ($why -eq '' -and -not (Test-Pat
 Start-Sleep 10
 Check 'no service and no program is left' (-not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and (Get-Ids).Count -eq 0) "$(Get-Ids)"
 
+Check 'no copy of the settings is left' (-not (Test-Copies))
+Check 'and Setup sees a PC without FocusGuard' ("$($type.GetMethod('DetectState', $all).Invoke($null, @()))" -eq 'Fresh')
+
+# ---- Installing again asks for no old PIN
+$firstPin = $pin
+$pin = '7395'
+$options = [Activator]::CreateInstance($assembly.GetType('FocusGuard.Setup.InstallOptions', $true), $all, $null, [object[]]($pin, $null, $false, $true, $null, $false, $false), $null)
+$why = Invoke-Setup 'Install' @($options, $false)
+Check 'it installs again with a new PIN' ($why -eq '' -and (Test-Running)) $why
+Start-Sleep 30
+
+# ---- A pause goes on when Windows starts the service again
+function Get-ServiceId { [int](Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId }
+$reply = Send-FocusGuard 'maintenance'
+Check 'the pause opens the copies of the settings' ($reply.ok -and @(Get-OpenCopies).Count -eq 2) "open: $(Get-OpenCopies)"
+$first = Get-ServiceId
+& powershell.exe -NoProfile -Command "[Diagnostics.Process]::EnterDebugMode(); Stop-Process -Id $first -Force"
+$second = 0
+for ($i = 0; $i -lt 60 -and ($second -eq 0 -or $second -eq $first); $i++) { Start-Sleep 1; $second = Get-ServiceId }
+Check 'Windows starts the service again' ($second -ne 0 -and $second -ne $first) "$first, then $second"
+Start-Sleep 10
+Check 'it is still paused' ($null -ne (Send-FocusGuard 'status').status.maintenanceUntil)
+Check 'and the copies are still open' (@(Get-OpenCopies).Count -eq 2) "open: $(Get-OpenCopies)"
+Send-FocusGuard 'endMaintenance' | Out-Null
+Start-Sleep 3
+Check 'they are locked when the pause ends' ((Test-Copies) -and @(Get-OpenCopies).Count -eq 0) "open: $(Get-OpenCopies)"
+
+$why = Invoke-Setup 'Uninstall' @($firstPin, $false)
+Check 'the old PIN is refused' ($why -ne '' -and (Test-Running)) $why
+$why = Invoke-Setup 'Uninstall' @($pin, $false)
+Check 'and the new one removes it' ($why -eq '' -and -not (Test-Path $program)) $why
+$pin = $firstPin
+
 # ---- The live version can't start Windows' own tools. Up to 0.9.5 it then pauses without an answer.
-function Send-FocusGuard([string] $command) {
-    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
-    $pipe.Connect(5000)
-    try {
-        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
-        $writer.WriteLine((@{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress))
-        $line = (New-Object System.IO.StreamReader($pipe)).ReadLine()
-        if ($line) { return $line | ConvertFrom-Json } # Nothing, when the request is dropped.
-    } finally { $pipe.Dispose() }
-}
 function Invoke-AsSystem([string] $script, [scriptblock] $done) {
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command `"$script`""
     Register-ScheduledTask -TaskName 'FgAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
@@ -116,9 +159,6 @@ function Block-Tools {
     Invoke-AsSystem $script $there
     return (& $there)
 }
-# A service that Windows starts again in the middle of a removal locks its copy of the settings, so the removal above
-# can leave that. The next install has to start without it.
-Invoke-AsSystem "Remove-Item 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -Recurse -Force -ErrorAction SilentlyContinue; Set-Content C:\fgcleared.txt x" { Test-Path C:\fgcleared.txt }
 $live = 'C:\fglive'
 Expand-Archive live/live.zip $live -Force
 Push-Location $live

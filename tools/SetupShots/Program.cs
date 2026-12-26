@@ -89,6 +89,12 @@ internal static class Program
         Shot("setup-again-pin", "Pin");
         Shot("setup-again-updating", "Working");
         Shot("setup-again-done", "Finished");
+        Field<ChoiceCard>("_doRemove").Selected = true;
+        Set("_notDeleted", true);
+        Set("_resultText", SetupForm.Removed(new() { Installer.InstallDir, Installer.DataDir }, settingsLeft: true, keep: false));
+        Shot("setup-removed-left", "Finished");
+        Field<ChoiceCard>("_doRemove").Selected = false;
+        Set("_notDeleted", false);
         Set("_state", PcState.SettingsKept);
         Shot("setup-kept", "Welcome");
         Shot("setup-kept-pin", "Pin");
