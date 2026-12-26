@@ -33,7 +33,7 @@ jobs:
           $code = $LASTEXITCODE
           Write-Host "SHOT pctime $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime.png')))"
           Write-Host "SHOT pctime-narrow $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime-narrow.png')))"
-          foreach ($name in 'activity-sign-ins', 'activity-sign-ins-narrow') { Write-Host "SHOT $name $([Convert]::ToBase64String([IO.File]::ReadAllBytes("out/pictures/$name.png")))" }
+          foreach ($name in 'activity-sign-ins', 'activity-sign-ins-narrow', 'about-self-check-wrong', 'about-self-check-running', 'about-beta-narrow') { Write-Host "SHOT $name $([Convert]::ToBase64String([IO.File]::ReadAllBytes("out/pictures/$name.png")))" }
           exit $code
       - name: Check the PC's hours
         shell: pwsh
