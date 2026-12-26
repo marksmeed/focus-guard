@@ -460,6 +460,7 @@ Extra 'homework-list-off' { Press $panel 'Homework list' }
 Extra 'homework-list' {
     Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'sparxmaths'; day = 3 } } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'googleclassroom' } } | Out-Null
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
@@ -478,7 +479,7 @@ Extra 'homework-list-children' {
     $list = (Send @{ command = 'status' }).status.homeworkToDo
     $ben = $list.children | Where-Object name -eq 'Ben'
     $websites = @($list.sources | Where-Object child -eq $ben.id)
-    if (@($list.children).Count -ne 2 -or $websites.Count -ne 2) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
+    if (@($list.children).Count -ne 2 -or $websites.Count -ne 3) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
 }
 # Their page opens on them, and the panel locks, as they may sit down to sign in.
 $yourDay = "FocusGuard $([char]0x2013) Your day"
@@ -593,6 +594,7 @@ Send @{ command = 'clearOverrides' } | Out-Null
 Extra 'day-homework-list-sign-in' {
     Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'sparxmaths'; day = 3 } } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'googleclassroom' } } | Out-Null
     $script:source = (Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } }).status.homeworkToDo.sources | Where-Object { $_.provider.id -eq 'go4schools' }
     Start-Sleep 5
 } $day

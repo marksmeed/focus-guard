@@ -1,6 +1,6 @@
 {
   "kind": "homework-providers",
-  "version": 2,
+  "version": 3,
   "providers": [
     {
       "id": "go4schools",
@@ -45,6 +45,13 @@
       "subject": "Maths",
       "start": "https://maths.sparx-learning.com/",
       "addresses": ["maths.sparx-learning.com"]
+    },
+    {
+      "id": "googleclassroom",
+      "name": "Google Classroom",
+      "kind": "link",
+      "start": "https://classroom.google.com/",
+      "addresses": ["classroom.google.com"]
     }
   ]
 }
