@@ -1277,6 +1277,9 @@ public sealed class LimiterRuntime
         }
     }
 
+    /// <summary>How "Stop blocked apps from opening" is going, set by <see cref="AppRulesService"/>.</summary>
+    public volatile string AppRulesNote = "";
+
     public RuleEngine CreateEngine(DateTimeOffset now)
     {
         lock (_gate)
@@ -2097,6 +2100,7 @@ public sealed class LimiterRuntime
                 SiteHistoryTold = _config.SiteHistoryTold,
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
+                StopAppsOpening = _config.StopAppsOpening,
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 LimitToday = _config.Groups.Where(g => engine.LimitToday(g, now) is not null).ToDictionary(g => g.Id, g => engine.LimitToday(g, now)!.Value),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,

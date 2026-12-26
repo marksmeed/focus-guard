@@ -1,0 +1,37 @@
+name: App rules
+
+# With "Stop blocked apps from opening" on, Windows itself refuses to start an app FocusGuard has closed, until it is
+# allowed again. Checks that, and that nothing of it is left when it is turned off, paused or uninstalled.
+on:
+  pull_request:
+    paths: ['src/**', 'installer/**', 'tests/windows/app-rules.ps1', '.github/workflows/app-rules.yml']
+  workflow_dispatch:
+
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: app-rules-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  app-rules:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: App rules
+        shell: pwsh
+        timeout-minutes: 22
+        run: tests/windows/app-rules.ps1 -Build out/FocusGuard

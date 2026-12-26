@@ -147,6 +147,9 @@ public static class IpcCommands
     public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
     public const string SetStartup = "setStartup";
+    /// <summary>Turns "Stop blocked apps from opening" on or off (<see cref="IpcRequest.Enabled"/>).</summary>
+    public const string SetAppRules = "setAppRules";
+    public const string AppRulesNote = "appRulesNote";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
@@ -369,6 +372,8 @@ public sealed record IpcResponse
     /// <summary>For PcFacts, in words (see <see cref="Core.PcFacts"/>).</summary>
     public string? Windows { get; init; }
     public string? AntivirusNames { get; init; }
+    /// <summary>How "Stop blocked apps from opening" is going on this PC, in words for a parent. Only given with the PIN.</summary>
+    public string? AppRulesNote { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 
@@ -521,6 +526,9 @@ public sealed record StatusInfo
     public bool StopStartupApps { get; init; }
     /// <summary>The names of the apps stopped that way.</summary>
     public List<string> StartupStopped { get; init; } = new();
+
+    /// <summary>Windows itself refuses to open an app FocusGuard has closed (see <see cref="AppRules"/>).</summary>
+    public bool StopAppsOpening { get; init; }
 
     /// <summary>True for something always allowed, by itself or because its app group is.</summary>
     public bool IsAlways(Group group, string? groupId) =>
