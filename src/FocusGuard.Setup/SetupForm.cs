@@ -766,13 +766,16 @@ internal sealed class SetupForm : Form
             });
             _notDeleted = installer.NotDeleted.Count > 0;
             foreach (var (row, starts) in _checklist)
-                row.Status = installer.NotDeleted.Contains(starts[0].StartsWith("Deleting the program") ? Installer.InstallDir : starts[0].StartsWith("Deleting your") ? Installer.DataDir : "")
+                row.Status = installer.SettingsLeft && starts[0].StartsWith("Deleting your") ||
+                    installer.NotDeleted.Contains(starts[0].StartsWith("Deleting the program") ? Installer.InstallDir : starts[0].StartsWith("Deleting your") ? Installer.DataDir : "")
                     ? CheckRow.State.Failed : CheckRow.State.Done;
             _progress.Value = 100;
             _failed = false;
+            var left = installer.SettingsLeft ? " Windows wouldn’t delete a copy of its settings, so if you install FocusGuard again, it asks for the PIN you have now." : "";
             _resultText = removing
                 ? installer.NotDeleted.Count > 0
-                    ? $"FocusGuard has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", installer.NotDeleted)}. Restart the PC, then delete {(installer.NotDeleted.Count == 1 ? "that folder" : "those folders")} yourself."
+                    ? $"FocusGuard has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", installer.NotDeleted)}. Restart the PC, then delete {(installer.NotDeleted.Count == 1 ? "that folder" : "those folders")} yourself.{left}"
+                    : installer.SettingsLeft ? "FocusGuard has been removed." + left
                     : keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed."
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."

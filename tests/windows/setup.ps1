@@ -89,6 +89,22 @@ Check 'FocusGuard is removed although it hangs' ($why -eq '' -and -not (Test-Pat
 Start-Sleep 10
 Check 'no service and no program is left' (-not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and (Get-Ids).Count -eq 0) "$(Get-Ids)"
 
+Check 'no copy of the settings is left' (-not $type.GetMethod('SettingsCopyExists', $all).Invoke($null, @()))
+Check 'and Setup sees a PC without FocusGuard' ("$($type.GetMethod('DetectState', $all).Invoke($null, @()))" -eq 'Fresh')
+
+# ---- Installing again asks for no old PIN
+$firstPin = $pin
+$pin = '7395'
+$options = [Activator]::CreateInstance($assembly.GetType('FocusGuard.Setup.InstallOptions', $true), $all, $null, [object[]]($pin, $null, $false, $true, $null, $false, $false), $null)
+$why = Invoke-Setup 'Install' @($options, $false)
+Check 'it installs again with a new PIN' ($why -eq '' -and (Test-Running)) $why
+Start-Sleep 30
+$why = Invoke-Setup 'Uninstall' @($firstPin, $false)
+Check 'the old PIN is refused' ($why -ne '' -and (Test-Running)) $why
+$why = Invoke-Setup 'Uninstall' @($pin, $false)
+Check 'and the new one removes it' ($why -eq '' -and -not (Test-Path $program)) $why
+$pin = $firstPin
+
 # ---- The live version can't start Windows' own tools. Up to 0.9.5 it then pauses without an answer.
 function Send-FocusGuard([string] $command) {
     $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
@@ -116,9 +132,6 @@ function Block-Tools {
     Invoke-AsSystem $script $there
     return (& $there)
 }
-# A service that Windows starts again in the middle of a removal locks its copy of the settings, so the removal above
-# can leave that. The next install has to start without it.
-Invoke-AsSystem "Remove-Item 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -Recurse -Force -ErrorAction SilentlyContinue; Set-Content C:\fgcleared.txt x" { Test-Path C:\fgcleared.txt }
 $live = 'C:\fglive'
 Expand-Archive live/live.zip $live -Force
 Push-Location $live

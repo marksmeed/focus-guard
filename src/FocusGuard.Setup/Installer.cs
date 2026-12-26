@@ -733,6 +733,7 @@ internal sealed class Installer
                 }
                 catch (Exception) { /* not there, or not allowed */ }
             }
+            SettingsLeft = SettingsCopyExists();
         }
         DeleteHomeworkSignIns();
         // The services' Safe Mode entries go whether or not settings are kept.
@@ -758,6 +759,7 @@ internal sealed class Installer
         }
         catch (Exception) { /* not there, or not allowed */ }
         if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
+        else if (SettingsLeft) Step("FocusGuard has been removed, but Windows wouldn't delete a copy of its settings.");
         else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
     }
 
@@ -1054,6 +1056,8 @@ internal sealed class Installer
 
     /// <summary>Folders that Windows wouldn't delete while removing FocusGuard.</summary>
     public List<string> NotDeleted { get; } = new();
+    /// <summary>A protected copy of the settings is still there after a removal that should have deleted it.</summary>
+    public bool SettingsLeft { get; private set; }
 
     private void DeleteOrNote(string dir)
     {
