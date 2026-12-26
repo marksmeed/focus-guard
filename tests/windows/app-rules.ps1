@@ -84,7 +84,7 @@ Check 'the Parent panel names it' ((Note) -like '*blocked*') (Note)
 $open = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut); $open.Connect(10000)
 $w = New-Object System.IO.StreamWriter($open); $w.AutoFlush = $true; $w.WriteLine('{"command":"status"}')
 $plain = (New-Object System.IO.StreamReader($open)).ReadLine(); $open.Dispose()
-Check 'without the PIN nothing says which apps or how it is going' ($plain -notlike '*blocked*' -and $plain -notlike '*appRulesNote*')
+Check 'without the PIN nothing says how it is going' ($plain -like '*stopAppsOpening*' -and $plain -notlike '*appRulesNote*' -and $plain -notlike "*Windows won't open*")
 Start-Sleep 3
 $activity = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*Windows didn't let it open*" }
 Check 'Activity says Windows refused it' ($null -ne $activity) "$(@($activity).Count) entries"
