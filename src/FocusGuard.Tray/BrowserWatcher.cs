@@ -105,6 +105,8 @@ internal sealed class BrowserWatcher : IDisposable
         var background = windows.Where(w => w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_marks.Values.Select(m => m.Page)).Distinct().ToList();
         var unreadable = windows.Where(w => _states[w.Handle] is var s && s.Unread >= (s.Frozen ? FrozenLimit : UnreadLimit)).Select(w => w.ProcessId).Distinct().ToList();
         var searches = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Search).OfType<SiteSearch>().Distinct().ToList();
+        _front = BrowserWindows.InUse(NobodyThere);
+        _pageInUse = _front is { } front && windows.Any(w => w.Handle == front.Handle && !w.Minimised) ? _states[front.Handle].Page : null;
         var response = Ask(showing, background, unreadable, searches);
         if (!response.Ok) return true;
         if (response.Verdicts is null) return false;
@@ -128,13 +130,19 @@ internal sealed class BrowserWatcher : IDisposable
     private long _startedLookAt;
     private TimeSpan? _sinceLook;
 
+    /// <summary>After this long without the mouse or keyboard, nobody is taken to be using the page in front.</summary>
+    private static readonly TimeSpan NobodyThere = TimeSpan.FromMinutes(3);
+    private (IntPtr Handle, int ProcessId)? _front;
+    /// <summary>The page in the window in front, while somebody is there. Time for rewards is counted from this.</summary>
+    private string? _pageInUse;
+
     private void CountUnread(WindowState state, bool unread) =>
         state.Unread = unread && _sinceLook is { } time ? state.Unread + time : TimeSpan.Zero;
 
     private IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null, List<SiteSearch>? searches = null) =>
         PipeClient.SendAsync(new IpcRequest
         {
-            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, ScreenLocked = !BrowserWindows.DesktopShowing(), Extensions = ExtensionNames(showing.Concat(background)),
+            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, PageInUse = _pageInUse, FrontProcess = _front?.ProcessId, ScreenLocked = !BrowserWindows.DesktopShowing(), Extensions = ExtensionNames(showing.Concat(background)),
         }).GetAwaiter().GetResult();
 
     private readonly Dictionary<string, DateTime> _extensionsLookedFor = new();

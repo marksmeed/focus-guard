@@ -142,6 +142,41 @@ check('Not now still turns it down', s.do === 'declineRequest' && s.rule === 'sp
 await again({ rule: 'minecraft', name: 'Minecraft', minutes: 30, at: at(0) });
 await minecraft.waitFor();
 check('Once answered, the next request starts at what was asked for', await chosen(minecraft) === '30m', await minecraft.innerText());
+
+// Extra time for revision: the child starts it, so a yes doesn't say when it ends.
+await again({ rule: 'reward:games', name: 'Games for 1 hour of revision', minutes: 20, at: at(1) });
+const reward = card('Sam earned 20 min of Games for 1 hour of revision');
+await reward.waitFor();
+await reward.scrollIntoViewIfNeeded();
+await picture('reward-request');
+await reward.locator('.primary').click();
+await gone(reward);
+s = await last();
+check('A reward is allowed like any other request', s.do === 'startOverride' && s.minutes === 20 && s.rule === 'reward:games', s);
+const told = await page.waitForSelector('text=Sam can start their 20 min when they like', { timeout: 5000 }).catch(() => null);
+check('It says the child can start it', told !== null, await page.locator('body').innerText());
+
+// Websites with a limit of their own, and the revision done so far, on the first page.
+await page.evaluate(async () => {
+  const db = await new Promise(done => { const r = indexedDB.open('focusguard'); r.onsuccess = () => done(r.result); });
+  const store = () => db.transaction('pcs', 'readwrite').objectStore('pcs');
+  const pc = await new Promise(done => { const r = store().get('a'); r.onsuccess = () => done(r.result); });
+  Object.assign(pc.data.now, { requests: [], groups: [{ id: 'games', name: 'Games', limit: 120, used: 40 }], siteLimits: [{ name: 'YouTube', limit: 60, used: 25 }, { name: 'Reddit', limit: 30, used: 31 }],
+    reward: { group: 'Games', sites: 'GO 4 Schools and Sparx', done: 35, of: 60, earns: 20, ready: 20 } });
+  await new Promise(done => { const r = store().put(pc); r.onsuccess = done; });
+  db.close();
+});
+await page.reload();
+await page.fill('#lock input', '1234');
+await page.click('#lock .primary');
+await page.click('nav button:has-text("Home")');
+await page.waitForSelector('text=Revision today');
+const home2 = await page.locator('body').innerText();
+check('Home shows the time used on limited websites', /YouTube\s+25 min of 1h/.test(home2) && /Reddit\s+30 min of 30 min/.test(home2), home2);
+check('Home shows the revision so far', /GO 4 Schools and Sparx\s+35 min of 1h/.test(home2) && home2.includes('1 hour earns 20 minutes of Games. 20 minutes is ready for them to start.'), home2);
+await page.locator('h2', { hasText: 'Time used today' }).scrollIntoViewIfNeeded();
+await page.evaluate(() => scrollBy(0, 400));
+await picture('home-limits-rewards');
 await browser.close();
 server.close();
 process.exitCode = bad ? 1 : 0;

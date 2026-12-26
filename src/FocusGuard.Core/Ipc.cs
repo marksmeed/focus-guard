@@ -522,6 +522,13 @@ public sealed record StatusInfo
     /// <summary>The same for one rule, which a parent may have taken out of homework mode by itself.</summary>
     public bool NeverCloses(RuleSummary rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
 
+    /// <summary>
+    /// The websites with a limit today that nothing else can close, so <see cref="Rules"/> alone would leave them out of what can
+    /// be asked for and unlocked.
+    /// </summary>
+    public IEnumerable<SiteLimitToday> OnlyLimited() =>
+        !WebsitesOn ? Array.Empty<SiteLimitToday>() : SiteLimitsToday.Where(l => l.LimitMinutes is not null && !Rules.Any(r => r.Id == l.RuleId && !NeverCloses(r)));
+
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch
     {

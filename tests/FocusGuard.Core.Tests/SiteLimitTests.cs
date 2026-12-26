@@ -146,4 +146,15 @@ public class SiteLimitTests
         var closed = new ActivityEntry(At(17), ActivityType.Blocked, "YouTube", "YouTube limit reached for today. It's on the Parent panel's Websites page", Site: true);
         Assert.Equal(SettingPage.WebsiteTime, ActivityPlaces.For(closed, status)[0].Page);
     }
+
+    [Fact]
+    public void An_always_allowed_website_can_be_asked_for_once_it_has_a_limit()
+    {
+        var youTube = new SiteLimitToday("youtube.com", "YouTube", 30, 0) { RuleId = "yt" };
+        var status = new StatusInfo { WebsitesOn = true, SiteLimitsToday = new() { youTube }, Rules = new() { new RuleSummary("yt", "YouTube", RuleKind.Site, Group.Always) } };
+        Assert.Equal(youTube, Assert.Single(status.OnlyLimited()));
+        Assert.Empty((status with { Rules = new() { new RuleSummary("yt", "YouTube", RuleKind.Site, Group.Blocked) } }).OnlyLimited()); // On the list already.
+        Assert.Empty((status with { SiteLimitsToday = new() { youTube with { LimitMinutes = null } } }).OnlyLimited()); // No limit today.
+        Assert.Empty((status with { WebsitesOn = false }).OnlyLimited());
+    }
 }

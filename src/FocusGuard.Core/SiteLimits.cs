@@ -21,6 +21,9 @@ public sealed record SiteLimit
 /// <param name="LimitMinutes">Null when it has none today.</param>
 public sealed record SiteLimitToday(string Site, string Name, int? LimitMinutes, int UsedSeconds)
 {
+    /// <summary>What a request or an unlock for it goes by: its rule, or the website itself.</summary>
+    public string RuleId { get; init; } = "";
+
     /// <summary>Whole minutes left, or null when there is no limit today.</summary>
     public int? LeftMinutes => LimitMinutes is { } most ? Math.Max(0, (most * 60 - UsedSeconds + 59) / 60) : null;
 }
@@ -67,5 +70,5 @@ public static class SiteLimits
 
     /// <summary>Every limit with today's numbers, for the screens.</summary>
     public static List<SiteLimitToday> Today(LimiterConfig config, RuleEngine engine, DateTimeOffset now) =>
-        config.SiteLimits.Select(l => new SiteLimitToday(l.Site, l.Name, engine.LimitToday(l, now), engine.UsedSeconds(SiteLimit.UsageKey(l.Site), now))).ToList();
+        config.SiteLimits.Select(l => new SiteLimitToday(l.Site, l.Name, engine.LimitToday(l, now), engine.UsedSeconds(SiteLimit.UsageKey(l.Site), now)) { RuleId = engine.RuleForSite(l.Site)?.Id ?? SiteNames.IdFor(l.Site) }).ToList();
 }
