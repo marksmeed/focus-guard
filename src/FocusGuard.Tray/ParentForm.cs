@@ -2634,8 +2634,8 @@ internal sealed class ParentForm : ChromeForm
         _activity.SetEntries(response.SiteVisits.Select(v => v.Search is { } words
                 ? new ActivityEntry(v.At, ActivityType.Searched, $"\u201C{words}\u201D", $"Searched on {v.Name}")
                 : new ActivityEntry(v.At, ActivityType.Visited, v.Name, v.HowLong())).ToList(), "No websites yet",
-            "Websites opened in Chrome, Edge or Brave show here, private windows included. Other browsers don't.");
-        _activitySummary.Text = (_last?.SearchWordsOn == true ? "Names and search words only, never the pages." : "Names only, never the pages or searches.") + " Kept on this PC for 30 days. Works in Chrome, Edge and Brave.";
+            $"Websites opened in {Browsers.Named} show here, private windows included. Other browsers don't.");
+        _activitySummary.Text = (_last?.SearchWordsOn == true ? "Names and search words only, never the pages." : "Names only, never the pages or searches.") + $" Kept on this PC for 30 days. Works in {Browsers.Named}.";
     }
 
     /// <summary>When keeping something is turned off: should what was kept so far go too? Cancel leaves it on.</summary>

@@ -333,7 +333,7 @@ internal sealed class SetupForm : Form
             case Page.Learn:
                 Title("How should FocusGuard start?");
                 stack.Controls.Add(_learn);
-                Hint("FocusGuard spends up to 7 days learning about this PC, and tells you sooner if it has checked every app. Games, video and social apps it recognises open only at their set times, which you can change, and browsers whose websites it can’t check, such as Firefox and Opera, are closed. Nothing else is closed unless you block it. It then says what each program does and what to do with it.", 4);
+                Hint("FocusGuard spends up to 7 days learning about this PC, and tells you sooner if it has checked every app. Games, video and social apps it recognises open only at their set times, which you can change, and browsers such as Firefox and Opera are closed until you allow them. Nothing else is closed unless you block it. It then says what each program does and what to do with it.", 4);
                 stack.Controls.Add(_skip);
                 Hint("FocusGuard checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
                 break;

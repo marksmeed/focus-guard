@@ -23,13 +23,17 @@ jobs:
             test: true
           - name: as released
             test: false
+          # What people get: the extension signed by Mozilla, in the ordinary Firefox.
+          - name: signed
+            signed: true
     name: ${{ matrix.name }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Publish, with the extension as it is here
+      - name: Pack the extension as it is here
+        if: ${{ !matrix.signed }}
         shell: pwsh
         run: |
           # Not signed by Mozilla, so only a Firefox that is told to can take it. The empty file makes FocusGuard use it.
@@ -38,18 +42,45 @@ jobs:
           'test' | Set-Content build-xpi/META-INF/mozilla.rsa
           Remove-Item extension/firefox-signed/firefox.xpi -ErrorAction SilentlyContinue
           Push-Location build-xpi; & "$env:ProgramFiles\7-Zip\7z.exe" a -tzip ../extension/firefox-signed/firefox.xpi * | Out-Null; Pop-Location
-          # Only a DEBUG build can be told to let Firefox take it.
+      - name: Publish
+        shell: pwsh
+        run: |
           function Publish($to, [string[]] $with) {
               foreach ($part in 'Service', 'Tray') { dotnet publish "src/FocusGuard.$part" -c Release -o $to @with; if ($LASTEXITCODE) { exit 1 } }
               Copy-Item installer/*.ps1, installer/*.cmd $to
           }
           if ('${{ matrix.test }}' -eq 'false') { Publish out/FocusGuard; exit 0 }
-          Publish out/FocusGuard '-p:DefineConstants=DEBUG'
-          Publish out/newer '-p:DefineConstants=DEBUG', '-p:Version=9.8.0'
-          Publish out/newest '-p:DefineConstants=DEBUG', '-p:Version=9.9.0'
+          # Only a DEBUG build can be told to let Firefox take an extension that isn't signed.
+          [string[]] $debug = if ('${{ matrix.signed }}' -ne 'true') { '-p:DefineConstants=DEBUG' }
+          Publish out/FocusGuard $debug
+          Publish out/newer ($debug + '-p:Version=9.8.0')
+          Publish out/newest ($debug + '-p:Version=9.9.0')
           Compress-Archive out/newest/* out/payload.zip
           dotnet publish src/FocusGuard.Setup -c Release -o out/setup "-p:PayloadZip=$PWD/out/payload.zip" -p:Version=9.9.0
+      - name: Check that the signed extension is the one here
+        if: matrix.signed
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [IO.Compression.ZipFile]::ExtractToDirectory("$PWD/extension/firefox-signed/firefox.xpi", "$PWD/out/signed")
+          function Files($folder) { Get-ChildItem -Recurse -File $folder | ForEach-Object { $name = $_.FullName.Substring((Resolve-Path $folder).Path.Length + 1); if ($name -notlike 'META-INF*') { $name } } }
+          # Mozilla lays manifest.json out again, so that one is compared by what it says.
+          function Holds($file) { if ($file -like '*manifest.json') { Get-Content -Raw $file | ConvertFrom-Json | ConvertTo-Json -Depth 20 -Compress } elseif ($file -match '\.(js|css|html)$') { (Get-Content -Raw $file) -replace "`r" } else { [Convert]::ToHexString([Security.Cryptography.SHA256]::HashData([IO.File]::ReadAllBytes($file))) } }
+          $names = Files extension/firefox
+          if (Compare-Object $names (Files out/signed)) { throw 'It does not have the same files' }
+          foreach ($name in $names) { if ((Holds "$PWD/extension/firefox/$name") -ne (Holds "$PWD/out/signed/$name")) { throw "$name is not the same" } }
+          Write-Host "PASS  $($names.Count) files, all the same"
+      - name: Install the ordinary Firefox, and one from before the extension
+        if: matrix.signed
+        shell: pwsh
+        run: |
+          foreach ($one in @('firefox-latest-ssl', 'C:\FirefoxNow'), @('firefox-128.14.0esr-ssl', 'C:\FirefoxOld')) {
+              Invoke-WebRequest "https://download.mozilla.org/?product=$($one[0])&os=win64&lang=en-GB" -OutFile firefox-setup.exe
+              Start-Process -Wait ./firefox-setup.exe "/S /InstallDirectoryPath=$($one[1]) /MaintenanceService=false"
+              Write-Host (Get-Item "$($one[1])\firefox.exe").VersionInfo.ProductVersion
+          }
       - name: Install the Firefox for companies
+        if: ${{ !matrix.signed }}
         shell: pwsh
         run: |
           Invoke-WebRequest 'https://download.mozilla.org/?product=firefox-esr-latest-ssl&os=win64&lang=en-GB' -OutFile esr.exe
@@ -60,6 +91,10 @@ jobs:
         shell: pwsh
         run: tests/e2e/firefox.ps1 -Build out/FocusGuard -Newer out/newer -Setup out/setup/FocusGuard-Setup.exe -Firefox C:\FirefoxEsr\firefox.exe
       - name: Check that the released version takes no other extension
-        if: ${{ !matrix.test }}
+        if: ${{ !matrix.test && !matrix.signed }}
         shell: pwsh
         run: tests/e2e/firefox.ps1 -Build out/FocusGuard -Released -Firefox C:\FirefoxEsr\firefox.exe
+      - name: Check the signed extension in the ordinary Firefox
+        if: matrix.signed
+        shell: pwsh
+        run: tests/e2e/firefox.ps1 -Build out/FocusGuard -Newer out/newer -Setup out/setup/FocusGuard-Setup.exe -Signed -Firefox C:\FirefoxNow\firefox.exe -Old C:\FirefoxOld\firefox.exe
