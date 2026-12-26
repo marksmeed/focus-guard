@@ -4,7 +4,7 @@ name: App rules trial
 on:
   push:
     branches: [claude/project-thread-tixnpy]
-    paths: ['tests/windows/app-rules-trial.ps1', '.github/workflows/app-rules-trial.yml']
+    paths: ['tests/windows/app-rules-home-try.ps1', 'tests/windows/app-rules-trial.ps1', '.github/workflows/app-rules-trial.yml']
   workflow_dispatch:
 
 permissions:
@@ -25,4 +25,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
-        run: ./tests/windows/app-rules-trial.ps1 -Second
+        run: |
+          ./tests/windows/app-rules-home-try.ps1
+          ./tests/windows/app-rules-home-try.ps1 -Undo
