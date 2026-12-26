@@ -214,20 +214,25 @@ public sealed class RuleEngine
     /// The daily limits that a page counts towards. A limit covers everything its website's rule does, or for a website with no
     /// rule the whole website. It leaves out sign-in pages and school websites that are part of something bigger.
     /// </summary>
-    private IEnumerable<SiteLimit> SiteLimitsOn(string page)
+    /// <param name="only">Which limits matter. Asked first, because working out what a page belongs to takes much longer.</param>
+    private IEnumerable<SiteLimit> SiteLimitsOn(string page, Func<SiteLimit, bool>? only = null)
     {
-        if (_config.SiteLimits.Count == 0 || !_config.WebsitesOn) return Array.Empty<SiteLimit>();
+        if (!_config.WebsitesOn || !_config.SiteLimits.Any(l => only?.Invoke(l) != false)) return Array.Empty<SiteLimit>();
         _limited ??= _config.SiteLimits.Select(l => (l, RuleForSite(l.Site), AiHelperOf(l.Site))).ToList();
         var host = NormalizeHost(page);
         if (SchoolSites.Current.IsSignIn(host) && !HasOwnRule(host)) return Array.Empty<SiteLimit>();
         var (rule, helper, school) = (RuleForSite(page), AiHelperOf(page), SchoolSites.Current.EntryFor(host));
-        return _limited.Where(l => helper is not null || l.Helper is not null ? helper == l.Helper
+        return _limited.Where(l => only?.Invoke(l.Limit) != false).Where(l => helper is not null || l.Helper is not null ? helper == l.Helper
             : rule is not null || l.Rule is not null ? rule is not null && rule.Id == l.Rule?.Id && !(school is not null && school.Length > SiteNames.HostOf(l.Limit.Site).Length)
-            : SiteNames.IsUnder(host, l.Limit.Site) && !(school is not null && school.Length > l.Limit.Site.Length)).Select(l => l.Limit).ToList();
+            : SiteLimits.SitesOf(l.Limit).Any(s => SiteNames.IsUnder(host, s)) && !(school is not null && school.Length > l.Limit.Site.Length)).Select(l => l.Limit).ToList();
     }
 
     /// <summary>The website's limit in minutes for the day it is now, or null for none.</summary>
     public int? LimitToday(SiteLimit limit, DateTimeOffset now) => limit.LimitOn(RuleDay(TimeZoneInfo.ConvertTime(now, _zone).Date));
+
+    /// <summary>The website's time for today has been used.</summary>
+    /// <param name="more">Seconds that will have been used on top by then.</param>
+    public bool IsUsedUp(SiteLimit limit, DateTimeOffset at, int more = 0) => LimitToday(limit, at) is { } minutes && UsedSeconds(SiteLimit.UsageKey(limit.Site), at) + more >= minutes * 60;
 
     /// <summary>A parent, or extra time the child earned, has opened this website for now, so its limit doesn't count.</summary>
     private bool IsOpened(Rule? rule, string page, DateTimeOffset at) => IsUnlockedSite(NormalizeHost(page), at) || HasGroupTime(rule, at) ||
@@ -241,7 +246,7 @@ public sealed class RuleEngine
     private Decision WithSiteLimit(Decision decision, string page, DateTimeOffset at, DateTimeOffset from)
     {
         // Homework mode has its own choices, and the time still counts, the same as for app groups.
-        if (SiteLimitsOn(page).FirstOrDefault(l => LimitToday(l, at) is { } minutes && UsedSeconds(SiteLimit.UsageKey(l.Site), at) + ExtraSeconds(from, at) >= minutes * 60) is not { } limit
+        if (SiteLimitsOn(page, l => IsUsedUp(l, at, ExtraSeconds(from, at))).FirstOrDefault() is not { } limit
             || ActiveMode(at) is not null || IsOpened(decision.Rule, page, at)) return decision;
         var midnight = Midnight(at);
         DateTimeOffset? Next() => SiteByRules(page, midnight, midnight) is var tomorrow && tomorrow.Allowed ? midnight : tomorrow.NextAllowedAt;

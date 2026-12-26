@@ -157,4 +157,14 @@ public class SiteLimitTests
         Assert.Empty((status with { SiteLimitsToday = new() { youTube with { LimitMinutes = null } } }).OnlyLimited()); // No limit today.
         Assert.Empty((status with { WebsitesOn = false }).OnlyLimited());
     }
+
+    [Fact]
+    public void A_website_with_no_rule_is_limited_at_all_its_addresses()
+    {
+        var config = SiteLimits.Save(Config() with { Rules = new(), SiteLimits = new() }, Limit("youtu.be", 30), out var saved);
+        Assert.Equal(("youtube.com", "YouTube"), (saved.Site, saved.Name));
+        var engine = new RuleEngine(config with { SiteDefaultGroup = Group.Always }, new() { Usage = new() { Day = "2026-12-21", Seconds = new() { ["site:youtube.com"] = 1800 } } }, TimeZoneInfo.Utc);
+        Assert.All(new[] { "youtube.com", "youtu.be/abc", "www.youtube-nocookie.com/embed/x" }, page => Assert.False(engine.EvaluateSite(page, At(17)).Allowed));
+        Assert.True(engine.EvaluateSite("example.com", At(17)).Allowed);
+    }
 }

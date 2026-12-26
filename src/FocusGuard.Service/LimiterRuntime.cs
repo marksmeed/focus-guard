@@ -187,6 +187,7 @@ public sealed class LimiterRuntime
             _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null, HomeworkEndedUntil = null };
             stateChangedWhileStopped = true;
         }
+        if (_owner && OperatingSystem.IsWindows()) _state = Rewards.Restore(_state, ConfigVault.LoadRewards());
         // Compared once the clock is right, below.
         var (hadConfig, hadState) = (config, state is not null && config.ParentPin is not null);
         WordAttempts = MemorableWord.Limiter(_state.WordAttempts);
@@ -1041,6 +1042,7 @@ public sealed class LimiterRuntime
             if (ConfigVault.Holds(_config)) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);
+            ConfigVault.SaveRewards(Rewards.Keep(_state), _log);
         }
         CopyMissing?.Invoke();
         Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed or changed. It was put back.");
@@ -1061,7 +1063,11 @@ public sealed class LimiterRuntime
     /// <summary>Saves state.json, with its fingerprint in the protected key first so changes made while stopped show.</summary>
     private void SaveStateNow()
     {
-        if (_owner && OperatingSystem.IsWindows()) ConfigVault.SaveStateHash(_state, _log);
+        if (_owner && OperatingSystem.IsWindows())
+        {
+            ConfigVault.SaveStateHash(_state, _log);
+            ConfigVault.SaveRewards(Rewards.Keep(_state), _log);
+        }
         _stateSavePending = !TrySave(() => _store.SaveState(_state), "state");
     }
 
@@ -1235,8 +1241,9 @@ public sealed class LimiterRuntime
                         var kept = _state;
                         if (loaded is not null && (loaded.MaintenanceUntil is null || loaded.MaintenanceUntil < kept.MaintenanceUntil))
                             kept = kept with { MaintenanceUntil = loaded.MaintenanceUntil };
-                        if (loaded is not null) kept = KeepUsage(kept, loaded.Usage);
-                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage, OpenTime = kept.OpenTime, OpenTimeSince = kept.OpenTimeSince }) != Store.ToJson(kept);
+                        // Revision is only ever counted here, so the file never has more of it.
+                        if (loaded is not null) kept = KeepUsage(kept, Rewards.WithoutRevision(loaded.Usage));
+                        var outside = loaded is null || loaded.Usage.Seconds.GetValueOrDefault(Rewards.UsageKey) > _state.Usage.Seconds.GetValueOrDefault(Rewards.UsageKey) || Store.ToJson(loaded with { Usage = kept.Usage, OpenTime = kept.OpenTime, OpenTimeSince = kept.OpenTimeSince }) != Store.ToJson(kept);
                         _state = kept;
                         if (outside)
                         {

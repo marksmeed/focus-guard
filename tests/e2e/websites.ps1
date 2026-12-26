@@ -429,6 +429,20 @@ function Reward { (Send @{ command = 'status' }).status.day.reward }
 Send @{ command = 'setRewards'; rewards = @{ on = $true; sites = @('school.test'); earnMinutes = 5; rewardMinutes = 10; maxMinutesADay = 20; groupId = 'videos' } } | Out-Null
 Check 'Rewards: the child sees them' 5 { (Reward).group -eq 'Videos' }
 Check 'Rewards: time on the page in front counts' 110 { BrowserInFront; (Reward).doneMinutes -ge 1 }
+# The service starts again with other numbers in its state file, and goes by its own.
+$done = (Reward).doneMinutes
+Invoke-AsSystem @'
+$path = "$env:ProgramData\FocusGuard\state.json"
+Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | Stop-Process -Force
+$state = Get-Content $path -Raw | ConvertFrom-Json
+$state.reward.readyMinutes = 90
+$state.reward.readyDay = $state.usage.day
+$state.usage.seconds.'*revision*' = 270
+$state | ConvertTo-Json -Depth 20 | Set-Content $path -Encoding UTF8
+'numbers written'
+'@ | ForEach-Object { Write-Host "NOTE  $_" }
+Start-Sleep 20
+Check 'Rewards: the numbers are the same after FocusGuard restarts' 20 { $now = Reward; Write-Host "NOTE  $($now.doneMinutes) done, $($now.readyMinutes) ready"; $now.readyMinutes -eq 0 -and $now.doneMinutes -ge $done -and $now.doneMinutes -le $done + 1 }
 Send @{ command = 'setSiteLimit'; siteLimit = @{ site = 'school.test'; dailyLimitMinutes = 1 } } | Out-Null
 Check 'Website limit: the page closes once its time is used up' 150 { BrowserInFront; HasTab 'school.test' }
 Shot 'site-limit'

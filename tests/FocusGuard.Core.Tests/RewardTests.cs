@@ -122,10 +122,10 @@ public class RewardTests
     [Fact]
     public void It_doesnt_open_the_account_outside_its_hours()
     {
-        var config = Config() with { PcHours = new() { On = true, Schedule = new() { new() { Days = EveryDay, Start = new(8, 0), End = new(20, 0) } } } };
+        var config = Config() with { PcHours = new() { On = true, Schedule = new() { new() { Days = EveryDay, Start = new(8, 0), End = new(21, 0) } } } };
         var ready = WithReady(config, 20, At(12));
-        Assert.Throws<ArgumentException>(() => Start(config, ready, At(21)));
-        Assert.Equal(10, Start(config, ready, At(19, 50)).Minutes);
+        Assert.Throws<ArgumentException>(() => Start(config, ready, At(22)));
+        Assert.Equal(10, Start(config, ready, At(20, 50)).Minutes);
         var free = ready with { Overrides = new() { new() { Kind = OverrideKind.FreeTime, Until = At(13) } } };
         Assert.Throws<ArgumentException>(() => Start(config, free, At(12)));
     }
@@ -151,6 +151,49 @@ public class RewardTests
         Assert.Equal("GO 4 Schools, Sparx and bbc.co.uk", Rewards.Names(Plan with { Sites = new() { "go4schools.com", "sparxmaths.uk", "bbc.co.uk" } }));
     }
 
+    [Fact]
+    public void Part_of_a_website_counts_by_itself()
+    {
+        var plan = Plan with { Sites = new() { "bbc.co.uk/bitesize" } };
+        Assert.True(Rewards.Counts(plan, "www.bbc.co.uk/bitesize/subjects/z6pfb9q"));
+        Assert.True(Rewards.Counts(plan, "bbc.co.uk/bitesize"));
+        Assert.All(new[] { "bbc.co.uk", "bbc.co.uk/iplayer", "bbc.co.uk/bitesizes", "example.com/bitesize" }, page => Assert.False(Rewards.Counts(plan, page)));
+    }
+
+    [Fact]
+    public void Extra_time_isnt_wasted_while_the_group_is_open_anyway()
+    {
+        var config = Config();
+        var ready = WithReady(config, 20, At(12));
+        Assert.Contains("keep this for later", Assert.Throws<ArgumentException>(() => Start(config, ready, At(17))).Message);
+        Assert.Equal((false, "Games can be used now anyway, so keep this for later."), Card(config, ready, At(17)) is var c ? (c.CanStart, c.Detail) : default);
+        Assert.Equal(20, Start(config, ready, At(19, 56)).Minutes); // Nearly over, so nothing has to close first.
+        var used = ready with { Usage = new() { Day = "2026-12-21", Seconds = new() { ["games"] = 56 * 60 } } };
+        Assert.Equal(20, Start(config, used, At(17)).Minutes);
+    }
+
+    [Fact]
+    public void Rewards_are_kept_with_the_settings()
+    {
+        var config = Config();
+        Assert.Null(Rewards.Keep(new() { Usage = new() { Day = "2026-12-21", Seconds = new() { ["games"] = 60 } } }));
+        var state = Earn(config, Revised(70), At(15)).State;
+        state = Rewards.AddReady(state, Engine(config, state), 20, At(15)) with { Usage = new() { Day = "2026-12-21", Seconds = new() { ["games"] = 60, [Rewards.UsageKey] = 70 * 60 } } };
+        var kept = System.Text.Json.JsonSerializer.Deserialize<RewardRecord>(System.Text.Json.JsonSerializer.Serialize(Rewards.Keep(state)));
+        var other = state with
+        {
+            Reward = new() { ReadyDay = "2026-12-21", ReadyMinutes = 900 }, Usage = state.Usage with { Seconds = new() { ["games"] = 90, [Rewards.UsageKey] = 9000 } },
+            PendingRequests = new() { new(At(15), "mc", "Minecraft", 30), new(At(15), "reward:games", "Games", 240) },
+        };
+        var after = Rewards.Restore(other, kept);
+        Assert.Equal(state.Reward, after.Reward);
+        Assert.Equal((90, 4200), (after.Usage.Seconds["games"], after.Usage.Seconds[Rewards.UsageKey]));
+        Assert.Equal(new[] { ("mc", 30), ("reward:games", 20) }, after.PendingRequests.Select(r => (r.RuleId!, r.Minutes)));
+        Assert.Equal(4200, Rewards.Restore(new(), kept).Usage.Seconds[Rewards.UsageKey]);
+        after = Rewards.Restore(other, null);
+        Assert.Equal((new RewardState(), false, 1), (after.Reward, after.Usage.Seconds.ContainsKey(Rewards.UsageKey), after.PendingRequests.Count));
+    }
+
     [Theory]
     [InlineData(4, 20, 60, "games")]
     [InlineData(60, 0, 60, "games")]
@@ -163,7 +206,7 @@ public class RewardTests
     [Fact]
     public void Websites_are_tidied_and_checked()
     {
-        Assert.Equal(new[] { "bbc.co.uk" }, Config(Plan with { Sites = new() { "https://www.bbc.co.uk/bitesize", "bbc.co.uk", " " } }).Rewards!.Sites);
+        Assert.Equal(new[] { "bbc.co.uk/bitesize", "bbc.co.uk", "senecalearning.com" }, Config(Plan with { Sites = new() { "https://www.bbc.co.uk/bitesize/?a=b", "bbc.co.uk", " ", "bbc.co.uk/", "senecalearning.com/" } }).Rewards!.Sites);
         Assert.Throws<ArgumentException>(() => Config(Plan with { Sites = new() { "maths revision" } }));
         Assert.Throws<ArgumentException>(() => Config(Plan with { Sites = new() }));
     }

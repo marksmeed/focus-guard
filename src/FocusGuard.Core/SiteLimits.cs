@@ -65,8 +65,12 @@ public static class SiteLimits
             return (SiteNames.Key(rule.Domains[0]), rule.Name is { Length: > 0 } name ? name : SiteNames.Display(SiteNames.Key(rule.Domains[0])));
         if (AiSites.Current.Find(site) is var (helper, _)) return (helper.Sites[0], helper.Name);
         var main = SiteNames.MainSite(SiteNames.HostOf(site));
+        if (SiteCatalog.Find(main) is { } known) return (known.Domains[0], known.Name);
         return (main, SiteNames.Display(main));
     }
+
+    /// <summary>The addresses a limit covers when its website has no rule: youtu.be as well as youtube.com.</summary>
+    public static IReadOnlyList<string> SitesOf(SiteLimit limit) => SiteCatalog.Find(limit.Site)?.Domains ?? new[] { limit.Site };
 
     /// <summary>Every limit with today's numbers, for the screens.</summary>
     public static List<SiteLimitToday> Today(LimiterConfig config, RuleEngine engine, DateTimeOffset now) =>

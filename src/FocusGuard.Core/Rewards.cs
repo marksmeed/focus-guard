@@ -29,6 +29,11 @@ public sealed record RewardState
     public string ReadyDay { get; init; } = "";
 }
 
+/// <summary>Everything rewards are worked out from, as it is kept beside the protected settings.</summary>
+/// <param name="Day">The day that <paramref name="Seconds"/> of revision are about, as yyyy-MM-dd.</param>
+/// <param name="Waiting">The requests a parent hasn't answered yet.</param>
+public sealed record RewardRecord(RewardState Reward, string Day, int Seconds, List<TimeRequest> Waiting);
+
 /// <summary>The rewards as the child sees them.</summary>
 /// <param name="DoneMinutes">Minutes done towards the next reward.</param>
 /// <param name="WaitingMinutes">Extra time a parent hasn't answered yet.</param>
@@ -82,7 +87,35 @@ public static class Rewards
         config is { Enabled: true, WebsitesOn: true, Rewards: { On: true } plan } && config.Groups.FirstOrDefault(g => g.Id == plan.GroupId) is { AlwaysAllowed: false } group ? (plan, group) : null;
 
     /// <summary>Whether time on this page counts.</summary>
-    public static bool Counts(RewardPlan plan, string page) => SiteNames.HostOf(SiteNames.Key(page)) is var host && plan.Sites.Any(s => SiteNames.IsUnder(host, s));
+    public static bool Counts(RewardPlan plan, string page)
+    {
+        var host = SiteNames.HostOf(page);
+        return plan.Sites.Any(s => SiteNames.HostOf(s) is var site && SiteNames.IsUnder(RuleEngine.NormalizeHost(host), site) && RuleEngine.IsPathUnder(page[host.Length..], s[site.Length..]));
+    }
+
+    /// <summary>What to keep safe, or null when nothing has been earned or counted.</summary>
+    public static RewardRecord? Keep(LimiterState state)
+    {
+        var record = new RewardRecord(state.Reward, state.Usage.Day, state.Usage.Seconds.GetValueOrDefault(UsageKey), state.PendingRequests.Where(r => IsRequest(r.RuleId)).ToList());
+        return record is { Seconds: 0, Waiting.Count: 0 } && record.Reward == new RewardState() ? null : record;
+    }
+
+    /// <summary>The state with its rewards as they were kept, whatever it says about them itself.</summary>
+    public static LimiterState Restore(LimiterState state, RewardRecord? kept)
+    {
+        var usage = WithoutRevision(state.Usage);
+        if (kept is { Seconds: > 0 } && (usage.Day == kept.Day || usage.Day.Length == 0))
+            usage = new GroupUsage { Day = kept.Day, Seconds = new(usage.Seconds) { [UsageKey] = kept.Seconds } };
+        return state with
+        {
+            Reward = kept?.Reward ?? new(), Usage = usage,
+            PendingRequests = state.PendingRequests.Where(r => !IsRequest(r.RuleId)).Concat(kept?.Waiting ?? new()).ToList(),
+        };
+    }
+
+    /// <summary>The time used, without the revision.</summary>
+    public static GroupUsage WithoutRevision(GroupUsage usage) =>
+        usage.Seconds.ContainsKey(UsageKey) ? usage with { Seconds = usage.Seconds.Where(s => s.Key != UsageKey).ToDictionary(s => s.Key, s => s.Value) } : usage;
 
     /// <summary>Checks and saves a parent's choices. Throws an <see cref="ArgumentException"/> with what to tell them.</summary>
     public static LimiterConfig Save(LimiterConfig config, RewardPlan plan)
@@ -90,7 +123,11 @@ public static class Rewards
         var sites = new List<string>();
         foreach (var typed in plan.Sites.Where(s => !string.IsNullOrWhiteSpace(s)))
         {
-            var site = SiteNames.FromAddress(typed) ?? throw new ArgumentException($"“{typed.Trim()}” isn’t a website. Type one such as bbc.co.uk.");
+            // Part of a website stays that part: the rest of bbc.co.uk isn't revision because Bitesize is.
+            var host = SiteNames.FromAddress(typed) ?? throw new ArgumentException($"“{typed.Trim()}” isn’t a website. Type one such as bbc.co.uk.");
+            var key = SiteNames.Key(typed);
+            var site = key.Contains('/') ? host + key[key.IndexOf('/')..] : host;
+            if (site.Length > 300) throw new ArgumentException("That address is too long. Type only the start of it.");
             if (!sites.Contains(site)) sites.Add(site);
         }
         if (sites.Count > MostSites) throw new ArgumentException($"Choose up to {MostSites} websites.");
@@ -160,7 +197,7 @@ public static class Rewards
     public static (LimiterState State, AppGroup Group, int Minutes) Start(LimiterConfig config, LimiterState state, RuleEngine engine, DateTimeOffset now)
     {
         if (Active(config) is not var (_, group) || Ready(state, engine, now) is not (> 0 and var ready)) throw new ArgumentException("There is no extra time to start.");
-        if (WhyNot(engine, now) is { } why) throw new ArgumentException(why);
+        if (WhyNot(config, state, engine, group, now) is { } why) throw new ArgumentException(why);
         var id = UnlockId(group.Id);
         var from = state.Overrides.Where(o => o.Kind == OverrideKind.UnlockItem && o.RuleId == id && o.Until > now).Select(o => o.Until).Append(now).Max();
         var until = new[] { from.AddMinutes(ready), engine.HomeworkStartsAt(now), engine.PcAllowedUntil(now, TimeSpan.FromDays(2)) }.OfType<DateTimeOffset>().Min();
@@ -173,11 +210,22 @@ public static class Rewards
         }, group, minutes);
     }
 
-    private static string? WhyNot(RuleEngine engine, DateTimeOffset now) => engine.ActiveMode(now)?.Kind switch
+    /// <summary>With this long or less before the group closes, the extra time can already be started, so nothing has to close in between.</summary>
+    private static readonly TimeSpan NearlyClosed = TimeSpan.FromMinutes(5);
+
+    /// <summary>The group is open anyway, and so is every website in it, so extra time would be wasted.</summary>
+    private static bool OpenAnyway(LimiterConfig config, LimiterState state, RuleEngine engine, AppGroup group, DateTimeOffset now) =>
+        engine.IsInSchedule(group.Schedule, now) && engine.IsInSchedule(group.Schedule, now + NearlyClosed)
+        && !(engine.LimitToday(group, now) is { } most && engine.UsedSeconds(group.Id, now) + NearlyClosed.TotalSeconds >= most * 60)
+        && !state.Overrides.Any(o => o.Until > now && o.RuleId == UnlockId(group.Id))
+        && !config.SiteLimits.Any(l => engine.IsUsedUp(l, now) && engine.RuleForSite(l.Site)?.GroupId == group.Id);
+
+    private static string? WhyNot(LimiterConfig config, LimiterState state, RuleEngine engine, AppGroup group, DateTimeOffset now) => engine.ActiveMode(now)?.Kind switch
     {
         OverrideKind.HomeworkMode => "Homework mode is on. You can start it after that.",
         OverrideKind.FreeTime => "It’s free time now, so you can keep it for later.",
-        _ => engine.PcAllowed(now) ? null : "This account can’t be used right now. You can start it later.",
+        _ when !engine.PcAllowed(now) => "This account can’t be used right now. You can start it later.",
+        _ => OpenAnyway(config, state, engine, group, now) ? $"{group.Name} can be used now anyway, so keep this for later." : null,
     };
 
     /// <summary>The names of the websites that count, e.g. "GO 4 Schools and Sparx".</summary>
@@ -198,7 +246,7 @@ public static class Rewards
         var waiting = state.PendingRequests.Where(r => r.RuleId == RequestId(group.Id)).Sum(r => r.Minutes);
         var ready = Ready(state, engine, now);
         var running = state.Overrides.LastOrDefault(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == UnlockId(group.Id))?.Until;
-        var why = ready > 0 ? WhyNot(engine, now) : null;
+        var why = ready > 0 ? WhyNot(config, state, engine, group, now) : null;
         var next = $"{ActivityLog.Duration(plan.EarnMinutes)} on {Names(plan)} earns {ActivityLog.Duration(plan.RewardMinutes)} of {group.Name}.";
         var (title, detail) =
             running is { } until ? ($"{group.Name} until {time(until)}", ready > 0 ? $"You have {ActivityLog.Duration(ready)} more to use." : "This is the extra time you earned.")

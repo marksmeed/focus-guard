@@ -555,7 +555,9 @@ internal static class Program
             {
                 using var childs = new DayWindow(() => Task.CompletedTask, _ => { }, () => Task.CompletedTask, new HomeworkActions(_ => Task.FromResult<string?>(null), _ => { }, _ => { }, _ => default, _ => { }));
                 var toDo = LessonsOf(1, DateOnly.FromDateTime(DateTime.Today)) with { Rows = new() { new HomeworkRow { Id = "a", Subject = "Maths", Title = "Fractions worksheet", Due = "Due tomorrow", From = "GO 4 Schools" } } };
-                childs.ShowStatus(limits with { Day = yourDay with { Reward = card }, HomeworkToDo = wide ? toDo : null });
+                // It is only offered once the group is closed.
+                var day = name != "ready" ? yourDay : yourDay with { Detail = "Nothing with set times is open right now.", Groups = new() { new DayGroup("games", "Games", false, "Used up for today", 0, 60) }, Coming = new() };
+                childs.ShowStatus(limits with { Day = day with { Reward = card }, HomeworkToDo = wide ? toDo : null });
                 childs.Show();
                 SaveWindow($"day-reward-{name}{(wide ? "-wide" : "")}", childs, check: false);
                 Check($"day-reward-{name}", (Control)typeof(DayWindow).GetField("_reward", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(childs)!);

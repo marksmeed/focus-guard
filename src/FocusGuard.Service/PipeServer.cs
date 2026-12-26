@@ -1054,6 +1054,7 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
+        RefitRewards();
         _log.LogInformation("App group {Name} saved at the PC", group.Name);
         return new IpcResponse { Ok = true, Status = _runtime.BuildStatus(now), GroupId = id };
     }
@@ -1069,6 +1070,7 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
+        RefitRewards();
         _log.LogInformation("App group {Id} removed at the PC", request.GroupId);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -1359,11 +1361,21 @@ public sealed class PipeServer : BackgroundService
     /// <summary>Returns what is wrong, or null when the time is now the child's to start.</summary>
     private string? AllowReward(List<string> ids, int minutes, DateTimeOffset now, PhoneSummary? phone)
     {
-        if (Rewards.Active(_runtime.Config) is null || _runtime.State.PendingRequests.FirstOrDefault(r => ids.Contains(r.RuleId)) is not { } earned) return "That extra time isn't waiting for an answer any more.";
-        var engine = _runtime.CreateEngine(now);
-        _runtime.UpdateState(s => Rewards.AddReady(s, engine, minutes, now) with { PendingRequests = s.PendingRequests.Where(r => !ids.Contains(r.RuleId)).ToList() });
+        TimeRequest? earned = null;
+        _runtime.UpdateState(s => // Looked for in here, so two answers at the same moment count once.
+        {
+            earned = Rewards.Active(_runtime.Config) is null ? null : s.PendingRequests.FirstOrDefault(r => ids.Contains(r.RuleId));
+            return earned is null ? s : Rewards.AddReady(s, _runtime.CreateEngine(now), minutes, now) with { PendingRequests = s.PendingRequests.Where(r => !ids.Contains(r.RuleId)).ToList() };
+        });
+        if (earned is null) return "That extra time isn't waiting for an answer any more.";
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, earned.ItemName, $"{ActivityLog.Duration(minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
         return null;
+    }
+
+    /// <summary>After the plan or its app group changes.</summary>
+    private void RefitRewards()
+    {
+        if (_runtime.State.PendingRequests.Any(r => Rewards.IsRequest(r.RuleId))) _runtime.UpdateState(s => Rewards.Refit(_runtime.Config, s));
     }
 
     private IpcResponse UseReward(DateTimeOffset now)
@@ -1414,7 +1426,7 @@ public sealed class PipeServer : BackgroundService
         var was = _runtime.Config.Rewards is { On: true };
         try { _runtime.UpdateConfig(c => Rewards.Save(c, plan)); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
-        _runtime.UpdateState(s => Rewards.Refit(_runtime.Config, s));
+        RefitRewards();
         var what = plan.On == was ? "Changed" : plan.On ? "Turned on" : "Turned off";
         NoteSetting("Extra time for revision", what, $"Extra time for revision was {char.ToLowerInvariant(what[0])}{what[1..]}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
