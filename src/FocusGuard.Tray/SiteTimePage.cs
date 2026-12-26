@@ -44,10 +44,18 @@ internal sealed class SiteTimePage : UserControl
         _list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _layout = PlanPage.Of(PlanPage.Head("Website limits", about),
             PlanPage.CardOf(_what, Theme.Label("Website", Theme.Body, Theme.TextSecondary), new FieldFrame(_site, 320), _days, _weekend, buttons), PlanPage.CardOf(_list));
-        _layout.Resize += (_, _) => about.MaximumSize = new Size(Math.Max(Px(200), _layout.ClientSize.Width - Px(12)), 0);
+        _layout.Resize += (_, _) =>
+        {
+            about.MaximumSize = new Size(Math.Max(Px(200), _layout.ClientSize.Width - Px(12)), 0);
+            foreach (var line in _lines) line.MaximumSize = RoomForWords;
+        };
         Controls.Add(_layout);
         ShowLimits(new(), new());
     }
+
+    /// <summary>The words about each limit, beside its two buttons. Without a width of their own the list would be too short once they take two lines.</summary>
+    private readonly List<Label> _lines = new();
+    private Size RoomForWords => new(Math.Max(Px(120), _layout.ClientSize.Width - Px(32 + 6 + 16) - Px(200)), 0);
 
     public void ShowStatus(StatusInfo status) => ShowLimits(status.SiteLimits, status.SiteLimitsToday);
 
@@ -59,6 +67,7 @@ internal sealed class SiteTimePage : UserControl
         if (_changing is { } open && limits.All(l => l.Site != open.Site)) Change(null);
         _list.SuspendLayout();
         foreach (var old in _list.Controls.Cast<Control>().ToList()) old.Dispose();
+        _lines.Clear();
         _list.RowStyles.Clear();
         _list.RowCount = 0;
         void Row(Control control) { _list.RowStyles.Add(new RowStyle(SizeType.AutoSize)); _list.Controls.Add(control, 0, _list.RowCount++); }
@@ -76,12 +85,14 @@ internal sealed class SiteTimePage : UserControl
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var text = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         text.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        // One line each, so a long name is cut short in a narrow window.
-        void Line(string words, Font font, Color colour) => text.Controls.Add(new Label
+        void Line(string words, Font font, Color colour)
         {
-            Text = words, Font = font, ForeColor = colour, BackColor = Theme.CardBg, AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
-            Dock = DockStyle.Fill, Height = font.Height + Px(2), Margin = PxPad(3, 0, 3, 0),
-        });
+            var line = Theme.Label(words, font, colour);
+            line.UseMnemonic = false;
+            line.MaximumSize = RoomForWords;
+            text.Controls.Add(line);
+            _lines.Add(line);
+        }
         Line(limit.Name, Theme.BodyBold, Theme.Text);
         Line(Times(limit), Theme.Body, Theme.TextSecondary);
         if (today is not null)

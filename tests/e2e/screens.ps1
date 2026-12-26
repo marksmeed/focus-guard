@@ -553,10 +553,9 @@ Extra 'website-limits-removed' {
 # Rewards, turned on with the choices the page starts with.
 Extra 'rewards' {
     Press $panel 'Rewards'
-    $toggle = $ui::FromHandle((Window $panel)).FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::NameProperty, 'Rewards'))) | Sort-Object { $_.Current.BoundingRectangle.X } | Select-Object -Last 1
-    $b = $toggle.Current.BoundingRectangle
-    [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2))
+    Press $panel 'Rewards on or off'
     Start-Sleep 3
+    Shot 'rewards' $panel
     $saved = (Send @{ command = 'status' }).status.rewards
     if (-not $saved.on -or $saved.sites -ne 'go4schools.com' -or -not $saved.groupId) { throw "Saved: $($saved | ConvertTo-Json -Compress)" }
 }

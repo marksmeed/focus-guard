@@ -7,7 +7,7 @@ internal sealed class RewardsPage : UserControl
 {
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
-    private readonly ToggleSwitch _on = new() { Anchor = AnchorStyles.Right, AccessibleName = "Rewards" };
+    private readonly ToggleSwitch _on = new() { Anchor = AnchorStyles.Right, AccessibleName = "Rewards on or off" };
     private readonly Label _state = Theme.Label("Rewards are off", Theme.CardTitle);
     private readonly Label _today = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly List<(CheckBox Tick, RewardWebsite Website)> _websites = new();
