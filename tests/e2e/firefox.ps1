@@ -50,7 +50,7 @@ function TabNames {
     $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
     @([System.Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle).FindAll('Descendants', $tab) | ForEach-Object { $_.Current.Name })
 }
-# What is in the address bar, and the words on the page.
+# The words on the page.
 function Elements([string] $kind) {
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $window = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
@@ -58,8 +58,12 @@ function Elements([string] $kind) {
     $is = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::$kind)
     @([System.Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle).FindAll('Descendants', $is))
 }
-function Address {
-    foreach ($box in Elements 'Edit') { if ($box.Current.AutomationId -eq 'urlbar-input' -or $box.Current.Name -match 'enter address') { return $box.GetCurrentPattern([System.Windows.Automation.ValuePattern]::Pattern).Current.Value } }
+# The address bar shows only the words of a search, so this comes from Firefox's own history.
+function Visited([string] $part) {
+    $copy = New-Item -ItemType Directory (Join-Path $env:TEMP "history-$(Get-Random)")
+    Copy-Item "$profileDir\places.sqlite*" $copy
+    "import sqlite3,sys`nfor (u,) in sqlite3.connect(sys.argv[1]).execute('select url from moz_places where instr(url, ?) order by id desc limit 5', (sys.argv[2],)): print(u)" | Set-Content "$copy\read.py"
+    @(python "$copy\read.py" "$copy\places.sqlite" $part)
 }
 function Words { (Elements 'Text' | ForEach-Object { $_.Current.Name } | Where-Object { $_.Trim() }) -join ' | ' }
 function Check([string] $what, [int] $seconds, [scriptblock] $test) {
@@ -334,11 +338,11 @@ if ($Signed) {
     # The real websites. A search website can show this machine a robot check, but its address then still has the search in it.
     foreach ($site in 'google.com', 'bing.com', 'duckduckgo.com', 'youtube.com') { Send @{ command = 'setSiteGroup'; site = $site; group = 'Always' } | Out-Null }
     Start-Sleep 3
-    foreach ($search in @('Google', 'https://www.google.com/search?q=flowers', 'safe(=|%3D)active'), @('Bing', 'https://www.bing.com/search?q=flowers', 'adlt=strict'), @('DuckDuckGo', 'https://duckduckgo.com/?q=flowers', 'kp=1')) {
+    foreach ($search in @('Google', 'https://www.google.com/search?q=flowers', 'google\.com/.*safe(=|%3D)active'), @('Bing', 'https://www.bing.com/search?q=flowers', 'bing\.com/.*adlt=strict'), @('DuckDuckGo', 'https://duckduckgo.com/?q=flowers', 'duckduckgo\.com/.*kp=1')) {
         Open $search[1]
         Start-Sleep 8
-        Check "Safe search: $($search[0])" 20 { (Address) -match $search[2] }
-        Write-Host "      $(Title) at $(Address)"
+        Check "Safe search: $($search[0])" 20 { (Visited 'flowers') -match $search[2] }
+        Write-Host "      $(Title): $((Visited 'flowers') -join ' ')"
         Shot "search-$($search[0])"
     }
     Open 'https://www.youtube.com/check_content_restrictions'
@@ -379,12 +383,29 @@ public static class From {
     Check 'Two at once: the first is open' 30 { Shows 'Real school.test' }
     $first = (Windows $Firefox)[0].Id
     $firstProfile = $profileDir
+    # As Firefox's own page for it does, and with a copy from another folder.
     NewProfile
-    [From]::Start($first, "`"$Firefox`" -no-remote -profile `"$profileDir`" http://other.test:$port/") | Out-Null
-    Check 'Two at once: the rules work in the second' 40 { (Windows $Firefox).MainWindowTitle -like 'other.test is blocked*' }
+    Start-Process -Wait $Firefox "-CreateProfile `"second $profileDir`""
+    $script:profileDir = $firstProfile
+    Open 'about:profiles'
+    Start-Sleep 5
+    $buttons = @(Elements 'Button' | Where-Object { $_.Current.Name -match 'Launch profile in new browser' })
+    Write-Host "      $($buttons.Count) buttons"
+    if ($buttons) { $buttons[-1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
+    Check 'Two at once: Firefox opens a second one' 40 { (Windows $Firefox).Count -eq 2 }
+    Kinds; Shot 'two'
     Start-Sleep 40
-    Check 'Two at once: both stay open' 1 { (Windows $Firefox).Count -eq 2 }
+    Check 'Two at once: both stay open' 1 { (Windows $Firefox).Count -eq 2 -and @(Links).Count -eq 2 }
     Windows $Firefox | Where-Object Id -ne $first | Stop-Process -Force
+    $another = 'C:\FirefoxCopy\firefox.exe'
+    Copy-Item -Recurse (Split-Path $Firefox) 'C:\FirefoxCopy'
+    Send @{ command = 'setAppGroup'; exePath = $another; group = 'Always' } | Out-Null
+    NewProfile
+    [From]::Start($first, "`"$another`" -no-remote -profile `"$profileDir`" http://other.test:$port/") | Out-Null
+    Check 'Two at once: the rules work in the second' 40 { (Windows $another).MainWindowTitle -like 'other.test is blocked*' }
+    Start-Sleep 40
+    Check 'Two at once: a copy stays open too' 1 { (Windows $another) -and (Windows $Firefox) }
+    Windows $another | Stop-Process -Force
     NewProfile
     [From]::Start($first, "`"$Old`" -no-remote -profile `"$profileDir`" http://school.test:$port/") | Out-Null
     Check 'Two at once: one too old for the extension opens' 40 { Windows $Old }
