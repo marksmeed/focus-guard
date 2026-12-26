@@ -99,18 +99,25 @@ function Send-FocusGuard([string] $command) {
         return (New-Object System.IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json
     } finally { $pipe.Dispose() }
 }
-# Windows looks for a tool beside the program that starts it first, so these stop only FocusGuard. Its folder is locked: SYSTEM puts them there.
-function Block-Tools {
-    $names = 'sc.exe', 'icacls.exe', 'schtasks.exe'
-    $script = ($names | ForEach-Object { "Set-Content -LiteralPath '$program\$_' -Value 'not a program'" }) -join '; '
+function Invoke-AsSystem([string] $script, [scriptblock] $done) {
     $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command `"$script`""
-    Register-ScheduledTask -TaskName 'FgBlockTools' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
-    Start-ScheduledTask -TaskName 'FgBlockTools'
-    for ($i = 0; $i -lt 30 -and @($names | Where-Object { Test-Path "$program\$_" }).Count -lt 3; $i++) { Start-Sleep 1 }
+    Register-ScheduledTask -TaskName 'FgAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FgAsSystem'
+    for ($i = 0; $i -lt 30 -and -not (& $done); $i++) { Start-Sleep 1 }
     Start-Sleep 2
-    Unregister-ScheduledTask -TaskName 'FgBlockTools' -Confirm:$false
-    return @($names | Where-Object { Test-Path "$program\$_" }).Count -eq 3
+    Unregister-ScheduledTask -TaskName 'FgAsSystem' -Confirm:$false
 }
+# Windows looks for a tool beside the program that starts it first, so these stop only FocusGuard. Its folder is locked: SYSTEM puts them there.
+$tools = 'sc.exe', 'icacls.exe', 'schtasks.exe'
+function Block-Tools {
+    $script = ($tools | ForEach-Object { "Set-Content -LiteralPath '$program\$_' -Value 'not a program'" }) -join '; '
+    $there = { @($tools | Where-Object { Test-Path "$program\$_" }).Count -eq 3 }
+    Invoke-AsSystem $script $there
+    return (& $there)
+}
+# A service that Windows starts again in the middle of a removal locks its copy of the settings, so the removal above
+# can leave that. The next install has to start without it.
+Invoke-AsSystem "Remove-Item 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -Recurse -Force -ErrorAction SilentlyContinue; Set-Content C:\fgcleared.txt x" { Test-Path C:\fgcleared.txt }
 $live = 'C:\fglive'
 Expand-Archive live/live.zip $live -Force
 Push-Location $live
