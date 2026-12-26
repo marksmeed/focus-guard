@@ -177,6 +177,14 @@ public static class IpcCommands
     public const string SetPinAtPc = "setPinAtPc";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Set how long a website can be used each day (SiteLimit). Needs the PIN.</summary>
+    public const string SetSiteLimit = "setSiteLimit";
+    /// <summary>Remove one, by the Site in SiteLimit. Needs the PIN.</summary>
+    public const string RemoveSiteLimit = "removeSiteLimit";
+    /// <summary>Choose the extra time for revision (Rewards). Needs the PIN.</summary>
+    public const string SetRewards = "setRewards";
+    /// <summary>The child starts the extra time they earned. No PIN: a parent said yes to it, or to all of it beforehand.</summary>
+    public const string UseReward = "useReward";
     /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
     public const string AddSpecialDay = "addSpecialDay";
     /// <summary>Remove one, by the Id in SpecialDay. Needs the PIN.</summary>
@@ -263,6 +271,14 @@ public sealed record IpcRequest
     public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
     public SpecialDay? SpecialDay { get; init; }
+    /// <summary>For SetSiteLimit and RemoveSiteLimit.</summary>
+    public SiteLimit? SiteLimit { get; init; }
+    /// <summary>For SetRewards.</summary>
+    public RewardPlan? Rewards { get; init; }
+    /// <summary>For SitesOpen: the page in the window in front, as in Sites, while someone is using the mouse or keyboard. Null otherwise.</summary>
+    public string? PageInUse { get; init; }
+    /// <summary>For SitesOpen: the process of the window in front, whichever program it is, under the same condition.</summary>
+    public int? FrontProcess { get; init; }
     /// <summary>For SetHomeworkChild and RemoveHomeworkChild. Only a new child has no Id.</summary>
     public string? HomeworkChildId { get; init; }
     /// <summary>For SetHomeworkChild.</summary>
@@ -420,6 +436,12 @@ public sealed record StatusInfo
     public List<HomeworkProvider> HomeworkWebsites { get; init; } = new();
     /// <summary>Holidays and one-off days that aren't over yet, soonest first.</summary>
     public List<SpecialDay> SpecialDays { get; init; } = new();
+
+    /// <summary>Daily limits for single websites, and today's numbers for the same ones.</summary>
+    public List<SiteLimit> SiteLimits { get; init; } = new();
+    public List<SiteLimitToday> SiteLimitsToday { get; init; } = new();
+    /// <summary>Extra time for revision. Null until a parent sets it.</summary>
+    public RewardPlan? Rewards { get; init; }
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }

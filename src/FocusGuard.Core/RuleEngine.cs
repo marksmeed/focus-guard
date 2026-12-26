@@ -202,6 +202,60 @@ public sealed class RuleEngine
 
     private Decision EvaluateSite(string host, DateTimeOffset at, DateTimeOffset from)
     {
+        var decision = SiteByRules(host, at, from);
+        return _config.SiteLimits.Count == 0 ? decision : WithSiteLimit(decision, host, at, from);
+    }
+
+    // ---------- Daily limits for websites ----------
+
+    private List<(SiteLimit Limit, Rule? Rule, AiHelper? Helper)>? _limited;
+
+    /// <summary>
+    /// The daily limits that a page counts towards. A limit covers everything its website's rule does, or for a website with no
+    /// rule the whole website. It leaves out sign-in pages and school websites that are part of something bigger.
+    /// </summary>
+    private IEnumerable<SiteLimit> SiteLimitsOn(string page)
+    {
+        if (_config.SiteLimits.Count == 0 || !_config.WebsitesOn) return Array.Empty<SiteLimit>();
+        _limited ??= _config.SiteLimits.Select(l => (l, RuleForSite(l.Site), AiHelperOf(l.Site))).ToList();
+        var host = NormalizeHost(page);
+        if (SchoolSites.Current.IsSignIn(host) && !HasOwnRule(host)) return Array.Empty<SiteLimit>();
+        var (rule, helper, school) = (RuleForSite(page), AiHelperOf(page), SchoolSites.Current.EntryFor(host));
+        return _limited.Where(l => helper is not null || l.Helper is not null ? helper == l.Helper
+            : rule is not null || l.Rule is not null ? rule is not null && rule.Id == l.Rule?.Id && !(school is not null && school.Length > SiteNames.HostOf(l.Limit.Site).Length)
+            : SiteNames.IsUnder(host, l.Limit.Site) && !(school is not null && school.Length > l.Limit.Site.Length)).Select(l => l.Limit).ToList();
+    }
+
+    /// <summary>The website's limit in minutes for the day it is now, or null for none.</summary>
+    public int? LimitToday(SiteLimit limit, DateTimeOffset now) => limit.LimitOn(RuleDay(TimeZoneInfo.ConvertTime(now, _zone).Date));
+
+    /// <summary>A parent, or extra time the child earned, has opened this website for now, so its limit doesn't count.</summary>
+    private bool IsOpened(Rule? rule, string page, DateTimeOffset at) => IsUnlockedSite(NormalizeHost(page), at) || HasGroupTime(rule, at) ||
+        _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == (rule?.Id ?? UnlistedRuleId));
+
+    /// <summary>What an allowed page's daily time counts towards now, as keys for <see cref="GroupUsage.Seconds"/>. The same as for app groups, free time and a parent's unlock don't count.</summary>
+    public IEnumerable<string> SiteLimitsUsing(string page, Decision decision, DateTimeOffset now) =>
+        !decision.Allowed || ActiveMode(now)?.Kind == OverrideKind.FreeTime ? Array.Empty<string>()
+        : SiteLimitsOn(page).ToList() is { Count: > 0 } limits && !IsOpened(decision.Rule, page, now) ? limits.Select(l => SiteLimit.UsageKey(l.Site)) : Array.Empty<string>();
+
+    private Decision WithSiteLimit(Decision decision, string page, DateTimeOffset at, DateTimeOffset from)
+    {
+        // Homework mode has its own choices, and the time still counts, the same as for app groups.
+        if (SiteLimitsOn(page).FirstOrDefault(l => LimitToday(l, at) is { } minutes && UsedSeconds(SiteLimit.UsageKey(l.Site), at) + ExtraSeconds(from, at) >= minutes * 60) is not { } limit
+            || ActiveMode(at) is not null || IsOpened(decision.Rule, page, at)) return decision;
+        var midnight = Midnight(at);
+        DateTimeOffset? Next() => SiteByRules(page, midnight, midnight) is var tomorrow && tomorrow.Allowed ? midnight : tomorrow.NextAllowedAt;
+        if (decision.Allowed) return Decision.Block(LimitReason(limit.Name), decision.Rule).WithNext(Next);
+        return decision.WithNext(() => decision.NextAllowedAt is { } next && next < midnight ? Next() : decision.NextAllowedAt);
+    }
+
+    /// <summary>Extra time the child earned is running for this rule's app group.</summary>
+    private bool HasGroupTime(Rule? rule, DateTimeOffset at) => rule is { Group: Group.Scheduled, GroupId: { } id } &&
+        _state.Overrides.Any(o => o.Until > at && o.Kind == OverrideKind.UnlockItem && o.RuleId == Rewards.UnlockId(id));
+
+    /// <summary>What the rules say about a website, before its own daily limit.</summary>
+    private Decision SiteByRules(string host, DateTimeOffset at, DateTimeOffset from)
+    {
         if (SchoolSites.Current.IsSignIn(SiteNames.HostOf(host)) && !HasOwnRule(SiteNames.HostOf(host))) return Decision.Allow("Needed to sign in", null);
         if (AiHelperOf(host) is { } helper)
         {
@@ -390,6 +444,8 @@ public sealed class RuleEngine
         if (mode?.Kind == OverrideKind.FreeTime)
             return Decision.Allow("Everything allowed", rule);
 
+        if (HasGroupTime(rule, now)) return Decision.Allow("Extra time that was earned", rule);
+
         if (group == Group.Scheduled)
         {
             var schedule = ScheduleOf(rule);
@@ -459,7 +515,7 @@ public sealed class RuleEngine
     public AppGroup? GroupUsingTime(Rule? rule, DateTimeOffset now)
     {
         if (rule is not { Group: Group.Scheduled } || GroupOf(rule) is not { AlwaysAllowed: false } group) return null;
-        if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id)) return null;
+        if (_state.Overrides.Any(o => o.Until > now && o.Kind == OverrideKind.UnlockItem && o.RuleId == rule.Id) || HasGroupTime(rule, now)) return null;
         // In homework mode an app allowed for homework keeps counting towards its daily limit, but isn't closed by it.
         if (ActiveMode(now) is { } mode) return mode.Kind == OverrideKind.HomeworkMode && HomeworkRules.Works(_config, rule) ? group : null;
         return IsInSchedule(group.Schedule, now) ? group : null;
@@ -561,15 +617,17 @@ public sealed class RuleEngine
 
     /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan, string?)"/>, for a website.</summary>
     public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
-        AllowedUntil(RuleForSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now));
+        AllowedUntil(RuleForSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now),
+            SiteLimitsOn(host).Where(l => LimitToday(l, now) is not null).Select(l => now.AddSeconds(Math.Max(LimitToday(l, now)!.Value * 60 - UsedSeconds(SiteLimit.UsageKey(l.Site), now), 0))));
 
-    private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate)
+    /// <param name="limitEnds">Other moments when today's time could be used up.</param>
+    private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate, IEnumerable<DateTimeOffset>? limitEnds = null)
     {
         if (!evaluate(now).Allowed) return null;
         var limit = now + horizon;
 
         // Permission can only change when an override ends or a schedule window closes, so check just those moments.
-        var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
+        var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).Concat((limitEnds ?? Array.Empty<DateTimeOffset>()).Where(t => t > now && t <= limit)).ToList();
         if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
         // Homework mode starting closes what isn't for homework, and ending it closes what is only for homework.

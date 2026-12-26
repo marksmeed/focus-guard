@@ -21,6 +21,10 @@ public sealed record DaySummary
     public string Title { get; init; } = "";
     public string Detail { get; init; } = "";
     public List<DayGroup> Groups { get; init; } = new();
+    /// <summary>Websites with a limit of their own today.</summary>
+    public List<SiteLimitToday> Websites { get; init; } = new();
+    /// <summary>Extra time for revision. Null while a parent has no rewards on.</summary>
+    public RewardCard? Reward { get; init; }
     public string? Note { get; init; }
     public List<DayChange> Coming { get; init; } = new();
     /// <summary>What a parent can see, said openly.</summary>
@@ -47,7 +51,9 @@ public sealed record DaySummary
         {
             Groups = groups.Select(g => Describe(g, now)).ToList(),
             Coming = Coming(),
-            Note = mode?.Kind == OverrideKind.FreeTime && groups.Any(g => engine.LimitToday(g, now) is not null) ? "Free time doesn’t use up your time for today." : null,
+            Websites = config.WebsitesOn ? SiteLimits.Today(config, engine, now).Where(l => l.LimitMinutes is not null).ToList() : new(),
+            Reward = Rewards.Card(config, state, engine, now, t => Time(t, now, zone)),
+            Note = mode?.Kind == OverrideKind.FreeTime && (groups.Any(g => engine.LimitToday(g, now) is not null) || (config.WebsitesOn && config.SiteLimits.Any(l => engine.LimitToday(l, now) is not null))) ? "Free time doesn’t use up your time for today." : null,
         };
         var open = groups.Where(g => IsOpen(g, now)).Select(g => g.Name).ToList();
         var usual = groups.Count == 0 ? "Your parent decides which apps are open."
@@ -105,7 +111,7 @@ public sealed record DaySummary
                 if (forToday.Count > 0) parts.Add(Does(forToday, "close") + " for today");
                 // The child knows about these: a parent gave the time after being asked, or in front of them.
                 parts.AddRange(state.Overrides.Where(o => o.Kind == OverrideKind.UnlockItem && o.Until == at && o.RuleId != PcHours.RuleId)
-                    .Select(o => $"Extra time for {config.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? "something else"} ends").Distinct());
+                    .Select(o => $"Extra time for {config.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? Rewards.NameOf(config.Groups, o.RuleId) ?? "something else"} ends").Distinct());
                 var locks = engine.PcAllowed(before) && !engine.PcAllowed(at);
                 if (locks) parts = new() { "This account locks" + (engine.PcOpensAt(at) is { } back ? $" until {Time(back, now, zone)}" : "") };
                 if (parts.Count > 0) list.Add(new DayChange(Time(at, now, zone), string.Join(". ", parts)));

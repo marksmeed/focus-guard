@@ -141,6 +141,9 @@ public static class PhoneSnapshots
         // Websites that were looked up, look fine and are blocked. Answered with "setSiteGroup" or "dismissSite".
         questions = s.SiteQuestions.Count == 0 ? null : s.SiteQuestions.Take(20).Select(q => new { site = q.Site, about = q.About, groupId = q.GroupId, group = q.GroupName }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        // Websites with a daily limit of their own, and today's revision.
+        siteLimits = !s.WebsitesOn || s.SiteLimitsToday.Count == 0 ? null : s.SiteLimitsToday.Where(l => l.LimitMinutes is not null).Select(l => new { name = l.Name, limit = l.LimitMinutes, used = l.UsedSeconds / 60 }).ToList(),
+        reward = s.Day?.Reward is { } reward ? new { group = reward.Group, sites = reward.Websites, done = reward.DoneMinutes, of = reward.EarnMinutes, earns = reward.RewardMinutes, ready = reward.ReadyMinutes, all = reward.AllEarned ? true : (bool?)null } : null,
         // When homework mode runs by itself: until when it does now (also under free time), and when it next starts.
         homeworkTimes = s.Homework is { On: true } ? new { until = s.HomeworkTimeUntil, next = s.HomeworkStartsAt } : null,
         // Single apps, websites or website groups have a choice of their own for homework, so the groups don't say it all.
@@ -248,6 +251,7 @@ public static class PhoneSnapshots
         if (s.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
         if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
         if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
+        if (Rewards.NameOf(s.Groups, ruleId) is { } earned) return earned;
         if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
         // One app on no list: the name it gives itself, or its file name.
         var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];

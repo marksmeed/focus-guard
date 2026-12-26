@@ -151,6 +151,7 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
         var domains = config.Rules.Where(r => r.Kind == RuleKind.Site).SelectMany(r => r.Domains).Select(SiteNames.Key)
             .Concat(state.Overrides.Where(o => o.Until > now && o.Kind == OverrideKind.UnlockItem).Select(o => SiteNames.FromId(o.RuleId) ?? ""))
             .Concat(SchoolSites.Current.Sites).Concat(SchoolSites.Current.SignIn).Concat(AiSites.Current.Sites).Concat(SiteCatalog.WaysRound).Concat(listed)
+            .Concat(config.SiteLimits.Select(l => l.Site).Where(s => !engine.EvaluateSite(s, now).Allowed))
             .Where(d => d.Length > 0).Distinct();
         foreach (var domain in domains)
             (engine.EvaluateSite(domain, now).Allowed ? allow : block).Add(domain);

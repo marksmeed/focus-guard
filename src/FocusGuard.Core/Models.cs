@@ -50,11 +50,14 @@ public sealed record AppGroup
     public int? WeekendLimitMinutes { get; init; }
 
     /// <summary>The limit in minutes on that day of the week, or null for none.</summary>
-    public int? LimitOn(DayOfWeek day)
+    public int? LimitOn(DayOfWeek day) => LimitOn(day, DailyLimitMinutes, WeekendLimitMinutes);
+
+    internal static int? LimitOn(DayOfWeek day, int? schoolDays, int? weekends)
     {
-        var minutes = day is DayOfWeek.Saturday or DayOfWeek.Sunday && WeekendLimitMinutes is { } weekend ? weekend : DailyLimitMinutes;
+        var minutes = day is DayOfWeek.Saturday or DayOfWeek.Sunday && weekends is { } weekend ? weekend : schoolDays;
         return minutes > 0 ? minutes : null;
     }
+
     /// <summary>Allowed at any time, in homework mode too. The times and the daily limit are kept, but don't count while this is on.</summary>
     public bool AlwaysAllowed { get; init; }
 
@@ -227,6 +230,12 @@ public sealed record LimiterConfig
     /// <summary>App groups with their allowed times (Games, Videos, Social, ...).</summary>
     public List<AppGroup> Groups { get; init; } = new();
 
+    /// <summary>Daily limits for single websites. They only count while the website rules are on.</summary>
+    public List<SiteLimit> SiteLimits { get; init; } = new();
+
+    /// <summary>Extra time for revision. Null until a parent sets it.</summary>
+    public RewardPlan? Rewards { get; init; }
+
     /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
     public PcHours? PcHours { get; init; }
 
@@ -335,12 +344,12 @@ public sealed record Override
 
     public OverrideKind Kind { get; init; }
 
-    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, or "site:example.com" for one unlisted site.</summary>
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, "site:example.com" for one unlisted site, or "group:games" for the extra time in a group that a child has earned.</summary>
     public string? RuleId { get; init; }
 
     public DateTimeOffset Until { get; init; }
 
-    /// <summary>Who started it: "pin" on the PC, or "phone".</summary>
+    /// <summary>Who started it: "pin" on the PC, "phone", or "reward" for extra time the child had earned.</summary>
     public string Source { get; init; } = "pin";
 }
 
@@ -375,6 +384,9 @@ public sealed record LimiterState
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
 
+    /// <summary>Extra time the child has earned (see <see cref="Core.Rewards"/>).</summary>
+    public RewardState Reward { get; init; } = new();
+
     /// <summary>How long each app group was open on each of the last days, for the weekly summary (see <see cref="Core.OpenTime"/>).</summary>
     public List<GroupUsage> OpenTime { get; init; } = new();
     /// <summary>The first day that was counted, as yyyy-MM-dd.</summary>
@@ -403,6 +415,6 @@ public sealed record GroupUsage
     /// <summary>The local day this counts, as yyyy-MM-dd.</summary>
     public string Day { get; init; } = "";
 
-    /// <summary>App group id to seconds used.</summary>
+    /// <summary>App group id to seconds used. Limited websites (<see cref="SiteLimit.UsageKey"/>) and revision (<see cref="Rewards.UsageKey"/>) are counted here too.</summary>
     public Dictionary<string, int> Seconds { get; init; } = new();
 }
