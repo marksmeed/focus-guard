@@ -6,8 +6,8 @@ namespace FocusGuard.Tray;
 /// <summary>Shows a parent the front page of a website their child asked for.</summary>
 internal sealed class SitePreviewWindow : ChromeForm
 {
-    private readonly Label _note = new() { Dock = DockStyle.Bottom, Height = 44, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(16, 0, 16, 0), UseMnemonic = false };
-    private readonly Label _words = new() { Dock = DockStyle.Fill, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, TextAlign = ContentAlignment.MiddleCenter, Padding = new Padding(48), UseMnemonic = false };
+    private readonly Label _note = new() { Dock = DockStyle.Bottom, Height = Px(44), Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, TextAlign = ContentAlignment.MiddleLeft, Padding = PxPad(16, 0, 16, 0), UseMnemonic = false };
+    private readonly Label _words = new() { Dock = DockStyle.Fill, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, TextAlign = ContentAlignment.MiddleCenter, Padding = PxPad(48), UseMnemonic = false };
     private readonly PictureBox _picture = new() { Dock = DockStyle.Fill, SizeMode = PictureBoxSizeMode.Zoom, BackColor = Theme.WindowBg, Visible = false };
     private readonly FlatButton _show = new("Show the picture", FlatButton.Kind.Primary) { Visible = false };
     private Image? _clear;
@@ -31,14 +31,14 @@ internal sealed class SitePreviewWindow : ChromeForm
         _picture.Resize += (_, _) => PlaceButton();
         _show.Click += (_, _) => { _picture.Image = _clear; _show.Visible = false; };
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
-        ClientSize = new Size(672, 588);
+        ClientSize = PxSize(672, 588);
         Load += async (_, _) => Show(await load());
     }
 
     private void PlaceButton()
     {
         _show.Location = new Point((_picture.Width - _show.Width) / 2, (_picture.Height - _show.Height) / 2);
-        using var shape = Theme.Rounded(new Rectangle(1, 1, _show.Width - 2, _show.Height - 2), 6);
+        using var shape = Theme.Rounded(new Rectangle(1, 1, _show.Width - 2, _show.Height - 2), Px(6));
         _show.Region = new Region(shape); // No pale corners on the picture.
     }
 

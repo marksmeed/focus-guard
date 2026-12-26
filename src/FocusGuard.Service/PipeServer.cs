@@ -191,6 +191,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetStartup:
             case IpcCommands.CheckPrograms:
             case IpcCommands.CheckLists:
+            case IpcCommands.SetBetaUpdates:
             case IpcCommands.StartLearning:
             case IpcCommands.EndLearning:
             case IpcCommands.KeepLearning:
@@ -248,6 +249,25 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse CheckLists(DateTimeOffset now)
     {
         _updates.CheckListsNow();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>For a parent's phone, so the Parent panel isn't opened on the PC afterwards.</summary>
+    private IpcResponse CheckForUpdates(DateTimeOffset now)
+    {
+        if (!_runtime.Config.AutoUpdate) return IpcResponse.Fail("Automatic updates are off on this PC.");
+        _updates.CheckNow(reopenParent: false);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetBetaUpdates(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to get beta versions.");
+        if (on && !_runtime.Config.AutoUpdate) return IpcResponse.Fail("Automatic updates are off on this PC, so it can't get beta versions.");
+        var changed = _runtime.Config.BetaUpdates != on;
+        _runtime.UpdateConfig(c => c with { BetaUpdates = on });
+        if (changed) NoteSetting("Beta versions", on ? "Turned on" : "Turned off", $"Beta versions were turned {(on ? "on" : "off")}", now, null);
+        if (changed && on) _updates.CheckNow();
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -338,6 +358,8 @@ public sealed class PipeServer : BackgroundService
             LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now),
         },
         IpcCommands.CheckLists => CheckLists(now),
+        IpcCommands.CheckForUpdates => CheckForUpdates(now), // From a phone. At the PC it needs no PIN, so it never gets here.
+        IpcCommands.SetBetaUpdates => SetBetaUpdates(request, now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),

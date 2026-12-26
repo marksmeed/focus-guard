@@ -14,10 +14,10 @@ internal sealed class SiteGroupPage : UserControl
     /// <summary>Sends a change to the service with the PIN and shows the message. Returns false if it was refused.</summary>
     private readonly Func<IpcRequest, string, Task<bool>> _send;
 
-    private readonly Label _title = new() { Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 2) };
-    private readonly Label _about = new() { Font = Theme.Body, ForeColor = Theme.TextSecondary, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
-    private readonly Label _answer = new() { Font = Theme.BodyBold, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
-    private readonly TextBox _box = new() { Font = Theme.Body, Margin = new Padding(0, 0, 8, 0) };
+    private readonly Label _title = new() { Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 2) };
+    private readonly Label _about = new() { Font = Theme.Body, ForeColor = Theme.TextSecondary, AutoSize = true, Margin = PxPad(0, 0, 0, 10) };
+    private readonly Label _answer = new() { Font = Theme.BodyBold, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 10) };
+    private readonly TextBox _box = new() { Font = Theme.Body, Margin = PxPad(0, 0, 8, 0) };
     private readonly FlatButton _check = new("Check", FlatButton.Kind.Primary) { Margin = Padding.Empty };
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true, InsideGroup = true };
     private readonly Card _listCard = new() { Padding = new Padding(1), Dock = DockStyle.Fill, Margin = Padding.Empty };
@@ -40,12 +40,12 @@ internal sealed class SiteGroupPage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 4) };
+        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 4) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
 
         var frame = new FieldFrame(_box, 300);
         _check.Height = frame.Height;
-        var find = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 10) };
+        var find = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 10) };
         find.Controls.AddRange(new Control[] { frame, _check });
         _box.TextChanged += (_, _) => { if (IsShort) Fill(); };
         _box.KeyDown += async (_, e) =>
@@ -71,7 +71,7 @@ internal sealed class SiteGroupPage : UserControl
             _rows.Controls.Add(control, 0, _rows.RowStyles.Count - 1);
         }
         // The text wraps at the page's width, however wide the panel is.
-        _rows.SizeChanged += (_, _) => _about.MaximumSize = _answer.MaximumSize = new Size(Math.Max(200, _rows.ClientSize.Width), 0);
+        _rows.SizeChanged += (_, _) => _about.MaximumSize = _answer.MaximumSize = new Size(Math.Max(Px(200), _rows.ClientSize.Width), 0);
         Controls.Add(_rows);
     }
 

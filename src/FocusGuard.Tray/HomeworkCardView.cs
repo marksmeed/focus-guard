@@ -9,9 +9,9 @@ internal sealed record HomeworkActions(Func<IpcRequest, Task<string?>> Send, Act
 internal sealed class HomeworkCardView : Card
 {
     private readonly HomeworkActions _do;
-    private readonly Label _checked = new() { AutoSize = true, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right, Margin = new Padding(0, 0, 12, 0) };
+    private readonly Label _checked = new() { AutoSize = true, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right, Margin = PxPad(0, 0, 12, 0) };
     private readonly FlatButton _add = new("Add your own") { Anchor = AnchorStyles.Right, Margin = Padding.Empty };
-    private readonly TableLayoutPanel _head = new() { Dock = DockStyle.Top, Height = 38, ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg };
+    private readonly TableLayoutPanel _head = new() { Dock = DockStyle.Top, Height = Px(38), ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg };
     private readonly Panel _bars = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private readonly Panel _rows = new() { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
     private HomeworkCard? _card;
@@ -21,9 +21,8 @@ internal sealed class HomeworkCardView : Card
     public HomeworkCardView(HomeworkActions actions)
     {
         _do = actions;
-        Dock = DockStyle.Top;
         Visible = false;
-        Padding = new Padding(18, 12, 18, 10);
+        Padding = PxPad(18, 12, 18, 10);
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         _head.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -38,7 +37,7 @@ internal sealed class HomeworkCardView : Card
     }
 
     private const int RowHeight = 54, BarHeight = 46;
-    private int S(int size) => LogicalToDeviceUnits(size);
+    private int S(int size) => Px(size);
     private int Around => Padding.Vertical + _head.Height + _bars.Height + S(4);
 
     /// <summary>As tall as all of it.</summary>
@@ -117,13 +116,13 @@ internal sealed class HomeworkCardView : Card
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Padding = new Padding(0, S(10), 0, 0) };
         if (card.Sources.FirstOrDefault(s => s.Provider.Id == row.Source) is { } source)
         {
-            var open = new FlatButton("Open") { Height = S(34), Margin = new Padding(8, 0, 0, 0), AccessibleName = $"Open {source.Provider.Name}" };
+            var open = new FlatButton("Open") { Height = S(34), Margin = PxPad(8, 0, 0, 0), AccessibleName = $"Open {source.Provider.Name}" };
             open.Click += (_, _) => _do.Open(source);
             buttons.Controls.Add(open);
         }
         if (row.CanTick)
         {
-            var tick = new FlatButton(row.Done ? "Undo" : "Done") { Height = S(34), Margin = new Padding(8, 0, 0, 0), AccessibleName = $"{(row.Done ? "Undo" : "Done")}: {row.Subject} {row.Title}" };
+            var tick = new FlatButton(row.Done ? "Undo" : "Done") { Height = S(34), Margin = PxPad(8, 0, 0, 0), AccessibleName = $"{(row.Done ? "Undo" : "Done")}: {row.Subject} {row.Title}" };
             tick.Click += async (_, _) =>
             {
                 tick.Enabled = false;
@@ -139,11 +138,13 @@ internal sealed class HomeworkCardView : Card
             const TextFormatFlags one = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine | TextFormatFlags.VerticalCenter;
             var g = e.Graphics;
             if (line) using (var pen = new Pen(Theme.NavBg)) g.DrawLine(pen, 0, 0, panel.Width, 0);
-            var (due, from) = (S(150), S(112));
+            // Beside the time left there is less room, so each line then goes up to its own buttons.
+            var tight = panel.Width < S(650);
+            var (due, from) = (S(tight ? 146 : 150), S(tight ? 104 : 112));
             var (fore, back) = row.Done ? (Theme.Ok, Theme.OkBg) : row.Late ? (Theme.Stop, Theme.StopBg) : row.Soon ? (Theme.Warn, Theme.WarnBg) : (Theme.Neutral, Theme.NeutralBg);
             Theme.DrawPill(g, new Rectangle(0, 0, due, panel.Height), fore, back, row.Done ? "Done" : row.Due ?? "No date", Theme.Hint);
             // The same for every line, whichever buttons it has, so the columns line up.
-            var right = panel.Width - S(192);
+            var right = tight ? buttons.Left - S(4) : panel.Width - S(192);
             var text = Math.Max(S(60), right - due - from - S(8));
             var colour = row.Done ? Theme.TextSecondary : Theme.Text;
             if (row.Title.Length == 0) TextRenderer.DrawText(g, row.Subject, Theme.BodyBold, new Rectangle(due, 0, text, panel.Height), colour, one);
@@ -168,7 +169,7 @@ internal sealed class AddHomeworkDialog : StyledDialog
 {
     private readonly TextBox _subject = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxSubject, AccessibleName = "Subject", PlaceholderText = "French" };
     private readonly TextBox _title = new() { Font = Theme.Body, MaxLength = ChildHomework.MaxTitle, AccessibleName = "What to do", PlaceholderText = "Learn the words on page 12" };
-    private readonly DateBox _due = new() { Width = 200, AccessibleName = "Due", ShowCheckBox = true };
+    private readonly DateBox _due = new() { Width = Px(200), AccessibleName = "Due", ShowCheckBox = true };
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
     /// <param name="send">Sends it, and gives back what went wrong.</param>
@@ -182,13 +183,13 @@ internal sealed class AddHomeworkDialog : StyledDialog
         void Field(string label, Control box)
         {
             Body.Controls.Add(Theme.Label(label, Theme.Hint, Theme.TextSecondary));
-            box.Margin = new Padding(0, 2, 0, 10);
+            box.Margin = PxPad(0, 2, 0, 10);
             Body.Controls.Add(box);
         }
         Field("Subject", new FieldFrame(_subject, 292));
         Field("What to do", new FieldFrame(_title, 292));
         Field("Due (untick for no date)", _due);
-        _error.MaximumSize = new Size(292, 0);
+        _error.MaximumSize = PxSize(292, 0);
         Body.Controls.Add(_error);
         var add = AddButton("Add", FlatButton.Kind.Primary);
         CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);

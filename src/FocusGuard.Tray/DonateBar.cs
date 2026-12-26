@@ -17,11 +17,11 @@ internal sealed class DonateBar : Panel
     public DonateBar()
     {
         Dock = DockStyle.Bottom;
-        Height = 64;
+        Height = Px(64);
         BackColor = Theme.AccentLight;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        _donate.Height = 36;
-        _donate.Width = Math.Max(_donate.Width, 112);
+        _donate.Height = Px(36);
+        _donate.Width = Math.Max(_donate.Width, Px(112));
         _donate.Click += (_, _) => Donate?.Invoke(this, EventArgs.Empty);
         Controls.Add(_donate);
         AccessibleName = "FocusGuard is free. If it helps your family, please consider a donation.";

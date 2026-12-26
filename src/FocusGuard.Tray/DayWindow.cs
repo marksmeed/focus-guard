@@ -17,19 +17,22 @@ internal sealed class DayWindow : ChromeForm
     private readonly GroupRows _groups = new() { Dock = DockStyle.Top };
     private readonly ComingRows _coming = new() { Dock = DockStyle.Top };
     private readonly Label _sees = new() { AutoSize = false, Dock = DockStyle.Fill, Font = Theme.Hint, ForeColor = Theme.TextSecondary, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
-    private readonly Panel _header, _footer, _page;
+    private readonly Panel _header, _footer, _page, _askBelow;
     private readonly Card _mode, _left, _right;
-    private readonly FlatButton _ask = new("Ask for more time", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right };
+    private readonly FlatButton _ask = new("Ask for more time", FlatButton.Kind.Primary) { Dock = DockStyle.Fill };
+    /// <summary>Holds that button under the time left, while the page is wide.</summary>
+    private readonly Panel _askBeside = new() { Dock = DockStyle.Bottom, Height = Px(50), BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 4), Visible = false };
     private readonly HomeworkCardView _homework;
-    private readonly Panel _gap = new() { Dock = DockStyle.Top, Height = 12, BackColor = Theme.WindowBg, Visible = false };
     /// <summary>Which child's homework is showing, when more than one uses this account. It says nothing about the rules.</summary>
-    private readonly Panel _who = new() { Location = new Point(0, 12), Size = new Size(740, 46), BackColor = Theme.WindowBg, Visible = false };
-    private readonly Segmented _children = new() { FitWords = true, Location = new Point(82, 0), AccessibleName = "Whose homework" };
+    private readonly Panel _who = new() { Size = PxSize(740, 34), BackColor = Theme.WindowBg, Visible = false };
+    private readonly Segmented _children = new() { FitWords = true, Location = PxPoint(82, 0), AccessibleName = "Whose homework" };
     private string _child = LastChild();
-    /// <summary>The lessons, with the space above them. It has no height while there are none.</summary>
-    private readonly Panel _lessons = new() { Dock = DockStyle.Top, Height = 0, BackColor = Theme.WindowBg, Padding = new Padding(0, 12, 0, 0) };
+    private readonly Card _lessons = new() { Padding = PxPad(18, 14, 18, 10), Visible = false };
     private readonly LessonRows _lessonRows = new() { Dock = DockStyle.Top };
     private readonly Label _lessonsFrom = new() { AutoSize = true, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right, Margin = Padding.Empty, UseMnemonic = false };
+    /// <summary>Why today has no lessons, beside the heading, when the next two school days show instead.</summary>
+    private readonly Label _lessonsNote = new() { Dock = DockStyle.Fill, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, TextAlign = ContentAlignment.MiddleLeft, Margin = PxPad(8, 0, 8, 0), AutoEllipsis = true, UseMnemonic = false };
+    private bool _wide, _fitLater;
     private StatusInfo? _status;
     private string _shown = "";
 
@@ -47,90 +50,82 @@ internal sealed class DayWindow : ChromeForm
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
-        _header = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Theme.Accent };
-        var shield = new Label { Text = Theme.Glyph.Shield, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = new Size(44, 62), Location = new Point(14, 0), TextAlign = ContentAlignment.MiddleCenter };
-        _name.Location = new Point(60, 9);
-        _date.Location = new Point(62, 35);
+        _header = new Panel { Dock = DockStyle.Top, Height = Px(62), BackColor = Theme.Accent };
+        var shield = new Label { Text = Theme.Glyph.Shield, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = PxSize(44, 62), Location = PxPoint(14, 0), TextAlign = ContentAlignment.MiddleCenter };
+        _name.Location = PxPoint(60, 9);
+        _date.Location = PxPoint(62, 35);
         var close = new CaptionButton(CaptionButton.Close, Theme.Accent, Color.White);
         var minimise = new CaptionButton(CaptionButton.Minimise, Theme.Accent, Color.White);
         close.Click += (_, _) => Close();
         minimise.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        var parent = new FlatButton("Parent sign-in", FlatButton.Kind.Secondary, Theme.Glyph.Lock) { Margin = new Padding(0, 14, 10, 0) };
+        var parent = new FlatButton("Parent sign-in", FlatButton.Kind.Secondary, Theme.Glyph.Lock) { Margin = PxPad(0, 14, 10, 0) };
         parent.Click += async (_, _) => await signIn();
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Accent };
         right.Controls.AddRange(new Control[] { parent, minimise, close });
         _header.Controls.AddRange(new Control[] { right, shield, _name, _date });
 
-        _mode = new Card { Dock = DockStyle.Top, Height = 92 };
-        _badge.Location = new Point(18, 19);
+        _mode = new Card { Height = Px(92) };
+        _badge.Location = PxPoint(18, 19);
         var now = Theme.Label("Right now", Theme.Hint, Theme.TextSecondary);
-        now.Location = new Point(86, 12);
-        _title.Location = new Point(86, 29);
-        _detail.Location = new Point(86, 57);
+        now.Location = PxPoint(86, 12);
+        _title.Location = PxPoint(86, 29);
+        _detail.Location = PxPoint(86, 57);
         _title.UseMnemonic = _detail.UseMnemonic = false;
         _mode.Controls.AddRange(new Control[] { _badge, now, _title, _detail });
 
         _left = CardOf("Time left today", _groups);
         _right = CardOf("Coming up", _coming);
-        var columns = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg };
-        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 57));
-        columns.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 43));
-        columns.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        _left.Margin = new Padding(0, 12, 12, 0);
-        _right.Margin = new Padding(0, 12, 0, 0);
-        columns.Controls.Add(_left, 0, 0);
-        columns.Controls.Add(_right, 1, 0);
+        _left.Controls.Add(_askBeside);
 
         var schoolFor = Theme.Label("School for", Theme.Body, Theme.TextSecondary);
-        schoolFor.Location = new Point(2, 7);
+        schoolFor.Location = PxPoint(2, 7);
         _who.Controls.AddRange(new Control[] { schoolFor, _children });
-        // Inside the gap, because a docked panel that shows up later can end up on the wrong side of its neighbour.
-        _gap.Controls.Add(_who);
         _children.SelectionChanged += (_, _) => Choose(_children.SelectedValue as string ?? "");
 
-        var lessons = new Card { Dock = DockStyle.Fill, Padding = new Padding(18, 14, 18, 10) };
-        var lessonsHead = new TableLayoutPanel { Dock = DockStyle.Top, Height = 28, ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg };
+        var lessonsHead = new TableLayoutPanel { Dock = DockStyle.Top, Height = Px(28), ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg };
+        lessonsHead.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         lessonsHead.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         lessonsHead.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         lessonsHead.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         lessonsHead.Controls.Add(new Label { Text = "Lessons", AutoSize = true, Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left, Margin = Padding.Empty }, 0, 0);
-        lessonsHead.Controls.Add(_lessonsFrom, 1, 0);
-        lessons.Controls.Add(_lessonRows);
-        lessons.Controls.Add(lessonsHead);
-        _lessons.Controls.Add(lessons);
+        lessonsHead.Controls.Add(_lessonsNote, 1, 0);
+        lessonsHead.Controls.Add(_lessonsFrom, 2, 0);
+        _lessons.Controls.Add(_lessonRows);
+        _lessons.Controls.Add(lessonsHead);
 
-        _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(20, 20, 20, 16), AutoScroll = true };
-        _page.Controls.Add(columns);
-        _page.Controls.Add(_lessons);
-        _page.Controls.Add(_homework);
-        _page.Controls.Add(_gap);
-        _page.Controls.Add(_mode);
+        // Arrange() puts these where they go.
+        _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = PxPad(20, 20, 20, 16), AutoScroll = true };
+        _page.Controls.AddRange(new Control[] { _mode, _who, _homework, _lessons, _left, _right });
 
-        _footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = Theme.NavBg, Padding = new Padding(20, 12, 20, 12) };
-        var ends = new Panel { Dock = DockStyle.Right, Width = _ask.Width, BackColor = Theme.NavBg };
-        _ask.Dock = DockStyle.Fill;
+        _footer = new Panel { Dock = DockStyle.Bottom, Height = Px(60), BackColor = Theme.NavBg, Padding = PxPad(20, 12, 20, 12) };
+        _askBelow = new Panel { Dock = DockStyle.Right, Width = _ask.Width, BackColor = Theme.NavBg };
         _ask.Click += (_, _) => ask(_ask);
-        ends.Controls.Add(_ask);
+        _askBelow.Controls.Add(_ask);
         _footer.Controls.Add(_sees);
-        _footer.Controls.Add(ends);
+        _footer.Controls.Add(_askBelow);
 
         Controls.Add(_page);
         Controls.Add(_footer);
         Controls.Add(_header);
-        ClientSize = new Size(780, 520);
+        ClientSize = PxSize(Narrow, 520);
         DragFrom(_header, shield, _name, _date, _page, _mode);
-        // Its lines are made once the window has been scaled for the screen, so they aren't scaled twice.
-        Load += (_, _) => { _homework.Start(); Fit(); };
+        Load += (_, _) => { _homework.Start(); Redraw(_status); CenterToScreen(); };
+        SizeChanged += (_, _) =>
+        {
+            if (!_fitLater || WindowState == FormWindowState.Minimized) return;
+            _fitLater = false;
+            BeginInvoke(Fit);
+        };
     }
 
     private static Card CardOf(string title, Control rows)
     {
-        var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(18, 14, 18, 10) };
+        var card = new Card { Padding = PxPad(18, 14, 18, 10) };
         // Scrolls on its own when a family has many groups, or the screen is small.
         var room = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
         room.Controls.Add(rows);
         card.Controls.Add(room);
-        card.Controls.Add(new Label { Text = title, Dock = DockStyle.Top, Height = 28, Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg });
+        card.Controls.Add(new Label { Text = title, Dock = DockStyle.Top, Height = Px(28), Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg });
         return card;
     }
 
@@ -167,10 +162,11 @@ internal sealed class DayWindow : ChromeForm
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
         _who.Visible = children.Count > 1;
-        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), _who.Width - _children.Left - SystemInformation.VerticalScrollBarWidth);
+        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), Px(740) - _children.Left - SystemInformation.VerticalScrollBarWidth);
         _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild?.Id ?? "");
-        _gap.Visible = card is not null;
         _lessonRows.Set(card?.Lessons ?? new());
+        _lessons.Visible = _lessonRows.Any;
+        _lessonsNote.Text = _lessonRows.Note ?? "";
         _lessonsFrom.Text = string.Join(", ", card?.Lessons.Select(l => l.From) ?? Array.Empty<string>());
         _sees.Text = day.ParentSees;
         _ask.Enabled = status?.Enabled == true;
@@ -212,42 +208,134 @@ internal sealed class DayWindow : ChromeForm
         ShowStatus(status);
     }
 
+    /// <summary>How wide the page is in one column, and with the homework beside the time left.</summary>
+    private const int Narrow = 780, Wide = 1080, Side = 364;
+    private const int Gap = 12;
+
+    private int S(int size) => Px(size);
+
     /// <summary>As tall as what is in it, as far as the screen has room.</summary>
     private void Fit()
     {
-        var scrolled = _page.VerticalScroll.Visible;
-        FitOnce();
-        // The bar takes some of the width, which can put a line of text on two.
-        if (_page.VerticalScroll.Visible != scrolled) FitOnce();
+        // A minimised window has no size to go by.
+        if (WindowState == FormWindowState.Minimized) { _fitLater = true; return; }
+        var most = Screen.FromControl(this).WorkingArea;
+        SuspendLayout();
+        _page.SuspendLayout();
+        // Without homework there is nothing for the left side.
+        SetWide(_homework.Shown && most.Width >= S(Wide));
+        var width = S(_wide ? Wide : Narrow);
+        var around = _header.Height + _footer.Height;
+        var inside = width - _page.Padding.Horizontal;
+        var places = Arrange(inside, most.Height - around, out var tall);
+        // The scroll bar takes some of the width, which can put a line of text on two.
+        if (around + tall > most.Height) places = Arrange(inside - SystemInformation.GetVerticalScrollBarWidthForDpi(DeviceDpi), most.Height - around, out tall);
+        var middle = Left + Width / 2;
+        var wider = ClientSize.Width != width;
+        ClientSize = new Size(width, Math.Min(around + tall, most.Height));
+        ResumeLayout(true);
+        _page.AutoScrollMinSize = around + tall > most.Height ? new Size(0, tall) : Size.Empty;
+        var scrolled = _page.AutoScrollPosition;
+        foreach (var (control, place) in places) control.Bounds = place with { X = place.X + scrolled.X, Y = place.Y + scrolled.Y };
+        _page.ResumeLayout(true);
+        if (wider) Left = Math.Clamp(middle - Width / 2, most.Left, Math.Max(most.Left, most.Right - Width));
+        if (Bottom > most.Bottom) Top = Math.Max(most.Top, most.Bottom - Height);
     }
 
-    private void FitOnce()
+    private void SetWide(bool wide)
     {
-        PerformLayout();
-        var wide = _mode.ClientSize.Width - _detail.Left - LogicalToDeviceUnits(16);
-        _detail.MaximumSize = _title.MaximumSize = new Size(Math.Max(100, wide), 0);
-        _detail.Top = _title.Bottom + LogicalToDeviceUnits(2);
-        _mode.Height = Math.Max(LogicalToDeviceUnits(92), _detail.Bottom + LogicalToDeviceUnits(14));
-        var rows = Math.Max(LogicalToDeviceUnits(150), Math.Max(_groups.Height, _coming.Height));
-        var chrome = LogicalToDeviceUnits(28) + _left.Padding.Vertical + _left.Margin.Vertical + LogicalToDeviceUnits(4);
-        var height = _header.Height + _footer.Height + _page.Padding.Vertical + _mode.Height + chrome + rows;
-        var most = Screen.FromControl(this).WorkingArea;
+        // Next to what is happening now, unless there are too many names for that.
+        var beside = wide && _children.Right <= S(460);
+        if (beside != (_who.Parent == _mode))
+        {
+            (beside ? (Control)_mode : _page).Controls.Add(_who);
+            _who.BackColor = beside ? Theme.CardBg : Theme.WindowBg;
+        }
+        if (wide == _wide) return;
+        _wide = wide;
+        (wide ? _askBeside : _askBelow).Controls.Add(_ask);
+        _askBeside.Visible = wide;
+        _askBelow.Visible = !wide;
+        // Only a line of text is left in it.
+        _footer.Padding = new Padding(S(20), S(wide ? 4 : 12), S(20), S(wide ? 4 : 12));
+        _footer.Height = S(wide ? 36 : 60);
+    }
+
+    /// <summary>Where everything goes on the page.</summary>
+    /// <param name="width">What there is between the page's edges.</param>
+    /// <param name="room">The tallest the page can be without scrolling.</param>
+    /// <param name="tall">How tall the page is. It scrolls when that is more than there is room for.</param>
+    private List<(Control Control, Rectangle Place)> Arrange(int width, int room, out int tall)
+    {
+        var places = new List<(Control, Rectangle)>();
+        var (x, y, gap) = (_page.Padding.Left, _page.Padding.Top, S(Gap));
+        var children = _children.Count > 1;
+        var beside = children && _who.Parent == _mode;
+
+        var words = width - _detail.Left - S(16);
+        if (beside) words -= _children.Right + S(32);
+        _detail.MaximumSize = _title.MaximumSize = new Size(Math.Max(100, words), 0);
+        _detail.Top = _title.Bottom + S(2);
+        var mode = Math.Max(S(92), _detail.Bottom + S(14));
+        if (beside) _who.SetBounds(width - S(18) - _children.Right, (mode - S(34)) / 2, _children.Right, S(34));
+        places.Add((_mode, new(x, y, width, mode)));
+        y += mode + gap;
+        if (children && !beside)
+        {
+            places.Add((_who, new(x, y, width, S(34))));
+            y += S(34) + gap;
+        }
+
+        // What a card has besides its rows.
+        var around = S(28) + _left.Padding.Vertical + S(4);
+        var lessons = _lessonRows.Any ? around + _lessonRows.Height : 0;
+        var above = lessons > 0 ? lessons + gap : 0;
+        var left = room - y - _page.Padding.Bottom;
+        if (_wide)
+        {
+            var side = S(Side);
+            var main = width - side - gap;
+            var ask = _askBeside.Height;
+            var coming = around + _coming.HeightAt(side - _right.Padding.Horizontal);
+            var comingLeast = Math.Min(coming, around + S(50));
+            var time = around + ask + _groups.HeightAt(side - _left.Padding.Horizontal);
+            var timeLeast = Math.Min(time, around + ask + S(128));
+            // On a small screen the lists in the cards scroll first, then the page.
+            var all = Math.Max(_homework.Wanted + above, time + gap + coming);
+            var least = Math.Max(_homework.Least + above, timeLeast + gap + comingLeast);
+            var body = Math.Clamp(left, least, all);
+            var homework = lessons > 0 ? Math.Min(_homework.Wanted, body - above) : body;
+            time = Math.Min(time, body - gap - comingLeast);
+            places.Add((_homework, new(x, y, main, homework)));
+            // Both sides end on the same line.
+            if (lessons > 0) places.Add((_lessons, new(x, y + homework + gap, main, body - homework - gap)));
+            places.Add((_left, new(x + main + gap, y, side, time)));
+            places.Add((_right, new(x + main + gap, y + time + gap, side, body - time - gap)));
+            tall = y + body + _page.Padding.Bottom;
+            return places;
+        }
+
+        var first = (width - gap) * 57 / 100;
+        var second = width - gap - first;
+        var rows = Math.Max(S(150), Math.Max(_groups.HeightAt(first - _left.Padding.Horizontal), _coming.HeightAt(second - _right.Padding.Horizontal)));
+        var cards = around + rows;
         if (_homework.Shown)
         {
-            _gap.Height = _who.Top + (_children.Count > 1 ? _who.Height : 0);
             // It scrolls when there is more than the screen has room for. On a small screen the cards below scroll first.
-            _lessons.Height = _lessonRows.Any ? _lessons.Padding.Vertical + LogicalToDeviceUnits(28 + 24 + 4) + _lessonRows.Height : 0;
-            height += _lessons.Height;
-            var room = most.Height - height - _gap.Height;
+            var free = left - above - gap - cards;
             // With lessons on it as well, the whole page scrolls.
-            var least = _lessonRows.Any ? _homework.Comfortable : Math.Min(_homework.Comfortable, Math.Max(_homework.Least, room + rows - LogicalToDeviceUnits(150)));
-            _homework.Height = Math.Clamp(room, least, _homework.Wanted);
-            height += _homework.Height + _gap.Height;
+            var least = lessons > 0 ? _homework.Comfortable : Math.Min(_homework.Comfortable, Math.Max(_homework.Least, free + rows - S(150)));
+            var homework = Math.Clamp(free, least, _homework.Wanted);
+            places.Add((_homework, new(x, y, width, homework)));
+            y += homework + gap;
+            if (lessons > 0) places.Add((_lessons, new(x, y, width, lessons)));
+            y += above;
         }
-        else _lessons.Height = 0;
-        _page.AutoScrollMinSize = _lessonRows.Any && height > most.Height ? new Size(0, height - _header.Height - _footer.Height) : Size.Empty;
-        ClientSize = new Size(ClientSize.Width, Math.Min(height, most.Height));
-        if (Bottom > most.Bottom) Top = Math.Max(most.Top, most.Bottom - Height);
+        if (lessons == 0) cards = Math.Clamp(room - y - _page.Padding.Bottom, Math.Min(cards, around + S(64)), cards);
+        places.Add((_left, new(x, y, first, cards)));
+        places.Add((_right, new(x + first + gap, y, second, cards)));
+        tall = y + cards + _page.Padding.Bottom;
+        return places;
     }
 
     /// <summary>Rows drawn as one control, so they don't flicker. It is as tall as its rows.</summary>
@@ -262,11 +350,12 @@ internal sealed class DayWindow : ChromeForm
             AccessibleRole = AccessibleRole.StaticText;
         }
 
-        protected int S(int size) => LogicalToDeviceUnits(size);
+        protected int S(int size) => Px(size);
         protected const TextFormatFlags Line = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
         protected const TextFormatFlags Wrap = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
 
-        protected abstract int Needed();
+        /// <summary>How tall its rows are when it is this wide.</summary>
+        public abstract int HeightAt(int width);
 
         protected void Changed()
         {
@@ -276,7 +365,7 @@ internal sealed class DayWindow : ChromeForm
 
         private void Resized()
         {
-            var needed = Needed();
+            var needed = HeightAt(Width);
             if (Height != needed) Height = needed;
         }
 
@@ -305,7 +394,7 @@ internal sealed class DayWindow : ChromeForm
 
         private static string TimeLeft(DayGroup g) => g is { LeftMinutes: { } left, LimitMinutes: { } limit } ? $"{Format.Minutes(left)} left of {Format.Minutes(limit)}" : "No daily limit";
 
-        protected override int Needed() => S(64) * Math.Max(1, _list.Count) + (_note is null ? 0 : S(30));
+        public override int HeightAt(int width) => S(64) * Math.Max(1, _list.Count) + (_note is null ? 0 : S(30));
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -347,7 +436,7 @@ internal sealed class DayWindow : ChromeForm
         }
     }
 
-    /// <summary>Today, and beside it a later day, with arrows to look further ahead.</summary>
+    /// <summary>Today, and beside it a later day, with arrows to look further ahead. The next two school days when there is no school today.</summary>
     private sealed class LessonRows : Rows
     {
         private List<LessonsCard> _list = new();
@@ -356,6 +445,10 @@ internal sealed class DayWindow : ChromeForm
         private readonly List<(FlatButton Back, FlatButton On)> _arrows = new();
 
         public bool Any => _list.Count > 0;
+        /// <summary>Why today doesn't show. Null when it does.</summary>
+        public string? Note => _list.Count == 1 && _list[0].Later.Count > 1 ? _list[0].NoSchool : null;
+        /// <summary>How many of the later days show side by side.</summary>
+        private int Showing => Note is null ? 1 : 2;
 
         public void Set(List<LessonsCard> list)
         {
@@ -381,7 +474,7 @@ internal sealed class DayWindow : ChromeForm
             {
                 var later = _list[card].Later;
                 var at = Shown(card) + step;
-                if (at < 0 || at >= later.Count) return;
+                if (at < 0 || at > later.Count - Showing) return;
                 // Back at the first one, it moves on by itself again as the days go by.
                 _chosen[card] = at == 0 ? null : later[at].Date;
                 Say();
@@ -392,9 +485,14 @@ internal sealed class DayWindow : ChromeForm
             return arrow;
         }
 
-        /// <summary>Which of the later days shows. The first one, once the chosen one has gone by.</summary>
-        private int Shown(int card) => _chosen[card] is { } date ? Math.Max(0, _list[card].Later.FindIndex(d => d.Date == date)) : 0;
-        private LessonsDay Beside(int card) => _list[card].Later is { Count: > 0 } later ? later[Shown(card)] : _list[card].Next;
+        /// <summary>Which of the later days shows, or the first of two. The first one, once the chosen one has gone by.</summary>
+        private int Shown(int card) => _chosen[card] is { } date ? Math.Clamp(_list[card].Later.FindIndex(d => d.Date == date), 0, Math.Max(0, _list[card].Later.Count - Showing)) : 0;
+        private (LessonsDay Left, LessonsDay Right) Pair(int card)
+        {
+            var (later, at) = (_list[card].Later, Shown(card));
+            if (Showing == 2) return (later[at], later[at + 1]);
+            return (_list[card].Today, later.Count > 0 ? later[at] : _list[card].Next);
+        }
 
         private void PlaceArrows()
         {
@@ -403,8 +501,8 @@ internal sealed class DayWindow : ChromeForm
             {
                 var ((back, on), days) = (_arrows[i], _list[i].Later.Count);
                 back.Visible = Shown(i) > 0;
-                on.Visible = Shown(i) < days - 1;
-                back.Size = on.Size = new Size(S(36), S(28)); // Here, because the window may have been scaled since.
+                on.Visible = Shown(i) < days - Showing;
+                back.Size = on.Size = new Size(S(36), S(28));
                 on.Location = new Point(Width - on.Width, y);
                 back.Location = new Point(on.Left - S(4) - back.Width, y);
                 y += Tall(_list[i]);
@@ -415,14 +513,14 @@ internal sealed class DayWindow : ChromeForm
 
         private void Say()
         {
-            AccessibleName = string.Join(". ", _list.SelectMany((c, i) => new[] { c.Today, Beside(i) }).Select(d => $"{d.Title}: {d.Text ?? string.Join(", ", d.Lessons.Select(l => $"{l.At} {l.Subject} {l.Room}".TrimEnd()))}"));
+            AccessibleName = string.Join(". ", _list.SelectMany((_, i) => new[] { Pair(i).Left, Pair(i).Right }).Select(d => $"{d.Title}: {d.Text ?? string.Join(", ", d.Lessons.Select(l => $"{l.At} {l.Subject} {l.Room}".TrimEnd()))}"));
         }
 
         private const int Head = 32, Row = 28;
         /// <summary>With room for the fullest day, so nothing moves while the child looks through them.</summary>
         private int Tall(LessonsCard card) => S(Head) + S(Row) * card.Later.Append(card.Today).Max(d => Math.Max(1, d.Lessons.Count));
 
-        protected override int Needed() => _list.Sum(Tall);
+        public override int HeightAt(int width) => _list.Sum(Tall);
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -432,8 +530,9 @@ internal sealed class DayWindow : ChromeForm
             for (var i = 0; i < _list.Count; i++)
             {
                 var wide = (Width - S(28)) / 2;
-                DrawDay(g, _list[i].Today, 0, y, wide);
-                DrawDay(g, Beside(i), Width - wide, y, wide);
+                var (left, right) = Pair(i);
+                DrawDay(g, left, 0, y, wide);
+                DrawDay(g, right, Width - wide, y, wide);
                 y += Tall(_list[i]);
             }
         }
@@ -470,9 +569,9 @@ internal sealed class DayWindow : ChromeForm
             Changed();
         }
 
-        private int TextHeight(string text) => TextRenderer.MeasureText(text, Font, new Size(Math.Max(40, Width - S(56)), 0), Wrap).Height;
+        private int TextHeight(string text, int width) => TextRenderer.MeasureText(text, Font, new Size(Math.Max(40, width - S(56)), 0), Wrap).Height;
 
-        protected override int Needed() => _list.Count == 0 ? S(50) : _list.Sum(c => TextHeight(c.Text) + S(17));
+        public override int HeightAt(int width) => _list.Count == 0 ? S(50) : _list.Sum(c => TextHeight(c.Text, width) + S(17));
 
         protected override void OnPaint(PaintEventArgs e)
         {
@@ -483,7 +582,7 @@ internal sealed class DayWindow : ChromeForm
             foreach (var change in _list)
             {
                 if (y > 0) Separator(g, y);
-                var height = TextHeight(change.Text);
+                var height = TextHeight(change.Text, Width);
                 TextRenderer.DrawText(g, change.At, Theme.BodyBold, new Rectangle(0, y + S(8), S(52), height), Theme.Accent, Line);
                 TextRenderer.DrawText(g, change.Text, Font, new Rectangle(S(56), y + S(8), Width - S(56), height), Theme.Text, Wrap);
                 y += height + S(17);

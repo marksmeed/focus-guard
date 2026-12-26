@@ -7,7 +7,7 @@ internal sealed class HomeworkListPage : Card
 {
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
-    private readonly ToggleSwitch _on = new() { Margin = new Padding(0, 3, 10, 0) };
+    private readonly ToggleSwitch _on = new() { Margin = PxPad(0, 3, 10, 0) };
     private readonly Label _about = Theme.Label("Shows homework on your child’s own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools, with their lessons too. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly Lazy<bool> _webView = new(HomeworkWeb.Installed);
@@ -26,10 +26,10 @@ internal sealed class HomeworkListPage : Card
     {
         (_ask, _say) = (ask, say);
         Dock = DockStyle.Fill;
-        Padding = new Padding(16, 12, 16, 12);
+        Padding = PxPad(16, 12, 16, 12);
         Margin = Padding.Empty;
-        var onRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = new Padding(0, 0, 0, 6) };
-        var onText = new Label { Text = "Show a homework list to your child", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(0, 8, 0, 0) };
+        var onRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = PxPad(0, 0, 0, 6) };
+        var onText = new Label { Text = "Show a homework list to your child", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(0, 8, 0, 0) };
         _on.AccessibleName = onText.Text;
         _on.Toggled += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.SetHomeworkList, Enabled = !_on.Checked },
             _on.Checked ? "The homework list is off and was deleted." : "The homework list is on. Your child sees it when they click the shield icon.");
@@ -95,10 +95,10 @@ internal sealed class HomeworkListPage : Card
     private TableLayoutPanel WhoRow(StatusInfo status, HomeworkCard card)
     {
         Control who;
-        if (card.Children.Count == 0) (who = Theme.Label(card.OnlyChild?.Name ?? "Homework websites", Theme.CardTitle)).Margin = new Padding(3, 7, 3, 0);
+        if (card.Children.Count == 0) (who = Theme.Label(card.OnlyChild?.Name ?? "Homework websites", Theme.CardTitle)).Margin = PxPad(3, 7, 3, 0);
         else
         {
-            var names = new Segmented { FitWords = true, Margin = new Padding(3, 0, 0, 0), AccessibleName = "Whose homework" };
+            var names = new Segmented { FitWords = true, Margin = PxPad(3, 0, 0, 0), AccessibleName = "Whose homework" };
             names.SetNames(card.Children.Select(c => (c.Name, (object)c.Id)).ToList(), card.Children.FindIndex(c => c.Id == _child), LogicalToDeviceUnits(410));
             // Later, because it takes this control away.
             names.SelectionChanged += (_, _) => BeginInvoke(() => Choose(names.SelectedValue as string ?? ""));
@@ -156,7 +156,7 @@ internal sealed class HomeworkListPage : Card
     {
         var words = Theme.Label(text, Theme.Body);
         words.UseMnemonic = false;
-        words.Margin = new Padding(3, onTheirPage ? 7 : 3, 3, 3);
+        words.Margin = PxPad(3, onTheirPage ? 7 : 3, 3, 3);
         var open = new FlatButton(name is null ? "Open their page" : $"Open {FirstLook.Whose(name)} page", FlatButton.Kind.Primary);
         open.Click += (_, _) => PageWanted?.Invoke(child, name, _status);
         var row = TwoColumns(new Control[] { words }, onTheirPage ? new Control[] { open } : Array.Empty<Control>(), top: 8);
@@ -168,7 +168,7 @@ internal sealed class HomeworkListPage : Card
     /// <summary>Words on the left and buttons on the right, as in every row of this page.</summary>
     private TableLayoutPanel TwoColumns(Control[] words, Control[] buttons, int top)
     {
-        var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Theme.CardBg, Margin = new Padding(0, top, 0, 4) };
+        var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Theme.CardBg, Margin = PxPad(0, top, 0, 4) };
         var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = Padding.Empty };
         text.Controls.AddRange(words);
         row.Controls.Add(text, 0, 0);
@@ -182,7 +182,7 @@ internal sealed class HomeworkListPage : Card
     private Control Row(HomeworkProvider website, HomeworkSourceInfo? used, string child, string? who)
     {
         var whose = who is null ? "" : $" for {who}";
-        var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Theme.CardBg, Margin = new Padding(0, 8, 0, 8) };
+        var row = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Theme.CardBg, Margin = PxPad(0, 8, 0, 8) };
         var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = Padding.Empty };
         var name = Theme.Label(website.Name + (used is null ? "" : "  (in use)"), Theme.BodyBold, used is null ? Theme.Text : Theme.Ok);
         name.UseMnemonic = false;
@@ -238,7 +238,7 @@ internal sealed class HomeworkListPage : Card
     /// <summary>The days of the week to choose from.</summary>
     internal static ComboBox Days(DayOfWeek? chosen)
     {
-        var days = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 126, Font = Theme.Body, Margin = new Padding(0, 4, 8, 4) };
+        var days = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(126), Font = Theme.Body, Margin = PxPad(0, 4, 8, 4) };
         var names = System.Globalization.CultureInfo.GetCultureInfo("en-GB").DateTimeFormat;
         foreach (var day in Week) days.Items.Add(names.GetDayName(day));
         days.SelectedIndex = Array.IndexOf(Week, chosen ?? DayOfWeek.Wednesday);
@@ -283,14 +283,14 @@ internal sealed class AddChildDialog : StyledDialog
         void Words(string text, Font font, int below)
         {
             var label = Theme.Label(text, font, Theme.TextSecondary);
-            label.MaximumSize = new Size(wide, 0);
-            label.Margin = new Padding(0, 0, 0, below);
+            label.MaximumSize = PxSize(wide, 0);
+            label.Margin = PxPad(0, 0, 0, below);
             Body.Controls.Add(label);
         }
         void Field(TextBox box)
         {
             Words(box.AccessibleName!, Theme.Hint, 2);
-            Body.Controls.Add(new FieldFrame(box, wide) { Margin = new Padding(0, 0, 0, 10) });
+            Body.Controls.Add(new FieldFrame(box, wide) { Margin = PxPad(0, 0, 0, 10) });
         }
         Words("They get their own homework, lessons and school sign-in. Rules and time limits stay the same for everyone who uses this account.", Theme.Body, 12);
         Field(_name);
@@ -304,8 +304,8 @@ internal sealed class AddChildDialog : StyledDialog
         {
             // Children on one PC often go to the same school.
             var other = card.Sources.FirstOrDefault(s => s.Provider.Id == website.Id && !s.ParentNeeded);
-            var tick = new CheckBox { Text = (website.IsRead ? website.Name : $"{website.Name}, due every").Replace("&", "&&"), Checked = other is not null, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Cursor = Cursors.Hand, Margin = new Padding(0, 5, 0, 0) };
-            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 2) };
+            var tick = new CheckBox { Text = (website.IsRead ? website.Name : $"{website.Name}, due every").Replace("&", "&&"), Checked = other is not null, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Cursor = Cursors.Hand, Margin = PxPad(0, 5, 0, 0) };
+            var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 0, 0, 2) };
             row.Controls.Add(tick);
             ComboBox? days = null;
             if (!website.IsRead)
@@ -318,7 +318,7 @@ internal sealed class AddChildDialog : StyledDialog
             ticks.Add((tick, days, website));
             Body.Controls.Add(row);
         }
-        _error.MaximumSize = new Size(wide, 0);
+        _error.MaximumSize = PxSize(wide, 0);
         Body.Controls.Add(_error);
         var ok = AddButton("Add", FlatButton.Kind.Primary);
         CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
@@ -352,7 +352,7 @@ internal sealed class RenameChildDialog : StyledDialog
         StartPosition = FormStartPosition.CenterParent;
         _name.Text = name;
         Body.Controls.Add(Theme.Label("Name", Theme.Hint, Theme.TextSecondary));
-        Body.Controls.Add(new FieldFrame(_name, 292) { Margin = new Padding(0, 2, 0, 10) });
+        Body.Controls.Add(new FieldFrame(_name, 292) { Margin = PxPad(0, 2, 0, 10) });
         Body.Controls.Add(_error);
         var ok = AddButton("Save", FlatButton.Kind.Primary);
         CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);

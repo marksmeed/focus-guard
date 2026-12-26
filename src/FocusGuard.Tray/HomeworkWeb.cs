@@ -442,8 +442,8 @@ internal sealed class HomeworkSignIn : ChromeForm
 {
     private readonly HomeworkSourceInfo _source;
     private readonly WebView2 _web = new() { Dock = DockStyle.Fill, AllowExternalDrop = false };
-    private readonly Label _address = new() { Dock = DockStyle.Top, Height = 26, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.NavBg, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 0, 14, 0), UseMnemonic = false };
-    private readonly Label _note = new() { Dock = DockStyle.Bottom, Height = 58, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(14, 4, 14, 4), UseMnemonic = false };
+    private readonly Label _address = new() { Dock = DockStyle.Top, Height = Px(26), Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.NavBg, TextAlign = ContentAlignment.MiddleLeft, Padding = PxPad(14, 0, 14, 0), UseMnemonic = false };
+    private readonly Label _note = new() { Dock = DockStyle.Bottom, Height = Px(58), Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.WindowBg, TextAlign = ContentAlignment.MiddleLeft, Padding = PxPad(14, 4, 14, 4), UseMnemonic = false };
 
     public string Stamp => _source.Stamp;
     /// <summary>The website let the child in.</summary>
@@ -463,7 +463,7 @@ internal sealed class HomeworkSignIn : ChromeForm
         Controls.Add(_note);
         Controls.Add(_address);
         Controls.Add(new TitleBar(this, Text, Theme.Accent));
-        ClientSize = new Size(520, 700);
+        ClientSize = PxSize(520, 700);
         Load += async (_, _) => await OpenAsync();
     }
 
