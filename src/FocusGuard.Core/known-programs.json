@@ -1,6 +1,6 @@
 {
   "kind": "known-programs",
-  "version": 8,
+  "version": 9,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
     {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
@@ -10,6 +10,7 @@
     {"folder": "Common Files\\microsoft shared\\ink\\", "companies": ["Microsoft Corporation"], "details": ["TabTip", "InputPersonalization"]},
     {"folder": "Microsoft Office\\root\\", "companies": ["Microsoft Corporation"], "details": ["Office SDX Helper", "Office Push Notifications Utility", "Office Actions Server"]},
     {"folder": "Microsoft Office\\", "companies": ["Microsoft Corporation"], "details": ["Send to OneNote", "Artificial Intelligence (AI)"]},
+    {"folder": "Common Files\\microsoft shared\\ClickToRun\\", "companies": ["Microsoft Corporation"], "details": ["Application Virtualization Client Shell Notifier"]},
     {"folder": "NVIDIA Corporation\\", "companies": ["NVIDIA Corporation"]},
     {"folder": "Realtek\\", "companies": ["Realtek Semiconductor Corp", "Realtek Semiconductor Corporation"]},
     {"folder": "VIA\\VIAudioi\\", "companies": ["VIA Technologies Inc."], "details": ["VIA HD Audio CPL"]},
@@ -218,6 +219,7 @@
     {"name": "Skype for Business", "what": "Messages, calls and online meetings, mostly for work.", "suggest": "choose", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Skype for Business"], "source": "https://support.microsoft.com/en-us/office/communicate-with-skype-for-business-6fc83e3e-9577-4d28-9a28-7032b1e4d5f3"},
     {"name": "Send to OneNote", "what": "A background part of Microsoft OneNote. It puts pages and pictures of the screen into notes.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Send to OneNote"], "source": "https://support.microsoft.com/en-gb/topic/ms16-099-description-of-the-security-update-for-onenote-2016-august-9-2016-8ab65334-222e-cd48-e11c-9e4d46d0cc80"},
     {"name": "Office AI helper", "what": "A background part of Microsoft Office. It runs the smart features inside Word, Excel and the other Office apps.", "suggest": "open", "companies": ["Microsoft Corporation"], "folder": "Microsoft Office\\", "details": ["Artificial Intelligence (AI)"], "source": "https://learn.microsoft.com/en-us/answers/questions/5161178/office16-ai-exe"},
+    {"name": "Office app helper", "what": "A background part of Microsoft Office. It helps the Office apps work with the rest of Windows.", "suggest": "open", "companies": ["Microsoft Corporation"], "details": ["Application Virtualization Client Shell Notifier"], "source": "https://www.majorgeeks.com/content/page/what_is_appvshnotify_exe.html"},
     {"name": "Acrobat Distiller", "what": "Turns print files into PDF documents. It comes with Adobe Acrobat.", "suggest": "choose", "companies": ["Adobe Inc.", "Adobe Systems Incorporated", "Adobe Systems, Incorporated"], "details": ["Acrobat Distiller"], "source": "https://helpx.adobe.com/acrobat/using/creating-pdfs-acrobat-distiller.html"}
   ]
 }
