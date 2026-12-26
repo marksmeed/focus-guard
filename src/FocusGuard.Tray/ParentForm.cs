@@ -80,6 +80,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly LinkLabel _keepLearning = AppsPage.PlainLink();
     private RowStyle? _statusRow;
     private bool _statusTall;
+    private TableLayoutPanel? _statusGrid;
     private readonly Segmented _duration = new() { Width = Px(520) };
     private readonly Card _nowRequests = new();
     private readonly Card _gettingStarted = new() { Padding = PxPad(16, 8, 16, 6), Margin = PxPad(0, 0, 0, 12) };
@@ -475,8 +476,9 @@ internal sealed class ParentForm : ChromeForm
         statusGrid.Controls.Add(_statusSub, 1, 2);
         statusGrid.Controls.Add(right, 2, 0);
         statusGrid.SetRowSpan(right, 3);
-        // The line under the mode name wraps rather than running under the buttons.
-        statusGrid.SizeChanged += (_, _) => _statusSub.MaximumSize = new Size(Math.Max(Px(200), statusGrid.GetColumnWidths()[1] - Px(6)), 0);
+        _statusGrid = statusGrid;
+        statusGrid.SizeChanged += (_, _) => FitStatusCard();
+        _statusTitle.SizeChanged += (_, _) => FitStatusCard();
         status.Controls.Add(statusGrid);
         _toggle.Toggled += async (_, _) =>
         {
@@ -926,10 +928,22 @@ internal sealed class ParentForm : ChromeForm
         _startNow.Visible = early && learning!.NeedYou > 0; // Otherwise the first button starts blocking.
         _keepLearning.Visible = early;
         if (early) _keepLearning.Text = $"Keep learning until {learning!.Until.ToLocalTime():dddd}";
-        // Changed only when it switches: the row was scaled for the display with the rest of the page.
-        if (_statusRow is not { } row || early == _statusTall) return;
         _statusTall = early;
-        row.Height = LogicalToDeviceUnits(early ? 146 : 104);
+        FitStatusCard();
+    }
+
+    /// <summary>The line under the mode's name wraps rather than running under the buttons, and the card gets taller when that takes more room than it has.</summary>
+    private void FitStatusCard()
+    {
+        if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid || grid.GetColumnWidths() is not { Length: > 1 } widths) return;
+        _statusSub.MaximumSize = new Size(Math.Max(Px(200), widths[1] - Px(6)), 0);
+        var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.PreferredSize.Height + l.Margin.Vertical);
+        // The title wraps in a narrow window, which its preferred size doesn't show.
+        words += Math.Max(0, _statusTitle.Height - _statusTitle.PreferredSize.Height);
+        var height = Math.Max(Px(_statusTall ? 146 : 104), words + card.Padding.Vertical + card.Margin.Vertical);
+        if ((int)row.Height == height) return;
+        row.Height = height;
+        FitNowPage();
     }
 
     private void ShowNotInForce()
