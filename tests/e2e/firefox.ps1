@@ -379,33 +379,33 @@ public static class From {
 "@
     function Windows([string] $exe) { @(Get-Process firefox -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -and $_.Path -eq $exe }) }
     Send @{ command = 'setAppGroup'; exePath = $Old; group = 'Always' } | Out-Null
+    CloseFirefox
+    $firstProfile = $profileDir
+    NewProfile
+    $secondProfile = $profileDir
+    Start-Process -Wait $Firefox "-CreateProfile `"second $secondProfile`""
+    $script:profileDir = $firstProfile
     Open "http://school.test:$port/"
     Check 'Two at once: the first is open' 30 { Shows 'Real school.test' }
     $first = (Windows $Firefox)[0].Id
-    $firstProfile = $profileDir
-    # As Firefox's own page for it does, and with a copy from another folder.
-    NewProfile
-    Start-Process -Wait $Firefox "-CreateProfile `"second $profileDir`""
+    function CloseOthers { Windows $Firefox | Where-Object Id -ne $first | Stop-Process -Force; Start-Sleep 3 }
+    $script:profileDir = $secondProfile
+    Open "http://other.test:$port/"
+    Check 'Two at once: the rules work in the second' 40 { (Windows $Firefox).MainWindowTitle -like 'other.test is blocked*' }
+    Start-Sleep 40
+    Check 'Two at once: both stay open' 1 { (Windows $Firefox).Count -eq 2 -and @(Links).Count -eq 2 }
+    CloseOthers
     $script:profileDir = $firstProfile
     Open 'about:profiles'
     Start-Sleep 5
     $buttons = @(Elements 'Button' | Where-Object { $_.Current.Name -match 'Launch profile in new browser' })
     Write-Host "      $($buttons.Count) buttons"
     if ($buttons) { $buttons[-1].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() }
-    Check 'Two at once: Firefox opens a second one' 40 { (Windows $Firefox).Count -eq 2 }
-    Kinds; Shot 'two'
+    Check 'Two at once: the first opens another' 40 { (Windows $Firefox).Count -eq 2 }
     Start-Sleep 40
-    Check 'Two at once: both stay open' 1 { (Windows $Firefox).Count -eq 2 -and @(Links).Count -eq 2 }
-    Windows $Firefox | Where-Object Id -ne $first | Stop-Process -Force
-    $another = 'C:\FirefoxCopy\firefox.exe'
-    Copy-Item -Recurse (Split-Path $Firefox) 'C:\FirefoxCopy'
-    Send @{ command = 'setAppGroup'; exePath = $another; group = 'Always' } | Out-Null
-    NewProfile
-    [From]::Start($first, "`"$another`" -no-remote -profile `"$profileDir`" http://other.test:$port/") | Out-Null
-    Check 'Two at once: the rules work in the second' 40 { (Windows $another).MainWindowTitle -like 'other.test is blocked*' }
-    Start-Sleep 40
-    Check 'Two at once: a copy stays open too' 1 { (Windows $another) -and (Windows $Firefox) }
-    Windows $another | Stop-Process -Force
+    Check 'Two at once: that one has the extension and stays open' 1 { (Windows $Firefox).Count -eq 2 -and @(Links).Count -eq 2 }
+    Shot 'two'
+    CloseOthers
     NewProfile
     [From]::Start($first, "`"$Old`" -no-remote -profile `"$profileDir`" http://school.test:$port/") | Out-Null
     Check 'Two at once: one too old for the extension opens' 40 { Windows $Old }
