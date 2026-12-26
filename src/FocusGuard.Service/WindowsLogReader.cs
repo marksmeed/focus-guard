@@ -11,10 +11,11 @@ internal static class WindowsLogReader
     private const int MostRead = 200;
 
     /// <summary>The newest, or null when the logs don't say.</summary>
-    public static LogFinding? Newest(ILogger log)
+    /// <param name="online">Whether to look for what keeps FocusGuard from getting online, or for what stops it doing something on the PC. Null for both.</param>
+    public static LogFinding? Newest(ILogger log, bool? online = null)
     {
         LogFinding? newest = null;
-        foreach (var (name, events) in WindowsLogs.Places)
+        foreach (var (_, name, events) in WindowsLogs.Places.Where(p => online is null || online == (p.By == StoppedBy.Firewall)))
         {
             try
             {

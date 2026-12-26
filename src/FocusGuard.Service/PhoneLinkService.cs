@@ -189,7 +189,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public SelfCheckInfo? SelfCheck => _runtime.SelfCheck;
     public void WasCutOff(DateTimeOffset from, DateTimeOffset to) => _runtime.Alert("cut-off", "FocusGuard",
         $"This PC was online, but FocusGuard couldn't reach focusguard.uk from {LateNews.When(from, to)} to {LateNews.When(to, to)}. " +
-        (_runtime.LogSaysWhy() ?? $"{_runtime.MayBlock} may have stopped it, or our website was down.") + " Blocking carried on.");
+        (_runtime.LogSaysWhy(online: true) ?? $"{_runtime.MayBlock} may have stopped it, or our website was down.") + " Blocking carried on.");
     public void PhoneChanged(string phoneName, string what)
     {
         NoteHadPhone();

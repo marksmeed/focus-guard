@@ -1657,9 +1657,10 @@ public sealed class LimiterRuntime
     }
 
     /// <summary>What Windows' logs say stopped FocusGuard lately, as a sentence, or null.</summary>
-    public string? LogSaysWhy()
+    /// <param name="online">Whether it was stopped from getting online, or from doing something on the PC.</param>
+    public string? LogSaysWhy(bool online)
     {
-        try { return OperatingSystem.IsWindows() && WindowsLogReader.Newest(_log) is { } found ? WindowsLogs.Describe(found, TrustedClock.Now) : null; }
+        try { return OperatingSystem.IsWindows() && WindowsLogReader.Newest(_log, online) is { } found ? WindowsLogs.Describe(found, TrustedClock.Now) : null; }
         catch (Exception ex)
         {
             _log.LogWarning(ex, "Could not look in Windows' logs");
@@ -1670,7 +1671,7 @@ public sealed class LimiterRuntime
     /// <summary>What stopped FocusGuard doing something, as far as it can tell, and what a parent can do. Reads Windows' logs, so not while holding a lock.</summary>
     public string WhyStopped()
     {
-        if (LogSaysWhy() is { } said) return said;
+        if (LogSaysWhy(online: false) is { } said) return said;
         AntivirusNews? came;
         var now = TrustedClock.Now;
         lock (_gate) came = _state.AntivirusNews?.LastOrDefault(n => n.Change == AntivirusChange.New && now - n.At < TimeSpan.FromDays(7));

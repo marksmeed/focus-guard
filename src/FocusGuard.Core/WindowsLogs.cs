@@ -18,13 +18,13 @@ public static class WindowsLogs
     private static readonly TimeSpan LookBack = TimeSpan.FromDays(7);
 
     /// <summary>The logs and the numbers of the events in them. Newer Windows 11 numbers the firewall's differently.</summary>
-    public static readonly (string Log, int[] Events)[] Places =
+    public static readonly (StoppedBy By, string Log, int[] Events)[] Places =
     {
         // An attack surface reduction rule, and controlled folder access:
         // https://learn.microsoft.com/defender-endpoint/attack-surface-reduction-windows-events
-        ("Microsoft-Windows-Windows Defender/Operational", new[] { 1121, 1123 }),
-        ("Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", new[] { 2004, 2071, 2097 }),
-        ("Microsoft-Windows-AppLocker/EXE and DLL", new[] { 8004 }),
+        (StoppedBy.Defender, "Microsoft-Windows-Windows Defender/Operational", new[] { 1121, 1123 }),
+        (StoppedBy.Firewall, "Microsoft-Windows-Windows Firewall With Advanced Security/Firewall", new[] { 2004, 2071, 2097 }),
+        (StoppedBy.AppRule, "Microsoft-Windows-AppLocker/EXE and DLL", new[] { 8004 }),
     };
 
     /// <summary>The query for one of them, for the last week.</summary>
