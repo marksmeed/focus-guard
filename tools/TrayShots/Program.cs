@@ -857,6 +857,8 @@ internal static class Program
             var wide = form.Size;
             form.Size = form.MinimumSize;
             SaveWindow("schedule-copied-narrow", form, check: false);
+            WordsWhole("schedule-copied-narrow", "_groupSummary");
+            WordsWhole("schedule-copied-narrow", "_groupApps");
             // By the room it takes: HorizontalScroll.Visible can say yes with no bar on the screen.
             Expect(pages["schedule"].ClientSize.Height == pages["schedule"].Height, "Group times doesn't scroll sideways in the narrowest window");
             var copy = (FlatButton)Field("_copyTimes");
@@ -873,13 +875,28 @@ internal static class Program
             Expect(!((FlatButton)Field("_copyTimes")).Enabled, "nothing to copy from when there is only one group");
         }
 
-        // The line under the mode on Now, all of it.
+        // Now's words that wrap, all of them: the line under the mode, and the Getting started steps.
         void ModeLineWhole(string name)
         {
-            var line = (Label)typeof(ParentForm).GetField("_statusSub", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
-            if (line.Bottom <= line.Parent!.ClientSize.Height && line.Height >= line.PreferredSize.Height) return;
+            WordsWhole(name, "_statusSub");
+            var steps = (Control)typeof(ParentForm).GetField("_gettingStartedSteps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            foreach (Control step in steps.Controls)
+                if (step.Right > steps.ClientSize.Width || step.Bottom > steps.ClientSize.Height) Fault(name, step, steps);
+        }
+
+        // Measured at the width the words really have: a label's own preferred size can be for another width.
+        void WordsWhole(string name, string field)
+        {
+            var line = (Label)typeof(ParentForm).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            var room = line.Parent!.ClientSize;
+            var tall = TextRenderer.MeasureText(line.Text, line.Font, new Size(Math.Min(line.Width, room.Width - line.Left), int.MaxValue), TextFormatFlags.WordBreak).Height;
+            if (tall > line.Height || line.Top + tall > room.Height) Fault(name, line, line.Parent);
+        }
+
+        void Fault(string name, Control what, Control room)
+        {
             faults++;
-            Console.WriteLine($"FAULT {name}: the line under the mode is cut off: {line.Bounds} in {line.Parent.ClientSize}");
+            Console.WriteLine($"FAULT {name}: \"{what.Text}\" is cut off: {what.Bounds} in {room.ClientSize}");
         }
 
         void SaveWindow(string name, Form window, bool check = true)
