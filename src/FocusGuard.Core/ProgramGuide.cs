@@ -147,7 +147,7 @@ public static class ProgramGuide
         if (entry is { Suggest: "open" } && !RunningScan.MayLeaveOpen(program.Path, own, program.Facts, folders, categories, program.StoreCategory ?? "")) (entry, name) = (null, own);
 
         // Browsers, games and the like come before anything the list says, so a mistake in it can't suggest leaving one open.
-        if (Browsers.IsControlled(exe)) return new(name, "A web browser. Website rules work in it.", Advice.YouChoose);
+        if (Browsers.HasRules(exe)) return new(name, "A web browser. Website rules work in it.", Advice.YouChoose);
         if (Browsers.IsUncontrolled(exe) || program.Facts.HasBrowserEngine is true) return new(name, "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose);
         if (AiSites.Current.AppFor(program.Path, own, program.Package) is { } ai)
             return new(entry?.Name ?? ai.Name, entry?.What ?? "An AI assistant. It answers questions and can write text.", Advice.YouChoose);

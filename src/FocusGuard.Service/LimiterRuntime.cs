@@ -487,6 +487,21 @@ public sealed class LimiterRuntime
         return verdicts;
     }
 
+    /// <summary>The pages open in Firefox, from its extension.</summary>
+    public FirefoxPages Firefox { get; } = new();
+
+    /// <summary>What Firefox's extension has to see to on search engines.</summary>
+    public FirefoxSearch FirefoxSearch
+    {
+        get { var config = Config; return new(config.Enabled && config.WebsitesOn && config.SafeSearchOn, FirefoxRules.WithoutAi(config)); }
+    }
+
+    /// <summary>Whether Firefox may open this page now.</summary>
+    public bool FirefoxAllows(string page, DateTimeOffset now)
+    {
+        lock (_gate) return FirefoxRules.Allows(new RuleEngine(_config, _state, RulesZone(_config), _siteLists), _config, page, now);
+    }
+
     private void NoteVisits(List<string> pages, IReadOnlyList<SiteSearch>? searches, DateTimeOffset now)
     {
         if (!_config.SiteHistoryOn) return;

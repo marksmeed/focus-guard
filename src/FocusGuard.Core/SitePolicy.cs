@@ -33,6 +33,9 @@ public sealed record SitePolicy(IReadOnlyList<string> Blocklist, IReadOnlyList<s
     /// <summary>The extension that keeps AI answers out of Google (<see cref="Core.NoAiAnswers"/>), or null for off. Works in free time too.</summary>
     public string? NoAiExtension { get; init; }
 
+    /// <summary>Put our extension into Firefox, which goes by the rules themselves and not by these lists (<see cref="FirefoxRules"/>).</summary>
+    public bool Firefox { get; init; }
+
     /// <summary>The browsers (by policy key) that have the extension. Until then their Google results are blocked.</summary>
     public IReadOnlyList<string> NoAiInstalled { get; init; } = Array.Empty<string>();
 

@@ -61,6 +61,21 @@ internal sealed class BrowserWindows
         return windows;
     }
 
+    /// <summary>The processes with a Firefox window, on any desktop and minimised ones too.</summary>
+    public static List<int> Firefox()
+    {
+        var found = new HashSet<int>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            var name = new StringBuilder(64);
+            GetClassName(h, name, name.Capacity);
+            if (name.ToString() is "MozillaWindowClass" or "MozillaDialogClass" && GetWindowThreadProcessId(h, out var pid) != 0) found.Add(pid);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToList();
+    }
+
     public static string Title(IntPtr window)
     {
         var text = new StringBuilder(1024);

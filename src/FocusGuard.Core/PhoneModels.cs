@@ -237,6 +237,8 @@ public static class PhoneSnapshots
             // Browsers the rules don't work in that the parent has allowed, to mention before turning the rules on.
             otherBrowsers = Browsers.AllowedOthers(s.SeenApps),
             otherBrowsersBlocked = s.OtherBrowsersBlocked,
+            // The rules work in Firefox too.
+            firefox = FirefoxRules.Ready,
             lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count }).ToList(),
             sites,
         };

@@ -468,7 +468,8 @@ public sealed class RuleEngine
             return Decision.Block(appGroup is null ? "Outside its allowed time" : TimesReason(appGroup.Name), rule);
         }
 
-        if (rule is null && IsBlockedBrowser(unlistedAppId)) return Decision.Block("Website rules don't work in this browser", null);
+        if (rule is null && IsBlockedBrowser(unlistedAppId))
+            return Decision.Block(Browsers.HasRules(unlistedAppId![(UnlistedRuleId.Length + 1)..]) ? "Blocked until a parent allows this browser" : "Website rules don't work in this browser", null);
         return Decision.Block(rule is null ? "Not on the allowed list" : "Blocked unless a parent allows it", rule);
     }
 

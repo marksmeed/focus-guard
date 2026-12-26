@@ -20,6 +20,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Firefox's part of the website rules: how it finds this program, and the extension once Mozilla has signed it. -->
+    <None Include="firefox-link.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\extension\firefox-signed\firefox.xpi" Condition="Exists('..\..\extension\firefox-signed\firefox.xpi')" Link="firefox.xpi" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\FocusGuard.Core\FocusGuard.Core.csproj" />
   </ItemGroup>
 </Project>

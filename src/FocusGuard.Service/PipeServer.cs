@@ -91,6 +91,7 @@ public sealed class PipeServer : BackgroundService
                     : request.Command == IpcCommands.ReprieveStuck ? ReprieveStuck(pipe, request)
                     : request.Command == IpcCommands.VerifyPin ? VerifyPinFor(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
+                    : request.Command is IpcCommands.FirefoxPage or IpcCommands.FirefoxTabs ? Firefox(pipe, request)
                     : request.Command == IpcCommands.PreviewTaken ? new IpcResponse { Ok = IsTray(pipe) && _runtime.Previews.Take(request.Preview, TrustedClock.Now) }
                     : await AnswerAsync(request, ct);
                 await writer.WriteLineAsync(Ipc.Serialize(response));
@@ -1248,9 +1249,46 @@ public sealed class PipeServer : BackgroundService
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
-        var verdicts = _runtime.SitesOpen(request.Sites ?? new List<string>(), request.BackgroundSites ?? new List<string>(), TrustedClock.Now, request.ScreenLocked, request.Searches, request.PageInUse);
+        if (request.FirefoxWindows is { } windows) _runtime.Firefox.Windows(session, windows);
+        var tick = Environment.TickCount64;
+        var firefox = _runtime.Firefox.In(session, tick);
+        var inUse = request.PageInUse ?? (request.FrontProcess is { } front ? _runtime.Firefox.PageInFront(front, tick) : null);
+        var verdicts = _runtime.SitesOpen((request.Sites ?? new()).Concat(firefox.Showing), (request.BackgroundSites ?? new()).Concat(firefox.Background), TrustedClock.Now, request.ScreenLocked,
+            (request.Searches ?? new()).Concat(firefox.Searches).ToList(), inUse);
+        _runtime.Firefox.Decided(session, verdicts, Environment.TickCount64);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
+    }
+
+    private static readonly string LinkPath = Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe");
+    /// <summary>The program that asks for Firefox, by process, with the Firefox that started it. Looked at once: every page asks.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<(int Id, DateTime Started), int> _links = new();
+
+    /// <summary>The Firefox that started the program on the other end, or null when that isn't FocusGuard's own, started by Firefox.</summary>
+    private int? FirefoxBehind(NamedPipeServerStream pipe)
+    {
+        if (NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is not { } id || NativeMethods.GetProcessStart(id) is not { } started) return null;
+        if (_links.TryGetValue((id, started), out var known)) return known;
+        if (!string.Equals(NativeMethods.GetProcessPath(id), LinkPath, StringComparison.OrdinalIgnoreCase) || NativeMethods.RunsFrom(id, LinkPath) != OwnFile.Yes) return null;
+        if (!NativeMethods.ParentIds().TryGetValue(id, out var parent) || NativeMethods.GetProcessStart(parent) is not { } parentStarted || parentStarted > started) return null;
+        if (NativeMethods.GetProcessPath(parent) is not { } path || !FirefoxRules.IsFirefox(Path.GetFileName(path))) return null;
+        if (_links.Count > 50) _links.Clear();
+        return _links[(id, started)] = parent;
+    }
+
+    /// <summary>Firefox's extension asks whether a page may open, or says which are open. As with the tray, only a limited user's session counts.</summary>
+    private IpcResponse Firefox(NamedPipeServerStream pipe, IpcRequest request)
+    {
+        if (FirefoxBehind(pipe) is not { } firefox) return IpcResponse.Fail("Only FocusGuard's own extension in Firefox can ask this.");
+        if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true) return new IpcResponse { Ok = true };
+        var pages = (request.Sites ?? new()).Where(SiteNames.IsPage).ToList();
+        return new IpcResponse
+        {
+            Ok = true, FirefoxSearch = _runtime.FirefoxSearch,
+            Verdicts = request.Command == IpcCommands.FirefoxTabs
+                ? _runtime.Firefox.Report(firefox, session, pages, (request.BackgroundSites ?? new()).Where(SiteNames.IsPage).ToList(), request.Searches ?? new(), Environment.TickCount64, SiteNames.IsPage(request.FirefoxFront) ? request.FirefoxFront : null)
+                : pages.Take(1).Select(p => _runtime.FirefoxAllows(p, TrustedClock.Now) is var allowed ? new SiteVerdict(p, allowed, !allowed) : null!).ToList(),
+        };
     }
 
     /// <summary>A parent unlocked the Parent panel: check the PIN, and give that session the same 10-minute stuck-app reprieve (SC8).</summary>

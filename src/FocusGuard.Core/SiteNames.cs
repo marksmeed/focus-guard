@@ -29,10 +29,14 @@ public static class SiteNames
     /// The site name in an address, e.g. "youtube.com" from "https://www.youtube.com/watch?v=1", or null when the text
     /// isn't a website address (a search, a browser page, a file, or a whole ending such as "co.uk").
     /// </summary>
-    public static string? FromAddress(string? text)
+    public static string? FromAddress(string? text) => FromAddress(text, LongestAddress);
+
+    private const int LongestAddress = 4096;
+
+    private static string? FromAddress(string? text, int longest)
     {
         text = text?.Trim() ?? "";
-        if (text.Length is 0 or > 4096 || text.Any(char.IsWhiteSpace)) return null;
+        if (text.Length == 0 || text.Length > longest || text.Any(char.IsWhiteSpace)) return null;
         if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
         var scheme = SchemeLength(text);
         if (scheme > 0 && text[..(scheme - 3)].ToLowerInvariant() is not ("http" or "https")) return null;
@@ -51,10 +55,11 @@ public static class SiteNames
     /// Web pages saved on this PC, pages inside browser extensions and pages with no website behind them count as sites of
     /// their own. Null when it's none of these.
     /// </summary>
-    public static string? PageFromAddress(string? text)
+    /// <param name="longest">Text longer than this isn't taken for an address. A browser's own list of tabs is certain to hold addresses.</param>
+    public static string? PageFromAddress(string? text, int longest = LongestAddress)
     {
         text = text?.Trim() ?? "";
-        if (text.Length > 4096) return null;
+        if (text.Length > longest) return null;
         if (text.StartsWith("view-source:", StringComparison.OrdinalIgnoreCase)) text = text["view-source:".Length..];
         if (text.StartsWith("blob:", StringComparison.OrdinalIgnoreCase)) text = text["blob:".Length..];
         if (ExtensionPage.Match(text) is { Success: true } extension)
@@ -65,7 +70,7 @@ public static class SiteNames
             var file = text.Split('?', '#')[0];
             return file.EndsWith('/') || file.EndsWith('\\') || NotWebPages.Contains(Path.GetExtension(file)) ? null : SavedPages;
         }
-        if (FromAddress(SitePart.Match(text).Value) is not { } host) return null; // The path may have spaces in it.
+        if (FromAddress(SitePart.Match(text).Value, longest) is not { } host) return null; // The path may have spaces in it.
         var path = PathOf(text);
         if (AiSearch(host, path, text) is { } helper) return helper;
         return path.Length > 200 ? host + path[..200] : host + path;
@@ -139,7 +144,7 @@ public static class SiteNames
     public const string LocalPages = "local-pages.local";
     private static readonly Regex LocalPage = new(@"^(data:|(https?://)?(localhost|\[[0-9a-f:.]+\])([:/?#]|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SitePart = new(@"^([a-z][a-z0-9+.-]*://)?[^/\\?#]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://([^/?#]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-|moz-)?extension://([^/?#]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex LocalFile = new(@"^(file:|/?[a-z]:[/\\]|\\\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// <summary>Files a browser only shows. Anything else could be a web page.</summary>
     private static readonly HashSet<string> NotWebPages = new(StringComparer.OrdinalIgnoreCase)

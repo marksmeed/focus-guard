@@ -142,7 +142,7 @@ internal sealed class BrowserWatcher : IDisposable
     private IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null, List<SiteSearch>? searches = null) =>
         PipeClient.SendAsync(new IpcRequest
         {
-            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, PageInUse = _pageInUse, FrontProcess = _front?.ProcessId, ScreenLocked = !BrowserWindows.DesktopShowing(), Extensions = ExtensionNames(showing.Concat(background)),
+            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, PageInUse = _pageInUse, FrontProcess = _front?.ProcessId, ScreenLocked = !BrowserWindows.DesktopShowing(), FirefoxWindows = FirefoxRules.Ready ? BrowserWindows.Firefox() : null, Extensions = ExtensionNames(showing.Concat(background)),
         }).GetAwaiter().GetResult();
 
     private readonly Dictionary<string, DateTime> _extensionsLookedFor = new();
