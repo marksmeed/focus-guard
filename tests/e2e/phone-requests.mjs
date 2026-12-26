@@ -147,7 +147,7 @@ check('Once answered, the next request starts at what was asked for', await chos
 await again({ rule: 'reward:games', name: 'Games for 1 hour of revision', minutes: 20, at: at(1) });
 const reward = card('Sam earned 20 min of Games for 1 hour of revision');
 await reward.waitFor();
-await reward.scrollIntoViewIfNeeded();
+await reward.evaluate(card => card.scrollIntoView({ block: 'center' }));
 await picture('reward-request');
 await reward.locator('.primary').click();
 await gone(reward);
