@@ -48,8 +48,11 @@ function ask(question) {
 const readerView = /^about:reader\?/i;
 
 /** The address a tab is for: on our own page the one that was blocked, and in reader view the one being read. */
-const addressOf = url => url.startsWith(blockedPage) ? decodeURIComponent(url.split('#')[1] ?? '')
-  : readerView.test(url) ? new URLSearchParams(url.replace(readerView, '')).get('url') ?? '' : url;
+function addressOf(url) {
+  if (readerView.test(url)) return new URLSearchParams(url.replace(readerView, '')).get('url') ?? '';
+  if (!url.startsWith(blockedPage)) return url;
+  try { return decodeURIComponent(url.split('#')[1] ?? ''); } catch { return ''; }
+}
 
 /** A page can be written in its own address, which is then as long as the page. FocusGuard only needs to know that it is one. */
 const toAsk = url => /^(view-source:)?data:/i.test(url) ? url.slice(0, 100) : url;
