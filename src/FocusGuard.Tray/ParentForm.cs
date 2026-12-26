@@ -669,7 +669,7 @@ internal sealed class ParentForm : ChromeForm
         }
         // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
         var title = _nowPage.GetControlFromPosition(0, 0)!;
-        var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height);
+        var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height) - Px(12); // The space under the last one can go.
         _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
         KeepNowClearOfScrollBar();
     }
@@ -2071,6 +2071,9 @@ internal sealed class ParentForm : ChromeForm
         _weekendLimit.ItemClicking = i => i == _weekendLimit.Count - 1 && AskCustomLimit(_weekendLimit, WeekendLimits, "Saturdays and Sundays");
         _limitTip.SetToolTip(_weekendLimit, "The most time on Saturdays and Sundays. Same uses the school-day limit.");
         weekendRow.Controls.Add(_weekendLimit);
+        // As wide as there is room for, in a narrow window or beside the page's scroll bar.
+        foreach (var (row, label, choices) in new[] { (limitRow, _limitLabel, _limit), (weekendRow, weekendLabel, _weekendLimit) })
+            row.SizeChanged += (_, _) => choices.Width = Math.Clamp(row.ClientSize.Width - label.Width - label.Margin.Horizontal - choices.Margin.Horizontal, Px(200), Px(490));
 
         var info = _groupInfo = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(64), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         info.Controls.Add(_groupSummary);
