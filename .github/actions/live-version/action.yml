@@ -1,0 +1,25 @@
+name: Live version
+description: >-
+  Puts the version that is live now in live/live.zip. The feed is read from focusguard.uk each time. The zip, about 70 MB,
+  is kept in GitHub's cache and only downloaded when the feed names one that isn't there, to spare the hosting's bandwidth.
+  A pull request can use what its base branch or main has kept, and otherwise keeps its own.
+
+runs:
+  using: composite
+  steps:
+    - id: feed
+      shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/live-version.ps1" -Feed'
+    - id: kept
+      uses: actions/cache/restore@v4
+      with:
+        path: live/live.zip
+        key: live-version-${{ steps.feed.outputs.version }}-${{ steps.feed.outputs.sha256 }}
+    - shell: pwsh
+      run: '& "$env:GITHUB_ACTION_PATH/live-version.ps1"'
+    # Kept now, not at the end: the job may still fail, and the zip is good either way.
+    - if: steps.kept.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v4
+      with:
+        path: live/live.zip
+        key: ${{ steps.kept.outputs.cache-primary-key }}

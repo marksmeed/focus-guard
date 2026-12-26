@@ -14,6 +14,55 @@ internal static class ProgramFiles
 
     private static readonly ProgramLookup Lookup = new(FactsFor, NativeMethods.TrustedPackageFolder);
     private static readonly ConcurrentDictionary<string, ProgramFacts> Facts = new(StringComparer.OrdinalIgnoreCase);
+    [ThreadStatic] private static OneLook? _look;
+
+    /// <summary>
+    /// While this is open, each file and its folder are read once, however many programs run from it and however often they
+    /// are asked about, and what started what is listed once. For one look at everything that runs, on one thread. Before
+    /// an answer counts for a running program, <see cref="IsWhatWasRead"/> must say that its file is the one that was read.
+    /// </summary>
+    public static IDisposable StartLook() => _look = new OneLook();
+
+    private sealed class OneLook : IDisposable
+    {
+        public readonly Dictionary<string, string?> Keys = new(StringComparer.OrdinalIgnoreCase);
+        public readonly Dictionary<string, bool?> Engines = new(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<int, int>? Parents;
+        public void Dispose() => _look = null;
+    }
+
+    /// <summary>
+    /// Whether the file is still the one that this look's answers are about. If not they are dropped, so the next question
+    /// reads it again. Always yes outside a look, where every question reads the file.
+    /// </summary>
+    public static bool Unchanged(string path)
+    {
+        if (_look is not { } look || !look.Keys.TryGetValue(path, out var known) || KeyNow(path) == known) return true;
+        Drop(look, path);
+        return false;
+    }
+
+    private static void Drop(OneLook look, string path)
+    {
+        look.Keys.Remove(path);
+        look.Engines.Remove(path);
+    }
+
+    /// <summary>
+    /// <see cref="Unchanged"/>, for a program whose own file was just seen to be at its path. The stamp comes from the file
+    /// that was opened for that, so the two are compared and it needn't be opened again. Without one the file is read again.
+    /// </summary>
+    public static bool IsWhatWasRead(string path, string? stamp)
+    {
+        if (stamp is null || _look is not { } look || look.Keys.GetValueOrDefault(path) is not { } known) return Unchanged(path);
+        if (known.EndsWith("|" + stamp, StringComparison.Ordinal)) return true;
+        Drop(look, path);
+        return false;
+    }
+
+    /// <summary>Every running program and the one that started it.</summary>
+    public static Dictionary<int, int> ParentIds() => _look is { } look ? look.Parents ??= NativeMethods.ParentIds() : NativeMethods.ParentIds();
+
     private static readonly ConcurrentDictionary<string, bool> Placed = new(StringComparer.OrdinalIgnoreCase);
     private static readonly ProgramFacts Unknown = new(null, "");
 
@@ -167,7 +216,7 @@ internal static class ProgramFiles
     /// <summary>The first of a program's parts: the one that the program itself started.</summary>
     public static int FirstPart(int processId, Func<string, bool> isPart)
     {
-        var parents = NativeMethods.ParentIds();
+        var parents = ParentIds();
         for (var depth = 0; depth < 10 && parents.TryGetValue(processId, out var parent) && NativeMethods.GetProcessPath(parent) is { } path && isPart(path); depth++) processId = parent;
         return processId;
     }
@@ -175,7 +224,7 @@ internal static class ProgramFiles
     /// <summary>The program that started this one, past any that are parts themselves. Null when it has gone or its file isn't its own.</summary>
     public static (int Id, string Path)? Starter(int processId, Func<string, bool> isPart, Dictionary<int, int>? parents = null)
     {
-        parents ??= NativeMethods.ParentIds();
+        parents ??= ParentIds();
         var hostId = 0;
         RunningProgram? Look(int id)
         {
@@ -183,7 +232,9 @@ internal static class ProgramFiles
             return parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
                 ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null;
         }
-        return PcHelpers.StarterOf(processId, Look, isPart)?.Path is { } host && NativeMethods.RunsFrom(hostId, host) == OwnFile.Yes ? (hostId, host) : null;
+        if (PcHelpers.StarterOf(processId, Look, isPart)?.Path is not { } host || NativeMethods.RunsFrom(hostId, host, out var stamp) != OwnFile.Yes) return null;
+        IsWhatWasRead(host, stamp); // What was read before it was seen to be this program's own file doesn't count.
+        return (hostId, host);
     }
 
     /// <summary>
@@ -212,7 +263,7 @@ internal static class ProgramFiles
         try
         {
             var answer = read();
-            if (KeyFor(path) != key) return unknown;
+            if (KeyNow(path) != key) return unknown;
             if (answers.Count > most) answers.Clear();
             return answers[key] = answer;
         }
@@ -254,8 +305,8 @@ internal static class ProgramFiles
     /// <summary>True for a part of OneDrive, going by Microsoft's signature and what the file says it is.</summary>
     public static bool IsOneDrive(string path)
     {
-        var (publisher, details, isBrowser) = FactsFor(path);
-        return isBrowser is false && Signers.IsBy(publisher, "Microsoft Corporation") && details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase);
+        var facts = FactsFor(path);
+        return Signers.IsBy(facts.Publisher, "Microsoft Corporation") && facts.Details.Contains("OneDrive", StringComparison.OrdinalIgnoreCase) && facts.HasBrowserEngine is false;
     }
 
     private static readonly ConcurrentDictionary<string, bool> Setups = new(StringComparer.OrdinalIgnoreCase);
@@ -274,7 +325,13 @@ internal static class ProgramFiles
     /// A program's signer and details, and whether a browser engine is beside it. That last part is looked up each time,
     /// because an engine can be put there without the program's own file changing.
     /// </summary>
-    public static ProgramFacts FactsFor(string path) => Signed(path) with { HasBrowserEngine = HasBrowserEngine(path) };
+    public static ProgramFacts FactsFor(string path) => Signed(path) with { Engine = new(() => BrowserEngine(path)) };
+
+    private static bool? BrowserEngine(string path)
+    {
+        if (_look is not { } look) return HasBrowserEngine(path);
+        return look.Engines.TryGetValue(path, out var known) ? known : look.Engines[path] = HasBrowserEngine(path);
+    }
 
     private static ProgramFacts Signed(string path) => Once(Facts, 5000, path, Unknown, () =>
     {
@@ -301,6 +358,13 @@ internal static class ProgramFiles
     /// Where the disk keeps no journal, answers are only remembered for a minute. Null when there is no such file.
     /// </summary>
     public static string? KeyFor(string path)
+    {
+        if (_look is not { } look) return KeyNow(path);
+        return look.Keys.TryGetValue(path, out var known) ? known : look.Keys[path] = KeyNow(path);
+    }
+
+    /// <summary>The same, always read from the disk.</summary>
+    public static string? KeyNow(string path)
     {
         try
         {
