@@ -96,7 +96,8 @@ function Send-FocusGuard([string] $command) {
     try {
         $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
         $writer.WriteLine((@{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress))
-        return (New-Object System.IO.StreamReader($pipe)).ReadLine() | ConvertFrom-Json
+        $line = (New-Object System.IO.StreamReader($pipe)).ReadLine()
+        if ($line) { return $line | ConvertFrom-Json } # Nothing, when the request is dropped.
     } finally { $pipe.Dispose() }
 }
 function Invoke-AsSystem([string] $script, [scriptblock] $done) {
