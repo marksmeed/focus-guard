@@ -2067,7 +2067,6 @@ public sealed class LimiterRuntime
                 StopStartupApps = _config.StopStartupApps,
                 StartupStopped = StartupStopped.ToList(),
                 StopAppsOpening = _config.StopAppsOpening,
-                AppRulesNote = _config.StopAppsOpening ? AppRulesNote : "",
                 UsedToday = _config.Groups.ToDictionary(g => g.Id, g => engine.UsedSeconds(g.Id, now)),
                 LimitToday = _config.Groups.Where(g => engine.LimitToday(g, now) is not null).ToDictionary(g => g.Id, g => engine.LimitToday(g, now)!.Value),
                 ClosedToday = today.Closed, AskedToday = today.Asked, AlertsToday = today.Alerts,

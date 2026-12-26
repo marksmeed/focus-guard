@@ -414,6 +414,7 @@ internal sealed class ParentForm : ChromeForm
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
         if (key == "settings") _ = LoadAntivirusAsync();
+        if (key == "handling") _ = LoadAppRulesNoteAsync();
         if (key == "about") _ = LoadPcFactsAsync();
         if (key == "about") _ = LoadSelfCheckAsync();
     }
@@ -1909,6 +1910,25 @@ internal sealed class ParentForm : ChromeForm
     private AntivirusInfo? _virus;
     private bool _virusNewsOpen, _virusNudged;
 
+    private string _appRulesNote = "";
+    private long _appRulesAsked;
+
+    /// <summary>How "Stop blocked apps from opening" is going. Asked with the PIN: it isn't for a child to read.</summary>
+    private async Task LoadAppRulesNoteAsync()
+    {
+        _appRulesAsked = Environment.TickCount64;
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.AppRulesNote, Pin = _pin });
+        if (IsDisposed || IsLocked || response is not { Ok: true, AppRulesNote: { } note }) return;
+        ShowAppRulesNote(note);
+    }
+
+    public void ShowAppRulesNote(string note)
+    {
+        if (note == _appRulesNote) return;
+        _appRulesNote = note;
+        if (_last is not null) ShowStatus(_last);
+    }
+
     private async Task LoadAntivirusAsync()
     {
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.Antivirus, Pin = _pin });
@@ -2095,7 +2115,8 @@ internal sealed class ParentForm : ChromeForm
                 : status.StartupStopped.Count > 0 ? $"\nStopped: {StartupApps.Names(status.StartupStopped)}." : "\nNothing needs stopping at the moment.");
         _appRules.Checked = status.StopAppsOpening;
         _appRulesHint.Text = AppRulesWords.Hint + (!status.StopAppsOpening ? "" : !status.Enabled ? "\nThis begins when you turn blocking on."
-            : status.AppRulesNote.Length > 0 ? "\n" + status.AppRulesNote : "");
+            : _appRulesNote.Length > 0 ? "\n" + _appRulesNote : "");
+        if (status.StopAppsOpening && status.Enabled && _page == "handling" && Environment.TickCount64 - _appRulesAsked > 3000) _ = LoadAppRulesNoteAsync();
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
         _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";

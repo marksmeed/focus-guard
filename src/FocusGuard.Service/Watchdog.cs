@@ -88,19 +88,19 @@ public sealed class Watchdog : BackgroundService
         if (partnerRuns) _rulesCleared = false;
         if (_partnerTrouble.Look(partnerRuns, TimeSpan.FromMilliseconds(Environment.TickCount64)))
         {
-            // The main service keeps Windows' list of apps not to open up to date. Without it nobody could lift an entry,
-            // so the list goes; the main service writes it again when it is back.
-            // Once each time it is down, and again only if that didn't work.
-            if (!_role.IsEnforcer && OperatingSystem.IsWindows() && !_rulesCleared)
-            {
-                if (AppRulesWindows.TryRemove() is { } why) _log.LogWarning("Could not take the app rules away: {Why}", why);
-                else _rulesCleared = true;
-            }
             if (_runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
                 ? $"Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard."
                 : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6)))
                 // Activity is read later, but this arrives while it is still happening.
                 _backup?.Tell($"FocusGuard on {Environment.MachineName}", $"FocusGuard's main service can't start, so nothing is being blocked. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.", "partner-start");
+            // The main service keeps Windows' list of apps not to open up to date. Without it nobody could lift an entry,
+            // so the list goes; the main service writes it again when it is back. Once each time it is down, and again
+            // only if that didn't work. After the parent has been told: asking Windows can take a while.
+            if (!_role.IsEnforcer && OperatingSystem.IsWindows() && !_rulesCleared)
+            {
+                if (AppRulesWindows.TryRemove() is { } why) _log.LogWarning("Could not take the app rules away: {Why}", why);
+                else _rulesCleared = true;
+            }
         }
         if (partnerRuns) _backup?.Over();
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)

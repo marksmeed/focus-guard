@@ -23,7 +23,7 @@ public static class AppRules
 
     private const string Everyone = "S-1-1-0";
 
-    /// <summary>Programs many apps share, updaters and uninstallers. Never refused, wherever they are.</summary>
+    /// <summary>Programs many apps share, updaters and uninstallers. Never refused where programs are installed for everyone.</summary>
     private static readonly HashSet<string> SharedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "msedgewebview2.exe", "dotnet.exe", "java.exe", "javaw.exe", "python.exe", "pythonw.exe", "node.exe",
@@ -47,7 +47,8 @@ public static class AppRules
         if (IsUnder(path, folders.ProgramData.TrimEnd('\\') + @"\Microsoft\Windows Defender") ||
             IsUnder(path, folders.ProgramFiles.TrimEnd('\\') + @"\Windows Defender") ||
             IsUnder(path, folders.ProgramFiles.TrimEnd('\\') + @"\Windows Defender Advanced Threat Protection")) return true;
-        return SharedNames.Contains(path[(path.LastIndexOf('\\') + 1)..]);
+        // A name alone proves nothing: anyone can give a file one of these names.
+        return SharedNames.Contains(path[(path.LastIndexOf('\\') + 1)..]) && (IsUnder(path, folders.ProgramFiles) || IsUnder(path, folders.ProgramFilesX86));
     }
 
     /// <summary>A drive letter, folders and a file name ending .exe, with nothing Windows' rules would read as "any".</summary>

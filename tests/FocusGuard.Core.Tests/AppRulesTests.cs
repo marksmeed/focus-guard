@@ -50,10 +50,10 @@ public class AppRulesTests
     [InlineData(@"C:\Program Files\FocusGuard\Other.exe")]
     [InlineData(@"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe")]
     [InlineData(@"C:\Program Files\Windows Defender\MsMpEng.exe")]
-    [InlineData(@"C:\Games\Blocks\msedgewebview2.exe")]
+    [InlineData(@"C:\Program Files (x86)\Microsoft\EdgeWebView\msedgewebview2.exe")]
     [InlineData(@"C:\Program Files\Java\bin\javaw.exe")]
     [InlineData(@"C:\Program Files\dotnet\dotnet.exe")]
-    [InlineData(@"C:\Games\Blocks\unins000.exe")]
+    [InlineData(@"C:\Program Files\Blocks\unins000.exe")]
     [InlineData(@"C:\Games\*\Blocks.exe")]
     [InlineData(@"*")]
     [InlineData(@"C:\Games\*")]
@@ -323,4 +323,10 @@ public class AppRulesTests
         Assert.False(started.Note(2, at));
         Assert.True(started.Note(2, at.AddSeconds(1))); // The same number given to a later program is another program.
     }
+
+    [Theory]
+    [InlineData(@"C:\Games\Blocks\msedgewebview2.exe")]
+    [InlineData(@"C:\Users\Sam\Downloads\setup.exe")]
+    [InlineData(@"D:\Play\node.exe")]
+    public void ASharedNameAloneDoesNotKeepAFileOffTheList(string path) => Assert.False(Never(path));
 }

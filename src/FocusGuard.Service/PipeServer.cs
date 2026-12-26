@@ -193,6 +193,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
             case IpcCommands.SetAppRules:
+            case IpcCommands.AppRulesNote:
             case IpcCommands.CheckPrograms:
             case IpcCommands.CheckLists:
             case IpcCommands.SetBetaUpdates:
@@ -367,6 +368,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
         IpcCommands.SetStartup => SetStartup(request, now, phone),
         IpcCommands.SetAppRules => SetAppRules(request, now, phone),
+        IpcCommands.AppRulesNote => new IpcResponse { Ok = true, AppRulesNote = _runtime.Config.StopAppsOpening ? _runtime.AppRulesNote : "" },
         IpcCommands.CheckPrograms => IpcResponse.Success(null) with
         {
             ChildSignedIn = SessionLauncher.AllSessions().Any(id => _runtime.IsSessionLimited(id) == true),

@@ -48,7 +48,7 @@ function Wait-Closed($process, [int] $seconds) {
     while (-not $process.HasExited -and $clock.Elapsed.TotalSeconds -lt $seconds) { Start-Sleep -Milliseconds 200 }
     $process.HasExited
 }
-function Note { (Send @{ command = 'status' }).status.appRulesNote }
+function Note { "$((Send @{ command = 'appRulesNote' }).appRulesNote)" }
 
 $root = Join-Path $env:ProgramFiles 'FgRules'
 New-Item -ItemType Directory -Force "$root\Blocked", "$root\Free" | Out-Null
@@ -81,6 +81,10 @@ Check 'on: Windows then refuses to start it' ($took -ne '') $took
 Check 'an app with no rule starts' ((Try-Start $free) -eq 0)
 Check "Windows' own programs start" ((Try-Start "$env:WINDIR\System32\ping.exe") -eq 0)
 Check 'the Parent panel names it' ((Note) -like '*blocked*') (Note)
+$open = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut); $open.Connect(10000)
+$w = New-Object System.IO.StreamWriter($open); $w.AutoFlush = $true; $w.WriteLine('{"command":"status"}')
+$plain = (New-Object System.IO.StreamReader($open)).ReadLine(); $open.Dispose()
+Check 'without the PIN nothing says which apps or how it is going' ($plain -notlike '*blocked*' -and $plain -notlike '*appRulesNote*')
 Start-Sleep 3
 $activity = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*Windows didn't let it open*" }
 Check 'Activity says Windows refused it' ($null -ne $activity) "$(@($activity).Count) entries"
