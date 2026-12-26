@@ -5,7 +5,8 @@ namespace FocusGuard.Core;
 /// <summary>Someone signed in to Windows.</summary>
 /// <param name="Session">The number of their Windows session.</param>
 /// <param name="Since">When they signed in, by Windows' clock. Unlocking the screen or waking the PC doesn't change it.</param>
-public sealed record SignedInPerson(int Session, string Name, DateTimeOffset Since);
+/// <param name="Locked">Their screen isn't in use: it is locked, or someone else is using the PC.</param>
+public sealed record SignedInPerson(int Session, string Name, DateTimeOffset Since, bool Locked = false);
 
 /// <summary>Who was signed in at the last look, kept in a file so that a restart doesn't look like everyone signing in again.</summary>
 public sealed record SignInNotes(DateTimeOffset LookedAt, List<SignedInPerson> People)
@@ -24,7 +25,7 @@ public sealed record SignInNotes(DateTimeOffset LookedAt, List<SignedInPerson> P
     }
 }
 
-/// <summary>Compares who is signed in from one look to the next, for the Activity page.</summary>
+/// <summary>Compares who is signed in, and whose screen is locked, from one look to the next, for the Activity page.</summary>
 public sealed class SignInTracker
 {
     /// <summary>With longer than this between two looks, someone may have left well after they were last seen.</summary>
@@ -40,6 +41,11 @@ public sealed class SignInTracker
     private static readonly TimeSpan SeenLate = TimeSpan.FromMinutes(2);
     public const string ByWindows = "The screen was locked, so Windows may have done this by itself after a restart";
 
+    public const string BeforeSleep = "At about this time. The PC went to sleep, or FocusGuard wasn't running";
+    public const string UnlockedBefore = "At this time or before. The PC was asleep, or FocusGuard wasn't running";
+
+    /// <summary>Whose screen was locked at the last look, and since when it looks different from that.</summary>
+    private readonly Dictionary<(int Session, DateTimeOffset Since), (bool Locked, (DateTimeOffset At, bool Gap)? Change)> _screens = new();
     /// <summary>Signed in, but not noted yet: when, when that was found, and whether the screen was locked since.</summary>
     private readonly Dictionary<(int Session, DateTimeOffset Since), (DateTimeOffset At, DateTimeOffset Found, bool Late, bool Locked)> _new = new();
     /// <summary>Those signed in, and when each was last seen.</summary>
@@ -47,22 +53,35 @@ public sealed class SignInTracker
     private DateTimeOffset? _lookedAt;
     private bool _first = true;
 
+    /// <summary>What the Sign-ins filter shows.</summary>
+    public static bool IsOne(ActivityType kind) => kind is ActivityType.SignedIn or ActivityType.SignedOut || IsScreen(kind);
+    /// <summary>Locking and unlocking, which can happen many times a day.</summary>
+    public static bool IsScreen(ActivityType kind) => kind is ActivityType.ScreenLocked or ActivityType.ScreenUnlocked;
+
+    /// <summary>The newest entries for a phone, with no more than <paramref name="screens"/> about locking, so those don't push out the rest.</summary>
+    public static List<ActivityEntry> ForPhone(IEnumerable<ActivityEntry> newestFirst, int max, int screens) =>
+        newestFirst.Where(e => !IsScreen(e.Kind) || screens-- > 0).Take(max).ToList();
+
     /// <param name="notes">What was kept from before a restart. Null the first time FocusGuard runs: whoever is here then isn't news.</param>
     public SignInTracker(SignInNotes? notes)
     {
         if (notes is null) return;
         _lookedAt = notes.LookedAt;
-        foreach (var p in notes.People) _here[(p.Session, p.Since)] = (p.Name, notes.LookedAt, false);
+        foreach (var p in notes.People)
+        {
+            _here[(p.Session, p.Since)] = (p.Name, notes.LookedAt, false);
+            _screens[(p.Session, p.Since)] = (p.Locked, null);
+        }
     }
 
     /// <summary>What to keep for after a restart. Without anyone not noted yet, so they are found again then.</summary>
-    public SignInNotes Notes => new(_lookedAt ?? DateTimeOffset.MinValue, _here.Where(p => !_new.ContainsKey(p.Key)).Select(p => new SignedInPerson(p.Key.Session, p.Value.Name, p.Key.Since)).ToList());
+    public SignInNotes Notes => new(_lookedAt ?? DateTimeOffset.MinValue, _here.Where(p => !_new.ContainsKey(p.Key)).Select(p => new SignedInPerson(p.Key.Session, p.Value.Name, p.Key.Since, _screens.TryGetValue(p.Key, out var s) && s.Locked)).ToList());
 
     /// <summary>Takes in who is signed in now, and returns what to add to Activity, oldest first.</summary>
     /// <param name="now">The real time.</param>
     /// <param name="windowsNow">The time on Windows' clock, which <see cref="SignedInPerson.Since"/> goes by.</param>
-    /// <param name="locked">The sessions with a locked screen, while the PC hasn't been on for long. Null when it has.</param>
-    public List<ActivityEntry> Look(IReadOnlyCollection<SignedInPerson> people, DateTimeOffset now, DateTimeOffset windowsNow, IReadOnlySet<int>? locked = null)
+    /// <param name="justStarted">The PC hasn't been on for long, so Windows may have signed someone in by itself.</param>
+    public List<ActivityEntry> Look(IReadOnlyCollection<SignedInPerson> people, DateTimeOffset now, DateTimeOffset windowsNow, bool justStarted = false)
     {
         var news = new List<ActivityEntry>();
         var present = people.Select(p => (p.Session, p.Since)).ToHashSet();
@@ -72,6 +91,7 @@ public sealed class SignInTracker
             // Gone twice in a row, in case Windows just didn't answer once.
             if (!was.Missed) { _here[key] = was with { Missed = true }; continue; }
             _here.Remove(key);
+            _screens.Remove(key);
             Note(key, was.Name);
             var gap = _lookedAt is { } last && last - was.Seen > LongGap;
             // Just after they were last seen, so it never has the same time as signing in and the list keeps the two in order.
@@ -89,13 +109,37 @@ public sealed class SignInTracker
                 _new[key] = (at < now ? at : now, now, windowsNow - p.Since > SeenLate, false);
             }
             _here[key] = (p.Name, now, false);
-            if (!_new.TryGetValue(key, out var found)) continue;
-            if (!found.Late && locked?.Contains(p.Session) == true) _new[key] = found with { Locked = true };
-            if (now - found.Found >= LockWait) Note(key, p.Name);
+            if (!_new.TryGetValue(key, out var found))
+            {
+                Screen(key, p);
+                continue;
+            }
+            if (!found.Late && justStarted && p.Locked) _new[key] = found = found with { Locked = true };
+            if (now - found.Found < LockWait) continue;
+            Note(key, p.Name);
+            // What the entry says about the lock isn't said again. Any other lock is noted from the next look on.
+            _screens[key] = (found.Locked, null);
         }
         _lookedAt = now;
         _first = false;
         return news.OrderBy(e => e.At).ToList();
+
+        void Screen((int, DateTimeOffset) key, SignedInPerson p)
+        {
+            if (!_screens.TryGetValue(key, out var was)) was = (p.Locked, null); // The first time FocusGuard runs.
+            if (was.Locked == p.Locked) { _screens[key] = (p.Locked, null); return; }
+            // The same twice in a row, in case Windows just didn't answer once.
+            if (was.Change is not { } change)
+            {
+                var gap = _lookedAt is { } before && now - before > LongGap;
+                // A PC that locks as it goes to sleep is only seen to be locked once it wakes.
+                _screens[key] = (was.Locked, (gap && p.Locked ? _lookedAt!.Value.AddMilliseconds(1) : now, gap));
+                return;
+            }
+            _screens[key] = (p.Locked, null);
+            news.Add(p.Locked ? new ActivityEntry(change.At, ActivityType.ScreenLocked, p.Name, change.Gap ? BeforeSleep : null)
+                : new ActivityEntry(change.At, ActivityType.ScreenUnlocked, p.Name, change.Gap ? UnlockedBefore : null));
+        }
 
         void Note((int, DateTimeOffset) key, string name)
         {

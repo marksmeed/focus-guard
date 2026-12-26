@@ -343,6 +343,8 @@ internal static class Program
         {
             new(now.AddMinutes(-5), ActivityType.SignedIn, "Sam"),
             new(now.AddMinutes(-7), ActivityType.SignedOut, "Mum"),
+            new(now.AddMinutes(-20), ActivityType.ScreenUnlocked, "Mum"),
+            new(now.AddMinutes(-31), ActivityType.ScreenLocked, "Mum"),
             new(now.AddMinutes(-48), ActivityType.SignedIn, "Mum"),
             new(now.AddMinutes(-95), ActivityType.SignedIn, "Sam", SignInTracker.ByWindows),
             new(now.AddDays(-1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen),

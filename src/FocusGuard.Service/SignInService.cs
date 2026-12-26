@@ -4,8 +4,8 @@ using FocusGuard.Core;
 namespace FocusGuard.Service;
 
 /// <summary>
-/// Notes in Activity when someone signs in to Windows or signs out, whether or not FocusGuard limits their account.
-/// Locking and unlocking the screen isn't signing out, so it isn't noted here.
+/// Notes in Activity when someone signs in to Windows or signs out, and when their screen is locked or
+/// unlocked, whether or not FocusGuard limits their account.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public sealed class SignInService : BackgroundService
@@ -53,12 +53,12 @@ public sealed class SignInService : BackgroundService
     {
         var sessions = SessionLauncher.AllSessions();
         if (sessions.Count == 0) return; // Windows always has one of its own, so it didn't answer.
+        var active = SessionLauncher.ActiveSessions(m => _log.LogWarning("{Message}", m));
         var people = new List<SignedInPerson>();
         foreach (var id in sessions)
             if (NativeMethods.GetSessionUserName(id) is { } name && NativeMethods.GetSignInTime(id) is { } since)
-                people.Add(new SignedInPerson(id, name, new DateTimeOffset(since)));
-        var locked = Environment.TickCount64 < JustStarted.TotalMilliseconds ? people.Select(p => p.Session).Where(NativeMethods.IsSessionLocked).ToHashSet() : null;
-        var news = _tracker.Look(people, TrustedClock.Now, DateTimeOffset.Now, locked);
+                people.Add(new SignedInPerson(id, name, new DateTimeOffset(since), Locked: !active.Contains(id) || NativeMethods.IsSessionLocked(id)));
+        var news = _tracker.Look(people, TrustedClock.Now, DateTimeOffset.Now, justStarted: Environment.TickCount64 < JustStarted.TotalMilliseconds);
         foreach (var entry in news) _runtime.RecordActivity(entry);
         if (news.Count > 0 || _savedAt is not { } saved || Environment.TickCount64 - saved >= SaveEvery.TotalMilliseconds) Save();
     }

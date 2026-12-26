@@ -104,18 +104,76 @@ public class SignInsTests
         var sam = Sam with { Since = start.AddSeconds(-signedInAgo) };
         var news = new List<ActivityEntry>();
         for (var s = 0; s <= 20; s += 2)
-            news.AddRange(tracker.Look(new[] { sam }, start.AddSeconds(s), start.AddSeconds(s), s >= lockedAfter ? new HashSet<int> { 1 } : new HashSet<int>()));
-        Assert.Equal(new ActivityEntry(sam.Since, ActivityType.SignedIn, "Sam", says ? SignInTracker.ByWindows : null), Assert.Single(news));
+            news.AddRange(tracker.Look(new[] { sam with { Locked = s >= lockedAfter } }, start.AddSeconds(s), start.AddSeconds(s), justStarted: true));
+        Assert.Equal(new ActivityEntry(sam.Since, ActivityType.SignedIn, "Sam", says ? SignInTracker.ByWindows : null), Assert.Single(news, e => e.Kind == ActivityType.SignedIn));
+        // A lock that the entry already tells about isn't noted again.
+        Assert.Equal(lockedAfter is not null && !says, news.Any(e => e.Kind == ActivityType.ScreenLocked));
+    }
+
+    private static readonly SignedInPerson Away = Sam with { Locked = true };
+
+    [Fact]
+    public void Locking_and_unlocking_are_noted_with_their_times()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now, Sam);
+        Assert.Empty(Look(tracker, Now.AddSeconds(2), Away));
+        Assert.Equal(new ActivityEntry(Now.AddSeconds(2), ActivityType.ScreenLocked, "Sam"), Assert.Single(Look(tracker, Now.AddSeconds(4), Away)));
+        Assert.Empty(Look(tracker, Now.AddSeconds(6), Away));
+        Assert.Empty(Look(tracker, Now.AddSeconds(8), Sam));
+        Assert.Equal(new ActivityEntry(Now.AddSeconds(8), ActivityType.ScreenUnlocked, "Sam"), Assert.Single(Look(tracker, Now.AddSeconds(10), Sam)));
     }
 
     [Fact]
-    public void Locking_the_screen_later_changes_nothing()
+    public void One_look_with_a_wrong_answer_isnt_a_lock()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now, Sam);
+        Look(tracker, Now.AddSeconds(2), Away);
+        Assert.Empty(Look(tracker, Now.AddSeconds(4), Sam));
+        Assert.Empty(Look(tracker, Now.AddSeconds(6), Away));
+    }
+
+    [Fact]
+    public void A_screen_locked_when_FocusGuard_first_runs_isnt_news()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now, Away);
+        Assert.Empty(Look(tracker, Now.AddSeconds(2), Away));
+    }
+
+    [Fact]
+    public void A_PC_that_slept_was_locked_when_it_was_last_awake()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now, Sam);
+        var woke = Now.AddHours(9);
+        Look(tracker, woke, Away);
+        Assert.Equal(new ActivityEntry(Now.AddMilliseconds(1), ActivityType.ScreenLocked, "Sam", SignInTracker.BeforeSleep), Assert.Single(Look(tracker, woke.AddSeconds(2), Away)));
+    }
+
+    [Fact]
+    public void The_lock_is_kept_over_a_restart_of_FocusGuard()
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now, Away);
+        var same = new SignInTracker(tracker.Notes);
+        Look(same, Now.AddMinutes(5), Away);
+        Assert.Empty(Look(same, Now.AddMinutes(5).AddSeconds(2), Away));
+        var back = new SignInTracker(tracker.Notes);
+        Look(back, Now.AddMinutes(5), Sam);
+        Assert.Equal(new ActivityEntry(Now.AddMinutes(5), ActivityType.ScreenUnlocked, "Sam", SignInTracker.UnlockedBefore), Assert.Single(Look(back, Now.AddMinutes(5).AddSeconds(2), Sam)));
+    }
+
+    [Fact]
+    public void Unlocking_after_Windows_signed_in_by_itself_is_noted()
     {
         var tracker = new SignInTracker(null);
         Look(tracker, Now);
-        Look(tracker, Now.AddSeconds(2), Sam);
-        Assert.Null(Assert.Single(Look(tracker, Now.AddSeconds(12), Sam)).Detail);
-        Assert.Empty(tracker.Look(new[] { Sam }, Now.AddSeconds(14), Now.AddSeconds(14), new HashSet<int> { 1 }));
+        var sam = Away with { Since = Now.AddSeconds(1) };
+        for (var s = 2; s <= 12; s += 2) tracker.Look(new[] { sam }, Now.AddSeconds(s), Now.AddSeconds(s), justStarted: true);
+        Look(tracker, Now.AddSeconds(14), sam with { Locked = false });
+        Assert.Equal(ActivityType.ScreenUnlocked, Assert.Single(Look(tracker, Now.AddSeconds(16), sam with { Locked = false })).Kind);
     }
 
     [Fact]
@@ -128,6 +186,14 @@ public class SignInsTests
         var after = new SignInTracker(tracker.Notes);
         Look(after, Now.AddSeconds(20), sam);
         Assert.Equal(ActivityType.SignedIn, Assert.Single(Look(after, Now.AddSeconds(30), sam)).Kind);
+    }
+
+    [Fact]
+    public void Locking_doesnt_push_the_rest_off_a_phone()
+    {
+        var entries = Enumerable.Range(0, 100).Select(i => new ActivityEntry(Now.AddMinutes(-i), i % 10 == 9 ? ActivityType.Blocked : ActivityType.ScreenLocked, $"{i}")).ToList();
+        var sent = SignInTracker.ForPhone(entries, 15, screens: 5);
+        Assert.Equal(new[] { "0", "1", "2", "3", "4", "9", "19", "29", "39", "49", "59", "69", "79", "89", "99" }, sent.Select(e => e.ItemName));
     }
 
     [Fact]

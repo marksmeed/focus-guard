@@ -218,6 +218,7 @@ Start-Sleep 2
 Check "FocusGuard ended: a parent's lock is still on when it is back" 35 { try { $s = Status; $s.parentLock -and -not $s.pcAllowed } catch { $false } }
 Send @{ command = 'setParentLock'; enabled = $false } | Out-Null
 
+Check 'Locking and unlocking the screen is noted' 1 { $kinds = (Send @{ command = 'activity' }).activity.kind; 'ScreenLocked' -in $kinds -and 'ScreenUnlocked' -in $kinds }
 Check 'Locking and unlocking was never taken for signing in or out' 1 { -not ((Send @{ command = 'activity' }).activity | Where-Object kind -in 'SignedIn', 'SignedOut') }
 Stop-Process -Id $work.Id -Force -ErrorAction SilentlyContinue
 Stop-Job $watch

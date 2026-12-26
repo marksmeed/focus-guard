@@ -64,7 +64,7 @@ Start-Sleep 8
 Check 'Whoever was here when FocusGuard was installed is not noted' 1 { -not (Noted 'SignedIn') -and -not (Noted 'SignedOut') }
 
 SignSamIn
-Check 'Signing in is noted' 20 { $n = Noted 'SignedIn'; $n.Count -eq 1 -and $n[0].itemName -eq 'sam' }
+Check 'Signing in is noted' 20 { $n = Noted 'SignedIn'; $n.Count -eq 1 -and $n[0].itemName -eq 'sam' -and -not $n[0].detail }
 Check 'Nobody has signed out yet' 1 { -not (Noted 'SignedOut') }
 
 # FocusGuard ended and back, with the same people here.
@@ -74,6 +74,14 @@ Stop-Process -Id $before -Force
 Check 'FocusGuard is back' 60 { try { $now = (Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'enforcer').ProcessId; $now -and $now -ne $before -and (Send @{ command = 'status' }).ok } catch { $false } }
 Start-Sleep 10
 Check 'FocusGuard starting again notes nobody' 1 { (Noted 'SignedIn').Count -eq 1 -and -not (Noted 'SignedOut') }
+
+# Leaving the session signed in, the same as locking it or changing to another account.
+tsdiscon (SamsSession)
+Get-Process mstsc -ErrorAction SilentlyContinue | Stop-Process -Force
+Check 'Leaving the screen is noted' 20 { $n = Noted 'ScreenLocked'; $n.Count -eq 1 -and $n[0].itemName -eq 'sam' }
+Start-Process mstsc.exe -ArgumentList '/v:127.0.0.2', '/w:800', '/h:600'
+Check 'Coming back is noted' 60 { $n = Noted 'ScreenUnlocked'; $n.Count -eq 1 -and $n[0].itemName -eq 'sam' }
+Check 'Neither is signing in or out' 1 { (Noted 'SignedIn').Count -eq 1 -and -not (Noted 'SignedOut') }
 
 $left = Get-Date
 SignSamOut
@@ -85,7 +93,7 @@ Check 'Signing in again is noted again' 20 { (Noted 'SignedIn').Count -eq 2 }
 SignSamOut
 Check 'And signing out again' 20 { (Noted 'SignedOut').Count -eq 2 }
 
-Check 'In the right order' 1 { "$((Send @{ command = 'activity' }).activity | Where-Object kind -like 'Signed*' | ForEach-Object kind)" -eq 'SignedOut SignedIn SignedOut SignedIn' }
+Check 'In the right order' 1 { "$((Send @{ command = 'activity' }).activity | Where-Object kind -in 'SignedIn', 'SignedOut' | ForEach-Object kind)" -eq 'SignedOut SignedIn SignedOut SignedIn' }
 
 (Send @{ command = 'activity' }).activity | ForEach-Object { Write-Host "ACTIVITY $($_.at) $($_.kind) $($_.itemName) $($_.detail)" }
 if ($failures) { Write-Host "$($failures.Count) check(s) failed: $($failures -join ', ')"; exit 1 }

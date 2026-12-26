@@ -29,7 +29,7 @@ internal sealed class ActivityList : UserControl
         ActivityFilter.Requests => entry.Kind is ActivityType.Asked or ActivityType.Allowed or ActivityType.Declined,
         ActivityFilter.Settings => entry.Kind is ActivityType.Setting or ActivityType.Phone,
         ActivityFilter.Changed => OwnChanges.IsOne(entry),
-        ActivityFilter.SignIns => entry.Kind is ActivityType.SignedIn or ActivityType.SignedOut,
+        ActivityFilter.SignIns => SignInTracker.IsOne(entry.Kind),
         _ => true,
     };
 
@@ -217,6 +217,8 @@ internal sealed class ActivityList : UserControl
         ActivityType.Locked => (Theme.Glyph.Lock, Theme.Warn, Theme.WarnBg, "Locked"),
         ActivityType.SignedIn => (Theme.Glyph.Person, Theme.Accent, Theme.AccentLight, "Signed in"),
         ActivityType.SignedOut => (Theme.Glyph.Person, Theme.Neutral, Theme.NeutralBg, "Signed out"),
+        ActivityType.ScreenLocked => (Theme.Glyph.Lock, Theme.Neutral, Theme.NeutralBg, "Screen locked"),
+        ActivityType.ScreenUnlocked => (Theme.Glyph.Unlock, Theme.Accent, Theme.AccentLight, "Screen unlocked"),
         _ => (Theme.Glyph.Blocked, Theme.Neutral, Theme.NeutralBg, "Declined"),
     };
 

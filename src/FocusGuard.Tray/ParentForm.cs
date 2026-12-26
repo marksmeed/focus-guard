@@ -2294,7 +2294,7 @@ internal sealed class ParentForm : ChromeForm
         };
         // The row's height is worked out before the words wrap, so without another look the filter's bottom edge is cut off.
         _activitySummary.SizeChanged += (_, _) => { if (IsHandleCreated) BeginInvoke(() => head.Parent?.PerformLayout(head, nameof(Bounds))); };
-        _activitySummary.Text = "Apps that were closed, requests for more time, what you allowed, and who signed in and out. Kept on this PC for 30 days.";
+        _activitySummary.Text = "Apps that were closed, requests for more time, what you allowed, and who signed in or locked the screen. Kept on this PC for 30 days.";
 
         var foot = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
