@@ -4,8 +4,16 @@
   file, browser policies and services.
 .PARAMETER Firefox
   A Firefox that can be told to take an extension Mozilla hasn't signed: the ESR one.
+.PARAMETER Build
+  FocusGuard as built with DEBUG, which has the setting this needs to use such an extension.
+.PARAMETER Newer
+  The same, with a higher version number, to update to while Firefox is open.
+.PARAMETER Setup
+  FocusGuard-Setup.exe with a version above that inside.
+.PARAMETER Released
+  Build is as released. Then Firefox has to refuse the extension, and FocusGuard has to close that Firefox.
 #>
-param([Parameter(Mandatory)] [string] $Build, [Parameter(Mandatory)] [string] $Firefox)
+param([Parameter(Mandatory)] [string] $Build, [Parameter(Mandatory)] [string] $Firefox, [string] $Newer, [string] $Setup, [switch] $Released)
 
 $ErrorActionPreference = 'Stop'
 $pin = '4821'; $port = 8123; $failed = 0
@@ -76,6 +84,9 @@ function NewProfile {
     'user_pref("dom.security.https_first", false);' | Set-Content (Join-Path $script:profileDir 'user.js')
 }
 function Open([string] $url, [string[]] $how = @()) { Start-Process $Firefox (@('-profile', $script:profileDir) + $how + $url) }
+function Version { (Status).appVersion }
+# Every kind of process Firefox has now, by the start of its command line.
+function Kinds { Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | ForEach-Object { ($_.CommandLine -replace '^("[^"]*"|\S+)\s*', '') -replace '^(.{0,40}).*', '$1' } | Group-Object | ForEach-Object { Write-Host "      firefox x$($_.Count): $($_.Name)" } }
 function CloseFirefox { Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
 function ServiceLog {
     Get-Service FocusGuard* | ForEach-Object { Write-Host "$($_.Name): $($_.Status)" }
@@ -110,6 +121,7 @@ Set-ItemProperty $signing -Name Status -Value 'locked'
 Set-ItemProperty $policies -Name DisableTelemetry -Value 1 -Type DWord
 Set-ItemProperty $policies -Name DisableDeveloperTools -Value 0 -Type DWord
 
+if (-not $Released) { [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_UNSIGNED', '1', 'Machine'); $env:FOCUSGUARD_TEST_UNSIGNED = '1' }
 & (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
 Start-Sleep 5
 Write-Host "Firefox $((Get-Item $Firefox).VersionInfo.ProductVersion)"
@@ -127,6 +139,23 @@ Check 'Firefox did start, and was closed' 10 { (Send @{ command = 'activity' }).
 Send @{ command = 'setAppGroup'; exePath = $Firefox; group = 'Always' } | Out-Null
 Start-Sleep 3
 
+if ($Released) {
+    Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
+    Check 'Released: Firefox is told to take only signed extensions' 10 { (Get-Item $signing).GetValue('Value') -eq 1 }
+    foreach ($how in @(), @('contentproc')) {
+        NewProfile
+        Open "http://other.test:$port/" $how
+        Check 'Released: a Firefox without the extension opens' 40 { Shows 'Real other.test' }
+        Kinds
+        Check 'Released: it is closed' 60 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+    }
+    Send @{ command = 'setWebsites'; enabled = $false } | Out-Null
+    Check 'Released: off again, this PC has its own setting back' 10 { (Get-Item $signing).GetValue('Value') -eq 0 }
+    ServiceLog
+    if ($failed) { Write-Host "$failed failed"; exit 1 }
+    Write-Host 'All passed'; exit 0
+}
+
 Open "http://other.test:$port/"
 Check 'Rules off: every website opens' 40 { Shows 'Real other.test' }
 Check 'Rules off: nothing is put into Firefox' 1 { -not (Test-Path "$policies\ExtensionSettings") -and -not (Test-Path $link) }
@@ -140,6 +169,9 @@ Check 'An allowed website opens' 40 { Shows 'Real school.test' }
 Check 'The extension reaches FocusGuard' 20 { Links }
 Start-Sleep 40
 Check 'Firefox stays open with the extension' 1 { Shows 'Real school.test' }
+Kinds
+Open "http://other.test:$port/?x=$('a' * 8000)"
+Check 'A website on no list is blocked with a long address too' 20 { Shows 'other.test is blocked' }
 Open "http://other.test:$port/"
 Check 'A website on no list is blocked' 20 { Shows 'other.test is blocked' }
 Start-Sleep 2; Shot 'blocked'
@@ -179,6 +211,60 @@ Check 'Tampering: then allowed websites open' 20 { Shows 'Real school.test' }
 Remove-Item -Recurse -Force "$policies\ExtensionSettings", $link
 Check 'Tampering: deleted settings come back' 5 { (Get-Item "$policies\ExtensionSettings\$id").GetValue('installation_mode') -and (Test-Path $link) }
 
+$others = 'HKLM:\SOFTWARE\WOW6432Node\Mozilla\NativeMessagingHosts\uk.focusguard.websites', 'HKCU:\Software\Mozilla\NativeMessagingHosts\uk.focusguard.websites'
+foreach ($locked in $false, $true) {
+    foreach ($key in $others) {
+        New-Item $key -Force | Out-Null
+        Set-ItemProperty $key -Name '(default)' -Value 'C:\other.json'
+        if ($locked) {
+            $acl = Get-Acl $key
+            $acl.AddAccessRule((New-Object System.Security.AccessControl.RegistryAccessRule('SYSTEM', 'SetValue, Delete, CreateSubKey', 'Deny')))
+            Set-Acl $key $acl
+        }
+    }
+    Check "Tampering: only FocusGuard's own link stays$(if ($locked) { ', locked ones too' })" 5 { -not ($others | Where-Object { Test-Path $_ }) -and (Test-Path $link) }
+}
+Check 'Tampering: the parent can read about it' 10 { (Send @{ command = 'activity' }).activity | Where-Object { ($_ | ConvertTo-Json) -match 'It was taken out' } }
+
+# Two updates while Firefox is open and using FocusGuard's program.
+function AfterUpdate([string] $name, [string] $version) {
+    Check "$name`: the new version runs" 60 { (Version) -eq $version }
+    Check "$name`: Firefox is still open and reaches it" 40 { (Links) -and (Title) }
+    Open "http://school.test:$port/"
+    Check "$name`: allowed websites open" 30 { Shows 'Real school.test' }
+    Open "http://other.test:$port/"
+    Check "$name`: others are blocked" 20 { Shows 'other.test is blocked' }
+    Start-Sleep 40
+    Check "$name`: Firefox stays open" 1 { Shows 'other.test is blocked' }
+}
+$installed = Join-Path $env:ProgramFiles 'FocusGuard'
+Check 'Before the updates Firefox is using FocusGuard' 20 { Links }
+Send @{ command = 'maintenance'; minutes = 10 } | Out-Null
+Start-Sleep 4
+# As the service does it, and as SYSTEM.
+$new = (Resolve-Path $Newer).Path
+$began = Get-Date
+Register-ScheduledTask 'FocusGuardUpdateTest' -Action (New-ScheduledTaskAction -Execute "$new\FocusGuard.Service.exe" -Argument "apply-update `"$new`" `"$installed`"") -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+Start-ScheduledTask 'FocusGuardUpdateTest'
+do { Start-Sleep 2 } while ((Get-ScheduledTask 'FocusGuardUpdateTest').State -eq 'Running' -and ((Get-Date) - $began).TotalMinutes -lt 5)
+Write-Host "      took $([int]((Get-Date) - $began).TotalSeconds) s"
+Check 'Update: it installs' 1 { (Get-ScheduledTaskInfo 'FocusGuardUpdateTest').LastTaskResult -eq 0 }
+AfterUpdate 'Update' '9.8.0'
+$code = Join-Path $env:TEMP 'setup-update.ps1' # Setup is a .NET Framework program.
+@'
+param($Setup, $Pin)
+[Console]::InputEncoding = New-Object Text.UTF8Encoding $false
+$all = [Reflection.BindingFlags] 'Public, NonPublic, Instance, Static'
+$type = [Reflection.Assembly]::LoadFrom($Setup).GetType('FocusGuard.Setup.Installer', $true)
+$installer = [Activator]::CreateInstance($type)
+$type.GetEvent('Log', $all).AddEventHandler($installer, [Action[string]] { param($message) Write-Host "SETUP $(Get-Date -Format HH:mm:ss) $message" })
+try { $type.GetMethod('Update', $all).Invoke($installer, @($Pin)) | Out-Null } catch { Write-Host "SETUP stopped: $($_.Exception)"; exit 1 }
+'@ | Set-Content $code
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File $code (Resolve-Path $Setup).Path $pin | Out-Host
+$result = $LASTEXITCODE
+Check 'Setup: its update installs' 1 { $result -eq 0 }
+AfterUpdate 'Setup' '9.9.0'
+
 Send @{ command = 'setWebsites'; enabled = $false } | Out-Null
 Check 'Off again: a website on no list opens' 20 { Open "http://other.test:$port/"; Start-Sleep 2; Shows 'Real other.test' }
 function OwnSettingsLeft {
@@ -190,6 +276,14 @@ Check 'Off again: only this PC''s own settings are left' 10 { OwnSettingsLeft }
 CloseFirefox
 Open "http://other.test:$port/"
 Check 'Off again: Firefox opens without FocusGuard' 40 { Shows 'Real other.test' }
+Start-Sleep 10
+
+Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
+Check 'On again: a Firefox without the extension is closed' 60 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+Open "http://other.test:$port/"
+Check 'On again: the extension is back' 40 { Shows 'other.test is blocked' }
+Open "http://school.test:$port/"
+Check 'On again: allowed websites open' 20 { Shows 'Real school.test' }
 CloseFirefox
 
 ServiceLog

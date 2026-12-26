@@ -103,14 +103,37 @@ public class FirefoxTests
     }
 
     [Fact]
+    public async Task LongAddressesKeepTheirWebsite()
+    {
+        var asked = new List<IpcRequest>();
+        var link = Link(_ => new() { Ok = true, Verdicts = new() }, asked);
+        var much = new string('a', 900_000);
+        foreach (var address in new[] { $"https://game.org/play?x={much}", $"https://{much}@game.org/play", $"https://game.org/play#{much}", $"view-source:https://game.org/play?{much}" })
+        {
+            Assert.False((await link.AnswerAsync(new() { Check = address }))!.Allow);
+            Assert.Equal("game.org/play", asked[^1].Sites!.Single());
+        }
+        await link.AnswerAsync(new() { Check = $"https://game.org/{much}" });
+        Assert.StartsWith("game.org/aaa", asked[^1].Sites!.Single());
+        Assert.True(SiteNames.IsPage(asked[^1].Sites!.Single()));
+        await link.AnswerAsync(new() { Check = $"https://www.google.com/search?q={much}&udm=50" });
+        Assert.Equal(AiSites.GoogleAiMode, asked[^1].Sites!.Single());
+        Assert.False((await link.AnswerAsync(new() { Check = $"data:text/html,{much}" }))!.Allow);
+        Assert.Equal(SiteNames.LocalPages, asked[^1].Sites!.Single());
+        await link.AnswerAsync(new() { Tabs = new() { new($"https://game.org/play?x={much}", true) } });
+        Assert.Equal(new[] { "game.org/play" }, asked[^1].Sites);
+        Assert.Null(SiteNames.PageFromAddress($"https://game.org/play?x={much}")); // As typed in another browser.
+    }
+
+    [Fact]
     public async Task TabsAreSortedAndTheirAnswersComeBackAsAddresses()
     {
         var asked = new List<IpcRequest>();
         var link = Link(_ => new() { Ok = true, FirefoxSearch = new(true, false), Verdicts = new() { new("game.org/play", false, true), new("school.org", true, false), new("soon.org", false, false) } }, asked);
         var answer = await link.AnswerAsync(new() { Tabs = new() { new("https://game.org/play?level=2", true), new("https://school.org/", false), new("https://soon.org/", true), new("about:blank", true), new("moz-extension://5f2c/x.html", false) } });
-        Assert.Equal(new[] { "https://game.org/play?level=2" }, answer!.Close);
-        Assert.Equal(new[] { "https://school.org/" }, answer.Open);
-        Assert.True(answer.SafeSearch);
+        Assert.Equal(new[] { 0 }, answer!.Close); // By their place in the list.
+        Assert.Equal(new[] { 1 }, answer.Open);
+        Assert.True(answer.SafeSearch!.Value);
         Assert.Equal(new[] { "game.org/play", "soon.org" }, asked.Single().Sites);
         Assert.Equal(new[] { "school.org", "extension-pages.local" }, asked.Single().BackgroundSites);
     }
@@ -134,7 +157,7 @@ public class FirefoxTests
         using var first = JsonDocument.Parse(said.AsMemory(4, size));
         Assert.Equal((1, true), (first.RootElement.GetProperty("id").GetInt32(), first.RootElement.GetProperty("allow").GetBoolean()));
         using var second = JsonDocument.Parse(said.AsMemory(8 + size));
-        Assert.Equal("https://school.org/", second.RootElement.GetProperty("open")[0].GetString());
+        Assert.Equal(0, second.RootElement.GetProperty("open")[0].GetInt32());
     }
 
     [Fact]
@@ -196,15 +219,58 @@ public class FirefoxTests
         Assert.Equal(new[] { 10 }, Look(watch, 9_047_000, 9_005_000));
     }
 
+    private static readonly string[] Page = { "firefox.exe", "-contentproc", "-parentPid", "10" }, Usual = { "firefox.exe" };
+
     [Fact]
-    public void FindsTheFirefoxAPageBelongsTo()
+    public void EachFirefoxIsJudgedByItself()
     {
-        var parents = new Dictionary<int, int> { [30] = 20, [20] = 10, [10] = 5, [5] = 1 };
-        Assert.Equal(10, FirefoxWatch.RootOf(30, parents, id => id is 10 or 20 or 30));
-        Assert.Equal(10, FirefoxWatch.RootOf(10, parents, id => id is 10 or 20 or 30));
-        Assert.True(FirefoxWatch.IsNotABrowser(new[] { "firefox.exe", "-contentproc", "-x" }));
-        Assert.True(FirefoxWatch.IsNotABrowser(new[] { "firefox.exe", "--backgroundtask", "update" }));
-        Assert.False(FirefoxWatch.IsNotABrowser(new[] { "firefox.exe", "https://backgroundtask.org" }));
+        // The first start, the one with the window and the extension, and a page.
+        var open = new List<FirefoxProcess> { new(10, 5, null, Usual, false, null), new(20, 10, null, Usual, true, 900), new(30, 20, null, Page, false, null) };
+        Assert.Equal(new[] { (10, 900L), (20, 900L) }, FirefoxWatch.BrowsersIn(open).Select(b => (b.Id, b.HeardAt ?? 0)));
+        // Another one, started by the first.
+        open.AddRange(new FirefoxProcess[] { new(40, 20, null, Usual, false, null), new(50, 40, null, Usual, true, null) });
+        Assert.Equal(new[] { 40, 50 }, FirefoxWatch.BrowsersIn(open).Where(b => b.HeardAt is null).Select(b => b.Id));
+        // One with a window of its own doesn't go by what it started.
+        Assert.Null(FirefoxWatch.BrowsersIn(new[] { new FirefoxProcess(10, 5, null, Usual, true, null), new FirefoxProcess(20, 10, null, Usual, true, 900) })[0].HeardAt);
+    }
+
+    [Theory]
+    [InlineData(true, "-contentproc", "-parentPid", "10")]
+    [InlineData(true, "--backgroundtask", "backgroundupdate")]
+    [InlineData(true, "--MOZ_LOG", "sync:5", "--backgroundtask", "backgroundupdate")]
+    [InlineData(false)]
+    [InlineData(false, "https://backgroundtask.org")]
+    [InlineData(false, "contentproc")]
+    [InlineData(false, "https://school.org", "-contentproc")]
+    [InlineData(false, "https://school.org", "---backgroundtask", "x")]
+    [InlineData(false, "--backgroundtask")]
+    [InlineData(false, "--backgroundtask", "-new-window")]
+    public void KnowsFirefoxsOwnJobs(bool job, params string[] arguments)
+    {
+        var parts = arguments.Prepend("firefox.exe").ToArray();
+        Assert.Equal(job, FirefoxWatch.IsNotABrowser(parts));
+        // With a window it's a browser, whatever it was started with.
+        Assert.Single(FirefoxWatch.BrowsersIn(new[] { new FirefoxProcess(10, 5, null, parts, true, null) }));
+    }
+
+    [Fact]
+    public void KnowsWhichHaveAWindow()
+    {
+        var pages = new FirefoxPages();
+        pages.Windows(1, new[] { 10, 20 });
+        pages.Windows(2, new[] { 30 });
+        Assert.True(pages.HasWindow(20) && pages.HasWindow(30));
+        pages.Windows(1, new[] { 10 });
+        Assert.False(pages.HasWindow(20));
+    }
+
+    [Fact]
+    public void OnlySignedExtensionsUnlessItIsATest()
+    {
+        bool Signed((string Key, string Name, object Value) s) => s.Key.EndsWith("xpinstall.signatures.required");
+        Assert.Contains(FirefoxRules.Settings("/x"), s => Signed(s) && s is { Name: "Value", Value: 1 });
+        Assert.Contains(FirefoxRules.Settings("/x"), s => Signed(s) && s is { Name: "Status", Value: "locked" });
+        Assert.DoesNotContain(FirefoxRules.Settings("/x", signedOnly: false), Signed);
     }
 
     // ---------- What comes with the program ----------

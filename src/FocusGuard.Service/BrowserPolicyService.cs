@@ -75,6 +75,7 @@ public sealed class BrowserPolicyService : BackgroundService
     }
 
     private readonly FirefoxWatch _firefox = new();
+    private readonly Dictionary<int, (DateTime? At, List<string>? Parts)> _firefoxStarts = new();
 
     /// <summary>Closes a Firefox that opens websites without asking, because the extension isn't there or was stopped.</summary>
     private void WatchFirefox(List<int> sessions)
@@ -84,14 +85,19 @@ public sealed class BrowserPolicyService : BackgroundService
         if (open.Count == 0)
         {
             _firefox.Look(Array.Empty<(int, DateTime?, long?)>(), tick);
+            _firefoxStarts.Clear();
             return;
         }
         var parents = NativeMethods.ParentIds();
-        // Each page has a process of its own, and those come and go with the Firefox that started them.
-        var roots = open.GroupBy(id => FirefoxWatch.RootOf(id, parents, open.Contains))
-            .Where(g => NativeMethods.CommandLineParts(g.Key) is not { } parts || !FirefoxWatch.IsNotABrowser(parts))
-            .Select(g => (g.Key, NativeMethods.GetProcessStart(g.Key), g.Max(id => _runtime.Firefox.HeardAt(id)))).ToList();
-        foreach (var id in _firefox.Look(roots, tick))
+        var processes = open.Select(id =>
+        {
+            var started = NativeMethods.GetProcessStart(id);
+            // Kept from when it was first seen: the way it was started doesn't change.
+            if (!_firefoxStarts.TryGetValue(id, out var known) || known.At != started || known.Parts is null) _firefoxStarts[id] = known = (started, NativeMethods.CommandLineParts(id));
+            return new FirefoxProcess(id, parents.TryGetValue(id, out var parent) ? parent : null, started, known.Parts, _runtime.Firefox.HasWindow(id), _runtime.Firefox.HeardAt(id));
+        }).ToList();
+        foreach (var gone in _firefoxStarts.Keys.Except(open).ToList()) _firefoxStarts.Remove(gone);
+        foreach (var id in _firefox.Look(FirefoxWatch.BrowsersIn(processes), tick))
             try
             {
                 using var process = Process.GetProcessById(id);
@@ -156,6 +162,8 @@ public sealed class BrowserPolicyService : BackgroundService
         try
         {
             BrowserPolicies.Apply(policy, _log);
+            if (policy.Firefox && BrowserPolicies.RemoveOtherLinks(childSessions.Select(NativeMethods.GetSessionUserSid).OfType<string>()))
+                _runtime.Alert("firefox-link", "Website rules", "Something on this PC was set up to answer Firefox in FocusGuard's place. It was taken out");
             _failingSince = null;
             _runtime.WebsiteRulesFailing = false;
         }

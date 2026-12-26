@@ -45,15 +45,24 @@ function ask(question) {
   });
 }
 
-/** The address a tab is for: on our own page, the one that was blocked. */
-const addressOf = url => url.startsWith(blockedPage) ? decodeURIComponent(url.split('#')[1] ?? '') : url;
+const readerView = /^about:reader\?/i;
+
+/** The address a tab is for: on our own page the one that was blocked, and in reader view the one being read. */
+const addressOf = url => url.startsWith(blockedPage) ? decodeURIComponent(url.split('#')[1] ?? '')
+  : readerView.test(url) ? new URLSearchParams(url.replace(readerView, '')).get('url') ?? '' : url;
+
+/** A page can be written in its own address, which is then as long as the page. FocusGuard only needs to know that it is one. */
+const toAsk = url => /^(view-source:)?data:/i.test(url) ? url.slice(0, 100) : url;
 
 const noAnswer = '?no-answer';
-const blocked = (url, why = '') => `${blockedPage}${why}#${encodeURIComponent(url)}`;
+const longest = 100_000;
+/** Our page, for an address. Firefox doesn't open one of more than a million characters, so of a long one only the start is kept. */
+const blocked = (url, why = '') => `${blockedPage}${why}#${encodeURIComponent(url.length > longest ? url.split(/[?#]/)[0].slice(0, 2000) : url)}`;
 
 async function beforeOpening({ url, type }) {
   if (!await wanted) return {};
-  const answer = await ask({ check: url });
+  const answer = await ask({ check: toAsk(url) });
+  if (answer?.safeSearch !== undefined) safeSearch = answer.safeSearch;
   // No answer counts as blocked, or stopping FocusGuard would open everything.
   if (!answer?.allow) return type === 'main_frame' ? { redirectUrl: blocked(url, answer ? '' : noAnswer) } : { cancel: true };
   return answer.to ? { redirectUrl: answer.to } : {};
@@ -73,14 +82,15 @@ async function look() {
   const pages = tabs.map(tab => ({ tab, url: addressOf(tab.url ?? '') }))
     // Many people have a new tab page that comes from an extension. That's not a page someone went to.
     .filter(({ tab, url }) => /^(https?|file|data|blob|view-source|moz-extension):/i.test(url) && tab.url !== newTab.value);
-  const answer = await ask({ tabs: pages.map(({ tab, url }) => ({ url, showing: (tab.active && !minimised.has(tab.windowId)) || (tab.audible === true && !tab.mutedInfo?.muted) })) });
+  const answer = await ask({ tabs: pages.map(({ tab, url }) => ({ url: toAsk(url), showing: (tab.active && !minimised.has(tab.windowId)) || (tab.audible === true && !tab.mutedInfo?.muted) })) });
   if (!answer) return;
   safeSearch = answer.safeSearch === true;
+  // The answer names the pages by their place in the list.
   const [close, open] = [new Set(answer.close), new Set(answer.open)];
-  for (const { tab, url } of pages) {
+  for (const [place, { tab, url }] of pages.entries()) {
     const isBlocked = tab.url.startsWith(blockedPage);
-    if ((!isBlocked || tab.url.startsWith(blockedPage + noAnswer)) && close.has(url)) await shut(tab, url);
-    else if (isBlocked && open.has(url)) await browser.tabs.update(tab.id, { url, loadReplace: true });
+    if ((!isBlocked || tab.url.startsWith(blockedPage + noAnswer)) && close.has(place)) await shut(tab, url);
+    else if (isBlocked && open.has(place)) await browser.tabs.update(tab.id, { url, loadReplace: true });
   }
 }
 
@@ -92,6 +102,13 @@ async function shut(tab, url) {
     await browser.tabs.remove(tab.id);
   }
 }
+
+// Reader view goes by the page being read.
+browser.tabs.onUpdated.addListener(async (id, { url }, tab) => {
+  if (!url || !readerView.test(url) || !await wanted) return;
+  const page = addressOf(url), answer = await ask({ check: toAsk(page) });
+  if (!answer?.allow) await shut(tab, page).catch(() => {}); // It can be closed already.
+}, { properties: ['url'] });
 
 async function start() {
   if (!await wanted) return;

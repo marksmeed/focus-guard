@@ -61,12 +61,56 @@ public static class BrowserPolicies
 
     private const string LinksKey = @"SOFTWARE\Mozilla\NativeMessagingHosts\" + FirefoxRules.LinkName;
 
+    private static IReadOnlyList<(string Key, string Name, object Value)> FirefoxSettings(string folder)
+    {
+#if DEBUG
+        // For the test in GitHub, whose extension Mozilla hasn't signed. Not in released versions.
+        if (Environment.GetEnvironmentVariable("FOCUSGUARD_TEST_UNSIGNED") is { Length: > 0 }) return FirefoxRules.Settings(folder, signedOnly: false);
+#endif
+        return FirefoxRules.Settings(folder);
+    }
+
+    /// <summary>
+    /// Leaves one entry under FocusGuard's name, the one it wrote itself. Returns true if there were others.
+    /// </summary>
+    /// <param name="users">The people using the PC, by SID.</param>
+    public static bool RemoveOtherLinks(IEnumerable<string> users)
+    {
+        using var older = RegistryKey.OpenBaseKey(RegistryHive.LocalMachine, RegistryView.Registry32);
+        var found = RemoveLink(older, LinksKey);
+        foreach (var user in users) found |= RemoveLink(Registry.Users, $@"{user}\{LinksKey}");
+        return found;
+    }
+
+    private static bool RemoveLink(RegistryKey root, string path)
+    {
+        try
+        {
+            using (var key = root.OpenSubKey(path)) if (key is null) return false;
+            root.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            RegistryAccess.Restore(root, path);
+            // Firefox only reads this value, so that is enough when something inside the key can't be deleted.
+            using (var key = root.OpenSubKey(path, writable: true))
+            {
+                if (key is null) return false;
+                if (key.GetValue("") is null && key.SubKeyCount > 0) return false;
+                key.DeleteValue("", throwOnMissingValue: false);
+            }
+            try { root.DeleteSubKeyTree(path, throwOnMissingSubKey: false); }
+            catch (Exception inner) when (inner is UnauthorizedAccessException or System.Security.SecurityException) { }
+        }
+        return true;
+    }
+
     /// <summary>Firefox's extension, and the program it asks. Firefox reads these when it starts.</summary>
     private static bool SetFirefox(bool on)
     {
         var folder = AppContext.BaseDirectory;
         var changed = false;
-        foreach (var (key, name, value) in FirefoxRules.Settings(folder))
+        foreach (var (key, name, value) in FirefoxSettings(folder))
             changed |= Repaired(key, "", () => SetValue(key, name, on ? value : null));
         if (on)
         {
@@ -79,7 +123,7 @@ public static class BrowserPolicies
         if (!changed) return false;
         Registry.LocalMachine.DeleteSubKeyTree(LinksKey, throwOnMissingSubKey: false);
         // An empty key would still count as a setting.
-        foreach (var key in FirefoxRules.Settings(folder).Select(s => s.Key).Distinct()) DropEmpty($@"{PoliciesRoot}\{key}");
+        foreach (var key in FirefoxSettings(folder).Select(s => s.Key).Distinct()) DropEmpty($@"{PoliciesRoot}\{key}");
         return true;
     }
 

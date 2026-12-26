@@ -1227,6 +1227,7 @@ public sealed class PipeServer : BackgroundService
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
+        if (request.FirefoxWindows is { } windows) _runtime.Firefox.Windows(session, windows);
         var firefox = _runtime.Firefox.In(session, Environment.TickCount64);
         var verdicts = _runtime.SitesOpen((request.Sites ?? new()).Concat(firefox.Showing), (request.BackgroundSites ?? new()).Concat(firefox.Background), TrustedClock.Now, request.ScreenLocked,
             (request.Searches ?? new()).Concat(firefox.Searches).ToList());

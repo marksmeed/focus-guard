@@ -43,7 +43,8 @@ public static class FirefoxRules
     /// The settings that put the extension into Firefox and keep it working, with the keys they are in. Firefox reads them when it
     /// starts. They need version 140 of Firefox, the same as the extension.
     /// </summary>
-    public static IReadOnlyList<(string Key, string Name, object Value)> Settings(string programFolder) => new (string, string, object)[]
+    /// <param name="signedOnly">False only in a test, where Mozilla hasn't signed the extension.</param>
+    public static IReadOnlyList<(string Key, string Name, object Value)> Settings(string programFolder, bool signedOnly = true) => new (string, string, object)[]
     {
         ($@"{PolicyKey}\ExtensionSettings\{ExtensionId}", "installation_mode", "force_installed"),
         ($@"{PolicyKey}\ExtensionSettings\{ExtensionId}", "install_url", new Uri(Path.Combine(programFolder, ExtensionFile)).AbsoluteUri),
@@ -58,6 +59,14 @@ public static class FirefoxRules
         ($@"{PolicyKey}\Preferences\extensions.quarantineIgnoredByUser.{ExtensionId}", "Value", 1),
         ($@"{PolicyKey}\Preferences\extensions.quarantineIgnoredByUser.{ExtensionId}", "Type", "boolean"),
         ($@"{PolicyKey}\Preferences\extensions.quarantineIgnoredByUser.{ExtensionId}", "Status", "locked"),
+    }.Concat(signedOnly ? SignedOnly : Array.Empty<(string, string, object)>()).ToList();
+
+    /// <summary>Firefox takes only extensions that Mozilla has signed. The usual Firefox always does; the ones for companies and developers have this setting.</summary>
+    private static readonly (string, string, object)[] SignedOnly =
+    {
+        ($@"{PolicyKey}\Preferences\xpinstall.signatures.required", "Value", 1),
+        ($@"{PolicyKey}\Preferences\xpinstall.signatures.required", "Type", "boolean"),
+        ($@"{PolicyKey}\Preferences\xpinstall.signatures.required", "Status", "locked"),
     };
 
     /// <summary>Mozilla's own websites, which Firefox keeps every extension off. This is its own list.</summary>
@@ -128,10 +137,11 @@ public sealed record FirefoxAnswer
     public bool Allow { get; init; }
     /// <summary>Open this instead.</summary>
     public string? To { get; init; }
-    /// <summary>Addresses whose tabs have to close, and ones that may open now.</summary>
-    public List<string>? Close { get; init; }
-    public List<string>? Open { get; init; }
-    public bool SafeSearch { get; init; }
+    /// <summary>The tabs that have to close, and ones that may open now, by their place in the list.</summary>
+    public List<int>? Close { get; init; }
+    public List<int>? Open { get; init; }
+    /// <summary>Null when the service wasn't asked.</summary>
+    public bool? SafeSearch { get; init; }
 }
 
 /// <summary>
@@ -185,7 +195,7 @@ public sealed class FirefoxLink
     {
         if (question.Tabs is { } tabs)
         {
-            var pages = tabs.Select(t => (t.Url, t.Showing, Page: PageOf(t.Url))).Where(t => t.Page is not null).ToList();
+            var pages = tabs.Select((t, place) => (t.Url, t.Showing, Place: place, Page: PageOf(t.Url))).Where(t => t.Page is not null).ToList();
             var showing = pages.Where(p => p.Showing).ToList();
             var reply = await _send(new IpcRequest
             {
@@ -195,7 +205,7 @@ public sealed class FirefoxLink
             });
             if (!reply.Ok) return null;
             var verdicts = (reply.Verdicts ?? new()).GroupBy(v => v.Page).ToDictionary(g => g.Key, g => g.First());
-            List<string> With(Func<SiteVerdict, bool> what) => pages.Where(p => verdicts.TryGetValue(p.Page!, out var v) && what(v)).Select(p => p.Url).Distinct().ToList();
+            List<int> With(Func<SiteVerdict, bool> what) => pages.Where(p => verdicts.TryGetValue(p.Page!, out var v) && what(v)).Select(p => p.Place).ToList();
             return new FirefoxAnswer { Id = question.Id, Close = With(v => v.CloseNow), Open = With(v => v.Allowed), SafeSearch = reply.FirefoxSearch?.Safe == true };
         }
         if (question.Check is not { } address) return new FirefoxAnswer { Id = question.Id };
@@ -212,7 +222,7 @@ public sealed class FirefoxLink
     }
 
     /// <summary>A web address with no website's name in it, such as a printer's, goes by the setting for pages with no website.</summary>
-    private static string? PageOf(string address) => SiteNames.PageFromAddress(address)
+    private static string? PageOf(string address) => SiteNames.PageFromAddress(address, longest: int.MaxValue)
         ?? (address.StartsWith("http:", StringComparison.OrdinalIgnoreCase) || address.StartsWith("https:", StringComparison.OrdinalIgnoreCase) ? SiteNames.LocalPages : null);
 
     /// <summary>Each message is its length in four bytes, then JSON. Null at the end, or for one that isn't right.</summary>
@@ -284,6 +294,19 @@ public sealed class FirefoxPages
         lock (_gate) _decided[session] = (tick, verdicts.GroupBy(v => v.Page).ToDictionary(g => g.Key, g => g.First()));
     }
 
+    private readonly Dictionary<int, HashSet<int>> _windows = new();
+
+    /// <summary>The processes with a Firefox window, from the tray in this session.</summary>
+    public void Windows(int session, IEnumerable<int> processes)
+    {
+        lock (_gate) _windows[session] = processes.ToHashSet();
+    }
+
+    public bool HasWindow(int firefox)
+    {
+        lock (_gate) return _windows.Values.Any(w => w.Contains(firefox));
+    }
+
     /// <summary>When the extension in this Firefox was last heard, or null.</summary>
     public long? HeardAt(int firefox)
     {
@@ -315,16 +338,23 @@ public sealed class FirefoxWatch
     }
 
     /// <summary>
-    /// The Firefox a process belongs to: the first one up the line that wasn't started by another Firefox. Each page has a
-    /// process of its own.
+    /// The browsers among Firefox's processes. Each is judged by itself, also when another Firefox started it. On Windows
+    /// Firefox starts a second time to open its window, so one without a window goes by the ones it started.
     /// </summary>
-    public static int RootOf(int process, IReadOnlyDictionary<int, int> parents, Func<int, bool> isFirefox)
-    {
-        for (var steps = 0; steps < 20 && parents.TryGetValue(process, out var parent) && parent != process && isFirefox(parent); steps++) process = parent;
-        return process;
-    }
+    public static List<(int Id, DateTime? Started, long? HeardAt)> BrowsersIn(IReadOnlyCollection<FirefoxProcess> open) =>
+        open.Where(p => p.HasWindow || p.CommandLine is null || !IsNotABrowser(p.CommandLine))
+            .Select(p => (p.Id, p.Started, p.HasWindow ? p.HeardAt : open.Where(o => o.Id == p.Id || o.Parent == p.Id).Max(o => o.HeardAt))).ToList();
 
-    /// <summary>Not a browser window: the process of a page whose Firefox has gone, or one of Firefox's own jobs, such as updating.</summary>
-    public static bool IsNotABrowser(IEnumerable<string> commandLine) =>
-        commandLine.Skip(1).Any(p => p.TrimStart('-', '/') is var name && (name.Equals("contentproc", StringComparison.OrdinalIgnoreCase) || name.Equals("backgroundtask", StringComparison.OrdinalIgnoreCase)));
+    /// <summary>The process of a page, or one of Firefox's own jobs, such as updating. Read the way Firefox reads it.</summary>
+    public static bool IsNotABrowser(IReadOnlyList<string> commandLine)
+    {
+        static bool Is(string part, string name) => part.Equals("-" + name, StringComparison.OrdinalIgnoreCase) || part.Equals("--" + name, StringComparison.OrdinalIgnoreCase);
+        if (commandLine.Count > 1 && Is(commandLine[1], "contentproc")) return true;
+        // Without the name of a job after it, Firefox opens as usual.
+        return commandLine.Skip(1).Zip(commandLine.Skip(2)).Any(p => Is(p.First, "backgroundtask") && p.Second is { Length: > 0 } job && job[0] is not ('-' or '/'));
+    }
 }
+
+/// <param name="HasWindow">It has a browser window, from the tray.</param>
+/// <param name="HeardAt">When the extension in it was last heard.</param>
+public sealed record FirefoxProcess(int Id, int? Parent, DateTime? Started, IReadOnlyList<string>? CommandLine, bool HasWindow, long? HeardAt);
