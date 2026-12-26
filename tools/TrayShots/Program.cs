@@ -338,7 +338,20 @@ internal static class Program
         SaveWindow("activity-changes", form, check: false);
         form.Size = form.MinimumSize;
         SaveWindow("activity-changes-narrow", form, check: false);
+        // Who signed in and out, with every filter's words in the narrowest window.
+        var signIns = new List<ActivityEntry>
+        {
+            new(now.AddMinutes(-5), ActivityType.SignedIn, "Sam"),
+            new(now.AddMinutes(-7), ActivityType.SignedOut, "Mum"),
+            new(now.AddMinutes(-48), ActivityType.SignedIn, "Mum"),
+            new(now.AddDays(-1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen),
+            new(now.AddDays(-1).AddHours(-3), ActivityType.SignedIn, "Sam"),
+        };
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { signIns, "Nothing here yet", ActivityList.NoActivity });
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.SignIns });
+        SaveWindow("activity-sign-ins-narrow", form, check: false);
         form.Size = size;
+        SaveWindow("activity-sign-ins", form, check: false);
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
         showPage.Invoke(form, new object[] { "handling" });
