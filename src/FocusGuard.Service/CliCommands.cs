@@ -190,7 +190,7 @@ public static class CliCommands
             folder = service.GetFolder("\\");
             dynamic registered = folder.RegisterTask(task, xml, createOrUpdate, "SYSTEM", null, asServiceAccount, null);
             registered.Run(null);
-            for (var waited = 0; waited < 240 && !File.Exists(result); waited++) Thread.Sleep(250);
+            for (var waited = 0; waited < 100 && !File.Exists(result); waited++) Thread.Sleep(250); // Under Setup's own half minute.
             Thread.Sleep(250); // Let the writer finish.
             var lines = File.Exists(result) ? File.ReadAllLines(result) : Array.Empty<string>();
             return lines.Length < 2 ? (false, "Windows didn't run the task that clears the list.") : (lines[0] == "0", lines[1]);
