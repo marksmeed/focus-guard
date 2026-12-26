@@ -21,17 +21,17 @@ internal sealed class DayWindow : ChromeForm
     private readonly Card _mode, _left, _right;
     private readonly FlatButton _ask = new("Ask for more time", FlatButton.Kind.Primary) { Dock = DockStyle.Fill };
     /// <summary>Holds that button under the time left, while the page is wide.</summary>
-    private readonly Panel _askBeside = new() { Dock = DockStyle.Bottom, Height = 50, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 4), Visible = false };
+    private readonly Panel _askBeside = new() { Dock = DockStyle.Bottom, Height = Px(50), BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 4), Visible = false };
     private readonly HomeworkCardView _homework;
     /// <summary>Which child's homework is showing, when more than one uses this account. It says nothing about the rules.</summary>
-    private readonly Panel _who = new() { Size = new Size(740, 34), BackColor = Theme.WindowBg, Visible = false };
-    private readonly Segmented _children = new() { FitWords = true, Location = new Point(82, 0), AccessibleName = "Whose homework" };
+    private readonly Panel _who = new() { Size = PxSize(740, 34), BackColor = Theme.WindowBg, Visible = false };
+    private readonly Segmented _children = new() { FitWords = true, Location = PxPoint(82, 0), AccessibleName = "Whose homework" };
     private string _child = LastChild();
-    private readonly Card _lessons = new() { Padding = new Padding(18, 14, 18, 10), Visible = false };
+    private readonly Card _lessons = new() { Padding = PxPad(18, 14, 18, 10), Visible = false };
     private readonly LessonRows _lessonRows = new() { Dock = DockStyle.Top };
     private readonly Label _lessonsFrom = new() { AutoSize = true, Font = Theme.Hint, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, Anchor = AnchorStyles.Right, Margin = Padding.Empty, UseMnemonic = false };
     /// <summary>Why today has no lessons, beside the heading, when the next two school days show instead.</summary>
-    private readonly Label _lessonsNote = new() { Dock = DockStyle.Fill, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, TextAlign = ContentAlignment.MiddleLeft, Margin = new Padding(8, 0, 8, 0), AutoEllipsis = true, UseMnemonic = false };
+    private readonly Label _lessonsNote = new() { Dock = DockStyle.Fill, Font = Theme.Body, ForeColor = Theme.TextSecondary, BackColor = Theme.CardBg, TextAlign = ContentAlignment.MiddleLeft, Margin = PxPad(8, 0, 8, 0), AutoEllipsis = true, UseMnemonic = false };
     private bool _wide, _fitLater;
     private StatusInfo? _status;
     private string _shown = "";
@@ -50,26 +50,26 @@ internal sealed class DayWindow : ChromeForm
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
-        _header = new Panel { Dock = DockStyle.Top, Height = 62, BackColor = Theme.Accent };
-        var shield = new Label { Text = Theme.Glyph.Shield, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = new Size(44, 62), Location = new Point(14, 0), TextAlign = ContentAlignment.MiddleCenter };
-        _name.Location = new Point(60, 9);
-        _date.Location = new Point(62, 35);
+        _header = new Panel { Dock = DockStyle.Top, Height = Px(62), BackColor = Theme.Accent };
+        var shield = new Label { Text = Theme.Glyph.Shield, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = PxSize(44, 62), Location = PxPoint(14, 0), TextAlign = ContentAlignment.MiddleCenter };
+        _name.Location = PxPoint(60, 9);
+        _date.Location = PxPoint(62, 35);
         var close = new CaptionButton(CaptionButton.Close, Theme.Accent, Color.White);
         var minimise = new CaptionButton(CaptionButton.Minimise, Theme.Accent, Color.White);
         close.Click += (_, _) => Close();
         minimise.Click += (_, _) => WindowState = FormWindowState.Minimized;
-        var parent = new FlatButton("Parent sign-in", FlatButton.Kind.Secondary, Theme.Glyph.Lock) { Margin = new Padding(0, 14, 10, 0) };
+        var parent = new FlatButton("Parent sign-in", FlatButton.Kind.Secondary, Theme.Glyph.Lock) { Margin = PxPad(0, 14, 10, 0) };
         parent.Click += async (_, _) => await signIn();
         var right = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false, BackColor = Theme.Accent };
         right.Controls.AddRange(new Control[] { parent, minimise, close });
         _header.Controls.AddRange(new Control[] { right, shield, _name, _date });
 
-        _mode = new Card { Height = 92 };
-        _badge.Location = new Point(18, 19);
+        _mode = new Card { Height = Px(92) };
+        _badge.Location = PxPoint(18, 19);
         var now = Theme.Label("Right now", Theme.Hint, Theme.TextSecondary);
-        now.Location = new Point(86, 12);
-        _title.Location = new Point(86, 29);
-        _detail.Location = new Point(86, 57);
+        now.Location = PxPoint(86, 12);
+        _title.Location = PxPoint(86, 29);
+        _detail.Location = PxPoint(86, 57);
         _title.UseMnemonic = _detail.UseMnemonic = false;
         _mode.Controls.AddRange(new Control[] { _badge, now, _title, _detail });
 
@@ -78,11 +78,11 @@ internal sealed class DayWindow : ChromeForm
         _left.Controls.Add(_askBeside);
 
         var schoolFor = Theme.Label("School for", Theme.Body, Theme.TextSecondary);
-        schoolFor.Location = new Point(2, 7);
+        schoolFor.Location = PxPoint(2, 7);
         _who.Controls.AddRange(new Control[] { schoolFor, _children });
         _children.SelectionChanged += (_, _) => Choose(_children.SelectedValue as string ?? "");
 
-        var lessonsHead = new TableLayoutPanel { Dock = DockStyle.Top, Height = 28, ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg };
+        var lessonsHead = new TableLayoutPanel { Dock = DockStyle.Top, Height = Px(28), ColumnCount = 3, RowCount = 1, BackColor = Theme.CardBg };
         lessonsHead.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         lessonsHead.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         lessonsHead.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -94,12 +94,10 @@ internal sealed class DayWindow : ChromeForm
         _lessons.Controls.Add(lessonsHead);
 
         // Arrange() puts these where they go.
-        _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = new Padding(20, 20, 20, 16), AutoScroll = true };
+        _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = PxPad(20, 20, 20, 16), AutoScroll = true };
         _page.Controls.AddRange(new Control[] { _mode, _who, _homework, _lessons, _left, _right });
 
-        _footer = new Panel { Dock = DockStyle.Bottom, Height = 60, BackColor = Theme.NavBg, Padding = new Padding(20, 12, 20, 12) };
-        _ask.MeasuredForScreen();
-        parent.MeasuredForScreen();
+        _footer = new Panel { Dock = DockStyle.Bottom, Height = Px(60), BackColor = Theme.NavBg, Padding = PxPad(20, 12, 20, 12) };
         _askBelow = new Panel { Dock = DockStyle.Right, Width = _ask.Width, BackColor = Theme.NavBg };
         _ask.Click += (_, _) => ask(_ask);
         _askBelow.Controls.Add(_ask);
@@ -109,12 +107,8 @@ internal sealed class DayWindow : ChromeForm
         Controls.Add(_page);
         Controls.Add(_footer);
         Controls.Add(_header);
-        ClientSize = new Size(Narrow, 520);
+        ClientSize = PxSize(Narrow, 520);
         DragFrom(_header, shield, _name, _date, _page, _mode);
-        // Every size above is for 100%. Without this, only the words grow when Windows makes things bigger.
-        AutoScaleDimensions = new SizeF(96, 96);
-        PerformAutoScale();
-        // Its lines are made after that, so they aren't scaled twice.
         Load += (_, _) => { _homework.Start(); Redraw(_status); CenterToScreen(); };
         SizeChanged += (_, _) =>
         {
@@ -126,12 +120,12 @@ internal sealed class DayWindow : ChromeForm
 
     private static Card CardOf(string title, Control rows)
     {
-        var card = new Card { Padding = new Padding(18, 14, 18, 10) };
+        var card = new Card { Padding = PxPad(18, 14, 18, 10) };
         // Scrolls on its own when a family has many groups, or the screen is small.
         var room = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
         room.Controls.Add(rows);
         card.Controls.Add(room);
-        card.Controls.Add(new Label { Text = title, Dock = DockStyle.Top, Height = 28, Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg });
+        card.Controls.Add(new Label { Text = title, Dock = DockStyle.Top, Height = Px(28), Font = Theme.CardTitle, ForeColor = Theme.Text, BackColor = Theme.CardBg });
         return card;
     }
 
@@ -168,7 +162,7 @@ internal sealed class DayWindow : ChromeForm
         _groups.Set(day.Groups, day.Note);
         _coming.Set(day.Coming);
         _who.Visible = children.Count > 1;
-        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), LogicalToDeviceUnits(740) - _children.Left - SystemInformation.VerticalScrollBarWidth);
+        _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), Px(740) - _children.Left - SystemInformation.VerticalScrollBarWidth);
         _homework.Set(card, children.Count > 1 ? _child : all?.OnlyChild?.Id ?? "");
         _lessonRows.Set(card?.Lessons ?? new());
         _lessons.Visible = _lessonRows.Any;
@@ -218,7 +212,7 @@ internal sealed class DayWindow : ChromeForm
     private const int Narrow = 780, Wide = 1080, Side = 364;
     private const int Gap = 12;
 
-    private int S(int size) => LogicalToDeviceUnits(size);
+    private int S(int size) => Px(size);
 
     /// <summary>As tall as what is in it, as far as the screen has room.</summary>
     private void Fit()
@@ -356,7 +350,7 @@ internal sealed class DayWindow : ChromeForm
             AccessibleRole = AccessibleRole.StaticText;
         }
 
-        protected int S(int size) => LogicalToDeviceUnits(size);
+        protected int S(int size) => Px(size);
         protected const TextFormatFlags Line = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.EndEllipsis | TextFormatFlags.SingleLine;
         protected const TextFormatFlags Wrap = TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix | TextFormatFlags.WordBreak;
 
@@ -508,7 +502,7 @@ internal sealed class DayWindow : ChromeForm
                 var ((back, on), days) = (_arrows[i], _list[i].Later.Count);
                 back.Visible = Shown(i) > 0;
                 on.Visible = Shown(i) < days - Showing;
-                back.Size = on.Size = new Size(S(36), S(28)); // Here, because the window may have been scaled since.
+                back.Size = on.Size = new Size(S(36), S(28));
                 on.Location = new Point(Width - on.Width, y);
                 back.Location = new Point(on.Left - S(4) - back.Width, y);
                 y += Tall(_list[i]);

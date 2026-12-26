@@ -73,7 +73,7 @@ internal sealed class UninstallList : Panel
 
     private void PlaceSections()
     {
-        if (_placing || ClientSize.Width < 100) return;
+        if (_placing || ClientSize.Width < Px(100)) return;
         _placing = true;
         var y = AutoScrollPosition.Y;
         _empty.SetBounds(0, y, ClientSize.Width, LogicalToDeviceUnits(80));
@@ -127,7 +127,7 @@ internal sealed class UninstallList : Panel
             BackColor = Theme.CardBg;
             AccessibleName = $"{offer.Name}. {offer.What} {offer.Why}";
             Uninstall = new FlatButton("Uninstall", kind) { AccessibleName = $"Uninstall {offer.Name}" };
-            Menu.Width = 38;
+            Menu.Width = Px(38);
             Menu.Visible = hasMenu;
             Controls.Add(Uninstall);
             Controls.Add(Menu);
@@ -185,7 +185,7 @@ internal sealed class UninstallDialog : StyledDialog
         else if (from is not null) Say("F" + from, Theme.Hint, Theme.TextSecondary);
         if (offer.Game)
         {
-            var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = new Padding(12, 10, 12, 10), Margin = new Padding(0, 2, 0, 10), MinimumSize = new Size(Wide - 48, 0) };
+            var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = PxPad(12, 10, 12, 10), Margin = PxPad(0, 2, 0, 10), MinimumSize = PxSize(Wide - 48, 0) };
             warning.Controls.Add(Line("Saved games may be lost.", Theme.BodyBold, Theme.Warn, Wide - 80));
             warning.Controls.Add(Line("FocusGuard can’t tell whether they are kept online.", Theme.Body, Theme.Text, Wide - 80));
             Body.Controls.Add(warning);
@@ -206,8 +206,8 @@ internal sealed class UninstallDialog : StyledDialog
     {
         var label = Theme.Label(text, font, colour);
         label.UseMnemonic = false;
-        label.MaximumSize = new Size(width, 0);
-        label.Margin = new Padding(0, 0, 0, 8);
+        label.MaximumSize = PxSize(width, 0);
+        label.Margin = PxPad(0, 0, 0, 8);
         return label;
     }
 }

@@ -6,9 +6,10 @@ using FocusGuard.Tray;
 namespace TrayShots;
 
 /// <summary>
-/// TrayShots.exe &lt;folder&gt;: saves a picture of the Phones page with no phones, with a code, and with phones, then
+/// TrayShots.exe &lt;folder&gt; [percent]: saves a picture of the Phones page with no phones, with a code, and with phones, then
 /// the Activity page, the Homework and Account hours pages, the report dialog, the pop-ups, the time left over a full-screen window and the Requests page.
-/// Fails when something on the page is cut off or covers something else.
+/// Fails when something on the page is cut off or covers something else, or when Windows didn't start it at the scaling asked for
+/// (tests/e2e/scaled.ps1 runs it at 125% and 150%).
 /// </summary>
 internal static class Program
 {
@@ -38,9 +39,11 @@ internal static class Program
 
     private static int Main(string[] args)
     {
+        Application.SetHighDpiMode(HighDpiMode.SystemAware); // As the real one is.
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         var folder = Directory.CreateDirectory(args[0]).FullName;
+        if (!Fit.RightScaling(args.ElementAtOrDefault(1))) return 1;
         using var form = new ParentForm("1234");
         form.Show();
         var showPage = typeof(ParentForm).GetMethod("ShowPage", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -570,8 +573,8 @@ internal static class Program
                 SaveWindow("cover-parent" + name, cover);
                 cover.Finish();
             }
-            // Windows' scaling at 150%, which makes the fonts bigger as well.
-            using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), null, "Sam", () => day.AddHours(7.7), 1.5f))
+            // Windows' scaling at 150%, which makes the fonts bigger as well. Only while Windows itself is at 100%.
+            if (FocusGuard.Scaling.Zoom == 1) using (var cover = new PcCover(new PcTimeLeft(48, true, day.AddHours(9)), null, "Sam", () => day.AddHours(7.7), 1.5f))
             {
                 void Bigger(Control on) { foreach (Control c in on.Controls) { c.Font = new Font(c.Font.FontFamily, c.Font.Size * 1.5f, c.Font.Style); Bigger(c); } }
                 cover.Show();
@@ -649,7 +652,7 @@ internal static class Program
                 cover.Finish();
             }
             // Windows' scaling at 150%: PcCover sizes its own buttons from the zoom, so the fonts and widths stay in step.
-            using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
+            if (FocusGuard.Scaling.Zoom == 1) using (var cover = Stuck(16.5, "Roblox", zoom: 1.5f))
             {
                 cover.Show();
                 SaveWindow("cover-stuck-150" + name, cover);
@@ -893,28 +896,7 @@ internal static class Program
             Check(name, strip);
         }
 
-        void Check(string name, Control parent)
-        {
-            var shown = parent.Controls.Cast<Control>().Where(c => c.Visible).ToList();
-            var area = parent.DisplayRectangle;
-            // A page that scrolls can be taller than the window: what matters is that it fits in the part you can scroll to.
-            var height = parent is ScrollableControl { AutoScroll: true } ? Math.Max(area.Bottom, parent.ClientSize.Height) : parent.ClientSize.Height;
-            foreach (var c in shown)
-            {
-                Console.WriteLine($"  {parent.GetType().Name} > {c.GetType().Name} {c.Bounds} {c.Text.ReplaceLineEndings(" / ")}");
-                if (c.Left < 0 || c.Top < Math.Min(0, area.Top) || c.Right > parent.ClientSize.Width || c.Bottom > height) Fault($"{c.GetType().Name} \"{c.Text}\" is cut off: {c.Bounds} in {parent.ClientSize}, inner area {area}");
-                if (c is Label or ButtonBase)
-                {
-                    var needs = c.GetPreferredSize(c is Label ? new Size(c.Width, 0) : Size.Empty);
-                    if (needs.Width > c.Width || needs.Height > c.Height) Fault($"\"{c.Text}\" needs {needs} but has {c.Size}");
-                }
-                foreach (var other in shown.Where(o => o != c && shown.IndexOf(o) > shown.IndexOf(c) && o.Bounds.IntersectsWith(c.Bounds)))
-                    Fault($"{c.GetType().Name} \"{c.Text}\" covers {other.GetType().Name} \"{other.Text}\"");
-                Check(name, c);
-            }
-
-            void Fault(string what) { faults++; Console.WriteLine($"FAULT {name}: {what}"); }
-        }
+        void Check(string name, Control parent) => faults += Fit.Check(name, parent);
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();

@@ -35,22 +35,22 @@ internal sealed class PcCover : Form
     private readonly SkyCard _card;
     private readonly Label _title = Theme.Label("", Theme.PageTitle);
     private readonly Label _detail = Theme.Label("", Theme.Body, Theme.TextSecondary);
-    private readonly Segmented _minutes = new() { Width = Inside, Height = 40, Margin = new Padding(0, 6, 0, 16) };
+    private readonly Segmented _minutes = new() { Width = Px(Inside), Height = Px(40), Margin = PxPad(0, 6, 0, 16) };
     private readonly Label _minutesLabel = Theme.Label("For how long", Theme.BodyBold);
     private readonly Label _pinLabel = Theme.Label("Parent PIN", Theme.BodyBold);
-    private readonly FlowLayoutPanel _pinRow = new() { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 6, 0, 8) };
+    private readonly FlowLayoutPanel _pinRow = new() { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 6, 0, 8) };
     private readonly PinBox _pin = new PinBox { Margin = Padding.Empty }.SayWhenNotReady();
-    private readonly FlatButton _allow = new("Allow", FlatButton.Kind.Primary) { Width = Inside - 292 - 12, Height = 40, Margin = new Padding(12, 0, 0, 0) };
-    private readonly FlatButton _ask = new("Ask a parent", FlatButton.Kind.Primary) { Height = 40, Margin = new Padding(0, 0, 0, 8) };
-    private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(Inside, 0), Font = Theme.Body, Margin = new Padding(0, 0, 0, 8), Visible = false };
+    private readonly FlatButton _allow = new("Allow", FlatButton.Kind.Primary) { Width = Px(Inside - 292 - 12), Height = Px(40), Margin = PxPad(12, 0, 0, 0) };
+    private readonly FlatButton _ask = new("Ask a parent", FlatButton.Kind.Primary) { Height = Px(40), Margin = PxPad(0, 0, 0, 8) };
+    private readonly Label _result = new() { AutoSize = true, MaximumSize = PxSize(Inside, 0), Font = Theme.Body, Margin = PxPad(0, 0, 0, 8), Visible = false };
     /// <summary>In place of the PIN box while the PIN is turned off here.</summary>
     private readonly LinkLabel _cannot = new()
     {
-        Text = "I can't use my phone", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0, 0, 0, 8),
+        Text = "I can't use my phone", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = PxPad(0, 0, 0, 8),
     };
     private readonly LinkLabel _back = new()
     {
-        Text = "Back", AutoSize = true, Font = Theme.BodyBold, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = new Padding(0, 8, 0, 0),
+        Text = "Back", AutoSize = true, Font = Theme.BodyBold, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, Margin = PxPad(0, 8, 0, 0),
     };
 
     private readonly PcLockReason _reason;
@@ -82,7 +82,7 @@ internal sealed class PcCover : Form
         _onCloseApp = onCloseApp;
         _onSignOut = onSignOut;
         _who = _account = who ?? SignedInName.Get();
-        _zoom = zoom ?? DeviceDpi / 96f;
+        _zoom = zoom ?? Zoom;
         _now = now ?? (() => DateTimeOffset.Now);
         _words = PcCoverWords.For(_now(), _opensAt, _who, _byParent);
         Text = "FocusGuard account hours";
@@ -118,16 +118,16 @@ internal sealed class PcCover : Form
 
         _minutes.SetItems(PcTimeRequests.Choices, 0);
         _minutes.AccessibleName = "For how long";
-        _title.MaximumSize = _detail.MaximumSize = new Size(Inside, 0);
-        _detail.Margin = new Padding(0, 4, 0, 18);
+        _title.MaximumSize = _detail.MaximumSize = PxSize(Inside, 0);
+        _detail.Margin = PxPad(0, 4, 0, 18);
         _pinRow.Controls.AddRange(new Control[] { _pin, _allow });
-        _card = new SkyCard(this) { Padding = new Padding(Side, 28, Side, 24), Visible = false };
+        _card = new SkyCard(this) { Padding = PxPad(Side, 28, Side, 24), Visible = false };
         // Each in its own row: Windows can change the order of controls that are hidden and shown again.
         var rows = new Control[] { _title, _detail, _minutesLabel, _minutes, _pinLabel, _pinRow, _cannot, _ask, _result, _back };
         for (var i = 0; i < rows.Length; i++) _card.Controls.Add(rows[i], 0, i);
         foreach (Control c in _card.Controls) c.Margin = new Padding(0, c.Margin.Top, 0, c.Margin.Bottom);
-        // Windows' scaling makes its fonts bigger, so everything else in it has to grow as much.
-        if (_zoom != 1) _card.Scale(new SizeF(_zoom, _zoom));
+        // Only for pictures: it is built for Windows' own scaling already.
+        if (_zoom != Zoom) _card.Scale(new SizeF(_zoom / Zoom, _zoom / Zoom));
         _card.SizeChanged += (_, _) => PlaceCard();
         Controls.AddRange(new Control[] { _date, _clock, _hello, _say, _big, _day, _toGo, _lessons, _askForMore, _parent, _closeApp, _signOut, _card, _lock });
 
@@ -699,7 +699,7 @@ internal sealed class SkyCard : TableLayoutPanel
     {
         _cover = cover;
         ColumnCount = 1;
-        ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, PcCover.Inside));
+        ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, Px(PcCover.Inside)));
         AutoSize = true;
         AutoSizeMode = AutoSizeMode.GrowAndShrink;
         BackColor = Color.White;

@@ -17,10 +17,10 @@ internal sealed class WebsitesPage : UserControl
     private readonly RulesStrip _rules;
     private readonly ParentForm.RadioCard _blockSites = new("Blocked (stricter)", "Any website not on a list is blocked. Best once you've sorted the websites.");
     private readonly ParentForm.RadioCard _allowSites = new("Allowed, except websites I block", "Any website not on a list can be opened.");
-    private readonly GroupPicker _groups = new() { Width = 150 };
+    private readonly GroupPicker _groups = new() { Width = Px(150) };
     private readonly Label _state = Theme.Label("", Theme.CardTitle);
     private readonly Label _hint = Theme.Label("", Theme.Body, Theme.TextSecondary);
-    private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = 240 };
+    private readonly TextBox _add = new() { Font = Theme.Body, PlaceholderText = "Add a website, e.g. example.com", Width = Px(240) };
     private readonly FlatButton _addButton = new("Add…", FlatButton.Kind.Primary);
     private readonly ToggleSwitch _gamesOff = new() { Anchor = AnchorStyles.Right };
     private readonly ToggleSwitch _othersBlocked = new() { Anchor = AnchorStyles.Right };
@@ -29,10 +29,10 @@ internal sealed class WebsitesPage : UserControl
     private readonly Card _noAiCard;
     private readonly Label _noAiHint;
     private readonly ToggleSwitch _safeSearch = new() { Anchor = AnchorStyles.Right };
-    private readonly SearchBox _search = new() { Width = 260 };
+    private readonly SearchBox _search = new() { Width = Px(260) };
     private readonly List<ParentForm.FilterPill> _filters = new();
     private readonly AppList _list = new() { Dock = DockStyle.Fill, Websites = true };
-    private readonly Card _selectionBar = new() { Height = 60, Dock = DockStyle.Bottom, Padding = new Padding(16, 12, 12, 12), Visible = false };
+    private readonly Card _selectionBar = new() { Height = Px(60), Dock = DockStyle.Bottom, Padding = PxPad(16, 12, 12, 12), Visible = false };
     private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     private int _filter;
     private StatusInfo? _status;
@@ -56,14 +56,14 @@ internal sealed class WebsitesPage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var title = new Label { Text = "Websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
+        var title = new Label { Text = "Websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = PxPoint(0, 4) };
         var header = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
 
-        var switchCard = new Card { Padding = new Padding(16, 10, 16, 10), Margin = new Padding(0, 0, 0, 8) };
+        var switchCard = new Card { Padding = PxPad(16, 10, 16, 10), Margin = PxPad(0, 0, 0, 8) };
         var switchGrid = Columns(Theme.CardBg);
         var switchText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
-        _state.Margin = new Padding(3, 0, 3, 2);
-        _hint.MaximumSize = new Size(520, 0);
+        _state.Margin = PxPad(3, 0, 3, 2);
+        _hint.MaximumSize = PxSize(520, 0);
         switchText.Controls.AddRange(new Control[] { _state, _hint });
         switchGrid.Controls.Add(switchText, 0, 0);
         switchGrid.Controls.Add(_on, 1, 0);
@@ -73,7 +73,7 @@ internal sealed class WebsitesPage : UserControl
 
         var addRow = Columns(Theme.WindowBg);
         var addBox = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Anchor = AnchorStyles.Left };
-        _add.Margin = new Padding(0, 0, 8, 0);
+        _add.Margin = PxPad(0, 0, 8, 0);
         var addFrame = new FieldFrame(_add, 260);
         _addButton.Margin = Padding.Empty;
         _addButton.Height = addFrame.Height; // Level with the text box, top and bottom.
@@ -83,10 +83,10 @@ internal sealed class WebsitesPage : UserControl
         _add.KeyDown += (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; ShowAddMenu(); } };
 
         // The same first choice, drawn the same way, as on Rules for apps.
-        var unlisted = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var unlisted = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
         var unlistedTitle = Theme.Label("Unsorted websites are", Theme.CardTitle);
         unlistedTitle.Dock = DockStyle.Top;
-        var radios = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg, Padding = new Padding(0, 8, 0, 0) };
+        var radios = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 0) };
         radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         radios.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         _blockSites.Dock = _allowSites.Dock = DockStyle.Fill;
@@ -102,11 +102,11 @@ internal sealed class WebsitesPage : UserControl
         browserCards.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         Card SwitchCard(ToggleSwitch toggle, string name, string hint, Padding margin)
         {
-            var card = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 6, 16, 6), Margin = margin };
+            var card = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 6, 16, 6), Margin = margin };
             var grid = Columns(Theme.CardBg);
             var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
             var label = Theme.Label(name, Theme.CardTitle);
-            label.Margin = new Padding(3, 0, 3, 2);
+            label.Margin = PxPad(3, 0, 3, 2);
             text.Controls.AddRange(new Control[] { label, Theme.Label(hint, Theme.Body, Theme.TextSecondary) });
             grid.Controls.Add(text, 0, 0);
             grid.Controls.Add(toggle, 1, 0);
@@ -118,7 +118,7 @@ internal sealed class WebsitesPage : UserControl
             browserCards.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
             browserCards.Controls.Add(SwitchCard(toggle, name, hint, margin));
         }
-        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results.\nMost other search engines are blocked unless you allow them.", new Padding(0, 0, 0, 8));
+        var safeCard = SwitchCard(_safeSearch, "Safe search", "Google, Bing, DuckDuckGo and YouTube leave out adult results.\nMost other search engines are blocked unless you allow them.", PxPad(0, 0, 0, 8));
         _safeSearch.AccessibleName = "Safe search";
         _safeSearch.Toggled += async (_, _) =>
         {
@@ -129,7 +129,7 @@ internal sealed class WebsitesPage : UserControl
                     : status.WebsitesOn ? "Safe search is on. Pages already open change when they're next loaded."
                     : "Safe search will work once website rules are on.")) ShowStatus(_status);
         };
-        _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", NoAiHint, new Padding(0, 0, 0, 8));
+        _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", NoAiHint, PxPad(0, 0, 0, 8));
         _noAiHint = _noAiCard.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().Last();
         _noAiAnswers.AccessibleName = "Google without AI answers";
         _noAiAnswers.Toggled += async (_, _) =>
@@ -141,8 +141,8 @@ internal sealed class WebsitesPage : UserControl
                     : status.WebsitesOn ? "Chrome is adding the extension. Google searches are blocked until it has."
                     : "AI answers will be off once website rules are on.")) ShowStatus(_status);
         };
-        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", new Padding(0, 0, 4, 8));
-        BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", new Padding(4, 0, 0, 8));
+        BrowserCard(_othersBlocked, "Block other browsers", "Firefox, Opera and others", PxPad(0, 0, 4, 8));
+        BrowserCard(_gamesOff, "Block browser games", "Such as Chrome's dinosaur", PxPad(4, 0, 0, 8));
         _othersBlocked.AccessibleName = "Block other browsers";
         _othersBlocked.Toggled += async (_, _) =>
         {
@@ -163,9 +163,9 @@ internal sealed class WebsitesPage : UserControl
         };
 
         var pillRow = new Panel { BackColor = Theme.WindowBg };
-        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = new Padding(0, 6, 0, 0) };
-        var searchHolder = new Panel { Dock = DockStyle.Right, Width = 270, BackColor = Theme.WindowBg };
-        _search.Location = new Point(10, 4);
+        var pills = new FlowLayoutPanel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, WrapContents = false, Padding = PxPad(0, 6, 0, 0) };
+        var searchHolder = new Panel { Dock = DockStyle.Right, Width = Px(270), BackColor = Theme.WindowBg };
+        _search.Location = PxPoint(10, 4);
         _search.Box.PlaceholderText = _search.Box.AccessibleName = "Search websites";
         _search.Box.TextChanged += (_, _) => Fill();
         searchHolder.Controls.Add(_search);
@@ -176,7 +176,7 @@ internal sealed class WebsitesPage : UserControl
         _groups.Dock = DockStyle.Right;
         _groups.Margin = Padding.Empty;
         _groups.Chosen += (_, _) => Fill();
-        var groupsHolder = new Panel { Dock = DockStyle.Right, Width = 150, BackColor = Theme.WindowBg, Padding = new Padding(0, 6, 0, 0) };
+        var groupsHolder = new Panel { Dock = DockStyle.Right, Width = Px(150), BackColor = Theme.WindowBg, Padding = PxPad(0, 6, 0, 0) };
         groupsHolder.Controls.Add(_groups);
         pillRow.Controls.Add(groupsHolder);
         foreach (var (i, text) in new[] { (0, "All"), (1, "Unsorted"), (2, "Allowed"), (3, "Blocked") })
@@ -215,26 +215,26 @@ internal sealed class WebsitesPage : UserControl
         buttons.Controls.AddRange(new Control[] { allow, times, block, remove });
         // No space above or below the buttons, or the bar's padding cuts off their bottom edge.
         buttons.Margin = Padding.Empty;
-        foreach (Control b in buttons.Controls) b.Margin = new Padding(8, 0, 0, 0);
+        foreach (Control b in buttons.Controls) b.Margin = PxPad(8, 0, 0, 0);
         selection.Controls.Add(_selectionText, 0, 0);
         selection.Controls.Add(buttons, 1, 0);
         _selectionBar.Controls.Add(selection);
 
-        var gap = new Panel { Dock = DockStyle.Bottom, Height = 10, BackColor = Theme.WindowBg, Visible = false };
+        var gap = new Panel { Dock = DockStyle.Bottom, Height = Px(10), BackColor = Theme.WindowBg, Visible = false };
         _selectionBar.VisibleChanged += (_, _) => gap.Visible = _selectionBar.Visible;
         var listArea = new Panel { BackColor = Theme.WindowBg };
         listArea.Controls.Add(listCard);
         listArea.Controls.Add(gap);
         listArea.Controls.Add(_selectionBar);
 
-        Controls.Add(Stack((header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (addRow, SizeType.Absolute, 42),
-            (pillRow, SizeType.Absolute, 46), (listArea, SizeType.Percent, 100)));
+        Controls.Add(Stack((header, SizeType.Absolute, Px(50)), (_rules, SizeType.Absolute, Px(56)), (addRow, SizeType.Absolute, Px(42)),
+            (pillRow, SizeType.Absolute, Px(46)), (listArea, SizeType.Percent, 100)));
 
-        var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 4, 0, 4) };
-        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
+        var rulesTitle = new Label { Text = "Rules for websites", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 4, 0, 4) };
+        var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
-        var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 144), (switchCard, SizeType.Absolute, 102),
-            (safeCard, SizeType.Absolute, 102), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, 82), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(144)), (switchCard, SizeType.Absolute, Px(102)),
+            (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(82)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         rulesPage.AutoScroll = true;
         rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562));
         RulesPage = rulesPage;

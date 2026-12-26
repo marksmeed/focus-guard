@@ -16,8 +16,8 @@ internal sealed class TimeLeftWindow : Form
     private const int WidestText = 640;
 
     private readonly TimeLeftBar _bar = new();
-    private readonly GlyphBadge _badge = new(40) { Location = new Point(16, 14) };
-    private readonly Label _title = new() { AutoSize = true, MaximumSize = new Size(WidestText, 0), Font = Theme.CardTitle, ForeColor = Color.White, Location = new Point(70, 11), UseMnemonic = false };
+    private readonly GlyphBadge _badge = new(40) { Location = PxPoint(16, 14) };
+    private readonly Label _title = new() { AutoSize = true, MaximumSize = PxSize(WidestText, 0), Font = Theme.CardTitle, ForeColor = Color.White, Location = PxPoint(70, 11), UseMnemonic = false };
     private readonly Label _detail = new() { AutoSize = true, Font = Theme.Body, ForeColor = Color.White, Text = "Save your game or your work now." };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 250 };
     private List<ClosingSoon> _closing = new();
@@ -80,10 +80,10 @@ internal sealed class TimeLeftWindow : Form
             BackColor = notice.Urgent ? Theme.Warn : Theme.AccentDark;
             _badge.Set(Theme.Glyph.Hourglass, BackColor, Color.White);
             _title.Text = notice.Title;
-            _detail.Location = new Point(70, _title.Bottom + 2);
-            ClientSize = new Size(Math.Max(_title.Right, _detail.Right) + 24, Math.Max(_detail.Bottom + 12, _badge.Bottom + 14));
+            _detail.Location = new Point(Px(70), _title.Bottom + Px(2));
+            ClientSize = new Size(Math.Max(_title.Right, _detail.Right) + Px(24), Math.Max(_detail.Bottom + Px(12), _badge.Bottom + Px(14)));
         }
-        var place = new Point(screen.Right - Width - 16, screen.Bottom - Height - 16);
+        var place = new Point(screen.Right - Width - Px(16), screen.Bottom - Height - Px(16));
         if (Location != place) Location = place;
         if (!Visible) Show();
         QuietTop.Raise(this); // Games that keep themselves on top would cover it again.

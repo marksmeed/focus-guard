@@ -12,8 +12,8 @@ internal sealed class SentSitesDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         var about = Theme.Label("Only these names were sent, one at a time. Nothing said whose PC it was. Each stays on this list for 60 days.", Theme.Body, Theme.TextSecondary);
-        about.MaximumSize = new Size(Inner, 0);
-        about.Margin = new Padding(0, 0, 0, 10);
+        about.MaximumSize = PxSize(Inner, 0);
+        about.Margin = PxPad(0, 0, 0, 10);
         Body.Controls.Add(about);
         if (sent.Count == 0) Body.Controls.Add(Theme.Label("None yet.", Theme.BodyBold));
         else
@@ -21,11 +21,11 @@ internal sealed class SentSitesDialog : StyledDialog
             var list = new ListView
             {
                 View = View.Details, FullRowSelect = true, HeaderStyle = ColumnHeaderStyle.Nonclickable, MultiSelect = false, BorderStyle = BorderStyle.FixedSingle,
-                Font = Theme.Body, Size = new Size(Inner, 300), Margin = new Padding(0, 0, 0, 8), AccessibleName = "Names that were sent",
+                Font = Theme.Body, Size = PxSize(Inner, 300), Margin = PxPad(0, 0, 0, 8), AccessibleName = "Names that were sent",
             };
-            list.Columns.Add("Website", 215);
-            list.Columns.Add("Sent", 105);
-            list.Columns.Add("What we found", Inner - 215 - 105 - SystemInformation.VerticalScrollBarWidth - 4);
+            list.Columns.Add("Website", Px(215));
+            list.Columns.Add("Sent", Px(105));
+            list.Columns.Add("What we found", Px(Inner - 215 - 105) - SystemInformation.VerticalScrollBarWidth - Px(4));
             foreach (var s in sent) list.Items.Add(new ListViewItem(new[] { s.Site, s.At.ToLocalTime().ToString("d MMM HH:mm"), Answer(s) }));
             Body.Controls.Add(list);
         }

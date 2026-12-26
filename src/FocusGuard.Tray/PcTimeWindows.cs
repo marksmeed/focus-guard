@@ -54,8 +54,8 @@ internal sealed class PcLocksSoonDialog : StyledDialog
     private readonly string _app;
     private readonly string? _ruleId;
     private readonly Label _left = Theme.Label("", Theme.BodyBold);
-    private readonly Segmented _minutes = new() { Width = Wide - 48, Margin = new Padding(0, 6, 0, 8) };
-    private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(Wide - 48, 0), Font = Theme.Body, ForeColor = Theme.Ok, Text = " " };
+    private readonly Segmented _minutes = new() { Width = Px(Wide - 48), Margin = PxPad(0, 6, 0, 8) };
+    private readonly Label _result = new() { AutoSize = true, MaximumSize = PxSize(Wide - 48, 0), Font = Theme.Body, ForeColor = Theme.Ok, Text = " " };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 500 };
     private readonly FlatButton _ask;
 
@@ -77,8 +77,8 @@ internal sealed class PcLocksSoonDialog : StyledDialog
             ? $"{_app} is blocked and wouldn't close, so this account will be covered. Close {_app} to carry on, or ask a parent. Your other work stays open."
             : "Save your work now. Your programs stay open, and you can carry on " + (time.OpensAt is { } at ? $"from {Format.When(at)}." : "when a parent allows it."),
             Theme.Body, Theme.TextSecondary);
-        detail.MaximumSize = new Size(Wide - 48, 0);
-        detail.Margin = new Padding(0, 4, 0, 12);
+        detail.MaximumSize = PxSize(Wide - 48, 0);
+        detail.Margin = PxPad(0, 4, 0, 12);
         Body.Controls.AddRange(new Control[] { _left, detail, Theme.Label(_stuck ? $"Ask a parent to allow {_app}?" : "How much more time?", Theme.BodyBold), _minutes, _result });
 
         var ok = AddButton("OK", FlatButton.Kind.Secondary);

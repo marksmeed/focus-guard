@@ -16,6 +16,7 @@ internal sealed class SetupForm : Form
 {
     private enum Page { Welcome, Account, Pin, Learn, Names, Websites, Ready, Working, Phone, Finished }
 
+    /// <summary>How wide the words are, at 100% scaling.</summary>
     private const int BodyWidth = 452;
     private const string Everyone = "Everyone";
 
@@ -29,9 +30,9 @@ internal sealed class SetupForm : Form
     private readonly FlatButton _cancel = new("Cancel", false);
 
     // Welcome (installed): what to do
-    private readonly ChoiceCard _doUpdate = new("Update", $"To version {Installer.Version}, keeping settings", "\uE895") { Width = 300 };
-    private readonly ChoiceCard _doRemove = new("Remove FocusGuard", "Take it off this PC", "\uE74D") { Width = 300 };
-    private readonly CheckBox _keepSettings = new() { Text = "Keep my settings and apps list, in case I install it again", AutoSize = true, Checked = true, Font = Ui.Body, Margin = new Padding(2, 4, 0, 0) };
+    private readonly ChoiceCard _doUpdate = new("Update", $"To version {Installer.Version}, keeping settings", "\uE895") { Width = Px(300) };
+    private readonly ChoiceCard _doRemove = new("Remove FocusGuard", "Take it off this PC", "\uE74D") { Width = Px(300) };
+    private readonly CheckBox _keepSettings = new() { Text = "Keep my settings and apps list, in case I install it again", AutoSize = true, Checked = true, Font = Ui.Body, Margin = PxPad(2, 4, 0, 0) };
 
     // Account
     private readonly List<ChoiceCard> _accountCards = new();
@@ -46,8 +47,8 @@ internal sealed class SetupForm : Form
     private readonly Label _pinError = Ui.Para("", BodyWidth, Ui.Body, Ui.Stop);
 
     // Learning, or blocking straight away
-    private readonly ChoiceCard _learn = new("Learn about this PC first (recommended)", "Only closes what you block or give times", "\uE721") { Width = BodyWidth };
-    private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = BodyWidth };
+    private readonly ChoiceCard _learn = new("Learn about this PC first (recommended)", "Only closes what you block or give times", "\uE721") { Width = Px(BodyWidth) };
+    private readonly ChoiceCard _skip = new("Skip learning and start blocking now", "Closes programs you haven’t allowed", "\uE72E") { Width = Px(BodyWidth) };
 
     // Sending the names of unknown programs: neither is chosen until the parent chooses.
     private readonly ChoiceCard _sendYes = new("Yes, send names", "So we can answer quickly", "\uE73E");
@@ -61,13 +62,13 @@ internal sealed class SetupForm : Form
     private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true, Font = Ui.Body };
 
     // Working
-    private readonly ProgressBar _progress = new() { Style = ProgressBarStyle.Continuous, Width = BodyWidth - 10, Height = 8, Maximum = 100 };
+    private readonly ProgressBar _progress = new() { Style = ProgressBarStyle.Continuous, Width = Px(BodyWidth - 10), Height = Px(8), Maximum = 100 };
     private readonly List<(CheckRow Row, string[] Starts)> _checklist = new();
     private readonly List<string> _log = new();
 
     // Connecting a phone, and what works now: both from the service that was just installed.
     private Watcher? _watcher;
-    private readonly QrBox _qr = new() { Size = new Size(244, 244), Margin = new Padding(0, 0, 18, 0) };
+    private readonly QrBox _qr = new() { Size = PxSize(244, 244), Margin = PxPad(0, 0, 18, 0) };
     private readonly Label _codeNote = Ui.Para("", BodyWidth, Ui.Hint, Ui.TextSecondary, 4);
     // Pressed first, not shown at once: nothing about this PC goes to the website for a parent who doesn't want a phone.
     private readonly FlatButton _showCode = new("Show the code", true);
@@ -79,6 +80,7 @@ internal sealed class SetupForm : Form
     private string _resultText = "";
     private bool _failed;
     private bool _notDeleted;
+    private readonly bool _short;
 
     public SetupForm()
     {
@@ -88,14 +90,18 @@ internal sealed class SetupForm : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        ClientSize = new Size(720, 500);
+        // A small screen with large text hasn't room for all of it, so the page scrolls (see ShowPage).
+        var room = Screen.PrimaryScreen?.WorkingArea.Height ?? Px(500);
+        _short = room < Px(500);
+        ClientSize = new Size(Px(720), Math.Min(Px(500), room));
+        if (_short) _content.Padding = PxPad(0, 32, 0, 0); // The window buttons stay above what scrolls.
         Font = Ui.Body;
         BackColor = Color.White;
         try { Icon = Icon.ExtractAssociatedIcon(Program.ExecutablePath); } catch { /* default icon */ }
 
         var footer = new FlowLayoutPanel
         {
-            FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Ui.WindowBg, Padding = new Padding(16, 12, 16, 0),
+            FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Ui.WindowBg, Padding = PxPad(16, 12, 16, 0),
         };
         footer.Controls.AddRange(new Control[] { _next, _back, _cancel });
         _steps.Version = Installer.Version;
@@ -146,15 +152,15 @@ internal sealed class SetupForm : Form
     private static Label CaptionButton(string glyph) => new()
     {
         Text = glyph, Font = Ui.Icon(9f), ForeColor = Ui.TextSecondary, BackColor = Color.White, AutoSize = false,
-        Size = new Size(46, 32), TextAlign = ContentAlignment.MiddleCenter,
+        Size = PxSize(46, 32), TextAlign = ContentAlignment.MiddleCenter,
     };
 
     private void AddCaptionButtons()
     {
         void Place()
         {
-            _close.Location = new Point(_content.ClientSize.Width - 46, 0);
-            _minimise.Location = new Point(_content.ClientSize.Width - 92, 0);
+            _close.Location = new Point(_content.ClientSize.Width - Px(46), 0);
+            _minimise.Location = new Point(_content.ClientSize.Width - Px(92), 0);
         }
         _content.Resize += (_, _) => Place();
         Place();
@@ -235,7 +241,7 @@ internal sealed class SetupForm : Form
         Control? focus = null;
         _content.SuspendLayout();
         _content.Controls.Clear();
-        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = new Point(28, 36), BackColor = Color.White };
+        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = PxPoint(28, _short ? 4 : 36), BackColor = Color.White };
         stack.MouseDown += DragWindow;
         _back.Visible = page is Page.Account or Page.Pin or Page.Learn or Page.Names or Page.Websites or Page.Ready;
         _cancel.Visible = page is Page.Welcome;
@@ -250,7 +256,7 @@ internal sealed class SetupForm : Form
         void Hint(string text, int indent = 0)
         {
             var l = Ui.Para(text, BodyWidth - indent, Ui.Hint, Ui.TextSecondary, 10);
-            l.Margin = new Padding(indent, 0, 0, 10);
+            l.Margin = PxPad(indent, 0, 0, 10);
             stack.Controls.Add(l);
         }
 
@@ -281,13 +287,13 @@ internal sealed class SetupForm : Form
                 Title("Whose account should FocusGuard look after?");
                 var cards = new FlowLayoutPanel
                 {
-                    Size = new Size(BodyWidth + 12, Math.Min(222, ((_accountCards.Count + 1) / 2) * 74)), AutoScroll = _accountCards.Count > 6,
-                    WrapContents = true, BackColor = Color.White, Margin = new Padding(0, 0, 0, 4),
+                    Size = PxSize(BodyWidth + 12, Math.Min(222, ((_accountCards.Count + 1) / 2) * 74)), AutoScroll = _accountCards.Count > 6,
+                    WrapContents = true, BackColor = Color.White, Margin = PxPad(0, 0, 0, 4),
                 };
                 cards.Controls.AddRange(_accountCards.ToArray<Control>());
                 stack.Controls.Add(cards);
                 Hint("Pick the account your child signs in with. Other accounts, like yours, aren't limited.");
-                var typeLink = new LinkLabel { Text = "Type a user name instead", AutoSize = true, Font = Ui.Body, LinkColor = Ui.Accent, ActiveLinkColor = Ui.AccentDark, Margin = new Padding(0, 0, 0, 4) };
+                var typeLink = new LinkLabel { Text = "Type a user name instead", AutoSize = true, Font = Ui.Body, LinkColor = Ui.Accent, ActiveLinkColor = Ui.AccentDark, Margin = PxPad(0, 0, 0, 4) };
                 typeLink.LinkClicked += (_, _) =>
                 {
                     _typedName.Visible = true;
@@ -365,7 +371,7 @@ internal sealed class SetupForm : Form
                 stack.Controls.Add(Summary("\uE713", "Starts by", _skip.Selected ? "Blocking, after checking what is running" : "Learning for up to 7 days"));
                 stack.Controls.Add(Summary("\uE71D", "Names of unknown programs", _sendYes.Selected ? "Sent to us within minutes" : "Not sent"));
                 stack.Controls.Add(Summary("\uE774", "Unknown websites", _sitesYes.Selected ? "Looked up by name" : "Not looked up"));
-                stack.Controls.Add(new Panel { Height = 6, Width = 1, Margin = Padding.Empty });
+                stack.Controls.Add(new Panel { Height = Px(6), Width = 1, Margin = Padding.Empty });
                 stack.Controls.Add(_harden);
                 Hint("Recommended once you're happy with the settings, if your child's account is an administrator.", 20);
                 _next.Text = "Install";
@@ -375,7 +381,7 @@ internal sealed class SetupForm : Form
                 Title(Removing ? "Removing FocusGuard" : _state == PcState.Installed ? "Updating FocusGuard" : "Installing FocusGuard");
                 Hint("This takes a minute. Please don't turn off the PC.");
                 _progress.Value = 0;
-                _progress.Margin = new Padding(0, 4, 0, 16);
+                _progress.Margin = PxPad(0, 4, 0, 16);
                 stack.Controls.Add(_progress);
                 BuildChecklist();
                 foreach (var (row, _) in _checklist) stack.Controls.Add(row);
@@ -400,7 +406,7 @@ internal sealed class SetupForm : Form
                 var side = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Color.White, Margin = Padding.Empty };
                 foreach (var step in new[] { "1.  Press Show the code, then point the phone’s camera at it.", "2.  Tap the focusguard.uk link.", "3.  Follow the steps on the phone. It tells you when FocusGuard is ready to start blocking." })
                     side.Controls.Add(Ui.Para(step, 190, Ui.Body, Ui.Text, 8));
-                var both = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 8) };
+                var both = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 0, 0, 8) };
                 both.Controls.AddRange(new Control[] { _qr, side });
                 stack.Controls.Add(both);
                 stack.Controls.Add(_codeNote);
@@ -416,10 +422,11 @@ internal sealed class SetupForm : Form
                     stack.Controls.Add(new InfoRow(GlyphFor(line.Kind), line.Title, line.Text, BodyWidth));
                 if (_working.All(l => l.Kind != "off"))
                 {
-                    var see = new FlatButton("See it work", false) { Margin = new Padding(12, 4, 0, 0) };
+                    var see = new FlatButton("See it work", false) { Margin = PxPad(12, 4, 0, 0) };
                     see.Click += (_, _) => Installer.AskTrayToShowExample();
-                    var words = Ui.Para($"Want to see what {ChildName} will see? Nothing is closed. It’s only an example.", BodyWidth - see.Width - 20, Ui.Body, Ui.Text, 0);
-                    var example = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 6, 0, 0) };
+                    var words = Ui.Para($"Want to see what {ChildName} will see? Nothing is closed. It’s only an example.", BodyWidth, Ui.Body, Ui.Text, 0);
+                    words.MaximumSize = new Size(Px(BodyWidth - 20) - see.Width, 0);
+                    var example = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 6, 0, 0) };
                     example.Controls.AddRange(new Control[] { words, see });
                     stack.Controls.Add(example);
                 }
@@ -456,7 +463,14 @@ internal sealed class SetupForm : Form
                 _next.Text = "Finish";
                 break;
         }
-        _content.Controls.Add(stack);
+        if (_short)
+        {
+            var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
+            scroll.MouseDown += DragWindow;
+            scroll.Controls.Add(stack);
+            _content.Controls.Add(scroll);
+        }
+        else _content.Controls.Add(stack);
         _content.Controls.Add(_minimise);
         _content.Controls.Add(_close);
         _minimise.BringToFront();
@@ -522,17 +536,17 @@ internal sealed class SetupForm : Form
 
     private static Control Summary(string glyph, string label, string value)
     {
-        var row = new Panel { Size = new Size(BodyWidth, 46), BackColor = Color.White, Margin = new Padding(0, 0, 0, 6) };
+        var row = new Panel { Size = PxSize(BodyWidth, 46), BackColor = Color.White, Margin = PxPad(0, 0, 0, 6) };
         row.Paint += (_, e) =>
         {
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using (var path = Ui.Rounded(new Rectangle(0, 0, row.Width - 1, row.Height - 1), 8))
+            using (var path = Ui.Rounded(new Rectangle(0, 0, row.Width - 1, row.Height - 1), Px(8)))
             using (var fill = new SolidBrush(Ui.WindowBg))
                 e.Graphics.FillPath(fill, path);
             using var icon = Ui.Icon(12f);
-            TextRenderer.DrawText(e.Graphics, glyph, icon, new Rectangle(10, 0, 28, row.Height), Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
-            TextRenderer.DrawText(e.Graphics, label, Ui.Hint, new Rectangle(46, 4, row.Width - 56, 18), Ui.TextSecondary, TextFormatFlags.Left | TextFormatFlags.Bottom);
-            TextRenderer.DrawText(e.Graphics, value, Ui.BodyBold, new Rectangle(46, 22, row.Width - 56, 20), Ui.Text,
+            TextRenderer.DrawText(e.Graphics, glyph, icon, new Rectangle(Px(10), 0, Px(28), row.Height), Ui.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            TextRenderer.DrawText(e.Graphics, label, Ui.Hint, new Rectangle(Px(46), Px(4), row.Width - Px(56), Px(18)), Ui.TextSecondary, TextFormatFlags.Left | TextFormatFlags.Bottom);
+            TextRenderer.DrawText(e.Graphics, value, Ui.BodyBold, new Rectangle(Px(46), Px(22), row.Width - Px(56), Px(20)), Ui.Text,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         };
         return row;
@@ -709,7 +723,7 @@ internal sealed class SetupForm : Form
     private void BuildChecklist()
     {
         _checklist.Clear();
-        void Add(string text, params string[] starts) => _checklist.Add((new CheckRow(text) { Width = BodyWidth }, starts));
+        void Add(string text, params string[] starts) => _checklist.Add((new CheckRow(text) { Width = Px(BodyWidth) }, starts));
         if (Removing)
         {
             Add("Pause FocusGuard", "Asking FocusGuard to pause");
