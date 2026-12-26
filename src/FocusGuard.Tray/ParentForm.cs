@@ -345,7 +345,7 @@ internal sealed class ParentForm : ChromeForm
             var headingHeight = Math.Clamp(list.ClientSize.Height / 24, 16 * DeviceDpi / 96, 26 * DeviceDpi / 96);
             foreach (var h in headings) (h.Height, h.Margin) = (headingHeight, new Padding(0, h == headings[0] ? 0 : 4 * DeviceDpi / 96, 0, 0));
             var room = list.ClientSize.Height - headings.Sum(h => h.Height + h.Margin.Vertical);
-            var height = Math.Clamp(room / _nav.Count - 2, 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            var height = Math.Clamp(room / _nav.Count - Px(2), 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
             foreach (var item in _nav) (item.Height, item.Margin) = (height, PxPad(0, 0, 0, 2));
         };
 
@@ -667,7 +667,10 @@ internal sealed class ParentForm : ChromeForm
             _nowPage.AutoScroll = true;
             _nowPage.Layout += (_, _) => KeepNowClearOfScrollBar();
         }
-        _nowPage.AutoScrollMinSize = _hasRequests ? new Size(0, LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0)) : Size.Empty;
+        // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
+        var title = _nowPage.GetControlFromPosition(0, 0)!;
+        var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height);
+        _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
         KeepNowClearOfScrollBar();
     }
 
@@ -1418,7 +1421,7 @@ internal sealed class ParentForm : ChromeForm
         _handlingPage = Rows((PageTitle("Rules for apps"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(204)),
             (learnCard, SizeType.Absolute, Px(104)), (sortCard, SizeType.Absolute, Px(104)), (startupCard, SizeType.Absolute, Px(142)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         _handlingPage.AutoScroll = true;
-        _handlingPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(660));
+        KeepWordsWhole(_handlingPage, () => 660);
         // The rules for apps and websites are on their own pages, next to their lists; Settings points to both.
         var appsCard = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
         var appsGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
@@ -1443,9 +1446,39 @@ internal sealed class ParentForm : ChromeForm
             (pinCard, SizeType.Absolute, Px(92)), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, Px(92)), (authCard, SizeType.Absolute, Px(104)), (wordCard, SizeType.Absolute, Px(104)), (sendCard, SizeType.Absolute, Px(142)), (sitesCard, SizeType.Absolute, Px(172)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(SettingsHeight));
         _virusRow = page.RowStyles[page.GetRow(_virusCard)];
-        return _settingsPage = page;
+        _fitSettings = KeepWordsWhole(page, () => SettingsHeight + (_virusRow.Height > 0 ? AntivirusHeight : 0));
+        return page;
+    }
+
+    /// <summary>
+    /// Makes a card taller when its words need more lines than at 100% scaling, as they can at 125%, and the page scrolls that
+    /// much further.
+    /// </summary>
+    /// <param name="height">How tall the page is at 100% scaling.</param>
+    /// <returns>To call after giving a card's row a new height.</returns>
+    private static Action<RowStyle> KeepWordsWhole(TableLayoutPanel page, Func<int> height)
+    {
+        var added = new Dictionary<RowStyle, int>();
+        void Fit()
+        {
+            foreach (var card in page.Controls.OfType<Card>())
+            {
+                var row = page.RowStyles[page.GetRow(card)];
+                if (row.SizeType != SizeType.Absolute || row.Height == 0 || Words(card) is not { } words) continue;
+                var usual = (int)row.Height - added.GetValueOrDefault(row);
+                var more = Math.Max(0, words.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
+                (added[row], row.Height) = (more, usual + more);
+            }
+            page.AutoScrollMinSize = new Size(0, Px(height()) + added.Where(a => a.Key.Height > 0).Sum(a => a.Value));
+        }
+        foreach (var card in page.Controls.OfType<Card>())
+            if (Words(card) is { } words) words.SizeChanged += (_, _) => Fit();
+        Fit();
+        return row => { added.Remove(row); Fit(); };
+
+        // The words at a card's left, beside its button or switch.
+        static Control? Words(Card card) => card.Controls.OfType<TableLayoutPanel>().FirstOrDefault()?.GetControlFromPosition(0, 0) as FlowLayoutPanel;
     }
 
     // ---------- About ----------
@@ -1558,7 +1591,7 @@ internal sealed class ParentForm : ChromeForm
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(1086));
+        KeepWordsWhole(page, () => 1086);
         return page;
     }
 
@@ -1660,7 +1693,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly Label _virusTitle = Theme.Label("", Theme.CardTitle), _virusTodo = Theme.Label("", Theme.Body, Theme.Stop), _virusStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _virusButton = new("Show me how…");
     private RowStyle? _virusRow;
-    private TableLayoutPanel? _settingsPage;
+    private Action<RowStyle>? _fitSettings;
     private AntivirusInfo? _virus;
     private bool _virusNewsOpen, _virusNudged;
 
@@ -1693,8 +1726,9 @@ internal sealed class ParentForm : ChromeForm
                 ShowMessage(false, $"Tip: put a password on {product.Name}. Settings shows you how.");
             }
         }
-        if (_virusRow is not null) _virusRow.Height = product is null ? 0 : LogicalToDeviceUnits(AntivirusHeight);
-        if (_settingsPage is not null) _settingsPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(SettingsHeight + (product is null ? 0 : AntivirusHeight)));
+        if (_virusRow is null) return;
+        _virusRow.Height = product is null ? 0 : Px(AntivirusHeight);
+        _fitSettings?.Invoke(_virusRow);
     }
 
     private async Task ShowAntivirusStepsAsync()

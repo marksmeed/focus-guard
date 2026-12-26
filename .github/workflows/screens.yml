@@ -53,7 +53,8 @@ jobs:
           name: screens
           path: out/shots
 
-  # Every page and window, Setup's too, on screens where Windows makes everything bigger. The last is a small laptop.
+  # Every page and window, Setup's too, on screens where Windows makes everything bigger. 1366 x 768 is a small
+  # laptop, where Windows goes no further than 125%.
   scaled:
     name: Screens at ${{ matrix.percent }}% on ${{ matrix.width }} x ${{ matrix.height }}
     runs-on: windows-latest
@@ -64,8 +65,9 @@ jobs:
         include:
           - { percent: 100, width: 1920, height: 1080 }
           - { percent: 125, width: 1920, height: 1080 }
+          - { percent: 125, width: 1366, height: 768 }
           - { percent: 150, width: 1920, height: 1080 }
-          - { percent: 150, width: 1366, height: 768 }
+          - { percent: 175, width: 1920, height: 1080 }
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

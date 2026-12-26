@@ -7,7 +7,7 @@
 .PARAMETER Out
   Folder for the pictures. They are also printed in the log as text (lines starting SHOT).
 .PARAMETER Percent
-  Windows' display scaling: 100, 125 or 150.
+  Windows' display scaling: 100, 125, 150 or 175, if Windows offers that on a screen of this size.
 #>
 param([Parameter(Mandatory)] [string] $Tools, [Parameter(Mandatory)] [string] $Out, [int] $Percent = 150, [int] $Width = 1920, [int] $Height = 1080)
 

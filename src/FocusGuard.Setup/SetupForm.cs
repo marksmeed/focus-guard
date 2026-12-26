@@ -80,7 +80,6 @@ internal sealed class SetupForm : Form
     private string _resultText = "";
     private bool _failed;
     private bool _notDeleted;
-    private readonly bool _short;
 
     public SetupForm()
     {
@@ -90,11 +89,7 @@ internal sealed class SetupForm : Form
         MaximizeBox = false;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        // A small screen with large text hasn't room for all of it, so the page scrolls (see ShowPage).
-        var room = Screen.PrimaryScreen?.WorkingArea.Height ?? Px(500);
-        _short = room < Px(500);
-        ClientSize = new Size(Px(720), Math.Min(Px(500), room));
-        if (_short) _content.Padding = PxPad(0, 32, 0, 0); // The window buttons stay above what scrolls.
+        ClientSize = PxSize(720, 500);
         Font = Ui.Body;
         BackColor = Color.White;
         try { Icon = Icon.ExtractAssociatedIcon(Program.ExecutablePath); } catch { /* default icon */ }
@@ -159,8 +154,8 @@ internal sealed class SetupForm : Form
     {
         void Place()
         {
-            _close.Location = new Point(_content.ClientSize.Width - Px(46), 0);
-            _minimise.Location = new Point(_content.ClientSize.Width - Px(92), 0);
+            _close.Location = new Point(_content.ClientSize.Width - _close.Width, 0);
+            _minimise.Location = new Point(_close.Left - _minimise.Width, 0);
         }
         _content.Resize += (_, _) => Place();
         Place();
@@ -241,7 +236,7 @@ internal sealed class SetupForm : Form
         Control? focus = null;
         _content.SuspendLayout();
         _content.Controls.Clear();
-        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = PxPoint(28, _short ? 4 : 36), BackColor = Color.White };
+        var stack = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Location = PxPoint(28, 36), BackColor = Color.White };
         stack.MouseDown += DragWindow;
         _back.Visible = page is Page.Account or Page.Pin or Page.Learn or Page.Names or Page.Websites or Page.Ready;
         _cancel.Visible = page is Page.Welcome;
@@ -463,14 +458,7 @@ internal sealed class SetupForm : Form
                 _next.Text = "Finish";
                 break;
         }
-        if (_short)
-        {
-            var scroll = new Panel { Dock = DockStyle.Fill, AutoScroll = true, BackColor = Color.White };
-            scroll.MouseDown += DragWindow;
-            scroll.Controls.Add(stack);
-            _content.Controls.Add(scroll);
-        }
-        else _content.Controls.Add(stack);
+        _content.Controls.Add(stack);
         _content.Controls.Add(_minimise);
         _content.Controls.Add(_close);
         _minimise.BringToFront();

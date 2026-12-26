@@ -486,7 +486,7 @@ internal static class Program
             bar.Set(new() { new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddSeconds(58), "Its time is up", Grace: true) }, null);
             StaysQuiet("time-left", bar);
             var corner = Screen.PrimaryScreen!.WorkingArea;
-            if (bar.Right != corner.Right - 16 || bar.Bottom != corner.Bottom - 16) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
+            if (bar.Right != corner.Right - FocusGuard.Scaling.Px(16) || bar.Bottom != corner.Bottom - FocusGuard.Scaling.Px(16)) Fault($"time-left: at {bar.Bounds}, not in the bottom right corner of {corner}");
             SaveWindow("time-left", bar);
             game.TopMost = false;
             game.TopMost = true; // On top again, above the bar.
@@ -557,6 +557,7 @@ internal static class Program
         var usual = Screen.PrimaryScreen!.Bounds.Size;
         foreach (var (name, area) in new[] { ("", new Size(1280, 720)), ("-small", new Size(800, 600)), ("-large", new Size(1920, 1080)) })
         {
+            if (FocusGuard.Scaling.Zoom != 1 && area != usual) continue; // On another size of screen Windows would also change its scaling.
             if (!SetScreen(area)) { Console.WriteLine($"cover{name}: this machine can't show {area}"); continue; }
             Wait(500);
             var day = new DateTimeOffset(2026, 12, 23, 0, 0, 0, TimeSpan.Zero);
