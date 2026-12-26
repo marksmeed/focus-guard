@@ -77,17 +77,33 @@ public static class DataFolderSecurity
         new DirectoryInfo(folder).SetAccessControl(security);
     }
 
-    internal static void Icacls(ILogger log, string path, params string[] args)
+    private static bool _refused;
+
+    /// <summary>
+    /// Runs Windows' tool for permissions. False when it couldn't be started, as something can block it: the caller then
+    /// still does the parts that need no tool.
+    /// </summary>
+    internal static bool Icacls(ILogger log, string path, params string[] args)
     {
         var info = new ProcessStartInfo("icacls.exe") { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         info.ArgumentList.Add(path);
         foreach (var a in args) info.ArgumentList.Add(a);
         info.ArgumentList.Add("/Q");
-        using var p = Process.Start(info);
-        if (p is null) return;
+        Process? started;
+        try { started = Process.Start(info); }
+        catch (System.ComponentModel.Win32Exception ex)
+        {
+            if (!_refused) log.LogWarning(ex, "Could not start icacls"); // Once: it is tried every few seconds.
+            _refused = true;
+            return false;
+        }
+        _refused = false;
+        if (started is null) return false;
+        using var p = started;
         var error = p.StandardError.ReadToEnd();
         p.StandardOutput.ReadToEnd();
         p.WaitForExit(30_000);
         if (p.ExitCode != 0) log.LogWarning("icacls {Path} failed ({Code}): {Error}", path, p.ExitCode, error.Trim());
+        return true;
     }
 }

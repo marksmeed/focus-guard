@@ -265,6 +265,31 @@ internal static class Program
         form.ShowStatus(five with { ListsResult = "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites." });
         SaveWindow("about-lists-checked", form, check: false);
         Check("about-lists-checked", pages["about"]);
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Up to date (checked 19:06)" });
+        SaveWindow("about-beta-on", form, check: false);
+        Check("about-beta-on", pages["about"]);
+        CheckAboutLength("about-beta-on");
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 });
+        SaveWindow("about-beta-off-again", form, check: false);
+        Check("about-beta-off-again", pages["about"]);
+        form.Size = form.MinimumSize;
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Version 0.9.6.2 didn't install last time; press Check for updates to try again" });
+        SaveWindow("about-beta-narrow", form, check: false);
+        Check("about-beta-narrow", pages["about"]);
+        CheckAboutLength("about-beta-narrow");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-narrow-bottom", form, check: false);
+        form.Size = size;
+        Wait(200);
+        CheckAboutLength("about, wide again");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-bottom", form, check: false);
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 0);
+        using (var beta = new BetaDialog())
+        {
+            beta.Show();
+            SaveWindow("beta-ask", beta);
+        }
         form.ShowStatus(learning);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })
@@ -347,7 +372,23 @@ internal static class Program
         SaveWindow("activity-changes", form, check: false);
         form.Size = form.MinimumSize;
         SaveWindow("activity-changes-narrow", form, check: false);
+        // Who signed in and out, with every filter's words in the narrowest window.
+        var signIns = new List<ActivityEntry>
+        {
+            new(now.AddMinutes(-5), ActivityType.SignedIn, "Sam"),
+            new(now.AddMinutes(-7), ActivityType.SignedOut, "Mum"),
+            new(now.AddMinutes(-20), ActivityType.ScreenUnlocked, "Mum"),
+            new(now.AddMinutes(-31), ActivityType.ScreenLocked, "Mum"),
+            new(now.AddMinutes(-48), ActivityType.SignedIn, "Mum"),
+            new(now.AddMinutes(-95), ActivityType.SignedIn, "Sam", SignInTracker.ByWindows),
+            new(now.AddDays(-1), ActivityType.SignedOut, "Sam", SignInTracker.AboutThen),
+            new(now.AddDays(-1).AddHours(-3), ActivityType.SignedIn, "Sam"),
+        };
+        list.GetType().GetMethod("SetEntries")!.Invoke(list, new object[] { signIns, "Nothing here yet", ActivityList.NoActivity });
+        typeof(ParentForm).GetMethod("ShowActivity", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(form, new object[] { ActivityFilter.SignIns });
+        SaveWindow("activity-sign-ins-narrow", form, check: false);
         form.Size = size;
+        SaveWindow("activity-sign-ins", form, check: false);
         // Names long enough to need a second line.
         form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" },
             StopAppsOpening = true, AppRulesNote = AppRulesWords.Working(new[] { "Roblox", "Steam" }) });
@@ -779,6 +820,16 @@ internal static class Program
             SaveWindow(blurred ? "website-preview-blurred" : "website-preview", window, check: false);
         }
         return faults == 0 ? 0 : 1;
+
+        // The About page scrolls to the end of its words, and not on into empty space.
+        void CheckAboutLength(string name)
+        {
+            var about = (ScrollableControl)pages["about"];
+            var end = about.Controls[0].Controls.OfType<Control>().Max(c => c.Top + c.GetPreferredSize(new Size(c.Width, 0)).Height);
+            var length = about.DisplayRectangle.Height;
+            Console.WriteLine($"{name}: the words end at {end}, the page at {length}, the window shows {about.ClientSize.Height}");
+            if (length < end || length > Math.Max(end + 40, about.ClientSize.Height)) Fault($"{name}: the page's length doesn't match its words");
+        }
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
 

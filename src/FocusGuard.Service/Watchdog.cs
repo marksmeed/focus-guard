@@ -30,6 +30,7 @@ public sealed class Watchdog : BackgroundService
         _health = OperatingSystem.IsWindows() ? new ServiceHealth(_role, _runtime, _log) : null;
         if (OperatingSystem.IsWindows() && _health!.OnStart())
             _runtime.NoGraceUntil = TrustedClock.Now.AddMinutes(10); // Ended on purpose? Then no fresh countdowns for a while.
+        long hardenAgain = 0;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -45,10 +46,10 @@ public sealed class Watchdog : BackgroundService
                 if (OperatingSystem.IsWindows()) _health?.Check(TrustedClock.Now);
 
                 // Re-lock permissions at start-up and whenever maintenance mode ends.
-                if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices)
+                if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices && Environment.TickCount64 >= hardenAgain)
                 {
-                    ServiceSecurity.Apply(ServiceSecurity.Hardened, _log);
-                    hardened = true;
+                    hardened = ServiceSecurity.Apply(ServiceSecurity.Hardened, _log);
+                    hardenAgain = hardened ? 0 : Environment.TickCount64 + 60_000; // Not every few seconds, when it is refused.
                 }
             }
             catch (Exception ex)
@@ -93,8 +94,8 @@ public sealed class Watchdog : BackgroundService
                 else _rulesCleared = true;
             }
             _runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
-                ? "Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. Security software may be stopping it: check its rules for FocusGuard."
-                : "FocusGuard's main service couldn't start for a while, so nothing was blocked. Security software may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+                ? $"Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard."
+                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6));
         }
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)
         {

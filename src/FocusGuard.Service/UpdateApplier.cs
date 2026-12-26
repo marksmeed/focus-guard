@@ -129,7 +129,8 @@ public static class UpdateApplier
         var note = Path.Combine(updatesDir, FailedNoteFile);
         try { if (!File.Exists(note)) File.WriteAllText(note, text); } // The first reason is the one that matters.
         catch (Exception ex) { Log($"Could not leave a note about it: {ex.Message}"); }
-        try { File.WriteAllText(Path.Combine(updatesDir, FailedVersionFile), LimiterRuntime.AppVersion); }
+        var failed = Path.Combine(updatesDir, FailedVersionFile);
+        try { File.WriteAllText(failed, Updates.NoteFailed(File.Exists(failed) ? File.ReadAllText(failed) : null, LimiterRuntime.AppVersion)); }
         catch (Exception ex) { Log($"Could not note the failed version: {ex.Message}"); }
     }
 

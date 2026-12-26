@@ -34,6 +34,14 @@ public enum ActivityType
     Locked,
     /// <summary>Something else FocusGuard changed by itself (see <see cref="OwnChanges"/>). The name says what.</summary>
     Changed,
+    /// <summary>Someone signed in to Windows. The name is their account's.</summary>
+    SignedIn,
+    /// <summary>Someone signed out of Windows, or the PC was turned off.</summary>
+    SignedOut,
+    /// <summary>Someone's screen was locked, by them, by itself or by FocusGuard, or someone else went on using the PC.</summary>
+    ScreenLocked,
+    /// <summary>They are using the PC again.</summary>
+    ScreenUnlocked,
 }
 
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>

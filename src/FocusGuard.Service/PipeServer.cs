@@ -192,6 +192,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetAppRules:
             case IpcCommands.CheckPrograms:
             case IpcCommands.CheckLists:
+            case IpcCommands.SetBetaUpdates:
             case IpcCommands.StartLearning:
             case IpcCommands.EndLearning:
             case IpcCommands.KeepLearning:
@@ -249,6 +250,25 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse CheckLists(DateTimeOffset now)
     {
         _updates.CheckListsNow();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>For a parent's phone, so the Parent panel isn't opened on the PC afterwards.</summary>
+    private IpcResponse CheckForUpdates(DateTimeOffset now)
+    {
+        if (!_runtime.Config.AutoUpdate) return IpcResponse.Fail("Automatic updates are off on this PC.");
+        _updates.CheckNow(reopenParent: false);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetBetaUpdates(IpcRequest request, DateTimeOffset now)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to get beta versions.");
+        if (on && !_runtime.Config.AutoUpdate) return IpcResponse.Fail("Automatic updates are off on this PC, so it can't get beta versions.");
+        var changed = _runtime.Config.BetaUpdates != on;
+        _runtime.UpdateConfig(c => c with { BetaUpdates = on });
+        if (changed) NoteSetting("Beta versions", on ? "Turned on" : "Turned off", $"Beta versions were turned {(on ? "on" : "off")}", now, null);
+        if (changed && on) _updates.CheckNow();
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -340,6 +360,8 @@ public sealed class PipeServer : BackgroundService
             LeftOpen = _runtime.UpdateConfigAndCheckPrograms(c => c, now, check: true), Status = _runtime.BuildStatus(now),
         },
         IpcCommands.CheckLists => CheckLists(now),
+        IpcCommands.CheckForUpdates => CheckForUpdates(now), // From a phone. At the PC it needs no PIN, so it never gets here.
+        IpcCommands.SetBetaUpdates => SetBetaUpdates(request, now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
@@ -362,7 +384,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetParentEmail => SetParentEmail(request, now),
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
-        IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.Activity => new IpcResponse { Ok = true, Activity = SignInTracker.Newest(_runtime.RecentActivity(now - ActivityLog.KeepFor, 5000), 1000, screens: 300) },
         IpcCommands.AlertsSeen => AlertsSeen(request, now),
         IpcCommands.Antivirus => new IpcResponse { Ok = true, Antivirus = _runtime.AntivirusInfo },
         IpcCommands.SetAntivirusPassword => SetAntivirusPassword(request, now),
@@ -1486,11 +1508,21 @@ public sealed class PipeServer : BackgroundService
     {
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 1, 120);
         _runtime.UpdateState(s => s with { MaintenanceUntil = now.AddMinutes(minutes) });
-        ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
-        // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
-        if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
-        if (OperatingSystem.IsWindows()) _runtime.UnlockSettings();
-        if (OperatingSystem.IsWindows()) RecoveryCopy.ForgetMade(_runtime.DataDirectory);
+        try
+        {
+            ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
+            // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
+            if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
+            if (OperatingSystem.IsWindows()) _runtime.UnlockSettings();
+            if (OperatingSystem.IsWindows()) RecoveryCopy.ForgetMade(_runtime.DataDirectory);
+        }
+        catch (Exception ex)
+        {
+            // Whoever asked won't go on, so blocking mustn't stay paused.
+            _log.LogError(ex, "Could not get ready for maintenance");
+            EndMaintenance(now);
+            return IpcResponse.Fail("FocusGuard couldn't pause. Restart the PC and try again.");
+        }
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

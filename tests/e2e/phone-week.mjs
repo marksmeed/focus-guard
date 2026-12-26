@@ -103,6 +103,15 @@ await page.click('[data-key=week-alerts]');
 await page.waitForSelector('[data-key=week-alerts][aria-checked=false]');
 check('Turning the summary off is what the PC is told', await page.evaluate(() => sent.some(s => s.do === 'setWeekAlerts' && s.on === false)));
 
+check('A PC that can’t be asked for updates has no button for it', await page.locator('[data-key=check-updates]').count() === 0);
+await open({ ...now, version: '0.9.6.1', update: 'Up to date (checked 19:06)' });
+await page.click('[data-key=tab-settings]');
+await has('Settings says which version the PC has', 'Sam’s PC has FocusGuard 0.9.6.1 (beta). Up to date (checked 19:06)');
+await picture('updates-settings');
+await page.click('[data-key=check-updates]');
+await page.waitForFunction(() => sent.some(s => s.do === 'checkForUpdates'));
+check('The PC is asked to look for updates', true);
+
 await open(now, '#lastweek/a');
 await has('A late summary opens on last week', '28 December to 3 January');
 await open(now, '#week/a');

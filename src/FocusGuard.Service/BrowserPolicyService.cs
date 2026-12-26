@@ -197,7 +197,7 @@ public sealed class BrowserPolicyService : BackgroundService
         {
             if (!_trayTrouble.TryGetValue(session, out var trouble)) _trayTrouble[session] = trouble = new StartTrouble();
             if (trouble.Look(running.Contains(session), TimeSpan.FromMilliseconds(Environment.TickCount64)))
-                _runtime.Alert("tray-start", "FocusGuard", "FocusGuard's icon by the clock and its windows can't open. Security software may be stopping them: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+                _runtime.Alert("tray-start", "FocusGuard", $"FocusGuard's icon by the clock and its windows can't open. {_runtime.MayBlock} may be stopping them: check its rules for FocusGuard.", TimeSpan.FromHours(6));
             if (running.Contains(session)) continue;
             if (_trays.TryGetValue(session, out var watch)) watch.WasMissing(TrustedClock.Now);
             SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));

@@ -72,6 +72,7 @@ if (role.IsEnforcer)
         builder.Services.AddHostedService(sp => sp.GetRequiredService<AppRulesService>());
     }
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SignInService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<AntivirusService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
