@@ -123,15 +123,18 @@ public sealed class ServiceHealth
             var first = _lastTaskCheck == DateTimeOffset.MinValue;
             _lastTaskCheck = now;
             var task = HealthTask.Ensure(_log);
-            if (task is { What: HealthTask.CouldNotLook })
+            _tasksRefused = task is { What: HealthTask.CouldNotLook } ? _tasksRefused + 1 : 0;
+            if (_tasksRefused > 1) // Once can be a PC that is busy.
                 _runtime.Alert("start-blocked", "FocusGuard", "FocusGuard can't start the Windows tools it uses, so it can't update itself. Blocking still works. " +
                     $"{_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.", TimeSpan.FromHours(12));
-            else if (task is { } wrong && !first)
+            else if (_tasksRefused == 0 && task is { } wrong && !first)
                 _runtime.Alert("health-task", "FocusGuard", wrong.Fixed
                     ? $"FocusGuard's health check was {wrong.What}. It was put back."
                     : $"FocusGuard's health check was {wrong.What}, and couldn't be put back.", TimeSpan.FromHours(1));
         }
     }
+
+    private int _tasksRefused;
 
     /// <summary>
     /// Writes this service's heartbeat: Windows' awake time, which doesn't count sleep and can't be changed, so
