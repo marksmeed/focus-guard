@@ -1066,6 +1066,9 @@ function chooseSiteDefault(data) {
 const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('div', { id: `l-${key}` }, h('b', {}, label), h('p', { class: 'quiet' }, hint)),
   h('button', { class: 'switch', role: 'switch', 'aria-checked': String(on), 'aria-labelledby': `l-${key}`, 'data-key': key, onclick: act }));
 
+/** Only betas have a fourth number. */
+const versionName = version => /^\d+\.\d+\.\d+\.[1-9]/.test(version) ? `${version} (beta)` : version;
+
 function settings() {
   const s = now();
   if (!s) return [title('Settings'), h('p', { class: 'quiet' }, 'Waiting for the PC…')];
@@ -1107,6 +1110,10 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
+    // PCs before this could be asked send no "update".
+    s.update !== undefined && h('section', { class: 'card' }, h('h2', {}, 'Updates'),
+      h('p', { class: 'quiet' }, `${pcName()} has FocusGuard ${versionName(s.version)}. ${s.update}`),
+      h('button', { class: 'secondary', 'data-key': 'check-updates', onclick: busy(() => tell({ do: 'checkForUpdates' }, `${pcName()} is looking for updates. If there is one, it installs by itself.`)) }, 'Check for updates')),
     reportCard(),
     h('section', { class: 'card' }, h('h2', {}, 'This phone'),
       h('button', { class: 'secondary', 'data-key': 'another', onclick: () => scan() }, 'Connect another PC'),

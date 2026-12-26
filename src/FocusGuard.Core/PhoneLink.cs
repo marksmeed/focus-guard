@@ -431,6 +431,7 @@ public sealed class PhoneLink
             case IpcCommands.AllowPinReset:
             case IpcCommands.SetParentLock:
             case IpcCommands.SetPinAtPc:
+            case IpcCommands.CheckForUpdates:
                 return Run(phone, c, new IpcRequest
                 {
                     Command = c.Do, Kind = c.Kind, RuleId = c.Rule, RuleIds = c.Rules, DeclineRuleIds = c.NotRules, Minutes = c.Minutes, EndMinutes = c.EndMinutes, Enabled = c.On, Group = c.Group, GroupId = c.GroupId, Site = c.Site, NewPin = c.NewPin, Code = c.Ask, SeenUpTo = c.SeenUpTo,

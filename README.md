@@ -239,6 +239,22 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
   copies the new files in and starts everything again. If the new version doesn't stay running, the backup is put back.
   A log is kept at `C:\ProgramData\FocusGuard\updates\update.log`.
 - Automatic updates are on by default (`autoUpdate` in the settings).
+- A parent can also ask for the check from their phone, under Settings.
+
+### Beta versions
+
+With **Get beta versions** on (About page, off by default, needs the PIN) a PC also looks at `updates/beta.json` every 5 minutes.
+It is signed and checked in the same way, and says `"channel": "beta"`. Each feed refuses the other's kind of version.
+
+- The PC installs whichever of the two is higher. A beta has a fourth number above the last full version (`0.9.6.1`), so
+  the next full version (`0.9.7`) replaces it.
+- Turning the switch off never goes back a version. The PC keeps the beta until a higher full version is out.
+- A beta that doesn't work out never holds back the full version. One that can't be fetched is tried again after an hour. One that
+  didn't install, or whose zip doesn't match its feed, waits for a new beta or for a parent to press **Check for updates**.
+- `tools/make-release.sh --beta` makes one. Upload the zip, then `beta.json.sig`, then `beta.json`. When the full version is out,
+  delete `beta.json` first, then its `.sig` and the zip, so that no PC is sent to a missing zip.
+- Never give a beta number out twice, even if its upload was broken. A PC with part of the old zip would join it to the new one and then leave that beta alone.
+- **Never upload a beta's feed as `latest.json`.** Version 0.9.5 and older don't look at `channel`, so every family on them would get it.
 
 ### Publishing a release
 

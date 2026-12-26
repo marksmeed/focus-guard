@@ -72,6 +72,7 @@ public static class IpcCommands
     public const string CheckForUpdates = "checkForUpdates";
     /// <summary>Look for newer lists now, without looking for a new version of FocusGuard. Needs the PIN.</summary>
     public const string CheckLists = "checkLists";
+    public const string SetBetaUpdates = "setBetaUpdates";
     /// <summary>Turn down a request for more time (by its RuleId). Needs the PIN.</summary>
     public const string DeclineRequest = "declineRequest";
     /// <summary>Set the parent email for PIN-reset codes (Email; empty removes it). Needs the PIN.</summary>
@@ -513,6 +514,8 @@ public sealed record StatusInfo
     public string AppVersion { get; init; } = "";
     /// <summary>A short line about automatic updates, e.g. "Up to date (checked 14:05)".</summary>
     public string UpdateStatus { get; init; } = "";
+    /// <summary>A parent asked for beta versions on this PC.</summary>
+    public bool BetaUpdates { get; init; }
     /// <summary>The lists that are updated separately from the program itself, for the About page.</summary>
     public List<ListInUse> Lists { get; init; } = new();
     /// <summary>When FocusGuard last looked for newer ones. Null when it hasn't since it started.</summary>

@@ -78,6 +78,18 @@ internal abstract class StyledDialog : ChromeForm
     }
 }
 
+/// <summary>Asks before this PC starts to get beta versions.</summary>
+internal sealed class BetaDialog : StyledDialog
+{
+    public BetaDialog() : base("FocusGuard", "Get beta versions on this PC?", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, 400)
+    {
+        StartPosition = FormStartPosition.CenterParent;
+        Body.Controls.Add(UninstallDialog.Line("FocusGuard will install them by itself, like any other update. If one goes wrong, you may have to wait for the next version to put it right.", Theme.Body, Theme.Text, 352));
+        AcceptButton = AddButton("Get beta versions", FlatButton.Kind.Primary, DialogResult.OK);
+        CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
+    }
+}
+
 /// <summary>A box for a PIN or the memorable word. What is typed is always hidden, because a child may be watching.</summary>
 internal sealed class PinBox : Panel
 {
