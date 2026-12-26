@@ -14,9 +14,6 @@ public sealed class SignInService : BackgroundService
     /// <summary>After a power cut, nobody is put down as signed out more than this much too early.</summary>
     private static readonly TimeSpan SaveEvery = TimeSpan.FromMinutes(1);
 
-    /// <summary>For this long after the PC started, a locked screen may be Windows signing someone in by itself. Installing an update can take a while.</summary>
-    private static readonly TimeSpan JustStarted = TimeSpan.FromMinutes(30);
-
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<SignInService> _log;
     private readonly string _path;
@@ -58,7 +55,7 @@ public sealed class SignInService : BackgroundService
         foreach (var id in sessions)
             if (NativeMethods.GetSessionUserName(id) is { } name && NativeMethods.GetSignInTime(id) is { } since)
                 people.Add(new SignedInPerson(id, name, new DateTimeOffset(since), Locked: !active.Contains(id) || NativeMethods.IsSessionLocked(id)));
-        var news = _tracker.Look(people, TrustedClock.Now, DateTimeOffset.Now, justStarted: Environment.TickCount64 < JustStarted.TotalMilliseconds);
+        var news = _tracker.Look(people, TrustedClock.Now, DateTimeOffset.Now, justStarted: Environment.TickCount64 < SignInTracker.JustStarted.TotalMilliseconds);
         foreach (var entry in news) _runtime.RecordActivity(entry);
         if (news.Count > 0 || _savedAt is not { } saved || Environment.TickCount64 - saved >= SaveEvery.TotalMilliseconds) Save();
     }

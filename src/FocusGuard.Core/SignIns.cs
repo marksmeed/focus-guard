@@ -39,6 +39,8 @@ public sealed class SignInTracker
     public static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);
     /// <summary>Someone who signed in longer ago than this when first seen may have locked the screen themselves.</summary>
     private static readonly TimeSpan SeenLate = TimeSpan.FromMinutes(2);
+    /// <summary>For this long after the PC started, a locked screen may be Windows signing someone in by itself. Installing an update can take a while.</summary>
+    public static readonly TimeSpan JustStarted = TimeSpan.FromMinutes(30);
     public const string ByWindows = "The screen was locked, so Windows may have done this by itself after a restart";
 
     public const string BeforeSleep = "At about this time. The PC went to sleep, or FocusGuard wasn't running";
@@ -52,14 +54,16 @@ public sealed class SignInTracker
     private readonly Dictionary<(int Session, DateTimeOffset Since), (string Name, DateTimeOffset Seen, bool Missed)> _here = new();
     private DateTimeOffset? _lookedAt;
     private bool _first = true;
+    /// <summary>When looking began again after a long gap. Turning the PC on with Windows' Fast Startup looks like that, not like a start.</summary>
+    private DateTimeOffset? _backAt;
 
     /// <summary>What the Sign-ins filter shows.</summary>
     public static bool IsOne(ActivityType kind) => kind is ActivityType.SignedIn or ActivityType.SignedOut || IsScreen(kind);
     /// <summary>Locking and unlocking, which can happen many times a day.</summary>
     public static bool IsScreen(ActivityType kind) => kind is ActivityType.ScreenLocked or ActivityType.ScreenUnlocked;
 
-    /// <summary>The newest entries for a phone, with no more than <paramref name="screens"/> about locking, so those don't push out the rest.</summary>
-    public static List<ActivityEntry> ForPhone(IEnumerable<ActivityEntry> newestFirst, int max, int screens) =>
+    /// <summary>The newest entries for a list, with no more than <paramref name="screens"/> about locking, so those don't push out the rest.</summary>
+    public static List<ActivityEntry> Newest(IEnumerable<ActivityEntry> newestFirst, int max, int screens) =>
         newestFirst.Where(e => !IsScreen(e.Kind) || screens-- > 0).Take(max).ToList();
 
     /// <param name="notes">What was kept from before a restart. Null the first time FocusGuard runs: whoever is here then isn't news.</param>
@@ -83,6 +87,8 @@ public sealed class SignInTracker
     /// <param name="justStarted">The PC hasn't been on for long, so Windows may have signed someone in by itself.</param>
     public List<ActivityEntry> Look(IReadOnlyCollection<SignedInPerson> people, DateTimeOffset now, DateTimeOffset windowsNow, bool justStarted = false)
     {
+        if (_lookedAt is { } previous && now - previous > LongGap) _backAt = now;
+        justStarted |= now - _backAt < JustStarted;
         var news = new List<ActivityEntry>();
         var present = people.Select(p => (p.Session, p.Since)).ToHashSet();
         foreach (var (key, was) in _here.ToList())

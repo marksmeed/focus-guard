@@ -165,6 +165,20 @@ public class SignInsTests
         Assert.Equal(new ActivityEntry(Now.AddMinutes(5), ActivityType.ScreenUnlocked, "Sam", SignInTracker.UnlockedBefore), Assert.Single(Look(back, Now.AddMinutes(5).AddSeconds(2), Sam)));
     }
 
+    [Theory]
+    [InlineData(10, true)] // Turned on with Fast Startup: the PC seems to have been on all along.
+    [InlineData(0, false)]
+    public void A_long_gap_counts_as_the_PC_starting(int hoursOff, bool says)
+    {
+        var tracker = new SignInTracker(null);
+        Look(tracker, Now);
+        var on = Now.AddHours(hoursOff).AddSeconds(2);
+        Look(tracker, on);
+        var sam = Away with { Since = on.AddSeconds(3) };
+        Look(tracker, on.AddSeconds(4), sam);
+        Assert.Equal(says ? SignInTracker.ByWindows : null, Assert.Single(Look(tracker, on.AddSeconds(14), sam)).Detail);
+    }
+
     [Fact]
     public void Unlocking_after_Windows_signed_in_by_itself_is_noted()
     {
@@ -189,10 +203,10 @@ public class SignInsTests
     }
 
     [Fact]
-    public void Locking_doesnt_push_the_rest_off_a_phone()
+    public void Locking_doesnt_push_the_rest_off_a_list()
     {
         var entries = Enumerable.Range(0, 100).Select(i => new ActivityEntry(Now.AddMinutes(-i), i % 10 == 9 ? ActivityType.Blocked : ActivityType.ScreenLocked, $"{i}")).ToList();
-        var sent = SignInTracker.ForPhone(entries, 15, screens: 5);
+        var sent = SignInTracker.Newest(entries, 15, screens: 5);
         Assert.Equal(new[] { "0", "1", "2", "3", "4", "9", "19", "29", "39", "49", "59", "69", "79", "89", "99" }, sent.Select(e => e.ItemName));
     }
 
