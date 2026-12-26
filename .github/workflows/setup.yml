@@ -3,7 +3,7 @@ name: Setup on Windows
 # Installs, updates and removes FocusGuard with Setup's own code while a file is in use, or FocusGuard hangs or can't start other programs.
 on:
   pull_request:
-    paths: ['src/FocusGuard.Setup/**', 'src/FocusGuard.Core/UpdateFiles.cs', 'tests/windows/setup.ps1', '.github/workflows/setup.yml']
+    paths: ['src/FocusGuard.Setup/**', 'src/FocusGuard.Core/UpdateFiles.cs', 'src/FocusGuard.Core/PcFacts.cs', 'src/FocusGuard.Service/PcFactsReader.cs', 'tests/windows/setup.ps1', '.github/workflows/setup.yml']
   workflow_dispatch:
 
 # A newer push makes an unfinished run pointless.
