@@ -3,6 +3,7 @@
   A trial of Windows' own app rules (AppLocker): does Windows refuse to start an app for one account only, how fast does a
   change count, and what is left alone? Changes the machine's app rules, so only for a throwaway test machine.
 #>
+param([switch] $Second)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $work = 'C:\FgTrial'
@@ -27,7 +28,7 @@ function Try-Start([string] $path, [string] $arguments = '-n 1 127.0.0.1') {
 }
 
 # ---- Rules. Everything is allowed for everyone; only the named files are refused, and only for the named account.
-function New-Rules([string[]] $deny, [string] $sid, [string] $appx = 'allow', [string] $extra = '') {
+function New-Rules($deny, [string] $sid, [string] $appx = 'allow', [string] $extra = '') {
     $exe = '<FilePathRule Id="' + [guid]::NewGuid() + '" Name="All" Description="" UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePathCondition Path="*" /></Conditions></FilePathRule>'
     foreach ($d in $deny) { $exe += '<FilePathRule Id="' + [guid]::NewGuid() + '" Name="No" Description="" UserOrGroupSid="' + $sid + '" Action="Deny"><Conditions><FilePathCondition Path="' + $d + '" /></Conditions></FilePathRule>' }
     $store = '<FilePublisherRule Id="' + [guid]::NewGuid() + '" Name="All" Description="" UserOrGroupSid="S-1-1-0" Action="Allow"><Conditions><FilePublisherCondition PublisherName="*" ProductName="*" BinaryName="*"><BinaryVersionRange LowSection="0.0.0.0" HighSection="*" /></FilePublisherCondition></Conditions></FilePublisherRule>'
@@ -119,7 +120,7 @@ Part 'The rules service' {
 }
 
 $long = $null
-foreach ($method in 'mdm', 'local') {
+foreach ($method in $(if ($Second) { @() } else { 'mdm', 'local' })) {
     Part "Method '$method': refuse one app for this account" {
         Note "before: $(Try-Start $game)"
         $script:long = Start-Process $game '-n 400 127.0.0.1' -WindowStyle Hidden -PassThru
@@ -211,4 +212,76 @@ foreach ($method in 'mdm', 'local') {
         Note "files left: $((Get-ChildItem "$env:windir\System32\AppLocker" -Recurse -Force -File -ErrorAction SilentlyContinue | ForEach-Object { "$($_.Name) ($($_.Length))" }) -join ', ')"
         Note "rules left: $(Get-AppLockerPolicy -Effective -Xml)"
     }
+}
+
+if (-not $Second) { return }
+
+# ---- Second look: naming an app by its maker, refusing a Store app, and someone else's "only these may run" rules.
+$none = [pscustomobject]@{ Exe = ''; Appx = '' }
+function Run-As([string] $user, [string] $password, [string] $app) {
+    $action = New-ScheduledTaskAction -Execute $app -Argument '-n 1 127.0.0.1'
+    Register-ScheduledTask -TaskName FgChild -Action $action -User $user -Password $password -Force | Out-Null
+    Start-ScheduledTask FgChild; Start-Sleep 3
+    '0x{0:X}' -f (Get-ScheduledTaskInfo FgChild).LastTaskResult
+}
+function Wait-As([string] $user, [string] $password, [string] $app, [string] $want) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do { $got = Run-As $user $password $app } while ($got -ne $want -and $watch.Elapsed.TotalSeconds -lt 120)
+    "$got after $([int]$watch.Elapsed.TotalSeconds) s"
+}
+
+Part 'By maker, product and file name' {
+    $moved = "$work\Moved.exe"; Copy-Item $game $moved
+    $third = "$env:ProgramFiles\FgTrialApps\Third.exe"; Copy-Item "$env:windir\System32\hostname.exe" $third
+    $sign = Get-AppLockerFileInformation -Path $game
+    Note "Windows reads it as: $($sign.Publisher)"
+    $pub = $sign.Publisher
+    $rule = '<FilePublisherRule Id="' + [guid]::NewGuid() + '" Name="Maker" Description="" UserOrGroupSid="' + $me + '" Action="Deny"><Conditions><FilePublisherCondition PublisherName="' + [Security.SecurityElement]::Escape($pub.PublisherName) + '" ProductName="' + [Security.SecurityElement]::Escape($pub.ProductName) + '" BinaryName="' + [Security.SecurityElement]::Escape($pub.BinaryName) + '"><BinaryVersionRange LowSection="*" HighSection="*" /></FilePublisherCondition></Conditions></FilePublisherRule>'
+    $null = Wait-Done (Start-Apply 'mdm' (New-Rules @() $me 'allow' $rule))
+    Note "renamed copy refused after: $(Wait-For $game 1)"
+    Note "renamed copy: $(Try-Start $game). Moved copy: $(Try-Start $moved). Another program by the same maker: $(Try-Start $third '')"
+    $null = Wait-Done (Start-Apply 'mdm' $none)
+    Note "free again after: $(Wait-For $game 0)"
+}
+
+Part 'A Store app refused, another left alone' {
+    $apps = @('Microsoft.WindowsCalculator', 'Microsoft.WindowsNotepad', 'Microsoft.Paint', 'Microsoft.WindowsTerminal' | ForEach-Object { Get-AppxPackage -Name $_ } | Where-Object { $_ })
+    if (-not $apps) { Note 'no Store app here to try'; return }
+    function Try-Store($app) {
+        $id = (Get-AppxPackageManifest $app).Package.Applications.Application | Select-Object -First 1
+        $exe = [IO.Path]::GetFileNameWithoutExtension($id.Executable)
+        Get-Process $exe -ErrorAction SilentlyContinue | Stop-Process -Force
+        Start-Process "shell:AppsFolder\$($app.PackageFamilyName)!$($id.Id)" -ErrorAction SilentlyContinue; Start-Sleep 8
+        $n = @(Get-Process $exe -ErrorAction SilentlyContinue).Count; Get-Process $exe -ErrorAction SilentlyContinue | Stop-Process -Force; "$($app.Name): $n running"
+    }
+    Note "before: $(($apps | ForEach-Object { Try-Store $_ }) -join '; ')"
+    $a = $apps[0]
+    $rules = New-Rules @() $me
+    $deny = '<FilePublisherRule Id="' + [guid]::NewGuid() + '" Name="No" Description="" UserOrGroupSid="' + $me + '" Action="Deny"><Conditions><FilePublisherCondition PublisherName="' + [Security.SecurityElement]::Escape($a.Publisher) + '" ProductName="' + $a.Name + '" BinaryName="*"><BinaryVersionRange LowSection="*" HighSection="*" /></FilePublisherCondition></Conditions></FilePublisherRule>'
+    $rules.Appx = $rules.Appx.Replace('</RuleCollection>', $deny + '</RuleCollection>')
+    $null = Wait-Done (Start-Apply 'mdm' $rules); Start-Sleep 5
+    Note "with $($a.Name) refused: $(($apps | ForEach-Object { Try-Store $_ }) -join '; ')"
+    $null = Wait-Done (Start-Apply 'mdm' $none); Start-Sleep 5
+    Note "after: $(($apps | ForEach-Object { Try-Store $_ }) -join '; ')"
+}
+
+Part 'Someone else has "only these may run" rules' {
+    $password = 'Fg-' + [guid]::NewGuid().ToString('N').Substring(0, 12) + '!A1'
+    if (Get-LocalUser fgkid -ErrorAction SilentlyContinue) { Remove-LocalUser fgkid }
+    $kid = New-LocalUser fgkid -Password (ConvertTo-SecureString $password -AsPlainText -Force)
+    Add-LocalGroupMember -Group 'Backup Operators' -Member fgkid   # May run tasks, but is no administrator.
+    Note "before any rules. Game: $(Run-As fgkid $password $game), Other: $(Run-As fgkid $password $other)"
+    # Theirs: administrators may run anything; everyone else only Windows and Other.exe.
+    function Allow($sid, $path) { '<FilePathRule Id="' + [guid]::NewGuid() + '" Name="Yes" Description="" UserOrGroupSid="' + $sid + '" Action="Allow"><Conditions><FilePathCondition Path="' + $path + '" /></Conditions></FilePathRule>' }
+    $theirs = [pscustomobject]@{ Appx = ''; Exe = '<RuleCollection Type="Exe" EnforcementMode="Enabled">' + (Allow 'S-1-5-32-544' '*') + (Allow 'S-1-1-0' '%WINDIR%\*') + (Allow 'S-1-1-0' '%PROGRAMFILES%\FgTrialApps\Other.exe') + '</RuleCollection>' }
+    $null = Wait-Done (Start-Apply 'local' $theirs)
+    Note "theirs alone. Game: $(Wait-As fgkid $password $game '0x800704EC'), Other: $(Run-As fgkid $password $other)"
+    # Ours: everything may run, nothing refused.
+    $null = Wait-Done (Start-Apply 'mdm' (New-Rules @() $kid.SID.Value)); Start-Sleep 20
+    Note "theirs and ours (ours refuses nothing). Game: $(Run-As fgkid $password $game), Other: $(Run-As fgkid $password $other)"
+    $null = Wait-Done (Start-Apply 'mdm' (New-Rules @('%PROGRAMFILES%\FgTrialApps\Other.exe') $kid.SID.Value))
+    Note "ours now refuses Other. Other: $(Wait-As fgkid $password $other '0x800704EC'), Game: $(Run-As fgkid $password $game)"
+    $null = Wait-Done (Start-Apply 'mdm' $none); Start-Sleep 20
+    Note "ours taken away. Game: $(Run-As fgkid $password $game), Other: $(Run-As fgkid $password $other)"
+    Unregister-ScheduledTask FgChild -Confirm:$false
 }
