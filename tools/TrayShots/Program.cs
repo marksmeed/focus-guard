@@ -340,7 +340,8 @@ internal static class Program
         SaveWindow("activity-changes-narrow", form, check: false);
         form.Size = size;
         // Names long enough to need a second line.
-        form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
+        form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" },
+            StopAppsOpening = true, AppRulesNote = AppRulesWords.Working(new[] { "Roblox", "Steam" }) });
         showPage.Invoke(form, new object[] { "handling" });
         Save("handling");
         Check("handling", pages["handling"]);

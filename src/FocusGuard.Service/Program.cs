@@ -62,6 +62,12 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<SiteLookService>();
     builder.Services.AddHostedService<SiteLookUpService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<StartupAppsService>();
+    builder.Services.AddSingleton<RefusedApps>();
+    if (OperatingSystem.IsWindows())
+    {
+        builder.Services.AddSingleton<AppRulesService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AppRulesService>());
+    }
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<AntivirusService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();

@@ -126,10 +126,14 @@ public sealed class ProcessEnforcer : BackgroundService
     private static readonly string ServiceHost = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.System), "svchost.exe");
     private DateTimeOffset _lastScan = DateTimeOffset.MinValue;
 
-    public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log)
+    /// <summary>Has Windows refuse to start again what is closed here. Null where there is no such thing.</summary>
+    private readonly AppRulesService? _appRules;
+
+    public ProcessEnforcer(LimiterRuntime runtime, ILogger<ProcessEnforcer> log, IServiceProvider services)
     {
         _runtime = runtime;
         _log = log;
+        _appRules = OperatingSystem.IsWindows() ? services.GetService<AppRulesService>() : null;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -259,9 +263,16 @@ public sealed class ProcessEnforcer : BackgroundService
                 var outsideHours = _runtime.CannotLock(process.SessionId);
                 var judge = outsideHours ? _runtime.CreateStrictEngine(now) : engine;
                 Decision decision;
+                var judgedAsPart = false;
                 if (rule is { WithHelpers: true } appRule && IsWebPart(path))
+                {
                     (rule, decision) = judge.EvaluatePart(appRule, now, RuleEngine.UnlistedAppId(path), () => StartedByItsApp(process.Id, appRule, engine, config));
+                    judgedAsPart = true;
+                }
                 else decision = judge.Evaluate(rule, now, rule is null ? RuleEngine.UnlistedAppId(path) : null);
+                // Windows is asked not to start it again only when its own rule, judged the usual way, is what closes it:
+                // that is the same question that takes it off Windows' list again.
+                var refuse = ownFile && !outsideHours && !judgedAsPart ? rule?.Id : null;
                 // A crash helper or updater may be open whenever its app may. It doesn't use up the app's daily time.
                 if (!decision.Allowed && appRuleOfPart is not null && judge.Evaluate(appRuleOfPart, now).Allowed)
                 {
@@ -306,7 +317,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (_quiet.Applies(process.Id, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? rule is not null : engine.MatchApp(ProgramFiles.AppFor(p, config)) is not null,
                         signedIn, DateTime.UtcNow, () => OriginOf(process.Id, parents.Value)))
                 {
-                    Close(process, app, decision, now, quiet: true);
+                    Close(process, app, decision, now, quiet: true, refuse: refuse);
                     continue;
                 }
 
@@ -323,7 +334,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
                     continue;
                 }
-                Close(process, app, decision, now);
+                Close(process, app, decision, now, refuse: refuse);
             }
         }
         // Count the time since the last scan (capped, so sleep or a paused service doesn't count) towards each
@@ -418,9 +429,12 @@ public sealed class ProcessEnforcer : BackgroundService
         Origin.Of(processId, id => parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
             ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null, Desktop, ServiceHost);
 
-    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false)
+    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false, string? refuse = null)
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
+        // Before closing, so it counts even when something stops the close.
+        if (refuse is not null && _appRules is not null && OperatingSystem.IsWindows())
+            _appRules.Closed(app.FullPath, refuse, name, NativeMethods.GetSessionUserSid(process.SessionId), NativeMethods.GetProcessStart(process.Id)?.ToUniversalTime());
         try
         {
 #if DEBUG

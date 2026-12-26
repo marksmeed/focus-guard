@@ -140,6 +140,8 @@ public static class IpcCommands
     public const string SetOtherBrowsers = "setOtherBrowsers";
     /// <summary>Turn stopping blocked apps from starting with the PC on or off (Enabled). Needs the PIN.</summary>
     public const string SetStartup = "setStartup";
+    /// <summary>Turns "Stop blocked apps from opening" on or off (<see cref="IpcRequest.Enabled"/>).</summary>
+    public const string SetAppRules = "setAppRules";
     /// <summary>Make a code for connecting a parent's phone (see docs/phone-link.md). Needs the PIN.</summary>
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
@@ -476,6 +478,11 @@ public sealed record StatusInfo
     public bool StopStartupApps { get; init; }
     /// <summary>The names of the apps stopped that way.</summary>
     public List<string> StartupStopped { get; init; } = new();
+
+    /// <summary>Windows itself refuses to open an app FocusGuard has closed (see <see cref="AppRules"/>).</summary>
+    public bool StopAppsOpening { get; init; }
+    /// <summary>How that is going on this PC, in words for a parent. Empty while it is off.</summary>
+    public string AppRulesNote { get; init; } = "";
 
     /// <summary>True for something always allowed, by itself or because its app group is.</summary>
     public bool IsAlways(Group group, string? groupId) =>

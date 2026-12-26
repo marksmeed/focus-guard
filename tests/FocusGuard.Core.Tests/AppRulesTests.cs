@@ -1,0 +1,252 @@
+using System.Xml.Linq;
+using FocusGuard.Core;
+using Xunit;
+
+namespace FocusGuard.Core.Tests;
+
+public class AppRulesTests
+{
+    private const string Child = "S-1-5-21-1326781838-1725453237-3268527573-1002";
+    private const string Other = "S-1-5-21-1326781838-1725453237-3268527573-1003";
+    private const string Game = @"C:\Games\Blocks\Blocks.exe";
+    private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\FocusGuard");
+    private static bool Never(string path) => AppRules.NeverRefuse(path, Folders);
+    private static string? Build(IEnumerable<string> paths, IEnumerable<string> sids) => AppRules.Build(paths, sids, Never, out _);
+
+    [Fact]
+    public void AListLetsEverythingRunAndRefusesOnlyTheNamedFileForTheChild()
+    {
+        var rules = XElement.Parse(Build(new[] { Game }, new[] { Child })!).Elements().ToList();
+        Assert.Equal(2, rules.Count);
+        Assert.Equal(("S-1-1-0", "Allow", "*"), Parts(rules[0]));
+        Assert.Equal((Child, "Deny", Game), Parts(rules[1]));
+    }
+
+    private static (string, string, string) Parts(XElement rule) =>
+        ((string)rule.Attribute("UserOrGroupSid")!, (string)rule.Attribute("Action")!, (string)rule.Descendants("FilePathCondition").Single().Attribute("Path")!);
+
+    [Fact]
+    public void NothingToRefuseOrNobodyLimitedMeansNoListAtAll()
+    {
+        Assert.Null(AppRules.Build(Array.Empty<string>(), new[] { Child }, Never, out var why));
+        Assert.Null(why);
+        Assert.Null(AppRules.Build(new[] { Game }, Array.Empty<string>(), Never, out why));
+        Assert.Null(why);
+    }
+
+    [Fact]
+    public void TheSameListIsWrittenTheSameWayWhateverTheOrder()
+    {
+        var a = Build(new[] { Game, @"D:\Play\Race.exe" }, new[] { Child, Other });
+        var b = Build(new[] { @"d:\play\race.exe".ToUpperInvariant().Replace("D:\\PLAY\\RACE.EXE", @"D:\Play\Race.exe"), Game, Game }, new[] { Other, Child });
+        Assert.Equal(a, b);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\System32\cmd.exe")]
+    [InlineData(@"C:\Windows\explorer.exe")]
+    [InlineData(@"c:\windows\Temp\game.exe")]
+    [InlineData(@"C:\Program Files\FocusGuard\FocusGuard.Tray.exe")]
+    [InlineData(@"C:\Program Files\FocusGuard\Other.exe")]
+    [InlineData(@"C:\ProgramData\Microsoft\Windows Defender\Platform\4.18\MsMpEng.exe")]
+    [InlineData(@"C:\Program Files\Windows Defender\MsMpEng.exe")]
+    [InlineData(@"C:\Games\Blocks\msedgewebview2.exe")]
+    [InlineData(@"C:\Program Files\Java\bin\javaw.exe")]
+    [InlineData(@"C:\Program Files\dotnet\dotnet.exe")]
+    [InlineData(@"C:\Games\Blocks\unins000.exe")]
+    [InlineData(@"C:\Games\*\Blocks.exe")]
+    [InlineData(@"*")]
+    [InlineData(@"C:\Games\*")]
+    [InlineData(@"%PROGRAMFILES%\Blocks\Blocks.exe")]
+    [InlineData(@"\\server\share\Blocks.exe")]
+    [InlineData(@"C:\Games\..\Windows\System32\cmd.exe")]
+    [InlineData(@"C:\Games\Blocks")]
+    [InlineData(@"C:\Games\Blocks.dll")]
+    [InlineData(@"Blocks.exe")]
+    [InlineData("")]
+    public void TheseAreNeverRefused(string path)
+    {
+        Assert.True(Never(path));
+        Assert.Null(Build(new[] { path }, new[] { Child }));
+        var mixed = Build(new[] { path, Game }, new[] { Child })!;
+        Assert.Equal(new[] { Game }, XElement.Parse(mixed).Elements().Where(r => (string)r.Attribute("Action")! == "Deny").Select(r => Parts(r).Item3));
+    }
+
+    [Theory]
+    [InlineData("S-1-1-0")]            // Everyone
+    [InlineData("S-1-5-18")]           // SYSTEM
+    [InlineData("S-1-5-32-544")]       // Administrators
+    [InlineData("S-1-5-32-545")]       // Users
+    [InlineData("S-1-5-11")]           // Authenticated users
+    [InlineData("S-1-5-21-")]
+    [InlineData("S-1-5-21-1\" Action=\"Allow")]
+    [InlineData("")]
+    public void OnlyAPersonsAccountCanBeNamed(string sid)
+    {
+        Assert.False(AppRules.IsPersonSid(sid));
+        Assert.Null(Build(new[] { Game }, new[] { sid }));
+    }
+
+    [Fact]
+    public void AnAmpersandInAFolderNameSurvives()
+    {
+        const string path = @"C:\Games\Cops & Robbers\Play.exe";
+        var xml = Build(new[] { path }, new[] { Child })!;
+        Assert.Contains("&amp;", xml);
+        Assert.Equal(path, (string)XElement.Parse(xml).Descendants("FilePathCondition").Last().Attribute("Path")!);
+    }
+
+    [Fact]
+    public void AListIsCutOffAtItsLimit()
+    {
+        var many = Enumerable.Range(0, AppRules.MostApps + 50).Select(i => $@"C:\Games\G{i:0000}\Play.exe");
+        Assert.Equal(1 + AppRules.MostApps, XElement.Parse(Build(many, new[] { Child })!).Elements().Count());
+    }
+
+    private static string Good => AppRules.Build(new[] { Game }, new[] { Child }, Never, out _)!;
+    private static string? Problem(string xml) => AppRules.Problem(xml, new[] { Child }, Never);
+
+    [Fact]
+    public void AGoodListHasNoProblem() => Assert.Null(Problem(Good));
+
+    [Fact]
+    public void AListWithoutTheLineThatLetsEverythingRunIsRefused()
+    {
+        var rules = XElement.Parse(Good);
+        rules.Elements().First().Remove();
+        Assert.NotNull(Problem(rules.ToString()));
+    }
+
+    [Fact]
+    public void AListThatOnlyAllowsSomePlacesIsRefused() =>
+        Assert.NotNull(Problem(Good.Replace("Path=\"*\"", "Path=\"%WINDIR%\\*\"")));
+
+    [Fact]
+    public void AllowingOnlySomePeopleIsRefused() =>
+        Assert.NotNull(Problem(Good.Replace("S-1-1-0", "S-1-5-32-544")));
+
+    [Fact]
+    public void RefusingForAnAccountThatIsNotLimitedIsRefused() =>
+        Assert.NotNull(Problem(Good.Replace(Child, Other)));
+
+    [Fact]
+    public void RefusingForEveryoneIsRefused()
+    {
+        var rules = XElement.Parse(Good);
+        rules.Elements().Last().SetAttributeValue("UserOrGroupSid", "S-1-1-0");
+        Assert.NotNull(Problem(rules.ToString()));
+    }
+
+    [Theory]
+    [InlineData(@"C:\Windows\explorer.exe")]
+    [InlineData(@"*")]
+    [InlineData(@"C:\Games\*")]
+    [InlineData(@"C:\Program Files\FocusGuard\FocusGuard.Tray.exe")]
+    public void RefusingSomethingThatMustRunIsRefused(string path) =>
+        Assert.NotNull(Problem(Good.Replace(Game, path)));
+
+    [Fact]
+    public void ARuleByMakerIsRefused()
+    {
+        var rules = XElement.Parse(Good);
+        rules.Add(XElement.Parse("<FilePublisherRule Id=\"x\" Name=\"n\" Description=\"\" UserOrGroupSid=\"" + Child + "\" Action=\"Deny\"><Conditions><FilePublisherCondition PublisherName=\"O=SOMEONE\" ProductName=\"*\" BinaryName=\"*\" /></Conditions></FilePublisherRule>"));
+        Assert.NotNull(Problem(rules.ToString()));
+    }
+
+    [Fact]
+    public void ARuleWithExceptionsOrTwoPlacesIsRefused()
+    {
+        var rules = XElement.Parse(Good);
+        rules.Elements().Last().Element("Conditions")!.Add(new XElement("FilePathCondition", new XAttribute("Path", @"C:\Games\Two.exe")));
+        Assert.NotNull(Problem(rules.ToString()));
+        rules = XElement.Parse(Good);
+        rules.Elements().First().Add(new XElement("Exceptions", new XElement("FilePathCondition", new XAttribute("Path", @"C:\Windows\*"))));
+        Assert.NotNull(Problem(rules.ToString()));
+    }
+
+    [Theory]
+    [InlineData("AuditOnly")]
+    [InlineData("NotConfigured")]
+    public void AListThatIsNotSwitchedOnIsRefused(string mode) =>
+        Assert.NotNull(Problem(Good.Replace("Enabled", mode)));
+
+    [Fact]
+    public void RubbishIsRefused()
+    {
+        Assert.NotNull(Problem("not xml"));
+        Assert.NotNull(Problem("<RuleCollection Type=\"Dll\" EnforcementMode=\"Enabled\" />"));
+        Assert.NotNull(Problem("<RuleCollection Type=\"Exe\" EnforcementMode=\"Enabled\" />"));
+    }
+
+    // ---- The programs to refuse
+
+    [Fact]
+    public void AClosedAppIsRefusedUntilItsRuleAllowsIt()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(Game, "blocks", "Blocks");
+        apps.Refuse(@"C:\Games\Race\Race.exe", "race", "Race");
+        var before = apps.Version;
+        Assert.False(apps.Review(_ => true));
+        Assert.Equal(before, apps.Version);
+        Assert.True(apps.Review(id => id != "blocks"));
+        Assert.Equal(new[] { "race" }, apps.All.Select(a => a.RuleId));
+        Assert.True(apps.Version > before);
+    }
+
+    [Fact]
+    public void TheSameAppTwiceChangesNothing()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(Game, "blocks", "Blocks");
+        var version = apps.Version;
+        apps.Refuse(Game.ToUpperInvariant(), "blocks", "Blocks");
+        Assert.Equal(version, apps.Version);
+        Assert.Equal(1, apps.Count);
+    }
+
+    [Fact]
+    public void AnAppOnNoListIsNeverNoted()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(Game, RuleEngine.UnlistedAppId(Game), "Blocks");
+        apps.Refuse(Game, RuleEngine.UnlistedRuleId, "Blocks");
+        apps.Refuse(Game, "", "Blocks");
+        Assert.Equal(0, apps.Count);
+    }
+
+    [Fact]
+    public void TwoFilesOfOneRuleComeOffTogetherAndTheRuleIsAskedOnce()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(Game, "blocks", "Blocks");
+        apps.Refuse(@"C:\Games\Blocks\Launcher.exe", "blocks", "Blocks");
+        var asked = 0;
+        Assert.True(apps.Review(_ => { asked++; return false; }));
+        Assert.Equal(1, asked);
+        Assert.Equal(0, apps.Count);
+    }
+
+    [Fact]
+    public void TheListSurvivesARestart_AndRubbishGivesAnEmptyOne()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(Game, "blocks", "Blocks");
+        var again = new RefusedApps();
+        again.Load(apps.ToJson());
+        Assert.Equal(apps.All, again.All);
+        var empty = new RefusedApps();
+        empty.Load("{ not json");
+        empty.Load(null);
+        empty.Load("[null,{\"Path\":null}]");
+        Assert.Equal(0, empty.Count);
+    }
+
+    [Fact]
+    public void TheListStopsGrowingAtItsLimit()
+    {
+        var apps = new RefusedApps();
+        for (var i = 0; i < AppRules.MostApps + 20; i++) apps.Refuse($@"C:\Games\G{i}\Play.exe", "g" + i, "G");
+        Assert.Equal(AppRules.MostApps, apps.Count);
+    }
+}

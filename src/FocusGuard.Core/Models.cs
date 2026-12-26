@@ -292,6 +292,12 @@ public sealed record LimiterConfig
     /// <summary>Stop apps the rules don't always allow from opening by themselves when the PC starts. On by default.</summary>
     public bool StopStartupApps { get; init; } = true;
 
+    /// <summary>
+    /// Have Windows itself refuse to open an app FocusGuard has closed, until it is allowed again (see <see cref="AppRules"/>).
+    /// Off unless a parent turns it on.
+    /// </summary>
+    public bool StopAppsOpening { get; init; }
+
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
 

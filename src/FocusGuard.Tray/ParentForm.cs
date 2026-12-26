@@ -121,6 +121,8 @@ internal sealed class ParentForm : ChromeForm
     private readonly ToggleSwitch _sendSites = new() { Anchor = AnchorStyles.Right };
     private readonly Label _sendHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly Label _startupHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly ToggleSwitch _appRules = new() { Anchor = AnchorStyles.Right };
+    private readonly Label _appRulesHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly RadioCard _blockUnlisted = new("Blocked (stricter)", "Anything not on a list is closed. Best once you've sorted the apps.");
     private readonly RadioCard _allowUnlisted = new("Allowed, except apps I block", "Anything not on a list can be used.");
     private readonly Label _updateStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -1355,6 +1357,26 @@ internal sealed class ParentForm : ChromeForm
         startupGrid.Controls.Add(_stopStartup, 1, 0);
         startupCard.Controls.Add(startupGrid);
 
+        // Windows itself refuses to open what FocusGuard has closed.
+        var rulesCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        var rulesGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        rulesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        rulesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var rulesText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        rulesText.Controls.Add(Theme.Label(AppRulesWords.Title, Theme.CardTitle));
+        _appRulesHint.MaximumSize = new Size(500, 0);
+        rulesText.Controls.Add(_appRulesHint);
+        _appRules.Toggled += async (_, _) =>
+        {
+            if (_last is null) return;
+            var on = !_last.StopAppsOpening;
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetAppRules, Enabled = on },
+                on ? "Windows will refuse to open apps FocusGuard has closed." : "Windows no longer refuses apps. Blocked ones are still closed.");
+        };
+        rulesGrid.Controls.Add(rulesText, 0, 0);
+        rulesGrid.Controls.Add(_appRules, 1, 0);
+        rulesCard.Controls.Add(rulesGrid);
+
         var emailCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var emailGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         emailGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
@@ -1416,9 +1438,9 @@ internal sealed class ParentForm : ChromeForm
         var back = new LinkLabel { Text = "Back to apps", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = new Padding(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => ShowPage("apps");
         _handlingPage = Rows((PageTitle("Rules for apps"), SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, 204),
-            (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (learnCard, SizeType.Absolute, 104), (sortCard, SizeType.Absolute, 104), (startupCard, SizeType.Absolute, 142), (rulesCard, SizeType.Absolute, 172), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         _handlingPage.AutoScroll = true;
-        _handlingPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(660));
+        _handlingPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(844));
         // The rules for apps and websites are on their own pages, next to their lists; Settings points to both.
         var appsCard = new Card { Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 12) };
         var appsGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, BackColor = Theme.CardBg };
@@ -1847,6 +1869,9 @@ internal sealed class ParentForm : ChromeForm
         _startupHint.Text = "Apps you haven't always allowed won't open by themselves, when the PC starts or on a timer. They can again if you allow them." +
             (!status.StopStartupApps ? "" : !status.Enabled ? "\nThis begins when you turn blocking on."
                 : status.StartupStopped.Count > 0 ? $"\nStopped: {StartupApps.Names(status.StartupStopped)}." : "\nNothing needs stopping at the moment.");
+        _appRules.Checked = status.StopAppsOpening;
+        _appRulesHint.Text = AppRulesWords.Hint + (!status.StopAppsOpening ? "" : !status.Enabled ? "\nThis begins when you turn blocking on."
+            : status.AppRulesNote.Length > 0 ? "\n" + status.AppRulesNote : "");
         _navVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
         _todayClosed.Text = status.ClosedToday == 1 ? "1 app closed" : $"{status.ClosedToday} apps closed";
         _todayAsked.Text = status.AskedToday == 1 ? "1 request" : $"{status.AskedToday} requests";

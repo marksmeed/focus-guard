@@ -189,6 +189,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetOtherBrowsers:
             case IpcCommands.SetAutoSort:
             case IpcCommands.SetStartup:
+            case IpcCommands.SetAppRules:
             case IpcCommands.CheckPrograms:
             case IpcCommands.CheckLists:
             case IpcCommands.StartLearning:
@@ -332,6 +333,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetDefaultGroup => SetDefaultGroup(request, now, phone),
         IpcCommands.SetAutoSort => SetAutoSort(request, now),
         IpcCommands.SetStartup => SetStartup(request, now, phone),
+        IpcCommands.SetAppRules => SetAppRules(request, now, phone),
         IpcCommands.CheckPrograms => IpcResponse.Success(null) with
         {
             ChildSignedIn = SessionLauncher.AllSessions().Any(id => _runtime.IsSessionLimited(id) == true),
@@ -1163,6 +1165,16 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { StopStartupApps = on });
         _log.LogInformation("Stopping blocked apps from starting with the PC is {State}", on ? "on" : "off");
         if (changed) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Stop blocked apps starting with the PC",
+            $"Turned {(on ? "on" : "off")} {(phone is null ? "at this PC" : $"from {phone.Name}")}"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetAppRules(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether Windows should refuse blocked apps.");
+        var changed = _runtime.Config.StopAppsOpening != on;
+        _runtime.UpdateConfig(c => c with { StopAppsOpening = on });
+        if (changed) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, AppRulesWords.Title,
             $"Turned {(on ? "on" : "off")} {(phone is null ? "at this PC" : $"from {phone.Name}")}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
