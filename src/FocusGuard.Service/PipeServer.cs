@@ -128,6 +128,9 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.AskForTime:
                 return AskForTime(request, now);
 
+            case IpcCommands.UseReward:
+                return UseReward(now);
+
             case IpcCommands.ResetPin:
                 return ResetPin(request, now);
 
@@ -218,6 +221,9 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.SetParentLock:
             case IpcCommands.SetHomeworkTimes:
             case IpcCommands.SetHomeworkItem:
+            case IpcCommands.SetSiteLimit:
+            case IpcCommands.RemoveSiteLimit:
+            case IpcCommands.SetRewards:
             case IpcCommands.AddSpecialDay:
             case IpcCommands.RemoveSpecialDay:
             case IpcCommands.SetHomeworkList:
@@ -430,6 +436,8 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetPinAtPc when phone is not null => SetPinAtPc(request, now, phone),
         IpcCommands.SetHomeworkTimes => SetHomeworkTimes(request, now, phone),
         IpcCommands.SetHomeworkItem => SetHomeworkItem(request, now, phone),
+        IpcCommands.SetSiteLimit or IpcCommands.RemoveSiteLimit => ChangeSiteLimits(request, now, phone),
+        IpcCommands.SetRewards => SetRewards(request, now, phone),
         IpcCommands.AddSpecialDay or IpcCommands.RemoveSpecialDay => ChangeSpecialDays(request, now, phone),
         IpcCommands.SetHomeworkList => SetHomeworkList(request, now, phone),
         IpcCommands.AddHomeworkSource or IpcCommands.RemoveHomeworkSource => ChangeHomeworkSources(request, now, phone),
@@ -508,6 +516,18 @@ public sealed class PipeServer : BackgroundService
         if (unlock && ruleIds.Count == 0) return IpcResponse.Fail("Choose an app or website.");
         // A yes for one copy of an app is a yes for the app, whichever copy the child starts.
         if (unlock) ruleIds = _runtime.WithSameApp(ruleIds);
+        // Extra time that was earned is the child's to start when they like, so nothing opens yet.
+        var rewards = ruleIds.Where(Rewards.IsRequest).ToList();
+        if (rewards.Count > 0)
+        {
+            if (AllowReward(rewards, request.Minutes, now, phone) is { } problem) return IpcResponse.Fail(problem);
+            ruleIds = ruleIds.Except(rewards).ToList();
+            if (ruleIds.Count == 0)
+            {
+                if (request.DeclineRuleIds is { Count: > 0 } others) Decline(others.Except(rewards).ToList(), now, phone);
+                return IpcResponse.Success(_runtime.BuildStatus(now));
+            }
+        }
 
         var entry = new Override { Kind = kind, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
         var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id }) : new[] { entry };
@@ -518,7 +538,7 @@ public sealed class PipeServer : BackgroundService
                 .Where(o => unlock ? !(o.Kind == kind && o.RuleId is { } id && ruleIds.Contains(id)) : o.Kind == OverrideKind.UnlockItem)
                 .Concat(entries).ToList(),
             PendingRequests = kind == OverrideKind.FreeTime
-                ? new List<TimeRequest>()
+                ? s.PendingRequests.Where(r => Rewards.IsRequest(r.RuleId)).ToList() // Free time doesn't answer those.
                 : s.PendingRequests.Where(r => !ruleIds.Contains(r.RuleId)).ToList(),
         });
         // Allowing time on the account is a parent saying that it can be used.
@@ -1035,6 +1055,7 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
+        RefitRewards();
         _log.LogInformation("App group {Name} saved at the PC", group.Name);
         return new IpcResponse { Ok = true, Status = _runtime.BuildStatus(now), GroupId = id };
     }
@@ -1050,6 +1071,7 @@ public sealed class PipeServer : BackgroundService
         {
             return IpcResponse.Fail(ex.Message);
         }
+        RefitRewards();
         _log.LogInformation("App group {Id} removed at the PC", request.GroupId);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
@@ -1228,9 +1250,11 @@ public sealed class PipeServer : BackgroundService
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
         if (request.FirefoxWindows is { } windows) _runtime.Firefox.Windows(session, windows);
-        var firefox = _runtime.Firefox.In(session, Environment.TickCount64);
+        var tick = Environment.TickCount64;
+        var firefox = _runtime.Firefox.In(session, tick);
+        var inUse = request.PageInUse ?? (request.FrontProcess is { } front ? _runtime.Firefox.PageInFront(front, tick) : null);
         var verdicts = _runtime.SitesOpen((request.Sites ?? new()).Concat(firefox.Showing), (request.BackgroundSites ?? new()).Concat(firefox.Background), TrustedClock.Now, request.ScreenLocked,
-            (request.Searches ?? new()).Concat(firefox.Searches).ToList());
+            (request.Searches ?? new()).Concat(firefox.Searches).ToList(), inUse);
         _runtime.Firefox.Decided(session, verdicts, Environment.TickCount64);
         if (request.Unreadable is { Count: > 0 } unreadable) _runtime.CloseUnreadable(unreadable, session, TrustedClock.Now);
         return new IpcResponse { Ok = true, Verdicts = verdicts };
@@ -1369,6 +1393,80 @@ public sealed class PipeServer : BackgroundService
             var what = !times.On ? "turned off" : before?.On == true ? "changed" : "turned on";
             NoteSetting("Homework times", char.ToUpperInvariant(what[0]) + what[1..], $"The homework times were {what}", now, phone);
         }
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>Returns what is wrong, or null when the time is now the child's to start.</summary>
+    private string? AllowReward(List<string> ids, int minutes, DateTimeOffset now, PhoneSummary? phone)
+    {
+        TimeRequest? earned = null;
+        _runtime.UpdateState(s => // Looked for in here, so two answers at the same moment count once.
+        {
+            earned = Rewards.Active(_runtime.Config) is null ? null : s.PendingRequests.FirstOrDefault(r => ids.Contains(r.RuleId));
+            return earned is null ? s : Rewards.AddReady(s, _runtime.CreateEngine(now), minutes, now) with { PendingRequests = s.PendingRequests.Where(r => !ids.Contains(r.RuleId)).ToList() };
+        });
+        if (earned is null) return "That extra time isn't waiting for an answer any more.";
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, earned.ItemName, $"{ActivityLog.Duration(minutes)}, {(phone is null ? "with the PIN at this PC" : $"from {phone.Name}")}"));
+        return null;
+    }
+
+    /// <summary>After the plan or its app group changes.</summary>
+    private void RefitRewards()
+    {
+        if (_runtime.State.PendingRequests.Any(r => Rewards.IsRequest(r.RuleId))) _runtime.UpdateState(s => Rewards.Refit(_runtime.Config, s));
+    }
+
+    private IpcResponse UseReward(DateTimeOffset now)
+    {
+        AppGroup? started = null;
+        var minutes = 0;
+        try
+        {
+            _runtime.UpdateState(s =>
+            {
+                var (after, group, used) = Rewards.Start(_runtime.Config, s, _runtime.CreateEngine(now), now);
+                (started, minutes) = (group, used);
+                return after;
+            });
+        }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Allowed, Rewards.ActivityName(started!), $"{ActivityLog.Duration(minutes)}, started by your child"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse ChangeSiteLimits(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.SiteLimit is not { } limit) return IpcResponse.Fail("Choose a website.");
+        var saving = request.Command == IpcCommands.SetSiteLimit;
+        SiteLimit? changed = null;
+        try
+        {
+            _runtime.UpdateConfig(c =>
+            {
+                if (saving)
+                {
+                    var after = SiteLimits.Save(c, limit, out var saved);
+                    changed = saved;
+                    return after;
+                }
+                changed = c.SiteLimits.FirstOrDefault(l => l.Site == limit.Site);
+                return SiteLimits.Remove(c, limit.Site);
+            });
+        }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        NoteSetting("Website time", saving ? $"Limit set for {changed!.Name}" : $"Limit removed for {changed!.Name}", $"The daily time limit for {changed.Name} was {(saving ? "set" : "removed")}", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetRewards(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (request.Rewards is not { } plan) return IpcResponse.Fail("Choose the extra time.");
+        var was = _runtime.Config.Rewards is { On: true };
+        try { _runtime.UpdateConfig(c => Rewards.Save(c, plan)); }
+        catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
+        RefitRewards();
+        var what = plan.On == was ? "Changed" : plan.On ? "Turned on" : "Turned off";
+        NoteSetting("Extra time for revision", what, $"Extra time for revision was {char.ToLowerInvariant(what[0])}{what[1..]}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 

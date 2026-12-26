@@ -15,7 +15,7 @@ public sealed record SiteScan
     public List<ClosingSoon> ClosingSoon { get; init; } = new();
     /// <summary>Sites that have just been blocked, for the pop-up and the Activity page.</summary>
     public List<BlockEvent> Blocked { get; init; } = new();
-    /// <summary>App groups whose daily time is being used by an open site.</summary>
+    /// <summary>App groups whose daily time is being used by an open site, and websites with a limit of their own (<see cref="SiteLimit.UsageKey"/>).</summary>
     public HashSet<string> GroupsInUse { get; init; } = new();
     /// <summary>App groups with an open site, for the weekly summary (see <see cref="RuleEngine.GroupOpen"/>).</summary>
     public HashSet<string> GroupsOpen { get; init; } = new();
@@ -57,6 +57,7 @@ public sealed class SiteWatch
         {
             var decision = engine.EvaluateSite(host, now);
             var id = IdOf(decision, host);
+            scan.GroupsInUse.UnionWith(engine.SiteLimitsUsing(host, decision, now));
             if (!checkedKeys.TryGetValue(id, out var result))
                 checkedKeys[id] = result = CheckOne(engine, host, id, decision, now, latestRequestAt, wantsCloseNow, scan);
             scan.Verdicts.Add(new SiteVerdict(host, result.Allowed, result.CloseNow, result.Allowed && engine.ListGroupOf(host) is not null));

@@ -170,6 +170,26 @@ Check 'The extension reaches FocusGuard' 20 { Links }
 Start-Sleep 40
 Check 'Firefox stays open with the extension' 1 { Shows 'Real school.test' }
 Kinds
+# Time on a revision website counts while Firefox is in front, and not while another program is. A key is pressed now and then.
+Add-Type -Namespace Win32 -Name Keys -MemberDefinition '[DllImport("user32.dll")] public static extern void keybd_event(byte key, byte scan, uint flags, System.IntPtr extra); public static void Press(byte key) { keybd_event(key, 0, 0, System.IntPtr.Zero); keybd_event(key, 0, 2, System.IntPtr.Zero); }'
+function InFront([string] $name) {
+    $window = Get-Process $name -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    [Win32.Keys]::Press(0x10)
+    if ($window) { (New-Object -ComObject WScript.Shell).AppActivate($window.Id) | Out-Null }
+}
+function Revised { [int](Status).day.reward.doneMinutes }
+Send @{ command = 'setRewards'; rewards = @{ on = $true; sites = @('school.test'); earnMinutes = 30; rewardMinutes = 10; maxMinutesADay = 20; groupId = 'videos' } } | Out-Null
+Check 'Revision in Firefox counts while its window is in front' 110 { InFront 'firefox'; (Revised) -ge 1 }
+$other = Start-Process cmd -ArgumentList '/k title Another program' -PassThru
+Start-Sleep 2
+InFront 'cmd'; InFront 'WindowsTerminal'
+Start-Sleep 8
+$revised = Revised
+foreach ($i in 1..13) { InFront 'cmd'; InFront 'WindowsTerminal'; Start-Sleep 5 }
+Write-Host "      $revised minutes, then $(Revised)"
+Check 'It does not while another program is in front' 1 { (Revised) -eq $revised }
+Stop-Process -Id $other.Id -Force -ErrorAction SilentlyContinue
+Send @{ command = 'setRewards'; rewards = @{ on = $false } } | Out-Null
 Open "http://other.test:$port/?x=$('a' * 8000)"
 Check 'A website on no list is blocked with a long address too' 20 { Shows 'other.test is blocked' }
 Open "http://other.test:$port/"

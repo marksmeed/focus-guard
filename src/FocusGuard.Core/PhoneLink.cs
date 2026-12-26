@@ -680,7 +680,7 @@ public sealed class PhoneLink
                 if (ask.Items.All(r => view.Asked.TryGetValue(r.RuleId, out var last) && (last.Asked == r.At || now - last.Sent < SameItemGap))) continue;
                 if (view.AskAlerts.Count >= MaxAlertsPerPeriod) break;
                 var who = _host.Config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : _host.PcName;
-                await SendAsync($"{who} asked for more time", $"{ask.Names}, {ActivityLog.Duration(ask.Minutes)}", PhoneSnapshots.AppId(ask.Items[0].RuleId));
+                await SendAsync(Rewards.IsRequest(ask.Items[0].RuleId) ? $"{who} earned some extra time" : $"{who} asked for more time", $"{ask.Names}, {ActivityLog.Duration(ask.Minutes)}", PhoneSnapshots.AppId(ask.Items[0].RuleId));
                 view.AskAlerts.Add(now);
                 foreach (var item in ask.Items) view.Asked[item.RuleId] = (item.At, now);
             }

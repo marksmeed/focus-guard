@@ -111,6 +111,8 @@ internal sealed class ParentForm : ChromeForm
     private readonly PhonesPage _phones;
     private readonly PcTimePage _pcTime;
     private readonly HolidaysPage _holidays;
+    private readonly SiteTimePage _siteTime;
+    private readonly RewardsPage _rewards;
     private readonly HomeworkPage _homeworkPage;
 
     // Settings
@@ -247,6 +249,12 @@ internal sealed class ParentForm : ChromeForm
         _holidays = new HolidaysPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
         _holidays.Saved += (_, status) => ShowStatus(status);
         _pages["holidays"] = _holidays;
+        _siteTime = new SiteTimePage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
+        _siteTime.Saved += (_, status) => ShowStatus(status);
+        _pages["sitetime"] = _siteTime;
+        _rewards = new RewardsPage(request => { _idle.Reset(); return SendChecked(request with { Pin = _pin }); }, ShowMessage);
+        _rewards.Saved += (_, status) => ShowStatus(status);
+        _pages["rewards"] = _rewards;
         _phones = new PhonesPage(request => SendChecked(request with { Pin = _pin }), ShowMessage);
         _pages["phones"] = _phones;
         _pages["settings"] = BuildSettingsPage();
@@ -320,8 +328,8 @@ internal sealed class ParentForm : ChromeForm
                      ("apps", Theme.Glyph.Apps, "Apps"),
                      ("websites", Theme.Glyph.Globe, "Websites"),
                      ("", "", "Times"),
-                     ("schedule", Theme.Glyph.Calendar, GroupTimes), ("pctime", Theme.Glyph.Clock, PcHours.Name),
-                     ("homework", Theme.Glyph.Book, "Homework"), ("holidays", Theme.Glyph.Party, "Holidays"),
+                     ("schedule", Theme.Glyph.Calendar, GroupTimes), ("sitetime", Theme.Glyph.Hourglass, "Website limits"), ("pctime", Theme.Glyph.Clock, PcHours.Name),
+                     ("homework", Theme.Glyph.Book, "Homework"), ("holidays", Theme.Glyph.Party, "Holidays"), ("rewards", Theme.Glyph.Star, "Rewards"),
                      ("", "", "Set up"),
                      ("phones", Theme.Glyph.Phone, "Phones"),
                      ("settings", Theme.Glyph.Settings, "Settings"),
@@ -347,7 +355,7 @@ internal sealed class ParentForm : ChromeForm
             var headingHeight = Math.Clamp(list.ClientSize.Height / 24, Px(Zoom > 1 ? 18 : 16), Px(26)); // The words round up to a little more above 100%.
             foreach (var h in headings) (h.Height, h.Margin) = (headingHeight, new Padding(0, h == headings[0] ? 0 : 4 * DeviceDpi / 96, 0, 0));
             var room = list.ClientSize.Height - headings.Sum(h => h.Height + h.Margin.Vertical);
-            var height = Math.Clamp(room / _nav.Count - Px(2), 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            var height = Math.Clamp(room / _nav.Count - Px(2), 18 * DeviceDpi / 96, 44 * DeviceDpi / 96);
             foreach (var item in _nav) (item.Height, item.Margin) = (height, PxPad(0, 0, 0, 2));
         };
 
@@ -781,9 +789,11 @@ internal sealed class ParentForm : ChromeForm
         foreach (var (name, ids) in SameApp.Lines(rules.Where(r => r.Kind == RuleKind.App)))
             menu.Items.Add(name, null, (_, _) => ChooseItems((Tile)anchor, OverrideKind.UnlockItem, ids, name));
         var sites = (_last?.Sites ?? new List<SiteSummary>()).Where(s => s.Group != Group.Always && !s.GroupAlways).OrderBy(s => s.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
-        if (_last is { WebsitesOn: true } && sites.Count > 0)
+        var limited = _last?.OnlyLimited().Where(l => sites.All(s => (s.RuleId ?? SiteNames.IdFor(s.Site)) != l.RuleId)).ToList() ?? new();
+        if (_last is { WebsitesOn: true } && sites.Count + limited.Count > 0)
         {
             var websites = new ToolStripMenuItem("Websites");
+            foreach (var l in limited) Add(websites.DropDownItems, l.RuleId, l.Name);
             foreach (var s in sites) Add(websites.DropDownItems, s.RuleId ?? SiteNames.IdFor(s.Site), s.Name);
             menu.Items.Add(websites);
         }
@@ -799,6 +809,7 @@ internal sealed class ParentForm : ChromeForm
         {
             OverrideKind.FreeTime => $"Everything is allowed for {DurationOf(time)}.",
             OverrideKind.HomeworkMode => $"Homework mode is on for {DurationOf(time)}." + (_last?.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open."),
+            _ when ruleIds?.Any(Rewards.IsRequest) == true => $"Your child can start their {DurationOf(time)} of extra time when they like.",
             _ => $"{name} is allowed for {DurationOf(time)}.",
         };
         await SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = kind, RuleId = ruleIds?.FirstOrDefault(), RuleIds = ruleIds is { Count: > 1 } ? ruleIds : null, Minutes = MinutesOf(time) }, done);
@@ -857,7 +868,7 @@ internal sealed class ParentForm : ChromeForm
         {
             var o = unlocks.OrderBy(u => u.Until).First();
             var name = o.RuleId == RuleEngine.UnlistedRuleId ? "Anything not on a list" : o.RuleId == PcHours.RuleId ? PcHours.MoreTime
-                : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
+                : s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Name ?? Rewards.NameOf(s.Groups, o.RuleId) ?? UnlistedName(o.RuleId) ?? (SiteNames.FromId(o.RuleId) is { } site ? SiteNames.Display(site) : null) ?? o.RuleId;
             _statusBadge.Set(Theme.Glyph.Unlock, Theme.Warn, Theme.WarnBg);
             title = $"{name} allowed until {Format.When(o.Until)}";
             var others = unlocks.Select(u => s.Rules.FirstOrDefault(r => r.Id == u.RuleId) is { } r ? $"{r.Name.ToLowerInvariant()}\n{r.Same ?? r.Id}" : u.RuleId).Distinct().Count() - 1;
@@ -957,7 +968,7 @@ internal sealed class ParentForm : ChromeForm
     private void ShowNotInForce()
     {
         if (_last is not { } s) return;
-        var rulesPage = _page is "apps" or "handling" or "websites" or "webrules" or "schedule" or "homework" or "pctime" or "holidays";
+        var rulesPage = _page is "apps" or "handling" or "websites" or "webrules" or "schedule" or "homework" or "pctime" or "holidays" or "sitetime" or "rewards";
         string? line = null, button = null;
         Func<Task>? fix = null;
         if (rulesPage && !s.Enabled && s.ActiveOverrides.Count == 0)
@@ -969,6 +980,12 @@ internal sealed class ParentForm : ChromeForm
                 ShowMessage(true, "Checking what is running first. This can take a minute.");
                 await SendAsync(new IpcRequest { Command = IpcCommands.SetEnabled, Enabled = true }, "Blocking is on.");
             };
+        }
+        else if (_page is "sitetime" or "rewards" && s is { Enabled: true, WebsitesOn: false })
+        {
+            line = "Website rules are off, so nothing here is counted.";
+            button = "Open Websites";
+            fix = () => { ShowPage("websites"); return Task.CompletedTask; };
         }
         _notInForce.Visible = line is not null;
         if (line is null) return;
@@ -2056,6 +2073,8 @@ internal sealed class ParentForm : ChromeForm
         _homeworkPage.ShowStatus(status);
         _pcTime.ShowStatus(status);
         _holidays.ShowStatus(status);
+        _siteTime.ShowStatus(status);
+        _rewards.ShowStatus(status);
         _phones.ShowStatus(status);
         var asks = Asks.From(status.PendingRequests);
         FillRequestRows(_requestRows, asks, status.SiteQuestions);
@@ -2321,7 +2340,7 @@ internal sealed class ParentForm : ChromeForm
     /// Fills a limit chooser: the ready-made times, then a last choice that is "Custom…" or, once a time not on the
     /// list is chosen, that time (e.g. "45m"). Clicking the last choice asks for a time.
     /// </summary>
-    private static void SetLimitItems(Segmented chooser, (string Label, int Minutes)[] presets, int minutes)
+    internal static void SetLimitItems(Segmented chooser, (string Label, int Minutes)[] presets, int minutes)
     {
         var index = Array.FindIndex(presets, l => l.Minutes == minutes);
         var items = presets.Select(l => (l.Label, (object)l.Minutes))
@@ -2698,6 +2717,7 @@ internal sealed class ParentForm : ChromeForm
             case SettingPage.GroupTimes: ShowPage("schedule"); SelectGroup(place.Target!); break;
             case SettingPage.Homework: ShowPage("homework"); break;
             case SettingPage.AccountHours: ShowPage("pctime"); break;
+            case SettingPage.WebsiteTime: ShowPage("sitetime"); break;
             case SettingPage.Phones: ShowPage("phones"); break;
         }
     }

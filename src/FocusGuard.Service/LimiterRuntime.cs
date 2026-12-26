@@ -187,6 +187,7 @@ public sealed class LimiterRuntime
             _state = _state with { Overrides = new List<Override>(), MaintenanceUntil = null, HomeworkEndedUntil = null };
             stateChangedWhileStopped = true;
         }
+        if (_owner && OperatingSystem.IsWindows()) _state = Rewards.Restore(_state, ConfigVault.LoadRewards());
         // Compared once the clock is right, below.
         var (hadConfig, hadState) = (config, state is not null && config.ParentPin is not null);
         WordAttempts = MemorableWord.Limiter(_state.WordAttempts);
@@ -434,8 +435,9 @@ public sealed class LimiterRuntime
     /// The tray says which sites are showing in the child's browser windows. Notes them for the parent's list and,
     /// when website rules are on, works out warnings, countdowns and which tabs to close.
     /// </summary>
+    /// <param name="inUse">The one of them in the window in front, while someone is using the PC. Only this can count as revision.</param>
     public List<SiteVerdict> SitesOpen(IEnumerable<string> showing, IEnumerable<string> background, DateTimeOffset now, bool locked = false,
-        IReadOnlyList<SiteSearch>? searches = null)
+        IReadOnlyList<SiteSearch>? searches = null, string? inUse = null)
     {
         SiteScan scan;
         var verdicts = new List<SiteVerdict>();
@@ -460,6 +462,7 @@ public sealed class LimiterRuntime
             scan = _siteWatch.Check(engine, hosts, now, LatestRequestAt, (id, name) => WantsCloseNow(id, name, now));
             _sitesClosingSoon = scan.ClosingSoon;
             _siteGroupsInUse = scan.GroupsInUse;
+            if (!locked && inUse is not null && Rewards.Active(_config) is var (plan, _) && Rewards.Counts(plan, inUse) && scan.Verdicts.Any(v => v.Page == inUse && v.Allowed)) _siteGroupsInUse.Add(Rewards.UsageKey);
             _siteGroupsOpen = scan.GroupsOpen;
             _sitesReportedAt = now;
             verdicts.AddRange(scan.Verdicts);
@@ -1054,6 +1057,7 @@ public sealed class LimiterRuntime
             if (ConfigVault.Holds(_config)) return;
             ConfigVault.Save(_config, _log);
             ConfigVault.SaveStateHash(_state, _log);
+            ConfigVault.SaveRewards(Rewards.Keep(_state), _log);
         }
         CopyMissing?.Invoke();
         Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed or changed. It was put back.");
@@ -1074,7 +1078,11 @@ public sealed class LimiterRuntime
     /// <summary>Saves state.json, with its fingerprint in the protected key first so changes made while stopped show.</summary>
     private void SaveStateNow()
     {
-        if (_owner && OperatingSystem.IsWindows()) ConfigVault.SaveStateHash(_state, _log);
+        if (_owner && OperatingSystem.IsWindows())
+        {
+            ConfigVault.SaveStateHash(_state, _log);
+            ConfigVault.SaveRewards(Rewards.Keep(_state), _log);
+        }
         _stateSavePending = !TrySave(() => _store.SaveState(_state), "state");
     }
 
@@ -1248,8 +1256,9 @@ public sealed class LimiterRuntime
                         var kept = _state;
                         if (loaded is not null && (loaded.MaintenanceUntil is null || loaded.MaintenanceUntil < kept.MaintenanceUntil))
                             kept = kept with { MaintenanceUntil = loaded.MaintenanceUntil };
-                        if (loaded is not null) kept = KeepUsage(kept, loaded.Usage);
-                        var outside = loaded is null || Store.ToJson(loaded with { Usage = kept.Usage, OpenTime = kept.OpenTime, OpenTimeSince = kept.OpenTimeSince }) != Store.ToJson(kept);
+                        // Revision is only ever counted here, so the file never has more of it.
+                        if (loaded is not null) kept = KeepUsage(kept, Rewards.WithoutRevision(loaded.Usage));
+                        var outside = loaded is null || loaded.Usage.Seconds.GetValueOrDefault(Rewards.UsageKey) > _state.Usage.Seconds.GetValueOrDefault(Rewards.UsageKey) || Store.ToJson(loaded with { Usage = kept.Usage, OpenTime = kept.OpenTime, OpenTimeSince = kept.OpenTimeSince }) != Store.ToJson(kept);
                         _state = kept;
                         if (outside)
                         {
@@ -1515,7 +1524,8 @@ public sealed class LimiterRuntime
     /// <param name="openIds">The groups that were open at all, for the weekly summary.</param>
     public void AddUsage(IReadOnlyCollection<string> groupIds, IReadOnlyCollection<string> openIds, int seconds, DateTimeOffset now)
     {
-        var reached = new List<(AppGroup Group, int Limit)>();
+        var reached = new List<(string Name, int Limit, bool Site)>();
+        ActivityEntry? earned = null;
         lock (_gate)
         {
             var engine = new RuleEngine(_config, _state, RulesZone(_config));
@@ -1529,14 +1539,22 @@ public sealed class LimiterRuntime
                 map[id] = before + seconds;
                 if (_config.Groups.FirstOrDefault(g => g.Id == id) is { } g && engine.LimitToday(g, now) is { } limit &&
                     before < limit * 60 && map[id] >= limit * 60)
-                    reached.Add((g, limit));
+                    reached.Add((g.Name, limit, false));
+                if (_config.SiteLimits.FirstOrDefault(l => SiteLimit.UsageKey(l.Site) == id) is { } site && engine.LimitToday(site, now) is { } most && before < most * 60 && map[id] >= most * 60)
+                    reached.Add((site.Name, most, true));
             }
             _state = OpenTime.Add(_state with { Usage = new GroupUsage { Day = day, Seconds = map } }, day, openIds, seconds);
-            if (newDay || reached.Count > 0 || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
+            if (groupIds.Contains(Rewards.UsageKey) && Rewards.Active(_config) is var (plan, target))
+            {
+                (_state, var minutes) = Rewards.Earn(_config, _state, new RuleEngine(_config, _state, RulesZone(_config)), now);
+                if (minutes > 0) earned = new ActivityEntry(now, plan.Automatic ? ActivityType.Allowed : ActivityType.Asked, plan.Automatic ? Rewards.ActivityName(target) : _state.PendingRequests.First(r => r.RuleId == Rewards.RequestId(target.Id)).ItemName, $"{ActivityLog.Duration(minutes)}, earned by revising");
+            }
+            if (newDay || reached.Count > 0 || earned is not null || now - _usageSavedAt >= UsageSaveInterval) SaveUsageNow(now);
         }
-        foreach (var (g, limit) in reached)
-            RecordActivity(new ActivityEntry(now, ActivityType.LimitReached, g.Name,
-                $"Used today's {ActivityLog.Duration(limit)}"));
+        foreach (var (name, limit, site) in reached)
+            RecordActivity(new ActivityEntry(now, ActivityType.LimitReached, name,
+                $"Used today's {ActivityLog.Duration(limit)}", Site: site));
+        if (earned is not null) RecordActivity(earned);
     }
 
     /// <summary>Writes today's usage now, e.g. when the service stops.</summary>
@@ -1948,6 +1966,7 @@ public sealed class LimiterRuntime
             if (_config.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return SameApp.Name(rule);
             if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
             if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
+            if (Rewards.NameOf(_config.Groups, ruleId) is { } earned) return earned;
             if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
             // One app on no list: the name it gives itself, from the apps seen on this PC, or its file name.
             var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];
@@ -2093,12 +2112,15 @@ public sealed class LimiterRuntime
                 HomeworkToDo = ChildHomework.Card(_config, _homework, HomeworkProviders.Current, now, RulesZone(_config)),
                 HomeworkWebsites = HomeworkProviders.Current.Providers,
                 SpecialDays = SpecialDays.Current(_config, now, RulesZone(_config)),
+                SiteLimits = _config.SiteLimits.ToList(),
+                SiteLimitsToday = SiteLimits.Today(_config, engine, now),
+                Rewards = _config.Rewards,
                 PcHours = _config.PcHours,
                 ParentLock = _config.ParentLock,
                 PinOff = PinOff,
                 PcAllowed = engine.PcAllowed(now),
                 PcOpensAt = engine.PcAllowed(now) ? null : engine.PcOpensAt(now),
-                ClosedNow = ModeLine.Closed(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
+                ClosedNow = ModeLine.Closed(_config.Groups.Where(g => !_state.Overrides.Any(o => o.Until > now && o.RuleId == Rewards.UnlockId(g.Id))), now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
                 Next = ModeLine.Next(_config.Groups, now, RulesZone(_config), UsedUp, t => engine.HomeworkUntil(t) is not null, _config),
                 SeriousBlocked = _config.WebsitesOn && SiteListGroups.All.Any(g => g.Serious && SiteListGroups.ChoiceFor(_config, g).Group == Group.Blocked),
                 WebsitesOn = _config.WebsitesOn,
@@ -2131,15 +2153,17 @@ public sealed class LimiterRuntime
     private void PruneExpired(DateTimeOffset now)
     {
         var expired = _state.Overrides.Any(o => o.Until <= now)
-            || _state.PendingRequests.Any(r => r.At < now.AddHours(-12));
+            || _state.PendingRequests.Any(TooOld);
         if (!expired) return;
         _state = _state with
         {
             Overrides = _state.Overrides.Where(o => o.Until > now).ToList(),
-            PendingRequests = _state.PendingRequests.Where(r => r.At >= now.AddHours(-12)).ToList(),
+            PendingRequests = _state.PendingRequests.Where(r => !TooOld(r)).ToList(),
         };
         SaveStateNow();
         _stateStamp = Stamp(_store.StatePath);
+
+        bool TooOld(TimeRequest r) => r.At < now - (Rewards.IsRequest(r.RuleId) ? Rewards.RequestLife : TimeSpan.FromHours(12));
     }
 
     private static DateTime Stamp(string path) => File.Exists(path) ? File.GetLastWriteTimeUtc(path) : DateTime.MinValue;
