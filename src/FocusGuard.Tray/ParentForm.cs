@@ -669,7 +669,7 @@ internal sealed class ParentForm : ChromeForm
         }
         // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
         var title = _nowPage.GetControlFromPosition(0, 0)!;
-        var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height);
+        var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height) - Px(12); // The space under the last one can go.
         _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
         KeepNowClearOfScrollBar();
     }
