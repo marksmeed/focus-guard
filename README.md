@@ -253,6 +253,7 @@ It is signed and checked in the same way, and says `"channel": "beta"`. Each fee
   didn't install, or whose zip doesn't match its feed, waits for a new beta or for a parent to press **Check for updates**.
 - `tools/make-release.sh --beta` makes one. Upload the zip, then `beta.json.sig`, then `beta.json`. When the full version is out,
   delete `beta.json` first, then its `.sig` and the zip, so that no PC is sent to a missing zip.
+- Never give a beta number out twice, even if its upload was broken. A PC with part of the old zip would join it to the new one and then leave that beta alone.
 - **Never upload a beta's feed as `latest.json`.** Version 0.9.5 and older don't look at `channel`, so every family on them would get it.
 
 ### Publishing a release

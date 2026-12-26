@@ -1615,7 +1615,7 @@ internal sealed class ParentForm : ChromeForm
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         page.AutoScroll = true;
         // The words wrap at the room there really is, beside the buttons too, and the page scrolls as far as its cards need.
-        _fitAbout = () =>
+        void Fit(bool resized)
         {
             page.SuspendLayout();
             var wide = Math.Max(Px(300), page.Width - SystemInformation.VerticalScrollBarWidth);
@@ -1634,12 +1634,28 @@ internal sealed class ParentForm : ChromeForm
                 if (style.SizeType == SizeType.Absolute) tall += (int)style.Height;
                 else if (style.SizeType == SizeType.AutoSize) tall += row.GetPreferredSize(new Size(wide - row.Margin.Horizontal, 0)).Height + row.Margin.Vertical;
             }
-            page.AutoScrollMinSize = new Size(0, tall + Px(12));
+            tall += Px(12);
+            if (!resized) tall = Math.Max(tall, page.AutoScrollMinSize.Height);
+            else if (page.DisplayRectangle.Height > Math.Max(tall, page.ClientSize.Height))
+            {
+                // A page that scrolls never gets shorter by itself, as its last row fills the old length. So lay it out once without.
+                var at = -page.AutoScrollPosition.Y;
+                page.AutoScroll = false;
+                page.ResumeLayout(true);
+                page.SuspendLayout();
+                page.AutoScrollMinSize = new Size(0, tall);
+                page.ResumeLayout(true);
+                page.AutoScrollPosition = new Point(0, at);
+                return;
+            }
+            page.AutoScrollMinSize = new Size(0, tall);
             page.ResumeLayout(true);
+        }
+        page.SizeChanged += (_, _) =>
+        {
+            Fit(resized: true);
+            _fitAbout = () => Fit(resized: false); // Not before the page has its size.
         };
-        page.SizeChanged += (_, _) => _fitAbout();
-        check.SizeChanged += (_, _) => _fitAbout();
-        _fitAbout();
         return page;
     }
 

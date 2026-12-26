@@ -262,6 +262,7 @@ internal static class Program
         form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Up to date (checked 19:06)" });
         SaveWindow("about-beta-on", form, check: false);
         Check("about-beta-on", pages["about"]);
+        CheckAboutLength("about-beta-on");
         form.ShowStatus(five with { AppVersion = "0.9.6.1", UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 });
         SaveWindow("about-beta-off-again", form, check: false);
         Check("about-beta-off-again", pages["about"]);
@@ -269,7 +270,15 @@ internal static class Program
         form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Version 0.9.6.2 didn't install last time; press Check for updates to try again" });
         SaveWindow("about-beta-narrow", form, check: false);
         Check("about-beta-narrow", pages["about"]);
+        CheckAboutLength("about-beta-narrow");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-narrow-bottom", form, check: false);
         form.Size = size;
+        Wait(200);
+        CheckAboutLength("about, wide again");
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("about-bottom", form, check: false);
+        ((ScrollableControl)pages["about"]).AutoScrollPosition = new Point(0, 0);
         using (var beta = new BetaDialog())
         {
             beta.Show();
@@ -788,6 +797,16 @@ internal static class Program
             SaveWindow(blurred ? "website-preview-blurred" : "website-preview", window, check: false);
         }
         return faults == 0 ? 0 : 1;
+
+        // The About page scrolls to the end of its words, and not on into empty space.
+        void CheckAboutLength(string name)
+        {
+            var about = (ScrollableControl)pages["about"];
+            var end = about.Controls.OfType<Control>().Where(c => c is not Panel || c.Controls.Count > 0).Max(c => c.Top + c.GetPreferredSize(new Size(c.Width, 0)).Height) - about.AutoScrollPosition.Y;
+            var length = about.DisplayRectangle.Height;
+            Console.WriteLine($"{name}: the words end at {end}, the page at {length}, the window shows {about.ClientSize.Height}");
+            if (length < end || length > Math.Max(end + 40, about.ClientSize.Height)) Fault($"{name}: the page's length doesn't match its words");
+        }
 
         void Fault(string what) { faults++; Console.WriteLine($"FAULT {what}"); }
 
