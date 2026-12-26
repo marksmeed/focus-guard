@@ -215,7 +215,7 @@ Check 'and administrators can not open the phone keys' (-not $phone)
 Block-Tools | Out-Null
 # FocusGuard starts one of the tools every five minutes, and says so the second time.
 $told = $null
-for ($i = 0; $i -lt 52 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start the Windows tools*" | Select-Object -First 1 }
+for ($i = 0; $i -lt 52 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start Windows tools*" | Select-Object -First 1 }
 Check 'and the parent is told that something blocks them' ($null -ne $told)
 $why = Invoke-Setup 'Uninstall' @($pin, $false)
 Check 'it can be removed with its tools blocked' ($why -eq '' -and -not (Test-Path $program)) $why
