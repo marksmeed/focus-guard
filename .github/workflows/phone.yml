@@ -77,6 +77,8 @@ jobs:
         run: node tests/e2e/phone-requests.mjs
       - name: Look at the week
         run: node tests/e2e/phone-week.mjs
+      - name: Tap alerts
+        run: node tests/e2e/phone-alerts.mjs
 
   pictures:
     runs-on: windows-latest

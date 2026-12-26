@@ -57,6 +57,8 @@ public sealed class PhoneLink
     private static readonly TimeSpan SameItemGap = TimeSpan.FromMinutes(5);
     private static readonly TimeSpan BusyPeriod = TimeSpan.FromMinutes(10);
     private const int MaxAlertsPerPeriod = 6;
+    /// <summary>A warning that keeps coming back in the same words is sent again only after this long. Activity has them all.</summary>
+    public static readonly TimeSpan SameNewsGap = TimeSpan.FromHours(6);
 
     private sealed record Offer(string PairId, byte[] Secret, ECDiffieHellman Key, DateTimeOffset Expires);
 
@@ -71,6 +73,8 @@ public sealed class PhoneLink
         public readonly List<DateTimeOffset> AskAlerts = new();
         /// <summary>Other news waiting to be sent, e.g. that another phone was connected.</summary>
         public readonly List<Notice> Notices = new();
+        /// <summary>When news that needn't be repeated was last sent, by its words.</summary>
+        public readonly Dictionary<(string Title, string Body), DateTimeOffset> Told = new();
         /// <summary>What the alert left at the relay was made from, or null when none is there.</summary>
         public string? Alarm;
         /// <summary>The report this phone asked for last, once it is made. Kept until it is sent or gets old.</summary>
@@ -90,7 +94,7 @@ public sealed class PhoneLink
     private static readonly TimeSpan PreviewLife = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan ReportLife = TimeSpan.FromMinutes(30);
 
-    private sealed record Notice(string Title, string Body, DateTimeOffset At);
+    private sealed record Notice(string Title, string Body, DateTimeOffset At, bool Again, string? Item);
 
     private readonly IPhoneHost _host;
     private readonly PhoneRelay _relay;
@@ -180,7 +184,9 @@ public sealed class PhoneLink
     }
 
     /// <summary>Tells every phone about something a parent would want to know, except the one that did it.</summary>
-    public void Tell(string title, string body, string? exceptPhoneId = null)
+    /// <param name="again">False when a phone that was told the same in the last <see cref="SameNewsGap"/> needn't hear it again.</param>
+    /// <param name="item">The app it is about, so that several that couldn't be closed can share one alert.</param>
+    public void Tell(string title, string body, string? exceptPhoneId = null, bool again = true, string? item = null)
     {
         var now = _host.Now;
         lock (_gate)
@@ -189,7 +195,7 @@ public sealed class PhoneLink
             {
                 var notices = ViewOf(phone.Id).Notices;
                 notices.RemoveAll(n => n.Title == title); // Only the latest of a kind.
-                notices.Add(new Notice(title, body, now));
+                notices.Add(new Notice(title, body, now, again, item));
             }
         }
     }
@@ -251,7 +257,7 @@ public sealed class PhoneLink
                 // Trouble with one phone mustn't hold up the others.
                 try
                 {
-                    await SendAlertsAsync(pc, token, phone, status, weeks, now, ct);
+                    await SendAlertsAsync(pc, token, phone, status, weeks, poll.Time, now, ct);
                     await SendSnapshotsAsync(pc, token, phone, status, weeks, watching, poll.Time, now, ct);
                     await LeaveAlarmAsync(pc, token, phone, status, ct);
                 }
@@ -562,18 +568,20 @@ public sealed class PhoneLink
         await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now)));
         await SendAsync("sites", PhoneSnapshots.Sites(status));
 
-        async Task SendAsync(string slot, object data)
-        {
-            var json = JsonSerializer.Serialize(data, PhoneSnapshots.Json);
-            if (view.Sent.GetValueOrDefault(slot) == json) return;
-            _version = Math.Max(_version + 1, relayTime);
-            var plain = JsonSerializer.SerializeToUtf8Bytes(new { v = _version, d = data }, PhoneSnapshots.Json);
-            await _relay.PutAsync(pc, token, phone.Id, slot, PhoneCrypto.Seal(PhoneCrypto.Decode(phone.DownKey), $"down|{pc}|{phone.Id}|{slot}", plain), ct);
-            view.Sent[slot] = json;
-        }
+        Task SendAsync(string slot, object data) => SendSnapshotAsync(pc, token, phone, view, slot, data, relayTime, ct);
     }
 
-    private async Task SendAlertsAsync(string pc, string token, PairedPhone phone, StatusInfo status, Weeks? weeks, DateTimeOffset now, CancellationToken ct)
+    private async Task SendSnapshotAsync(string pc, string token, PairedPhone phone, PhoneView view, string slot, object data, long relayTime, CancellationToken ct)
+    {
+        var json = JsonSerializer.Serialize(data, PhoneSnapshots.Json);
+        if (view.Sent.GetValueOrDefault(slot) == json) return;
+        _version = Math.Max(_version + 1, relayTime);
+        var plain = JsonSerializer.SerializeToUtf8Bytes(new { v = _version, d = data }, PhoneSnapshots.Json);
+        await _relay.PutAsync(pc, token, phone.Id, slot, PhoneCrypto.Seal(PhoneCrypto.Decode(phone.DownKey), $"down|{pc}|{phone.Id}|{slot}", plain), ct);
+        view.Sent[slot] = json;
+    }
+
+    private async Task SendAlertsAsync(string pc, string token, PairedPhone phone, StatusInfo status, Weeks? weeks, long relayTime, DateTimeOffset now, CancellationToken ct)
     {
         if (phone.Push is null) return;
         var view = ViewOf(phone.Id);
@@ -582,13 +590,30 @@ public sealed class PhoneLink
             List<Notice> notices;
             lock (_gate)
             {
-                view.Notices.RemoveAll(n => now - n.At > AlertWindow);
+                foreach (var old in view.Told.Where(t => now < t.Value || now - t.Value >= SameNewsGap).Select(t => t.Key).ToList()) view.Told.Remove(old);
+                view.Notices.RemoveAll(n => now - n.At > AlertWindow || (!n.Again && view.Told.ContainsKey((n.Title, n.Body))));
                 notices = view.Notices.ToList();
             }
-            foreach (var notice in notices)
+            if (notices.Count > 0)
             {
-                await SendAsync(notice.Title, notice.Body, "news");
-                lock (_gate) view.Notices.Remove(notice);
+                // Tapping the alert opens Activity, so what it is about goes first: the PC may be off by the time the parent looks.
+                try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now)), relayTime, ct); }
+                catch (Exception ex) when (ex is RelayException or HttpRequestException) { _host.Log($"Couldn't send {phone.Name} the latest activity before an alert", ex); }
+            }
+            // What stops one app from being closed usually stops them all, so those share one alert.
+            foreach (var together in notices.GroupBy(n => n.Item is not null && n.Body == AppReport.CannotCloseAlert ? n.Body : (object)n))
+            {
+                var news = together.ToList();
+                var (title, body) = news.Count == 1 ? (news[0].Title, news[0].Body) : AppReport.CannotCloseSeveral(news.Select(n => n.Item!).ToList(), _host.PcName);
+                await SendAsync(title, body, "news", "activity");
+                lock (_gate)
+                {
+                    foreach (var notice in news)
+                    {
+                        view.Notices.Remove(notice);
+                        if (!notice.Again) view.Told[(notice.Title, notice.Body)] = now;
+                    }
+                }
             }
 
             await TellChangesAsync();
@@ -672,7 +697,7 @@ public sealed class PhoneLink
             {
                 title = $"Not heard from {(child is null ? _host.PcName : $"{child}’s PC")}",
                 body = $"It stopped answering and didn’t say that it was going to sleep or shutting down. It may have lost its power or internet. If {child ?? "your child"} is using it, have a look.",
-                pc, tag = $"{pc}-quiet", open = "home",
+                pc, tag = $"{pc}-quiet", open = "activity",
             }, PhoneSnapshots.Json);
             var sealedAlert = PhoneCrypto.EncryptPush(alert, PhoneCrypto.Decode(push.P256dh), PhoneCrypto.Decode(push.Auth));
             await _relay.AlarmAsync(pc, token, phone.Id, push.Endpoint, PhoneCrypto.Encode(sealedAlert), ct);

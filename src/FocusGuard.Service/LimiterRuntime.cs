@@ -76,38 +76,39 @@ public sealed class LimiterRuntime
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
-    private readonly List<ActivityEntry> _notedEarly = new();
-    private Action<ActivityEntry>? _tellPhones;
+    private readonly List<(ActivityEntry Entry, bool Again)> _notedEarly = new();
+    private Action<ActivityEntry, bool>? _tellPhones;
 
     /// <summary>
     /// Sends <see cref="ActivityType.Protected"/> and <see cref="ActivityType.Alert"/> entries to parents' phones as
     /// alerts, starting with any made before the phone link was ready.
     /// </summary>
-    public void TellPhonesWith(Action<ActivityEntry> tell)
+    public void TellPhonesWith(Action<ActivityEntry, bool> tell)
     {
-        List<ActivityEntry> early;
+        List<(ActivityEntry Entry, bool Again)> early;
         lock (_notedEarly)
         {
             _tellPhones = tell;
             early = _notedEarly.ToList();
             _notedEarly.Clear();
         }
-        early.ForEach(tell);
+        early.ForEach(e => tell(e.Entry, e.Again));
     }
 
     /// <summary>Adds an entry to Activity and tells the phones.</summary>
-    private void NoteForPhones(ActivityEntry entry)
+    /// <param name="again">Whether they are told even if they heard the same in the last few hours (<see cref="PhoneLink.SameNewsGap"/>).</param>
+    private void NoteForPhones(ActivityEntry entry, bool again = false)
     {
         _activity.Add(entry);
         lock (_notedEarly)
         {
             if (_tellPhones is null)
             {
-                if (_notedEarly.Count < 20) _notedEarly.Add(entry);
+                if (_notedEarly.Count < 20) _notedEarly.Add((entry, again));
                 return;
             }
         }
-        _tellPhones(entry);
+        _tellPhones(entry, again);
     }
 
     /// <summary>
@@ -1448,6 +1449,7 @@ public sealed class LimiterRuntime
     /// <summary>
     /// Notes something that may be an attempt to get round FocusGuard, in Activity under "Check this". The same
     /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
+    /// With zero every one counts, so phones are also told each time.
     /// </summary>
     public void Alert(string key, string item, string detail, TimeSpan? quiet = null)
     {
@@ -1458,8 +1460,7 @@ public sealed class LimiterRuntime
             if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return;
             _lastAlert[key] = now;
         }
-        var entry = new ActivityEntry(now, ActivityType.Alert, item, detail);
-        NoteForPhones(entry);
+        NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail), again: quiet == TimeSpan.Zero);
     }
 
     private void NoteProtected(string detail)

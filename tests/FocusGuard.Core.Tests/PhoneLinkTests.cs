@@ -587,6 +587,92 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task News_reaches_the_phones_Activity_even_with_the_app_closed()
+    {
+        var phone = await ConnectWithAlertsAsync("Mum");
+        _relay.AppOpen = false;
+        _host.Entries.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Alert, "FocusGuard", "Its health check was removed"));
+        _link.Tell("FocusGuard on SAM-PC", "Its health check was removed.");
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+        Assert.Equal("Its health check was removed", phone.Read("activity").GetProperty("items")[0].GetProperty("detail").GetString());
+    }
+
+    [Fact]
+    public async Task News_is_still_told_when_Activity_cannot_be_sent()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        _host.Entries.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Alert, "FocusGuard", "New"));
+        _relay.RefusePuts = _relay.Phones.Single();
+        _link.Tell("FocusGuard on SAM-PC", "New.");
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
+    public async Task The_same_warning_is_not_sent_every_hour()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        var start = DateTimeOffset.Now;
+        async Task<int> TellAt(double hours, string body, bool again = false)
+        {
+            _host.Clock = start.AddHours(hours);
+            _link.Tell("FocusGuard on SAM-PC", body, again: again);
+            await _link.StepAsync(default);
+            return _relay.Alerts.Count;
+        }
+        Assert.Equal(1, await TellAt(0, "It was removed."));
+        Assert.Equal(1, await TellAt(1, "It was removed."));
+        Assert.Equal(2, await TellAt(2, "Something else."));
+        Assert.Equal(2, await TellAt(5.9, "It was removed."));
+        Assert.Equal(3, await TellAt(6.1, "It was removed."));
+        // Someone pressing Forgot PIN counts every time.
+        Assert.Equal(4, await TellAt(6.2, "It was removed.", again: true));
+    }
+
+    [Fact]
+    public async Task Apps_that_could_not_be_closed_share_one_alert()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        foreach (var app in new[] { "node", "CCXProcess", "CoreSync" }) _link.Tell($"{app} on SAM-PC", AppReport.CannotCloseAlert, again: false, item: app);
+        _link.Tell("Parent PIN on SAM-PC", "Several wrong PINs were typed.", item: "Parent PIN");
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
+        _link.Tell("node on SAM-PC", AppReport.CannotCloseAlert, again: false, item: "node");
+        await _link.StepAsync(default);
+        Assert.Equal(2, _relay.Alerts.Count);
+    }
+
+    [Theory]
+    [InlineData("a,b", "2 apps stayed open on PC", "closing a and b.")]
+    [InlineData("a,b,c,d", "4 apps stayed open on PC", "closing a, b, c and d.")]
+    [InlineData("a,b,c,d,e", "5 apps stayed open on PC", "closing a, b, c and 2 more.")]
+    public void One_alert_names_the_apps_that_stayed_open(string names, string title, string part)
+    {
+        var alert = AppReport.CannotCloseSeveral(names.Split(','), "PC");
+        Assert.Equal(title, alert.Title);
+        Assert.Contains(part, alert.Body);
+        Assert.True(AppReport.CannotCloseSeveral(Enumerable.Repeat(new string('x', 60), 9).ToList(), "PC").Body.Length <= 200);
+    }
+
+    [Fact]
+    public async Task A_warning_that_did_not_get_through_is_not_counted_as_told()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        var start = DateTimeOffset.Now;
+        _host.Clock = start;
+        _relay.RefusePushes = true;
+        _link.Tell("FocusGuard on SAM-PC", "It was removed.", again: false);
+        await _link.StepAsync(default);
+        Assert.Empty(_relay.Alerts);
+        _relay.RefusePushes = false;
+        _host.Clock = start.AddHours(1);
+        _link.Tell("FocusGuard on SAM-PC", "It was removed.", again: false);
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
     public async Task Asking_again_and_again_sends_few_alerts()
     {
         await ConnectWithAlertsAsync("Mum");
@@ -730,7 +816,8 @@ public class PhoneLinkTests
             PendingRequests = Requests.ToList(),
             SeenApps = new() { new SeenApp { Path = AppPath, ExeName = "RobloxPlayer.exe", DisplayName = "Roblox" } },
         };
-        public List<ActivityEntry> Activity(DateTimeOffset now) => new();
+        public readonly List<ActivityEntry> Entries = new();
+        public List<ActivityEntry> Activity(DateTimeOffset now) => Entries.ToList();
         public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
         public TaskCompletionSource<string> Report = new();
         public readonly TaskCompletionSource<SitePreview> Preview = new();
@@ -833,6 +920,7 @@ public class PhoneLinkTests
         public bool AppOpen = true;
         public int Puts;
         public string? RefusePuts;
+        public bool RefusePushes;
         public TimeSpan TimeOffset;
 
         public void Deliver(string phone, string kind, string body) => _messages.Add(new RelayMessage(++_next, phone, kind, body));
@@ -856,6 +944,7 @@ public class PhoneLinkTests
                 "pc.put" => Put(S("phone"), S("slot"), S("body")),
                 "pc.remove" => Remove(S("phone")),
                 "pc.push" when S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
+                "pc.push" when RefusePushes => new { ok = false, error = "push 503" },
                 "pc.push" => Push(S("endpoint")),
                 "pc.alarm" => Alarm(r.TryGetProperty("endpoint", out var e) ? e.GetString() : null),
                 "pc.bye" => Bye(),

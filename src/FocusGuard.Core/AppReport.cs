@@ -26,6 +26,14 @@ public static class AppReport
     /// <summary>The "Check this" alert sent to the parent's phone when FocusGuard keeps being stopped from closing a blocked app.</summary>
     public const string CannotCloseAlert = "FocusGuard tried to close it but was stopped, so it stayed open. If this PC has an antivirus, check its settings and put a password on them.";
 
+    /// <summary>The same for several apps, as one alert.</summary>
+    public static (string Title, string Body) CannotCloseSeveral(IReadOnlyList<string> names, string pcName)
+    {
+        var said = names.Take(names.Count > 4 ? 3 : 4).Select(n => n.Length <= 20 ? n : n[..19] + "…").ToList();
+        var list = names.Count > said.Count ? $"{string.Join(", ", said)} and {names.Count - said.Count} more" : $"{string.Join(", ", said.SkipLast(1))} and {said[^1]}";
+        return ($"{names.Count} apps stayed open on {pcName}", $"FocusGuard was stopped from closing {list}. If this PC has an antivirus, check its settings and put a password on them.");
+    }
+
     /// <summary>The closed programs that belong in a report, most often closed first.</summary>
     public static List<ClosedApp> Closed(IEnumerable<SeenApp> apps, IEnumerable<ActivityEntry> activity)
     {

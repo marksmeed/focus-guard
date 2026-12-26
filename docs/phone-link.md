@@ -72,6 +72,11 @@ The phone sends its push subscription to the PC in a sealed message. The PC encr
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
 The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. Neither the relay nor the push service can read the alert, and the relay doesn't store it or where it goes, except as below.
 
+News about FocusGuard itself (`Alert` and `Protected` in Activity) goes out as it happens. The same words aren't sent to a phone again for 6 hours after it was told,
+except where every time counts, such as Forgot PIN and wrong PINs. Activity still lists each one. Apps that couldn't be closed share one alert.
+The PC sends `activity` just before such an alert. The phone keeps the alerts it is sent for 7 days, at most 50 (`sw.js`), so tapping one shows its words at the top of Activity.
+"Not heard from" alerts are listed there too, because the PC couldn't note them itself.
+
 ### What FocusGuard changed by itself
 
 When FocusGuard sorts an app, uses a newer list or updates itself, each phone gets one notification that covers all the changes no parent has looked at.
