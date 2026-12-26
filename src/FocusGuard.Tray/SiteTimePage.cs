@@ -33,17 +33,17 @@ internal sealed class SiteTimePage : UserControl
         Font = Theme.Body;
 
         var about = Theme.Label("The most time your child can spend on a website each day. When it’s used up, the website closes until the next day. Only the website they’re looking at counts, or one playing in the background.", Theme.Body, Theme.TextSecondary);
-        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = PxPad(0, 4, 0, 0) };
+        var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = PxPad(3, 4, 0, 0) };
         buttons.Controls.AddRange(new Control[] { _save, _cancel });
         _days.Minutes = 60;
-        _site.Margin = PxPad(0, 4, 0, 12);
+        _site.Margin = PxPad(3, 4, 0, 12);
         _save.Click += async (_, _) => await SaveAsync();
         _cancel.Click += (_, _) => Change(null);
         _site.KeyDown += async (_, e) => { if (e.KeyCode == Keys.Enter) { e.SuppressKeyPress = true; await SaveAsync(); } };
 
         _list.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _layout = PlanPage.Of(PlanPage.Head("Website limits", about),
-            PlanPage.CardOf(_what, new FieldFrame(_site, 320), _days, _weekend, buttons), PlanPage.CardOf(_list));
+            PlanPage.CardOf(_what, Theme.Label("Website", Theme.Body, Theme.TextSecondary), new FieldFrame(_site, 320), _days, _weekend, buttons), PlanPage.CardOf(_list));
         _layout.Resize += (_, _) => about.MaximumSize = new Size(Math.Max(Px(200), _layout.ClientSize.Width - Px(12)), 0);
         Controls.Add(_layout);
         ShowLimits(new(), new());
@@ -76,16 +76,19 @@ internal sealed class SiteTimePage : UserControl
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var text = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         text.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
-        var name = Theme.Label(limit.Name, Theme.BodyBold);
-        var times = Theme.Label(Times(limit), Theme.Body, Theme.TextSecondary);
-        text.Controls.Add(name);
-        text.Controls.Add(times);
+        // One line each, so a long name is cut short in a narrow window.
+        void Line(string words, Font font, Color colour) => text.Controls.Add(new Label
+        {
+            Text = words, Font = font, ForeColor = colour, BackColor = Theme.CardBg, AutoSize = false, AutoEllipsis = true, UseMnemonic = false,
+            Dock = DockStyle.Fill, Height = font.Height + Px(2), Margin = PxPad(3, 0, 3, 0),
+        });
+        Line(limit.Name, Theme.BodyBold, Theme.Text);
+        Line(Times(limit), Theme.Body, Theme.TextSecondary);
         if (today is not null)
         {
             var used = today is { LimitMinutes: { } most } ? $"{Format.Minutes(Math.Min(most, today.UsedSeconds / 60))} of {Format.Minutes(most)} used today" : $"{Format.Minutes(today.UsedSeconds / 60)} used today";
-            text.Controls.Add(Theme.Label(used, Theme.Body, today.LeftMinutes == 0 ? Theme.Warn : Theme.TextSecondary));
+            Line(used, Theme.Body, today.LeftMinutes == 0 ? Theme.Warn : Theme.TextSecondary);
         }
-        foreach (var label in text.Controls.OfType<Label>()) label.UseMnemonic = false;
         var change = new FlatButton("Change") { AccessibleName = $"Change {limit.Name}", Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 8, 0) };
         change.Click += (_, _) => Change(limit);
         var remove = new FlatButton("Remove", FlatButton.Kind.Danger) { AccessibleName = $"Remove {limit.Name}", Anchor = AnchorStyles.Right, Margin = Padding.Empty };
@@ -182,6 +185,14 @@ internal static class PlanPage
         }
         page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         page.ScrollUpAndDown();
+        // It scrolls once the cards need more than there is room for. Windows doesn't work that out for cards as wide as the page.
+        page.Layout += (_, _) =>
+        {
+            if (!page.IsHandleCreated) return;
+            var heights = page.GetRowHeights();
+            var tall = new Size(0, heights.Take(cards.Length).Sum());
+            if (page.AutoScrollMinSize != tall) page.BeginInvoke(() => page.AutoScrollMinSize = tall); // Not while it is still being laid out.
+        };
         return page;
     }
 }

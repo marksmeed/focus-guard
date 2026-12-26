@@ -355,7 +355,7 @@ internal sealed class ParentForm : ChromeForm
             var headingHeight = Math.Clamp(list.ClientSize.Height / 24, Px(Zoom > 1 ? 18 : 16), Px(26)); // The words round up to a little more above 100%.
             foreach (var h in headings) (h.Height, h.Margin) = (headingHeight, new Padding(0, h == headings[0] ? 0 : 4 * DeviceDpi / 96, 0, 0));
             var room = list.ClientSize.Height - headings.Sum(h => h.Height + h.Margin.Vertical);
-            var height = Math.Clamp(room / _nav.Count - Px(2), 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
+            var height = Math.Clamp(room / _nav.Count - Px(2), 18 * DeviceDpi / 96, 44 * DeviceDpi / 96);
             foreach (var item in _nav) (item.Height, item.Margin) = (height, PxPad(0, 0, 0, 2));
         };
 

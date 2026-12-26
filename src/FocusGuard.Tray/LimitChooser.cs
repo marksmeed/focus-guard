@@ -3,7 +3,7 @@ namespace FocusGuard.Tray;
 /// <summary>A question above a row of ready-made times, whose last choice asks for any other.</summary>
 internal sealed class LimitChooser : TableLayoutPanel
 {
-    private readonly Segmented _times = new() { Margin = PxPad(0, 4, 0, 10), Anchor = AnchorStyles.Left };
+    private readonly Segmented _times = new() { Margin = PxPad(3, 4, 0, 10), Anchor = AnchorStyles.Left };
     private readonly (string Label, int Minutes)[] _ready;
     private readonly int _most;
 
@@ -32,7 +32,7 @@ internal sealed class LimitChooser : TableLayoutPanel
             Changed?.Invoke(this, EventArgs.Empty);
             return true;
         };
-        SizeChanged += (_, _) => _times.Width = Math.Clamp(ClientSize.Width - Px(4), Px(200), Px(_most));
+        SizeChanged += (_, _) => _times.Width = Math.Clamp(ClientSize.Width - Px(6), Px(200), Px(_most));
     }
 
     /// <summary>The time chosen, or the number of a choice that isn't a time, such as "No limit".</summary>

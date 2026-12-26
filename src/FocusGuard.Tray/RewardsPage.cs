@@ -11,11 +11,11 @@ internal sealed class RewardsPage : UserControl
     private readonly Label _state = Theme.Label("Rewards are off", Theme.CardTitle);
     private readonly Label _today = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly List<(CheckBox Tick, RewardWebsite Website)> _websites = new();
-    private readonly TextBox _others = new() { Font = Theme.Body, MaxLength = 500, AccessibleName = "Other websites", PlaceholderText = "e.g. senecalearning.com, bbc.co.uk/bitesize", Margin = PxPad(0, 4, 0, 0) };
+    private readonly TextBox _others = new() { Font = Theme.Body, MaxLength = 500, AccessibleName = "Other websites", PlaceholderText = "e.g. senecalearning.com, bbc.co.uk/bitesize", Margin = PxPad(3, 4, 0, 0) };
     private readonly LimitChooser _earn = new("Revising for", "Revision", "How long your child revises to earn the extra time.", new[] { ("30m", 30), ("45m", 45), ("1h", 60), ("1h 30m", 90), ("2h", 120) });
     private readonly LimitChooser _reward = new("earns this much extra time", "Extra time", "The extra time your child gets each time.", new[] { ("10m", 10), ("15m", 15), ("20m", 20), ("30m", 30), ("1h", 60) });
     private readonly LimitChooser _most = new("The most they can earn in a day", "Most in a day", "The most extra time your child can earn in one day.", new[] { ("30m", 30), ("1h", 60), ("1h 30m", 90), ("2h", 120), ("3h", 180) });
-    private readonly ComboBox _group = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(220), Font = Theme.Body, AccessibleName = "What the extra time is for", Margin = PxPad(0, 4, 0, 12) };
+    private readonly ComboBox _group = new() { DropDownStyle = ComboBoxStyle.DropDownList, Width = Px(220), Font = Theme.Body, AccessibleName = "What the extra time is for", Margin = PxPad(3, 4, 0, 12) };
     private readonly ParentForm.RadioCard _askMe = new("Ask me each time", "A request comes to your phone and this panel, and you say yes.") { Dock = DockStyle.Fill };
     private readonly ParentForm.RadioCard _byItself = new("Give it straight away", "Your child can start the time as soon as it’s earned.") { Dock = DockStyle.Fill, Margin = Padding.Empty };
     private readonly FlatButton _save = new("Save changes", FlatButton.Kind.Primary) { Margin = PxPad(0, 0, 0, 12), Enabled = false };
@@ -48,7 +48,7 @@ internal sealed class RewardsPage : UserControl
         var ticks = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = PxPad(0, 0, 0, 8) };
         foreach (var website in Rewards.Websites)
         {
-            var tick = new CheckBox { Text = website.Name, AutoSize = true, Font = Theme.Body, Margin = PxPad(3, 0, 20, 0), BackColor = Theme.CardBg, Cursor = Cursors.Hand };
+            var tick = new CheckBox { Text = website.Name, AutoSize = true, Font = Theme.Body, Margin = PxPad(6, 0, 20, 0), BackColor = Theme.CardBg, Cursor = Cursors.Hand };
             tick.CheckedChanged += (_, _) => Changed();
             _websites.Add((tick, website));
             ticks.Controls.Add(tick);
@@ -74,7 +74,12 @@ internal sealed class RewardsPage : UserControl
             PlanPage.CardOf(Theme.Label("What it earns", Theme.CardTitle), _earn, _reward, Theme.Label("to use for", Theme.Body, Theme.TextSecondary), _group, _most),
             PlanPage.CardOf(Theme.Label("When some is earned", Theme.CardTitle), answers),
             _save);
-        layout.Resize += (_, _) => about.MaximumSize = new Size(Math.Max(Px(200), layout.ClientSize.Width - Px(12)), 0);
+        layout.Resize += (_, _) =>
+        {
+            about.MaximumSize = new Size(Math.Max(Px(200), layout.ClientSize.Width - Px(12)), 0);
+            // Beside the switch. Without this the card would be a line too short once the words take two.
+            _today.MaximumSize = _state.MaximumSize = new Size(Math.Max(Px(200), layout.ClientSize.Width - Px(32 + 6 + 6) - _on.Width - Px(8)), 0);
+        };
         Controls.Add(layout);
         Fill(new RewardPlan { Sites = Rewards.Websites[0].Sites.ToList() });
     }
@@ -103,7 +108,7 @@ internal sealed class RewardsPage : UserControl
             : string.Join(" ", new[]
             {
                 card.AllEarned ? "All of today’s extra time is earned." : $"Today: {card.DoneMinutes} of {card.EarnMinutes} minutes towards the next {ActivityLog.Duration(card.RewardMinutes)}.",
-                card.WaitingMinutes > 0 ? $"{ActivityLog.Duration(card.WaitingMinutes)} waits for your answer." : null,
+                card.WaitingMinutes > 0 ? $"{ActivityLog.Duration(card.WaitingMinutes)} of extra time is waiting for your answer." : null,
                 card.ReadyMinutes > 0 ? $"{ActivityLog.Duration(card.ReadyMinutes)} is theirs to start." : null,
             }.OfType<string>());
         if (_today.Text != today) _today.Text = today;
