@@ -230,12 +230,13 @@ Check 'Tampering: the parent can read about it' 10 { (Send @{ command = 'activit
 function AfterUpdate([string] $name, [string] $version) {
     Check "$name`: the new version runs" 60 { (Version) -eq $version }
     Check "$name`: Firefox is still open and reaches it" 40 { (Links) -and (Title) }
-    Open "http://school.test:$port/"
-    Check "$name`: allowed websites open" 30 { Shows 'Real school.test' }
+    # The page in front before this is the allowed one, so the other goes first.
     Open "http://other.test:$port/"
     Check "$name`: others are blocked" 20 { Shows 'other.test is blocked' }
+    Open "http://school.test:$port/"
+    Check "$name`: allowed websites open" 30 { Shows 'Real school.test' }
     Start-Sleep 40
-    Check "$name`: Firefox stays open" 1 { Shows 'other.test is blocked' }
+    Check "$name`: Firefox stays open" 1 { Shows 'Real school.test' }
 }
 $installed = Join-Path $env:ProgramFiles 'FocusGuard'
 Check 'Before the updates Firefox is using FocusGuard' 20 { Links }
