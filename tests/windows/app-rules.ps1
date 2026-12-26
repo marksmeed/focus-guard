@@ -146,7 +146,19 @@ function Service-Share([int] $seconds) {
 $baseline = Service-Share 45
 $many = 1..50 | ForEach-Object { $dir = "$root\Many\M$_"; New-Item -ItemType Directory -Force $dir | Out-Null; Copy-Item "$env:WINDIR\System32\ping.exe" "$dir\many.exe"; "$dir\many.exe" }
 foreach ($path in $many) { Send @{ command = 'setAppGroup'; exePath = $path; group = 'Blocked' } | Out-Null }
-$open = $many | ForEach-Object { Start-Process $_ -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru }
+# Started one by one while the first are already being closed and listed. An app that isn't on the list yet must
+# start whatever Windows is doing with the list at that moment, and so must an app with no rule.
+$open = @(); $odd = @(); $freeFailed = @()
+foreach ($path in $many) {
+    $kept = $null
+    $code = Try-Start $path -Keep
+    if ($code -ne 0) { $odd += "$(Split-Path (Split-Path $path) -Leaf): $code"; Start-Sleep -Milliseconds 300; $code = Try-Start $path -Keep }
+    if ($kept) { $open += $kept }
+    $code = Try-Start $free
+    if ($code -ne 0) { $freeFailed += $code }
+}
+Check 'fifty: each starts at the first try before it is listed' ($odd.Count -eq 0) "Windows' error numbers: $($odd -join ', ')"
+Check 'fifty: an app with no rule starts every time meanwhile' ($freeFailed.Count -eq 0) "$($freeFailed.Count) of 50 failed: $($freeFailed -join ', ')"
 $clock = [Diagnostics.Stopwatch]::StartNew()
 while (@($open | Where-Object { -not $_.HasExited }).Count -gt 0 -and $clock.Elapsed.TotalSeconds -lt 150) { Start-Sleep -Milliseconds 500 }
 Check 'fifty: all are closed' (@($open | Where-Object { -not $_.HasExited }).Count -eq 0) "$(@($open | Where-Object { -not $_.HasExited }).Count) still open"
