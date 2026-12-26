@@ -23,10 +23,10 @@ public static class SelfCheck
         (Icon, "Icon by the clock is running"), (Rules, "Website rules are in place"), (Website, "Can reach focusguard.uk"), (Updates, "Can look for updates"),
     };
 
-    /// <summary>A line for each thing that was tried.</summary>
+    /// <summary>A line for each thing that was tried, with what is wrong first.</summary>
     public static List<(string Name, bool Ok, string Said)> Lines(SelfCheckResult result) =>
         Names.Select(n => (n.Name, Item: result.Items.FirstOrDefault(i => i.Id == n.Id))).Where(l => l.Item?.Ok is not null)
-            .Select(l => (l.Name, l.Item!.Ok!.Value, l.Item.Ok.Value ? "Yes" : l.Item.Note ?? "No")).ToList();
+            .Select(l => (l.Name, l.Item!.Ok!.Value, l.Item.Ok.Value ? "Yes" : l.Item.Note ?? "No")).OrderBy(l => l.Item2).ToList();
 
     public static string Summary(SelfCheckResult? result)
     {
