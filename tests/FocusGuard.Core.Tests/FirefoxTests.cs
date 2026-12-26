@@ -279,9 +279,9 @@ public class FirefoxTests
     public void OnlySignedExtensionsUnlessItIsATest()
     {
         bool Signed((string Key, string Name, object Value) s) => s.Key.EndsWith("xpinstall.signatures.required");
-        Assert.Contains(FirefoxRules.Settings("/x"), s => Signed(s) && s is { Name: "Value", Value: 1 });
-        Assert.Contains(FirefoxRules.Settings("/x"), s => Signed(s) && s is { Name: "Status", Value: "locked" });
-        Assert.DoesNotContain(FirefoxRules.Settings("/x", signedOnly: false), Signed);
+        Assert.Contains(FirefoxRules.Settings(AppContext.BaseDirectory), s => Signed(s) && s is { Name: "Value", Value: 1 });
+        Assert.Contains(FirefoxRules.Settings(AppContext.BaseDirectory), s => Signed(s) && s is { Name: "Status", Value: "locked" });
+        Assert.DoesNotContain(FirefoxRules.Settings(AppContext.BaseDirectory, signedOnly: false), Signed);
     }
 
     // ---------- What comes with the program ----------
