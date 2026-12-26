@@ -63,7 +63,7 @@ internal static class PcFactsReader
             if (name.Length == 0) continue;
             if (name.Length > LongestName) name = name.Substring(0, LongestName);
             product.GetProductState(out var state);
-            found.Add((name, state switch { 0 => "on", 1 => "off", 2 => "paused", 3 => "out of date", _ => null }));
+            found.Add((name, state switch { 0 => "on", 1 => "off", 2 => "paused", 3 => "expired", _ => null }));
         }
         return found;
     }

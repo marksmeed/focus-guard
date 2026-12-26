@@ -478,9 +478,10 @@ internal sealed class Installer
 
     private static string Advice => $" {AntivirusHere() ?? "Security software"} can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
 
-    /// <summary>The antivirus on this PC by the name it gives Windows, leaving out Windows' own. Only for a message.</summary>
+    /// <summary>The antivirus on this PC by the name it gives Windows, leaving out Windows' own, and one that is on first. Only for a message.</summary>
     private static string? AntivirusHere() =>
-        PcFactsReader.Antivirus()?.Select(a => a.Name).FirstOrDefault(n => n.IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0);
+        PcFactsReader.Antivirus()?.Where(a => a.Name.IndexOf("Defender", StringComparison.OrdinalIgnoreCase) < 0)
+            .OrderBy(a => a.State == "on" ? 0 : 1).Select(a => a.Name).FirstOrDefault();
 
     private static string Names(UpdateFiles.BlockedException blocked) =>
         string.Join(", ", blocked.Files.Take(3).Select(f => Path.GetFileName(f)));
