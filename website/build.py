@@ -3,7 +3,11 @@
 import hashlib, json, pathlib, shutil
 
 SITE = "https://focusguard.uk"
-UPDATED = "2026-12-23"  # Change this when the wording changes; it goes in sitemap.xml.
+UPDATED = "2026-12-26"  # Change this when the wording changes; it goes in sitemap.xml.
+OWNER = "Mark Smeed"
+FIRST_YEAR = "2026"  # When FocusGuard was first published. Later years are added from UPDATED, as in 2026–2027.
+YEARS = FIRST_YEAR if UPDATED[:4] == FIRST_YEAR else f"{FIRST_YEAR}–{UPDATED[:4]}"
+REPO = "https://github.com/marksmeed/focus-guard"
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
@@ -61,7 +65,10 @@ FACTS = json.dumps({
     "downloadUrl": SITE + "/download.html",
     "inLanguage": "en-GB",
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"},
-    "author": {"@type": "Person", "name": "Mark Smeed"},
+    "author": {"@type": "Person", "name": OWNER},
+    "copyrightHolder": {"@type": "Person", "name": OWNER},
+    "copyrightYear": int(FIRST_YEAR),
+    "license": REPO + "/blob/main/LICENSE",
 }, indent=1)
 
 # A changed file gets a new address, so returning visitors don't see new pages with the old styles their browser kept.
@@ -104,6 +111,7 @@ def page(file, title, desc, body):
 <div class="top"><a class="brand" href="/">{SHIELD}FocusGuard</a>
 <nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/contact.html">Contact</a><a href="/donate.html">Support FocusGuard</a></nav></div>
 <div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="/contact.html">Contact me</a></div>
+<p class="legal">© {YEARS} {OWNER}. FocusGuard is open source, and you are welcome to use it under the GPL-3.0 licence. <a href="/copyright.html">More about copyright</a></p>
 </div></footer>
 </body>
 </html>
@@ -370,6 +378,23 @@ CONTACT = '''
 </div></section>
 '''
 
+COPYRIGHT = f'''
+<div class="page-head"><div class="wrap"><h1>Copyright and licence</h1><p>© {YEARS} {OWNER}</p></div></div>
+<section><div class="wrap prose">
+  <h2>Who owns FocusGuard?</h2>
+  <p>I do. I’m {OWNER}, and the copyright in FocusGuard, and in the words and design of this website, belongs to me. That said, I would like other families to get some use out of it, so I have made it open source.</p>
+  <h2>Can I use, copy or change FocusGuard?</h2>
+  <p>Yes, please do. FocusGuard is free software under the <a href="{REPO}/blob/main/LICENSE">GNU General Public License, version 3</a>, which is usually shortened to GPL-3.0. You can use it, give copies to other people and change it to suit yourself. The <a href="{REPO}">source code is on GitHub</a>, along with the files for this website.</p>
+  <p>If you pass on a copy, or your own version of it, the licence asks you to keep the copyright notice and the licence with it. You also need to make your source code available under the same licence, so that the next person can do the same.</p>
+  <p>As with most free software, FocusGuard comes without a warranty, and the licence explains what that means.</p>
+  <h2>Which parts belong to other people?</h2>
+  <p>The ready-made website groups use lists from the <a href="https://www.ipfire.org/dbl/">IPFire Domain Blocklist</a>, which is © the IPFire Team and shared under the <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0 licence</a>. FocusGuard also uses some smaller pieces made by other people, such as the <a href="{REPO}/tree/main/phone/vendor">lettering and the QR code reader in the parent app</a>, and each of those has a licence of its own.</p>
+  <p>Windows, Chrome, iPhone, Android and the other product names on this website are trade marks of the companies that own them. I only mention them to explain what FocusGuard works with, and those companies have nothing to do with FocusGuard.</p>
+  <h2>What if I have a question about copyright?</h2>
+  <p>Please do <a href="/contact.html">send me a message</a>. If you think I have used something of yours without permission, I would like to know, so that I can put it right.</p>
+</div></section>
+'''
+
 PAGES = [
     ("index.html", "FocusGuard UK: free parental control app for Windows", "FocusGuard is a free parental control app for Windows that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
@@ -380,6 +405,7 @@ PAGES = [
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
     ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),
     ("help.html", "FocusGuard help", "Help with a forgotten PIN, removing FocusGuard, administrator accounts, daily limits, VPNs and Windows warnings.", HELP),
+    ("copyright.html", "FocusGuard copyright and licence", f"FocusGuard is © {OWNER}, and free to use, share and change under the GPL-3.0 licence. See what that means, and which parts belong to others.", COPYRIGHT),
 ]
 
 if __name__ == "__main__":
