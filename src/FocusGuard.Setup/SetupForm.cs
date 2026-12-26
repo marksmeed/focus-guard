@@ -745,6 +745,16 @@ internal sealed class SetupForm : Form
         _progress.Value = Math.Min(95, 100 * index / Math.Max(1, _checklist.Count) + 5);
     }
 
+    /// <summary>What the last page says after a removal.</summary>
+    internal static string Removed(List<string> notDeleted, bool settingsLeft, bool keep)
+    {
+        var left = settingsLeft ? " Windows wouldn’t delete a copy of its settings, so if you install FocusGuard again, it asks for the PIN you have now." : "";
+        if (notDeleted.Count > 0)
+            return $"FocusGuard has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", notDeleted)}. Restart the PC, then delete {(notDeleted.Count == 1 ? "that folder" : "those folders")} yourself.{left}";
+        if (settingsLeft) return "FocusGuard has been removed." + left;
+        return keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed.";
+    }
+
     private async Task RunAsync()
     {
         ShowPage(Page.Working);
@@ -771,12 +781,7 @@ internal sealed class SetupForm : Form
                     ? CheckRow.State.Failed : CheckRow.State.Done;
             _progress.Value = 100;
             _failed = false;
-            var left = installer.SettingsLeft ? " Windows wouldn’t delete a copy of its settings, so if you install FocusGuard again, it asks for the PIN you have now." : "";
-            _resultText = removing
-                ? installer.NotDeleted.Count > 0
-                    ? $"FocusGuard has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", installer.NotDeleted)}. Restart the PC, then delete {(installer.NotDeleted.Count == 1 ? "that folder" : "those folders")} yourself.{left}"
-                    : installer.SettingsLeft ? "FocusGuard has been removed." + left
-                    : keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed."
+            _resultText = removing ? Removed(installer.NotDeleted, installer.SettingsLeft, keep)
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
                 : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."
