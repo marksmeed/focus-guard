@@ -41,11 +41,11 @@ internal sealed class ActivityList : UserControl
     /// <summary>Says whether an entry has a setting to open. Those get an arrow, and can be pressed.</summary>
     public Func<ActivityEntry, bool> CanOpen { get; set; } = _ => false;
 
-    private const int UndoWidth = 64;
+    private static readonly int UndoWidth = Px(64);
     /// <summary>Kept free on every row, so the times stay in line.</summary>
-    private const int ArrowWidth = 20;
-    private const int RowHeight = 52;
-    private const int DayHeight = 34;
+    private static readonly int ArrowWidth = Px(20);
+    private static readonly int RowHeight = Px(52);
+    private static readonly int DayHeight = Px(34);
 
     private readonly VScrollBar _scroll = new() { Dock = DockStyle.Right, SmallChange = RowHeight };
     private List<(DateTime? Day, ActivityEntry? Entry, int Count)> _rows = new();
@@ -145,9 +145,9 @@ internal sealed class ActivityList : UserControl
     /// <summary>"Undo", or for a website that FocusGuard put in a group, what the parent says about it.</summary>
     private static string UndoText(ActivityEntry entry) => entry.NotThis ?? "Undo";
 
-    private static int UndoWidthOf(ActivityEntry entry) => entry.NotThis is { } text ? TextRenderer.MeasureText(text, Theme.Body).Width + 20 : UndoWidth;
+    private static int UndoWidthOf(ActivityEntry entry) => entry.NotThis is { } text ? TextRenderer.MeasureText(text, Theme.Body).Width + Px(20) : UndoWidth;
 
-    private Rectangle UndoArea(ActivityEntry entry, int top) => new(ContentWidth - 76 - ArrowWidth - UndoWidthOf(entry), top + (RowHeight - 28) / 2, UndoWidthOf(entry), 28);
+    private Rectangle UndoArea(ActivityEntry entry, int top) => new(ContentWidth - Px(76) - ArrowWidth - UndoWidthOf(entry), top + (RowHeight - Px(28)) / 2, UndoWidthOf(entry), Px(28));
 
     private ActivityEntry? UndoAt(Point at) => EntryAt(at.Y) is { Entry.CanUndo: true } row && UndoArea(row.Entry, row.Top).Contains(at) ? row.Entry : null;
 
@@ -194,7 +194,7 @@ internal sealed class ActivityList : UserControl
     }
 
     /// <summary>The room for an entry's words, between its picture and its time.</summary>
-    private int TextWidth(ActivityEntry entry) => ContentWidth - 60 - 60 - 16 - ArrowWidth - (entry.CanUndo ? UndoWidthOf(entry) + 8 : 0);
+    private int TextWidth(ActivityEntry entry) => ContentWidth - Px(60 + 60 + 16) - ArrowWidth - (entry.CanUndo ? UndoWidthOf(entry) + Px(8) : 0);
 
     private static string DayText(DateTime d) =>
         d == DateTime.Today ? "Today" : d == DateTime.Today.AddDays(-1) ? "Yesterday" : d.ToString("dddd d MMMM");
@@ -224,9 +224,9 @@ internal sealed class ActivityList : UserControl
         if (_rows.Count == 0)
         {
             if (_filter == ActivityFilter.All || _entries.Count == 0)
-                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Clock, _emptyTitle, _emptyText);
+                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, Px(240))), Theme.Glyph.Clock, _emptyTitle, _emptyText);
             else
-                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, 240)), Theme.Glyph.Check, "Nothing of this kind",
+                EmptyState.Draw(g, new Rectangle(0, 0, ContentWidth, Math.Max(Height, Px(240))), Theme.Glyph.Check, "Nothing of this kind",
                     "Nothing in the last 30 days. Choose All to see everything.");
             return;
         }
@@ -243,7 +243,7 @@ internal sealed class ActivityList : UserControl
             if (day is { } d)
             {
                 using (var bg = new SolidBrush(Theme.WindowBg)) g.FillRectangle(bg, 0, y, ContentWidth, h);
-                TextRenderer.DrawText(g, DayText(d), Theme.BodyBold, new Rectangle(16, y, ContentWidth - 32, h), Theme.TextSecondary,
+                TextRenderer.DrawText(g, DayText(d), Theme.BodyBold, new Rectangle(Px(16), y, ContentWidth - Px(32), h), Theme.TextSecondary,
                     TextFormatFlags.Left | TextFormatFlags.VerticalCenter);
             }
             else if (entry is not null)
@@ -251,25 +251,25 @@ internal sealed class ActivityList : UserControl
                 var look = Look(entry.Kind);
                 if (ReferenceEquals(entry, _over))
                     using (var bg = new SolidBrush(Theme.WindowBg)) g.FillRectangle(bg, 0, y, ContentWidth, h - 1);
-                var circle = new Rectangle(16, y + (h - 32) / 2, 32, 32);
+                var circle = new Rectangle(Px(16), y + (h - Px(32)) / 2, Px(32), Px(32));
                 g.SmoothingMode = SmoothingMode.AntiAlias;
                 using (var bg = new SolidBrush(look.Back)) g.FillEllipse(bg, circle);
                 TextRenderer.DrawText(g, look.Glyph, iconFont, circle, look.Fore, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
 
                 var time = entry.At.LocalDateTime.ToString("HH:mm");
-                var timeW = 60;
-                var textX = 60;
+                var timeW = Px(60);
+                var textX = Px(60);
                 var textW = TextWidth(entry);
                 var what = look.Verb.Length == 0 ? entry.ItemName : $"{look.Verb}: {entry.ItemName}";
-                TextRenderer.DrawText(g, times > 1 ? $"{what} ({times} times)" : what, Theme.BodyBold, new Rectangle(textX, y + 6, textW, 22), Theme.Text,
+                TextRenderer.DrawText(g, times > 1 ? $"{what} ({times} times)" : what, Theme.BodyBold, new Rectangle(textX, y + Px(6), textW, Px(22)), Theme.Text,
                     TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
                 if (!string.IsNullOrEmpty(entry.Detail))
-                    TextRenderer.DrawText(g, entry.Detail, Theme.Hint, new Rectangle(textX, y + 28, textW, 18), Theme.TextSecondary,
+                    TextRenderer.DrawText(g, entry.Detail, Theme.Hint, new Rectangle(textX, y + Px(28), textW, Px(18)), Theme.TextSecondary,
                         TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
-                TextRenderer.DrawText(g, time, Theme.Body, new Rectangle(ContentWidth - timeW - 16 - ArrowWidth, y, timeW, h), Theme.TextSecondary,
+                TextRenderer.DrawText(g, time, Theme.Body, new Rectangle(ContentWidth - timeW - Px(16) - ArrowWidth, y, timeW, h), Theme.TextSecondary,
                     TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
                 if (CanOpen(entry))
-                    TextRenderer.DrawText(g, Theme.Glyph.ChevronRight, arrowFont, new Rectangle(ContentWidth - 16 - ArrowWidth, y, ArrowWidth, h), Theme.TextSecondary,
+                    TextRenderer.DrawText(g, Theme.Glyph.ChevronRight, arrowFont, new Rectangle(ContentWidth - Px(16) - ArrowWidth, y, ArrowWidth, h), Theme.TextSecondary,
                         TextFormatFlags.Right | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
                 if (entry.CanUndo)
                 {
@@ -278,7 +278,7 @@ internal sealed class ActivityList : UserControl
                     TextRenderer.DrawText(g, UndoText(entry), Theme.Body, undo, Theme.Accent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
                 }
                 var next = i + 1 < _rows.Count ? _rows[i + 1] : default;
-                if (next.Entry is not null) g.DrawLine(line, textX, y + h - 1, ContentWidth - 16, y + h - 1);
+                if (next.Entry is not null) g.DrawLine(line, textX, y + h - 1, ContentWidth - Px(16), y + h - 1);
             }
             y += h;
         }

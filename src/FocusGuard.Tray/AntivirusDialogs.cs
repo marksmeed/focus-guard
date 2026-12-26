@@ -12,7 +12,7 @@ internal sealed class AntivirusDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         Body.Controls.Add(UninstallDialog.Line("FocusGuard can’t do this for you. It takes about two minutes.", Theme.Body, Theme.TextSecondary, Wide - 48));
-        var steps = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Color.White, Margin = new Padding(0, 0, 0, 4) };
+        var steps = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Color.White, Margin = PxPad(0, 0, 0, 4) };
         steps.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         steps.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         for (var i = 0; i < product.Steps.Length; i++)
@@ -21,7 +21,7 @@ internal sealed class AntivirusDialog : StyledDialog
             steps.Controls.Add(UninstallDialog.Line(product.Steps[i], Theme.Body, Theme.Text, Wide - 48 - 32), 1, i);
         }
         Body.Controls.Add(steps);
-        var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = new Padding(12, 10, 12, 2), Margin = new Padding(0, 2, 0, 10), MinimumSize = new Size(Wide - 48, 0) };
+        var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = PxPad(12, 10, 12, 2), Margin = PxPad(0, 2, 0, 10), MinimumSize = PxSize(Wide - 48, 0) };
         warning.Controls.Add(UninstallDialog.Line("Use a password your child doesn’t know, not your FocusGuard PIN.", Theme.Body, Theme.Text, Wide - 80));
         if (product.Note is { } note) warning.Controls.Add(UninstallDialog.Line(note, Theme.Body, Theme.Text, Wide - 80));
         Body.Controls.Add(warning);

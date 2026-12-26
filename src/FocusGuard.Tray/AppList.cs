@@ -28,12 +28,12 @@ internal enum NewKind { None, Suggested, Others }
 /// </summary>
 internal sealed class AppList : UserControl
 {
-    private const int PlainRow = 48;
+    private static readonly int PlainRow = Px(48);
     /// <summary>With two lines for what the program does.</summary>
-    private const int TallRow = 64;
-    private const int CheckSize = 18;
-    private const int PillWidth = 170;
-    private const int MenuWidth = 40;
+    private static readonly int TallRow = Px(64);
+    internal static readonly int CheckSize = Px(18);
+    private static readonly int PillWidth = Px(170);
+    private static readonly int MenuWidth = Px(40);
 
     private int RowHeight => Explain == NewKind.Suggested ? TallRow : PlainRow;
 
@@ -207,11 +207,11 @@ internal sealed class AppList : UserControl
     /// <summary>A small round status dot for the menu, in the pill's colour.</summary>
     private static Bitmap Dot(Color colour)
     {
-        var bmp = new Bitmap(16, 16);
+        var bmp = new Bitmap(Px(16), Px(16));
         using var g = Graphics.FromImage(bmp);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         using var b = new SolidBrush(colour);
-        g.FillEllipse(b, 3, 3, 10, 10);
+        g.FillEllipse(b, Px(3), Px(3), Px(10), Px(10));
         return bmp;
     }
 
@@ -249,11 +249,11 @@ internal sealed class AppList : UserControl
     }
 
     private Rectangle RowBounds(int i) => new(0, i * RowHeight - _scroll.Value, ContentWidth, RowHeight);
-    private static Rectangle CheckBounds(Rectangle row) => new(row.X + 16, row.Y + (row.Height - CheckSize) / 2, CheckSize, CheckSize);
-    private Rectangle MenuBounds(Rectangle row) => new(row.Right - MenuWidth - 8, row.Y + (row.Height - 32) / 2, MenuWidth, 32);
-    private Rectangle PillBounds(Rectangle row) => new(row.Right - MenuWidth - 16 - PillWidth, row.Y, PillWidth, RowHeight);
-    private int IconLeft => InsideGroup ? 16 : 48;
-    private Rectangle TextBounds(Rectangle row) => new(row.X + IconLeft + 44, row.Y, PillBounds(row).X - row.X - IconLeft - 52, row.Height);
+    private static Rectangle CheckBounds(Rectangle row) => new(row.X + Px(16), row.Y + (row.Height - CheckSize) / 2, CheckSize, CheckSize);
+    private Rectangle MenuBounds(Rectangle row) => new(row.Right - MenuWidth - Px(8), row.Y + (row.Height - Px(32)) / 2, MenuWidth, Px(32));
+    private Rectangle PillBounds(Rectangle row) => new(row.Right - MenuWidth - Px(16) - PillWidth, row.Y, PillWidth, RowHeight);
+    private int IconLeft => Px(InsideGroup ? 16 : 48);
+    private Rectangle TextBounds(Rectangle row) => new(row.X + IconLeft + Px(44), row.Y, PillBounds(row).X - row.X - IconLeft - Px(52), row.Height);
 
     /// <summary>"See what's in it", straight after the small line of a ready-made group. Empty for any other row.</summary>
     private Rectangle LookBounds(Rectangle row, SeenApp app)
@@ -262,7 +262,7 @@ internal sealed class AppList : UserControl
         int Wide(string text) => TextRenderer.MeasureText(text, Theme.Hint, Size.Empty, TextFormatFlags.NoPrefix).Width;
         var text = TextBounds(row);
         var width = Wide(LookText);
-        return new(text.X + Math.Max(0, Math.Min(Wide(SubFor(app)), text.Width - width)), row.Y + 27, width, row.Height - 32);
+        return new(text.X + Math.Max(0, Math.Min(Wide(SubFor(app)), text.Width - width)), row.Y + Px(27), width, row.Height - Px(32));
     }
 
     protected override void OnMouseMove(MouseEventArgs e)
@@ -308,7 +308,7 @@ internal sealed class AppList : UserControl
         if (InsideGroup || e.Button == MouseButtons.Right || MenuBounds(row).Contains(e.Location) || PillBounds(row).Contains(e.Location))
         {
             PrepareMenu(app);
-            var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - 4);
+            var at = e.Button == MouseButtons.Right ? e.Location : new Point(MenuBounds(row).Right - _menu.Width, row.Bottom - Px(4));
             _menu.Show(this, at);
             return;
         }
@@ -429,7 +429,7 @@ internal sealed class AppList : UserControl
         g.Clear(BackColor);
         if (_apps.Count == 0)
         {
-            TextRenderer.DrawText(g, EmptyText ?? (Websites ? "No websites match." : "No apps match."), Theme.Body, new Rectangle(0, 0, ContentWidth, 80), Theme.TextSecondary,
+            TextRenderer.DrawText(g, EmptyText ?? (Websites ? "No websites match." : "No apps match."), Theme.Body, new Rectangle(0, 0, ContentWidth, Px(80)), Theme.TextSecondary,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
             return;
         }
@@ -445,38 +445,38 @@ internal sealed class AppList : UserControl
             if (isChecked || i == _hover)
                 using (var hb = new SolidBrush(isChecked ? Color.FromArgb(236, 247, 245) : Theme.WindowBg))
                     g.FillRectangle(hb, row);
-            if (i < _apps.Count - 1) g.DrawLine(linePen, row.X + 16, row.Bottom - 1, row.Right - 16, row.Bottom - 1);
+            if (i < _apps.Count - 1) g.DrawLine(linePen, row.X + Px(16), row.Bottom - 1, row.Right - Px(16), row.Bottom - 1);
 
             if (CanTick(app)) DrawCheck(g, CheckBounds(row), isChecked ? CheckState.Checked : CheckState.Unchecked);
 
             var icon = AppIcons.Soon(app.Path, NameOf(app), this);
             g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-            g.DrawImage(icon, row.X + IconLeft, row.Y + (RowHeight - 32) / 2, 32, 32);
+            g.DrawImage(icon, row.X + IconLeft, row.Y + (RowHeight - Px(32)) / 2, Px(32), Px(32));
 
             var (textX, textW) = (TextBounds(row).X, TextBounds(row).Width);
             var name = NameOf(app);
             var isGame = app.GroupId == "games";
             if (SiteListGroups.FromId(app.Path) is not null) isGame = false;
-            var tagW = isGame ? 48 : 0;
+            var tagW = isGame ? Px(48) : 0;
             var nameW = Math.Min(textW - tagW, TextRenderer.MeasureText(g, name, Theme.BodyBold, Size.Empty, TextFormatFlags.NoPrefix).Width + 2);
-            TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(textX, row.Y + 5, Math.Max(20, nameW), 22), Theme.Text,
+            TextRenderer.DrawText(g, name, Theme.BodyBold, new Rectangle(textX, row.Y + Px(5), Math.Max(Px(20), nameW), Px(22)), Theme.Text,
                 TextFormatFlags.Left | TextFormatFlags.Bottom | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
             if (isGame)
-                Theme.DrawPill(g, new Rectangle(textX + nameW + 6, row.Y + 9, 42, 18), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
+                Theme.DrawPill(g, new Rectangle(textX + nameW + Px(6), row.Y + Px(9), Px(42), Px(18)), Theme.TextSecondary, Theme.NeutralBg, "Game", Theme.Hint);
             var look = LookBounds(row, app);
             if (look.Width > 0) TextRenderer.DrawText(g, LookText, Theme.Hint, look, Theme.Accent, TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.NoPrefix);
-            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + 27, look.Width > 0 ? look.X - textX : textW, row.Height - 32), Theme.TextSecondary,
+            TextRenderer.DrawText(g, SubFor(app), Theme.Hint, new Rectangle(textX, row.Y + Px(27), look.Width > 0 ? look.X - textX : textW, row.Height - Px(32)), Theme.TextSecondary,
                 TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix | (Explain == NewKind.Suggested ? TextFormatFlags.WordBreak : 0));
 
             var (fore, back, text, dashed) = PillFor(app);
-            Theme.DrawPill(g, Rectangle.Inflate(PillBounds(row), 0, -10), fore, back, text, Theme.Hint, dashed);
+            Theme.DrawPill(g, Rectangle.Inflate(PillBounds(row), 0, -Px(10)), fore, back, text, Theme.Hint, dashed);
             if (!CanChoose(app)) continue;
 
             var menu = MenuBounds(row);
             if (i == _hover)
             {
                 g.SmoothingMode = SmoothingMode.AntiAlias;
-                using var path = Theme.Rounded(menu, 6);
+                using var path = Theme.Rounded(menu, Px(6));
                 using var pen = new Pen(Theme.Border);
                 using var white = new SolidBrush(Color.White);
                 g.FillPath(white, path);
@@ -491,13 +491,13 @@ internal sealed class AppList : UserControl
     internal static void DrawCheck(Graphics g, Rectangle r, CheckState state)
     {
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using var path = Theme.Rounded(r, 4);
+        using var path = Theme.Rounded(r, Px(4));
         if (state == CheckState.Indeterminate)
         {
             using var fill = new SolidBrush(Theme.Accent);
             g.FillPath(fill, path);
-            using var dash = new Pen(Color.White, 2f);
-            g.DrawLine(dash, r.X + 5, r.Y + r.Height / 2f, r.Right - 5, r.Y + r.Height / 2f);
+            using var dash = new Pen(Color.White, 2f * Zoom);
+            g.DrawLine(dash, r.X + Px(5), r.Y + r.Height / 2f, r.Right - Px(5), r.Y + r.Height / 2f);
         }
         else if (state == CheckState.Checked)
         {
@@ -509,7 +509,7 @@ internal sealed class AppList : UserControl
         else
         {
             using var white = new SolidBrush(Color.White);
-            using var pen = new Pen(Color.FromArgb(148, 163, 163), 1.5f);
+            using var pen = new Pen(Color.FromArgb(148, 163, 163), 1.5f * Zoom);
             g.FillPath(white, path);
             g.DrawPath(pen, path);
         }
@@ -525,7 +525,7 @@ internal sealed class SelectAllHeader : Control
     {
         _list = list;
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-        Height = 40;
+        Height = Px(40);
         BackColor = Theme.CardBg;
         Cursor = Cursors.Hand;
         AccessibleName = "Select all";
@@ -544,10 +544,10 @@ internal sealed class SelectAllHeader : Control
     {
         var g = e.Graphics;
         g.Clear(BackColor);
-        var box = new Rectangle(16, (Height - 18) / 2, 18, 18);
+        var box = new Rectangle(Px(16), (Height - AppList.CheckSize) / 2, AppList.CheckSize, AppList.CheckSize);
         AppList.DrawCheck(g, box, _list.ShownCount == 0 ? CheckState.Unchecked : _list.AllState);
         var text = _list.ShownCount == 0 ? "Select all" : $"Select all ({_list.ShownCount})";
-        TextRenderer.DrawText(g, text, Theme.BodyBold, new Rectangle(48, 0, Width - 56, Height), Theme.Text,
+        TextRenderer.DrawText(g, text, Theme.BodyBold, new Rectangle(Px(48), 0, Width - Px(56), Height), Theme.Text,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         using var pen = new Pen(Theme.Border);
         g.DrawLine(pen, 0, Height - 1, Width, Height - 1);
