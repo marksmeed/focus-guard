@@ -403,7 +403,9 @@ internal static class Program
         form.Size = size;
         SaveWindow("activity-sign-ins", form, check: false);
         // Names long enough to need a second line.
-        form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" } });
+        form.ShowStatus(status with { StopStartupApps = true, StartupStopped = new() { "Steam", "Discord", "Epic Games Launcher", "Battle.net Update Agent for Windows", "Spotify" },
+            StopAppsOpening = true });
+        form.ShowAppRulesNote(AppRulesWords.Working(new[] { "Roblox", "Steam" }));
         showPage.Invoke(form, new object[] { "handling" });
         Save("handling");
         Check("handling", pages["handling"]);

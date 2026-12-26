@@ -7,6 +7,7 @@ using FocusGuard.Service;
 // It also has admin commands used by the installers:
 //   FocusGuard.Service.exe set-pin <new> [current]
 //   FocusGuard.Service.exe init-config
+//   FocusGuard.Service.exe clear-app-rules        (as administrator: takes the list of apps not to open out of Windows)
 //   FocusGuard.Service.exe remove-website-rules   (for uninstalling: also lets stopped apps start with the PC again)
 // one that Firefox starts, as the person using it, to ask about websites (see FirefoxLink):
 //   FocusGuard.Service.exe <path of firefox-link.json> <extension id>
@@ -38,6 +39,8 @@ if (args.Length > 0 && args[0] == "check-process" && OperatingSystem.IsWindows()
     return CliCommands.CheckProcess(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWindows())
     return CliCommands.RemoveWebsiteRules();
+if (args.Length > 0 && args[0] == "clear-app-rules" && OperatingSystem.IsWindows())
+    return CliCommands.ClearAppRules(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "health-check" && OperatingSystem.IsWindows())
     return HealthTask.Run();
 if (args.Length > 0 && args[0] == "startup-check" && OperatingSystem.IsWindows())
@@ -80,6 +83,12 @@ if (role.IsEnforcer)
     builder.Services.AddHostedService<SiteLookService>();
     builder.Services.AddHostedService<SiteLookUpService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<StartupAppsService>();
+    builder.Services.AddSingleton<RefusedApps>();
+    if (OperatingSystem.IsWindows())
+    {
+        builder.Services.AddSingleton<AppRulesService>();
+        builder.Services.AddHostedService(sp => sp.GetRequiredService<AppRulesService>());
+    }
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SignInService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<AntivirusService>();
