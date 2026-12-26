@@ -123,6 +123,7 @@ NewProfile
 Open "http://school.test:$port/"
 Start-Sleep 5
 Check 'Firefox stays blocked until a parent allows it' 40 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+Check 'Firefox did start, and was closed' 10 { (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -match 'Firefox' -and $_.kind -eq 'Blocked' } }
 Send @{ command = 'setAppGroup'; exePath = $Firefox; group = 'Always' } | Out-Null
 Start-Sleep 3
 
@@ -144,8 +145,10 @@ Check 'A website on no list is blocked' 20 { Shows 'other.test is blocked' }
 Start-Sleep 2; Shot 'blocked'
 Check 'It is on the parent''s list' 20 { (Status).sites | Where-Object site -eq 'other.test' }
 Check 'It is on the Activity page' 20 { (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'other.test' -and $_.kind -eq 'Blocked' } }
+CloseFirefox
 Open "http://other.test:$port/" @('-private-window')
-Check 'It is blocked in a private window too' 30 { Get-Process firefox | Where-Object MainWindowTitle -match 'other.test is blocked' }
+Check 'It is blocked in a private window too' 40 { (Title) -match 'other.test is blocked.*Private' }
+Write-Host "      window: $(Title)"
 CloseFirefox
 
 Open "http://video.test:$port/"
