@@ -196,6 +196,8 @@ internal static class PlanPage
         }
         var page = new ScrollingPage { Dock = DockStyle.Fill, BackColor = Theme.WindowBg };
         page.Controls.Add(rows);
+        // Words that take another line make the cards taller while Windows is still placing them, so it measures the page again afterwards.
+        rows.SizeChanged += (_, _) => { if (page.IsHandleCreated) page.BeginInvoke(() => { if (!page.IsDisposed) page.PerformLayout(); }); };
         return page;
     }
 
