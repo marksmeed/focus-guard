@@ -383,7 +383,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SetParentEmail => SetParentEmail(request, now),
         IpcCommands.SaveGroup => SaveGroup(request, now),
         IpcCommands.DeleteGroup => DeleteGroup(request, now),
-        IpcCommands.Activity => new IpcResponse { Ok = true, Activity = _runtime.RecentActivity(now - ActivityLog.KeepFor, 1000) },
+        IpcCommands.Activity => new IpcResponse { Ok = true, Activity = SignInTracker.Newest(_runtime.RecentActivity(now - ActivityLog.KeepFor, 5000), 1000, screens: 300) },
         IpcCommands.AlertsSeen => AlertsSeen(request, now),
         IpcCommands.Antivirus => new IpcResponse { Ok = true, Antivirus = _runtime.AntivirusInfo },
         IpcCommands.PcFacts => new IpcResponse { Ok = true, Windows = PcFactsReader.Windows(), AntivirusNames = _runtime.AntivirusNames() },

@@ -168,7 +168,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public DateTimeOffset Now => TrustedClock.Now;
     public void RelayTime(DateTimeOffset time) => TrustedClock.SetFromServer(time);
     public StatusInfo Status(DateTimeOffset now) => _runtime.BuildStatus(now);
-    public List<ActivityEntry> Activity(DateTimeOffset now) => _runtime.RecentActivity(now.AddDays(-7), 200);
+    public List<ActivityEntry> Activity(DateTimeOffset now) => SignInTracker.Newest(_runtime.RecentActivity(now.AddDays(-7), 1000), 200, screens: 50);
     public List<ActivityEntry> UnseenChanges(DateTimeOffset now) => _runtime.UnseenChanges(now);
     public Weeks? Weeks(DateTimeOffset now) => _runtime.WeeksFor(now);
     public IpcResponse Execute(IpcRequest request, PhoneSummary phone) => _commands.HandleFromPhone(request, phone);
