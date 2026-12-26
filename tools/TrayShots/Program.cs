@@ -878,6 +878,9 @@ internal static class Program
         // Now's words that wrap, all of them: the line under the mode, and the Getting started steps.
         void ModeLineWhole(string name)
         {
+            var page = (Control)typeof(ParentForm).GetField("_nowPage", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            foreach (Control card in page.Controls)
+                if (card.Visible && card.Right > page.ClientSize.Width) CutOff(name, card, page);
             WordsWhole(name, "_statusSub");
             var steps = (Control)typeof(ParentForm).GetField("_gettingStartedSteps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
             foreach (Control step in steps.Controls)

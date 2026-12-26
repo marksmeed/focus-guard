@@ -87,7 +87,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly LinkLabel _gettingStartedHide = new() { Text = "Hide", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.TextSecondary, ActiveLinkColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Top | AnchorStyles.Right };
     private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, BackColor = Theme.CardBg };
     private RowStyle? _gettingStartedRow;
-    private TableLayoutPanel? _nowPage;
+    private PageRows? _nowPage;
     private bool _hasRequests;
     private readonly Panel _gettingStartedHeader = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private string _gettingStartedKey = "";
@@ -425,9 +425,9 @@ internal sealed class ParentForm : ChromeForm
         Text = text, Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 10), BackColor = Color.Transparent,
     };
 
-    private static TableLayoutPanel Rows(params (Control Control, SizeType Type, float Size)[] rows)
+    private static PageRows Rows(params (Control Control, SizeType Type, float Size)[] rows)
     {
-        var t = new TableLayoutPanel { ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
+        var t = new PageRows { ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < rows.Length; i++)
         {
@@ -678,25 +678,11 @@ internal sealed class ParentForm : ChromeForm
     private void FitNowPage()
     {
         if (_nowPage is null) return;
-        if (!_nowPage.AutoScroll) ScrollUpAndDown(_nowPage);
+        if (!_nowPage.AutoScroll) _nowPage.ScrollUpAndDown();
         // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
         var title = _nowPage.GetControlFromPosition(0, 0)!;
         var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height) - Px(12); // The space under the last one can go.
         _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
-        KeepClearOfScrollBar(_nowPage);
-    }
-
-    /// <summary>
-    /// Lets a page scroll up and down only: without this, the room the scroll bar takes makes Windows add a sideways
-    /// one too when the window is made smaller.
-    /// </summary>
-    private static void ScrollUpAndDown(TableLayoutPanel page)
-    {
-        page.HorizontalScroll.Maximum = 0;
-        page.HorizontalScroll.Enabled = false;
-        page.HorizontalScroll.Visible = false;
-        page.AutoScroll = true;
-        page.Layout += (_, _) => KeepClearOfScrollBar(page);
     }
 
     /// <summary>
@@ -706,16 +692,6 @@ internal sealed class ParentForm : ChromeForm
     private static void PlaceAgain(Control? page)
     {
         if (page is { IsHandleCreated: true }) page.BeginInvoke(page.PerformLayout);
-    }
-
-    /// <summary>
-    /// The page's cards stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
-    /// under it.
-    /// </summary>
-    private static void KeepClearOfScrollBar(TableLayoutPanel page)
-    {
-        var right = page.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
-        if (page.Padding.Right != right) page.Padding = new Padding(0, 0, right, 0);
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
@@ -2085,7 +2061,7 @@ internal sealed class ParentForm : ChromeForm
 
         var page = Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, Px(46)), (card, SizeType.Percent, 100));
         // It scrolls on a small screen rather than squashing the chart until its days can't be read.
-        ScrollUpAndDown(page);
+        page.ScrollUpAndDown();
         page.AutoScrollMinSize = PxSize(0, 600);
         return page;
     }
