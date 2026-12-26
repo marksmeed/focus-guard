@@ -222,8 +222,8 @@ public sealed class AppRulesService : BackgroundService
             }
             if (_others)
             {
+                _runtime.AppRulesNote = AppRulesWords.Others; // Said before the list goes, so nobody sees it gone without a reason.
                 TakeAway(ticks);
-                _runtime.AppRulesNote = AppRulesWords.Others;
                 return;
             }
 
