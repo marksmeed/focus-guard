@@ -297,7 +297,7 @@ internal sealed class ParentForm : ChromeForm
     private Control BuildNav()
     {
         // Teal side panel, the same as Setup's: shield and name at the top, then the pages.
-        var nav = _navPanel = new Panel { Dock = DockStyle.Left, Width = Px(200), BackColor = Theme.Accent, Padding = PxPad(10, 8, 10, 12) };
+        var nav = _navPanel = new Panel { Dock = DockStyle.Left, Width = Px(180) + 2 * Px(10), BackColor = Theme.Accent, Padding = PxPad(10, 8, 10, 12) };
         var brand = new Panel { Dock = DockStyle.Top, Height = Px(72), BackColor = Theme.Accent };
         brand.Paint += (_, e) =>
         {
@@ -342,7 +342,7 @@ internal sealed class ParentForm : ChromeForm
         // All the pages fit without scrolling, down to the smallest window.
         list.Resize += (_, _) =>
         {
-            var headingHeight = Math.Clamp(list.ClientSize.Height / 24, 16 * DeviceDpi / 96, 26 * DeviceDpi / 96);
+            var headingHeight = Math.Clamp(list.ClientSize.Height / 24, Px(Zoom > 1 ? 18 : 16), Px(26)); // The words round up to a little more above 100%.
             foreach (var h in headings) (h.Height, h.Margin) = (headingHeight, new Padding(0, h == headings[0] ? 0 : 4 * DeviceDpi / 96, 0, 0));
             var room = list.ClientSize.Height - headings.Sum(h => h.Height + h.Margin.Vertical);
             var height = Math.Clamp(room / _nav.Count - Px(2), 22 * DeviceDpi / 96, 44 * DeviceDpi / 96);
@@ -1466,8 +1466,9 @@ internal sealed class ParentForm : ChromeForm
             {
                 var row = page.RowStyles[page.GetRow(card)];
                 if (row.SizeType != SizeType.Absolute || row.Height == 0 || Words(card) is not { } words) continue;
+                // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
-                var more = Math.Max(0, words.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
+                var more = Math.Max(0, words.PreferredSize.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
                 (added[row], row.Height) = (more, usual + more);
             }
             page.AutoScrollMinSize = new Size(0, Px(height()) + added.Where(a => a.Key.Height > 0).Sum(a => a.Value));
@@ -2029,7 +2030,11 @@ internal sealed class ParentForm : ChromeForm
         _grid.Changed += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         _groupName.TextChanged += (_, _) => { if (_groupName.Focused) _groupDirty = true; UpdateGroupSummary(); };
 
-        return Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, Px(46)), (card, SizeType.Percent, 100));
+        var page = Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, Px(46)), (card, SizeType.Percent, 100));
+        // It scrolls on a small screen rather than squashing the chart until its days can't be read.
+        page.AutoScroll = true;
+        page.AutoScrollMinSize = PxSize(0, 600);
+        return page;
     }
 
     private void ShowGroups(List<AppGroup> groups)
