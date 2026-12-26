@@ -2044,7 +2044,6 @@ internal sealed class ParentForm : ChromeForm
         var info = _groupInfo = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(64), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         info.Controls.Add(_groupSummary);
         info.Controls.Add(_groupApps);
-        info.SizeChanged += (_, _) => FitGroupInfo();
 
         var buttons = new FlowLayoutPanel { Dock = DockStyle.Bottom, Height = Px(44), FlowDirection = FlowDirection.RightToLeft, BackColor = Theme.CardBg, Padding = PxPad(0, 6, 0, 0) };
         var delete = new FlatButton("Delete group", FlatButton.Kind.Danger);
@@ -2062,6 +2061,8 @@ internal sealed class ParentForm : ChromeForm
         card.Controls.Add(buttons);
         card.Controls.Add(presets);
         card.Controls.Add(top);
+        // The card's size, not the lines' own: a height set while the card places them would leave the rest where it was.
+        card.SizeChanged += (_, _) => FitGroupInfo();
 
         _grid.Changed += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         _groupName.TextChanged += (_, _) => { if (_groupName.Focused) _groupDirty = true; UpdateGroupSummary(); };
@@ -2186,9 +2187,9 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.</summary>
     private void FitGroupInfo()
     {
-        if (_groupInfo is not { } info) return;
+        if (_groupInfo is not { Parent: { } card } info) return;
         foreach (var line in new[] { _groupSummary, _groupApps })
-            line.MaximumSize = new Size(Math.Clamp(info.ClientSize.Width - line.Margin.Horizontal, Px(200), Px(640)), 0);
+            line.MaximumSize = new Size(Math.Clamp(card.DisplayRectangle.Width - line.Margin.Horizontal, Px(200), Px(640)), 0);
         info.Height = Math.Max(Px(64), info.Padding.Vertical + _groupSummary.PreferredSize.Height + _groupSummary.Margin.Vertical + _groupApps.PreferredSize.Height + _groupApps.Margin.Vertical);
     }
 
