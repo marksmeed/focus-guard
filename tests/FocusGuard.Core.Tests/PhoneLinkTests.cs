@@ -557,6 +557,7 @@ public class PhoneLinkTests
         Assert.False(backup.Waiting);
         backup.Tell("FocusGuard on SAM-PC", "It can't start.", "start", Afternoon);
         backup.Over("It couldn't start from 16:02 to 17:00.");
+        backup.Over("It couldn't start from 16:02 to 18:30."); // Still running, but it was over at 17:00.
         await backup.StepAsync(Afternoon.AddHours(1), default);
         Assert.Equal("It couldn't start from 16:02 to 17:00.", read(0).GetProperty("body").GetString());
     }

@@ -31,10 +31,11 @@ public sealed class BackupAlert
         _done.Clear();
     }
 
-    /// <summary>The main service runs again. Phones that couldn't be told meanwhile hear that it is over.</summary>
+    /// <summary>The main service runs again. Phones that couldn't be told meanwhile hear that it is over. Only the first call counts,
+    /// because <paramref name="body"/> says when that was.</summary>
     public void Over(string body)
     {
-        if (_news is { } news) _news = news with { Body = body, Over = true };
+        if (_news is { Over: false } news) _news = news with { Body = body, Over = true };
     }
 
     /// <summary>Tries to send what is waiting. Phones that couldn't be told yet are tried again the next time.</summary>
