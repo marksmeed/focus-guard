@@ -75,14 +75,35 @@ public class UpdatesTests
         Assert.True(Updates.ParseManifest(Feed("0.9.6.1", "beta"), beta: true).IsBeta);
         Assert.Throws<InvalidDataException>(() => Updates.ParseManifest(Feed("0.9.6.1", "beta")));
         Assert.Throws<InvalidDataException>(() => Updates.ParseManifest(Feed("0.9.7", null), beta: true));
+        // The number has to fit as well.
+        Assert.Throws<InvalidDataException>(() => Updates.ParseManifest(Feed("0.9.7", "beta"), beta: true));
+        Assert.Throws<InvalidDataException>(() => Updates.ParseManifest(Feed("0.9.6.1", "Beta")));
     }
 
     [Theory]
-    [InlineData("0.9.6", "0.9.6.1", "0.9.6.1")]
-    [InlineData("0.9.7", "0.9.6.12", "0.9.7")] // The full version is out: a PC on a beta moves on to it.
-    [InlineData("0.9.6", null, "0.9.6")]
-    public void A_PC_that_takes_betas_gets_the_higher_version(string full, string? beta, string expected) =>
-        Assert.Equal(expected, Updates.Higher(Updates.ParseManifest(Feed(full, null)), beta is null ? null : Updates.ParseManifest(Feed(beta, "beta"), beta: true)).Version);
+    [InlineData("0.9.5", "0.9.6", "0.9.6.1", "", "0.9.6.1 0.9.6")] // The full version is there in case the beta doesn't work out.
+    [InlineData("0.9.6", "0.9.6", "0.9.6.1", "", "0.9.6.1")]
+    [InlineData("0.9.6.12", "0.9.7", "0.9.6.12", "", "0.9.7")] // The full version is out: a PC on a beta moves on to it.
+    [InlineData("0.9.5", "0.9.7", "0.9.6.12", "", "0.9.7")]
+    [InlineData("0.9.5", "0.9.6", null, "", "0.9.6")]
+    [InlineData("0.9.6.1", "0.9.6", "0.9.6.1", "", "")]
+    [InlineData("0.9.5", "0.9.6", "0.9.6.1", "0.9.6.1", "0.9.6")] // A beta that failed doesn't hold back the full version.
+    [InlineData("0.9.5", "0.9.6", "0.9.6.1", "0.9.6.1\n0.9.6", "")]
+    public void A_PC_that_takes_betas_tries_the_higher_version_first(string running, string full, string? beta, string failed, string expected) =>
+        Assert.Equal(expected, string.Join(" ", Updates.ToTry(Updates.ParseManifest(Feed(full, null)), beta is null ? null : Updates.ParseManifest(Feed(beta, "beta"), beta: true),
+            Version.Parse(running), m => Updates.HasFailed(failed, m.Version)).Select(m => m.Version)));
+
+    [Fact]
+    public void A_failed_beta_and_a_failed_full_version_are_both_remembered()
+    {
+        var noted = Updates.NoteFailed(Updates.NoteFailed(null, "0.9.6.1"), "0.9.6");
+        Assert.True(Updates.HasFailed(noted, "0.9.6.1") && Updates.HasFailed(noted, "0.9.6"));
+        noted = Updates.NoteFailed(noted, "0.9.6.2");
+        Assert.False(Updates.HasFailed(noted, "0.9.6.1"));
+        Assert.True(Updates.HasFailed(noted, "0.9.6.2") && Updates.HasFailed(noted, "0.9.6"));
+        // An older FocusGuard reads the file as one version, so with full versions alone it only ever holds one.
+        Assert.Equal("0.9.7", Updates.NoteFailed("0.9.6", "0.9.7"));
+    }
 
     [Fact]
     public void Turning_betas_off_never_goes_back_a_version()

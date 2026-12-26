@@ -265,6 +265,11 @@ internal static class Program
         form.ShowStatus(five with { AppVersion = "0.9.6.1", UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 });
         SaveWindow("about-beta-off-again", form, check: false);
         Check("about-beta-off-again", pages["about"]);
+        form.Size = form.MinimumSize;
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Version 0.9.6.2 didn't install last time; press Check for updates to try again" });
+        SaveWindow("about-beta-narrow", form, check: false);
+        Check("about-beta-narrow", pages["about"]);
+        form.Size = size;
         using (var beta = new BetaDialog())
         {
             beta.Show();

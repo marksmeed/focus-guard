@@ -249,8 +249,11 @@ It is signed and checked in the same way, and says `"channel": "beta"`. Each fee
 - The PC installs whichever of the two is higher. A beta has a fourth number above the last full version (`0.9.6.1`), so
   the next full version (`0.9.7`) replaces it.
 - Turning the switch off never goes back a version. The PC keeps the beta until a higher full version is out.
-- A beta that can't be downloaded or installed is tried again after an hour, or when the feed changes.
-- `tools/make-release.sh --beta` makes one. Upload the zip, then `beta.json.sig`, then `beta.json`. When the full version is out, delete all three.
+- A beta that doesn't work out never holds back the full version. One that can't be fetched is tried again after an hour. One that
+  didn't install, or whose zip doesn't match its feed, waits for a new beta or for a parent to press **Check for updates**.
+- `tools/make-release.sh --beta` makes one. Upload the zip, then `beta.json.sig`, then `beta.json`. When the full version is out,
+  delete `beta.json` first, then its `.sig` and the zip, so that no PC is sent to a missing zip.
+- **Never upload a beta's feed as `latest.json`.** Version 0.9.5 and older don't look at `channel`, so every family on them would get it.
 
 ### Publishing a release
 

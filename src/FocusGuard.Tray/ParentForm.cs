@@ -1528,7 +1528,6 @@ internal sealed class ParentForm : ChromeForm
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         upText.Controls.Add(Theme.Label("Updates", Theme.CardTitle));
-        _updateStatus.MaximumSize = PxSize(460, 0);
         upText.Controls.Add(_updateStatus);
         upText.Controls.Add(_updateBar);
         var check = new FlatButton("Check for updates") { Anchor = AnchorStyles.Right };
@@ -1541,12 +1540,20 @@ internal sealed class ParentForm : ChromeForm
         upGrid.SetColumnSpan(divider, 2);
         var betaText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         betaText.Controls.Add(Theme.Label("Get beta versions", Theme.Body));
-        _betaHint.MaximumSize = PxSize(500, 0);
         betaText.Controls.Add(_betaHint);
         _beta.Toggled += async (_, _) => await SetBetaAsync();
         upGrid.Controls.Add(betaText, 0, 2);
         upGrid.Controls.Add(_beta, 1, 2);
         updates.Controls.Add(upGrid);
+        // The words wrap at the room there really is beside the button, or the card is sized for fewer lines than they take.
+        void FitWords()
+        {
+            var room = new Size(Math.Max(Px(120), updates.Width - updates.Padding.Horizontal - check.Width - check.Margin.Horizontal - Px(20)), 0);
+            _updateStatus.MaximumSize = _betaHint.MaximumSize = room;
+        }
+        updates.SizeChanged += (_, _) => FitWords();
+        check.SizeChanged += (_, _) => FitWords();
+        FitWords();
 
         // Sized by its text, so nothing is cut off at any scaling.
         var lists = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };

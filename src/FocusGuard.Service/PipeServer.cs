@@ -263,6 +263,7 @@ public sealed class PipeServer : BackgroundService
     private IpcResponse SetBetaUpdates(IpcRequest request, DateTimeOffset now)
     {
         if (request.Enabled is not { } on) return IpcResponse.Fail("Say whether to get beta versions.");
+        if (on && !_runtime.Config.AutoUpdate) return IpcResponse.Fail("Automatic updates are off on this PC, so it can't get beta versions.");
         var changed = _runtime.Config.BetaUpdates != on;
         _runtime.UpdateConfig(c => c with { BetaUpdates = on });
         if (changed) NoteSetting("Beta versions", on ? "Turned on" : "Turned off", $"Beta versions were turned {(on ? "on" : "off")}", now, null);

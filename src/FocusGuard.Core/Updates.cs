@@ -60,17 +60,47 @@ public static class Updates
         var m = JsonSerializer.Deserialize<UpdateManifest>(json, Store.JsonOptions)
             ?? throw new InvalidDataException("Empty update feed.");
         if (!System.Version.TryParse(m.Version, out _)) throw new InvalidDataException($"Bad version '{m.Version}'.");
-        if (!Uri.TryCreate(m.Url, UriKind.Absolute, out var url) || url.Scheme != Uri.UriSchemeHttps)
+        if (!Uri.TryCreate(m.Url, UriKind.Absolute, out var url) || (url.Scheme != Uri.UriSchemeHttps && !LocalTest(url)))
             throw new InvalidDataException("The download must be an https address.");
         if (m.Sha256.Length != 64 || !m.Sha256.All(Uri.IsHexDigit)) throw new InvalidDataException("Bad SHA-256.");
         if (m.Size <= 0) throw new InvalidDataException("Bad size.");
-        if (m.IsBeta != beta) throw new InvalidDataException(beta ? "This isn't a beta version." : "This is a beta version.");
+        // The number is checked too: a beta called 0.9.7 would keep a PC from ever getting the real 0.9.7.
+        if (m.IsBeta != beta || IsBetaVersion(m.Version) != beta) throw new InvalidDataException(beta ? "This isn't a beta version." : "This is a beta version.");
         return m;
     }
 
-    /// <summary>The one to install on a PC that takes betas: the higher version, so it moves on to the full version by itself.</summary>
-    public static UpdateManifest Higher(UpdateManifest full, UpdateManifest? beta) =>
-        beta is not null && System.Version.TryParse(full.Version, out var v) && IsNewer(beta.Version, v) ? beta : full;
+    /// <summary>Only a DEBUG build takes a download from the same PC, for testing.</summary>
+    private static bool LocalTest(Uri url) =>
+#if DEBUG
+        url.IsLoopback;
+#else
+        false;
+#endif
+
+    /// <summary>
+    /// What to install, best first: the beta if it is higher than the full version, then the full version. Both only if they
+    /// are newer than what is running. So a beta that doesn't work out never keeps a PC from the full version.
+    /// </summary>
+    /// <param name="skip">A version that already failed here.</param>
+    public static List<UpdateManifest> ToTry(UpdateManifest full, UpdateManifest? beta, Version running, Func<UpdateManifest, bool> skip)
+    {
+        var all = new List<UpdateManifest>();
+        if (beta is not null && System.Version.TryParse(full.Version, out var v) && IsNewer(beta.Version, v)) all.Add(beta);
+        all.Add(full);
+        return all.Where(m => IsNewer(m.Version, running) && !skip(m)).ToList();
+    }
+
+    /// <summary>
+    /// The versions that didn't install, one a line: the last full version and the last beta. Both are kept, or a PC where
+    /// neither installs would forget one each time it tried the other, and download them over and over.
+    /// </summary>
+    public static string NoteFailed(string? before, string version) =>
+        string.Join("\n", Lines(before).Where(v => IsBetaVersion(v) != IsBetaVersion(version)).Append(version));
+
+    public static bool HasFailed(string? noted, string version) => Lines(noted).Contains(version.Trim());
+
+    private static string[] Lines(string? text) =>
+        (text ?? "").Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     /// <summary>
     /// Betas have a fourth number above the last full version (0.9.6.1, 0.9.6.2), and full versions never do. So the next
