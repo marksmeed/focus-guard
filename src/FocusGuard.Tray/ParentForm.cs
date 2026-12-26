@@ -269,6 +269,7 @@ internal sealed class ParentForm : ChromeForm
         AddCaptionButtons();
         DragFrom(_content);
         foreach (var page in _pages.Values) DragFrom(page);
+        DragFrom(_pages["about"].Controls[0]);
         ShowPage("now");
         Shown += async (_, _) => await LoadAntivirusAsync();
         Activated += async (_, _) =>
@@ -1611,13 +1612,16 @@ internal sealed class ParentForm : ChromeForm
         var credits = Theme.Label("Free and open source under the GPL-3.0 licence. Built with .NET. App icons come from each program's own files. Ready-made website groups: IPFire Domain Blocklist, © IPFire Team, CC BY-SA 4.0.", Theme.Hint, Theme.TextSecondary);
         credits.Margin = PxPad(4, 4, 0, 0);
 
-        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
-            (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
-        page.AutoScroll = true;
-        // The words wrap at the room there really is, beside the buttons too, and the page scrolls as far as its cards need.
-        void Fit(bool resized)
+        var rows = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (support, SizeType.AutoSize, 0),
+            (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0));
+        rows.Dock = DockStyle.Top;
+        // The panel scrolls, not the rows: rows that scroll by themselves keep the greatest length and width they ever had.
+        var page = new Panel { BackColor = Theme.WindowBg, AutoScroll = true };
+        page.Controls.Add(rows);
+        // The words wrap at the room there really is, beside the buttons too, and the page is as long as its cards need.
+        void Fit()
         {
-            page.SuspendLayout();
+            rows.SuspendLayout();
             var wide = Math.Max(Px(300), page.Width - SystemInformation.VerticalScrollBarWidth);
             var inCard = wide - updates.Padding.Horizontal - Px(6);
             Size Beside(int most, params Control[] buttons) => new(Math.Min(most, Math.Max(Px(120), inCard - buttons.Sum(b => b.Width + b.Margin.Horizontal) - Px(14))), 0);
@@ -1627,35 +1631,18 @@ internal sealed class ParentForm : ChromeForm
             _listsNote.MaximumSize = line;
             foreach (var l in privacyText.Controls.OfType<Label>().Skip(1)) l.MaximumSize = line;
             credits.MaximumSize = new Size(Math.Min(Px(610), wide - Px(8)), 0);
-            var tall = 0;
-            foreach (Control row in page.Controls)
+            var tall = Px(12);
+            foreach (Control row in rows.Controls)
             {
-                var style = page.RowStyles[page.GetRow(row)];
-                if (style.SizeType == SizeType.Absolute) tall += (int)style.Height;
-                else if (style.SizeType == SizeType.AutoSize) tall += row.GetPreferredSize(new Size(wide - row.Margin.Horizontal, 0)).Height + row.Margin.Vertical;
+                var style = rows.RowStyles[rows.GetRow(row)];
+                tall += style.SizeType == SizeType.Absolute ? (int)style.Height
+                    : row.GetPreferredSize(new Size(wide - row.Margin.Horizontal, 0)).Height + row.Margin.Vertical;
             }
-            tall += Px(12);
-            if (!resized) tall = Math.Max(tall, page.AutoScrollMinSize.Height);
-            else if (page.DisplayRectangle.Height > Math.Max(tall, page.ClientSize.Height))
-            {
-                // A page that scrolls never gets shorter by itself, as its last row fills the old length. So lay it out once without.
-                var at = -page.AutoScrollPosition.Y;
-                page.AutoScroll = false;
-                page.ResumeLayout(true);
-                page.SuspendLayout();
-                page.AutoScrollMinSize = new Size(0, tall);
-                page.ResumeLayout(true);
-                page.AutoScrollPosition = new Point(0, at);
-                return;
-            }
-            page.AutoScrollMinSize = new Size(0, tall);
-            page.ResumeLayout(true);
+            rows.Height = tall;
+            rows.ResumeLayout(true);
         }
-        page.SizeChanged += (_, _) =>
-        {
-            Fit(resized: true);
-            _fitAbout = () => Fit(resized: false); // Not before the page has its size.
-        };
+        page.SizeChanged += (_, _) => Fit();
+        _fitAbout = Fit;
         return page;
     }
 

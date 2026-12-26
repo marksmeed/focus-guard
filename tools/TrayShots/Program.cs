@@ -802,7 +802,7 @@ internal static class Program
         void CheckAboutLength(string name)
         {
             var about = (ScrollableControl)pages["about"];
-            var end = about.Controls.OfType<Control>().Where(c => c is not Panel || c.Controls.Count > 0).Max(c => c.Top + c.GetPreferredSize(new Size(c.Width, 0)).Height) - about.AutoScrollPosition.Y;
+            var end = about.Controls[0].Controls.OfType<Control>().Max(c => c.Top + c.GetPreferredSize(new Size(c.Width, 0)).Height);
             var length = about.DisplayRectangle.Height;
             Console.WriteLine($"{name}: the words end at {end}, the page at {length}, the window shows {about.ClientSize.Height}");
             if (length < end || length > Math.Max(end + 40, about.ClientSize.Height)) Fault($"{name}: the page's length doesn't match its words");
