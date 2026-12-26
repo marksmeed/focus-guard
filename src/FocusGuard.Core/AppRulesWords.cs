@@ -10,7 +10,9 @@ public static class AppRulesWords
 
     public const string Others = "This PC already has app rules of its own, from work, school or someone who set them. FocusGuard leaves those alone and closes blocked apps as before.";
 
-    public const string NotObeyed = "Windows on this PC didn't refuse an app it was asked to, so FocusGuard has taken its list back and closes blocked apps as before.";
+    public const string NotObeyed = "Windows on this PC didn't refuse an app it was asked to, so FocusGuard has taken its list back and closes blocked apps as before. It tries again tomorrow.";
+
+    public const string OthersAppeared = "App rules that aren't FocusGuard's appeared on this PC, so FocusGuard took its own list back and closes blocked apps as before. Check who set them.";
 
     public const string Trouble = "FocusGuard couldn't give Windows its list just now. Blocked apps are closed as before, and it tries again later.";
 

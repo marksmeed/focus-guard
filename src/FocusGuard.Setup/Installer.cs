@@ -573,6 +573,9 @@ internal sealed class Installer
         var reply = Send("maintenance", pin, 30);
         if (!reply.Answered)
         {
+            // A FocusGuard that doesn't answer can't lift what it asked Windows to refuse, so that goes first.
+            var program = Path.Combine(InstallDir, "FocusGuard.Service.exe");
+            if (File.Exists(program)) Run(program, "clear-app-rules");
             StartStopped();
             reply = Send("maintenance", pin, 30);
         }

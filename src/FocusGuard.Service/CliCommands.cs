@@ -124,6 +124,28 @@ public static class CliCommands
     }
 
     /// <summary>
+    /// clear-app-rules: takes FocusGuard's list of apps not to open out of Windows, by hand. For a PC where FocusGuard
+    /// doesn't answer. A running FocusGuard with the setting on writes its list again when it next closes a blocked app.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int ClearAppRules()
+    {
+        try
+        {
+            var was = AppRulesWindows.Remove();
+            try { File.Delete(Path.Combine(Store.DefaultDirectory, "app-rules.json")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            Console.WriteLine(was ? "FocusGuard's list of apps not to open has been taken out of Windows." : "Windows had no list of FocusGuard's.");
+            return 0;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine(ex.Message);
+            return 1;
+        }
+    }
+
+    /// <summary>
     /// remove-website-rules: takes FocusGuard's lists out of the browsers and puts back what was there before. Also lets
     /// the apps it stopped start with the PC again: PCs that updated themselves still have an older uninstaller, which
     /// only knows this command.
@@ -133,7 +155,7 @@ public static class CliCommands
     {
         var failed = 0;
         void Failed(Exception ex) { Console.Error.WriteLine(ex.Message); failed = 1; }
-        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed) })
+        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed), () => { AppRulesWindows.Remove(); } })
         {
             try { putBack(); }
             catch (Exception ex) { Failed(ex); }

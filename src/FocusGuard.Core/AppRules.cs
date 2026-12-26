@@ -61,6 +61,33 @@ public static class AppRules
         folder.Length > 0 && path.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
+    /// True when <paramref name="wanted"/> refuses nothing that <paramref name="written"/> doesn't already refuse, so
+    /// putting it in place only lets programs go. Anything unreadable counts as not shorter.
+    /// </summary>
+    public static bool OnlyShorter(string written, string wanted)
+    {
+        try
+        {
+            var before = Denies(written);
+            return Denies(wanted).All(before.Contains);
+        }
+        catch (Exception ex) when (ex is System.Xml.XmlException or InvalidOperationException) { return false; }
+    }
+
+    private static HashSet<(string Path, string Sid)> Denies(string rules)
+    {
+        var found = new HashSet<(string, string)>();
+        foreach (var rule in XElement.Parse(rules).Elements())
+        {
+            if (!string.Equals((string?)rule.Attribute("Action"), "Deny", StringComparison.OrdinalIgnoreCase)) continue;
+            var paths = rule.Descendants("FilePathCondition").Select(c => (string?)c.Attribute("Path")).ToList();
+            if (rule.Name.LocalName != "FilePathRule" || paths.Count != 1 || paths[0] is null) throw new InvalidOperationException("Not a list of ours");
+            found.Add((paths[0]!.ToUpperInvariant(), ((string?)rule.Attribute("UserOrGroupSid") ?? "").ToUpperInvariant()));
+        }
+        return found;
+    }
+
+    /// <summary>
     /// The list as Windows wants it, or null with the reason when it can't be built safely. With nothing to refuse there is
     /// no list at all (null, no reason): FocusGuard then takes its list away.
     /// </summary>
@@ -137,23 +164,24 @@ public static class AppRules
 public sealed record RefusedApp(string Path, string RuleId, string Name);
 
 /// <summary>
-/// The programs FocusGuard has closed and Windows should not start again until their rule allows them. Kept between
-/// restarts. Safe to use from several threads.
+/// The programs Windows is asked not to start: each was closed because its rule didn't allow it, and stays here until
+/// the rule allows it again. Holds at most <see cref="AppRules.MostApps"/>; the newest pushes out the oldest.
 /// </summary>
 public sealed class RefusedApps
 {
     private readonly object _gate = new();
-    private readonly Dictionary<string, RefusedApp> _apps = new(StringComparer.OrdinalIgnoreCase);
-    private long _version;
+    private readonly Dictionary<string, (RefusedApp App, long Order)> _apps = new(StringComparer.OrdinalIgnoreCase);
+    private long _version, _order;
 
     /// <summary>Goes up whenever the list changes, so the part that talks to Windows knows without comparing.</summary>
     public long Version { get { lock (_gate) return _version; } }
 
     public int Count { get { lock (_gate) return _apps.Count; } }
 
-    public List<RefusedApp> All { get { lock (_gate) return _apps.Values.ToList(); } }
+    /// <summary>Oldest first.</summary>
+    public List<RefusedApp> All { get { lock (_gate) return _apps.Values.OrderBy(a => a.Order).Select(a => a.App).ToList(); } }
 
-    public RefusedApp? Find(string path) { lock (_gate) return _apps.GetValueOrDefault(path); }
+    public RefusedApp? Find(string path) { lock (_gate) return _apps.TryGetValue(path, out var known) ? known.App : null; }
 
     /// <summary>Notes a program that was just closed because its rule doesn't allow it now.</summary>
     public void Refuse(string path, string ruleId, string name)
@@ -161,9 +189,15 @@ public sealed class RefusedApps
         if (string.IsNullOrEmpty(path) || string.IsNullOrEmpty(ruleId) || RuleEngine.IsUnlisted(ruleId)) return;
         lock (_gate)
         {
-            if (_apps.TryGetValue(path, out var known) && known.RuleId == ruleId) return;
-            if (_apps.Count >= AppRules.MostApps && !_apps.ContainsKey(path)) return;
-            _apps[path] = new RefusedApp(path, ruleId, name);
+            if (_apps.TryGetValue(path, out var known))
+            {
+                if (known.App.RuleId == ruleId) return;
+                _apps[path] = (new RefusedApp(path, ruleId, name), known.Order);
+                _version++;
+                return;
+            }
+            while (_apps.Count >= AppRules.MostApps) _apps.Remove(_apps.MinBy(a => a.Value.Order).Key);
+            _apps[path] = (new RefusedApp(path, ruleId, name), ++_order);
             _version++;
         }
     }
@@ -174,10 +208,24 @@ public sealed class RefusedApps
         lock (_gate)
         {
             var answers = new Dictionary<string, bool>();
-            var free = _apps.Values.Where(a => !(answers.TryGetValue(a.RuleId, out var known) ? known : answers[a.RuleId] = stillRefused(a.RuleId))).ToList();
+            var free = _apps.Values.Select(a => a.App).Where(a => !(answers.TryGetValue(a.RuleId, out var known) ? known : answers[a.RuleId] = stillRefused(a.RuleId))).ToList();
             foreach (var app in free) _apps.Remove(app.Path);
             if (free.Count > 0) _version++;
             return free.Count > 0;
+        }
+    }
+
+    /// <summary>Takes off every program whose file is no longer there. True if any came off.</summary>
+    public bool DropGone(Func<string, bool> exists)
+    {
+        var paths = All.Select(a => a.Path).ToList();
+        var gone = paths.Where(p => !exists(p)).ToList(); // Outside the lock: looking at files can be slow.
+        if (gone.Count == 0) return false;
+        lock (_gate)
+        {
+            var dropped = gone.Count(p => _apps.Remove(p));
+            if (dropped > 0) _version++;
+            return dropped > 0;
         }
     }
 
@@ -191,7 +239,7 @@ public sealed class RefusedApps
         }
     }
 
-    public string ToJson() { lock (_gate) return JsonSerializer.Serialize(_apps.Values.ToList()); }
+    public string ToJson() => JsonSerializer.Serialize(All);
 
     /// <summary>Reads a saved list. Anything unreadable gives an empty list: the programs are then closed and noted again.</summary>
     public void Load(string? json)
@@ -201,4 +249,26 @@ public sealed class RefusedApps
         catch (JsonException) { }
         foreach (var app in saved ?? new()) if (app is { Path: not null, RuleId: not null, Name: not null }) Refuse(app.Path, app.RuleId, app.Name);
     }
+}
+
+/// <summary>
+/// Counts programs that started although Windows had been asked to refuse them. One program seen again and again is
+/// one start; two different ones mean Windows isn't following the list.
+/// </summary>
+public sealed class StartedAnyway
+{
+    public const int Enough = 2;
+    private readonly HashSet<(int Id, long Started)> _seen = new();
+
+    /// <summary>True once enough different programs have started.</summary>
+    public bool Note(int processId, DateTime startedUtc)
+    {
+        lock (_seen)
+        {
+            _seen.Add((processId, startedUtc.Ticks));
+            return _seen.Count >= Enough;
+        }
+    }
+
+    public void Reset() { lock (_seen) _seen.Clear(); }
 }

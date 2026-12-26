@@ -85,6 +85,18 @@ Start-Sleep 3
 $activity = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*Windows didn't let it open*" }
 Check 'Activity says Windows refused it' ($null -ne $activity) "$(@($activity).Count) entries"
 
+# ---- A Store app has no rule and must still open (Windows Server has none)
+$store = 'Microsoft.WindowsCalculator', 'Microsoft.WindowsNotepad', 'Microsoft.Paint' | ForEach-Object { Get-AppxPackage -Name $_ } | Select-Object -First 1
+if ($store) {
+    $id = @((Get-AppxPackageManifest $store).Package.Applications.Application)[0].Id
+    $before = @(Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" }).Count
+    Start-Process "shell:AppsFolder\$($store.PackageFamilyName)!$id"
+    $opened = $false
+    foreach ($try in 1..40) { if (@(Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" }).Count -gt $before) { $opened = $true; break }; Start-Sleep -Milliseconds 500 }
+    Check 'a Store app still opens' $opened $store.Name
+    Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" } | Stop-Process -Force -ErrorAction SilentlyContinue
+} else { Write-Host 'NOTE  no Store app on this machine, so that step was not run' }
+
 # ---- Allowed by a parent: Windows lets go at once
 Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
 $took = Wait-Start $blocked 0 5
@@ -122,6 +134,38 @@ Check "someone else's rules: a blocked app is still closed" (Wait-Closed $app 90
 Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2' -Recurse -Force
 $took = Wait-Start $blocked 1260 90
 Check "their rules gone: Windows refuses it again" ($took -ne '') $took
+
+# ---- Fifty apps on the list: all refused, and the service stays light
+$many = 1..50 | ForEach-Object { $dir = "$root\Many\M$_"; New-Item -ItemType Directory -Force $dir | Out-Null; Copy-Item "$env:WINDIR\System32\ping.exe" "$dir\many.exe"; "$dir\many.exe" }
+foreach ($path in $many) { Send @{ command = 'setAppGroup'; exePath = $path; group = 'Blocked' } | Out-Null }
+$open = $many | ForEach-Object { Start-Process $_ -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru }
+$clock = [Diagnostics.Stopwatch]::StartNew()
+while (@($open | Where-Object { -not $_.HasExited }).Count -gt 0 -and $clock.Elapsed.TotalSeconds -lt 150) { Start-Sleep -Milliseconds 500 }
+Check 'fifty: all are closed' (@($open | Where-Object { -not $_.HasExited }).Count -eq 0) "$(@($open | Where-Object { -not $_.HasExited }).Count) still open"
+Start-Sleep 5
+$refused = @($many | Where-Object { (Try-Start $_) -eq 1260 }).Count
+Check 'fifty: Windows refuses every one' ($refused -eq 50) "$refused of 50"
+$service = Get-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId
+$cpu = $service.TotalProcessorTime; $clock.Restart()
+Start-Sleep 60
+$service.Refresh()
+$share = [math]::Round(100 * ($service.TotalProcessorTime - $cpu).TotalSeconds / $clock.Elapsed.TotalSeconds, 1)
+Check 'fifty: the service uses under 10% of one core' ($share -lt 10) "$share% over a minute"
+Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
+Start-Sleep 2
+$started = @($many | Where-Object { (Try-Start $_) -eq 0 }).Count
+Check 'fifty: free time lets every one start within seconds' ($started -eq 50) "$started of 50"
+Send @{ command = 'clearOverrides' } | Out-Null
+
+# ---- By hand, for a FocusGuard that doesn't answer
+$app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
+$null = Wait-Closed $app 90
+$took = Wait-Start $blocked 1260 20
+Check 'by hand: refused beforehand' ($took -ne '') $took
+& "$env:ProgramFiles\FocusGuard\FocusGuard.Service.exe" clear-app-rules
+Check 'by hand: the command reports success' ($LASTEXITCODE -eq 0)
+Check 'by hand: Windows starts it straight away' ((Try-Start $blocked) -eq 0)
+Check 'the Application Identity service still starts by hand only' ((Get-CimInstance Win32_Service -Filter "Name='AppIDSvc'").StartMode -eq 'Manual') (Get-CimInstance Win32_Service -Filter "Name='AppIDSvc'").StartMode
 
 # ---- Turned off: Windows lets go, closing stays
 $reply = Send @{ command = 'setAppRules'; enabled = $false }

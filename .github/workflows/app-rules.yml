@@ -14,8 +14,12 @@ concurrency:
 
 jobs:
   app-rules:
-    runs-on: windows-latest
-    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -29,5 +33,5 @@ jobs:
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
       - name: App rules
         shell: pwsh
-        timeout-minutes: 14
+        timeout-minutes: 22
         run: tests/windows/app-rules.ps1 -Build out/FocusGuard

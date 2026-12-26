@@ -243,10 +243,84 @@ public class AppRulesTests
     }
 
     [Fact]
-    public void TheListStopsGrowingAtItsLimit()
+    public void AtItsLimitTheNewestPushesOutTheOldest()
     {
         var apps = new RefusedApps();
         for (var i = 0; i < AppRules.MostApps + 20; i++) apps.Refuse($@"C:\Games\G{i}\Play.exe", "g" + i, "G");
         Assert.Equal(AppRules.MostApps, apps.Count);
+        Assert.Null(apps.Find(@"C:\Games\G0\Play.exe"));
+        Assert.Null(apps.Find(@"C:\Games\G19\Play.exe"));
+        Assert.NotNull(apps.Find(@"C:\Games\G20\Play.exe"));
+        Assert.NotNull(apps.Find($@"C:\Games\G{AppRules.MostApps + 19}\Play.exe"));
+    }
+
+    [Fact]
+    public void ASavedListKeepsItsOrder()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(@"D:\Z.exe", "r", "Z");
+        apps.Refuse(@"C:\A.exe", "r", "A");
+        var again = new RefusedApps();
+        again.Load(apps.ToJson());
+        Assert.Equal(new[] { @"D:\Z.exe", @"C:\A.exe" }, again.All.Select(a => a.Path));
+    }
+
+    [Fact]
+    public void FilesThatHaveGoneComeOff()
+    {
+        var apps = new RefusedApps();
+        apps.Refuse(Game, "r", "Blocks");
+        apps.Refuse(@"C:\Games\Gone.exe", "r", "Gone");
+        var before = apps.Version;
+        Assert.True(apps.DropGone(p => p == Game));
+        Assert.Equal(new[] { Game }, apps.All.Select(a => a.Path));
+        Assert.True(apps.Version > before);
+        Assert.False(apps.DropGone(_ => true));
+    }
+
+    [Fact]
+    public void AShorterListIsKnownAsShorter()
+    {
+        var both = Build(new[] { Game, @"D:\Play\Race.exe" }, new[] { Child, Other })!;
+        var one = Build(new[] { Game }, new[] { Child, Other })!;
+        var oneChild = Build(new[] { Game, @"D:\Play\Race.exe" }, new[] { Child })!;
+        var another = Build(new[] { Game, @"D:\Play\Jump.exe" }, new[] { Child, Other })!;
+        Assert.True(AppRules.OnlyShorter(both, one));
+        Assert.True(AppRules.OnlyShorter(both, oneChild));
+        Assert.True(AppRules.OnlyShorter(both, both));
+        Assert.False(AppRules.OnlyShorter(one, both));
+        Assert.False(AppRules.OnlyShorter(oneChild, both));
+        Assert.False(AppRules.OnlyShorter(both, another));
+        Assert.True(AppRules.OnlyShorter(both, one.Replace(@"C:\Games\Blocks\Blocks.exe", @"c:\games\blocks\BLOCKS.EXE")));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("not a list")]
+    [InlineData("<RuleCollection><FilePublisherRule Action=\"Deny\" UserOrGroupSid=\"S-1-1-0\" /></RuleCollection>")]
+    public void AnUnreadableListIsNeverShorter(string odd)
+    {
+        Assert.False(AppRules.OnlyShorter(Good, odd));
+        Assert.False(AppRules.OnlyShorter(odd, Good));
+    }
+
+    [Fact]
+    public void OneProgramSeenAgainAndAgainIsOneStart()
+    {
+        var started = new StartedAnyway();
+        var at = new DateTime(2026, 12, 26, 10, 0, 0, DateTimeKind.Utc);
+        for (var look = 0; look < 50; look++) Assert.False(started.Note(4120, at));
+        Assert.True(started.Note(5200, at.AddMinutes(3)));
+    }
+
+    [Fact]
+    public void AfterAResetTheCountBeginsAgain()
+    {
+        var started = new StartedAnyway();
+        var at = new DateTime(2026, 12, 26, 10, 0, 0, DateTimeKind.Utc);
+        started.Note(1, at);
+        started.Reset();
+        Assert.False(started.Note(2, at));
+        Assert.True(started.Note(2, at.AddSeconds(1))); // The same number given to a later program is another program.
     }
 }

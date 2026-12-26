@@ -434,7 +434,7 @@ public sealed class ProcessEnforcer : BackgroundService
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         // Before closing, so it counts even when something stops the close.
         if (refuse is not null && _appRules is not null && OperatingSystem.IsWindows())
-            _appRules.Closed(app.FullPath, refuse, name, NativeMethods.GetSessionUserSid(process.SessionId), NativeMethods.GetProcessStart(process.Id)?.ToUniversalTime());
+            _appRules.Closed(app.FullPath, refuse, name, NativeMethods.GetSessionUserSid(process.SessionId), process.Id, NativeMethods.GetProcessStart(process.Id)?.ToUniversalTime());
         try
         {
 #if DEBUG
