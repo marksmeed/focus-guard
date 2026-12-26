@@ -50,6 +50,7 @@ function h(tag, props = {}, ...children) {
 }
 
 const ICONS = {
+  star: 'M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9-5.2-2.8-5.2 2.8 1-5.9L3.5 9.7l5.9-.8z',
   shield: 'M12 2.5 4 5.5v6c0 5 3.4 9 8 10 4.6-1 8-5 8-10v-6zM8.8 12l2.3 2.3 4.2-4.4',
   home: 'M4 11 12 4l8 7v8.5a.5.5 0 0 1-.5.5H15v-5.5H9V20H4.5a.5.5 0 0 1-.5-.5z',
   bell: 'M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 1.5h-15zM10 20.5a2 2 0 0 0 4 0',
@@ -529,7 +530,7 @@ function home() {
   const running = s.enabled && (s.mode !== 'Normal' || s.unlocks.length > 0);
   const action = (key, glyph, label, on, act) => h('button', { class: on ? 'action on' : 'action', 'aria-pressed': on === null ? null : String(on), 'data-key': key, onclick: act },
     icon(glyph), h('span', {}, label), icon(on ? 'check' : 'chevron', 'end'));
-  const limited = s.groups.filter(g => g.limit);
+  const limited = [...s.groups.filter(g => g.limit), ...(s.siteLimits ?? [])];
 
   return [
     title('Home'),
@@ -559,7 +560,8 @@ function home() {
     h('fieldset', { class: 'chips' }, h('legend', {}, 'For how long'),
       DURATIONS.map(([m, label]) => h('button', { class: m === minutes ? 'chip on' : 'chip', 'aria-pressed': String(m === minutes), 'aria-label': long(m), 'data-key': `m${m}`, onclick: () => { minutes = m; refresh(); } }, label))),
     limited.length > 0 && h('section', {}, h('h2', {}, 'Time used today'), h('ul', { class: 'rows' }, limited.map(g => h('li', {}, h('span', {}, g.name),
-      usedBar(g), h('span', { class: 'quiet' }, `${short(g.used)} of ${short(g.limit)}`))))),
+      usedBar(g), h('span', { class: 'quiet' }, `${short(Math.min(g.used, g.limit))} of ${short(g.limit)}`))))),
+    s.reward && h('section', {}, h('h2', {}, 'Revision today'), rewardRow(s.reward)),
     h('section', {}, h('div', { class: 'split' }, h('h2', {}, 'Today'), h('button', { class: 'link', 'data-key': 'all', onclick: () => { changesOnly = false; show('activity'); } }, 'See all')), timeline(todayItems().filter(i => i.kind !== 'ScreenLocked' && i.kind !== 'ScreenUnlocked').slice(0, 3), 'Nothing yet today.')),
     s.weeks?.this && weekCard(s.weeks.this),
   ];
@@ -607,6 +609,11 @@ async function pinOn() {
   if (await sure('Turn the PC PIN back on?', `The parent PIN works on ${pcName(target)} again.`, 'Turn it on', false)) await tell({ do: 'setPinAtPc', on: true }, 'The PC PIN works again.', target);
 }
 
+/** How far they are towards the next extra time, and what they have ready. */
+const rewardRow = r => [
+  !r.all && h('ul', { class: 'rows' }, h('li', {}, h('span', {}, r.sites), usedBar({ name: 'Revision', used: r.done, limit: r.of }), h('span', { class: 'quiet' }, `${short(r.done)} of ${short(r.of)}`))),
+  h('p', { class: 'quiet' }, [r.all ? 'All of today’s extra time is earned.' : `${long(r.of)} earns ${long(r.earns)} of ${r.group}.`, r.ready > 0 && `${long(r.ready)} is ready for them to start.`].filter(Boolean).join(' ')),
+];
 const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
 const todayItems = () => (activityItems() ?? []).filter(i => day(i.at) === 'Today');
 const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
@@ -614,7 +621,9 @@ const isSite = r => r.rule.startsWith('site:');
 /** The PC's own wording starts with a capital, which is wrong in the middle of a sentence. */
 const inLine = name => name === 'Time on the account' ? 'time on the account' : name;
 const whatFor = g => g.length === 1 ? inLine(itemName(g[0])) : `${g.length} ${g.every(isSite) ? 'websites' : g.some(isSite) ? 'apps and websites' : 'apps'}`;
-const askedFor = g => `${child() ?? 'Your child'} asked for ${short(g[0].minutes)} of ${whatFor(g)}`;
+/** Extra time for revision, which the child starts once a parent has said yes. */
+const isReward = r => r.rule.startsWith('reward:');
+const askedFor = g => g.length === 1 && isReward(g[0]) ? `${child() ?? 'Your child'} earned ${short(g[0].minutes)} of ${g[0].name}` : `${child() ?? 'Your child'} asked for ${short(g[0].minutes)} of ${whatFor(g)}`;
 
 const WHAT = {
   Blocked: ['blocked', i => `${i.name} closed`], Asked: ['chat', i => `Asked for ${inLine(i.name)}`], Allowed: ['check', i => i.name === 'Homework mode' ? 'Homework mode started' : `${i.name} allowed`],
@@ -920,9 +929,9 @@ function requests() {
       const [r] = g;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
-      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
+      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, isReward(r) ? `${child() ?? 'Your child'} can start their ${m === ALL_DAY ? 'extra time' : short(m)} when they like.` : `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
       return h('section', { class: 'card request' },
-        h('div', { class: 'glyph' }, icon('clock')),
+        h('div', { class: 'glyph' }, icon(isReward(r) ? 'star' : 'clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),
         group?.limit && h('div', { class: 'used' }, h('p', {}, h('b', {}, `${group.name} today: `), `${short(group.used)} of ${short(group.limit)}`), usedBar(group)),
         canPreview(r.rule) && previewBox(pc, r.rule),
@@ -1056,22 +1065,24 @@ function siteRules(data) {
   const canBlock = data.otherBrowsersBlocked !== undefined; // PCs before 0.7.8 always block other browsers while the rules are on.
   const othersOpen = data.otherBrowsersBlocked === false && !unlistedBlocked();
   const others = canBlock ? '' : listed ? ` You’ve allowed ${listed}, where the rules don’t work.` : ' Other browsers are blocked.';
-  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in Chrome, Edge and Brave.${others}`;
+  const [such, named] = data.firefox ? ['Opera', 'Chrome, Edge, Brave and Firefox'] : ['Firefox', 'Chrome, Edge and Brave'];
+  const all = data.firefox ? 'Opera and others' : 'Firefox, Opera and others';
+  const hint = !data.on ? 'Off. Every website works.' : !now()?.enabled ? 'On, but blocking is off, so nothing is blocked.' : data.problem ?? `On, in ${named}.${others}`;
   return h('section', { class: 'card' },
     toggle('site-switch', 'Website rules', hint, data.on, busy(async () => {
       const words = data.on ? `Every website will work on ${pcName()} until you turn them back on.` : [
         blocked && 'Every website that isn’t on the list will be blocked, so check that the ones needed for homework are allowed.',
-        listed ? `You have allowed ${listed}, where website rules don’t work.` : othersOpen && 'Other browsers, such as Firefox, are allowed, and website rules don’t work in them.'].filter(Boolean).join(' ');
+        listed ? `You have allowed ${listed}, where website rules don’t work.` : othersOpen && `Other browsers, such as ${such}, are allowed, and website rules don’t work in them.`].filter(Boolean).join(' ');
       const [name, yes] = [`Turn website rules ${data.on ? 'off' : 'on'}?`, `Turn website rules ${data.on ? 'off' : 'on'}`];
       if (words && !await (data.on ? certain(name, words, yes) : confirm(name, words, yes, false))) return;
       await tell({ do: 'setWebsites', on: !data.on }, `Website rules are ${data.on ? 'off' : 'on'}.`);
     })),
     canBlock && toggle('other-browsers', 'Block other browsers', [data.otherBrowsersBlocked ? 'On.' : 'Off.',
-      !now()?.enabled ? 'Blocking is off, so they open for now.' : othersOpen ? 'Firefox, Opera and others open, and website rules don’t work in them.'
-        : data.otherBrowsersBlocked ? 'Website rules don’t work in Firefox, Opera and others.' : 'They’re still blocked, because unsorted apps are.',
+      !now()?.enabled ? 'Blocking is off, so they open for now.' : othersOpen ? `${all} open, and website rules don’t work in them.`
+        : data.otherBrowsersBlocked ? `Website rules don’t work in ${all}.${data.firefox ? ' Firefox is blocked until you allow it.' : ''}` : 'They’re still blocked, because unsorted apps are.',
       listed && !othersOpen && `You’ve allowed ${listed}.`].filter(Boolean).join(' '), data.otherBrowsersBlocked, busy(async () => {
       const off = data.otherBrowsersBlocked;
-      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in Firefox, Opera and others, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while unsorted apps are.' : ''}`, 'Stop blocking them')) return;
+      if (off && !await certain('Stop blocking other browsers?', `Website rules don’t work in ${all}, so any website can be opened there.${unlistedBlocked() ? ' They stay blocked while unsorted apps are.' : ''}`, 'Stop blocking them')) return;
       await tell({ do: 'setOtherBrowsers', on: !off }, !off ? 'Other browsers are blocked.' : unlistedBlocked() ? 'Turned off. They’re still blocked, because unsorted apps are.' : 'Other browsers now open.');
     })),
     h('button', { class: 'setting', 'data-key': 'site-default', onclick: () => chooseSiteDefault(data) },

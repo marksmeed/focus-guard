@@ -236,6 +236,14 @@ internal sealed class TrayContext : ApplicationContext
         return response.Ok ? null : response.Error ?? "That didn’t work. Try again.";
     }
 
+    /// <summary>The child starts the extra time they earned. It needs no PIN: a parent has said yes to it, or chose that it needs none.</summary>
+    private async Task StartRewardAsync()
+    {
+        var response = await PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.UseReward });
+        if (!response.Ok) Toast.Pop("That can’t start now", response.Error ?? "Try again in a minute.");
+        await RefreshAsync();
+    }
+
     /// <summary>Opens a page in the person's own browser, where the usual website rules apply.</summary>
     internal static void OpenInBrowser(string address)
     {
@@ -256,7 +264,7 @@ internal sealed class TrayContext : ApplicationContext
             open.BringToForeground();
             return;
         }
-        var day = _day = new DayWindow(OpenParentAsync, AskFromDay,
+        var day = _day = new DayWindow(OpenParentAsync, AskFromDay, StartRewardAsync,
             new HomeworkActions(SendHomeworkAsync, SignInToHomework, source => ReadHomeworkAgain(source, signedIn: false), _homework.Step, source => OpenInBrowser(source.Provider.Start)));
         day.FormClosed += (_, _) => { if (_day == day) _day = null; };
         day.ShowStatus(_status);
@@ -299,6 +307,14 @@ internal sealed class TrayContext : ApplicationContext
             foreach (var minutes in new[] { 15, 30, 60 })
                 item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(rule.Id, rule.Name, minutes));
             (rule.Kind == RuleKind.Site ? websites.DropDownItems : items).Add(item);
+        }
+        // One that is always allowed can still run out of time for today.
+        foreach (var limit in _status?.OnlyLimited() ?? Array.Empty<SiteLimitToday>())
+        {
+            var item = new ToolStripMenuItem(limit.Name);
+            foreach (var minutes in new[] { 15, 30, 60 })
+                item.DropDownItems.Add($"{minutes} minutes", null, async (_, _) => await AskAsync(limit.RuleId, limit.Name, minutes));
+            websites.DropDownItems.Add(item);
         }
         if (websites.DropDownItems.Count > 0) items.Add(websites);
         var other = new ToolStripMenuItem("Something else");

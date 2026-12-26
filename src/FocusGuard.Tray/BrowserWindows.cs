@@ -61,6 +61,21 @@ internal sealed class BrowserWindows
         return windows;
     }
 
+    /// <summary>The processes with a Firefox window, on any desktop and minimised ones too.</summary>
+    public static List<int> Firefox()
+    {
+        var found = new HashSet<int>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            var name = new StringBuilder(64);
+            GetClassName(h, name, name.Capacity);
+            if (name.ToString() is "MozillaWindowClass" or "MozillaDialogClass" && GetWindowThreadProcessId(h, out var pid) != 0) found.Add(pid);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToList();
+    }
+
     public static string Title(IntPtr window)
     {
         var text = new StringBuilder(1024);
@@ -263,6 +278,24 @@ internal sealed class BrowserWindows
         return true;
     }
 
+    /// <summary>
+    /// The window in front and the program it belongs to, while somebody is using the PC: not when it is locked, or nobody has
+    /// touched the mouse or keyboard for <paramref name="most"/>.
+    /// </summary>
+    public static (IntPtr Handle, int ProcessId)? InUse(TimeSpan most)
+    {
+        var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (!DesktopShowing() || !GetLastInputInfo(ref last) || unchecked((uint)Environment.TickCount - last.At) > most.TotalMilliseconds) return null;
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out var process) == 0) return null;
+        return (window, process);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size; public uint At; }
+
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
     private const uint ProcessTerminate = 0x0001, AbortIfHung = 0x0002;

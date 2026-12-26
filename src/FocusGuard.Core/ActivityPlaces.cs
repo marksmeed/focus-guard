@@ -1,7 +1,7 @@
 namespace FocusGuard.Core;
 
 /// <summary>The page of the Parent panel that holds a setting.</summary>
-public enum SettingPage { App, Website, GroupTimes, Homework, AccountHours, Phones }
+public enum SettingPage { App, Website, GroupTimes, Homework, AccountHours, Phones, WebsiteTime }
 
 /// <summary>Where a parent can change what an Activity entry is about.</summary>
 /// <param name="Label">The words for a menu, when there is more than one place.</param>
@@ -21,11 +21,13 @@ public static class ActivityPlaces
         {
             case ActivityType.Blocked:
                 if (reason.StartsWith(RuleEngine.HomeworkReason, StringComparison.Ordinal)) places.Add(new(SettingPage.Homework, "Change homework mode"));
+                else if (entry.IsClosedSite && status.SiteLimits.FirstOrDefault(l => reason.StartsWith(RuleEngine.LimitReason(l.Name), StringComparison.Ordinal)) is { } limit) places.Add(WebsiteTime(limit));
                 else if (GroupBehind(entry, status) is { } group) places.Add(Times(group));
                 AddItem(app: !entry.IsClosedSite, site: entry.IsClosedSite);
                 break;
             case ActivityType.LimitReached:
-                if (Named(name) is { } limited) places.Add(Times(limited));
+                if (entry.Site && status.SiteLimits.FirstOrDefault(l => Same(l.Name, name)) is { } site) places.Add(WebsiteTime(site));
+                else if (!entry.Site && Named(name) is { } limited) places.Add(Times(limited));
                 break;
             case ActivityType.Sorted:
                 AddItem(app: true, site: false);
@@ -58,6 +60,8 @@ public static class ActivityPlaces
     }
 
     private static SettingPlace Times(AppGroup group) => new(SettingPage.GroupTimes, $"Change the times and daily limit for {group.Name}", group.Id);
+
+    private static SettingPlace WebsiteTime(SiteLimit limit) => new(SettingPage.WebsiteTime, $"Change the time limit for {limit.Name}", limit.Site);
 
     /// <summary>
     /// The group whose times or limit closed it. The group it is in now wins, as that is the one that counts next time;

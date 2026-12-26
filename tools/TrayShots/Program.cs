@@ -508,6 +508,62 @@ internal static class Program
         Check("pctime-narrow", pages["pctime"]);
         form.Size = size;
         form.ShowStatus(status);
+        // Website limits and rewards: with nothing set up, in use, and in the smallest window.
+        var play = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups;
+        var limits = status with { WebsitesOn = true, Groups = play };
+        form.ShowStatus(limits);
+        void Plans(string ending)
+        {
+            foreach (var key in new[] { "sitetime", "rewards" })
+            {
+                showPage.Invoke(form, new object[] { key });
+                SaveWindow(key + ending, form, check: false);
+                Check(key + ending, pages[key]);
+            }
+        }
+        Plans("-empty");
+        var reward = new RewardCard("Games", "GO 4 Schools and Sparx", 60, 20, 35, 20, 0, false, false, null, "20 minutes of Games earned", "Your parent has been asked to say yes.");
+        limits = limits with
+        {
+            SiteLimits = new() { new SiteLimit { Site = "reddit.com", Name = "Reddit", DailyLimitMinutes = 30 }, new SiteLimit { Site = "a-website-with-a-long-name.example.com", Name = "a-website-with-a-long-name.example.com", WeekendLimitMinutes = 45 }, new SiteLimit { Site = "youtube.com", Name = "YouTube", DailyLimitMinutes = 60, WeekendLimitMinutes = 120 } },
+            SiteLimitsToday = new() { new SiteLimitToday("reddit.com", "Reddit", 30, 1800), new SiteLimitToday("a-website-with-a-long-name.example.com", "a-website-with-a-long-name.example.com", null, 300), new SiteLimitToday("youtube.com", "YouTube", 60, 1500) },
+            Rewards = new RewardPlan { On = true, GroupId = "games", Sites = Rewards.Websites.SelectMany(w => w.Sites).Append("senecalearning.com").ToList() },
+            Day = new DaySummary { Reward = reward },
+        };
+        form.ShowStatus(limits);
+        Plans("");
+        ((ScrollableControl)pages["rewards"].Controls[0]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("rewards-bottom", form, check: false);
+        form.Size = form.MinimumSize;
+        Plans("-narrow");
+        ((ScrollableControl)pages["rewards"].Controls[0]).AutoScrollPosition = new Point(0, 3000);
+        SaveWindow("rewards-narrow-bottom", form, check: false);
+        form.ShowStatus(limits with { WebsitesOn = false });
+        Plans("-websites-off");
+        form.Size = size;
+        form.ShowStatus(status);
+        // The same on the child's page: while they earn it, waiting for a parent, ready to start, and running, in one column and in two.
+        var yourDay = new DaySummary
+        {
+            Title = "Your usual times", Detail = "Open right now: Games.", ParentSees = "Your parent can see which apps are on this PC and what you ask for.",
+            Groups = new() { new DayGroup("games", "Games", true, "Open until 19:00", 45, 60) }, Coming = new() { new DayChange("19:00", "Games close.") }, Websites = limits.SiteLimitsToday.Where(l => l.LimitMinutes is not null).ToList(),
+        };
+        foreach (var (name, card) in new (string, RewardCard)[]
+                 {
+                     ("earning", reward with { WaitingMinutes = 0, Title = "35 of 60 minutes done", Detail = "1 hour on GO 4 Schools and Sparx earns 20 minutes of Games." }), ("waiting", reward),
+                     ("ready", reward with { WaitingMinutes = 0, ReadyMinutes = 20, CanStart = true, Detail = "Start it when you like, today or tomorrow. It can’t be paused." }), ("running", reward with { WaitingMinutes = 0, Until = "17:20", Title = "Games until 17:20", Detail = "This is the extra time you earned." }),
+                 })
+            foreach (var wide in new[] { false, true })
+            {
+                using var childs = new DayWindow(() => Task.CompletedTask, _ => { }, () => Task.CompletedTask, new HomeworkActions(_ => Task.FromResult<string?>(null), _ => { }, _ => { }, _ => default, _ => { }));
+                var toDo = LessonsOf(1, DateOnly.FromDateTime(DateTime.Today)) with { Rows = new() { new HomeworkRow { Id = "a", Subject = "Maths", Title = "Fractions worksheet", Due = "Due tomorrow", From = "GO 4 Schools" } } };
+                // It is only offered once the group is closed.
+                var day = name != "ready" ? yourDay : yourDay with { Detail = "Nothing with set times is open right now.", Groups = new() { new DayGroup("games", "Games", false, "Used up for today", 0, 60) }, Coming = new() };
+                childs.ShowStatus(limits with { Day = day with { Reward = card }, HomeworkToDo = wide ? toDo : null });
+                childs.Show();
+                SaveWindow($"day-reward-{name}{(wide ? "-wide" : "")}", childs, check: false);
+                Check($"day-reward-{name}", (Control)typeof(DayWindow).GetField("_reward", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(childs)!);
+            }
         using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();

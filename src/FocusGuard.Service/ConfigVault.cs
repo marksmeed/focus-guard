@@ -265,6 +265,33 @@ public static class ConfigVault
         }
     }
 
+    private const string RewardsName = "Rewards";
+
+    /// <summary>What the child has earned, or null when nothing is kept.</summary>
+    public static RewardRecord? LoadRewards()
+    {
+        try
+        {
+            using var key = Open(KeyPath);
+            return key?.GetValue(RewardsName) is string json ? JsonSerializer.Deserialize<RewardRecord>(json, Store.JsonOptions) : null;
+        }
+        catch { return null; }
+    }
+
+    public static void SaveRewards(RewardRecord? rewards, ILogger log)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath, writable: true);
+            if (rewards is null) key?.DeleteValue(RewardsName, throwOnMissingValue: false);
+            else key?.SetValue(RewardsName, JsonSerializer.Serialize(rewards, Store.JsonOptions), RegistryValueKind.String); // only once the settings copy exists
+        }
+        catch (Exception ex)
+        {
+            log.LogDebug(ex, "Could not save what was earned");
+        }
+    }
+
     private const string KnownProgramsName = "KnownProgramsVersion";
 
     /// <summary>The newest list of known programs this PC has used, so an older one can't be put back. 0 when none is noted.</summary>

@@ -23,6 +23,7 @@ internal sealed class DayWindow : ChromeForm
     /// <summary>Holds that button under the time left, while the page is wide.</summary>
     private readonly Panel _askBeside = new() { Dock = DockStyle.Bottom, Height = Px(50), BackColor = Theme.CardBg, Padding = PxPad(0, 8, 0, 4), Visible = false };
     private readonly HomeworkCardView _homework;
+    private readonly RewardView _reward;
     /// <summary>Which child's homework is showing, when more than one uses this account. It says nothing about the rules.</summary>
     private readonly Panel _who = new() { Size = PxSize(740, 34), BackColor = Theme.WindowBg, Visible = false };
     private readonly Segmented _children = new() { FitWords = true, Location = PxPoint(82, 0), AccessibleName = "Whose homework" };
@@ -38,8 +39,10 @@ internal sealed class DayWindow : ChromeForm
 
     /// <param name="signIn">Opens the parent PIN box, then the Parent panel.</param>
     /// <param name="ask">Shows what more time can be asked for, below the button.</param>
-    public DayWindow(Func<Task> signIn, Action<Control> ask, HomeworkActions homework)
+    /// <param name="startReward">Starts the extra time the child earned.</param>
+    public DayWindow(Func<Task> signIn, Action<Control> ask, Func<Task> startReward, HomeworkActions homework)
     {
+        _reward = new RewardView(startReward) { Visible = false };
         _homework = new HomeworkCardView(homework);
         Text = "FocusGuard – Your day";
         Icon = SystemIcons.Shield;
@@ -95,7 +98,7 @@ internal sealed class DayWindow : ChromeForm
 
         // Arrange() puts these where they go.
         _page = new Panel { Dock = DockStyle.Fill, BackColor = Theme.WindowBg, Padding = PxPad(20, 20, 20, 16), AutoScroll = true };
-        _page.Controls.AddRange(new Control[] { _mode, _who, _homework, _lessons, _left, _right });
+        _page.Controls.AddRange(new Control[] { _mode, _who, _reward, _homework, _lessons, _left, _right });
 
         _footer = new Panel { Dock = DockStyle.Bottom, Height = Px(60), BackColor = Theme.NavBg, Padding = PxPad(20, 12, 20, 12) };
         _askBelow = new Panel { Dock = DockStyle.Right, Width = _ask.Width, BackColor = Theme.NavBg };
@@ -159,7 +162,9 @@ internal sealed class DayWindow : ChromeForm
         _badge.Set(glyph, tint, circle);
         _title.Text = day.Title;
         _detail.Text = day.Detail;
-        _groups.Set(day.Groups, day.Note);
+        _groups.Set(day.Groups.Concat(day.Websites.Select(AsRow)).ToList(), day.Note);
+        _reward.Set(day.Reward);
+        _reward.Visible = day.Reward is not null;
         _coming.Set(day.Coming);
         _who.Visible = children.Count > 1;
         _children.SetNames(children.Select(c => (c.Name, (object)c.Id)).ToList(), children.FindIndex(c => c.Id == _child), Px(740) - _children.Left - SystemInformation.VerticalScrollBarWidth);
@@ -172,6 +177,10 @@ internal sealed class DayWindow : ChromeForm
         _ask.Enabled = status?.Enabled == true;
         if (IsHandleCreated) Fit();
     }
+
+    /// <summary>A website's own limit, as a row among the app groups.</summary>
+    private static DayGroup AsRow(SiteLimitToday site) =>
+        new(SiteLimit.UsageKey(site.Site), site.Name, site.LeftMinutes > 0, site.LeftMinutes > 0 ? "Website" : "Used up for today", site.LeftMinutes, site.LimitMinutes);
 
     /// <summary>Shows one child's homework.</summary>
     public void Choose(string child)
@@ -284,6 +293,13 @@ internal sealed class DayWindow : ChromeForm
         {
             places.Add((_who, new(x, y, width, S(34))));
             y += S(34) + gap;
+        }
+
+        if (_reward.Card is not null)
+        {
+            var reward = _reward.HeightAt(width);
+            places.Add((_reward, new(x, y, width, reward)));
+            y += reward + gap;
         }
 
         // What a card has besides its rows.

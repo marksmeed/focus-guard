@@ -82,7 +82,14 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - Policies don't touch pages that are already open. The tray reads the address bar through Windows' accessibility
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
-- Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them. That has a switch of its own on the
+- Firefox only reads its own block list when it starts, so it can't follow set times. Instead FocusGuard puts its own
+  extension into it (`extension/firefox`, installed and locked by Firefox's policies), which asks about every page before it
+  opens and says which are open. The questions go to `FocusGuard.Service.exe`, started by Firefox, and from there to the
+  service (`FirefoxLink`). Without an answer nothing opens, and a Firefox in which the extension isn't working is closed after
+  half a minute. Safe search is done by changing the search address. This needs Firefox 140 or later, and an extension signed
+  by Mozilla: run `tools/pack-firefox.sh`, have the file signed as an add-on that isn't listed, and save it as
+  `extension/firefox-signed/firefox.xpi`. In a build without that file, Firefox counts as one of the other browsers.
+- Other browsers (Opera, ...) are blocked unless a parent has listed them, and so is Firefox, so that an update never opens it by itself. That has a switch of its own on the
   Websites page (`otherBrowsersBlocked`, on to start with), which works with website rules off too.
 - "School and homework" is a ready-made group of about 270 websites that schools set work on, allowed unless a parent changes
   it. The list is `src/FocusGuard.Core/school-sites.json`; newer copies come signed from focusguard.uk, so a missing site
@@ -102,7 +109,7 @@ Website rules are off until a parent turns them on from the **Websites** page. W
   parent to read on the Activity page. Names only, never pages, and never sent with a report. A parent can also have the words
   searched for on Google, Bing and YouTube kept (off to start with); nothing else in an address ever is. On unless a parent
   turns it off; the child's menu by the clock says when it's on. Private windows are included, because the browser's own
-  address bar is read. Firefox and other browsers can't be seen, and are blocked to start with.
+  address bar is read. Firefox's come from the extension. Other browsers can't be seen, and are blocked to start with.
 - Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a
   parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
@@ -137,6 +144,16 @@ A parent can set when the child's account can be used, on the Parent panel's **A
 - **Turn off the PC PIN** in the phone app stops the PC taking the parent PIN, for when a child is trying to guess it. The PIN isn't even
   checked, so guesses say nothing. Only a phone can turn it off or back on. For a parent without their phone, **Forgot PIN** still
   works, and a new PIN set that way turns it back on. So does disconnecting the last phone.
+
+## Website limits and rewards
+
+On the Parent panel's **Website limits** page a parent gives a website its own daily time, such as an hour of YouTube, with a different one at weekends.
+It counts as well as the website's other rules. When it's used up the website closes until the next day, and the child can ask for more.
+
+On the **Rewards** page, time spent on the websites a parent chooses, such as GO 4 Schools, earns extra time in one app group. Only the time is
+counted, while the page is in front and in use: nothing is read from the website. There is a most for each day, and a parent says yes to each reward
+unless they choose otherwise. The child starts the time from their own page, that day or the next, and homework mode still comes first.
+Both need the website rules to be on.
 
 ## The child's day and holidays
 

@@ -44,4 +44,13 @@ public class AskAnswerTests
     [Fact]
     public void A_long_name_is_cut_to_fit() =>
         Assert.Equal("A program with a very l… is allowed", Assert.Single(AskAnswer.Between(Waiting("A program with a very long name"), Allowed(15, "phone", "A program with a very long name"), Now)).Title);
+
+    [Fact]
+    public void Extra_time_for_revision_says_where_to_start_it()
+    {
+        static StatusInfo Ready(int minutes) => new() { Day = new DaySummary { Reward = new RewardCard("Games", "GO 4 Schools", 60, 20, 0, 0, minutes, minutes > 0, false, null, "", "") } };
+        Assert.Equal(new AskAnswer("You earned extra time", "20 minutes of Games. Click the FocusGuard shield to start it."), Assert.Single(AskAnswer.Between(Ready(0), Ready(20), Now)));
+        Assert.Empty(AskAnswer.Between(Ready(20), Ready(0), Now)); // Started.
+        Assert.Empty(AskAnswer.Between(null, Ready(20), Now));
+    }
 }

@@ -419,6 +419,60 @@ function VideoSeconds { [int](Send @{ command = 'status' }).status.usedToday.vid
 $before = VideoSeconds
 Check 'Playing: a hidden tab uses the daily time' 40 { (VideoSeconds) -ge $before + 10 }
 
+# Rewards and a website's own daily limit, on a website that is always allowed. Somebody is there: a key is pressed now and then.
+function BrowserInFront {
+    $window = Get-Process chrome -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    if ($window) { (New-Object -ComObject WScript.Shell).AppActivate($window.Id) | Out-Null }
+    [Win32.Keys]::Press(0x10, 0x10)
+}
+function Reward { (Send @{ command = 'status' }).status.day.reward }
+Send @{ command = 'setRewards'; rewards = @{ on = $true; sites = @('school.test'); earnMinutes = 5; rewardMinutes = 10; maxMinutesADay = 20; groupId = 'videos' } } | Out-Null
+Check 'Rewards: the child sees them' 5 { (Reward).group -eq 'Videos' }
+Check 'Rewards: time on the page in front counts' 110 { BrowserInFront; (Reward).doneMinutes -ge 1 }
+# The service starts again with other numbers in its state file, and goes by its own.
+$done = (Reward).doneMinutes
+Invoke-AsSystem @'
+$path = "$env:ProgramData\FocusGuard\state.json"
+Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | Stop-Process -Force
+$state = Get-Content $path -Raw | ConvertFrom-Json
+$state.reward.readyMinutes = 90
+$state.reward.readyDay = $state.usage.day
+$state.usage.seconds.'*revision*' = 270
+$state | ConvertTo-Json -Depth 20 | Set-Content $path -Encoding UTF8
+'numbers written'
+'@ | ForEach-Object { Write-Host "NOTE  $_" }
+Start-Sleep 20
+Check 'Rewards: the numbers are the same after FocusGuard restarts' 20 { $now = Reward; Write-Host "NOTE  $($now.doneMinutes) done, $($now.readyMinutes) ready"; $now.readyMinutes -eq 0 -and $now.doneMinutes -ge $done -and $now.doneMinutes -le $done + 1 }
+Send @{ command = 'setSiteLimit'; siteLimit = @{ site = 'school.test'; dailyLimitMinutes = 1 } } | Out-Null
+Check 'Website limit: the page closes once its time is used up' 150 { BrowserInFront; HasTab 'school.test' }
+Shot 'site-limit'
+$limited = (Send @{ command = 'status' }).status.siteLimitsToday | Where-Object site -eq 'school.test'
+Check 'Website limit: other websites stay open' 1 { HasTab 'Song - video.test' }
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = $limited.ruleId; minutes = 10 } | Out-Null
+Check 'Website limit: a parent can give it more time' 40 { -not (HasTab 'school.test') -and (HasTab 'Welcome - Real school.test') }
+Send @{ command = 'clearOverrides' } | Out-Null
+Send @{ command = 'removeSiteLimit'; siteLimit = @{ site = 'school.test' } } | Out-Null
+Check 'Website limit: without it the website works as before' 40 { Open "http://school.test:$port/"; Start-Sleep 1; HasTab 'Welcome - Real school.test' }
+# A whole reward: earned, allowed by a parent, and used while its group is closed. FocusGuard restarts twice on the way.
+function RestartService { Invoke-AsSystem 'Get-Process FocusGuard.Service -ErrorAction SilentlyContinue | Where-Object SessionId -eq 0 | Stop-Process -Force' | Out-Null; Start-Sleep 20 }
+function Waiting { @((Send @{ command = 'status' }).status.pendingRequests | Where-Object ruleId -eq 'reward:videos') }
+Send @{ command = 'setRewards'; rewards = @{ on = $true; sites = @('school.test'); earnMinutes = 5; rewardMinutes = 2; maxMinutesADay = 2; groupId = 'videos' } } | Out-Null
+Check 'Rewards: a parent is asked once enough is done' 330 { BrowserInFront; Start-Sleep 5; (Waiting).Count -eq 1 }
+RestartService
+Check 'Rewards: the request is there once after FocusGuard restarts' 20 { (Waiting).Count -eq 1 -and (Waiting)[0].minutes -eq 2 -and (Reward).readyMinutes -eq 0 }
+VideoTimes $false
+Check 'Rewards: the group is closed' 90 { Open "http://video.test:$port/"; Start-Sleep 4; -not (HasTab 'Welcome - Real video.test') -and -not (HasTab 'Song - video.test') }
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = 'reward:videos'; minutes = 2 } | Out-Null
+RestartService
+Check 'Rewards: the time is ready once after FocusGuard restarts' 20 { (Reward).readyMinutes -eq 2 -and (Waiting).Count -eq 0 }
+Check 'Rewards: nothing opens until the child starts it' 1 { -not (HasTab 'Welcome - Real video.test') }
+Send @{ command = 'useReward' } | Out-Null
+Check 'Rewards: the group opens when the child starts it' 40 { Open "http://video.test:$port/"; Start-Sleep 2; HasTab 'Welcome - Real video.test' }
+Check 'Rewards: it closes again when the time runs out' 200 { (Reward).readyMinutes -eq 0 -and -not (Reward).until -and -not (HasTab 'Welcome - Real video.test') }
+Send @{ command = 'setRewards'; rewards = @{ on = $false } } | Out-Null
+VideoTimes $true
+Start-Sleep 6
+
 & $browser "--user-data-dir=$userData" "--app=http://video.test:$port/"
 Check 'Web app window: opens inside its times' 20 { HasTab 'Welcome - Real video.test' }
 Start-Sleep 5

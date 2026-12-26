@@ -158,6 +158,10 @@ public static class IpcCommands
     public const string SitesOpen = "sitesOpen";
     /// <summary>The tray says it is still running and looking at the browsers. No PIN.</summary>
     public const string TrayAlive = "trayAlive";
+    /// <summary>From Firefox's extension (<see cref="FirefoxLink"/>): may this page (Sites) open? No PIN.</summary>
+    public const string FirefoxPage = "firefoxPage";
+    /// <summary>From Firefox's extension: the pages open in its tabs (Sites, BackgroundSites, Searches). Gets back which to close. No PIN.</summary>
+    public const string FirefoxTabs = "firefoxTabs";
     /// <summary>Turn website rules on or off (Enabled). Needs the PIN.</summary>
     public const string SetWebsites = "setWebsites";
     /// <summary>Put a website (Site), or a ready-made group of them ("group:porn"), into a group. Needs the PIN.</summary>
@@ -180,6 +184,14 @@ public static class IpcCommands
     public const string SetPinAtPc = "setPinAtPc";
     /// <summary>Set when homework mode runs by itself (HomeworkTimes). Needs the PIN.</summary>
     public const string SetHomeworkTimes = "setHomeworkTimes";
+    /// <summary>Set how long a website can be used each day (SiteLimit). Needs the PIN.</summary>
+    public const string SetSiteLimit = "setSiteLimit";
+    /// <summary>Remove one, by the Site in SiteLimit. Needs the PIN.</summary>
+    public const string RemoveSiteLimit = "removeSiteLimit";
+    /// <summary>Choose the extra time for revision (Rewards). Needs the PIN.</summary>
+    public const string SetRewards = "setRewards";
+    /// <summary>The child starts the extra time they earned. No PIN: a parent said yes to it, or to all of it beforehand.</summary>
+    public const string UseReward = "useReward";
     /// <summary>Add a holiday or one-off day (SpecialDay). Needs the PIN.</summary>
     public const string AddSpecialDay = "addSpecialDay";
     /// <summary>Remove one, by the Id in SpecialDay. Needs the PIN.</summary>
@@ -246,6 +258,10 @@ public sealed record IpcRequest
     public List<string>? Sites { get; init; }
     /// <summary>For SitesOpen: websites that may still be open in tabs that aren't showing.</summary>
     public List<string>? BackgroundSites { get; init; }
+    /// <summary>For FirefoxTabs: the page in front, among those in Sites.</summary>
+    public string? FirefoxFront { get; init; }
+    /// <summary>For SitesOpen: processes with a Firefox window. Their pages come from Firefox's extension.</summary>
+    public List<int>? FirefoxWindows { get; init; }
     /// <summary>For DeleteSiteVisits.</summary>
     public bool OnlySearches { get; init; }
     /// <summary>For SitesOpen: words searched for on the pages showing.</summary>
@@ -266,6 +282,14 @@ public sealed record IpcRequest
     public HomeworkTimes? HomeworkTimes { get; init; }
     /// <summary>For AddSpecialDay and RemoveSpecialDay.</summary>
     public SpecialDay? SpecialDay { get; init; }
+    /// <summary>For SetSiteLimit and RemoveSiteLimit.</summary>
+    public SiteLimit? SiteLimit { get; init; }
+    /// <summary>For SetRewards.</summary>
+    public RewardPlan? Rewards { get; init; }
+    /// <summary>For SitesOpen: the page in the window in front, as in Sites, while someone is using the mouse or keyboard. Null otherwise.</summary>
+    public string? PageInUse { get; init; }
+    /// <summary>For SitesOpen: the process of the window in front, whichever program it is, under the same condition.</summary>
+    public int? FrontProcess { get; init; }
     /// <summary>For SetHomeworkChild and RemoveHomeworkChild. Only a new child has no Id.</summary>
     public string? HomeworkChildId { get; init; }
     /// <summary>For SetHomeworkChild.</summary>
@@ -356,6 +380,9 @@ public sealed record IpcResponse
     /// <summary>For SitesOpen: what to do about each site, showing or in the background. Null when this person isn't covered by the rules.</summary>
     public List<SiteVerdict>? Verdicts { get; init; }
 
+    /// <summary>For FirefoxPage and FirefoxTabs.</summary>
+    public FirefoxSearch? FirefoxSearch { get; init; }
+
     public static IpcResponse Success(StatusInfo? status = null) => new() { Ok = true, Status = status };
     public static IpcResponse Fail(string error) => new() { Ok = false, Error = error };
 }
@@ -425,6 +452,12 @@ public sealed record StatusInfo
     public List<HomeworkProvider> HomeworkWebsites { get; init; } = new();
     /// <summary>Holidays and one-off days that aren't over yet, soonest first.</summary>
     public List<SpecialDay> SpecialDays { get; init; } = new();
+
+    /// <summary>Daily limits for single websites, and today's numbers for the same ones.</summary>
+    public List<SiteLimit> SiteLimits { get; init; } = new();
+    public List<SiteLimitToday> SiteLimitsToday { get; init; } = new();
+    /// <summary>Extra time for revision. Null until a parent sets it.</summary>
+    public RewardPlan? Rewards { get; init; }
 
     /// <summary>When the PC itself can be used. Null when no parent has set it.</summary>
     public PcHours? PcHours { get; init; }
@@ -507,6 +540,13 @@ public sealed record StatusInfo
 
     /// <summary>The same for one rule, which a parent may have taken out of homework mode by itself.</summary>
     public bool NeverCloses(RuleSummary rule) => NeverCloses(rule.Group, rule.GroupId) && rule.AllowInHomework != false;
+
+    /// <summary>
+    /// The websites with a limit today that nothing else can close, so <see cref="Rules"/> alone would leave them out of what can
+    /// be asked for and unlocked.
+    /// </summary>
+    public IEnumerable<SiteLimitToday> OnlyLimited() =>
+        !WebsitesOn ? Array.Empty<SiteLimitToday>() : SiteLimitsToday.Where(l => l.LimitMinutes is not null && !Rules.Any(r => r.Id == l.RuleId && !NeverCloses(r)));
 
     /// <summary>What choosing this does, for messages: "always allowed", "allowed at Games times" and so on.</summary>
     public string Choice(Group group, string? groupId) => group switch

@@ -68,6 +68,7 @@ internal static class Theme
         public const string Phone = "\uE8EA";
         public const string Person = "\uE77B";
         public const string Calendar = "\uE787";
+        public const string Star = "\uE734";
     }
 
     private static bool Installed(string family)
