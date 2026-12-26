@@ -224,9 +224,11 @@ async function sendNow(pc, command) {
 export async function leave(pc) {
   try { await call('phone.leave', login(pc)); }
   catch (e) { if (e.code !== 'gone') throw e; }
-  await deletePc(pc.id);
+  await forget(pc);
 }
+/** Deletes everything this phone keeps about a PC. */
 export async function forget(pc) {
   await deletePc(pc.id);
-  for (const { request, alert } of await savedAlerts().catch(() => [])) if (alert.pc === pc.id) await (await caches.open(ALERTS)).delete(request);
+  try { for (const { request, alert } of await savedAlerts()) if (alert.pc === pc.id) await (await caches.open(ALERTS)).delete(request); }
+  catch (e) { console.warn('Alerts not deleted', e); } // The keys have gone, which matters most.
 }

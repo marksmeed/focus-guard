@@ -598,7 +598,7 @@ public sealed class PhoneLink
             {
                 // Tapping the alert opens Activity, so what it is about goes first: the PC may be off by the time the parent looks.
                 try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now)), relayTime, ct); }
-                catch (Exception ex) when (ex is RelayException or HttpRequestException) { _host.Log($"Couldn't send {phone.Name} the latest activity before an alert", ex); }
+                catch (Exception ex) when (!ct.IsCancellationRequested) { _host.Log($"Couldn't send {phone.Name} the latest activity before an alert", ex); }
             }
             // What stops one app from being closed usually stops them all, so those share one alert.
             foreach (var together in notices.GroupBy(n => n.Item is not null && n.Body == AppReport.CannotCloseAlert ? n.Body : (object)n))

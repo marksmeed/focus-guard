@@ -610,6 +610,17 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task News_is_still_told_when_sending_Activity_takes_too_long()
+    {
+        await ConnectWithAlertsAsync("Mum");
+        _host.Entries.Add(new ActivityEntry(DateTimeOffset.Now, ActivityType.Alert, "FocusGuard", "New"));
+        _relay.SlowPuts = true;
+        _link.Tell("FocusGuard on SAM-PC", "New.");
+        await _link.StepAsync(default);
+        Assert.Single(_relay.Alerts);
+    }
+
+    [Fact]
     public async Task The_same_warning_is_not_sent_every_hour()
     {
         await ConnectWithAlertsAsync("Mum");
@@ -921,6 +932,7 @@ public class PhoneLinkTests
         public int Puts;
         public string? RefusePuts;
         public bool RefusePushes;
+        public bool SlowPuts;
         public TimeSpan TimeOffset;
 
         public void Deliver(string phone, string kind, string body) => _messages.Add(new RelayMessage(++_next, phone, kind, body));
@@ -936,6 +948,7 @@ public class PhoneLinkTests
                 if (!_known) foreach (var p in r.GetProperty("phones").EnumerateArray()) Phones.Add(p.GetProperty("id").GetString()!);
                 _known = true;
             }
+            if (op == "pc.put" && SlowPuts) throw new TaskCanceledException(); // As HttpClient does when its time is up.
             if (op == "pc.poll") Asleep = r.GetProperty("asleep").GetBoolean();
             object answer = !_known ? new { ok = false, error = "unknown" } : op switch
             {

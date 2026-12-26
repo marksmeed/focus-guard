@@ -47,6 +47,7 @@ const tests = {
 };`;
 const server = createServer(async (req, res) => {
   const file = new URL(req.url, 'http://x').pathname.replace(/^\/app\//, '') || 'index.html';
+  if (req.url === '/api/relay.php') { res.end('{"ok":true}'); return; }
   try {
     let body = await readFile(join(folder, file));
     if (file === 'link.js') body = String(body).replace('export async function poll(', 'async function realPoll(') + FAKE;
@@ -147,13 +148,18 @@ await tap('none', { old: { pc: 'a' } });
 check('One that arrived before the update still opens', (await page.locator('nav .on').innerText()).includes('Requests'));
 
 check('Alerts about a PC go when it is disconnected', await page.evaluate(async () => {
-  const { forget, loadAlerts } = await import('./link.js');
+  const { leave, loadAlerts } = await import('./link.js');
   const before = (await loadAlerts()).length;
-  await forget({ id: 'z' });
+  await leave({ id: 'z', phone: 'b', token: 'c' });
   const after = await loadAlerts();
   return before === 4 && after.length === 3 && after.every(a => a.pc === 'a');
 }));
 check('No more than 50 are kept', await worker('fill') === 50);
+check('And when the PC itself has removed the phone', await page.evaluate(async () => {
+  const { forget, loadAlerts } = await import('./link.js');
+  await forget({ id: 'a' });
+  return (await loadAlerts()).length === 0;
+}));
 await browser.close();
 server.close();
 process.exitCode = bad ? 1 : 0;
