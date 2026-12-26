@@ -227,6 +227,8 @@ h2{font-weight:800}
 .cta-band .btn{font-size:1.2rem;padding:14px 30px}
 @media (max-width:860px){.cta-band .wrap{grid-template-columns:1fr}}
 .site-footer .bottom a{color:#fff}
+.site-footer .legal{margin:10px 0 0;font-size:.95rem}
+.site-footer .legal a{text-decoration:underline}
 /* download v3 */
 .dl-hero{background:linear-gradient(160deg,#E9F7F4,#F6FBFA);padding:48px 0 40px}
 .dl-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;align-items:center}
