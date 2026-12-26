@@ -68,12 +68,15 @@ internal sealed class RewardsPage : UserControl
         _byItself.Click += (_, _) => { Automatic = true; Changed(); };
         _save.Click += async (_, _) => await SaveAsync(_on.Checked);
 
+        var saveRow = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.WindowBg, Margin = Padding.Empty };
+        saveRow.Controls.Add(_save);
+
         var layout = PlanPage.Of(PlanPage.Head("Rewards", about),
             PlanPage.CardOf(switchRow),
             PlanPage.CardOf(Theme.Label("What counts as revision", Theme.CardTitle), ticks, Theme.Label("Other websites, with a comma between them", Theme.Body, Theme.TextSecondary), new FieldFrame(_others, 420)),
             PlanPage.CardOf(Theme.Label("What it earns", Theme.CardTitle), _earn, _reward, Theme.Label("to use for", Theme.Body, Theme.TextSecondary), _group, _most),
             PlanPage.CardOf(Theme.Label("When some is earned", Theme.CardTitle), answers),
-            _save);
+            saveRow);
         layout.Resize += (_, _) =>
         {
             about.MaximumSize = new Size(Math.Max(Px(200), layout.ClientSize.Width - Px(12)), 0);

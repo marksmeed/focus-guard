@@ -192,6 +192,7 @@ internal static class PlanPage
         for (var i = 0; i < cards.Length; i++)
         {
             page.RowStyles.Add(new RowStyle(SizeType.AutoSize));
+            cards[i].Dock = DockStyle.Fill; // Otherwise Windows measures it as well, and leaves empty space below once the page is scrolled.
             page.Controls.Add(cards[i], 0, i);
         }
         page.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
@@ -200,7 +201,7 @@ internal static class PlanPage
         page.Layout += (_, _) =>
         {
             if (!page.IsHandleCreated) return;
-            var tall = new Size(0, cards.Max(c => c.Bottom + c.Margin.Bottom) - page.AutoScrollPosition.Y);
+            var tall = new Size(0, cards[^1].Bottom + cards[^1].Margin.Bottom - cards[0].Top + cards[0].Margin.Top);
             if (page.AutoScrollMinSize != tall) page.BeginInvoke(() => page.AutoScrollMinSize = tall); // Not while it is still being laid out.
         };
         return page;
