@@ -83,7 +83,7 @@ function NewProfile {
     'user_pref("termsofuse.bypassNotification", true);', 'user_pref("browser.shell.checkDefaultBrowser", false);', 'user_pref("browser.startup.page", 0);',
     'user_pref("dom.security.https_first", false);' | Set-Content (Join-Path $script:profileDir 'user.js')
 }
-function Open([string] $url, [string[]] $how = @()) { Start-Process $Firefox (@('-profile', $script:profileDir) + $how + $url) }
+function Open([string[]] $url, [string[]] $how = @()) { Start-Process $Firefox (@('-profile', $script:profileDir) + $how + $url) }
 function Version { (Status).appVersion }
 # Every kind of process Firefox has now, by the start of its command line.
 function Kinds { Get-CimInstance Win32_Process -Filter "Name='firefox.exe'" | ForEach-Object { ($_.CommandLine -replace '^("[^"]*"|\S+)\s*', '') -replace '^(.{0,40}).*', '$1' } | Group-Object | ForEach-Object { Write-Host "      firefox x$($_.Count): $($_.Name)" } }
@@ -142,9 +142,9 @@ Start-Sleep 3
 if ($Released) {
     Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
     Check 'Released: Firefox is told to take only signed extensions' 10 { (Get-Item $signing).GetValue('Value') -eq 1 }
-    foreach ($how in @(), @('contentproc')) {
+    foreach ($more in @(), @('contentproc')) {
         NewProfile
-        Open "http://other.test:$port/" $how
+        Open (@("http://other.test:$port/") + $more)
         Check 'Released: a Firefox without the extension opens' 40 { Shows 'Real other.test' }
         Kinds
         Check 'Released: it is closed' 60 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }

@@ -84,25 +84,25 @@ public static class BrowserPolicies
 
     private static bool RemoveLink(RegistryKey root, string path)
     {
-        try
+        // Firefox reads only the key's own value. A key that can't be read may have one.
+        bool HasLink()
         {
-            using (var key = root.OpenSubKey(path)) if (key is null) return false;
-            root.DeleteSubKeyTree(path, throwOnMissingSubKey: false);
+            try { using var key = root.OpenSubKey(path); return key?.GetValue("") is not null; }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { return true; }
         }
-        catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException)
+        // Without the right to change the key this can also do nothing, and not say so.
+        void Delete()
         {
-            RegistryAccess.Restore(root, path);
-            // Firefox only reads this value, so that is enough when something inside the key can't be deleted.
-            using (var key = root.OpenSubKey(path, writable: true))
-            {
-                if (key is null) return false;
-                if (key.GetValue("") is null && key.SubKeyCount > 0) return false;
-                key.DeleteValue("", throwOnMissingValue: false);
-            }
             try { root.DeleteSubKeyTree(path, throwOnMissingSubKey: false); }
-            catch (Exception inner) when (inner is UnauthorizedAccessException or System.Security.SecurityException) { }
+            catch (Exception ex) when (ex is UnauthorizedAccessException or System.Security.SecurityException) { }
         }
-        return true;
+        if (!HasLink()) return false;
+        Delete();
+        if (!HasLink()) return true;
+        RegistryAccess.Restore(root, path);
+        using (var key = root.OpenSubKey(path, writable: true)) key?.DeleteValue("", throwOnMissingValue: false);
+        Delete();
+        return HasLink() ? throw new UnauthorizedAccessException($"Could not take out {path}") : true;
     }
 
     /// <summary>Firefox's extension, and the program it asks. Firefox reads these when it starts.</summary>
