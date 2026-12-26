@@ -80,6 +80,7 @@ internal sealed class ParentForm : ChromeForm
     private readonly LinkLabel _keepLearning = AppsPage.PlainLink();
     private RowStyle? _statusRow;
     private bool _statusTall;
+    private TableLayoutPanel? _statusGrid;
     private readonly Segmented _duration = new() { Width = Px(520) };
     private readonly Card _nowRequests = new();
     private readonly Card _gettingStarted = new() { Padding = PxPad(16, 8, 16, 6), Margin = PxPad(0, 0, 0, 12) };
@@ -476,8 +477,9 @@ internal sealed class ParentForm : ChromeForm
         statusGrid.Controls.Add(_statusSub, 1, 2);
         statusGrid.Controls.Add(right, 2, 0);
         statusGrid.SetRowSpan(right, 3);
-        // The line under the mode name wraps rather than running under the buttons.
-        statusGrid.SizeChanged += (_, _) => _statusSub.MaximumSize = new Size(Math.Max(Px(200), statusGrid.GetColumnWidths()[1] - Px(6)), 0);
+        _statusGrid = statusGrid;
+        statusGrid.SizeChanged += (_, _) => FitStatusCard();
+        _statusTitle.SizeChanged += (_, _) => FitStatusCard();
         status.Controls.Add(statusGrid);
         _toggle.Toggled += async (_, _) =>
         {
@@ -659,31 +661,35 @@ internal sealed class ParentForm : ChromeForm
     private void FitNowPage()
     {
         if (_nowPage is null) return;
-        if (!_nowPage.AutoScroll)
-        {
-            // Up and down only: without this, the room the scroll bar takes makes Windows add a sideways one too.
-            _nowPage.HorizontalScroll.Maximum = 0;
-            _nowPage.HorizontalScroll.Enabled = false;
-            _nowPage.HorizontalScroll.Visible = false;
-            _nowPage.AutoScroll = true;
-            _nowPage.Layout += (_, _) => KeepNowClearOfScrollBar();
-        }
+        if (!_nowPage.AutoScroll) ScrollUpAndDown(_nowPage);
         // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
         var title = _nowPage.GetControlFromPosition(0, 0)!;
         var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height) - Px(12); // The space under the last one can go.
         _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
-        KeepNowClearOfScrollBar();
+        KeepClearOfScrollBar(_nowPage);
     }
 
     /// <summary>
-    /// The cards on Now stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
+    /// Lets a page scroll up and down only: without this, the room the scroll bar takes makes Windows add a sideways
+    /// one too when the window is made smaller.
+    /// </summary>
+    private static void ScrollUpAndDown(TableLayoutPanel page)
+    {
+        page.HorizontalScroll.Maximum = 0;
+        page.HorizontalScroll.Enabled = false;
+        page.HorizontalScroll.Visible = false;
+        page.AutoScroll = true;
+        page.Layout += (_, _) => KeepClearOfScrollBar(page);
+    }
+
+    /// <summary>
+    /// The page's cards stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
     /// under it.
     /// </summary>
-    private void KeepNowClearOfScrollBar()
+    private static void KeepClearOfScrollBar(TableLayoutPanel page)
     {
-        if (_nowPage is null) return;
-        var right = _nowPage.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
-        if (_nowPage.Padding.Right != right) _nowPage.Padding = new Padding(0, 0, right, 0);
+        var right = page.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
+        if (page.Padding.Right != right) page.Padding = new Padding(0, 0, right, 0);
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
@@ -923,10 +929,22 @@ internal sealed class ParentForm : ChromeForm
         _startNow.Visible = early && learning!.NeedYou > 0; // Otherwise the first button starts blocking.
         _keepLearning.Visible = early;
         if (early) _keepLearning.Text = $"Keep learning until {learning!.Until.ToLocalTime():dddd}";
-        // Changed only when it switches: the row was scaled for the display with the rest of the page.
-        if (_statusRow is not { } row || early == _statusTall) return;
         _statusTall = early;
-        row.Height = LogicalToDeviceUnits(early ? 146 : 104);
+        FitStatusCard();
+    }
+
+    /// <summary>The line under the mode's name wraps rather than running under the buttons, and the card gets taller when that takes more room than it has.</summary>
+    private void FitStatusCard()
+    {
+        if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid || grid.GetColumnWidths() is not { Length: > 1 } widths) return;
+        _statusSub.MaximumSize = new Size(Math.Max(Px(200), widths[1] - Px(6)), 0);
+        var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.PreferredSize.Height + l.Margin.Vertical);
+        // The title wraps in a narrow window, which its preferred size doesn't show.
+        words += Math.Max(0, _statusTitle.Height - _statusTitle.PreferredSize.Height);
+        var height = Math.Max(Px(_statusTall ? 146 : 104), words + card.Padding.Vertical + card.Margin.Vertical);
+        if ((int)row.Height == height) return;
+        row.Height = height;
+        FitNowPage();
     }
 
     private void ShowNotInForce()
@@ -2088,7 +2106,7 @@ internal sealed class ParentForm : ChromeForm
 
         var page = Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, Px(46)), (card, SizeType.Percent, 100));
         // It scrolls on a small screen rather than squashing the chart until its days can't be read.
-        page.AutoScroll = true;
+        ScrollUpAndDown(page);
         page.AutoScrollMinSize = PxSize(0, 600);
         return page;
     }

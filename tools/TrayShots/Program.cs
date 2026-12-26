@@ -73,6 +73,7 @@ internal static class Program
         SaveWindow("now-locked", form);
         form.Size = form.MinimumSize;
         SaveWindow("now-locked-narrow", form, check: false);
+        ModeLineWhole("now-locked-narrow");
         form.Size = size;
         form.ShowStatus(status);
         PinPromptDialog.PinOff = true;
@@ -83,19 +84,24 @@ internal static class Program
         var learning = status with { Groups = all, SendUnknown = false, Learning = new LearningInfo { StartedAt = DateTimeOffset.Now.AddDays(-2), Until = DateTimeOffset.Now.AddDays(5), NeedYou = 5 } };
         form.ShowStatus(learning);
         SaveWindow("now-learning", form, check: false);
+        ModeLineWhole("now-learning");
         form.ShowStatus(learning with { Learning = learning.Learning! with { Until = DateTimeOffset.Now.AddHours(-1), Finished = true } });
         SaveWindow("now-learning-finished", form, check: false);
+        ModeLineWhole("now-learning-finished");
         // Everything was checked before the days were over: with suggestions, in a small window, and with nothing left to do.
         var ready = learning with { Learning = learning.Learning! with { Finished = true, Early = true, NeedYou = 14, Unknown = 2, Choose = 3 } };
         form.ShowStatus(ready);
         SaveWindow("now-ready", form, check: false);
+        ModeLineWhole("now-ready");
         form.Size = form.MinimumSize;
         SaveWindow("now-ready-narrow", form, check: false);
+        ModeLineWhole("now-ready-narrow");
         form.Size = size;
         form.ShowStatus(ready with { Learning = ready.Learning! with { NeedYou = 0, Unknown = 0, Choose = 0 } });
         SaveWindow("now-ready-nothing-left", form, check: false);
         form.ShowStatus(learning with { Mode = "HomeworkMode", ModeUntil = DateTimeOffset.Now.AddMinutes(30), ActiveOverrides = new() { new Override { Kind = OverrideKind.HomeworkMode, Until = DateTimeOffset.Now.AddMinutes(30) } } });
         SaveWindow("now-learning-homework", form, check: false);
+        ModeLineWhole("now-learning-homework");
         var apps = (AppsPage)typeof(ParentForm).GetField("_apps", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         var pages = (Dictionary<string, Control>)typeof(ParentForm).GetField("_pages", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
         // The Apps page: while FocusGuard looks at the programs, then each view of them.
@@ -886,6 +892,8 @@ internal static class Program
             var wide = form.Size;
             form.Size = form.MinimumSize;
             SaveWindow("schedule-copied-narrow", form, check: false);
+            // By the room it takes: HorizontalScroll.Visible can say yes with no bar on the screen.
+            Expect(pages["schedule"].ClientSize.Height == pages["schedule"].Height, "Group times doesn't scroll sideways in the narrowest window");
             var copy = (FlatButton)Field("_copyTimes");
             var name = ((TextBox)Field("_groupName")).Parent!;
             Expect(copy.Parent!.ClientRectangle.Contains(copy.Bounds) && !copy.RectangleToScreen(copy.ClientRectangle).IntersectsWith(name.RectangleToScreen(name.ClientRectangle)), "the button fits beside the name in the narrowest window");
@@ -898,6 +906,15 @@ internal static class Program
             typeof(ParentForm).GetField("_groupDirty", inside)!.SetValue(form, false);
             form.ShowStatus(status with { Groups = new() { games } });
             Expect(!((FlatButton)Field("_copyTimes")).Enabled, "nothing to copy from when there is only one group");
+        }
+
+        // The line under the mode on Now, all of it.
+        void ModeLineWhole(string name)
+        {
+            var line = (Label)typeof(ParentForm).GetField("_statusSub", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(form)!;
+            if (line.Bottom <= line.Parent!.ClientSize.Height && line.Height >= line.PreferredSize.Height) return;
+            faults++;
+            Console.WriteLine($"FAULT {name}: the line under the mode is cut off: {line.Bounds} in {line.Parent.ClientSize}");
         }
 
         void SaveWindow(string name, Form window, bool check = true)
