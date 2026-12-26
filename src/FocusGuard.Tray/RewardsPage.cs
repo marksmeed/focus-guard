@@ -58,7 +58,7 @@ internal sealed class RewardsPage : UserControl
         foreach (var chooser in new[] { _earn, _reward, _most }) chooser.Changed += (_, _) => Changed();
         _group.SelectedIndexChanged += (_, _) => Changed();
 
-        var answers = new TableLayoutPanel { Dock = DockStyle.Fill, Height = Px(82), ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg, Margin = PxPad(0, 2, 0, 0) };
+        var answers = new TableLayoutPanel { Dock = DockStyle.Fill, Height = Px(98), ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg, Margin = PxPad(0, 2, 0, 0) };
         answers.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         answers.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         answers.RowStyles.Add(new RowStyle(SizeType.Percent, 100));

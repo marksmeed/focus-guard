@@ -983,7 +983,7 @@ internal sealed class ParentForm : ChromeForm
         }
         else if (_page is "sitetime" or "rewards" && s is { Enabled: true, WebsitesOn: false })
         {
-            line = "Website rules are off, so time on websites isn’t being counted.";
+            line = "Website rules are off, so nothing here is counted.";
             button = "Open Websites";
             fix = () => { ShowPage("websites"); return Task.CompletedTask; };
         }

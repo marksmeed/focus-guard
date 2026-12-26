@@ -200,8 +200,7 @@ internal static class PlanPage
         page.Layout += (_, _) =>
         {
             if (!page.IsHandleCreated) return;
-            var heights = page.GetRowHeights();
-            var tall = new Size(0, heights.Take(cards.Length).Sum());
+            var tall = new Size(0, cards.Max(c => c.Bottom + c.Margin.Bottom) - page.AutoScrollPosition.Y);
             if (page.AutoScrollMinSize != tall) page.BeginInvoke(() => page.AutoScrollMinSize = tall); // Not while it is still being laid out.
         };
         return page;
