@@ -20,6 +20,8 @@ public static class AppRulesWords
 
     public const string ServiceStopped = "The part of Windows that applies app rules (Application Identity) isn't running, so Windows isn't refusing blocked apps. FocusGuard started it again. Blocked apps are still closed.";
 
+    public const string ServiceDown = "On, but not working: the part of Windows that applies app rules (Application Identity) isn't running and FocusGuard couldn't start it. Blocked apps are closed as before.";
+
     public static string Working(IReadOnlyList<string> names) => names.Count switch
     {
         0 => "On. Windows isn't refusing anything at the moment.",

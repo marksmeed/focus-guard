@@ -126,22 +126,79 @@ public static class CliCommands
     /// <summary>
     /// clear-app-rules: takes FocusGuard's list of apps not to open out of Windows, by hand. For a PC where FocusGuard
     /// doesn't answer. A running FocusGuard with the setting on writes its list again when it next closes a blocked app.
+    /// Windows shows that list only to itself, so an administrator's call is handed to a task that runs once as Windows.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    public static int ClearAppRules()
+    public static int ClearAppRules(string[] args)
     {
+        var result = args.Length == 2 && args[0] == "--result" ? args[1] : null;
+        using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
+            if (!me.IsSystem) return ClearAppRulesAsWindows();
+        string said;
+        var code = 0;
         try
         {
             var was = AppRulesWindows.Remove();
             try { File.Delete(Path.Combine(Store.DefaultDirectory, "app-rules.json")); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            Console.WriteLine(was ? "FocusGuard's list of apps not to open has been taken out of Windows." : "Windows had no list of FocusGuard's.");
-            return 0;
+            said = was ? "FocusGuard's list of apps not to open has been taken out of Windows." : "Windows had no list of FocusGuard's.";
         }
         catch (Exception ex)
         {
+            said = ex.Message;
+            code = 1;
+        }
+        if (result is not null)
+        {
+            try { File.WriteAllText(result, $"{code}\n{said}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        (code == 0 ? Console.Out : Console.Error).WriteLine(said);
+        return code;
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static int ClearAppRulesAsWindows()
+    {
+        const string task = "FocusGuard Clear App Rules";
+        var result = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", $"focusguard-clear-{Guid.NewGuid():N}.txt");
+        static int Schtasks(string arguments)
+        {
+            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", arguments)
+                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
+            p.StandardOutput.ReadToEnd();
+            p.WaitForExit(30_000);
+            return p.HasExited ? p.ExitCode : -1;
+        }
+        try
+        {
+            var program = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe");
+            if (Schtasks($"/Create /TN \"{task}\" /TR \"\\\"{program}\\\" clear-app-rules --result \\\"{result}\\\"\" /SC ONCE /ST 00:00 /RU SYSTEM /RL HIGHEST /F") != 0 ||
+                Schtasks($"/Run /TN \"{task}\"") != 0)
+            {
+                Console.Error.WriteLine("This needs an administrator: open Terminal (Admin) and run it again.");
+                return 1;
+            }
+            for (var waited = 0; waited < 120 && !File.Exists(result); waited++) Thread.Sleep(250);
+            Thread.Sleep(250); // Let the writer finish.
+            var lines = File.Exists(result) ? File.ReadAllLines(result) : Array.Empty<string>();
+            if (lines.Length < 2)
+            {
+                Console.Error.WriteLine("Windows didn't run the task that clears the list.");
+                return 1;
+            }
+            (lines[0] == "0" ? Console.Out : Console.Error).WriteLine(lines[1]);
+            return lines[0] == "0" ? 0 : 1;
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
             Console.Error.WriteLine(ex.Message);
             return 1;
+        }
+        finally
+        {
+            try { Schtasks($"/Delete /TN \"{task}\" /F"); } catch (Exception) { /* nothing more to do */ }
+            try { File.Delete(result); } catch (Exception) { /* left in Windows' temporary folder */ }
         }
     }
 

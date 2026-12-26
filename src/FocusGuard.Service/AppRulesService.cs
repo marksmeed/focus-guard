@@ -32,6 +32,10 @@ public sealed class AppRulesService : BackgroundService
     private long _lastCheck = long.MinValue / 2, _lastOthersLook = long.MinValue / 2, _lastSids = long.MinValue / 2;
     private long _removeAfter, _readAfter;
     private bool _others;
+    private bool _everOn;                // The setting has been on since this service started, or a list was saved from before.
+    private int _removeFailures;
+    private long _quietUntil;            // Until then a service that isn't running yet after a restart of the PC is nobody's doing.
+    private bool _identityDown;          // Windows' service can't be started, so nothing is being refused.
     private bool _seenRunning;           // Windows' Application Identity service has been seen running since this service started.
     private List<string> _sids = new();
     private readonly List<long> _putBacks = new();
@@ -53,7 +57,7 @@ public sealed class AppRulesService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try { if (File.Exists(_saved)) _apps.Load(File.ReadAllText(_saved)); }
+        try { if (File.Exists(_saved)) { _apps.Load(File.ReadAllText(_saved)); _everOn = true; } }
         catch (Exception ex) { _log.LogWarning(ex, "Could not read the saved list of apps not to start"); }
         using var watch = AppRulesWindows.WatchRefusals(Refused, ex => _log.LogDebug(ex, "Could not read Windows' record of refused programs"));
         using var timer = new PeriodicTimer(Step);
@@ -103,12 +107,13 @@ public sealed class AppRulesService : BackgroundService
             // The list itself is kept through an update, so it is back in force when the update is done.
             if (!config.Enabled || !config.StopAppsOpening) _apps.Clear();
             Save();
-            TakeAway(ticks);
+            TakeAway(ticks, quiet: !config.StopAppsOpening && !_everOn);
             if (!config.StopAppsOpening) { _notObeyedUntil = 0; _troubleUntil = 0; _failures = 0; _suspect = false; _startedAnyway.Reset(); }
             _runtime.AppRulesNote = "";
             return;
         }
 
+        _everOn = true;
         if (_apps.Count > 0)
         {
             var engine = _runtime.CreateEngine(now);
@@ -134,7 +139,12 @@ public sealed class AppRulesService : BackgroundService
             }
             _knowWritten = true;
             // A list from before the PC restarted only counts once Windows' own service runs again.
-            if (_written is not null) StartQuietly();
+            if (_written is not null)
+            {
+                _quietUntil = ticks + 5 * Minute;
+                StartQuietly();
+                NoteInForce(_written);
+            }
         }
 
         // The list is worked out when something changed and once a minute, not at every look: it looks at files.
@@ -230,7 +240,7 @@ public sealed class AppRulesService : BackgroundService
             _runtime.AppRulesNote = AppRulesWords.Trouble;
             return;
         }
-        _runtime.AppRulesNote = AppRulesWords.Working(_apps.All.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        _runtime.AppRulesNote = _identityDown && _written is not null ? AppRulesWords.ServiceDown : AppRulesWords.Working(_apps.All.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
     private static bool Never(string path) =>
@@ -241,6 +251,7 @@ public sealed class AppRulesService : BackgroundService
     {
         if (!AppRulesWindows.StartIdentityService()) throw new InvalidOperationException("Windows' Application Identity service didn't start");
         _seenRunning = true;
+        _identityDown = false;
         AppRulesWindows.Write(wanted);
         var there = AppRulesWindows.Read();
         if (!string.Equals(there, wanted, StringComparison.Ordinal))
@@ -290,7 +301,7 @@ public sealed class AppRulesService : BackgroundService
     /// Takes FocusGuard's list out of Windows. Never throws: a removal that fails is tried again every few seconds, at
     /// each look that still wants it gone.
     /// </summary>
-    private void TakeAway(long ticks)
+    private void TakeAway(long ticks, bool quiet = false)
     {
         if (_knowWritten && _written is null) return;
         if (ticks < _removeAfter) return;
@@ -299,12 +310,21 @@ public sealed class AppRulesService : BackgroundService
             AppRulesWindows.Remove();
             _written = null;
             _knowWritten = true;
+            _removeFailures = 0;
             NoteInForce(null);
         }
         catch (Exception ex)
         {
-            _log.LogWarning(ex, "App rules: could not take the list away; trying again");
-            _removeAfter = ticks + RemoveAgain;
+            if (!quiet)
+            {
+                _log.LogWarning(ex, "App rules: could not take the list away; trying again");
+                _removeAfter = ticks + RemoveAgain;
+                return;
+            }
+            // The setting has never been on here, so there is very probably nothing to take away: look again ever more
+            // rarely, up to once an hour, and say nothing about it.
+            _log.LogDebug(ex, "App rules: could not look for a list to take away");
+            _removeAfter = ticks + (long)Math.Min(60 * Minute, 30_000 * Math.Pow(2, _removeFailures++));
         }
     }
 
@@ -328,14 +348,15 @@ public sealed class AppRulesService : BackgroundService
         var there = AppRulesWindows.Read();
         var runs = AppRulesWindows.IdentityServiceRuns();
         var same = string.Equals(there, _written, StringComparison.Ordinal);
-        if (runs) _seenRunning = true;
-        else if (!_seenRunning && same)
+        if (runs) { _seenRunning = true; _identityDown = false; }
+        else if (!_seenRunning && same && ticks < _quietUntil)
         {
             // Not seen running since this service started: nobody stopped it, it hasn't been started yet.
             StartQuietly();
             return;
         }
         if (same && runs) return;
+        if (!runs) _identityDown = true;
         _runtime.Alert("app-rules", AppRulesWords.Title, runs ? AppRulesWords.Changed : AppRulesWords.ServiceStopped, TimeSpan.FromHours(24));
         _putBacks.RemoveAll(t => ticks - t > 60 * Minute);
         if (_putBacks.Count >= MostPutBacksAnHour)
@@ -346,7 +367,7 @@ public sealed class AppRulesService : BackgroundService
             return;
         }
         _putBacks.Add(ticks);
-        if (!runs) AppRulesWindows.StartIdentityService();
+        if (!runs && AppRulesWindows.StartIdentityService()) { _seenRunning = true; _identityDown = false; }
         _written = there; // The next look sees the difference and writes the list again.
     }
 

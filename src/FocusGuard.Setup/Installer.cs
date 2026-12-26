@@ -575,7 +575,8 @@ internal sealed class Installer
         {
             // A FocusGuard that doesn't answer can't lift what it asked Windows to refuse, so that goes first.
             var program = Path.Combine(InstallDir, "FocusGuard.Service.exe");
-            if (File.Exists(program)) Run(program, "clear-app-rules");
+            try { if (File.Exists(program)) Run(program, "clear-app-rules"); }
+            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException) { /* a damaged file mustn't stop the removal */ }
             StartStopped();
             reply = Send("maintenance", pin, 30);
         }

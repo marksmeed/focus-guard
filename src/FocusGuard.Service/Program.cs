@@ -32,7 +32,7 @@ if (args.Length > 0 && args[0] == "check-process" && OperatingSystem.IsWindows()
 if (args.Length > 0 && args[0] == "remove-website-rules" && OperatingSystem.IsWindows())
     return CliCommands.RemoveWebsiteRules();
 if (args.Length > 0 && args[0] == "clear-app-rules" && OperatingSystem.IsWindows())
-    return CliCommands.ClearAppRules();
+    return CliCommands.ClearAppRules(args.Skip(1).ToArray());
 if (args.Length > 0 && args[0] == "health-check" && OperatingSystem.IsWindows())
     return HealthTask.Run();
 if (args.Length > 0 && args[0] == "startup-check" && OperatingSystem.IsWindows())

@@ -35,9 +35,13 @@ internal static class AppRulesWindows
     public static string? Read()
     {
         using var session = CimSession.Create(null);
-        foreach (var instance in session.EnumerateInstances(Namespace, ProgramsClass))
-            using (instance)
-                if (IsOurs(instance)) return WebUtility.HtmlDecode(instance.CimInstanceProperties["Policy"]?.Value as string ?? "");
+        try
+        {
+            foreach (var instance in session.EnumerateInstances(Namespace, ProgramsClass))
+                using (instance)
+                    if (IsOurs(instance)) return WebUtility.HtmlDecode(instance.CimInstanceProperties["Policy"]?.Value as string ?? "");
+        }
+        catch (CimException ex) when (NoSuchThing(ex)) { }
         return null;
     }
 
@@ -70,7 +74,7 @@ internal static class AppRulesWindows
         {
             List<CimInstance> ours;
             try { ours = session.EnumerateInstances(Namespace, name).Where(i => { if (IsOurs(i)) return true; i.Dispose(); return false; }).ToList(); }
-            catch (CimException) when (name != ProgramsClass) { continue; } // A kind this Windows doesn't have.
+            catch (CimException ex) when (name != ProgramsClass || NoSuchThing(ex)) { continue; } // A kind this Windows doesn't have.
             foreach (var instance in ours)
                 using (instance)
                 {
@@ -80,6 +84,10 @@ internal static class AppRulesWindows
         }
         return removed;
     }
+
+    /// <summary>True when Windows says it has no such kind of list at all, so nothing of ours can be there.</summary>
+    private static bool NoSuchThing(CimException ex) =>
+        ex.NativeErrorCode is NativeErrorCode.InvalidClass or NativeErrorCode.InvalidNamespace or NativeErrorCode.NotFound;
 
     /// <summary>The same, for callers that can do nothing about a failure. Returns what went wrong, or null.</summary>
     public static string? TryRemove()
