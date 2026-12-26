@@ -103,6 +103,8 @@ public static class IpcCommands
     public const string AlertsSeen = "alertsSeen";
     /// <summary>Which antivirus is on this PC, and whether it has a password. Needs the PIN, so a child can't see that it has none.</summary>
     public const string Antivirus = "antivirus";
+    /// <summary>The Windows edition and version, and the antivirus, for About. Needs the PIN.</summary>
+    public const string PcFacts = "pcFacts";
     /// <summary>The parent has put a password on an antivirus (ItemId), or it has none any more (Enabled). Needs the PIN.</summary>
     public const string SetAntivirusPassword = "setAntivirusPassword";
     /// <summary>A parent has seen which antivirus came or went, up to SeenUpTo. Needs the PIN.</summary>
@@ -334,6 +336,9 @@ public sealed record IpcResponse
     public List<SentSite>? SentSites { get; init; }
     /// <summary>For Antivirus, SetAntivirusPassword and AntivirusNewsSeen.</summary>
     public AntivirusInfo? Antivirus { get; init; }
+    /// <summary>For PcFacts, in words (see <see cref="Core.PcFacts"/>).</summary>
+    public string? Windows { get; init; }
+    public string? AntivirusNames { get; init; }
     /// <summary>For UndoChange: what happened, for the parent.</summary>
     public string? Said { get; init; }
 

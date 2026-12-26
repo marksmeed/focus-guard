@@ -4,6 +4,8 @@ using System.Drawing;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows.Forms;
+using FocusGuard.Core;
+using FocusGuard.Service;
 
 namespace FocusGuard.Setup;
 
@@ -438,7 +440,7 @@ internal sealed class SetupForm : Form
                     {
                         try
                         {
-                            Clipboard.SetText($"FocusGuard Setup {Installer.Version}\r\n{_resultText}\r\n\r\n{string.Join("\r\n", _log)}");
+                            Clipboard.SetText($"FocusGuard Setup {Installer.Version}\r\n{PcFactsReader.Windows()}\r\nAntivirus: {PcFacts.Antivirus(PcFactsReader.Antivirus())}\r\n{_resultText}\r\n\r\n{string.Join("\r\n", _log)}");
                             copy.Text = "Copied";
                         }
                         catch
