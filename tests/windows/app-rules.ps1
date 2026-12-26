@@ -81,8 +81,9 @@ Check 'on: Windows then refuses to start it' ($took -ne '') $took
 Check 'an app with no rule starts' ((Try-Start $free) -eq 0)
 Check "Windows' own programs start" ((Try-Start "$env:WINDIR\System32\ping.exe") -eq 0)
 Check 'the Parent panel names it' ((Note) -like '*blocked*') (Note)
-$plain = (Send @{ command = 'status' } -NoPin) | ConvertTo-Json -Depth 20 -Compress
-Check 'without the PIN nothing says how it is going' ($plain -like '*stopAppsOpening*' -and $plain -notlike '*appRulesNote*' -and $plain -notlike "*Windows won't open*") "$("$plain".Length) characters of status"
+$reply = Send @{ command = 'status' } -NoPin
+$plain = $reply.status | ConvertTo-Json -Depth 20 -Compress
+Check 'without the PIN nothing says how it is going' ($plain -like '*stopAppsOpening*' -and -not $reply.appRulesNote -and $plain -notlike '*appRulesNote*' -and $plain -notlike "*Windows won't open*") "$("$plain".Length) characters of status"
 Start-Sleep 3
 $activity = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*Windows didn't let it open*" }
 Check 'Activity says Windows refused it' ($null -ne $activity) "$(@($activity).Count) entries"
