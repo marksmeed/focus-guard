@@ -13,6 +13,12 @@ public static class Updates
     public const string FeedUrl = "https://focusguard.uk/updates/latest.json";
     public const string SignatureUrl = FeedUrl + ".sig";
 
+    /// <summary>The feed for PCs whose parent asked for beta versions. Signed the same way. Not there when there is no beta.</summary>
+    public const string BetaFeedUrl = "https://focusguard.uk/updates/beta.json";
+
+    /// <summary>What a beta's feed says in "channel", so that one uploaded as the other feed is refused.</summary>
+    public const string BetaChannel = "beta";
+
     /// <summary>The signed list used to sort new apps into groups (see <see cref="AppCategories"/>).</summary>
     public const string CategoriesUrl = "https://focusguard.uk/updates/app-categories.json";
 
@@ -48,7 +54,8 @@ public static class Updates
     }
 
     /// <summary>Reads a feed that has already passed <see cref="VerifySignature"/>. Throws if it is malformed or unsafe.</summary>
-    public static UpdateManifest ParseManifest(byte[] json)
+    /// <param name="beta">Whether it came from <see cref="BetaFeedUrl"/>. Each feed only takes its own kind of release.</param>
+    public static UpdateManifest ParseManifest(byte[] json, bool beta = false)
     {
         var m = JsonSerializer.Deserialize<UpdateManifest>(json, Store.JsonOptions)
             ?? throw new InvalidDataException("Empty update feed.");
@@ -57,8 +64,28 @@ public static class Updates
             throw new InvalidDataException("The download must be an https address.");
         if (m.Sha256.Length != 64 || !m.Sha256.All(Uri.IsHexDigit)) throw new InvalidDataException("Bad SHA-256.");
         if (m.Size <= 0) throw new InvalidDataException("Bad size.");
+        if (m.IsBeta != beta) throw new InvalidDataException(beta ? "This isn't a beta version." : "This is a beta version.");
         return m;
     }
+
+    /// <summary>The one to install on a PC that takes betas: the higher version, so it moves on to the full version by itself.</summary>
+    public static UpdateManifest Higher(UpdateManifest full, UpdateManifest? beta) =>
+        beta is not null && System.Version.TryParse(full.Version, out var v) && IsNewer(beta.Version, v) ? beta : full;
+
+    /// <summary>
+    /// Betas have a fourth number above the last full version (0.9.6.1, 0.9.6.2), and full versions never do. So the next
+    /// full version (0.9.7) is higher than every beta before it.
+    /// </summary>
+    public static bool IsBetaVersion(string? version) => System.Version.TryParse(version, out var v) && v.Revision > 0;
+
+    /// <summary>"0.9.6.1 (beta)", or just the number of a full version.</summary>
+    public static string VersionName(string version) => IsBetaVersion(version) ? version + " (beta)" : version;
+
+    /// <summary>What the switch on the About page says under its name.</summary>
+    public static string BetaHint(bool on, string? running) =>
+        on ? "This PC looks for a new beta every 5 minutes, and gets full versions too."
+        : IsBetaVersion(running) ? "This PC keeps this beta until the next full version is out, then moves to that."
+        : "Try new versions on this PC before other families get them. They have had less testing, so something may not work.";
 
     /// <summary>True if <paramref name="candidate"/> is a higher version than <paramref name="current"/>.</summary>
     public static bool IsNewer(string candidate, Version current) =>
@@ -75,4 +102,31 @@ public static class Updates
 /// <param name="Sha256">Lower-case hex SHA-256 of the zip.</param>
 /// <param name="Size">Size of the zip in bytes.</param>
 /// <param name="Notes">A short line about what changed, shown in the Parent panel.</param>
-public sealed record UpdateManifest(string Version, string Url, string Sha256, long Size, string? Notes = null);
+/// <param name="Channel"><see cref="Updates.BetaChannel"/> for a beta. Missing for a full version.</param>
+public sealed record UpdateManifest(string Version, string Url, string Sha256, long Size, string? Notes = null, string? Channel = null)
+{
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool IsBeta => Channel == Updates.BetaChannel;
+}
+
+/// <summary>
+/// Says whether the beta feed has something to act on, as it is looked at every few minutes. The same feed is only acted on
+/// again after an hour, so a beta that won't download or install doesn't use up the network.
+/// </summary>
+public sealed class BetaWatch
+{
+    private static readonly TimeSpan Again = TimeSpan.FromHours(1);
+    private byte[] _seen = Array.Empty<byte>();
+    private TimeSpan _notBefore;
+
+    /// <param name="clock">Time since any fixed moment.</param>
+    public bool IsNews(byte[] feed, TimeSpan clock)
+    {
+        if (clock < _notBefore && feed.AsSpan().SequenceEqual(_seen)) return false;
+        (_seen, _notBefore) = (feed, clock + Again);
+        return true;
+    }
+
+    /// <summary>This feed was checked and holds nothing newer than what is running.</summary>
+    public void Settle(byte[] feed) => (_seen, _notBefore) = (feed, TimeSpan.MaxValue);
+}

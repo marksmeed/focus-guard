@@ -1488,6 +1488,23 @@ internal sealed class ParentForm : ChromeForm
     private readonly FlatButton _checkLists = new("Check lists now") { Anchor = AnchorStyles.Right, Margin = Padding.Empty };
     private readonly Label _aboutVersion = Theme.Label("", Theme.Body, Theme.TextSecondary);
 
+    private readonly ToggleSwitch _beta = new() { Anchor = AnchorStyles.Right, AccessibleName = "Get beta versions" };
+    private readonly Label _betaHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
+
+    private async Task SetBetaAsync()
+    {
+        if (_last is not { } status) return;
+        var on = !status.BetaUpdates;
+        if (on)
+        {
+            using var ask = new BetaDialog();
+            if (ask.ShowDialog(this) != DialogResult.OK || IsDisposed || IsLocked) return;
+        }
+        await SendAsync(new IpcRequest { Command = IpcCommands.SetBetaUpdates, Enabled = on },
+            on ? "Looking for a beta… If there is one, FocusGuard downloads it, then closes and opens again here."
+            : Updates.IsBetaVersion(status.AppVersion) ? "This PC won't get any more betas." : "This PC only gets full versions now.");
+    }
+
     private Control BuildAboutPage()
     {
         var head = new Card { Padding = PxPad(20, 16, 20, 16), Margin = PxPad(0, 0, 0, 12) };
@@ -1504,8 +1521,9 @@ internal sealed class ParentForm : ChromeForm
         };
         head.Controls.AddRange(new Control[] { badge, name, _aboutVersion, site });
 
-        var updates = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
-        var upGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        // Sized by its text, so nothing is cut off at any scaling.
+        var updates = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12), AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink };
+        var upGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         upGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var upText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
@@ -1518,6 +1536,16 @@ internal sealed class ParentForm : ChromeForm
             "Checking for updates… If there is one, FocusGuard downloads it, then closes and opens again here.");
         upGrid.Controls.Add(upText, 0, 0);
         upGrid.Controls.Add(check, 1, 0);
+        var divider = new Panel { Height = 1, Dock = DockStyle.Top, BackColor = Theme.Border, Margin = PxPad(3, 10, 3, 10) };
+        upGrid.Controls.Add(divider, 0, 1);
+        upGrid.SetColumnSpan(divider, 2);
+        var betaText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        betaText.Controls.Add(Theme.Label("Get beta versions", Theme.Body));
+        _betaHint.MaximumSize = PxSize(500, 0);
+        betaText.Controls.Add(_betaHint);
+        _beta.Toggled += async (_, _) => await SetBetaAsync();
+        upGrid.Controls.Add(betaText, 0, 2);
+        upGrid.Controls.Add(_beta, 1, 2);
         updates.Controls.Add(upGrid);
 
         // Sized by its text, so nothing is cut off at any scaling.
@@ -1587,11 +1615,11 @@ internal sealed class ParentForm : ChromeForm
         credits.MaximumSize = PxSize(610, 0);
         credits.Margin = PxPad(4, 4, 0, 0);
 
-        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.Absolute, Px(92)), (lists, SizeType.AutoSize, 0), (support, SizeType.Absolute, Px(124)),
+        var page = Rows((PageTitle("About"), SizeType.AutoSize, 0), (head, SizeType.Absolute, Px(94)), (updates, SizeType.AutoSize, 0), (lists, SizeType.AutoSize, 0), (support, SizeType.Absolute, Px(124)),
             (privacy, SizeType.AutoSize, 0), (credits, SizeType.AutoSize, 0), (new Panel { BackColor = Theme.WindowBg }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
-        KeepWordsWhole(page, () => 1086);
+        KeepWordsWhole(page, () => 1170);
         return page;
     }
 
@@ -1904,7 +1932,9 @@ internal sealed class ParentForm : ChromeForm
         FitToday();
         ShowLists(status);
         _aboutVersion.Text = string.IsNullOrEmpty(status.AppVersion) ? "" : $"Version {status.AppVersion}";
-        _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {status.AppVersion}. {status.UpdateStatus}";
+        _beta.Checked = status.BetaUpdates;
+        _betaHint.Text = Updates.BetaHint(status.BetaUpdates, status.AppVersion);
+        _updateStatus.Text = string.IsNullOrEmpty(status.AppVersion) ? status.UpdateStatus : $"Version {Updates.VersionName(status.AppVersion)}. {status.UpdateStatus}";
         _updateBar.Visible = status.UpdatePercent is not null;
         if (status.UpdatePercent is { } percent) _updateBar.Value = Math.Clamp(percent, 0, 100);
         if (status.UpdatingTo is { } version && _updatingShown != version)

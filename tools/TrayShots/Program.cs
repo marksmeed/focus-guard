@@ -259,6 +259,17 @@ internal static class Program
         form.ShowStatus(five with { ListsResult = "Updated just now: Known programs, App groups. Couldn't check: School websites, AI helpers, Homework websites." });
         SaveWindow("about-lists-checked", form, check: false);
         Check("about-lists-checked", pages["about"]);
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", BetaUpdates = true, UpdateStatus = "Up to date (checked 19:06)" });
+        SaveWindow("about-beta-on", form, check: false);
+        Check("about-beta-on", pages["about"]);
+        form.ShowStatus(five with { AppVersion = "0.9.6.1", UpdateStatus = "Downloading version 0.9.7… 40%", UpdatePercent = 40 });
+        SaveWindow("about-beta-off-again", form, check: false);
+        Check("about-beta-off-again", pages["about"]);
+        using (var beta = new BetaDialog())
+        {
+            beta.Show();
+            SaveWindow("beta-ask", beta);
+        }
         form.ShowStatus(learning);
         form.Size = form.MinimumSize;
         foreach (var (key, name) in new[] { ("now", "now-learning-narrow") })

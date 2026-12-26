@@ -239,6 +239,18 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
   copies the new files in and starts everything again. If the new version doesn't stay running, the backup is put back.
   A log is kept at `C:\ProgramData\FocusGuard\updates\update.log`.
 - Automatic updates are on by default (`autoUpdate` in the settings).
+- A parent can also ask for the check from their phone, under Settings.
+
+### Beta versions
+
+With **Get beta versions** on (About page, off by default, needs the PIN) a PC also looks at `updates/beta.json` every 5 minutes.
+It is signed and checked in the same way, and says `"channel": "beta"`. Each feed refuses the other's kind of version.
+
+- The PC installs whichever of the two is higher. A beta has a fourth number above the last full version (`0.9.6.1`), so
+  the next full version (`0.9.7`) replaces it.
+- Turning the switch off never goes back a version. The PC keeps the beta until a higher full version is out.
+- A beta that can't be downloaded or installed is tried again after an hour, or when the feed changes.
+- `tools/make-release.sh --beta` makes one. Upload the zip, then `beta.json.sig`, then `beta.json`. When the full version is out, delete all three.
 
 ### Publishing a release
 

@@ -8,12 +8,14 @@ namespace FocusGuard.Service;
 /// Checks the parent's update feed a few minutes after start-up and then every 6 hours (or when the parent
 /// presses "Check now"). A newer release is downloaded, checked against the signed feed, unpacked, and then
 /// installed by the new version itself (see <see cref="UpdateApplier"/>), which stops and restarts both services.
+/// A PC that takes beta versions also looks at their feed every 5 minutes.
 /// </summary>
 public sealed class UpdateService : BackgroundService
 {
     private static readonly TimeSpan FirstCheck = TimeSpan.FromMinutes(3);
     private static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
     private static readonly TimeSpan LongestWait = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan BetaInterval = TimeSpan.FromMinutes(5);
     private const long MaxDownloadBytes = 300L * 1024 * 1024;
 
     private readonly LimiterRuntime _runtime;
@@ -31,12 +33,14 @@ public sealed class UpdateService : BackgroundService
     public string UpdatesDirectory => Path.Combine(_store.Directory, "updates");
 
     private volatile bool _reopenParent;
+    private volatile bool _checkAsked;
 
     /// <summary>Asks for a check straight away. Returns at once; the result shows in the status.</summary>
-    /// <remarks>The parent asked from the Parent panel, so if an update installs, the panel opens again afterwards.</remarks>
-    public void CheckNow()
+    /// <param name="reopenParent">The parent asked from the Parent panel, so if an update installs, the panel opens again afterwards.</param>
+    public void CheckNow(bool reopenParent = true)
     {
-        _reopenParent = true;
+        if (reopenParent) _reopenParent = true;
+        _checkAsked = true;
         _runtime.UpdateStatus = "Checking for updates…";
         try { _wake.Release(); } catch (SemaphoreFullException) { }
     }
@@ -54,6 +58,7 @@ public sealed class UpdateService : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var due = Environment.TickCount64 + (long)FirstCheck.TotalMilliseconds;
+        var betaDue = due;
         while (!stoppingToken.IsCancellationRequested)
         {
             // A wait doesn't count the time a PC sleeps, but the check is due by the clock. So it looks again every few minutes.
@@ -62,11 +67,15 @@ public sealed class UpdateService : BackgroundService
 
             var reopenParent = _reopenParent;
             _reopenParent = false;
+            var checkAsked = _checkAsked;
+            _checkAsked = false;
             var asked = Interlocked.Exchange(ref _listsAsked, 0) == 1;
             // The full check keeps its own time, whatever else is asked for.
-            var full = reopenParent || Environment.TickCount64 >= due;
+            var full = checkAsked || Environment.TickCount64 >= due;
             if (full) due = Environment.TickCount64 + (long)CheckInterval.TotalMilliseconds;
-            if (!full && !asked) continue;
+            var beta = !full && _runtime.Config is { BetaUpdates: true, AutoUpdate: true } && Environment.TickCount64 >= betaDue;
+            if (full || beta) betaDue = Environment.TickCount64 + (long)BetaInterval.TotalMilliseconds;
+            if (!full && !asked && !beta) continue;
             if (!_runtime.Config.AutoUpdate)
             {
                 // A parent can still ask for newer lists when automatic updates are off.
@@ -74,11 +83,11 @@ public sealed class UpdateService : BackgroundService
                 _runtime.SettleChecked(); // The lists inside a version the parent installed can know more too.
                 continue;
             }
-            await RefreshListsAsync(asked || reopenParent, stoppingToken);
-            if (!full) continue;
+            if (full || asked) await RefreshListsAsync(asked || checkAsked, stoppingToken);
+            if (!full && !(beta && await BetaWaitsAsync(stoppingToken))) continue;
             try
             {
-                await CheckAndInstallAsync(stoppingToken, reopenParent);
+                await CheckAndInstallAsync(stoppingToken, checkAsked, reopenParent);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -231,7 +240,55 @@ public sealed class UpdateService : BackgroundService
         return true;
     }
 
-    private async Task CheckAndInstallAsync(CancellationToken ct, bool reopenParent)
+    private readonly BetaWatch _betaWatch = new();
+
+    /// <summary>
+    /// Whether the beta feed has a version newer than this one. Fetches one small file, and changes nothing on the About page:
+    /// being offline or having no beta isn't worth a word there.
+    /// </summary>
+    private async Task<bool> BetaWaitsAsync(CancellationToken ct)
+    {
+        // While paused or being replaced, nothing could be installed.
+        if (_runtime.UpdatingTo is not null || _runtime.InMaintenance(TrustedClock.Now)) return false;
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(1), MaxResponseContentBufferSize = 64 * 1024 };
+            http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
+            using var response = await http.GetAsync(Updates.BetaFeedUrl + "?t=" + DateTime.UtcNow.Ticks, ct);
+            if (!response.IsSuccessStatusCode || IsWebPage(response)) return false;
+            var feed = await response.Content.ReadAsByteArrayAsync(ct);
+            if (!_betaWatch.IsNews(feed, TimeSpan.FromMilliseconds(Environment.TickCount64))) return false;
+            if (await FetchSignedAsync(http, Updates.BetaFeedUrl, Updates.BetaFeedUrl + ".sig", "beta feed", ct) is not { } signed) return false;
+            if (Updates.IsNewer(Updates.ParseManifest(signed.Data, beta: true).Version, RunningVersion)) return true;
+            _betaWatch.Settle(signed.Data);
+            return false;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _log.LogDebug(ex, "Could not look for a beta version");
+            return false;
+        }
+    }
+
+    /// <summary>The beta on offer, or null. Whatever is wrong with it, the PC still gets full versions.</summary>
+    private async Task<UpdateManifest?> ReadBetaAsync(HttpClient http, CancellationToken ct)
+    {
+        try
+        {
+            return await FetchSignedAsync(http, Updates.BetaFeedUrl, Updates.BetaFeedUrl + ".sig", "beta feed", ct) is { } signed
+                ? Updates.ParseManifest(signed.Data, beta: true) : null;
+        }
+        catch (Exception ex) when (!ct.IsCancellationRequested)
+        {
+            _log.LogWarning(ex, "Could not read the beta feed");
+            return null;
+        }
+    }
+
+    private static Version RunningVersion => typeof(UpdateService).Assembly.GetName().Version ?? new Version(0, 0);
+
+    /// <param name="asked">A parent asked for this check, at the PC or from a phone.</param>
+    private async Task CheckAndInstallAsync(CancellationToken ct, bool asked, bool reopenParent)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd($"FocusGuard/{LimiterRuntime.AppVersion}");
@@ -247,8 +304,8 @@ public sealed class UpdateService : BackgroundService
         if (serverTime is { } time) TrustedClock.SetFromServer(time);
 
         var manifest = Updates.ParseManifest(feed);
-        var current = typeof(UpdateService).Assembly.GetName().Version ?? new Version(0, 0);
-        if (!Updates.IsNewer(manifest.Version, current))
+        if (_runtime.Config.BetaUpdates) manifest = Updates.Higher(manifest, await ReadBetaAsync(http, ct));
+        if (!Updates.IsNewer(manifest.Version, RunningVersion))
         {
             _runtime.UpdateStatus = $"Up to date (checked {DateTime.Now:HH:mm})";
             return;
@@ -257,7 +314,7 @@ public sealed class UpdateService : BackgroundService
 
         // A version that already failed to install is skipped until a newer one is published, unless the parent asks.
         var failedFile = Path.Combine(UpdatesDirectory, UpdateApplier.FailedVersionFile);
-        if (!reopenParent && File.Exists(failedFile) && File.ReadAllText(failedFile).Trim() == manifest.Version.Trim())
+        if (!asked && File.Exists(failedFile) && File.ReadAllText(failedFile).Trim() == manifest.Version.Trim())
         {
             _runtime.UpdateStatus = $"Version {manifest.Version} didn't install last time; press Check for updates to try again";
             return;
@@ -302,6 +359,11 @@ public sealed class UpdateService : BackgroundService
         var newExe = Path.Combine(staging, "FocusGuard.Service.exe");
         if (!File.Exists(newExe)) throw new InvalidDataException("The update has no FocusGuard.Service.exe.");
 
+        if (manifest.IsBeta && !_runtime.Config.BetaUpdates)
+        {
+            _runtime.UpdateStatus = "Beta versions were turned off, so the beta wasn't installed";
+            return;
+        }
         if (_runtime.InMaintenance(TrustedClock.Now))
         {
             // A parent paused FocusGuard, perhaps because Setup is replacing the same files now.
