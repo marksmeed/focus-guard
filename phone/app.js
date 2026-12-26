@@ -1,6 +1,6 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
-import { alertKey, decode, encode, forget, leave, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
+import { alertKey, decode, encode, forget, leave, loadAlerts, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
 import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, toldFaceGone, turnOffFace, turnOnFace } from './lock.js';
 
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
@@ -268,6 +268,8 @@ let hiddenAt = 0;
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { hiddenAt = Date.now(); closeLines(); return; }
   shownAt = Date.now();
+  badge();
+  readAlerts();
   if (hiddenAt && Math.abs(Date.now() - hiddenAt) > LOCK_AFTER) lockApp();
   wake();
 });
@@ -295,6 +297,25 @@ async function dropped(target) {
 }
 
 // ---------- Alerts ----------
+
+let alerts = []; // what this phone was sent lately (sw.js keeps them)
+let tapped = 0; // when the alert that opened the app arrived, while Activity shows it
+async function readAlerts() {
+  const before = JSON.stringify(alerts);
+  alerts = await loadAlerts().catch(() => alerts);
+  if (JSON.stringify(alerts) !== before) refresh();
+}
+/** A PC that stopped answering can't note that itself, so the alert about it goes in the list here. */
+const wentQuiet = () => alerts.filter(a => a.pc === pc.id && a.tag?.endsWith('-quiet')).map(a => ({ at: new Date(a.at).toISOString(), kind: 'Quiet', name: a.title, detail: a.body }));
+function activityItems() {
+  const items = pc.data.activity?.items, quiet = wentQuiet();
+  return quiet.length ? [...items ?? [], ...quiet].sort((a, b) => new Date(b.at) - new Date(a.at)) : items;
+}
+function tappedAlert() {
+  const alert = tapped && alerts.find(a => a.at === tapped && a.pc === pc.id);
+  return alert && h('section', { class: 'card warn', 'data-key': 'tapped' }, h('h2', {}, alert.title ?? 'FocusGuard'), alert.body && h('p', {}, alert.body),
+    h('p', { class: 'small-print' }, `Notification from ${day(alert.at) === 'Today' ? 'today' : day(alert.at)} at ${time(alert.at)}`));
+}
 
 const canAlert = () => 'PushManager' in window && 'Notification' in window && 'serviceWorker' in navigator;
 const alertsOn = () => canAlert() && Notification.permission === 'granted' && localStorage.alerts !== 'off';
@@ -359,6 +380,7 @@ function show(name, focus = true) {
   stopCamera?.();
   if (SCREENS[name] && !hasLock()) { firstPin(name); return; }
   screen = name;
+  if (name !== 'activity') tapped = 0;
   if (SCREENS[name]) {
     draw();
     scrollTo(0, 0);
@@ -586,7 +608,7 @@ async function pinOn() {
 }
 
 const usedBar = g => h('meter', { min: '0', max: String(g.limit), value: String(Math.min(g.used, g.limit)), 'aria-label': `${g.name} time used` });
-const todayItems = () => (pc.data.activity?.items ?? []).filter(i => day(i.at) === 'Today');
+const todayItems = () => (activityItems() ?? []).filter(i => day(i.at) === 'Today');
 const itemName = r => r.rule === UNLISTED ? 'other apps' : r.name;
 const isSite = r => r.rule.startsWith('site:');
 /** The PC's own wording starts with a capital, which is wrong in the middle of a sentence. */
@@ -601,7 +623,7 @@ const WHAT = {
   SignedIn: ['person', i => `${i.name} signed in`], SignedOut: ['person', i => `${i.name} signed out`],
   ScreenLocked: ['lock', i => `${i.name}’s screen locked`], ScreenUnlocked: ['unlock', i => `${i.name}’s screen unlocked`],
   Declined: ['close', i => `${i.name}: not now`], LimitReached: ['clock', i => `${i.name} time used up`], Sorted: ['apps', i => `${i.name} sorted`],
-  Changed: ['settings', i => i.name],
+  Changed: ['settings', i => i.name], Quiet: ['pc', i => i.name],
 };
 /** Whether what was asked for is still waiting for an answer. */
 const isWaiting = i => i.kind === 'Asked' && now()?.requests.some(r => r.name === i.name && Math.abs(new Date(r.at) - new Date(i.at)) < 5000);
@@ -648,7 +670,7 @@ async function undo(item) {
 }
 
 function activity() {
-  const all = pc.data.activity?.items;
+  const all = activityItems();
   const canFilter = !!now()?.changes; // An older PC doesn't say.
   const only = changesOnly && canFilter;
   const items = only ? all?.filter(isChange) : all;
@@ -658,6 +680,8 @@ function activity() {
   return [
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
+    now() && forgotPin(now()), // An alert about it opens this page.
+    tappedAlert(),
     canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
     !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or locked the screen show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
@@ -1632,13 +1656,16 @@ function askInstall() {
 // ---------- Start ----------
 
 function go(hash) {
-  let [name, id] = hash.replace(/^#/, '').split('/');
+  let [name, id, at] = hash.replace(/^#/, '').split('/');
   changesOnly = name === 'changes'; // from the daily notification
   if (changesOnly) name = 'activity';
   lastWeek = name === 'lastweek'; // from the weekly summary, when the PC was off on Sunday evening
   if (lastWeek) name = 'week';
+  tapped = name === 'alert' ? Number(at) : 0; // from news about the PC
+  if (name === 'alert') name = 'activity';
   const target = pcs.find(p => p.id === id);
   if (target) pick(target);
+  readAlerts();
   if (pc) show(SCREENS[name] ? name : 'home', false);
   wake();
 }
@@ -1696,6 +1723,8 @@ async function begin() {
   else if (pc) go(code ? '' : location.hash);
   else welcome();
   window.opening?.done();
+  badge(); // An alert that isn't a request leaves a 1 on the icon.
+  readAlerts();
   follow();
 }
 begin().catch(e => { if (!window.opening) throw e; window.opening.failed(e); });

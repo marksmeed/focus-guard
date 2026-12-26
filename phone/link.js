@@ -57,6 +57,15 @@ export const appStore = {
   delete: id => stored('readwrite', s => s.delete(id), 'app'),
 };
 
+const ALERTS = 'alerts'; // sw.js puts them there.
+async function savedAlerts() {
+  if (!('caches' in window)) return [];
+  const cache = await caches.open(ALERTS);
+  return Promise.all((await cache.keys()).map(async request => ({ request, alert: await (await cache.match(request)).json() })));
+}
+/** The alerts this phone was sent in the last 7 days, as far as they are kept, newest first. */
+export const loadAlerts = async () => (await savedAlerts()).map(s => s.alert).filter(a => Date.now() - a.at < 7 * 86_400_000).sort((a, b) => b.at - a.at);
+
 // ---------- Relay ----------
 
 export class RelayError extends Error {
@@ -215,6 +224,11 @@ async function sendNow(pc, command) {
 export async function leave(pc) {
   try { await call('phone.leave', login(pc)); }
   catch (e) { if (e.code !== 'gone') throw e; }
-  await deletePc(pc.id);
+  await forget(pc);
 }
-export const forget = pc => deletePc(pc.id);
+/** Deletes everything this phone keeps about a PC. */
+export async function forget(pc) {
+  await deletePc(pc.id);
+  try { for (const { request, alert } of await savedAlerts()) if (alert.pc === pc.id) await (await caches.open(ALERTS)).delete(request); }
+  catch (e) { console.warn('Alerts not deleted', e); } // The keys have gone, which matters most.
+}
