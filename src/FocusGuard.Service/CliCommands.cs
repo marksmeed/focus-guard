@@ -126,78 +126,83 @@ public static class CliCommands
     /// <summary>
     /// clear-app-rules: takes FocusGuard's list of apps not to open out of Windows, by hand. For a PC where FocusGuard
     /// doesn't answer. A running FocusGuard with the setting on writes its list again when it next closes a blocked app.
-    /// Windows shows that list only to itself, so an administrator's call is handed to a task that runs once as Windows.
     /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public static int ClearAppRules(string[] args)
     {
-        var result = args.Length == 2 && args[0] == "--result" ? args[1] : null;
+        var (ok, said) = ClearAppRulesNow();
+        if (args.Length == 2 && args[0] == "--result")
+        {
+            try { File.WriteAllText(args[1], $"{(ok ? 0 : 1)}\n{said}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        (ok ? Console.Out : Console.Error).WriteLine(said);
+        return ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Windows shows that list only to itself, so an administrator's call is handed to a task that runs once as Windows.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static (bool Ok, string Said) ClearAppRulesNow()
+    {
         using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
             if (!me.IsSystem) return ClearAppRulesAsWindows();
-        string said;
-        var code = 0;
         try
         {
             var was = AppRulesWindows.Remove();
             try { File.Delete(Path.Combine(Store.DefaultDirectory, "app-rules.json")); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            said = was ? "FocusGuard's list of apps not to open has been taken out of Windows." : "Windows had no list of FocusGuard's.";
+            return (true, was ? "FocusGuard's list of apps not to open has been taken out of Windows." : "Windows had no list of FocusGuard's.");
         }
-        catch (Exception ex)
-        {
-            said = ex.Message;
-            code = 1;
-        }
-        if (result is not null)
-        {
-            try { File.WriteAllText(result, $"{code}\n{said}"); }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-        }
-        (code == 0 ? Console.Out : Console.Error).WriteLine(said);
-        return code;
+        catch (Exception ex) { return (false, ex.Message); }
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
-    private static int ClearAppRulesAsWindows()
+    private static (bool Ok, string Said) ClearAppRulesAsWindows()
     {
         const string task = "FocusGuard Clear App Rules";
+        const int createOrUpdate = 6, asServiceAccount = 5;
         var result = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", $"focusguard-clear-{Guid.NewGuid():N}.txt");
-        static int Schtasks(string arguments)
-        {
-            using var p = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("schtasks.exe", arguments)
-                { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true })!;
-            p.StandardOutput.ReadToEnd();
-            p.WaitForExit(30_000);
-            return p.HasExited ? p.ExitCode : -1;
-        }
+        var program = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe");
+        static string X(string text) => System.Security.SecurityElement.Escape(text)!;
+        // Asked of the Task Scheduler directly, without starting another program. It runs on battery too.
+        var xml = $"""
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <RegistrationInfo><Description>Takes FocusGuard's list of apps not to open out of Windows, once.</Description></RegistrationInfo>
+              <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+              <Settings>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+                <Enabled>true</Enabled>
+              </Settings>
+              <Actions Context="Author"><Exec><Command>{X(program)}</Command><Arguments>clear-app-rules --result "{X(result)}"</Arguments></Exec></Actions>
+            </Task>
+            """;
+        dynamic? folder = null;
         try
         {
-            var program = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe");
-            if (Schtasks($"/Create /TN \"{task}\" /TR \"\\\"{program}\\\" clear-app-rules --result \\\"{result}\\\"\" /SC ONCE /ST 00:00 /RU SYSTEM /RL HIGHEST /F") != 0 ||
-                Schtasks($"/Run /TN \"{task}\"") != 0)
-            {
-                Console.Error.WriteLine("This needs an administrator: open Terminal (Admin) and run it again.");
-                return 1;
-            }
-            for (var waited = 0; waited < 120 && !File.Exists(result); waited++) Thread.Sleep(250);
+            var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("The Task Scheduler isn't there.");
+            dynamic service = Activator.CreateInstance(type)!;
+            service.Connect();
+            folder = service.GetFolder("\\");
+            dynamic registered = folder.RegisterTask(task, xml, createOrUpdate, "SYSTEM", null, asServiceAccount, null);
+            registered.Run(null);
+            for (var waited = 0; waited < 240 && !File.Exists(result); waited++) Thread.Sleep(250);
             Thread.Sleep(250); // Let the writer finish.
             var lines = File.Exists(result) ? File.ReadAllLines(result) : Array.Empty<string>();
-            if (lines.Length < 2)
-            {
-                Console.Error.WriteLine("Windows didn't run the task that clears the list.");
-                return 1;
-            }
-            (lines[0] == "0" ? Console.Out : Console.Error).WriteLine(lines[1]);
-            return lines[0] == "0" ? 0 : 1;
+            return lines.Length < 2 ? (false, "Windows didn't run the task that clears the list.") : (lines[0] == "0", lines[1]);
         }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException or InvalidOperationException)
+        catch (UnauthorizedAccessException) { return (false, "This needs an administrator: open Terminal (Admin) and run it again."); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
         {
-            Console.Error.WriteLine(ex.Message);
-            return 1;
+            return (false, ex.Message);
         }
         finally
         {
-            try { Schtasks($"/Delete /TN \"{task}\" /F"); } catch (Exception) { /* nothing more to do */ }
+            try { folder?.DeleteTask(task, 0); } catch (Exception) { /* nothing more to do */ }
             try { File.Delete(result); } catch (Exception) { /* left in Windows' temporary folder */ }
         }
     }
@@ -212,7 +217,7 @@ public static class CliCommands
     {
         var failed = 0;
         void Failed(Exception ex) { Console.Error.WriteLine(ex.Message); failed = 1; }
-        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed), () => { AppRulesWindows.Remove(); } })
+        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed), () => { if (ClearAppRulesNow() is { Ok: false } clear) throw new InvalidOperationException(clear.Said); } })
         {
             try { putBack(); }
             catch (Exception ex) { Failed(ex); }

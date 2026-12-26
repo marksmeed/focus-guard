@@ -335,10 +335,19 @@ public sealed class AppRulesService : BackgroundService
     }
 
     /// <summary>Starts Windows' Application Identity service without a word to anyone: after a restart of the PC it is simply not running yet.</summary>
-    private void StartQuietly()
+    private bool StartQuietly()
     {
-        try { if (AppRulesWindows.StartIdentityService()) _seenRunning = true; }
-        catch (Exception ex) { _log.LogDebug(ex, "App rules: Windows' Application Identity service didn't start"); }
+        try
+        {
+            if (!AppRulesWindows.StartIdentityService()) return false;
+            _seenRunning = true;
+            return true;
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug(ex, "App rules: Windows' Application Identity service didn't start");
+            return false;
+        }
     }
 
     /// <summary>About once a minute: is the list still as it was written, and is Windows still applying rules?</summary>
@@ -356,8 +365,15 @@ public sealed class AppRulesService : BackgroundService
             return;
         }
         if (same && runs) return;
-        if (!runs) _identityDown = true;
-        _runtime.Alert("app-rules", AppRulesWords.Title, runs ? AppRulesWords.Changed : AppRulesWords.ServiceStopped, TimeSpan.FromHours(24));
+        if (!runs)
+        {
+            // Try first, then say what is true.
+            var started = StartQuietly();
+            _identityDown = !started;
+            _runtime.Alert("app-rules", AppRulesWords.Title, started ? AppRulesWords.ServiceStopped : AppRulesWords.ServiceCantStart, TimeSpan.FromHours(24));
+            if (same) return;
+        }
+        else _runtime.Alert("app-rules", AppRulesWords.Title, AppRulesWords.Changed, TimeSpan.FromHours(24));
         _putBacks.RemoveAll(t => ticks - t > 60 * Minute);
         if (_putBacks.Count >= MostPutBacksAnHour)
         {
@@ -367,7 +383,6 @@ public sealed class AppRulesService : BackgroundService
             return;
         }
         _putBacks.Add(ticks);
-        if (!runs && AppRulesWindows.StartIdentityService()) { _seenRunning = true; _identityDown = false; }
         _written = there; // The next look sees the difference and writes the list again.
     }
 
