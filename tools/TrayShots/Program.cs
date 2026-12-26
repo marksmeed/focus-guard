@@ -851,6 +851,7 @@ internal static class Program
             var wide = form.Size;
             form.Size = form.MinimumSize;
             SaveWindow("schedule-copied-narrow", form, check: false);
+            Expect(!((ScrollableControl)pages["schedule"]).HorizontalScroll.Visible, "Group times doesn't scroll sideways in the narrowest window");
             var copy = (FlatButton)Field("_copyTimes");
             var name = ((TextBox)Field("_groupName")).Parent!;
             Expect(copy.Parent!.ClientRectangle.Contains(copy.Bounds) && !copy.RectangleToScreen(copy.ClientRectangle).IntersectsWith(name.RectangleToScreen(name.ClientRectangle)), "the button fits beside the name in the narrowest window");

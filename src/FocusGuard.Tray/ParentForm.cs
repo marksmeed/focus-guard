@@ -658,31 +658,35 @@ internal sealed class ParentForm : ChromeForm
     private void FitNowPage()
     {
         if (_nowPage is null) return;
-        if (!_nowPage.AutoScroll)
-        {
-            // Up and down only: without this, the room the scroll bar takes makes Windows add a sideways one too.
-            _nowPage.HorizontalScroll.Maximum = 0;
-            _nowPage.HorizontalScroll.Enabled = false;
-            _nowPage.HorizontalScroll.Visible = false;
-            _nowPage.AutoScroll = true;
-            _nowPage.Layout += (_, _) => KeepNowClearOfScrollBar();
-        }
+        if (!_nowPage.AutoScroll) ScrollUpAndDown(_nowPage);
         // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
         var title = _nowPage.GetControlFromPosition(0, 0)!;
         var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height) - Px(12); // The space under the last one can go.
         _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
-        KeepNowClearOfScrollBar();
+        KeepClearOfScrollBar(_nowPage);
     }
 
     /// <summary>
-    /// The cards on Now stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
+    /// Lets a page scroll up and down only: without this, the room the scroll bar takes makes Windows add a sideways
+    /// one too when the window is made smaller.
+    /// </summary>
+    private static void ScrollUpAndDown(TableLayoutPanel page)
+    {
+        page.HorizontalScroll.Maximum = 0;
+        page.HorizontalScroll.Enabled = false;
+        page.HorizontalScroll.Visible = false;
+        page.AutoScroll = true;
+        page.Layout += (_, _) => KeepClearOfScrollBar(page);
+    }
+
+    /// <summary>
+    /// The page's cards stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
     /// under it.
     /// </summary>
-    private void KeepNowClearOfScrollBar()
+    private static void KeepClearOfScrollBar(TableLayoutPanel page)
     {
-        if (_nowPage is null) return;
-        var right = _nowPage.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
-        if (_nowPage.Padding.Right != right) _nowPage.Padding = new Padding(0, 0, right, 0);
+        var right = page.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
+        if (page.Padding.Right != right) page.Padding = new Padding(0, 0, right, 0);
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
@@ -2035,7 +2039,7 @@ internal sealed class ParentForm : ChromeForm
 
         var page = Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, Px(46)), (card, SizeType.Percent, 100));
         // It scrolls on a small screen rather than squashing the chart until its days can't be read.
-        page.AutoScroll = true;
+        ScrollUpAndDown(page);
         page.AutoScrollMinSize = PxSize(0, 600);
         return page;
     }
