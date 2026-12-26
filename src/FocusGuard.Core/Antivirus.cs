@@ -152,6 +152,10 @@ public static class Antivirus
 
     private static string NameOf(string id) => Find(id)?.Name ?? id;
 
+    /// <summary>What may be stopping FocusGuard, to begin a sentence with: the antivirus on this PC when it is known.</summary>
+    public static string MayBlock(IReadOnlyList<string> found) =>
+        found.Count == 0 ? "Security software" : string.Join(" or ", found.Select(NameOf));
+
     public static string NewsTitle(AntivirusNews news) => news.Change switch
     {
         AntivirusChange.Gone => $"{NameOf(news.Id)} is no longer on this PC",

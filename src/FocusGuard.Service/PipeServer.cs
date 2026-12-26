@@ -1496,11 +1496,21 @@ public sealed class PipeServer : BackgroundService
     {
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 1, 120);
         _runtime.UpdateState(s => s with { MaintenanceUntil = now.AddMinutes(minutes) });
-        ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
-        // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
-        if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
-        if (OperatingSystem.IsWindows()) _runtime.UnlockSettings();
-        if (OperatingSystem.IsWindows()) RecoveryCopy.ForgetMade(_runtime.DataDirectory);
+        try
+        {
+            ServiceSecurity.Apply(ServiceSecurity.Default, _log); // Lets the uninstaller stop and delete the services.
+            // Lets Setup (any version) replace or remove the program folder. It is locked again when maintenance ends.
+            if (OperatingSystem.IsWindows()) ProgramFolderGuard.Unlock(_log);
+            if (OperatingSystem.IsWindows()) _runtime.UnlockSettings();
+            if (OperatingSystem.IsWindows()) RecoveryCopy.ForgetMade(_runtime.DataDirectory);
+        }
+        catch (Exception ex)
+        {
+            // Whoever asked won't go on, so blocking mustn't stay paused.
+            _log.LogError(ex, "Could not get ready for maintenance");
+            EndMaintenance(now);
+            return IpcResponse.Fail("FocusGuard couldn't pause. Restart the PC and try again.");
+        }
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

@@ -1,6 +1,6 @@
 name: Setup on Windows
 
-# Installs, updates and removes FocusGuard with Setup's own code while a file is in use or FocusGuard hangs.
+# Installs, updates and removes FocusGuard with Setup's own code while a file is in use, or FocusGuard hangs or can't start other programs.
 on:
   pull_request:
     paths: ['src/FocusGuard.Setup/**', 'src/FocusGuard.Core/UpdateFiles.cs', 'tests/windows/setup.ps1', '.github/workflows/setup.yml']
@@ -14,7 +14,7 @@ concurrency:
 jobs:
   setup:
     runs-on: windows-latest
-    timeout-minutes: 25
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -28,6 +28,7 @@ jobs:
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
           Compress-Archive out/FocusGuard/* out/payload.zip
           dotnet publish src/FocusGuard.Setup -c Release -o out/setup "-p:PayloadZip=$PWD/out/payload.zip"
+      - uses: ./.github/actions/live-version
       - name: Install, update and remove with a file in use or FocusGuard hanging
         shell: powershell
         run: tests/windows/setup.ps1 -Setup out/setup/FocusGuard-Setup.exe

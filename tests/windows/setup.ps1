@@ -1,4 +1,4 @@
-# Checks what Setup does when a file is in use or FocusGuard hangs, on a throwaway Windows machine (the CI runner).
+# Checks what Setup does when a file is in use, or FocusGuard hangs or can't start other programs, on a throwaway Windows machine (the CI runner).
 # It runs the code behind the Setup wizard's buttons, without the wizard. Needs Windows PowerShell, as Setup is a .NET
 # Framework program, and an administrator.
 param([Parameter(Mandatory)] [string] $Setup)
@@ -88,6 +88,97 @@ Check 'both services hung for the removal' (@($hung -like '*: 0').Count -eq 2) "
 Check 'FocusGuard is removed although it hangs' ($why -eq '' -and -not (Test-Path $program)) $why
 Start-Sleep 10
 Check 'no service and no program is left' (-not (Get-Service FocusGuard, FocusGuardGuard -ErrorAction SilentlyContinue) -and (Get-Ids).Count -eq 0) "$(Get-Ids)"
+
+# ---- The live version can't start Windows' own tools. Up to 0.9.5 it then pauses without an answer.
+function Send-FocusGuard([string] $command) {
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $writer.WriteLine((@{ command = $command; pin = $pin; minutes = 15 } | ConvertTo-Json -Compress))
+        $line = (New-Object System.IO.StreamReader($pipe)).ReadLine()
+        if ($line) { return $line | ConvertFrom-Json } # Nothing, when the request is dropped.
+    } finally { $pipe.Dispose() }
+}
+function Invoke-AsSystem([string] $script, [scriptblock] $done) {
+    $action = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -Command `"$script`""
+    Register-ScheduledTask -TaskName 'FgAsSystem' -Action $action -User 'SYSTEM' -RunLevel Highest -Force | Out-Null
+    Start-ScheduledTask -TaskName 'FgAsSystem'
+    for ($i = 0; $i -lt 30 -and -not (& $done); $i++) { Start-Sleep 1 }
+    Start-Sleep 2
+    Unregister-ScheduledTask -TaskName 'FgAsSystem' -Confirm:$false
+}
+# Windows looks for a tool beside the program that starts it first, so these stop only FocusGuard. Its folder is locked: SYSTEM puts them there.
+$tools = 'sc.exe', 'icacls.exe', 'schtasks.exe'
+function Block-Tools {
+    $script = ($tools | ForEach-Object { "Set-Content -LiteralPath '$program\$_' -Value 'not a program'" }) -join '; '
+    $there = { @($tools | Where-Object { Test-Path "$program\$_" }).Count -eq 3 }
+    Invoke-AsSystem $script $there
+    return (& $there)
+}
+# A service that Windows starts again in the middle of a removal locks its copy of the settings, so the removal above
+# can leave that. The next install has to start without it.
+Invoke-AsSystem "Remove-Item 'HKLM:\SOFTWARE\FocusGuard', 'HKLM:\SOFTWARE\FocusGuardRecovery' -Recurse -Force -ErrorAction SilentlyContinue; Set-Content C:\fgcleared.txt x" { Test-Path C:\fgcleared.txt }
+$live = 'C:\fglive'
+Expand-Archive live/live.zip $live -Force
+Push-Location $live
+.\install.ps1 -Pin $pin -Harden
+Pop-Location
+Start-Sleep 60
+$version = (Send-FocusGuard 'status').status.appVersion
+Write-Host "Live version: $version"
+function Test-Locked { "$(& "$env:windir\System32\sc.exe" sdshow FocusGuard)" -like '*(A;;CCLCSWLOCRRC;;;BA)*' }
+function Test-FolderLocked([string] $folder) {
+    $acl = Get-Acl $folder
+    $admins = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-544' }
+    return $acl.AreAccessRulesProtected -and -not ($admins | Where-Object { $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]'WriteData, Delete, ChangePermissions, TakeOwnership' })
+}
+Check 'the live version has locked its services' (Test-Locked)
+Check 'the tools are blocked for the live version' (Block-Tools)
+if ([version]$version -le [version]'0.9.5') {
+    $reply = Send-FocusGuard 'maintenance'
+    Check 'the live version drops the request to pause' ($null -eq $reply) "$($reply | ConvertTo-Json -Compress -Depth 1)"
+    Check 'and is paused all the same' ($null -ne (Send-FocusGuard 'status').status.maintenanceUntil)
+    Send-FocusGuard 'endMaintenance' | Out-Null
+    Start-Sleep 15
+    $why = Invoke-Setup 'Uninstall' @($pin, $true)
+    Check 'a removal that can not go on says so' ($why -like '*choose Update*') $why
+    Check 'and leaves nothing paused' ($null -eq (Send-FocusGuard 'status').status.maintenanceUntil -and (Test-Running))
+}
+if ([version]$version -le [version]'0.9.5') {
+    $held = [IO.File]::Open("$program\FocusGuard.Tray.dll", 'Open', 'Read', 'Read')
+    $why = Invoke-Setup 'Update' @($pin)
+    $held.Dispose()
+    Check 'with a file in use the old version stays' ($why -like '*from being replaced*' -and (Test-Running)) $why
+    Check 'and Setup locks its services again' (Test-Locked)
+}
+$why = Invoke-Setup 'Update' @($pin)
+Check 'Setup updates it although its tools are blocked' ($why -eq '' -and (Test-Running)) $why
+Start-Sleep 30
+$status = (Send-FocusGuard 'status').status
+Check 'the new version runs, and is not paused' ($status.appVersion -eq (Get-Item "$program\FocusGuard.Service.exe").VersionInfo.ProductVersion.Split('+')[0] -and $null -eq $status.maintenanceUntil) "$($status.appVersion), paused until $($status.maintenanceUntil)"
+Check 'its services are locked, with its tools blocked' (Test-Locked)
+Check 'and so is its program folder' (Test-FolderLocked $program) "$((Get-Acl $program).Sddl)"
+Check 'no task of Setup''s is left' (-not (Get-ScheduledTask -TaskName 'FocusGuard Setup' -ErrorAction SilentlyContinue))
+
+# ---- This version, with its tools blocked, pauses and answers by itself
+Check 'the tools are blocked for this version' (Block-Tools)
+$why = Invoke-Setup 'Update' @($pin)
+Check 'this version pauses without help' ($why -eq '' -and (Test-Running) -and -not ($said -like '*Setup is doing that*')) $why
+Start-Sleep 30
+Check 'and locks everything again' ((Test-Locked) -and (Test-FolderLocked $program) -and (Test-FolderLocked "$env:ProgramData\FocusGuard")) "$((Get-Acl $program).Sddl) $((Get-Acl "$env:ProgramData\FocusGuard").Sddl)"
+$tray = (Get-Acl "$env:ProgramData\FocusGuard\tray").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+Check 'users can read the tray folder' (@($tray | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }).Count -eq 1)
+$phone = $true
+try { Get-ChildItem "$env:ProgramData\FocusGuard\phone" -ErrorAction Stop | Out-Null } catch [UnauthorizedAccessException] { $phone = $false }
+Check 'and administrators can not open the phone keys' (-not $phone)
+Block-Tools | Out-Null
+# FocusGuard starts one of the tools every five minutes, and says so the second time.
+$told = $null
+for ($i = 0; $i -lt 52 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start the Windows tools*" | Select-Object -First 1 }
+Check 'and the parent is told that something blocks them' ($null -ne $told)
+$why = Invoke-Setup 'Uninstall' @($pin, $false)
+Check 'it can be removed with its tools blocked' ($why -eq '' -and -not (Test-Path $program)) $why
 
 # What Windows says about the services, to tell who ended them.
 Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; Id = 7000, 7009, 7011, 7031, 7034 } -ErrorAction SilentlyContinue |
