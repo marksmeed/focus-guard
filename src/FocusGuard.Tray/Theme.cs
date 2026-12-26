@@ -130,6 +130,32 @@ internal static class Theme
     };
 }
 
+/// <summary>A page of cards, one under the other.</summary>
+internal class PageRows : TableLayoutPanel
+{
+    private bool _upAndDown;
+
+    /// <summary>Lets the page scroll up and down, never sideways: its cards are always as wide as the room beside the scroll bar.</summary>
+    public void ScrollUpAndDown()
+    {
+        _upAndDown = true;
+        HorizontalScroll.Maximum = 0; // Without this, the room the scroll bar takes makes Windows add a sideways one too.
+        HorizontalScroll.Enabled = false;
+        HorizontalScroll.Visible = false;
+        AutoScroll = true;
+    }
+
+    /// <summary>Where the cards go. Left to itself, Windows keeps the width from before the window was made narrower.</summary>
+    public override Rectangle DisplayRectangle
+    {
+        get
+        {
+            var all = base.DisplayRectangle;
+            return _upAndDown ? new Rectangle(Padding.Left, all.Y, Math.Max(0, ClientSize.Width - Padding.Horizontal), all.Height) : all;
+        }
+    }
+}
+
 /// <summary>A white card with a thin border and rounded corners.</summary>
 internal class Card : Panel
 {

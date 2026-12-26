@@ -85,9 +85,9 @@ internal sealed class ParentForm : ChromeForm
     private readonly Card _nowRequests = new();
     private readonly Card _gettingStarted = new() { Padding = PxPad(16, 8, 16, 6), Margin = PxPad(0, 0, 0, 12) };
     private readonly LinkLabel _gettingStartedHide = new() { Text = "Hide", AutoSize = true, Font = Theme.Hint, LinkColor = Theme.TextSecondary, ActiveLinkColor = Theme.Text, BackColor = Theme.CardBg, Anchor = AnchorStyles.Top | AnchorStyles.Right };
-    private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, WrapContents = false, BackColor = Theme.CardBg };
+    private readonly FlowLayoutPanel _gettingStartedSteps = new() { Dock = DockStyle.Fill, BackColor = Theme.CardBg };
     private RowStyle? _gettingStartedRow;
-    private TableLayoutPanel? _nowPage;
+    private PageRows? _nowPage;
     private bool _hasRequests;
     private readonly Panel _gettingStartedHeader = new() { Dock = DockStyle.Top, BackColor = Theme.CardBg };
     private string _gettingStartedKey = "";
@@ -426,9 +426,9 @@ internal sealed class ParentForm : ChromeForm
         Text = text, Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 10), BackColor = Color.Transparent,
     };
 
-    private static TableLayoutPanel Rows(params (Control Control, SizeType Type, float Size)[] rows)
+    private static PageRows Rows(params (Control Control, SizeType Type, float Size)[] rows)
     {
-        var t = new TableLayoutPanel { ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
+        var t = new PageRows { ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < rows.Length; i++)
         {
@@ -595,6 +595,7 @@ internal sealed class ParentForm : ChromeForm
         gsHeader.Resize += (_, _) => _gettingStartedHide.Location = new Point(gsHeader.ClientSize.Width - _gettingStartedHide.Width, Px(3));
         _gettingStartedHide.LinkClicked += (_, _) => { StartFlags.Add("hidden"); if (_last is not null) ShowGettingStarted(_last); };
         _gettingStarted.Controls.Add(_gettingStartedSteps);
+        _gettingStartedSteps.SizeChanged += (_, _) => { if (_gettingStartedRow is { Height: > 0 }) FitGettingStarted(); };
         _gettingStarted.Controls.Add(gsHeader);
         _gettingStarted.Visible = false;
         var page = Rows((PageTitle("Now"), SizeType.AutoSize, 0), (status, SizeType.Absolute, Px(104)), (_gettingStarted, SizeType.Absolute, 0),
@@ -646,12 +647,29 @@ internal sealed class ParentForm : ChromeForm
             step.Margin = new Padding(0, LogicalToDeviceUnits(6), LogicalToDeviceUnits(20), 0);
             _gettingStartedSteps.Controls.Add(step);
         }
-        // As tall as its words at any display scaling: the row is set from their real height.
-        var stepHeight = _gettingStartedSteps.Controls.Cast<Control>().Max(c => c.PreferredSize.Height + c.Margin.Vertical);
-        if (_gettingStartedRow is not null)
-            _gettingStartedRow.Height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + stepHeight + LogicalToDeviceUnits(6) + _gettingStarted.Margin.Vertical;
-        FitNowPage();
+        FitGettingStarted();
         _gettingStartedSteps.ResumeLayout();
+    }
+
+    /// <summary>As tall as its words at any display scaling, with the steps on two lines in a narrow window.</summary>
+    private void FitGettingStarted()
+    {
+        if (_gettingStartedRow is not { } row || _gettingStartedSteps.Controls.Count == 0) return;
+        int lines = 1, x = 0, tallest = 0;
+        foreach (Control step in _gettingStartedSteps.Controls)
+        {
+            var size = step.PreferredSize;
+            tallest = Math.Max(tallest, size.Height + step.Margin.Vertical);
+            if (x > 0 && x + size.Width + step.Margin.Horizontal > _gettingStartedSteps.ClientSize.Width) (lines, x) = (lines + 1, 0);
+            x += size.Width + step.Margin.Horizontal;
+        }
+        var height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + lines * tallest + Px(6) + _gettingStarted.Margin.Vertical;
+        if ((int)row.Height != height)
+        {
+            row.Height = height;
+            PlaceAgain(_nowPage);
+        }
+        FitNowPage();
     }
 
     /// <summary>
@@ -661,35 +679,20 @@ internal sealed class ParentForm : ChromeForm
     private void FitNowPage()
     {
         if (_nowPage is null) return;
-        if (!_nowPage.AutoScroll) ScrollUpAndDown(_nowPage);
+        if (!_nowPage.AutoScroll) _nowPage.ScrollUpAndDown();
         // Without requests it needs only its own cards: they don't all fit on a laptop's screen when Windows makes things bigger.
         var title = _nowPage.GetControlFromPosition(0, 0)!;
         var cards = title.PreferredSize.Height + title.Margin.Vertical + _nowPage.RowStyles.Cast<RowStyle>().Where(r => r.SizeType == SizeType.Absolute).Sum(r => (int)r.Height) - Px(12); // The space under the last one can go.
         _nowPage.AutoScrollMinSize = new Size(0, _hasRequests ? LogicalToDeviceUnits(640) + (int)(_gettingStartedRow?.Height ?? 0) : cards);
-        KeepClearOfScrollBar(_nowPage);
     }
 
     /// <summary>
-    /// Lets a page scroll up and down only: without this, the room the scroll bar takes makes Windows add a sideways
-    /// one too when the window is made smaller.
+    /// Places a page's cards once more, after what is happening now: Windows takes no notice of a card's new height
+    /// while it is placing them, as when the window has just been made narrower.
     /// </summary>
-    private static void ScrollUpAndDown(TableLayoutPanel page)
+    private static void PlaceAgain(Control? page)
     {
-        page.HorizontalScroll.Maximum = 0;
-        page.HorizontalScroll.Enabled = false;
-        page.HorizontalScroll.Visible = false;
-        page.AutoScroll = true;
-        page.Layout += (_, _) => KeepClearOfScrollBar(page);
-    }
-
-    /// <summary>
-    /// The page's cards stop short of the scroll bar while it shows, so their right edges and buttons aren't hidden
-    /// under it.
-    /// </summary>
-    private static void KeepClearOfScrollBar(TableLayoutPanel page)
-    {
-        var right = page.VerticalScroll.Visible ? SystemInformation.VerticalScrollBarWidth : 0;
-        if (page.Padding.Right != right) page.Padding = new Padding(0, 0, right, 0);
+        if (page is { IsHandleCreated: true }) page.BeginInvoke(page.PerformLayout);
     }
 
     /// <summary>The parent's own choices for the Getting started card, kept for this Windows account only.</summary>
@@ -936,14 +939,16 @@ internal sealed class ParentForm : ChromeForm
     /// <summary>The line under the mode's name wraps rather than running under the buttons, and the card gets taller when that takes more room than it has.</summary>
     private void FitStatusCard()
     {
-        if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid || grid.GetColumnWidths() is not { Length: > 1 } widths) return;
-        _statusSub.MaximumSize = new Size(Math.Max(Px(200), widths[1] - Px(6)), 0);
-        var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.PreferredSize.Height + l.Margin.Vertical);
-        // The title wraps in a narrow window, which its preferred size doesn't show.
-        words += Math.Max(0, _statusTitle.Height - _statusTitle.PreferredSize.Height);
+        if (_statusRow is not { } row || _statusGrid is not { Parent: Card card } grid) return;
+        // Worked out here, as the grid's own column widths can still be those from before the window changed.
+        var buttons = grid.GetControlFromPosition(2, 0)!;
+        var room = grid.ClientSize.Width - Px(64) - buttons.PreferredSize.Width - buttons.Margin.Horizontal;
+        _statusSub.MaximumSize = new Size(Math.Max(Px(60), room - _statusSub.Margin.Horizontal), 0);
+        var words = new[] { _modeLabel, _statusTitle, _statusSub }.Sum(l => l.GetPreferredSize(new Size(Math.Max(Px(60), room - l.Margin.Horizontal), 0)).Height + l.Margin.Vertical);
         var height = Math.Max(Px(_statusTall ? 146 : 104), words + card.Padding.Vertical + card.Margin.Vertical);
         if ((int)row.Height == height) return;
         row.Height = height;
+        PlaceAgain(_nowPage);
         FitNowPage();
     }
 
@@ -1488,6 +1493,7 @@ internal sealed class ParentForm : ChromeForm
                 // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
                 var more = Math.Max(0, words.PreferredSize.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
+                if ((int)row.Height != usual + more) PlaceAgain(page);
                 (added[row], row.Height) = (more, usual + more);
             }
             page.AutoScrollMinSize = new Size(0, Px(height()) + added.Where(a => a.Key.Height > 0).Sum(a => a.Value));
@@ -2100,13 +2106,15 @@ internal sealed class ParentForm : ChromeForm
         card.Controls.Add(buttons);
         card.Controls.Add(presets);
         card.Controls.Add(top);
+        // The card's size, not the lines' own: a height set while the card places them would leave the rest where it was.
+        card.SizeChanged += (_, _) => FitGroupInfo();
 
         _grid.Changed += (_, _) => { _groupDirty = true; UpdateGroupSummary(); };
         _groupName.TextChanged += (_, _) => { if (_groupName.Focused) _groupDirty = true; UpdateGroupSummary(); };
 
         var page = Rows((head, SizeType.AutoSize, 0), (pillRow, SizeType.Absolute, Px(46)), (card, SizeType.Percent, 100));
         // It scrolls on a small screen rather than squashing the chart until its days can't be read.
-        ScrollUpAndDown(page);
+        page.ScrollUpAndDown();
         page.AutoScrollMinSize = PxSize(0, 600);
         return page;
     }
@@ -2221,6 +2229,15 @@ internal sealed class ParentForm : ChromeForm
 
     private static int? ChosenLimit(Segmented chooser) => chooser.SelectedValue is int m && m > 0 ? m : null;
 
+    /// <summary>As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.</summary>
+    private void FitGroupInfo()
+    {
+        if (_groupInfo is not { Parent: { } card } info) return;
+        foreach (var line in new[] { _groupSummary, _groupApps })
+            line.MaximumSize = new Size(Math.Clamp(card.DisplayRectangle.Width - line.Margin.Horizontal, Px(200), Px(640)), 0);
+        info.Height = Math.Max(Px(64), info.Padding.Vertical + _groupSummary.PreferredSize.Height + _groupSummary.Margin.Vertical + _groupApps.PreferredSize.Height + _groupApps.Margin.Vertical);
+    }
+
     private void UpdateGroupSummary()
     {
         var windows = _grid.GetWindows();
@@ -2243,9 +2260,7 @@ internal sealed class ParentForm : ChromeForm
         var used = _groupId is not null && _last?.UsedToday.TryGetValue(_groupId, out var s) == true ? s / 60 : 0;
         // OneDrive is never closed and has no place on the apps list, so this is where a parent finds that out.
         if (_groupId == AppGroups.UtilitiesId && AllDayNoLimit) _groupApps.Text += (_groupApps.Text[^1] is '.' or '…' ? "" : ".") + " OneDrive is always left open too.";
-        // As tall as its two lines need once they wrap, so neither is cut off; the grid takes what is left.
-        if (_groupInfo is { } info)
-            info.Height = Math.Max(Px(64), info.Padding.Vertical + _groupSummary.Height + _groupSummary.Margin.Vertical + _groupApps.Height + _groupApps.Margin.Vertical);
+        FitGroupInfo();
         _usedToday.Text = limit is { } l
             ? $"Used today: {Format.Minutes(used)} of {Format.Minutes(l)}"
             : used > 0 ? $"Used today: {Format.Minutes(used)}" : "";
