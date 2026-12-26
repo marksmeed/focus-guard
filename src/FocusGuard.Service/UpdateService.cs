@@ -436,7 +436,6 @@ public sealed class UpdateService : BackgroundService
             _runtime.Alert("update-blocked", "FocusGuard", $"The update to version {manifest.Version} couldn't install. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard, or install the update with Setup from focusguard.uk.", TimeSpan.FromDays(1));
             throw;
         }
-        return true;
     }
 
     /// <summary>Keeps the updates folder small: removes earlier zips and unpacked folders (not the backup).</summary>
