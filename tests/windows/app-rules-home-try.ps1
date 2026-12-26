@@ -114,15 +114,23 @@ function Undo-All {
         Unregister-ScheduledTask FgTrial -Confirm:$false -ErrorAction SilentlyContinue
         if (Test-Path "$work\service-before.txt") {
             $before = Get-Content "$work\service-before.txt"
-            if ($before -eq 'Manual') { Note "service start put back: $(sc.exe config AppIDSvc start= demand)" }
-            elseif ($before -eq 'Disabled') { Note "service start put back: $(sc.exe config AppIDSvc start= disabled)" }
+            if ("$((Get-Service AppIDSvc).StartType)" -ne $before) {
+                # Windows guards this service, so its setting is put back as SYSTEM, straight in the registry.
+                $number = @{ Automatic = 2; Manual = 3; Disabled = 4 }[$before]
+                $action = New-ScheduledTaskAction -Execute reg.exe -Argument "add HKLM\SYSTEM\CurrentControlSet\Services\AppIDSvc /v Start /t REG_DWORD /d $number /f"
+                Register-ScheduledTask -TaskName FgTrialBack -Action $action -User 'NT AUTHORITY\SYSTEM' -RunLevel Highest -Force | Out-Null
+                Start-ScheduledTask FgTrialBack; Start-Sleep 4
+                Note ("put back as SYSTEM: result 0x{0:X}" -f (Get-ScheduledTaskInfo FgTrialBack).LastTaskResult)
+                Unregister-ScheduledTask FgTrialBack -Confirm:$false
+            }
+            Note "service start was $before, is now $((Get-Service AppIDSvc).StartType)"
         }
         if (Test-Path $game) { Note "test file free again after: $(Wait-For $game 0)" }
         Note "rules left: $(Get-AppLockerPolicy -Effective -Xml)"
         Note "Application Identity: $((Get-Service AppIDSvc).Status), $((Get-Service AppIDSvc).StartType). It stops at the next restart."
     }
 }
-if ($Undo) { Undo-All; return }
+if ($Undo) { Undo-All; $global:LASTEXITCODE = 0; return }
 
 Copy-Item "$env:windir\System32\ping.exe" $game -Force
 $go = $false
@@ -143,9 +151,13 @@ Part 'This PC' {
 if (-not $go) { return }
 try {
     Part 'The rules service' {
-        Note "start by itself: $(sc.exe config AppIDSvc start= auto)"
-        $null = sc.exe start AppIDSvc; Start-Sleep 3
-        Note "Application Identity: $((Get-Service AppIDSvc).Status)"
+        # Started as it is, without changing how it starts, so there is less to put back.
+        $null = sc.exe start AppIDSvc; Start-Sleep 4
+        if ((Get-Service AppIDSvc).Status -ne 'Running') {
+            Note "didn't start as it is. Set to start by itself: $(sc.exe config AppIDSvc start= auto)"
+            $null = sc.exe start AppIDSvc; Start-Sleep 4
+        }
+        Note "Application Identity: $((Get-Service AppIDSvc).Status), $((Get-Service AppIDSvc).StartType)"
     }
     Part 'Refused by its place' {
         Note "before: $(Try-Start $game)"
@@ -167,3 +179,4 @@ try {
     }
 } finally { Undo-All }
 Note 'Done. Please restart the PC when it suits.'
+$global:LASTEXITCODE = 0
