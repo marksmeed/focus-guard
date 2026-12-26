@@ -663,7 +663,11 @@ internal sealed class ParentForm : ChromeForm
             x += size.Width + step.Margin.Horizontal;
         }
         var height = _gettingStarted.Padding.Vertical + _gettingStartedHeader.Height + lines * tallest + Px(6) + _gettingStarted.Margin.Vertical;
-        if ((int)row.Height != height) row.Height = height;
+        if ((int)row.Height != height)
+        {
+            row.Height = height;
+            PlaceAgain(_nowPage);
+        }
         FitNowPage();
     }
 
@@ -693,6 +697,15 @@ internal sealed class ParentForm : ChromeForm
         page.HorizontalScroll.Visible = false;
         page.AutoScroll = true;
         page.Layout += (_, _) => KeepClearOfScrollBar(page);
+    }
+
+    /// <summary>
+    /// Places a page's cards once more, after what is happening now: Windows takes no notice of a card's new height
+    /// while it is placing them, as when the window has just been made narrower.
+    /// </summary>
+    private static void PlaceAgain(Control? page)
+    {
+        if (page is { IsHandleCreated: true }) page.BeginInvoke(page.PerformLayout);
     }
 
     /// <summary>
@@ -958,6 +971,7 @@ internal sealed class ParentForm : ChromeForm
         var height = Math.Max(Px(_statusTall ? 146 : 104), words + card.Padding.Vertical + card.Margin.Vertical);
         if ((int)row.Height == height) return;
         row.Height = height;
+        PlaceAgain(_nowPage);
         FitNowPage();
     }
 
@@ -1502,6 +1516,7 @@ internal sealed class ParentForm : ChromeForm
                 // Not its Height, which can be far too much before the page is first laid out, and the page would stay that long.
                 var usual = (int)row.Height - added.GetValueOrDefault(row);
                 var more = Math.Max(0, words.PreferredSize.Height + words.Margin.Top + card.Padding.Vertical + card.Margin.Vertical - usual);
+                if ((int)row.Height != usual + more) PlaceAgain(page);
                 (added[row], row.Height) = (more, usual + more);
             }
             page.AutoScrollMinSize = new Size(0, Px(height()) + added.Where(a => a.Key.Height > 0).Sum(a => a.Value));
