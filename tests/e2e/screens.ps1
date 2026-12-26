@@ -442,6 +442,7 @@ Extra 'homework-list-off' { Press $panel 'Homework list' }
 Extra 'homework-list' {
     Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'sparxmaths'; day = 3 } } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'googleclassroom' } } | Out-Null
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } } | Out-Null
     Start-Sleep 5
 }
@@ -574,6 +575,7 @@ Send @{ command = 'clearOverrides' } | Out-Null
 Extra 'day-homework-list-sign-in' {
     Send @{ command = 'setHomeworkList'; enabled = $true } | Out-Null
     Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'sparxmaths'; day = 3 } } | Out-Null
+    Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'googleclassroom' } } | Out-Null
     $script:source = (Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } }).status.homeworkToDo.sources | Where-Object { $_.provider.id -eq 'go4schools' }
     Start-Sleep 5
 } $day

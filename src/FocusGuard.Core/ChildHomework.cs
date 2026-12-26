@@ -34,7 +34,7 @@ public sealed record HomeworkSource
     /// that isn't in use, so a sign-in never outlives the parent's choice.
     /// </summary>
     public string Stamp { get; init; } = "";
-    /// <summary>"read" or "reminder", as it was when the parent agreed to it.</summary>
+    /// <summary>"read", "reminder" or "link", as it was when the parent agreed to it.</summary>
     public string Kind { get; init; } = "";
     /// <summary>For a reminder: the day the homework is due.</summary>
     public DayOfWeek? Day { get; init; }
@@ -181,11 +181,11 @@ public static class ChildHomework
         if (config.HomeworkList is not { On: true } list) throw new ArgumentException("Turn the homework list on first.");
         if (!HasChild(list, child)) throw new ArgumentException(NoChild);
         var provider = providers.Find(id) ?? throw new ArgumentException("FocusGuard doesn’t know that website.");
-        if (!provider.IsRead && (day is not { } chosen || !Enum.IsDefined(chosen))) throw new ArgumentException("Choose the day it is due.");
+        if (provider.IsReminder && (day is not { } chosen || !Enum.IsDefined(chosen))) throw new ArgumentException("Choose the day it is due.");
         var before = list.Sources.FirstOrDefault(s => s.Id == id && s.Child == child);
         var source = new HomeworkSource
         {
-            Id = provider.Id, Child = child, Kind = provider.Kind, Stamp = before?.Stamp ?? Guid.NewGuid().ToString("N"), Day = provider.IsRead ? null : day, Addresses = provider.AllAddresses(),
+            Id = provider.Id, Child = child, Kind = provider.Kind, Stamp = before?.Stamp ?? Guid.NewGuid().ToString("N"), Day = provider.IsReminder ? day : null, Addresses = provider.AllAddresses(),
         };
         return config with { HomeworkList = list with { Sources = list.Sources.Where(s => s != before).Append(source).ToList() } };
     }
@@ -383,13 +383,15 @@ public static class ChildHomework
         }
         foreach (var source in sources)
         {
-            if (source.Provider.IsRead || source.Day is not { } day || source.ParentNeeded) continue;
+            if (!source.Provider.IsReminder || source.Day is not { } day || source.ParentNeeded) continue;
             // The next one that isn't in the holidays, as far as the longest holiday.
             var due = today.AddDays(((int)day - (int)today.DayOfWeek + 7) % 7);
             for (var week = 0; week < 11 && SpecialDays.On(config, due) is not null; week++) due = due.AddDays(7);
             if (due > today.AddDays(6)) continue; // School is out, so there is nothing to remind of yet.
             AddRow($"{KeyOf(source)}|{due:yyyy-MM-dd}", source.Child, source.Provider.Subject ?? source.Provider.Name, source.Provider.Name, due, $"Every {English.DateTimeFormat.GetDayName(day)}", source.ParentNeeded ? null : source.Provider.Id, true);
         }
+        // Homework there can't be seen from here, so the line stays: the rest of the list isn't all of it.
+        var links = sources.Where(s => s.Provider.IsLink && !s.ParentNeeded).Select(s => new HomeworkRow { Id = $"{KeyOf(s)}|open", Child = s.Child, Subject = s.Provider.Name, Title = LinkText, Due = "Look here too", Source = s.Provider.Id });
         return new HomeworkCard
         {
             // Before the first good look at the website, the card above says what to do.
@@ -397,9 +399,11 @@ public static class ChildHomework
                 .Select(s => SchoolLessons.Card(s.Child, s.Provider.Name, book.Lessons.GetValueOrDefault(KeyOf(s)), Local(now, zone), t => Local(t, zone))).ToList(),
             Sources = sources, Children = list.Children.Count > 1 ? list.Children : new(), OnlyChild = list.Children.Count == 1 ? list.Children[0] : null,
             // What can still be in on time comes before what is late.
-            Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Row.Soon ? 0 : r.Row.Late ? 1 : 2).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).ToList(),
+            Rows = rows.OrderBy(r => r.Row.Done).ThenBy(r => r.Row.Soon ? 0 : r.Row.Late ? 1 : 2).ThenBy(r => r.Due ?? DateOnly.MaxValue).ThenBy(r => r.Row.Subject, StringComparer.CurrentCultureIgnoreCase).Select(r => r.Row).Concat(links).ToList(),
         };
     }
+
+    public const string LinkText = "FocusGuard can’t see what is due there.";
 
     /// <summary>"Due today", "Due Wednesday", "Due 4 January", or "Late: due Monday".</summary>
     public static string DueText(DateOnly due, DateOnly today)

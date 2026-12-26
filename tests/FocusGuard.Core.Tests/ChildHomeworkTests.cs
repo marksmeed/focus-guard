@@ -515,6 +515,31 @@ public class ChildHomeworkTests
         Assert.Throws<ArgumentException>(() => ChildHomework.Take(new(), config, Known, new() { Source = "sparxmaths", Stamp = config.HomeworkList!.Sources[0].Stamp }, At(16)));
     }
 
+    [Fact]
+    public void GoogleClassroomIsOnlyEverAButton()
+    {
+        var classroom = Known.Find("googleclassroom")!;
+        Assert.False(classroom.IsRead);
+        var config = On(("googleclassroom", null), ("sparxmaths", DayOfWeek.Wednesday));
+        Assert.Empty(ChildHomework.ReadStamps(config, Known));
+        var typed = ChildHomework.Add(new(), config, new() { Subject = "Zoology" }, At(16), Utc);
+        var row = Card(config, typed)!.Rows[^1]; // After everything that says when it is due, or was typed in.
+        Assert.Equal(("Google Classroom", "googleclassroom", false, false, false), (row.Subject, row.Source, row.CanTick, row.Soon, row.Late));
+        Assert.Throws<ArgumentException>(() => ChildHomework.Tick(typed, config, Known, row.Id, true, At(16), Utc));
+        Assert.Throws<ArgumentException>(() => ChildHomework.Take(new(), config, Known, new() { Source = "googleclassroom", Stamp = config.HomeworkList!.Sources[0].Stamp }, At(16)));
+        Assert.Null(ChildHomework.NextStep(Card(On(("googleclassroom", null)), new())!, "", null));
+    }
+
+    [Fact]
+    public void ALinkIsForGoogleClassroomAndNotTheRestOfGoogle()
+    {
+        static string Link(string address, string more = "") => $$"""{"id":"a","name":"A","kind":"link","start":"https://{{address}}/","addresses":["{{address}}"]{{more}}}""";
+        Assert.True(Assert.Single(Parse(List(Link("classroom.google.com"))).Providers).IsLink);
+        Assert.Single(Parse(List(Link("hw.example.com"))).Providers);
+        foreach (var bad in new[] { Link("www.google.com"), Link("sites.google.com"), Link("www.youtube.com"), Link("a.classroom.google.com"), Link("classroom.google.com", ",\"signInPath\":\"/a\""), Reminder("classroom.google.com", "https://classroom.google.com/"), Link("classroom.google.com").Replace("link", "read") })
+            Assert.Throws<InvalidDataException>(() => Parse(List(bad)));
+    }
+
     private static string List(string providers, int version = 2, string kind = "homework-providers") => $$"""{"kind":"{{kind}}","version":{{version}},"providers":[{{providers}}]}""";
     private static string Reminder(string address, string start) => $$"""{"id":"a","name":"A","kind":"reminder","subject":"Maths","start":"{{start}}","addresses":["{{address}}"]}""";
     private static HomeworkProviders Parse(string json) => HomeworkProviders.Parse(Encoding.UTF8.GetBytes(json));
