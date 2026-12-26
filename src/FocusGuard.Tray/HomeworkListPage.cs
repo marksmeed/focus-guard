@@ -189,16 +189,17 @@ internal sealed class HomeworkListPage : Card
         text.Controls.Add(name);
         var missing = website.IsRead && !_webView.Value;
         text.Controls.Add(Theme.Label(
-            used?.ParentNeeded == true ? $"This has changed since you added it. {(website.IsRead ? $"FocusGuard would read it, and open {string.Join(", ", website.AllAddresses())}" : "It would be a weekly reminder")}. Nothing happens until you allow that."
+            used?.ParentNeeded == true ? $"This has changed since you added it. {(website.IsRead ? $"FocusGuard would read it, and open {string.Join(", ", website.AllAddresses())}" : website.IsLink ? "It would be a button that opens it" : "It would be a weekly reminder")}. Nothing happens until you allow that."
             : missing ? "This PC needs Microsoft Edge WebView2 to read this website. It is free, from Microsoft. Open this page again afterwards."
-            : used is not null ? (website.IsRead ? ChildHomework.StateText(used, DateTimeOffset.Now) : "A reminder every week, on the day it is due.")
+            : used is not null ? (website.IsRead ? ChildHomework.StateText(used, DateTimeOffset.Now) : website.IsLink ? "A button on your child’s page opens it. FocusGuard doesn’t look at this website." : "A reminder every week, on the day it is due.")
             : website.IsRead ? $"FocusGuard reads the homework{(website.Reading?.Lessons is null ? "" : " and lessons")} about once an hour. Your child signs in once, from their own page, on the website itself. FocusGuard doesn’t keep the password, and it can’t change anything there."
+            : website.IsLink ? "A button on your child’s page opens it in their browser. FocusGuard can’t read this website, so it can’t say what is due."
             : "A reminder every week, on the day it is due. FocusGuard doesn’t look at this website.", Theme.Body, Theme.TextSecondary));
         row.Controls.Add(text, 0, 0);
 
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = new Padding(LogicalToDeviceUnits(12), 0, 0, 0) };
         ComboBox? days = null;
-        if (!website.IsRead)
+        if (website.IsReminder)
         {
             days = Days(used?.Day);
             days.AccessibleName = $"{website.Name}{whose}: due every";
@@ -304,11 +305,11 @@ internal sealed class AddChildDialog : StyledDialog
         {
             // Children on one PC often go to the same school.
             var other = card.Sources.FirstOrDefault(s => s.Provider.Id == website.Id && !s.ParentNeeded);
-            var tick = new CheckBox { Text = (website.IsRead ? website.Name : $"{website.Name}, due every").Replace("&", "&&"), Checked = other is not null, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Cursor = Cursors.Hand, Margin = PxPad(0, 5, 0, 0) };
+            var tick = new CheckBox { Text = (website.IsReminder ? $"{website.Name}, due every" : website.Name).Replace("&", "&&"), Checked = other is not null, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Cursor = Cursors.Hand, Margin = PxPad(0, 5, 0, 0) };
             var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 0, 0, 2) };
             row.Controls.Add(tick);
             ComboBox? days = null;
-            if (!website.IsRead)
+            if (website.IsReminder)
             {
                 days = HomeworkListPage.Days(other?.Day);
                 days.AccessibleName = $"{website.Name}: due every";

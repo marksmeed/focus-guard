@@ -208,10 +208,14 @@ public sealed class LimiterRuntime
                 if (_config.ParentPin is not null) _configSavePending = !TrySave(() => store.SaveConfig(_config), "settings");
             }
         }
+        // Windows can start this service again in the middle of a removal. Locking the settings then would leave them behind.
+        // Asked before the first save, which takes the mark away.
+        var removing = _owner && OperatingSystem.IsWindows() && ConfigVault.MarkedForRemoval() && Recovery.IsPaused(_state, DateTimeOffset.Now);
+        if (removing && OperatingSystem.IsWindows()) UnlockSettings();
         if (_owner && (restored || !ReferenceEquals(_config, config) || configSource != Store.LoadSource.File)) SaveConfigNow();
         // At every start, so a copy from an older version gets the newer lock.
         else if (_owner && OperatingSystem.IsWindows() && !SettingsLost && _config.ParentPin is not null) ConfigVault.Save(_config, log);
-        if (_owner && OperatingSystem.IsWindows()) RecoveryCopy.EndRemoval(); // As the registry's mark is, when the settings are saved.
+        if (_owner && !removing && OperatingSystem.IsWindows()) RecoveryCopy.EndRemoval(); // As the registry's mark is, when the settings are saved.
         _accountsSeen = new HashSet<string>(_config.ExemptUserSids ?? new List<string>());
         if (_owner && stateSource == Store.LoadSource.Backup) SaveStateNow();
         if (_owner) NoteUpdate(hadConfig, hadState);

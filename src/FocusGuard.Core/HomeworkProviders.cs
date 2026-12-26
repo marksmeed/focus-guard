@@ -28,11 +28,11 @@ public sealed record HomeworkReading
 /// <summary>A website that schools set homework on.</summary>
 public sealed record HomeworkProvider
 {
-    public const string Read = "read", Reminder = "reminder";
+    public const string Read = "read", Reminder = "reminder", Link = "link";
 
     [JsonPropertyName("id")] public string Id { get; init; } = "";
     [JsonPropertyName("name")] public string Name { get; init; } = "";
-    /// <summary>"read": FocusGuard reads the list. "reminder": a parent chooses a day, and nothing is read.</summary>
+    /// <summary>"read": FocusGuard reads the list. "reminder": a parent chooses a day, and nothing is read. "link": only a button that opens it.</summary>
     [JsonPropertyName("kind")] public string Kind { get; init; } = "";
     /// <summary>For a reminder: what the homework is in.</summary>
     [JsonPropertyName("subject")] public string? Subject { get; init; }
@@ -52,6 +52,8 @@ public sealed record HomeworkProvider
     [JsonPropertyName("read")] public HomeworkReading? Reading { get; init; }
 
     [JsonIgnore] public bool IsRead => Kind == Read;
+    [JsonIgnore] public bool IsReminder => Kind == Reminder;
+    [JsonIgnore] public bool IsLink => Kind == Link;
 
     /// <summary>Every address its window may open, sorted. A parent agrees to these when adding the provider.</summary>
     public List<string> AllAddresses() => Addresses.Concat(SignIn).Distinct().Order(StringComparer.Ordinal).ToList();
@@ -102,6 +104,9 @@ public sealed record HomeworkProviders
         "archive.org", "microsoft.com", "live.com", "office.com", "sharepoint.com",
     };
 
+    /// <summary>Homework websites that are part of one of those. They can be opened in the child's browser, and never read.</summary>
+    private static readonly string[] OnlyLinks = { "classroom.google.com" };
+
     [JsonPropertyName("kind")] public string Kind { get; init; } = "";
     [JsonPropertyName("version")] public int Version { get; init; }
     [JsonPropertyName("providers")] public List<HomeworkProvider> Providers { get; init; } = new();
@@ -139,7 +144,7 @@ public sealed record HomeworkProviders
         if (list.Kind != FileKind) throw new InvalidDataException($"Not a list of homework websites: '{list.Kind}'.");
         if (list.Version < 1) throw new InvalidDataException("Bad version.");
         if (list.Providers is not { Count: > 0 and <= Most } || list.Providers.Any(p => p is null)) throw new InvalidDataException("Too few or too many homework websites.");
-        var known = list.Providers.Where(p => p.Kind is HomeworkProvider.Read or HomeworkProvider.Reminder).ToList();
+        var known = list.Providers.Where(p => p.Kind is HomeworkProvider.Read or HomeworkProvider.Reminder or HomeworkProvider.Link).ToList();
         foreach (var provider in known)
             if (Fault(provider) is { } fault) throw new InvalidDataException($"Homework website '{provider.Id}': {fault}");
         if (known.Select(p => p.Id).Distinct().Count() != known.Count) throw new InvalidDataException("The same homework website twice.");
@@ -151,11 +156,13 @@ public sealed record HomeworkProviders
         if (p.Id is not { Length: > 0 and <= 40 } || !p.Id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9')) return "bad id";
         if (!IsText(p.Name, 40)) return "bad name";
         if (p.Addresses is not { Count: > 0 and <= 10 } || p.SignIn is null) return "no address";
-        if (p.Addresses.Any(a => !IsOwnAddress(a))) return $"can't be on {string.Join(", ", p.Addresses.Where(a => !IsOwnAddress(a)))}";
+        bool Fits(string? a) => IsOwnAddress(a) || (p.IsLink && OnlyLinks.Contains(a));
+        if (p.Addresses.Any(a => !Fits(a))) return $"can't be on {string.Join(", ", p.Addresses.Where(a => !Fits(a)))}";
         if (p.SignIn.Any(a => a is null || !SignInAddresses.Contains(a))) return "not a sign-in address";
         if (!p.MayOpen(p.Start) || !p.Addresses.Contains(new Uri(p.Start).IdnHost)) return "bad start page";
         if (p.SignInPath is { } path && (path.Length is < 2 or > 100 || path[0] != '/' || new Uri(p.Start).AbsolutePath.StartsWith(path, StringComparison.OrdinalIgnoreCase))) return "bad sign-in path";
         if (p.SignInAgain is { } again && (!p.IsRead || p.SignInPath is null || p.SignIn.Count == 0 || !IsText(again, MaxText))) return "bad sign-in button";
+        if (p.IsLink) return p.Reading is null && p.SignIn.Count == 0 && p.SignInPath is null && p.Subject is null ? null : "a link has nothing but its page";
         if (!p.IsRead) return p.Reading is null && p.SignIn.Count == 0 && IsText(p.Subject, ChildHomework.MaxSubject) ? null : "a reminder has a subject and nothing to read";
         if (p.Reading is not { } r) return "nothing to read";
         if (new[] { r.Ready, r.Rows, r.Subject, r.Title, r.Due, r.DueFormat, r.Key, r.KeyAttribute, r.Tab ?? "x", r.Done ?? "x" }.Any(t => !IsText(t, MaxText))) return "bad part of the page";

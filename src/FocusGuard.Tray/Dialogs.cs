@@ -66,6 +66,12 @@ internal abstract class StyledDialog : ChromeForm
             ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
         };
         Load += (_, _) => Fit();
+        // It is placed before it has its real height, so a tall one could end below the taskbar on a small screen.
+        Shown += (_, _) =>
+        {
+            var screen = Screen.FromControl(this).WorkingArea;
+            if (Bottom > screen.Bottom) Top = Math.Max(screen.Top, screen.Bottom - Height);
+        };
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
     }
