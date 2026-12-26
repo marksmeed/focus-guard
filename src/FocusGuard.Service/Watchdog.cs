@@ -30,6 +30,7 @@ public sealed class Watchdog : BackgroundService
         _health = OperatingSystem.IsWindows() ? new ServiceHealth(_role, _runtime, _log) : null;
         if (OperatingSystem.IsWindows() && _health!.OnStart())
             _runtime.NoGraceUntil = TrustedClock.Now.AddMinutes(10); // Ended on purpose? Then no fresh countdowns for a while.
+        long hardenAgain = 0;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -45,10 +46,10 @@ public sealed class Watchdog : BackgroundService
                 if (OperatingSystem.IsWindows()) _health?.Check(TrustedClock.Now);
 
                 // Re-lock permissions at start-up and whenever maintenance mode ends.
-                if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices)
+                if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices && Environment.TickCount64 >= hardenAgain)
                 {
-                    ServiceSecurity.Apply(ServiceSecurity.Hardened, _log);
-                    hardened = true;
+                    hardened = ServiceSecurity.Apply(ServiceSecurity.Hardened, _log);
+                    hardenAgain = hardened ? 0 : Environment.TickCount64 + 60_000; // Not every few seconds, when it is refused.
                 }
             }
             catch (Exception ex)

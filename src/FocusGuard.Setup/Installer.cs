@@ -450,7 +450,11 @@ internal sealed class Installer
         }
 
         // Parts of two versions may not work together. The startup check has a whole one, and uses it once the pause is over.
-        if (!whole) throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + Advice, failed);
+        if (!whole)
+        {
+            LockServices();
+            throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + Advice, failed);
+        }
 
         // Whichever version is there now, FocusGuard has to run again.
         Step("Starting FocusGuard again…");
@@ -463,6 +467,7 @@ internal sealed class Installer
         {
             Step($"Note: FocusGuard didn't start ({ex.Message}).");
         }
+        if (failed is not null) LockServices();
         Thread.Sleep(2000);
         reply = Send("endMaintenance", pin);
         if (!reply.Ok) Step("Note: maintenance mode ends by itself within 15 minutes.");
@@ -577,6 +582,7 @@ internal sealed class Installer
     /// </summary>
     private void FinishPause(string pin)
     {
+        _lockAgain = !MayStop(EnforcerName);
         if (!Send("status", "").Paused)
             throw new InvalidOperationException("FocusGuard didn’t answer when Setup asked it to pause, so nothing was changed. Restart the PC and run Setup again.");
         Step("FocusGuard paused but couldn’t get ready for the update. Setup is doing that…");
@@ -607,6 +613,7 @@ internal sealed class Installer
         }
         catch (Exception ex)
         {
+            LockServices();
             Send("endMaintenance", pin); // Nothing goes in, so blocking comes back now.
             throw new InvalidOperationException("FocusGuard couldn’t get ready for the update, so nothing was changed." + Advice, ex);
         }
@@ -616,6 +623,19 @@ internal sealed class Installer
             try { File.Delete(file); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* only the text above */ }
         }
     }
+
+    private bool _lockAgain;
+
+    /// <summary>After an update that didn't go in: the old version can't lock its services again, so Setup does, if it opened them.</summary>
+    private void LockServices()
+    {
+        if (!_lockAgain) return;
+        foreach (var name in new[] { EnforcerName, GuardName }) Run("sc.exe", $"sdset {name} {LockedPermissions}");
+    }
+
+    /// <summary>The same as ServiceSecurity.Hardened in the service.</summary>
+    private const string LockedPermissions =
+        "D:(A;;CCLCSWRPWPDTLOCRSDRCWDWO;;;SY)(A;;CCLCSWLOCRRC;;;BA)(A;;CCLCSWLOCRRC;;;IU)(A;;CCLCSWLOCRRC;;;SU)";
 
     /// <summary>The same as ServiceSecurity.Default in the service: Windows' usual permissions, so that Setup can stop it.</summary>
     private const string OpenPermissions =

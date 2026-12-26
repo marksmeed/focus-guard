@@ -20,13 +20,20 @@ public static class ServiceSecurity
     /// Asks Windows directly rather than through sc.exe: a parent's pause and an update both need this, also on a PC where
     /// another program can't be started. A failure is noted, and never stops the caller.
     /// </summary>
-    public static void Apply(string sddl, ILogger log)
+    /// <returns>Whether both services have these permissions now.</returns>
+    public static bool Apply(string sddl, ILogger log)
     {
+        var both = true;
         foreach (var name in new[] { ServiceRoles.EnforcerServiceName, ServiceRoles.GuardServiceName })
         {
             try { Set(name, sddl); }
-            catch (Win32Exception ex) { log.LogWarning(ex, "Could not set permissions on {Service}", name); }
+            catch (Win32Exception ex)
+            {
+                both = false;
+                log.LogWarning(ex, "Could not set permissions on {Service}", name);
+            }
         }
+        return both;
     }
 
     private static void Set(string name, string sddl)

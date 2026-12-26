@@ -119,6 +119,13 @@ Pop-Location
 Start-Sleep 60
 $version = (Send-FocusGuard 'status').status.appVersion
 Write-Host "Live version: $version"
+function Test-Locked { "$(& "$env:windir\System32\sc.exe" sdshow FocusGuard)" -like '*(A;;CCLCSWLOCRRC;;;BA)*' }
+function Test-FolderLocked([string] $folder) {
+    $acl = Get-Acl $folder
+    $admins = $acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]) | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-544' }
+    return $acl.AreAccessRulesProtected -and -not ($admins | Where-Object { $_.FileSystemRights -band [Security.AccessControl.FileSystemRights]'WriteData, Delete, ChangePermissions, TakeOwnership' })
+}
+Check 'the live version has locked its services' (Test-Locked)
 Check 'the tools are blocked for the live version' (Block-Tools)
 if ([version]$version -le [version]'0.9.5') {
     $reply = Send-FocusGuard 'maintenance'
@@ -130,11 +137,20 @@ if ([version]$version -le [version]'0.9.5') {
     Check 'a removal that can not go on says so' ($why -like '*choose Update*') $why
     Check 'and leaves nothing paused' ($null -eq (Send-FocusGuard 'status').status.maintenanceUntil -and (Test-Running))
 }
+if ([version]$version -le [version]'0.9.5') {
+    $held = [IO.File]::Open("$program\FocusGuard.Tray.dll", 'Open', 'Read', 'Read')
+    $why = Invoke-Setup 'Update' @($pin)
+    $held.Dispose()
+    Check 'with a file in use the old version stays' ($why -like '*from being replaced*' -and (Test-Running)) $why
+    Check 'and Setup locks its services again' (Test-Locked)
+}
 $why = Invoke-Setup 'Update' @($pin)
 Check 'Setup updates it although its tools are blocked' ($why -eq '' -and (Test-Running)) $why
 Start-Sleep 30
 $status = (Send-FocusGuard 'status').status
 Check 'the new version runs, and is not paused' ($status.appVersion -eq (Get-Item "$program\FocusGuard.Service.exe").VersionInfo.ProductVersion.Split('+')[0] -and $null -eq $status.maintenanceUntil) "$($status.appVersion), paused until $($status.maintenanceUntil)"
+Check 'its services are locked, with its tools blocked' (Test-Locked)
+Check 'and so is its program folder' (Test-FolderLocked $program) "$((Get-Acl $program).Sddl)"
 Check 'no task of Setup''s is left' (-not (Get-ScheduledTask -TaskName 'FocusGuard Setup' -ErrorAction SilentlyContinue))
 
 # ---- This version, with its tools blocked, pauses and answers by itself
@@ -142,10 +158,16 @@ Check 'the tools are blocked for this version' (Block-Tools)
 $why = Invoke-Setup 'Update' @($pin)
 Check 'this version pauses without help' ($why -eq '' -and (Test-Running) -and -not ($said -like '*Setup is doing that*')) $why
 Start-Sleep 30
+Check 'and locks everything again' ((Test-Locked) -and (Test-FolderLocked $program) -and (Test-FolderLocked "$env:ProgramData\FocusGuard")) "$((Get-Acl $program).Sddl) $((Get-Acl "$env:ProgramData\FocusGuard").Sddl)"
+$tray = (Get-Acl "$env:ProgramData\FocusGuard\tray").GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
+Check 'users can read the tray folder' (@($tray | Where-Object { $_.IdentityReference.Value -eq 'S-1-5-32-545' }).Count -eq 1)
+$phone = $true
+try { Get-ChildItem "$env:ProgramData\FocusGuard\phone" -ErrorAction Stop | Out-Null } catch [UnauthorizedAccessException] { $phone = $false }
+Check 'and administrators can not open the phone keys' (-not $phone)
 Block-Tools | Out-Null
-# FocusGuard starts one of the tools every five minutes.
+# FocusGuard starts one of the tools every five minutes, and says so the second time.
 $told = $null
-for ($i = 0; $i -lt 24 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start the Windows tools*" | Select-Object -First 1 }
+for ($i = 0; $i -lt 52 -and -not $told; $i++) { Start-Sleep 15; $told = Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' } -ErrorAction SilentlyContinue | Where-Object Message -like "*can't start the Windows tools*" | Select-Object -First 1 }
 Check 'and the parent is told that something blocks them' ($null -ne $told)
 $why = Invoke-Setup 'Uninstall' @($pin, $false)
 Check 'it can be removed with its tools blocked' ($why -eq '' -and -not (Test-Path $program)) $why
