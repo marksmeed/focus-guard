@@ -49,12 +49,49 @@ public static class BrowserPolicies
         foreach (var browser in Browsers.PolicyKeys.Where(NoAiAnswers.Installs))
             try { changed |= Repaired(browser, DetailedList, () => SetDetails(browser, policy.NoAiExtension)); }
             catch (Exception ex) { failed ??= ex; }
+        try { changed |= SetFirefox(policy.Firefox); }
+        catch (Exception ex) { failed ??= ex; }
         if (changed)
         {
             log?.LogInformation("Website rules updated: {Blocked} blocked, {Allowed} allowed", policy.Blocklist.Count, policy.Allowlist.Count);
             if (!NativeMethods.AnnouncePolicyChange()) log?.LogWarning("Windows did not announce the policy change; browsers may take 15 minutes to notice");
         }
         if (failed is not null) System.Runtime.ExceptionServices.ExceptionDispatchInfo.Throw(failed);
+    }
+
+    private const string LinksKey = @"SOFTWARE\Mozilla\NativeMessagingHosts\" + FirefoxRules.LinkName;
+
+    /// <summary>Firefox's extension, and the program it asks. Firefox reads these when it starts.</summary>
+    private static bool SetFirefox(bool on)
+    {
+        var folder = AppContext.BaseDirectory;
+        var changed = false;
+        foreach (var (key, name, value) in FirefoxRules.Settings(folder))
+            changed |= Repaired(key, "", () => SetValue(key, name, on ? value : null));
+        if (on)
+        {
+            using var link = Registry.LocalMachine.CreateSubKey(LinksKey);
+            var file = Path.Combine(folder, FirefoxRules.LinkFile);
+            if (link.GetValue("") as string == file) return changed;
+            link.SetValue("", file, RegistryValueKind.String);
+            return true;
+        }
+        if (!changed) return false;
+        Registry.LocalMachine.DeleteSubKeyTree(LinksKey, throwOnMissingSubKey: false);
+        // An empty key would still count as a setting.
+        foreach (var key in FirefoxRules.Settings(folder).Select(s => s.Key).Distinct()) DropEmpty($@"{PoliciesRoot}\{key}");
+        return true;
+    }
+
+    /// <summary>Deletes a key with nothing in it, and then the ones it was in, up to the policies themselves.</summary>
+    private static void DropEmpty(string path)
+    {
+        for (; path.Length > PoliciesRoot.Length; path = path[..path.LastIndexOf('\\')])
+        {
+            using (var key = Registry.LocalMachine.OpenSubKey(path))
+                if (key is not null && (key.ValueCount > 0 || key.SubKeyCount > 0)) return;
+            Registry.LocalMachine.DeleteSubKey(path, throwOnMissingSubKey: false);
+        }
     }
 
     private static IReadOnlyList<string> Installs(SitePolicy policy, string browser) =>

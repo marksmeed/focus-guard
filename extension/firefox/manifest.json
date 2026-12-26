@@ -1,0 +1,27 @@
+{
+  "manifest_version": 2,
+  "name": "FocusGuard website rules",
+  "version": "1.0.0",
+  "description": "Makes the website rules a parent has set in FocusGuard, the free Windows app, work in Firefox. It does nothing without FocusGuard.",
+  "homepage_url": "https://focusguard.uk",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "websites@focusguard.uk",
+      "strict_min_version": "140.0",
+      "data_collection_permissions": {
+        "required": ["browsingActivity", "searchTerms"]
+      }
+    }
+  },
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "permissions": ["<all_urls>", "browserSettings", "nativeMessaging", "storage", "tabs", "webRequest", "webRequestBlocking"],
+  "background": {
+    "scripts": ["background.js"]
+  },
+  "web_accessible_resources": ["blocked.html"]
+}

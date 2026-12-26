@@ -1,0 +1,194 @@
+<#
+.SYNOPSIS
+  Installs FocusGuard and checks the website rules in a real Firefox. Only for a throwaway test machine: it changes the hosts
+  file, browser policies and services.
+.PARAMETER Firefox
+  A Firefox that can be told to take an extension Mozilla hasn't signed: the ESR one.
+#>
+param([Parameter(Mandatory)] [string] $Build, [Parameter(Mandatory)] [string] $Firefox)
+
+$ErrorActionPreference = 'Stop'
+$pin = '4821'; $port = 8123; $failed = 0
+$policies = 'HKLM:\SOFTWARE\Policies\Mozilla\Firefox'
+$id = 'websites@focusguard.uk'
+$link = 'HKLM:\SOFTWARE\Mozilla\NativeMessagingHosts\uk.focusguard.websites'
+
+function Send([hashtable] $request) {
+    $request.pin = $pin
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'FocusGuard', [System.IO.Pipes.PipeDirection]::InOut)
+    $pipe.Connect(5000)
+    try {
+        $writer = New-Object System.IO.StreamWriter($pipe); $writer.AutoFlush = $true
+        $reader = New-Object System.IO.StreamReader($pipe)
+        $writer.WriteLine(($request | ConvertTo-Json -Compress -Depth 10))
+        $reply = $reader.ReadLine() | ConvertFrom-Json
+        if (-not $reply.ok) { throw "$($request.command) refused: $($reply.error)" }
+        return $reply
+    }
+    finally { $pipe.Dispose() }
+}
+function Status { (Send @{ command = 'status' }).status }
+function Title { (Get-Process firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1).MainWindowTitle }
+function Shows([string] $title) { (Title) -like "$title*" }
+function Links { @(Get-CimInstance Win32_Process -Filter "Name='FocusGuard.Service.exe'" | Where-Object CommandLine -match 'firefox-link') }
+function TabNames {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $window = Get-Process firefox -ErrorAction SilentlyContinue | Where-Object MainWindowTitle | Select-Object -First 1
+    if (-not $window) { return @() }
+    $tab = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem)
+    @([System.Windows.Automation.AutomationElement]::FromHandle($window.MainWindowHandle).FindAll('Descendants', $tab) | ForEach-Object { $_.Current.Name })
+}
+function Check([string] $what, [int] $seconds, [scriptblock] $test) {
+    $watch = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $ok = try { [bool](& $test) } catch { $false }
+        if ($ok) { Write-Host ("PASS  {0} ({1:n1}s)" -f $what, $watch.Elapsed.TotalSeconds) -ForegroundColor Green; return }
+        Start-Sleep -Milliseconds 500
+    } while ($watch.Elapsed.TotalSeconds -lt $seconds)
+    Write-Host "FAIL  $what (waited ${seconds}s)" -ForegroundColor Red
+    Write-Host "      window: $(Title)"
+    Write-Host "      tabs: $((TabNames) -join ' | ')"
+    Write-Host "      links: $((Links | ForEach-Object { "$($_.ProcessId) from $($_.ParentProcessId)" }) -join ', ')"
+    Write-Host "      activity: $((Send @{ command = 'activity' }).activity | Select-Object -First 5 | ForEach-Object { "$($_.kind) $($_.itemName): $($_.detail)" } | Join-String -Separator ' | ')"
+    Shot "fail-$($script:failed)"
+    $script:failed++
+}
+function Shot([string] $name) {
+    # Printed in the log as text, because the log is what can be read from outside.
+    Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+    $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+    $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+    try { [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size) } catch { Write-Host "No screenshot: $_"; return }
+    $ms = New-Object System.IO.MemoryStream
+    $bmp.Save($ms, [System.Drawing.Imaging.ImageFormat]::Jpeg)
+    Write-Host "SHOT $name $([Convert]::ToBase64String($ms.ToArray()))"
+}
+function VideoTimes([bool] $allowed) {
+    [array] $schedule = @()
+    if ($allowed) { $schedule = @(@{ days = @(0..6); start = '00:00:00'; end = '00:00:00' }) }
+    Send @{ command = 'saveGroup'; appGroup = @{ id = 'videos'; name = 'Videos'; schedule = $schedule } } | Out-Null
+}
+function NewProfile {
+    $script:profileDir = (New-Item -ItemType Directory (Join-Path $env:TEMP "fox-$(Get-Random)")).FullName
+    # No welcome pages in the way.
+    'user_pref("browser.aboutwelcome.enabled", false);', 'user_pref("datareporting.policy.dataSubmissionPolicyBypassNotification", true);',
+    'user_pref("termsofuse.bypassNotification", true);', 'user_pref("browser.shell.checkDefaultBrowser", false);', 'user_pref("browser.startup.page", 0);',
+    'user_pref("dom.security.https_first", false);' | Set-Content (Join-Path $script:profileDir 'user.js')
+}
+function Open([string] $url, [string[]] $how = @()) { Start-Process $Firefox (@('-profile', $script:profileDir) + $how + $url) }
+function CloseFirefox { Get-Process firefox -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue; Start-Sleep 2 }
+function ServiceLog {
+    Get-Service FocusGuard* | ForEach-Object { Write-Host "$($_.Name): $($_.Status)" }
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; StartTime = (Get-Date).AddMinutes(-20) } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -match 'FocusGuard|\.NET Runtime|Application Error' } | Sort-Object TimeCreated |
+        Select-Object -Last 50 | ForEach-Object { Write-Host "$($_.TimeCreated.ToString('HH:mm:ss')) $($_.LevelDisplayName) $($_.Message)" }
+}
+trap { Write-Host "STOPPED: $_ $($_.ScriptStackTrace)"; ServiceLog; exit 1 }
+
+# Made-up sites, all served from this machine.
+"`n127.0.0.1 school.test video.test other.test" | Add-Content "$env:SystemRoot\System32\drivers\etc\hosts"
+$server = Join-Path $env:TEMP 'site.py'
+@"
+from http.server import *
+class H(BaseHTTPRequestHandler):
+    def do_GET(self):
+        host = self.headers['Host'].split(':')[0]
+        body = ('<title>Real ' + host + '</title><h1>' + host + '</h1>').encode()
+        self.send_response(200); self.send_header('Content-Type', 'text/html'); self.send_header('Content-Length', str(len(body))); self.end_headers(); self.wfile.write(body)
+    def log_message(self, *a): pass
+ThreadingHTTPServer(('127.0.0.1', $port), H).serve_forever()
+"@ | Set-Content $server
+Start-Process python "`"$server`"" -WindowStyle Hidden
+
+# This PC has settings of its own for Firefox, which have to be left alone. The first lets this Firefox take the extension
+# before Mozilla has signed it.
+$signing = "$policies\Preferences\xpinstall.signatures.required"
+New-Item $signing -Force | Out-Null
+Set-ItemProperty $signing -Name Value -Value 0 -Type DWord
+Set-ItemProperty $signing -Name Type -Value 'boolean'
+Set-ItemProperty $signing -Name Status -Value 'locked'
+Set-ItemProperty $policies -Name DisableTelemetry -Value 1 -Type DWord
+Set-ItemProperty $policies -Name DisableDeveloperTools -Value 0 -Type DWord
+
+& (Join-Path $Build 'install.ps1') -Pin $pin -EnforceUser $env:USERNAME
+Start-Sleep 5
+Write-Host "Firefox $((Get-Item $Firefox).VersionInfo.ProductVersion)"
+Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
+Send @{ command = 'setSiteGroup'; site = 'school.test'; group = 'Always' } | Out-Null
+Send @{ command = 'setSiteGroup'; site = 'video.test'; group = 'Scheduled'; groupId = 'videos' } | Out-Null
+VideoTimes $true
+Send @{ command = 'setEnabled'; enabled = $true } | Out-Null
+
+NewProfile
+Open "http://school.test:$port/"
+Start-Sleep 5
+Check 'Firefox stays blocked until a parent allows it' 40 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+Send @{ command = 'setAppGroup'; exePath = $Firefox; group = 'Always' } | Out-Null
+Start-Sleep 3
+
+Open "http://other.test:$port/"
+Check 'Rules off: every website opens' 40 { Shows 'Real other.test' }
+Check 'Rules off: nothing is put into Firefox' 1 { -not (Test-Path "$policies\ExtensionSettings") -and -not (Test-Path $link) }
+Send @{ command = 'setWebsites'; enabled = $true } | Out-Null
+Check 'On: the extension is put into Firefox' 10 { (Get-Item "$policies\ExtensionSettings\$id").GetValue('installation_mode') -eq 'force_installed' -and (Test-Path $link) }
+Check 'On: a Firefox that was open without it is closed' 60 { -not (Get-Process firefox -ErrorAction SilentlyContinue) }
+Check 'On: the parent can read why' 10 { (Send @{ command = 'activity' }).activity | Where-Object { ($_ | ConvertTo-Json) -match 'Firefox was closed' } }
+
+Open "http://school.test:$port/"
+Check 'An allowed website opens' 40 { Shows 'Real school.test' }
+Check 'The extension reaches FocusGuard' 20 { Links }
+Start-Sleep 40
+Check 'Firefox stays open with the extension' 1 { Shows 'Real school.test' }
+Open "http://other.test:$port/"
+Check 'A website on no list is blocked' 20 { Shows 'other.test is blocked' }
+Start-Sleep 2; Shot 'blocked'
+Check 'It is on the parent''s list' 20 { (Status).sites | Where-Object site -eq 'other.test' }
+Check 'It is on the Activity page' 20 { (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'other.test' -and $_.kind -eq 'Blocked' } }
+Open "http://other.test:$port/" @('-private-window')
+Check 'It is blocked in a private window too' 30 { Get-Process firefox | Where-Object MainWindowTitle -match 'other.test is blocked' }
+CloseFirefox
+
+Open "http://video.test:$port/"
+Check 'A website opens inside its times, right after Firefox starts' 40 { Shows 'Real video.test' }
+$before = [int](Status).usedToday.videos
+Check 'Its daily time is counted' 40 { [int](Status).usedToday.videos -ge $before + 8 }
+VideoTimes $false
+Check 'Times end: the child gets a countdown' 15 { (Status).closingSoon | Where-Object { $_.itemName -eq 'video.test' -and $_.grace } }
+Check 'Times end: it stays open during the countdown' 1 { Shows 'Real video.test' }
+Check 'Times end: it is then blocked' 75 { Shows 'video.test is blocked' }
+$rule = (Status).sites | Where-Object site -eq 'video.test'
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = $rule.ruleId; minutes = 10 } | Out-Null
+Check 'Unlocked by a parent: it loads by itself' 20 { Shows 'Real video.test' }
+Start-Sleep 4
+Open "http://school.test:$port/"
+Check 'Another tab is showing' 15 { Shows 'Real school.test' }
+Write-Host "      tabs: $((TabNames) -join ' | ')"
+Send @{ command = 'clearOverrides' } | Out-Null
+Check 'A hidden tab whose time is up is blocked too' 75 { (TabNames) -match 'video.test is blocked' }
+Check 'The tab showing is left alone' 1 { Shows 'Real school.test' }
+
+Links | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }
+Open "http://other.test:$port/"
+Check 'Tampering: nothing opens without FocusGuard''s answer' 10 { Shows 'other.test is blocked' }
+Check 'Tampering: the extension reaches FocusGuard again' 20 { Links }
+Open "http://school.test:$port/"
+Check 'Tampering: then allowed websites open' 20 { Shows 'Real school.test' }
+Remove-Item -Recurse -Force "$policies\ExtensionSettings", $link
+Check 'Tampering: deleted settings come back' 5 { (Get-Item "$policies\ExtensionSettings\$id").GetValue('installation_mode') -and (Test-Path $link) }
+
+Send @{ command = 'setWebsites'; enabled = $false } | Out-Null
+Check 'Off again: a website on no list opens' 20 { Open "http://other.test:$port/"; Start-Sleep 2; Shows 'Real other.test' }
+function OwnSettingsLeft {
+    $own = Get-Item $policies
+    $own.GetValue('DisableTelemetry') -eq 1 -and $own.GetValue('DisableDeveloperTools') -eq 0 -and $null -eq $own.GetValue('DisableSafeMode') -and (Test-Path $signing) -and
+        -not (Test-Path "$policies\ExtensionSettings") -and -not (Test-Path "$policies\3rdparty") -and -not (Test-Path $link)
+}
+Check 'Off again: only this PC''s own settings are left' 10 { OwnSettingsLeft }
+CloseFirefox
+Open "http://other.test:$port/"
+Check 'Off again: Firefox opens without FocusGuard' 40 { Shows 'Real other.test' }
+CloseFirefox
+
+ServiceLog
+if ($failed) { Write-Host "$failed failed"; exit 1 }
+Write-Host 'All passed'

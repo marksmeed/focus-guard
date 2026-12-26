@@ -62,13 +62,53 @@ public sealed class BrowserPolicyService : BackgroundService
 
         var policy = _childAtPc ? _runtime.CurrentSitePolicy(now) : SitePolicy.None;
         policy = CheckExtension(policy, childSessions.Select(s => s.Id).ToList());
+        var firefox = _childAtPc && FirefoxRules.Ready && _runtime.Config is { Enabled: true, WebsitesOn: true };
+        policy = policy with { Firefox = firefox };
         ApplyOrCloseBrowsers(policy, childSessions.Select(s => s.Id).ToList(), now);
         WatchTray(childSessions.Select(s => s.Id).ToList(), now);
+        WatchFirefox(firefox ? childSessions.Select(s => s.Id).ToList() : new());
 
         if (now - _trayCheckedAt < TrayCheckInterval && now >= _trayCheckedAt) return;
         _trayCheckedAt = now;
         _runtime.DropOldSiteVisits(now);
         if (_runtime.Config.Enabled) KeepTrayRunning(childSessions.Select(s => s.Id));
+    }
+
+    private readonly FirefoxWatch _firefox = new();
+
+    /// <summary>Closes a Firefox that opens websites without asking, because the extension isn't there or was stopped.</summary>
+    private void WatchFirefox(List<int> sessions)
+    {
+        var open = FirefoxProcesses(sessions);
+        var tick = Environment.TickCount64;
+        if (open.Count == 0)
+        {
+            _firefox.Look(Array.Empty<(int, DateTime?, long?)>(), tick);
+            return;
+        }
+        var parents = NativeMethods.ParentIds();
+        // Each page has a process of its own, and those come and go with the Firefox that started them.
+        var roots = open.GroupBy(id => FirefoxWatch.RootOf(id, parents, open.Contains))
+            .Where(g => NativeMethods.CommandLineParts(g.Key) is not { } parts || !FirefoxWatch.IsNotABrowser(parts))
+            .Select(g => (g.Key, NativeMethods.GetProcessStart(g.Key), g.Max(id => _runtime.Firefox.HeardAt(id)))).ToList();
+        foreach (var id in _firefox.Look(roots, tick))
+            try
+            {
+                using var process = Process.GetProcessById(id);
+                if (Kill(process)) _runtime.Alert("browsers-closed", "Website rules", "Firefox was closed because FocusGuard's website rules weren't working in it. They start when it's opened again. If this keeps happening, update Firefox");
+            }
+            catch (ArgumentException) { } // Already closed.
+    }
+
+    /// <summary>Mozilla's own Firefox. Something else with that file name is a browser of its own, with a rule of its own.</summary>
+    private static HashSet<int> FirefoxProcesses(List<int> sessions)
+    {
+        var found = new HashSet<int>();
+        if (sessions.Count == 0) return found;
+        foreach (var p in Process.GetProcessesByName("firefox"))
+            using (p)
+                if (sessions.Contains(p.SessionId) && NativeMethods.GetProcessPath(p.Id) is { } path && Signers.IsBy(ProgramFiles.Publisher(path), "Mozilla Corporation")) found.Add(p.Id);
+        return found;
     }
 
     private readonly ExtensionCheck _extension = new();
@@ -164,6 +204,14 @@ public sealed class BrowserPolicyService : BackgroundService
             foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
                 if (sessions.Contains(p.SessionId)) yield return p;
                 else p.Dispose();
+        if (!FirefoxRules.Ready) yield break;
+        foreach (var id in FirefoxProcesses(sessions))
+        {
+            Process p;
+            try { p = Process.GetProcessById(id); }
+            catch (ArgumentException) { continue; } // Already closed.
+            yield return p;
+        }
     }
 
     private void CloseBrowsers(List<int> sessions, string why)

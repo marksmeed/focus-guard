@@ -139,7 +139,7 @@ public static class SiteNames
     public const string LocalPages = "local-pages.local";
     private static readonly Regex LocalPage = new(@"^(data:|(https?://)?(localhost|\[[0-9a-f:.]+\])([:/?#]|$))", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex SitePart = new(@"^([a-z][a-z0-9+.-]*://)?[^/\\?#]*", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
-    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-)?extension://([^/?#]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+    private static readonly Regex ExtensionPage = new(@"^(chrome-|edge-|moz-)?extension://([^/?#]*)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     private static readonly Regex LocalFile = new(@"^(file:|/?[a-z]:[/\\]|\\\\)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
     /// <summary>Files a browser only shows. Anything else could be a web page.</summary>
     private static readonly HashSet<string> NotWebPages = new(StringComparer.OrdinalIgnoreCase)
