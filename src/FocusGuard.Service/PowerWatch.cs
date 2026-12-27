@@ -30,7 +30,8 @@ public sealed class ShutdownAwareLifetime : WindowsServiceLifetime
 
 /// <summary>
 /// Calls back when someone or something has asked Windows to restart or turn off. That is some seconds before Windows
-/// tells services, and the network still works. With fast startup services aren't told at all.
+/// tells services, and the network still works. With fast startup services aren't told at all. Windows only says this on a PC that
+/// came on in full, not through fast startup or hibernation: then a signed-in person's tray does (<see cref="Core.IpcCommands.TurningOff"/>).
 /// Also calls back when it is called off.
 /// </summary>
 [SupportedOSPlatform("windows")]

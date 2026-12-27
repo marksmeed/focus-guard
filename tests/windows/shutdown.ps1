@@ -40,8 +40,8 @@ if ($Install) {
     return
 }
 
-# The third value: the network goes this soon after Windows was asked, as Wi-Fi can. Below 0: it was gone already.
-$ways = @(@('restart', '/r /f /t 0'), @('fast', '/s /hybrid /f /t 0'), @('fast-offline', '/s /hybrid /f /t 0', 0.8), @('hibernate', '/h'), @('off-offline', '/s /f /t 0', 0.8), @('off', '/s /f /t 0'), @('no-network', '/s /f /t 0', -1))
+# The third value: the network goes as soon as the person's programs are closed, as Wi-Fi can (1), or was gone already (-1).
+$ways = @(@('restart', '/r /f /t 0'), @('fast', '/s /hybrid /f /t 0'), @('fast-offline', '/s /hybrid /f /t 0', 1), @('hibernate', '/h'), @('off-offline', '/s /f /t 0', 1), @('off', '/s /f /t 0'), @('no-network', '/s /f /t 0', -1))
 while ($true) {
     $round = [int](Get-Content $state)
     foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
@@ -56,6 +56,7 @@ while ($true) {
             Note "  $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($_.ProviderName) $($_.Id): $($text.Substring(0, [Math]::Min(300, $text.Length)))"
         }
     }
+    Note "tray: $(@(Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue).Count), signed in: $((Get-CimInstance Win32_ComputerSystem).UserName)"
     if ($round -ge $ways.Count) { Note 'finished'; return }
     Start-Sleep 45
     Set-Content $state ($round + 1)
@@ -67,8 +68,7 @@ while ($true) {
     $began = Get-Date
     schtasks /run /tn FgOff | Out-Null
     if ($ways[$round][2] -gt 0) {
-        while (-not (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'User32'; Id = 1074; StartTime = $began } -ErrorAction SilentlyContinue) -and (Get-Date) -lt $began.AddSeconds(20)) { Start-Sleep -Milliseconds 50 }
-        Start-Sleep -Milliseconds (1000 * $ways[$round][2])
+        while ((Get-Process FocusGuard.Tray -ErrorAction SilentlyContinue) -and (Get-Date) -lt $began.AddSeconds(20)) { Start-Sleep -Milliseconds 50 }
         ipconfig /release | Out-Null
     }
     # With fast startup this program sleeps too, and carries on here.

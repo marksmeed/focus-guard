@@ -39,6 +39,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 #endif
         _runtime.PhonesSource = () => _link.Phones;
         _commands.Phones = _link;
+        _commands.TurningOff = AskedToTurnOff;
         _runtime.TellPhonesWith(TellProtected);
     }
 
@@ -65,6 +66,17 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         SayGoodbye(TimeSpan.FromMilliseconds(1700));
     }
 
+    /// <summary>The PC really slept, or was off with fast startup, so the next time it is turned off is a new one.</summary>
+    private void Resumed()
+    {
+        lock (_offLock)
+        {
+            _offAsked = false;
+            Interlocked.Exchange(ref _offAskedAt, 0);
+        }
+        Woke();
+    }
+
     private void Woke()
     {
         _link.Asleep = false;
@@ -85,6 +97,8 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     /// <summary>When Windows was last asked to turn off (in milliseconds since it started), or 0.</summary>
     private long _offAskedAt;
     private volatile bool _offAsked;
+    private Task _offSaid = Task.CompletedTask;
+    private readonly object _offLock = new();
     private bool TurningOff => _offAsked && Environment.TickCount64 - Interlocked.Read(ref _offAskedAt) < SleepSoon;
     private readonly CancellationTokenSource _stopping = new();
     /// <summary>What a stop of Windows may take for the goodbye. It ends services after about 5 seconds, and others stop after this one.</summary>
@@ -94,25 +108,29 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     private volatile bool _saidAtTheEnd;
 
     /// <summary>
-    /// Windows was asked to turn off. It may still be called off, or take long: then contact starts again after a minute, which
+    /// Windows was asked to turn off: its log or a signed-in person's tray says so. It may still be called off, or take long: then contact starts again after a minute, which
     /// undoes the goodbye, and it is said again when Windows really stops. Asking over and over doesn't keep this PC quiet.
     /// </summary>
-    private void AskedToTurnOff()
+    /// <returns>Done once the server has heard it, or can't be reached.</returns>
+    private Task AskedToTurnOff()
     {
         var now = Math.Max(1, Environment.TickCount64);
-        if (Interlocked.Read(ref _offAskedAt) is > 0 and var before && now - before < 10 * SleepSoon) return;
-        Interlocked.Exchange(ref _offAskedAt, now);
-        _offAsked = true;
-        Interlocked.Exchange(ref _asleepAt, now);
-        // Not on Windows' thread: without a network the tries take long, and stopping would wait for them.
-        _ = Task.Run(async () =>
+        lock (_offLock)
         {
-            try
+            if (_offAskedAt > 0 && now - _offAskedAt < 10 * SleepSoon) return _offSaid;
+            Interlocked.Exchange(ref _offAskedAt, now);
+            _offAsked = true;
+            Interlocked.Exchange(ref _asleepAt, now);
+            // Not on Windows' thread: without a network the tries take long, and stopping would wait for them.
+            return _offSaid = Task.Run(async () =>
             {
-                for (var i = 0; i < 3 && _offAsked && !SayGoodbye(TimeSpan.FromSeconds(5), _stopping.Token); i++) await Task.Delay(500, _stopping.Token);
-            }
-            catch (OperationCanceledException) { } // Windows is stopping this service, which says it itself.
-        });
+                try
+                {
+                    for (var i = 0; i < 3 && _offAsked && !SayGoodbye(TimeSpan.FromSeconds(5), _stopping.Token); i++) await Task.Delay(500, _stopping.Token);
+                }
+                catch (OperationCanceledException) { } // Windows is stopping this service, which says it itself.
+            });
+        }
     }
 
     /// <summary>The restart or shutdown was called off, so contact goes on at once.</summary>
@@ -162,8 +180,8 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Woke, ScreenTurned, _log) : null;
-        using var off = OperatingSystem.IsWindows() ? ShutdownWatch.Start(AskedToTurnOff, NotTurningOff, _log) : null;
+        using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Resumed, ScreenTurned, _log) : null;
+        using var off = OperatingSystem.IsWindows() ? ShutdownWatch.Start(() => _ = AskedToTurnOff(), NotTurningOff, _log) : null;
         if (OperatingSystem.IsWindows()) ShutdownAwareLifetime.Stopping += TurningOffNow;
         NoteHadPhone(); // Connected before this was kept.
         await RunAsync(stoppingToken);

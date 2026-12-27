@@ -11,8 +11,14 @@ jobs:
   shutdown:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix: { code: ['', 406139a57a4761a7a633ebc9942596d85df51bcc] }
     steps:
       - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - if: matrix.code != ''
+        run: git checkout ${{ matrix.code }} -- src
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
       - name: Publish

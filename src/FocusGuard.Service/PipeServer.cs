@@ -15,6 +15,8 @@ public sealed class PipeServer : BackgroundService
     private readonly UpdateService _updates;
     /// <summary>Set by <see cref="SelfCheckService"/>.</summary>
     public Action? CheckSelf { get; set; }
+    /// <summary>Set by <see cref="PhoneLinkService"/>: says goodbye to the phones' server.</summary>
+    public Func<Task>? TurningOff { get; set; }
     private readonly ILogger<PipeServer> _log;
 
     /// <summary>Set by <see cref="PhoneLinkService"/>, which also runs phones' commands through <see cref="HandleFromPhone"/>.</summary>
@@ -91,6 +93,7 @@ public sealed class PipeServer : BackgroundService
                     : request.Command == IpcCommands.ReprieveStuck ? ReprieveStuck(pipe, request)
                     : request.Command == IpcCommands.VerifyPin ? VerifyPinFor(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
+                    : request.Command == IpcCommands.TurningOff ? await TurningOffAsync(pipe)
                     : request.Command is IpcCommands.FirefoxPage or IpcCommands.FirefoxTabs ? Firefox(pipe, request)
                     : request.Command == IpcCommands.PreviewTaken ? new IpcResponse { Ok = IsTray(pipe) && _runtime.Previews.Take(request.Preview, TrustedClock.Now) }
                     : await AnswerAsync(request, ct);
@@ -1268,6 +1271,14 @@ public sealed class PipeServer : BackgroundService
     private static bool IsTray(NamedPipeServerStream pipe) =>
         NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
         string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase) && NativeMethods.RunsFrom(id, TrayPath) == OwnFile.Yes;
+
+    /// <summary>Windows waits for the tray, and the tray for this, so the network is still there. Only for a moment: turning off mustn't seem slow.</summary>
+    private async Task<IpcResponse> TurningOffAsync(NamedPipeServerStream pipe)
+    {
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusGuard's own icon by the clock can say that.");
+        if (TurningOff is { } say) await Task.WhenAny(say(), Task.Delay(2000));
+        return new IpcResponse { Ok = true };
+    }
 
     private IpcResponse TrayAlive(NamedPipeServerStream pipe)
     {
