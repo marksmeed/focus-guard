@@ -160,7 +160,9 @@ Set-ItemProperty $locked -Name Value -Value '<FilePathRule Id="33333333-0000-000
 $acl = Get-Acl $locked
 $acl.SetAccessRuleProtection($true, $false)
 $acl.SetAccessRule((New-Object Security.AccessControl.RegistryAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
+$acl.AddAccessRule((New-Object Security.AccessControl.RegistryAccessRule('NT AUTHORITY\SYSTEM', 'FullControl', 'Deny')))
 Set-Acl $locked $acl
+Write-Host "NOTE  the locked rule's permissions: $((Get-Acl $locked).Sddl)"
 New-Item -Force $plain | Out-Null
 Set-ItemProperty $plain -Name Value -Value '<FilePathRule Id="33333333-0000-0000-0000-000000000002" Name="x" Description="" UserOrGroupSid="S-1-1-0" Action="Deny"><Conditions><FilePathCondition Path="%PROGRAMFILES%\FocusGuard\*" /></Conditions></FilePathRule>'
 $told = $null
