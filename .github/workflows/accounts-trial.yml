@@ -1,17 +1,17 @@
 name: Accounts trial
+# Run by hand only. Not part of FocusGuard's own checks.
 on:
-  push:
-    branches: [claude/project-thread-bsr8er]
-    paths: ['tests/windows/accounts-trial-2.ps1']
+  workflow_dispatch:
 jobs:
   trial:
     strategy:
       fail-fast: false
       matrix:
         os: [windows-latest, windows-11-arm]
+        script: [accounts-trial, accounts-trial-2]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 8
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
-        run: ./tests/windows/accounts-trial-2.ps1
+        run: ./tests/windows/${{ matrix.script }}.ps1
