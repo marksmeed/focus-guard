@@ -8,16 +8,32 @@ public class RulesOnFilesTests
     private static readonly SystemFolders Folders = new(@"C:\Windows", @"C:\Program Files\Thing");
     private static readonly ProgramFile[] Files =
     {
-        new(@"C:\Program Files\Thing\Thing.Service.exe", 150_000),
-        new(@"C:\Program Files\Thing\Thing.Tray.exe", 90_000),
-        new(@"C:\Program Files\Thing Spare\Thing.Service.exe", 150_000),
+        new(@"C:\Program Files\Thing\Thing.Service.exe", "AB12CD"),
+        new(@"C:\Program Files\Thing\Thing.Tray.exe", "EF3456"),
+        new(@"C:\Program Files\Thing Spare\Thing.Service.exe"),
     };
 
     private static string PathRule(string path, string action = "Deny", string sid = "S-1-1-0", string exceptions = "") =>
         $"<FilePathRule Id=\"a\" Name=\"n\" Description=\"\" UserOrGroupSid=\"{sid}\" Action=\"{action}\"><Conditions><FilePathCondition Path=\"{path}\" /></Conditions>{exceptions}</FilePathRule>";
 
-    private static string HashRule(string name, long length, string action = "Deny") =>
-        $"<FileHashRule Id=\"a\" Name=\"n\" Description=\"\" UserOrGroupSid=\"S-1-1-0\" Action=\"{action}\"><Conditions><FileHashCondition><FileHash Type=\"SHA256\" Data=\"0x00\" SourceFileName=\"other.exe\" SourceFileLength=\"5\" /><FileHash Type=\"SHA256\" Data=\"0x01\" SourceFileName=\"{name}\" SourceFileLength=\"{length}\" /></FileHashCondition></Conditions></FileHashRule>";
+    private static string HashRule(string data, string name = "anything.exe", string action = "Deny") =>
+        $"<FileHashRule Id=\"a\" Name=\"n\" Description=\"\" UserOrGroupSid=\"S-1-1-0\" Action=\"{action}\"><Conditions><FileHashCondition><FileHash Type=\"SHA256\" Data=\"0x00\" SourceFileName=\"other.exe\" SourceFileLength=\"5\" /><FileHash Type=\"SHA256\" Data=\"{data}\" SourceFileName=\"{name}\" SourceFileLength=\"7\" /></FileHashCondition></Conditions></FileHashRule>";
+
+    [Fact]
+    public void RulesThatAllowOnlyOtherThingsLeaveTheFilesOut()
+    {
+        var windowsOnly = new[] { PathRule(@"%WINDIR%\*", action: "Allow") };
+        var both = new[] { PathRule(@"%WINDIR%\*", action: "Allow"), PathRule(@"%PROGRAMFILES%\*", action: "Allow") };
+        var oneFolder = new[] { PathRule(@"%PROGRAMFILES%\Thing\*", action: "Allow") };
+        Assert.True(RulesOnFiles.LeavesOut(windowsOnly, Files, Folders));
+        Assert.False(RulesOnFiles.LeavesOut(both, Files, Folders));
+        Assert.True(RulesOnFiles.LeavesOut(oneFolder, Files, Folders)); // The spare copy is in another folder.
+        Assert.False(RulesOnFiles.LeavesOut(Array.Empty<string>(), Files, Folders));
+        // What only administrators may start doesn't help a program started the ordinary way.
+        Assert.True(RulesOnFiles.LeavesOut(new[] { windowsOnly[0], PathRule("*", action: "Allow", sid: "S-1-5-32-544") }, Files, Folders));
+        // A rule by maker might allow them: not judged, so nothing is said.
+        Assert.False(RulesOnFiles.LeavesOut(new[] { windowsOnly[0], "<FilePublisherRule Action=\"Allow\" />" }, Files, Folders));
+    }
 
     [Theory]
     [InlineData(@"%PROGRAMFILES%\Thing\Thing.Service.exe")]
@@ -64,12 +80,22 @@ public class RulesOnFilesTests
     }
 
     [Fact]
-    public void AFingerprintCountsForAFileOfThatNameAndLength()
+    public void OnlyTheFingerprintItselfCounts()
     {
-        Assert.True(RulesOnFiles.Refuses(HashRule("thing.service.exe", 150_000), Files, Folders));
-        Assert.False(RulesOnFiles.Refuses(HashRule("Thing.Service.exe", 150_001), Files, Folders)); // An older version's.
-        Assert.False(RulesOnFiles.Refuses(HashRule("Else.exe", 150_000), Files, Folders));
-        Assert.False(RulesOnFiles.Refuses(HashRule("Thing.Service.exe", 150_000, action: "Allow"), Files, Folders));
+        Assert.True(RulesOnFiles.Refuses(HashRule("0xab12cd"), Files, Folders));
+        Assert.True(RulesOnFiles.Refuses(HashRule("EF3456"), Files, Folders));
+        Assert.False(RulesOnFiles.Refuses(HashRule("0x999999", name: "Thing.Service.exe"), Files, Folders)); // The name beside it proves nothing.
+        Assert.False(RulesOnFiles.Refuses(HashRule("0xAB12CD", action: "Allow"), Files, Folders));
+        Assert.False(RulesOnFiles.Refuses(HashRule("0x"), Files, Folders));
+    }
+
+    [Fact]
+    public void ARuleThatAllowsIsJudgedTheSameWay()
+    {
+        Assert.True(RulesOnFiles.Allows(PathRule(@"%PROGRAMFILES%\*", action: "Allow"), Files, Folders));
+        Assert.True(RulesOnFiles.Allows(HashRule("0xAB12CD", action: "Allow"), Files, Folders));
+        Assert.False(RulesOnFiles.Allows(PathRule(@"%WINDIR%\*", action: "Allow"), Files, Folders));
+        Assert.False(RulesOnFiles.Allows(PathRule(@"%PROGRAMFILES%\*"), Files, Folders));
     }
 
     [Theory]

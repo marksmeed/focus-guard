@@ -6,8 +6,26 @@ public static class AppRulesWords
     /// <summary>For the alert and Activity when Windows has been set to refuse FocusGuard's own programs.</summary>
     public const string OwnRefusedTitle = "Windows is set to block FocusGuard";
 
+    private const string ByHand = "To clear them, open Local Security Policy in Windows, then Application Control Policies, right-click AppLocker and choose Clear Policy.";
+
     public const string OwnRefused = "Windows on this PC has app rules that refuse FocusGuard's own programs, so its icon and windows may not open. " +
-        "Someone with an administrator account set them. To remove them, open Local Security Policy in Windows, then Application Control Policies, AppLocker, and delete the rules that name FocusGuard.";
+        "Someone with an administrator account set them. ";
+
+    /// <summary>Rules that came from a work or school network, which FocusGuard leaves as they are.</summary>
+    public const string OwnRefusedByNetwork = OwnRefused + "This PC belongs to a work or school network, so FocusGuard has left them as they are.";
+
+    /// <summary>When they keep coming back, or Windows doesn't let FocusGuard take them out.</summary>
+    public const string OwnRefusedStill = OwnRefused + "FocusGuard couldn't keep them out, so they are still there. " + ByHand;
+
+    /// <summary>Rules that refuse nothing by name, but allow only other programs.</summary>
+    public const string OwnLeftOut = "Windows on this PC has app rules that only let listed programs start, and FocusGuard's own programs aren't among them, so its icon and windows may not open. " +
+        "Someone with an administrator account set them. " + ByHand;
+
+    /// <summary>Each time FocusGuard takes such rules out again.</summary>
+    public static string OwnRemoved(int rules, bool forGood, bool othersLeft) =>
+        $"FocusGuard removed {(rules == 1 ? "an app rule" : $"{rules} app rules")} from Windows that refused FocusGuard's own programs. Someone with an administrator account on this PC set {(rules == 1 ? "it" : "them")}." +
+        (forGood ? "" : " Windows may put them back, because FocusGuard couldn't change where this PC keeps its own policy.") +
+        (othersLeft ? " Other app rules are still set on this PC. While they are, Windows only starts what they allow, and FocusGuard closes blocked apps instead of stopping them opening. " + ByHand : "");
 
     public const string Title = "Stop blocked apps from opening";
 

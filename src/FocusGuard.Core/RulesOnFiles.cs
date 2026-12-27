@@ -6,8 +6,8 @@ using System.Xml.Linq;
 
 namespace FocusGuard.Core;
 
-/// <summary>A program file on this PC: where it is and how long it is.</summary>
-public sealed record ProgramFile(string Path, long Length);
+/// <summary>A program file on this PC: where it is, and the fingerprint Windows' rules know it by (hex digits), when it could be worked out.</summary>
+public sealed record ProgramFile(string Path, string? Fingerprint = null);
 
 /// <summary>
 /// Reads one of Windows' app rules and says whether it refuses any of a set of program files. What counts is what the
@@ -17,16 +17,40 @@ public static class RulesOnFiles
 {
     /// <summary>
     /// True when the rule is one that refuses, for anyone, and it covers at least one of the files: by where the file is,
-    /// or by a fingerprint taken from a file of that name and length. A file one of the rule's exceptions covers isn't counted.
-    /// A rule that can't be read covers nothing.
+    /// or by its fingerprint. A file one of the rule's exceptions covers isn't counted. A rule that can't be read covers nothing.
     /// </summary>
-    public static bool Refuses(string? ruleXml, IReadOnlyList<ProgramFile> files, SystemFolders folders)
+    public static bool Refuses(string? ruleXml, IReadOnlyList<ProgramFile> files, SystemFolders folders) => Judges(ruleXml, "Deny", files, folders);
+
+    /// <summary>True when the rule is one that allows, for anyone, and it covers at least one of the files.</summary>
+    public static bool Allows(string? ruleXml, IReadOnlyList<ProgramFile> files, SystemFolders folders) => Judges(ruleXml, "Allow", files, folders);
+
+    /// <summary>
+    /// Once a kind of file has any rules, Windows only starts what a rule allows. True when these are all the rules of one
+    /// kind and some of the files are allowed by none of them (for people who aren't running as administrators). Rules that go by who made a program aren't judged here, so
+    /// with one of those among them the answer is no: better silent than wrong.
+    /// </summary>
+    public static bool LeavesOut(IReadOnlyList<string> rulesOfOneKind, IReadOnlyList<ProgramFile> files, SystemFolders folders)
+    {
+        if (rulesOfOneKind.Count == 0 || files.Count == 0) return false;
+        if (rulesOfOneKind.Any(r => r.Contains("FilePublisherRule", StringComparison.OrdinalIgnoreCase))) return false;
+        // What only administrators are allowed doesn't count: a program a person starts the ordinary way isn't run as one.
+        var forPeople = rulesOfOneKind.Where(r => !ForAdministratorsOnly(r)).ToList();
+        return files.Any(file => !forPeople.Any(rule => Allows(rule, new[] { file }, folders)));
+    }
+
+    private static bool ForAdministratorsOnly(string ruleXml)
+    {
+        try { return string.Equals((string?)XElement.Parse(ruleXml).Attribute("UserOrGroupSid"), "S-1-5-32-544", StringComparison.OrdinalIgnoreCase); }
+        catch (System.Xml.XmlException) { return false; }
+    }
+
+    private static bool Judges(string? ruleXml, string action, IReadOnlyList<ProgramFile> files, SystemFolders folders)
     {
         if (string.IsNullOrWhiteSpace(ruleXml) || ruleXml.Length > 200_000 || files.Count == 0) return false;
         XElement rule;
         try { rule = XElement.Parse(ruleXml); }
         catch (System.Xml.XmlException) { return false; }
-        if (!string.Equals((string?)rule.Attribute("Action"), "Deny", StringComparison.OrdinalIgnoreCase)) return false;
+        if (!string.Equals((string?)rule.Attribute("Action"), action, StringComparison.OrdinalIgnoreCase)) return false;
         var conditions = rule.Elements().FirstOrDefault(e => e.Name.LocalName == "Conditions");
         var exceptions = rule.Elements().FirstOrDefault(e => e.Name.LocalName == "Exceptions");
         if (conditions is null) return false;
@@ -43,8 +67,9 @@ public static class RulesOnFiles
                     break;
                 case "FileHashCondition":
                     foreach (var hash in condition.Elements().Where(e => e.Name.LocalName == "FileHash"))
-                        if (string.Equals((string?)hash.Attribute("SourceFileName"), FileName(file.Path), StringComparison.OrdinalIgnoreCase) &&
-                            long.TryParse((string?)hash.Attribute("SourceFileLength"), out var length) && length == file.Length) return true;
+                        // Only the fingerprint itself counts: the name and length beside it are whatever the rule's writer put.
+                        if (file.Fingerprint is { Length: > 0 } own && (string?)hash.Attribute("Data") is { } data &&
+                            string.Equals(data.StartsWith("0x", StringComparison.OrdinalIgnoreCase) ? data[2..] : data, own, StringComparison.OrdinalIgnoreCase)) return true;
                     break;
             }
         return false;
@@ -81,6 +106,4 @@ public static class RulesOnFiles
         }
         return false;
     }
-
-    private static string FileName(string path) => path[(path.LastIndexOf('\\') + 1)..];
 }

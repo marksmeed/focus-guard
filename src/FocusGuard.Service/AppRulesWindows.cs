@@ -123,20 +123,28 @@ internal static class AppRulesWindows
         return false;
     }
 
+    /// <summary>Returns when the key, a value or a key inside it has changed. 0 when it did.</summary>
+    public static int WaitForChange(RegistryKey key) => RegNotifyChangeKeyValue(key.Handle, true, 0x1 | 0x4 /* name, last set */, IntPtr.Zero, false);
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    private static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, IntPtr ev, bool async);
+
     /// <summary>Every app rule set on this PC itself or by a network it belongs to, as Windows keeps it. Not FocusGuard's own list.</summary>
-    public static List<string> LocalRules()
+    public static List<(string Kind, string Id, string Xml)> LocalRules()
     {
-        var found = new List<string>();
+        var found = new List<(string Kind, string Id, string Xml)>();
         using var local = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
         if (local is null) return found;
         foreach (var kind in local.GetSubKeyNames())
         {
             using var rules = local.OpenSubKey(kind);
             if (rules is null) continue;
+            // 0 means Windows only writes down what the rules would have refused.
+            if (rules.GetValue("EnforcementMode") is int mode && mode == 0) continue;
             foreach (var id in rules.GetSubKeyNames().Take(2000))
             {
                 using var rule = rules.OpenSubKey(id);
-                if (rule?.GetValue("Value") is string xml) found.Add(xml);
+                if (rule?.GetValue("Value") is string xml) found.Add((kind, id, xml));
             }
         }
         return found;
