@@ -530,6 +530,19 @@ function forgotPin(s) {
     h('button', { class: 'secondary', 'data-key': 'cancel-code', onclick: stop }, 'Stop it'));
 }
 
+/** Someone at the PC wants to make a Windows account for the parent, which needs a parent's OK. */
+function accountAsk(s) {
+  const target = pc, ask = s.accountAsk;
+  return ask && h('section', { class: 'card warn' }, h('h2', {}, `Make the Windows account ${ask.name}?`),
+    h('p', {}, `At ${time(ask.at)}, someone at ${pcName()} asked for an account that can change everything on the PC, with a password they chose. Only allow it if that was you.`),
+    ask.from ? h('p', {}, `This phone was connected less than 7 days ago. Allow it on the phone you connected first.`)
+      : h('button', { class: 'primary', 'data-key': 'allow-account', onclick: () => pinSheet(`Make the Windows account ${ask.name}?`, `Type your phone PIN, the one that opens this app, to allow it on ${pcName(target)}.`, null, 'Allow it', async () => {
+        closeSheet();
+        await tell({ do: 'allowParentAccount', ask: ask.id }, 'Allowed. The PC carries on by itself.', target);
+      }) }, 'Allow it'),
+    h('button', { class: 'secondary', 'data-key': 'refuse-account', onclick: busy(() => tell({ do: 'refuseParentAccount' }, 'Stopped. Nothing has changed.', target)) }, 'It wasn’t me'));
+}
+
 function home() {
   const s = now();
   if (!s) return [title('Home'), h('div', { class: 'card skeleton', 'aria-label': 'Loading' })];
@@ -546,6 +559,7 @@ function home() {
       h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
     elsewhere(),
     forgotPin(s),
+    accountAsk(s),
     accountReset(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
@@ -700,7 +714,7 @@ function activity() {
   return [
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
-    now() && forgotPin(now()), // An alert about it opens this page.
+    now() && [forgotPin(now()), accountAsk(now()), accountReset(now())], // An alert about it opens this page.
     tappedAlert(),
     canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
     !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or locked the screen show here.')
@@ -1013,6 +1027,7 @@ function requests() {
     title(asks(pc) === 1 ? 'Request' : 'Requests'),
     elsewhere(),
     s.pinAsk && forgotPin(s), // An alert opens this page.
+    accountAsk(s),
     asks(pc) === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(g => {
@@ -1423,9 +1438,9 @@ function changePcPin() {
 function changeAccountPassword() {
   const target = pc;
   const { name } = target.data.now.parentAccount;
-  pinSheet(`New password for ${name}`, `This is the Windows password for ${name} on ${pcName(target)}. You don’t need the old one. Don’t use your PIN, and write it down away from the PC.`, 'New password (8 characters or more)', 'Save password', async password => {
+  pinSheet(`New password for ${name}`, `This is the Windows password for ${name} on ${pcName(target)}. You don’t need the old one. Don’t use your PIN, and write it down away from the PC. Passwords saved in that account, such as in a browser, will need typing again.`, 'New password (8 characters or more)', 'Save password', async password => {
     closeSheet();
-    await tell({ do: 'setParentPassword', password }, `${name} has a new password.`, target);
+    await tell({ do: 'setParentPassword', password }, s => s.parentAccount && s.parentAccount.name !== name ? `${name} was gone, so your account is now ${s.parentAccount.name}.` : `${name} has a new password.`, target);
   }, undefined, false, 'Phone PIN (the one that opens this app)', passwordField, passwordProblem);
 }
 

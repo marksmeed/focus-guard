@@ -8,7 +8,7 @@ namespace FocusGuard.Service;
 public sealed partial class PipeServer
 {
     /// <summary>One change to accounts at a time.</summary>
-    private readonly object _accounts = new();
+    private object _accounts => _runtime.AccountsLock;
     private readonly PinReset _accountCode = new();
     /// <summary>Wrong tries at the parent account's password. Windows limits those too, and three here never reach its limit.</summary>
     private readonly PinAttemptLimiter _accountTries = new(maxFailures: 3, lockout: TimeSpan.FromMinutes(15));
@@ -65,14 +65,16 @@ public sealed partial class PipeServer
         return (sid, elevated);
     }
 
-    private IpcResponse MakeParentAccount(NamedPipeServerStream pipe, IpcRequest request)
+    private async Task<IpcResponse> MakeParentAccountAsync(NamedPipeServerStream pipe, IpcRequest request, CancellationToken ct)
     {
-        var now = TrustedClock.Now;
-        if (CheckPin(request.Pin, now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
+        if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
         if (ParentAccounts.NameProblem(request.AccountName, Environment.MachineName) is { } badName) return IpcResponse.Fail(badName);
-        if (ParentAccounts.PasswordProblem(request.Password, request.AccountName, IsParentPin) is { } badPassword) return IpcResponse.Fail(badPassword);
         if (LocalPolicy.PcIsInDomain()) return IpcResponse.Fail(ParentAccounts.WorkPc);
-        if (!ParentAccounts.HasWayBack(_runtime.Config, Phones?.Phones.Count ?? 0, now)) return IpcResponse.Fail(ParentAccounts.NoWayBack);
+        if (!ParentAccounts.HasWayBack(_runtime.Config, Phones?.Phones.Count ?? 0, TrustedClock.Now)) return IpcResponse.Fail(ParentAccounts.NoWayBack);
+        // What is added later is told from what was there by this date, so it has to be right.
+        if (!TrustedClock.Confirmed && !await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusGuard's website couldn't be reached. Check the PC is online and try again.");
+        var now = TrustedClock.Now;
+        var (name, password) = (request.AccountName!.Trim(), request.Password ?? "");
         lock (_accounts)
         {
             try
@@ -80,16 +82,64 @@ public sealed partial class PipeServer
                 // Knowing the PIN mustn't be a way for an ordinary account to get an administrator's.
                 var caller = Caller(pipe).Sid;
                 if (WindowsPeople.Administrators().All(a => a.Sid != caller)) return IpcResponse.Fail("Sign in to Windows with an administrator's account to do this.");
-                _runtime.UpdateConfig(c => Accounts.MigrateToSids(c, Accounts.LocalProfiles(), _log));
-                var account = ParentAccounts.Separate(WindowsPeople, _runtime.Config, request.AccountName!, request.Password!, now, _runtime.UpdateConfig);
+                _runtime.UpdateConfig(c => ParentAccounts.WithDates(Accounts.MigrateToSids(c, Accounts.LocalProfiles(), _log), now));
+                if (ParentAccounts.Existing(WindowsPeople, _runtime.Config, name) is { } existing)
+                {
+                    if (CheckAccountPassword(existing, password, now) is { } wrong) return IpcResponse.Fail(wrong);
+                }
+                else if (ParentAccounts.PasswordProblem(password, name, IsParentPin) is { } bad) return IpcResponse.Fail(bad);
+
+                if (Phones?.Phones.Count > 0 && !_runtime.AccountApproval.Take(request.Code, name, password, now))
+                {
+                    if (request.Code is not null) return IpcResponse.Fail("That took too long, so nothing has changed. Try again.");
+                    var id = _runtime.AccountApproval.Ask(name, password, now);
+                    _runtime.Alert("parent-account-ask", "Parent account", $"Someone at the PC wants to make a Windows account called {name} that can change everything on the PC. Open FocusGuard to allow it, or to stop it if it wasn't you.", TimeSpan.Zero);
+                    Phones.CheckNow();
+                    return new IpcResponse { Ok = true, AccountAskId = id, Status = _runtime.BuildStatus(now) };
+                }
+                var account = ParentAccounts.Separate(WindowsPeople, _runtime.Config, name, password, now, _runtime.UpdateConfig);
                 var names = string.Join(" and ", account.Children.Select(c => c.Name));
                 _log.LogWarning("Made the parent account {Sid}; {Count} other accounts are ordinary ones now", account.Sid, account.Children.Count);
                 NoteSetting("Parent account", $"{account.Name} made, and {names} made an ordinary account,", $"A parent account called {account.Name} was made. {names} can no longer change Windows' settings", now, null);
                 TellByEmail();
             }
-            catch (Exception ex) { return AccountProblem(ex); }
+            catch (Exception ex)
+            {
+                if (_runtime.Config.ParentAccount is { } kept && kept.MadeAt == now) // It had to stay.
+                {
+                    NoteSetting("Parent account", $"{kept.Name} made, but something went wrong", $"A parent account called {kept.Name} was made, but something went wrong. Look in Settings on the PC", now, null);
+                    TellByEmail();
+                }
+                return AccountProblem(ex);
+            }
         }
         return new IpcResponse { Ok = true, ParentAccount = ParentAccountInfo(now), Status = _runtime.BuildStatus(now) };
+    }
+
+    /// <summary>The app asks for the phone PIN first. The PC then sends the name and password again.</summary>
+    private IpcResponse AllowParentAccount(IpcRequest request, DateTimeOffset now, PhoneSummary phone)
+    {
+        if (ParentAccounts.MayAllowFrom(Phones?.Phones ?? new(), phone.Id, now) is { } from)
+            return IpcResponse.Fail($"This phone was connected less than 7 days ago. Allow it on the phone you connected first, or on this one {FromTime(from)}.");
+        if (!_runtime.AccountApproval.Allow(request.Code, now)) return IpcResponse.Fail("That took too long, so nothing has changed. Try again on the PC.");
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Parent account", $"Allowed from {phone.Name}"));
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse RefuseParentAccount(DateTimeOffset now, PhoneSummary? phone)
+    {
+        if (_runtime.AccountApproval.Refuse(now) && phone is not null) NoteSetting("Parent account", "Turned down", "The new parent account was turned down", now, phone);
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    /// <summary>What's wrong with a password typed for an account that is there already, or null.</summary>
+    private string? CheckAccountPassword(WindowsAccount account, string? password, DateTimeOffset now)
+    {
+        if (string.IsNullOrEmpty(password)) return $"Type the password of the Windows account {account.Name}.";
+        var (ok, until) = _accountTries.Check(() => WindowsPeople.PasswordWorks(account.Sid, password), now);
+        if (ok) return null;
+        _runtime.Alert("parent-account-try", "Parent account", $"Someone at the PC typed a wrong password for {account.Name}.", TimeSpan.Zero);
+        return until is { } next ? $"Too many wrong tries. Try again after {TimeText(next)}." : $"That isn't the password of {account.Name}.";
     }
 
     /// <summary>Whoever chose the password, the parent should hear of it, even without a phone.</summary>
@@ -116,16 +166,7 @@ public sealed partial class PipeServer
             try
             {
                 // The PIN alone mustn't make a child an administrator again. Setup runs as one already.
-                if (!Caller(pipe).Elevated)
-                {
-                    if (string.IsNullOrEmpty(request.Password)) return IpcResponse.Fail($"Type the password of the Windows account {account.Name}.");
-                    var (ok, until) = _accountTries.Check(() => WindowsPeople.PasswordWorks(account.Sid, request.Password), now);
-                    if (!ok)
-                    {
-                        _runtime.Alert("parent-account-try", "Parent account", $"Someone at the PC typed a wrong password for {account.Name}.", TimeSpan.Zero);
-                        return IpcResponse.Fail(until is { } next ? $"Too many wrong tries. Try again after {TimeText(next)}." : $"That isn't the password of {account.Name}.");
-                    }
-                }
+                if (!Caller(pipe).Elevated && CheckAccountPassword(new WindowsAccount(account.Sid, account.Name), request.Password, now) is { } wrong) return IpcResponse.Fail(wrong);
                 var gone = ParentAccounts.Undo(WindowsPeople, _runtime.Config, _runtime.UpdateConfig);
                 lock (_accountCode) _accountCode.Forget();
                 var names = string.Join(" and ", account.Children.Except(gone).Select(c => c.Name));
@@ -149,6 +190,8 @@ public sealed partial class PipeServer
             if (ParentAccounts.PasswordProblem(request.Password, account.Name, IsParentPin) is { } bad) return IpcResponse.Fail(bad); // Before the code is used up.
             if (phone is not null)
             {
+                // A week can only be counted with the right time.
+                if (phone.PairedAt > account.MadeAt && !TrustedClock.Confirmed) return IpcResponse.Fail("The PC couldn't check the time. Try again in a minute.");
                 if (ParentAccounts.PhoneWaitsUntil(account, phone, now) is { } from)
                     return IpcResponse.Fail($"This phone was connected less than 7 days ago. It can set the password {FromTime(from)}.");
             }
@@ -161,15 +204,17 @@ public sealed partial class PipeServer
                 lock (_accountCode) wrong = _accountCode.Verify(request.Code, now);
                 if (wrong is not null) return IpcResponse.Fail(wrong);
             }
-            try { ParentAccounts.SetPassword(WindowsPeople, _runtime.Config, request.Password!, now, _runtime.UpdateConfig); }
+            string name;
+            try { name = ParentAccounts.SetPassword(WindowsPeople, _runtime.Config, request.Password!, now, _runtime.UpdateConfig); }
             catch (Exception ex) { return AccountProblem(ex); }
             lock (_accountCode) _accountCode.Forget();
             _accountTries.RecordResult(true, now);
             _log.LogWarning("The parent account has a new password");
-            NoteSetting("Parent account", $"New password for {account.Name} set", $"The parent account {account.Name} has a new password", now, phone);
+            NoteSetting("Parent account", name == account.Name ? $"New password for {name} set" : $"{account.Name} was gone, so {name} was made with a new password",
+                name == account.Name ? $"The parent account {name} has a new password" : $"The parent account {account.Name} was gone, so a new one called {name} was made", now, phone);
             TellByEmail();
         }
-        return IpcResponse.Success(_runtime.BuildStatus(now));
+        return new IpcResponse { Ok = true, ParentAccount = phone is null ? ParentAccountInfo(now) : null, Status = _runtime.BuildStatus(now) };
     }
 
     /// <summary>What's wrong with the memorable word, or null. Every wrong one is told to the phones, as there can only be a few a day.</summary>
@@ -193,6 +238,7 @@ public sealed partial class PipeServer
         // Windows' clock can be changed, so the wait starts and ends by the website's.
         if (!await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusGuard's website couldn't be reached. Check the PC is online and try again.");
         var now = TrustedClock.Now;
+        _runtime.UpdateConfig(c => ParentAccounts.WithDates(c, now));
         if (ParentAccounts.NoEmailWay(_runtime.Config, now) is { } why) return IpcResponse.Fail(why);
         var email = _runtime.Config.ParentEmail!;
         var reset = account.Reset is { } r && now <= r.Until ? r : null;

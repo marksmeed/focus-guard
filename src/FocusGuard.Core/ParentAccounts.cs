@@ -60,7 +60,7 @@ public interface IWindowsAccounts
     void MakeOrdinary(string sid);
     /// <summary>Whether Windows accepts this password for it. An empty one never counts.</summary>
     bool PasswordWorks(string sid, string password);
-    /// <summary>Sets a new password without the old one, and lets the account be used if it was locked or turned off.</summary>
+    /// <summary>Sets a new password without the old one, and lets the account be used if it was locked, turned off, past its date or kept to some hours.</summary>
     void SetPassword(string sid, string password);
 }
 
@@ -111,6 +111,30 @@ public static class ParentAccounts
     public static bool IsSettled(ParentAccount account, DateTimeOffset? since, DateTimeOffset now) =>
         since is not { } at || at <= account.MadeAt || now - at >= Settled;
 
+    /// <summary>For something changed while the PC couldn't check the time. Counts as new until it gets a real date.</summary>
+    public static readonly DateTimeOffset NotKnown = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>The date to keep for a phone, email or word that is added or changed now.</summary>
+    /// <param name="sure">The website has confirmed the time since FocusGuard started. Windows' clock alone may be wrong.</param>
+    public static DateTimeOffset DateOf(ParentAccount? account, DateTimeOffset now, bool sure) =>
+        !sure ? NotKnown : account is not null && now <= account.MadeAt ? account.MadeAt.AddSeconds(1) : now;
+
+    /// <summary>Once the time is confirmed, gives a date to what was changed before that.</summary>
+    public static LimiterConfig WithDates(LimiterConfig config, DateTimeOffset now)
+    {
+        if (config.EmailChangedAt != NotKnown && config.WordChangedAt != NotKnown) return config;
+        DateTimeOffset? Date(DateTimeOffset? at) => at == NotKnown ? DateOf(config.ParentAccount, now, true) : at;
+        return config with { EmailChangedAt = Date(config.EmailChangedAt), WordChangedAt = Date(config.WordChangedAt) };
+    }
+
+    /// <summary>
+    /// From when a phone can allow the account to be made, or null when it can now. The phone connected first always can. A
+    /// newer one waits a week, so the PIN isn't enough to connect a phone and allow it with that.
+    /// </summary>
+    /// <param name="phones">In the order they were connected.</param>
+    public static DateTimeOffset? MayAllowFrom(IReadOnlyList<PhoneSummary> phones, string phoneId, DateTimeOffset now) =>
+        phones.Count == 0 || phones[0].Id == phoneId || phones.FirstOrDefault(p => p.Id == phoneId) is not { } me || now - me.PairedAt >= Settled ? null : me.PairedAt + Settled;
+
     /// <summary>From when a phone can set a new password, or null when it can now.</summary>
     public static DateTimeOffset? PhoneWaitsUntil(ParentAccount account, PhoneSummary phone, DateTimeOffset now) =>
         IsSettled(account, phone.PairedAt, now) ? null : phone.PairedAt + Settled;
@@ -122,7 +146,8 @@ public static class ParentAccounts
         if (config.MemorableWord is null) return "No memorable word is set.";
         if (config.ParentAccount is not { } account) return null;
         foreach (var (what, since) in new[] { ("parent email", config.EmailChangedAt), ("memorable word", config.WordChangedAt) })
-            if (!IsSettled(account, since, now)) return $"The {what} was changed less than 7 days ago. It can be used from {(since!.Value + Settled).ToLocalTime().ToString("dddd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
+            if (since == NotKnown) return $"The {what} was changed while the PC couldn't check the time. It can be used 7 days after the PC is next online.";
+            else if (!IsSettled(account, since, now)) return $"The {what} was changed less than 7 days ago. It can be used from {(since!.Value + Settled).ToLocalTime().ToString("dddd HH:mm", System.Globalization.CultureInfo.InvariantCulture)}.";
         return null;
     }
 
@@ -158,30 +183,32 @@ public static class ParentAccounts
     }
 
     /// <summary>
+    /// Looks at a name before anything is changed. Gives the account when it is a parent's own administrator already, which
+    /// is then used as it is with the password it has.
+    /// </summary>
+    public static WindowsAccount? Existing(IWindowsAccounts windows, LimiterConfig config, string name)
+    {
+        var administrators = windows.Administrators();
+        if (config.ParentAccount is not null) throw new AccountException("This PC already has a separate parent account.");
+        if (Cannot(config, administrators) is { } why) throw new AccountException(why);
+        if (windows.SidOf(name.Trim()) is not { } sid) return null;
+        return Sort(config, administrators).Others.FirstOrDefault(o => o.Sid == sid) ?? throw new AccountException($"There is already an account called {name.Trim()}. Choose another name.");
+    }
+
+    /// <summary>
     /// Makes the parent's account, tries its password, and only then makes the children's accounts ordinary. If anything
-    /// goes wrong, everything is put back as it was. A name that is already a parent's own administrator account is used as
+    /// goes wrong, everything is put back as it was. If Windows won't put a child back, the new account stays, because it may be
+    /// the PC's only administrator. A name that is already a parent's own administrator account is used as
     /// it is, once its password is shown to work.
     /// </summary>
     /// <param name="save">Changes the settings. Called before the children's accounts change, so a power cut can't leave a parent who isn't known.</param>
     public static ParentAccount Separate(IWindowsAccounts windows, LimiterConfig config, string name, string password, DateTimeOffset now, Action<Func<LimiterConfig, LimiterConfig>> save)
     {
         name = name.Trim();
-        var administrators = windows.Administrators();
-        if (config.ParentAccount is not null) throw new AccountException("This PC already has a separate parent account.");
-        if (Cannot(config, administrators) is { } why) throw new AccountException(why);
-        var (children, others) = Sort(config, administrators);
-
-        var made = false;
-        var sid = windows.SidOf(name);
-        if (sid is null)
-        {
-            sid = windows.Create(name, password);
-            made = true;
-        }
-        else if (others.All(o => o.Sid != sid))
-        {
-            throw new AccountException($"There is already an account called {name}. Choose another name.");
-        }
+        var existing = Existing(windows, config, name);
+        var (children, others) = Sort(config, windows.Administrators());
+        var made = existing is null;
+        var sid = existing?.Sid ?? windows.Create(name, password);
         var changed = new List<WindowsAccount>();
         var saved = false;
         try
@@ -216,6 +243,10 @@ public static class ParentAccounts
         catch (Exception)
         {
             foreach (var child in changed) Try(() => windows.MakeAdministrator(child.Sid));
+            var back = new List<WindowsAccount>();
+            if (changed.Count > 0) Try(() => back = windows.Administrators());
+            if (changed.FirstOrDefault(c => back.All(a => a.Sid != c.Sid)) is { } stuck)
+                throw new AccountException($"Windows changed {stuck.Name} but something went wrong, and it wouldn't change it back. Your account {name} is ready and works with the password you chose, so keep that safe. Restart the PC, then you can put {stuck.Name} back from Settings.");
             if (saved) save(c => c with { ParentAccount = null, ExemptUserSids = config.ExemptUserSids, EnforcedUsers = config.EnforcedUsers });
             if (made) Try(() => windows.Delete(sid));
             throw;
@@ -247,29 +278,56 @@ public static class ParentAccounts
 
     /// <summary>
     /// Gives the parent's account a new password, and puts right anything else that would keep them out: an account that was
-    /// deleted, turned off or is no longer an administrator.
+    /// deleted, turned off, kept out at some hours or is no longer an administrator. Returns the account's name, which is a
+    /// new one when somebody else has the old name.
     /// </summary>
-    public static void SetPassword(IWindowsAccounts windows, LimiterConfig config, string password, DateTimeOffset now, Action<Func<LimiterConfig, LimiterConfig>> save)
+    public static string SetPassword(IWindowsAccounts windows, LimiterConfig config, string password, DateTimeOffset now, Action<Func<LimiterConfig, LimiterConfig>> save)
     {
         if (config.ParentAccount is not { } account) throw new AccountException("This PC has no separate parent account.");
-        var sid = account.Sid;
-        if (windows.Find(sid) is null)
+        if (windows.Find(account.Sid) is { } there)
         {
-            // Only one that a parent already had, or none: taking over some other account could be a child's.
-            if (windows.SidOf(account.Name) is not null) throw new AccountException($"The parent account is gone, and there is another one called {account.Name}. Remove that in Windows first.");
-            sid = windows.Create(account.Name, password);
+            windows.SetPassword(there.Sid, password);
+            if (windows.Administrators().All(a => a.Sid != there.Sid)) windows.MakeAdministrator(there.Sid);
+            Keep(there.Sid, account.Name);
+            return there.Name;
         }
-        else
+        // Another account with its name could be a child's, so that isn't taken over.
+        var name = FreeName(windows, account.Name);
+        var sid = windows.Create(name, password);
+        try
         {
-            windows.SetPassword(sid, password);
+            windows.MakeAdministrator(sid);
+            if (windows.Administrators().All(a => a.Sid != sid)) throw new AccountException("Windows didn't make the account an administrator. Restart the PC and try again.");
+            Keep(sid, name);
         }
-        if (windows.Administrators().All(a => a.Sid != sid)) windows.MakeAdministrator(sid);
-        var setAt = windows.Find(sid)?.PasswordSetAt ?? now;
-        save(c => c.ParentAccount is not { } a ? c : c with
+        catch (Exception)
         {
-            ParentAccount = a with { Sid = sid, PasswordSetAt = setAt, Reset = null, Administrators = a.Administrators.Where(s => s != a.Sid).Append(sid).ToList() },
-            ExemptUserSids = (c.ExemptUserSids ?? new()).Where(s => s != a.Sid || s == sid).Append(sid).Distinct().ToList(),
-        });
+            Try(() => windows.Delete(sid)); // Or its name would be in the way next time.
+            throw;
+        }
+        return name;
+
+        void Keep(string sid, string name)
+        {
+            var setAt = windows.Find(sid)?.PasswordSetAt ?? now;
+            save(c => c.ParentAccount is not { } a ? c : c with
+            {
+                ParentAccount = a with { Sid = sid, Name = name, PasswordSetAt = setAt, Reset = null, Administrators = a.Administrators.Where(s => s != a.Sid).Append(sid).ToList() },
+                ExemptUserSids = (c.ExemptUserSids ?? new()).Where(s => s != a.Sid || s == sid).Append(sid).Distinct().ToList(),
+            });
+        }
+    }
+
+    /// <summary>The name, or with the first number after it that nobody has.</summary>
+    private static string FreeName(IWindowsAccounts windows, string name)
+    {
+        for (var i = 1; i < 100; i++)
+        {
+            var end = i == 1 ? "" : $" {i}";
+            var next = name[..Math.Min(name.Length, MaxName - end.Length)].TrimEnd() + end;
+            if (windows.SidOf(next) is null) return next;
+        }
+        throw new AccountException($"The parent account is gone, and other accounts have the name {name}. Remove one in Windows first.");
     }
 
     /// <summary>Something a parent should hear about.</summary>

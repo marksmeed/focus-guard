@@ -812,10 +812,12 @@ internal static class Program
             SaveWindow($"settings-account-{name}", form, check: false);
             Check($"settings-account-{name}", pages["settings"]);
         }
-        using (var make = new ParentAccountDialog(someone with { Others = new() { "Mum" } }, (_, _) => Task.FromResult<string?>(null)))
+        using (var make = new ParentAccountDialog(someone with { Others = new() { "Mum" } }, _ => Task.FromResult(IpcResponse.Success())))
         {
             make.Show();
             SaveWindow("account-make", make);
+            make.ShowAsking(true);
+            SaveWindow("account-make-phone", make);
         }
         using (var restart = new ParentAccountRestartDialog(own))
         {

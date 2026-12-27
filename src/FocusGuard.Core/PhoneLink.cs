@@ -366,7 +366,7 @@ public sealed class PhoneLink
                 var (up, down) = PhoneCrypto.LinkKeys(offer.Key, PhoneCrypto.Decode(body.Pub), offer.Secret, pc, message.Phone);
                 var phone = new PairedPhone
                 {
-                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = now,
+                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = ParentAccounts.DateOf(_host.Config.ParentAccount, now, sure: true), // The relay has just told the time.
                     UpKey = PhoneCrypto.Encode(up), DownKey = PhoneCrypto.Encode(down), TokenHash = body.TokenHash,
                 };
                 DropOffer(offer);
@@ -490,6 +490,8 @@ public sealed class PhoneLink
             case IpcCommands.UndoChange:
             case IpcCommands.CancelPinReset:
             case IpcCommands.AllowPinReset:
+            case IpcCommands.AllowParentAccount:
+            case IpcCommands.RefuseParentAccount:
             case IpcCommands.SetParentLock:
             case IpcCommands.SetPinAtPc:
             case IpcCommands.CheckForUpdates:

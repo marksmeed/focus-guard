@@ -93,8 +93,18 @@ public static class IpcCommands
     public const string SetWord = "setWord";
     /// <summary>About a Windows account of the parent's own (<see cref="ParentAccounts"/>): what there is, or what would change. Needs the PIN.</summary>
     public const string ParentAccountInfo = "parentAccountInfo";
-    /// <summary>Make one (AccountName, Password) and make the limited administrators ordinary users. Needs the PIN, and to be sent from an administrator's account.</summary>
+    /// <summary>
+    /// Make one (AccountName, Password) and make the limited administrators ordinary users. Needs the PIN, and to be sent from
+    /// an administrator's account. With a phone connected it first gives an AccountAskId; once a parent has allowed that on a
+    /// phone, send the same again with it as Code.
+    /// </summary>
     public const string MakeParentAccount = "makeParentAccount";
+    /// <summary>What a parent said about AccountAskId (Code): see PinAnswer. No PIN.</summary>
+    public const string ParentAccountAnswer = "parentAccountAnswer";
+    /// <summary>Allow it (Code). Only from a phone.</summary>
+    public const string AllowParentAccount = "allowParentAccount";
+    /// <summary>Turn it down, or stop asking. From a phone, or with the PIN.</summary>
+    public const string RefuseParentAccount = "refuseParentAccount";
     /// <summary>Make them administrators again. Needs the PIN, and the parent account's password (Password) unless it is sent by a program running as administrator.</summary>
     public const string UndoParentAccount = "undoParentAccount";
     /// <summary>Set its password (Password). Only from a phone, or with the emailed code (Code) and memorable word (Word) after StartParentPassword. At the PC it needs the PIN as well.</summary>
@@ -382,9 +392,11 @@ public sealed record IpcResponse
     public string? SecretLink { get; init; }
     /// <summary>For ResetPin: the new PIN is waiting for a parent to allow it on a phone, under this id.</summary>
     public string? PinAskId { get; init; }
+    /// <summary>For MakeParentAccount: waiting for a parent to allow it on a phone, under this id.</summary>
+    public string? AccountAskId { get; init; }
     /// <summary>For ParentAccountInfo, and after a change to it.</summary>
     public ParentAccountInfo? ParentAccount { get; init; }
-    /// <summary>For PinResetAnswer.</summary>
+    /// <summary>For PinResetAnswer and ParentAccountAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
     public List<SentSite>? SentSites { get; init; }
     /// <summary>For Antivirus, SetAntivirusPassword and AntivirusNewsSeen.</summary>
@@ -635,6 +647,8 @@ public sealed record StatusInfo
     public bool PinResetReady { get; init; }
     /// <summary>A new PIN typed at the PC with the right code, waiting for a parent to allow it on a phone.</summary>
     public PinAsk? PinAsk { get; init; }
+    /// <summary>A Windows account for the parent, waiting for a parent to allow it on a phone.</summary>
+    public AccountAsk? AccountAsk { get; init; }
     /// <summary>Parents' phones that can control this PC.</summary>
     public List<PhoneSummary> Phones { get; init; } = new();
 }

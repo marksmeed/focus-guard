@@ -15,11 +15,12 @@ public class ParentAccountsTests
         public readonly Dictionary<string, User> Users = new();
         public readonly List<string> Did = new();
         public string? FailAt;
+        public readonly HashSet<string> AlsoFail = new();
         public bool PasswordsFail;
         private int _next = 1010;
 
         public FakePc Add(string sid, string name, bool admin = true, string password = "old") { Users[sid] = new(name, password, admin, false, Now.AddDays(-100)); return this; }
-        private void Do(string what) { Did.Add(what); if (what == FailAt) throw new AccountException("no: " + what); }
+        private void Do(string what) { Did.Add(what); if (what == FailAt || AlsoFail.Contains(what)) throw new AccountException("no: " + what); }
         public List<WindowsAccount> Administrators() => Users.Where(u => u.Value is { Admin: true, Disabled: false }).Select(u => new WindowsAccount(u.Key, u.Value.Name)).ToList();
         public AccountState? Find(string sid) => Users.TryGetValue(sid, out var u) ? new(sid, u.Name, u.Disabled, u.SetAt) : null;
         public string? SidOf(string name) => Users.FirstOrDefault(u => u.Value.Name.Equals(name, StringComparison.OrdinalIgnoreCase)).Key;
@@ -187,13 +188,103 @@ public class ParentAccountsTests
     }
 
     [Fact]
-    public void Another_account_with_the_parents_name_isnt_taken_over()
+    public void Another_account_with_the_parents_name_isnt_taken_over_or_in_the_way()
+    {
+        const string other = "S-1-5-21-1-2-3-1050";
+        var pc = new FakePc().Add(Sam, "Sam");
+        pc.Users.Remove(On(pc).Sid);
+        pc.Add(other, "Parent", admin: false);
+        Assert.Equal("Parent 2", ParentAccounts.SetPassword(pc, _config, Good, Now, Save));
+        Assert.False(pc.Users[other].Admin);
+        Assert.Equal("old", pc.Users[other].Password);
+        Assert.Equal("Parent 2", _config.ParentAccount!.Name);
+        Assert.Equal(new[] { _config.ParentAccount.Sid }, pc.Administrators().Select(a => a.Sid));
+    }
+
+    [Fact]
+    public void Making_the_parents_account_again_can_be_retried_after_it_fails()
     {
         var pc = new FakePc().Add(Sam, "Sam");
         pc.Users.Remove(On(pc).Sid);
-        pc.Add("S-1-5-21-1-2-3-1050", "Parent", admin: false);
+        pc.FailAt = "raise Parent";
         Assert.Throws<AccountException>(() => ParentAccounts.SetPassword(pc, _config, Good, Now, Save));
-        Assert.False(pc.Users["S-1-5-21-1-2-3-1050"].Admin);
+        Assert.Null(pc.SidOf("Parent"));
+        pc.FailAt = null;
+        Assert.Equal("Parent", ParentAccounts.SetPassword(pc, _config, Good, Now, Save));
+        Assert.Equal(new[] { _config.ParentAccount!.Sid }, pc.Administrators().Select(a => a.Sid));
+    }
+
+    [Fact]
+    public void The_parents_account_stays_when_a_child_cant_be_put_back()
+    {
+        const string ben = "S-1-5-21-1-2-3-1003";
+        var pc = new FakePc { FailAt = "lower Ben" }.Add(Sam, "Sam").Add(ben, "Ben");
+        pc.AlsoFail.Add("raise Sam");
+        var error = Assert.Throws<AccountException>(() => Separate(pc));
+        Assert.Contains("Sam", error.Message);
+        var account = _config.ParentAccount!;
+        Assert.True(pc.Users[account.Sid].Admin);
+        Assert.Equal(Good, pc.Users[account.Sid].Password);
+        pc.AlsoFail.Clear();
+        ParentAccounts.Undo(pc, _config, Save); // As the message says.
+        Assert.True(pc.Users[Sam].Admin);
+    }
+
+    [Fact]
+    public void A_change_made_before_the_time_is_known_waits_a_week_from_when_it_is()
+    {
+        var account = new ParentAccount { MadeAt = Now };
+        var config = new LimiterConfig
+        {
+            ParentEmail = "a@example.com", MemorableWord = MemorableWord.Create("three odd words"), ParentAccount = account,
+            EmailChangedAt = ParentAccounts.DateOf(account, Now.AddYears(-1), sure: false), WordChangedAt = ParentAccounts.DateOf(account, Now.AddDays(30), sure: true),
+        };
+        var online = Now.AddDays(90);
+        Assert.Contains("parent email", ParentAccounts.NoEmailWay(config, online));
+        config = Ipc.Deserialize<LimiterConfig>(Ipc.Serialize(config))!;
+        config = ParentAccounts.WithDates(config, online);
+        Assert.Equal(online, config.EmailChangedAt);
+        Assert.Equal(Now.AddDays(30), config.WordChangedAt);
+        Assert.Contains("parent email", ParentAccounts.NoEmailWay(config, online.AddDays(6)));
+        Assert.Null(ParentAccounts.NoEmailWay(config, online.AddDays(7)));
+        Assert.Same(config, ParentAccounts.WithDates(config, online));
+        // Never as if it had been there from the start.
+        Assert.False(ParentAccounts.IsSettled(account, ParentAccounts.DateOf(account, Now.AddDays(-5), sure: true), Now.AddDays(1)));
+    }
+
+    [Fact]
+    public void Making_it_needs_a_yes_for_that_name_and_password()
+    {
+        var approval = new AccountApproval();
+        var id = approval.Ask("Mum", Good, Now);
+        Assert.False(approval.Take(id, "Mum", Good, Now)); // Nobody said yes.
+        Assert.Equal("Mum", approval.Current(Now)!.Name);
+        Assert.False(approval.Allow("another", Now));
+        Assert.True(approval.Allow(id, Now));
+        Assert.Null(approval.Current(Now));
+        Assert.False(approval.Take(id, "Mum", "something else 9", Now));
+        Assert.False(approval.Take(id, "Dad", Good, Now));
+        Assert.True(approval.Take(id, "Mum", Good, Now));
+        Assert.False(approval.Take(id, "Mum", Good, Now));
+
+        id = approval.Ask("Mum", Good, Now);
+        Assert.True(approval.Refuse(Now));
+        Assert.Equal(PinAnswer.Refused, approval.Look(id, Now));
+        Assert.False(approval.Allow(id, Now));
+        id = approval.Ask("Mum", Good, Now);
+        Assert.False(approval.Allow(id, Now.AddMinutes(16)));
+        Assert.True(approval.Allow(id, Now));
+        Assert.False(approval.Take(id, "Mum", Good, Now.AddMinutes(16)));
+    }
+
+    [Fact]
+    public void A_new_phone_cant_allow_it_while_an_older_one_can()
+    {
+        PhoneSummary Phone(string id, int days) => new(id, id, Now.AddDays(-days), true);
+        var phones = new[] { Phone("first", 3), Phone("second", 1) };
+        Assert.Null(ParentAccounts.MayAllowFrom(phones, "first", Now));
+        Assert.Equal(Now.AddDays(6), ParentAccounts.MayAllowFrom(phones, "second", Now));
+        Assert.Null(ParentAccounts.MayAllowFrom(phones, "second", Now.AddDays(6)));
     }
 
     [Fact]

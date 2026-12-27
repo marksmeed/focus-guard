@@ -1976,13 +1976,9 @@ internal sealed class ParentForm : ChromeForm
         if (info.Name is null)
         {
             if (info.Cannot is { } cannot) { ShowMessage(false, cannot); return; }
-            using var make = new ParentAccountDialog(info, async (name, password) =>
-            {
-                var reply = await SendChecked(new IpcRequest { Command = IpcCommands.MakeParentAccount, AccountName = name, Password = password, Pin = _pin });
-                if (reply is { Ok: true, ParentAccount: { } made }) ShowParentAccount(info = made);
-                return reply.Ok ? null : reply.Error ?? "That didn’t work. Try again.";
-            });
-            if (make.ShowDialog(this) != DialogResult.OK) return;
+            using var make = new ParentAccountDialog(info, request => SendChecked(request with { Pin = _pin }));
+            if (make.ShowDialog(this) != DialogResult.OK) { await LoadParentAccountAsync(); return; }
+            if (make.Made is { } made) ShowParentAccount(info = made);
         }
         if (info.RestartNeeded)
         {

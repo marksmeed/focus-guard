@@ -91,7 +91,23 @@ try {
     check(`Refused with ${what}`, !(await ask({ ...make, ...more })).ok && administrators().includes('fgsam'));
   const ordinary = askAs('fgben', child, make);
   check('Refused from an ordinary account, even with the PIN', !ordinary.ok && /administrator/.test(ordinary.error), ordinary.error);
-  const made = await ask(make);
+  let made = await ask(make);
+  if (withPhone) {
+    const answer = async () => (await ask({ command: 'parentAccountAnswer', code: made.accountAskId, pin: undefined })).pinAnswer;
+    const id = made.accountAskId;
+    check('With a phone connected, making it needs a yes from there', made.ok && !!id && !administrators().includes('Mum'), made.error);
+    check('The PC cannot say yes itself', !(await ask({ command: 'allowParentAccount', code: id })).ok && !(await ask({ ...make, code: id })).ok && !administrators().includes('Mum'));
+    await page.click('button[data-key=refuse-account]');
+    for (let i = 0; i < 40 && await answer() === 'Waiting'; i++) await wait(500);
+    check('The phone can turn it down', await answer() === 'Refused' && !(await ask({ ...make, code: id })).ok && !administrators().includes('Mum'));
+    made = await ask(make);
+    await page.click('button[data-key=allow-account]');
+    await pinSheet();
+    for (let i = 0; i < 40 && await answer() === 'Waiting'; i++) await wait(500);
+    check('The phone can allow it', await answer() === 'Allowed', await answer());
+    check('The yes is only for that password', !(await ask({ ...make, password: SECOND, code: made.accountAskId })).ok && !administrators().includes('Mum'));
+    made = await ask({ ...make, code: made.accountAskId });
+  }
   check('The parent account is made', made.ok, made.error);
   check('It is an administrator, and the child no longer is', administrators().includes('Mum') && !administrators().includes('fgsam'), administrators().join());
   check('The child is still an ordinary user', ps("(Get-LocalGroupMember -SID 'S-1-5-32-545').Name").includes('fgsam'));
@@ -145,6 +161,9 @@ try {
   check('A day later a code is emailed', over.codeSent && emails.at(-1).about === 'account-code' && /^\d{6}$/.test(code), over.error ?? JSON.stringify(emails.at(-1)?.about));
   check('A wrong code is refused', !(await ask({ command: 'setParentPassword', word: WORD, code: code === '000000' ? '111111' : '000000', password: THIRD })).ok);
   check('The code without the word is refused', !(await ask({ command: 'setParentPassword', code, password: THIRD })).ok && works('Mum', current));
+  // Kept out in the two ways that aren't turning it off.
+  ps("Set-LocalUser Mum -AccountExpires (Get-Date).AddDays(-2); net.exe user Mum '/times:' | Out-Null");
+  check('Windows can keep the parent out', !works('Mum', current));
   const reset = await ask({ command: 'setParentPassword', word: WORD, code, password: THIRD });
   check('The code and the word set a new password', reset.ok, reset.error);
   check('That one works and the old one does not', works('Mum', THIRD) && !works('Mum', current));
@@ -165,6 +184,9 @@ try {
   // ---- Putting it back, by the parent and with the password
   undo = askAs('fgsam', child, { command: 'undoParentAccount', password: SECOND });
   check("The parent's password puts it back", undo.ok && administrators().includes('fgsam') && administrators().includes('Mum'), undo.error);
+  for (const phone of (await ask({ command: 'status' })).status.phones) await ask({ command: 'removePhone', phoneId: phone.id }); // Its Chrome is closed by now.
+  const wrong = await ask({ ...make, password: 'not the password' });
+  check('An account that is there already needs its own password', !wrong.ok && /isn't the password of Mum/.test(wrong.error) && administrators().includes('fgsam'), wrong.error);
   const again = await ask({ ...make, password: SECOND });
   check('It can be done again with the same account', again.ok && !administrators().includes('fgsam'), again.error);
 } catch (e) { check('The checks ran to the end', false, e.stack); }

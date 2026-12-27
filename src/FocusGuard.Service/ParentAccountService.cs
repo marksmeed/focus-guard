@@ -33,8 +33,15 @@ public sealed class ParentAccountService(LimiterRuntime runtime, ILogger<ParentA
 
     private void Look()
     {
-        if (runtime.Config.ParentAccount is not { } account) { _signIns = null; return; }
-        var (after, news) = ParentAccounts.Look(new WindowsAccounts(), account);
+        if (TrustedClock.Confirmed && ParentAccounts.WithDates(runtime.Config, TrustedClock.Now) != runtime.Config) runtime.UpdateConfig(c => ParentAccounts.WithDates(c, TrustedClock.Now));
+        ParentAccount account, after;
+        List<ParentAccounts.News> news;
+        lock (runtime.AccountsLock)
+        {
+            if (runtime.Config.ParentAccount is not { } there) { _signIns = null; return; }
+            account = there;
+            (after, news) = ParentAccounts.Look(new WindowsAccounts(), account);
+        }
         // A change made with FocusGuard since is newer than this look, so that look doesn't count.
         var stale = false;
         if (after != account || news.Count > 0)

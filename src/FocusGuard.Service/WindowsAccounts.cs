@@ -14,6 +14,8 @@ namespace FocusGuard.Service;
 internal sealed class WindowsAccounts : IWindowsAccounts
 {
     private const uint AccountDisabled = 0x2, LockedOut = 0x10, NormalAccount = 0x200, Script = 0x1, PasswordStays = 0x10000;
+    /// <summary>A bit for each hour of the week.</summary>
+    private const int HourBytes = 21;
     private const int AccessDenied = 5, NotMember = 1377, AlreadyMember = 1378, MoreData = 234, UserExists = 2224, UserNotFound = 2221, PasswordRefused = 2245, LogonTypeRefused = 1385;
 
     public List<WindowsAccount> Administrators()
@@ -130,6 +132,21 @@ internal sealed class WindowsAccounts : IWindowsAccounts
         uint flags;
         try { flags = Marshal.PtrToStructure<UserInfo2>(buffer).Flags; }
         finally { NetApiBufferFree(buffer); }
+        // At any hour, and with no last day.
+        var hours = Marshal.AllocHGlobal(HourBytes);
+        try
+        {
+            for (var i = 0; i < HourBytes; i++) Marshal.WriteByte(hours, i, 0xFF);
+            var always = new UserInfo1020 { UnitsPerWeek = HourBytes * 8, Hours = hours };
+            code = NetUserSetInfoHours(null, name, 1020, ref always, out _);
+        }
+        finally { Marshal.FreeHGlobal(hours); }
+        if (code == 0)
+        {
+            var never = new UserInfo1017 { Expires = uint.MaxValue };
+            code = NetUserSetInfoExpires(null, name, 1017, ref never, out _);
+        }
+        if (code != 0) throw Failed("The password was changed, but Windows wouldn't let the account be used at any time", code);
         if ((flags & (AccountDisabled | LockedOut)) == 0) return;
         var usable = new UserInfo1008 { Flags = flags & ~(AccountDisabled | LockedOut) };
         code = NetUserSetInfoFlags(null, name, 1008, ref usable, out _);
@@ -186,6 +203,12 @@ internal sealed class WindowsAccounts : IWindowsAccounts
     [StructLayout(LayoutKind.Sequential)]
     private struct UserInfo1008 { public uint Flags; }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UserInfo1017 { public uint Expires; }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct UserInfo1020 { public uint UnitsPerWeek; public nint Hours; }
+
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
     private static extern int NetUserAdd(string? server, uint level, ref UserInfo1 user, out uint wrong);
 
@@ -200,6 +223,12 @@ internal sealed class WindowsAccounts : IWindowsAccounts
 
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "NetUserSetInfo")]
     private static extern int NetUserSetInfoFlags(string? server, string name, uint level, ref UserInfo1008 info, out uint wrong);
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "NetUserSetInfo")]
+    private static extern int NetUserSetInfoExpires(string? server, string name, uint level, ref UserInfo1017 info, out uint wrong);
+
+    [DllImport("netapi32.dll", CharSet = CharSet.Unicode, EntryPoint = "NetUserSetInfo")]
+    private static extern int NetUserSetInfoHours(string? server, string name, uint level, ref UserInfo1020 info, out uint wrong);
 
     [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
     private static extern int NetLocalGroupGetMembers(string? server, string group, uint level, out nint buffer, int preferred, out int read, out int total, ref nint resume);

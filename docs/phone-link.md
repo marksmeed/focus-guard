@@ -212,10 +212,13 @@ but not choose one. Changing the parent email is told to the phones and emailed 
 A parent can choose, in Settings, to have a Windows account of their own and an ordinary one for the child. The snapshot then has `parentAccount`: its name,
 the accounts that became ordinary ones, `from` when this phone was connected too recently to set its password, and `resetAt` while a wait is running.
 
+- With a phone connected, making the account also needs a yes from a phone. The snapshot has it as `accountAsk` for up to 15 minutes. `allowParentAccount` carries its
+  id in `ask`, after the phone PIN, and `refuseParentAccount` turns it down. The yes only counts for the name and password that were typed at the PC. The phone that
+  was connected first can allow it, and others once they have been connected for 7 days; `from` says when.
 - `setParentPassword` sets a new password (`password`), without the old one. Only a phone that was connected before the account was made, or at least 7 days ago,
   can. The app always asks for the phone PIN first. The password is only in that one sealed message: the PC gives it to Windows, and never keeps, logs or sends it back.
 - Without a phone it takes the parent PIN, the memorable word and a code emailed after a 24 hour wait. The phones and the parent's email are told, and
-  `cancelParentPassword` stops it. An email address or word that was changed less than 7 days ago can't be used.
+  `cancelParentPassword` stops it. An email address or word that was changed less than 7 days ago can't be used. That week goes by the website's clock.
 - The PC's parent PIN by itself can neither set that password nor make the child an administrator again.
 
 ## The phone app's own lock

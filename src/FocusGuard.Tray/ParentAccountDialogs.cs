@@ -11,6 +11,9 @@ internal static class ParentAccountWords
 
     public static string An(IReadOnlyList<string> children) => children.Count > 1 ? "ordinary accounts" : "an ordinary account";
 
+    /// <summary>Windows keeps them locked with the old password.</summary>
+    public const string Forgets = "Passwords saved in that account, such as in a browser, will need typing again.";
+
     /// <summary>The line on the card in Settings.</summary>
     public static string Card(ParentAccountInfo info) =>
         info.Name is { } name
@@ -36,11 +39,21 @@ internal sealed class ParentAccountDialog : StyledDialog
     private readonly PinBox _first = new(text: true), _second = new(text: true);
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
-    /// <param name="make">Makes it. Returns what went wrong, or null.</param>
-    public ParentAccountDialog(ParentAccountInfo info, Func<string, string, Task<string?>> make)
+    private readonly Label _asking = Theme.Label("Now open FocusGuard on your phone and press Allow it. You’ll need your phone PIN.\n\nKeep this open. It carries on by itself once you’ve allowed it, within 15 minutes.", Theme.Body, Theme.TextSecondary);
+    private readonly Func<IpcRequest, Task<IpcResponse>> _send;
+    private readonly FlatButton _ok;
+    private List<Control> _form = new();
+    private string? _askId;
+
+    /// <summary>What there is now, when it has been made.</summary>
+    public ParentAccountInfo? Made { get; private set; }
+
+    /// <param name="send">Sends a request with the PIN added.</param>
+    public ParentAccountDialog(ParentAccountInfo info, Func<IpcRequest, Task<IpcResponse>> send)
         : base("FocusGuard", "A Windows account of your own", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
     {
         StartPosition = FormStartPosition.CenterParent;
+        _send = send;
         var children = ParentAccountWords.List(info.Children);
         void Add(string text, Font font, Color colour, int below)
         {
@@ -58,19 +71,24 @@ internal sealed class ParentAccountDialog : StyledDialog
         Body.Controls.Add(_second);
         Add("Write the password down and keep it away from the PC. " + (info.Phones.Count > 0 ? $"If you forget it, you can set a new one on {ParentAccountWords.List(info.Phones)}." : "If you forget it, you can set a new one with your email and memorable word, after a day’s wait."), Theme.Body, Theme.TextSecondary, 4);
         Add("Some games ask for it when they update. You can put everything back at any time.", Theme.Body, Theme.TextSecondary, 4);
-        _error.MaximumSize = PxSize(Wide - 48, 0);
+        _form = Body.Controls.Cast<Control>().ToList();
+        _asking.MaximumSize = _error.MaximumSize = PxSize(Wide - 48, 0);
+        _asking.Visible = false;
+        Body.Controls.Add(_asking);
         Body.Controls.Add(_error);
-        var ok = AddButton("Make my account", FlatButton.Kind.Primary);
+        var ok = _ok = AddButton("Make my account", FlatButton.Kind.Primary);
         CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
         AcceptButton = ok;
         ok.Click += async (_, _) =>
         {
-            var error = ParentAccounts.NameProblem(_name.Text, Environment.MachineName) ?? ParentAccounts.PasswordProblem(_first.Text, _name.Text, _ => false)
+            // An account the parent has already is used with the password it has, whatever that is.
+            var has = info.Others.Contains(_name.Text.Trim(), StringComparer.OrdinalIgnoreCase);
+            var error = ParentAccounts.NameProblem(_name.Text, Environment.MachineName) ?? (has ? null : ParentAccounts.PasswordProblem(_first.Text, _name.Text, _ => false))
                 ?? (_first.Text != _second.Text ? "The two passwords don’t match." : null);
             if (error is null)
             {
                 ok.SetBusy("Making it…");
-                error = await make(_name.Text.Trim(), _first.Text);
+                error = await MakeAsync(_name.Text.Trim(), _first.Text);
                 if (IsDisposed) return;
                 ok.SetBusy(null);
             }
@@ -79,6 +97,46 @@ internal sealed class ParentAccountDialog : StyledDialog
             Fit();
         };
         Shown += (_, _) => _first.Box.Focus();
+        FormClosed += (_, _) => { if (_askId is not null) _ = _send(new IpcRequest { Command = IpcCommands.RefuseParentAccount }); };
+    }
+
+    /// <summary>Waiting for a parent to allow it on a phone.</summary>
+    public void ShowAsking(bool asking)
+    {
+        foreach (var c in _form) c.Visible = !asking;
+        _asking.Visible = asking;
+        _ok.Visible = !asking;
+        _error.Text = " ";
+        Fit();
+    }
+
+    /// <returns>What went wrong, or null.</returns>
+    private async Task<string?> MakeAsync(string name, string password)
+    {
+        const string failed = "That didn’t work. Try again.";
+        var request = new IpcRequest { Command = IpcCommands.MakeParentAccount, AccountName = name, Password = password };
+        var reply = await _send(request);
+        if (IsDisposed) return null;
+        if (reply is { Ok: true, AccountAskId: { } id })
+        {
+            _askId = id;
+            ShowAsking(true);
+            PinAnswer? answer;
+            do
+            {
+                await Task.Delay(2000);
+                if (IsDisposed || !Visible) return null;
+                answer = (await _send(new IpcRequest { Command = IpcCommands.ParentAccountAnswer, Code = id })).PinAnswer;
+                if (IsDisposed || !Visible) return null;
+            } while (answer is null or PinAnswer.Waiting); // Or FocusGuard was too busy to say.
+            _askId = null;
+            ShowAsking(false);
+            if (answer != PinAnswer.Allowed) return answer == PinAnswer.Refused ? "This was turned down, so nothing has changed." : "Nobody allowed it in time, so nothing has changed. Try again.";
+            reply = await _send(request with { Code = id });
+            if (IsDisposed) return null;
+        }
+        if (reply.Ok) Made = reply.ParentAccount;
+        return reply.Ok ? null : reply.Error ?? failed;
     }
 }
 
@@ -213,7 +271,7 @@ internal sealed class ParentAccountManageDialog : StyledDialog
                 Done = $"{_info.Name} has a new password.";
                 DialogResult = DialogResult.OK;
             },
-            Text("We’ve emailed you a code. It works for 15 minutes."), Theme.Label("Code from the email", Theme.BodyBold), new FieldFrame(code, 160, 40) { Margin = PxPad(0, 4, 0, 8) },
+            Text("We’ve emailed you a code. It works for 15 minutes. " + ParentAccountWords.Forgets), Theme.Label("Code from the email", Theme.BodyBold), new FieldFrame(code, 160, 40) { Margin = PxPad(0, 4, 0, 8) },
             Theme.Label($"New password ({ParentAccounts.MinPassword} characters or more)", Theme.BodyBold), first, Theme.Label("Type it again", Theme.BodyBold), second);
         code.Focus();
     }

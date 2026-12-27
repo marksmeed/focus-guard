@@ -96,7 +96,7 @@ public sealed record PhoneCommand
     public string? NewPin { get; init; }
     /// <summary>For "setParentPassword": the new password of the parent's Windows account.</summary>
     public string? Password { get; init; }
-    /// <summary>For "allowPinReset": which new PIN the parent is allowing.</summary>
+    /// <summary>For "allowPinReset" and "allowParentAccount": which new PIN or account the parent is allowing.</summary>
     public string? Ask { get; init; }
     /// <summary>For "sendReport": the report the parent was shown, by the id of the command that asked for it.</summary>
     public string? Report { get; init; }
@@ -167,6 +167,8 @@ public static class PhoneSnapshots
         // The other ways to change the PC PIN, so a parent notices one they didn't set up.
         pinWays = new { email = s.ParentEmailMasked, word = s.WordSet, authenticator = s.AuthenticatorOn },
         pinAsk = s.PinAsk is { } ask ? new { id = ask.Id, at = ask.At } : null,
+        // Someone at the PC wants to make one. "from" is when this phone can allow it, if an older one has to for now.
+        accountAsk = s.AccountAsk is { } account0 ? new { id = account0.Id, name = account0.Name, at = account0.At, from = ParentAccounts.MayAllowFrom(phones.ToList(), phoneId ?? "", at ?? DateTimeOffset.UtcNow) } : null,
         // The parent's own Windows account. "from" is when this phone can set its password, if it can't yet.
         parentAccount = config.ParentAccount is { } account ? new
         {

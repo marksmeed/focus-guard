@@ -90,7 +90,7 @@ public sealed partial class PipeServer : BackgroundService
                     : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
                     : request.Command == IpcCommands.ReprieveStuck ? ReprieveStuck(pipe, request)
                     : request.Command == IpcCommands.VerifyPin ? VerifyPinFor(pipe, request)
-                    : request.Command == IpcCommands.MakeParentAccount ? MakeParentAccount(pipe, request)
+                    : request.Command == IpcCommands.MakeParentAccount ? await MakeParentAccountAsync(pipe, request, ct)
                     : request.Command == IpcCommands.UndoParentAccount ? UndoParentAccount(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
                     : request.Command is IpcCommands.FirefoxPage or IpcCommands.FirefoxTabs ? Firefox(pipe, request)
@@ -142,6 +142,9 @@ public sealed partial class PipeServer : BackgroundService
 
             case IpcCommands.PinResetAnswer:
                 return new IpcResponse { Ok = true, PinAnswer = _runtime.PinApproval.Look(request.Code, now) };
+
+            case IpcCommands.ParentAccountAnswer:
+                return new IpcResponse { Ok = true, PinAnswer = _runtime.AccountApproval.Look(request.Code, now) };
 
             case IpcCommands.CloseNow:
                 // Only ever closes an app the rules already block, so it needs no PIN.
@@ -242,6 +245,7 @@ public sealed partial class PipeServer : BackgroundService
             case IpcCommands.ParentAccountInfo:
             case IpcCommands.SetParentPassword:
             case IpcCommands.CancelParentPassword:
+            case IpcCommands.RefuseParentAccount:
             case IpcCommands.NewAuthenticator:
             case IpcCommands.SetAuthenticator:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
@@ -450,6 +454,8 @@ public sealed partial class PipeServer : BackgroundService
         IpcCommands.ParentAccountInfo when phone is null => new IpcResponse { Ok = true, ParentAccount = ParentAccountInfo(now) },
         IpcCommands.SetParentPassword => SetParentPassword(request, now, phone),
         IpcCommands.CancelParentPassword => CancelParentPassword(now, phone),
+        IpcCommands.AllowParentAccount when phone is not null => AllowParentAccount(request, now, phone),
+        IpcCommands.RefuseParentAccount => RefuseParentAccount(now, phone),
         IpcCommands.NewAuthenticator when phone is null => NewAuthenticator(),
         IpcCommands.SetAuthenticator when phone is null => SetAuthenticator(request, now),
         IpcCommands.AllowPinReset when phone is not null => AllowPinReset(request, now, phone),
@@ -829,7 +835,7 @@ public sealed partial class PipeServer : BackgroundService
             if (MemorableWord.Problem(request.Word, names) is { } problem) return IpcResponse.Fail(problem);
         }
         var hash = remove ? null : MemorableWord.Create(request.Word!);
-        _runtime.UpdateConfig(c => c with { MemorableWord = hash, WordChangedAt = now });
+        _runtime.UpdateConfig(c => c with { MemorableWord = hash, WordChangedAt = ParentAccounts.DateOf(c.ParentAccount, now, TrustedClock.Confirmed) });
         _runtime.WordAttempts.RecordResult(true, now); // Wrong tries at the old one don't count against the new one.
         NoteSetting("Memorable word", remove ? "Removed" : "Set", $"The memorable word was {(remove ? "removed" : "changed")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -881,7 +887,7 @@ public sealed partial class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { ParentEmail = email.Length > 0 ? email : null });
         if (!string.Equals(old ?? "", email, StringComparison.OrdinalIgnoreCase))
         {
-            _runtime.UpdateConfig(c => c with { EmailChangedAt = now });
+            _runtime.UpdateConfig(c => c with { EmailChangedAt = ParentAccounts.DateOf(c.ParentAccount, now, TrustedClock.Confirmed) });
             lock (_accountCode) _accountCode.Forget();
             lock (_reset) _reset.Forget(); // Sent to the old one.
             // Codes for a forgotten PIN go there, so a parent should hear if it wasn't them.
