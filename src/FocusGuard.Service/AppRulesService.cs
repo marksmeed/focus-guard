@@ -333,8 +333,9 @@ public sealed class AppRulesService : BackgroundService
             if (_removals.Count < MostRemovalsADay)
             {
                 _removals.Enqueue(ticks);
-                var forGood = LocalPolicy.Remove(refusing.Select(r => (r.Kind, r.Id)).ToList(), out var failure);
+                var forGood = LocalPolicy.Remove(refusing.Select(r => (r.Kind, r.Id)).ToList(), out var fromPolicy, out var failure);
                 if (failure is not null) _log.LogWarning(failure, "This PC's own policy couldn't be changed");
+                else _log.LogWarning("App rules that refused FocusGuard's own programs were removed: {Count} found, {InPolicy} of them in the PC's own policy", refusing.Count, fromPolicy);
                 // Said only once they are seen to be gone.
                 var after = AppRulesWindows.LocalRules();
                 if (!after.Any(r => refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id)))

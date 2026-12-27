@@ -34,13 +34,14 @@ internal static class LocalPolicy
     /// policy afresh. Says whether the PC's own policy could be changed: where it couldn't (some Windows editions have
     /// no way in), the rules are only out until Windows next applies that policy. <paramref name="failure"/> is why.
     /// </summary>
-    public static bool Remove(IReadOnlyList<(string Kind, string Id)> rules, out Exception? failure)
+    public static bool Remove(IReadOnlyList<(string Kind, string Id)> rules, out int fromPolicy, out Exception? failure)
     {
         Exception? failed = null;
+        var inPolicy = 0;
         // Windows wants this interface used from a thread of this kind.
         var thread = new Thread(() =>
         {
-            try { RemoveFromPolicy(rules); }
+            try { inPolicy = RemoveFromPolicy(rules); }
             catch (Exception ex) { failed = ex; }
         }) { IsBackground = true, Name = "Local policy" };
         thread.SetApartmentState(ApartmentState.STA);
@@ -57,6 +58,7 @@ internal static class LocalPolicy
                 }
         RefreshPolicyEx(true, Force);
         failure = failed;
+        fromPolicy = inPolicy;
         return failed is null;
     }
 

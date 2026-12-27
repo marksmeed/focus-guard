@@ -45,7 +45,15 @@ function Wait-Start([string] $path, [int] $want, [int] $seconds) {
 # The AppLocker commands are Windows PowerShell's.
 function Old([string] $command) { & "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command $command }
 function Policy { (Old 'Get-AppLockerPolicy -Local -Xml') -join '' }
-function Applied([string] $id) { Test-Path "HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe\{$id}" }
+function Applied([string] $id) { $null -ne (Get-ChildItem 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe' -ErrorAction SilentlyContinue | Where-Object { $_.PSChildName -like "*$id*" }) }
+# What is there, for reading a failure.
+function Show([string] $at) {
+    Write-Host "NOTE  $at, applied: $((Get-ChildItem 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe' -ErrorAction SilentlyContinue).PSChildName -join ' ')"
+    Write-Host "NOTE  $at, in the PC's own policy: $(([regex]::Matches((Policy), ' Id="([^"]+)"') | ForEach-Object { $_.Groups[1].Value }) -join ' ')"
+    Get-WinEvent -FilterHashtable @{ LogName = 'Application'; Level = 1, 2, 3; StartTime = (Get-Date).AddMinutes(-4) } -ErrorAction SilentlyContinue |
+        Where-Object { $_.ProviderName -like '*FocusGuard*' -and $_.Message -match 'polic|app rules' } | Select-Object -First 6 |
+        ForEach-Object { Write-Host "NOTE  $at, log $($_.TimeCreated.ToString('HH:mm:ss')): $(($_.Message -replace '\s+', ' ').Substring(0, [math]::Min(700, ($_.Message -replace '\s+', ' ').Length)))" }
+}
 function Wait-Gone([string[]] $ids, [int] $seconds) {
     $clock = [Diagnostics.Stopwatch]::StartNew()
     while ($clock.Elapsed.TotalSeconds -lt $seconds) {
@@ -96,6 +104,7 @@ $took = Wait-Start $icon 1260 150
 Check 'paused: Windows refuses the icon program' ($took -ne '') $took
 $took = Wait-Start $other 1260 30
 Check 'paused: and the other program' ($took -ne '') $took
+Show 'paused'
 Check 'paused: FocusGuard leaves the rules as they are' ((Applied $byPath) -and (Applied $byPrint))
 
 # ---- Back from the pause: the rules on its own programs go, at once
@@ -104,17 +113,19 @@ $took = Wait-Gone $byPath, $byPrint 30
 Check 'back: both rules on its own programs are taken out' ($took -ne '') $took
 $took = Wait-Start $icon 0 120
 Check 'back: the icon program starts again' ($took -ne '') $took
+Show 'back'
 $policy = Policy
 Check "back: they are out of the PC's own policy too" ($policy -notlike "*$byPath*" -and $policy -notlike "*$byPrint*")
 Check 'back: the other rules are still there' ($policy -like "*$others*" -and $policy -like "*$all*" -and (Applied $others) -and (Applied $all))
 Check 'back: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
 $told = $null
 foreach ($try in 1..15) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' }; if ($told) { break }; Start-Sleep 2 }
-Check 'back: the parent is told what was removed, and that other rules remain' ("$(@($told)[-1].detail)" -like '*removed 2 app rules*' -and "$(@($told)[-1].detail)" -like '*Other app rules are still set*') "$(@($told)[-1].detail)"
+Check 'back: the parent is told what was removed, and that other rules remain' ("$(@($told)[-1].detail)" -like '*removed 2 app rules*' -and "$(@($told)[-1].detail)" -like '*Other app rules are still set*' -and "$(@($told)[-1].detail)" -notlike '*may put them back*') "$(@($told)[-1].detail)"
 
 # ---- Windows applies its policy afresh: they stay out
 gpupdate /force | Out-Null
 Start-Sleep 20
+Show 'afresh'
 Check 'policy applied afresh: the rules have not come back' (-not (Applied $byPath) -and -not (Applied $byPrint))
 Check 'policy applied afresh: the icon program starts' ((Try-Start $icon) -eq 0) "$(Try-Start $icon)"
 Check 'policy applied afresh: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
@@ -125,6 +136,7 @@ $took = Wait-Gone $byPath, $byPrint 60
 Check 'set again: taken out again' ($took -ne '') $took
 $took = Wait-Start $icon 0 120
 Check 'set again: the icon program starts' ($took -ne '') $took
+Show 'set again'
 $times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' }).Count
 Check 'set again: Activity has both times' ($times -ge 2) "$times entries"
 
