@@ -128,6 +128,9 @@ jobs:
 
   cut-off:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: { hang: [false, true] } # How the main service fails: it ends at once, or never gets ready.
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -142,4 +145,4 @@ jobs:
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
       - name: Warnings about being cut off, and about a main service that can't start
         shell: pwsh
-        run: tests/e2e/cut-off.ps1 -Build out/FocusGuard
+        run: tests/e2e/cut-off.ps1 -Build out/FocusGuard -Hang:$${{ matrix.hang }}
