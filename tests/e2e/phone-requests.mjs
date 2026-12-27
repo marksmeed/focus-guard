@@ -95,7 +95,7 @@ check('Nothing is sent before Allow is pressed', !await last());
 /** The message at the bottom, once it says how long this app is allowed. After 5 seconds, whatever it says by then. */
 async function toastFor(name) {
   const toast = page.locator('#toast');
-  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   return toast.innerText();
 }
 const again = async (...requests) => {
