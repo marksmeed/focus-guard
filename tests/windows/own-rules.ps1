@@ -152,6 +152,25 @@ Check 'service back: the icon program starts' ((Try-Start $icon) -eq 0) "$(Try-S
 Check 'service back: the other rules are still there' ((Applied $others) -and (Applied $all) -and (Policy) -like "*$others*")
 Check 'service back: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
 
+# ---- One rule that Windows' own account can't read, beside one that refuses the icon program
+$exe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe'
+$locked = "$exe\33333333-0000-0000-0000-000000000001"; $plain = "$exe\33333333-0000-0000-0000-000000000002"
+New-Item -Force $locked | Out-Null
+Set-ItemProperty $locked -Name Value -Value '<FilePathRule Id="33333333-0000-0000-0000-000000000001" Name="x" Description="" UserOrGroupSid="S-1-1-0" Action="Deny"><Conditions><FilePathCondition Path="C:\nowhere\x.exe" /></Conditions></FilePathRule>'
+$acl = Get-Acl $locked
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetAccessRule((New-Object Security.AccessControl.RegistryAccessRule('BUILTIN\Administrators', 'FullControl', 'Allow')))
+Set-Acl $locked $acl
+New-Item -Force $plain | Out-Null
+Set-ItemProperty $plain -Name Value -Value '<FilePathRule Id="33333333-0000-0000-0000-000000000002" Name="x" Description="" UserOrGroupSid="S-1-1-0" Action="Deny"><Conditions><FilePathCondition Path="%PROGRAMFILES%\FocusGuard\*" /></Conditions></FilePathRule>'
+$told = $null
+foreach ($try in 1..45) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*can't read or can't change*" }; if ($told) { break }; Start-Sleep 2 }
+Show 'locked'
+Check 'a rule that cannot be read: the parent is told' ($null -ne $told) "$(@($told)[0].detail)"
+Check 'a rule that cannot be read: the one beside it that refuses the icon program is still taken out' (-not (Test-Path $plain))
+Check 'a rule that cannot be read: it is left as it is' (Test-Path $locked)
+Remove-Item $locked -Recurse -Force
+
 # ---- Rules that refuse nothing by name but allow only other programs: told, and left
 # Administrators may start everything, as in Windows' own starting rules; this test runs as one, FocusGuard's icon doesn't.
 $admins = '<FilePathRule Id="22222222-0000-0000-0000-000000000005" Name="Administrators" Description="" UserOrGroupSid="S-1-5-32-544" Action="Allow"><Conditions><FilePathCondition Path="*" /></Conditions></FilePathRule>'

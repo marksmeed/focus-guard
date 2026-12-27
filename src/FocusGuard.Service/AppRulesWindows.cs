@@ -130,21 +130,35 @@ internal static class AppRulesWindows
     private static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, IntPtr ev, bool async);
 
     /// <summary>Every app rule set on this PC itself or by a network it belongs to, as Windows keeps it. Not FocusGuard's own list.</summary>
-    public static List<(string Kind, string Id, string Xml)> LocalRules()
+    public static List<(string Kind, string Id, string Xml)> LocalRules(out int notRead)
     {
+        notRead = 0;
         var found = new List<(string Kind, string Id, string Xml)>();
         using var local = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
         if (local is null) return found;
         foreach (var kind in local.GetSubKeyNames())
         {
-            using var rules = local.OpenSubKey(kind);
-            if (rules is null) continue;
-            // 0 means Windows only writes down what the rules would have refused.
-            if (rules.GetValue("EnforcementMode") is int mode && mode == 0) continue;
-            foreach (var id in rules.GetSubKeyNames().Take(2000))
+            string[] ids;
+            try
             {
-                using var rule = rules.OpenSubKey(id);
-                if (rule?.GetValue("Value") is string xml) found.Add((kind, id, xml));
+                using var rules = local.OpenSubKey(kind);
+                if (rules is null) continue;
+                // 0 means Windows only writes down what the rules would have refused.
+                if (rules.GetValue("EnforcementMode") is int mode && mode == 0) continue;
+                ids = rules.GetSubKeyNames();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { notRead++; continue; }
+            if (ids.Length > 2000) notRead += ids.Length - 2000;
+            // Each by itself: one that is locked away mustn't hide the others.
+            foreach (var id in ids.Take(2000))
+            {
+                try
+                {
+                    using var rule = local.OpenSubKey($@"{kind}\{id}");
+                    if (rule?.GetValue("Value") is string xml && RulesOnFiles.CanBeRead(xml)) found.Add((kind, id, xml));
+                    else if (rule is null || rule.GetValue("Value") is not null) notRead++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { notRead++; }
             }
         }
         return found;

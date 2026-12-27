@@ -628,9 +628,6 @@ public sealed class LimiterRuntime
     public bool StuckReprieved(string? sid, long tick) =>
         !string.IsNullOrEmpty(sid) && _stuckReprieve.TryGetValue(sid, out var at) && tick - at < ReprieveMs;
 
-    /// <summary>True while Windows is set to refuse FocusGuard's icon and is applying that (see <see cref="AppRulesService"/>).</summary>
-    public volatile bool IconRefused;
-
     private volatile HashSet<int> _cannotLock = new();
 
     /// <summary>

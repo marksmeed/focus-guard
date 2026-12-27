@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.RegularExpressions;
 using System.Xml.Linq;
 
 namespace FocusGuard.Core;
@@ -98,12 +97,33 @@ public static class RulesOnFiles
         else candidates.AddRange(named.Folders.Select(f => f + pattern[named.Name.Length..]));
         foreach (var candidate in candidates)
         {
-            var regex = "^" + Regex.Escape(candidate).Replace(@"\*", ".*").Replace(@"\?", ".") + "$";
-            try { if (Regex.IsMatch(file, regex, RegexOptions.IgnoreCase | RegexOptions.CultureInvariant, TimeSpan.FromMilliseconds(200))) return true; }
-            catch (RegexMatchTimeoutException) { /* Counts as not covering. */ }
+            if (Matches(candidate, file)) return true;
             // A folder named without a star at its end covers what is in it.
             if (!candidate.Contains('*') && !candidate.Contains('?') && file.StartsWith(candidate.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase)) return true;
         }
         return false;
+    }
+
+    /// <summary>* stands for any run of characters and ? for one. Takes the same short time however the pattern is written.</summary>
+    private static bool Matches(string pattern, string text)
+    {
+        int p = 0, t = 0, star = -1, mark = 0;
+        while (t < text.Length)
+        {
+            if (p < pattern.Length && (pattern[p] == '?' || char.ToUpperInvariant(pattern[p]) == char.ToUpperInvariant(text[t]))) { p++; t++; }
+            else if (p < pattern.Length && pattern[p] == '*') { star = p++; mark = t; }
+            else if (star >= 0) { p = star + 1; t = ++mark; }
+            else return false;
+        }
+        while (p < pattern.Length && pattern[p] == '*') p++;
+        return p == pattern.Length;
+    }
+
+    /// <summary>False for a rule that can't be judged at all: not readable as a rule, or far too long.</summary>
+    public static bool CanBeRead(string? ruleXml)
+    {
+        if (string.IsNullOrWhiteSpace(ruleXml) || ruleXml.Length > 200_000) return false;
+        try { XElement.Parse(ruleXml); return true; }
+        catch (System.Xml.XmlException) { return false; }
     }
 }

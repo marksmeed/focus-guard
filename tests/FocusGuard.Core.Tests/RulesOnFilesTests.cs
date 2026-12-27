@@ -108,4 +108,24 @@ public class RulesOnFilesTests
 
     [Fact]
     public void NoFilesNothingCovered() => Assert.False(RulesOnFiles.Refuses(PathRule("*"), System.Array.Empty<ProgramFile>(), Folders));
+
+    [Fact]
+    public void APathFullOfStarsIsJudgedQuicklyAndRightly()
+    {
+        var stars = string.Concat(Enumerable.Repeat("*a", 40));
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        Assert.False(RulesOnFiles.Refuses(PathRule($@"%PROGRAMFILES%\{stars}*zzz"), Files, Folders));
+        Assert.True(RulesOnFiles.Refuses(PathRule(@"*\*h*n*\*.S*r*.e?e"), Files, Folders));
+        Assert.True(RulesOnFiles.Refuses(PathRule(@"%PROGRAMFILES%\***\*****"), Files, Folders));
+        Assert.True(clock.ElapsedMilliseconds < 1000, $"{clock.ElapsedMilliseconds} ms");
+    }
+
+    [Fact]
+    public void WhatCannotBeReadIsKnownAsSuch()
+    {
+        Assert.True(RulesOnFiles.CanBeRead(PathRule(@"C:\x")));
+        Assert.False(RulesOnFiles.CanBeRead("<FilePathRule"));
+        Assert.False(RulesOnFiles.CanBeRead(""));
+        Assert.False(RulesOnFiles.CanBeRead("<a>" + new string('x', 200_001) + "</a>"));
+    }
 }

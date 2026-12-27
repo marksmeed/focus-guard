@@ -46,13 +46,16 @@ internal static class LocalPolicy
         if (!thread.Join(TimeSpan.FromSeconds(30))) failed = new TimeoutException("Windows took too long over the PC's own policy");
 
         // What Windows has applied, so the rule stops counting now and not at the next refresh.
-        using (var applied = Registry.LocalMachine.OpenSubKey(RulesKey, writable: true))
-            if (applied is not null)
-                foreach (var (kind, id) in rules)
-                {
-                    using var of = applied.OpenSubKey(kind, writable: true);
-                    if (of?.OpenSubKey(id) is { } there) { there.Dispose(); of.DeleteSubKeyTree(id, throwOnMissingSubKey: false); }
-                }
+        // Each by itself, so one that can't be changed doesn't keep the others in.
+        foreach (var (kind, id) in rules)
+        {
+            try
+            {
+                using var of = Registry.LocalMachine.OpenSubKey($@"{RulesKey}\{kind}", writable: true);
+                of?.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException) { failed ??= ex; }
+        }
         RefreshPolicyEx(true, Force);
         failure = failed;
         fromPolicy = inPolicy;

@@ -21,6 +21,14 @@ public static class AppRulesWords
     public const string OwnLeftOut = "Windows on this PC has app rules that only let listed programs start, and FocusGuard's own programs aren't among them, so its icon and windows may not open. " +
         "Someone with an administrator account set them. " + ByHand;
 
+    /// <summary>Some rules couldn't be read, or couldn't be taken out.</summary>
+    public const string OwnCannotTell = "Windows on this PC has app rules that FocusGuard can't read or can't change, so it can't be sure they leave its own programs alone. " +
+        "Someone with an administrator account set them. " + ByHand;
+
+    /// <summary>Windows itself said it refused one of them.</summary>
+    public static string OwnStartRefused(string file) =>
+        $"Windows refused to start {file}, one of FocusGuard's own programs, so its icon and windows may not open. App rules on this PC are stopping it. " + ByHand;
+
     /// <summary>Each time FocusGuard takes such rules out again.</summary>
     public static string OwnRemoved(int rules, bool forGood, bool othersLeft) =>
         $"FocusGuard removed {(rules == 1 ? "an app rule" : $"{rules} app rules")} from Windows that refused FocusGuard's own programs. Someone with an administrator account on this PC set {(rules == 1 ? "it" : "them")}." +
