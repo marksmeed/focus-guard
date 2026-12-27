@@ -66,7 +66,7 @@ public sealed class BackupAlertService : BackgroundService
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { break; }
             catch (Exception ex)
             {
-                _log.LogInformation(ex, "Could not tell every phone yet that the main service can't start");
+                _log.LogWarning(ex, "Could not tell every phone yet that the main service can't start");
                 due = Environment.TickCount64 + (long)wait.TotalMilliseconds;
                 wait = wait * 2 > LongestWait ? LongestWait : wait * 2;
             }
