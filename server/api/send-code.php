@@ -64,9 +64,9 @@ if (!allowed($dir, "{$kind}email:" . strtolower($email), 3)) reply(429, 'Too man
         "Your FocusGuard code is: $code\r\n\r\n"
         . "Type it on the PC to choose a new password for your own Windows account. It works for 15 minutes.\r\n\r\n"
         . "If you didn't ask for this, someone else knows your parent PIN and memorable word. Don't give anyone this code. Open the Parent panel on the PC and change them both.\r\n"],
-    'account-set' => ['Your Windows account on the PC has a new password',
-        "FocusGuard has set a new password for your own Windows account on the PC.\r\n\r\n"
-        . "If it wasn't you, check the Phones page in the Parent panel, remove any phone you don't recognise, and choose another password.\r\n"],
+    'account-set' => ['A password was set for your Windows account on the PC',
+        "Someone with your parent PIN or your phone used FocusGuard to set the password of the parent's Windows account on the PC.\r\n\r\n"
+        . "If it wasn't you, check the Phones page in the Parent panel, remove any phone you don't recognise, change your parent PIN, and choose another password for that account on your phone.\r\n"],
     'email' => ['Your email was removed from FocusGuard',
         "Someone with the parent PIN changed or removed the parent email in FocusGuard on the PC. Codes for a forgotten PIN won't come to this address any more.\r\n\r\n"
         . "If it wasn't you, change the parent PIN, then put your email back in Settings in the Parent panel. Check the Phones page and the memorable word there too.\r\n"],

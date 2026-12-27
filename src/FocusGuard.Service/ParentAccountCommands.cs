@@ -85,10 +85,17 @@ public sealed partial class PipeServer
                 var names = string.Join(" and ", account.Children.Select(c => c.Name));
                 _log.LogWarning("Made the parent account {Sid}; {Count} other accounts are ordinary ones now", account.Sid, account.Children.Count);
                 NoteSetting("Parent account", $"{account.Name} made, and {names} made an ordinary account,", $"A parent account called {account.Name} was made. {names} can no longer change Windows' settings", now, null);
+                TellByEmail();
             }
             catch (Exception ex) { return AccountProblem(ex); }
         }
         return new IpcResponse { Ok = true, ParentAccount = ParentAccountInfo(now), Status = _runtime.BuildStatus(now) };
+    }
+
+    /// <summary>Whoever chose the password, the parent should hear of it, even without a phone.</summary>
+    private void TellByEmail()
+    {
+        if (_runtime.Config.ParentEmail is { Length: > 0 } email) _ = Task.Run(() => EmailUntilSentAsync(email, "account-set", () => true));
     }
 
     private bool IsParentPin(string text) => PinHasher.Verify(text, _runtime.Config.ParentPin);
@@ -160,7 +167,7 @@ public sealed partial class PipeServer
             _accountTries.RecordResult(true, now);
             _log.LogWarning("The parent account has a new password");
             NoteSetting("Parent account", $"New password for {account.Name} set", $"The parent account {account.Name} has a new password", now, phone);
-            if (_runtime.Config.ParentEmail is { Length: > 0 } email) _ = Task.Run(() => EmailUntilSentAsync(email, "account-set", () => true));
+            TellByEmail();
         }
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
