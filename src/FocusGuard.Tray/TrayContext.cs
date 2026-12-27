@@ -330,27 +330,17 @@ internal sealed class TrayContext : ApplicationContext
         }
     }
 
-    private readonly HashSet<string> _warned = new();
+    private readonly CloseWarnings _warnings = new();
 
     /// <summary>
     /// Shows everything new in one pop-up: apps just closed, apps outside their time with a countdown until they close,
-    /// and warnings 5 minutes and again 1 minute before a running app's time ends.
+    /// and warnings before a running app's time ends: as early as the parent chose, with 5 minutes left and in the last minute.
     /// </summary>
     private void ShowNotices(List<NoticeItem> items, List<ClosingSoon> closing)
     {
-        if (_warned.Count > 500) _warned.Clear();
         var now = DateTimeOffset.Now;
-        var keys = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        // The countdowns first: while one is showing, the warnings wait.
-        foreach (var c in closing.OrderByDescending(c => c.Grace))
-        {
-            var key = c.Grace ? $"grace|{c.RuleId}|{c.ItemName}" : $"{c.RuleId}|{c.ItemName}|{c.At:O}|{(c.At - now <= TimeSpan.FromSeconds(75) ? 1 : 5)}";
-            if (_warned.Contains(key)) continue;
-            keys[c.RuleId] = key;
-            items.Add(NoticeItem.From(c));
-        }
-        // A countdown that has ended may be shown again next time.
-        _warned.RemoveWhere(k => k.StartsWith("grace|", StringComparison.Ordinal) && !closing.Any(c => c.Grace && k == $"grace|{c.RuleId}|{c.ItemName}"));
+        var due = _warnings.Due(closing, now); // The countdowns first: while one is showing, the warnings wait.
+        items.AddRange(due.Select(NoticeItem.From));
 
         if (items.Count > 0)
         {
@@ -361,14 +351,14 @@ internal sealed class TrayContext : ApplicationContext
                 dialog.FormClosed += (_, _) => _blockedDialog = null;
             }
             var waiting = dialog.Add(items).Select(i => i.RuleId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-            foreach (var (ruleId, key) in keys) if (!waiting.Contains(ruleId)) _warned.Add(key);
+            foreach (var c in due.Where(c => !waiting.Contains(c.RuleId))) _warnings.Told(c, now);
             if (waiting.Count < items.Count)
             {
                 dialog.Show();
                 QuietTop.Raise(dialog); // It may have been open already, behind something.
             }
         }
-        if (_blockedDialog is { IsDisposed: false } open) open.Update(closing);
+        if (_blockedDialog is { IsDisposed: false } open) open.Update(closing, now, _status?.ActiveOverrides.Select(o => o.RuleId).OfType<string>().ToList());
     }
 
     private PcCover? _pcCover;

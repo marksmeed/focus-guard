@@ -182,6 +182,10 @@ const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minu
 const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
 const dayAndTime = d => `${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })} ${time(d)}`;
 const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
+/** The same when these were asked for: more time for something still open comes after the time it has left, unless it reaches midnight. */
+const untilFor = (mins, asks) => lengthOf(mins) > 240 || Date.now() + (lengthOf(mins) + 1) * 60_000 >= new Date().setHours(24, 0, 0, 0) ? until(mins) : endTime(Math.max(Date.now(), ...asks.map(r => r.openUntil ? Date.parse(r.openUntil) : 0)) + lengthOf(mins) * 60_000);
+/** The requests waiting for these. */
+const asksFor = ids => (now()?.requests ?? []).filter(r => ids.includes(r.rule));
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
 // "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
 const endsAt = d => {
@@ -813,7 +817,7 @@ function allowClosed(items, mins = minutes, ticked = new Set()) {
     const yes = chosen(), ids = yes.flatMap(f => f.ids);
     if (!yes.length) return toast('Tick at least one.', true);
     closeSheet();
-    const done = `${yes.length === 1 ? yes[0].name : `${yes.length} of ${closed.length}`} allowed until ${until(mins)}.`;
+    const done = `${yes.length === 1 ? yes[0].name : `${yes.length} of ${closed.length}`} allowed until ${untilFor(mins, asksFor(ids))}.`;
     if (ids.length === 1) await start('UnlockItem', mins, ids[0], done);
     else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(mins), rule: ids[0], rules: ids }, done);
   });
@@ -860,7 +864,7 @@ function chooseUnlock() {
     list.replaceChildren(...[...found, ...(query ? [] : [{ ids: [UNLISTED], name: 'Anything not on a list' }])].map(r =>
       h('li', {}, h('button', { onclick: busy(async () => {
         closeSheet();
-        const done = `${r.name} allowed until ${until(minutes)}.`;
+        const done = `${r.name} allowed until ${untilFor(minutes, asksFor(r.ids))}.`;
         if (!await sureOf(r.ids, minutes)) return;
         if (r.ids.length === 1) await start('UnlockItem', minutes, r.ids[0], done);
         else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(minutes), rule: r.ids[0], rules: r.ids }, done);
@@ -975,7 +979,7 @@ function askCard(g) {
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
     if (!await sureOf(yes.map(r => r.rule), m)) return;
     await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(m), rules: yes.map(r => r.rule), notRules: g.filter(r => !yes.includes(r)).map(r => r.rule) },
-      `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${until(m)}.`);
+      `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${untilFor(m, yes)}.`);
   });
   return h('section', { class: 'card request' },
     h('div', { class: 'glyph' }, icon('apps')),
@@ -1015,7 +1019,7 @@ function requests() {
       const [r] = g;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
-      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, isReward(r) ? `${child() ?? 'Your child'} can start their ${m === ALL_DAY ? 'extra time' : short(m)} when they like.` : `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
+      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, isReward(r) ? `${child() ?? 'Your child'} can start their ${m === ALL_DAY ? 'extra time' : short(m)} when they like.` : `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${untilFor(m, [r])}.`); });
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon(isReward(r) ? 'star' : 'clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),

@@ -13,7 +13,7 @@ internal static class PcTimeRequests
         PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.AskForTime, RuleId = PcHours.RuleId, Minutes = minutes });
 
     public static Task<IpcResponse> AllowAsync(int minutes, string pin) =>
-        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = PcHours.RuleId, Minutes = minutes, Pin = pin });
+        PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem, RuleId = PcHours.RuleId, Minutes = minutes, Pin = pin, AfterItsTime = true });
 
     /// <summary>Takes off a parent's own lock.</summary>
     public static Task<IpcResponse> UnlockAsync(string pin) =>

@@ -266,6 +266,9 @@ public sealed record LimiterConfig
     /// <summary>Install beta versions on this PC too (see <see cref="Updates.BetaFeedUrl"/>). Off unless a parent turns it on.</summary>
     public bool BetaUpdates { get; init; }
 
+    /// <summary>How many minutes before an app or website closes the child is told (see <see cref="Core.ClosingNotice"/>).</summary>
+    public int ClosingNotice { get; init; } = Core.ClosingNotice.Default;
+
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 

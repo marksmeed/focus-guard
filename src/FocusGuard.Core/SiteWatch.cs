@@ -23,11 +23,12 @@ public sealed record SiteScan
 
 /// <summary>
 /// Browser policies only stop new pages from loading: a page already open stays open when its time ends. This follows
-/// the sites that are open and gives them the same 5 minute warning and short countdown as apps before they close.
+/// the sites that are open and gives them the same warning and short countdown as apps before they close.
 /// </summary>
 public sealed class SiteWatch
 {
-    private static readonly TimeSpan WarningTime = TimeSpan.FromMinutes(5);
+    /// <summary>How long before a site's time ends the child is warned.</summary>
+    public TimeSpan Notice { get; set; } = TimeSpan.FromMinutes(Core.ClosingNotice.Default);
     /// <summary>A site allowed this recently was really open, so it gets a countdown. Otherwise the browser never loaded it.</summary>
     private static readonly TimeSpan JustAllowed = TimeSpan.FromSeconds(10);
 
@@ -79,7 +80,7 @@ public sealed class SiteWatch
             _grace.Clear(id);
             if (engine.GroupUsingTime(decision.Rule, now) is { } group) scan.GroupsInUse.Add(group.Id);
             if (engine.GroupOpen(decision.Rule) is { } open) scan.GroupsOpen.Add(open.Id);
-            if (engine.SiteAllowedUntil(host, now, WarningTime) is { } until) scan.ClosingSoon.Add(new ClosingSoon(id, name, until));
+            if (engine.SiteEndsSoon(host, now, Notice) is var (until, limit)) scan.ClosingSoon.Add(new ClosingSoon(id, name, until, Limit: limit));
             return (true, false);
         }
 
@@ -90,7 +91,7 @@ public sealed class SiteWatch
         var inGrace = _grace.IsActive(id);
         if (!atOnce && (inGrace || _allowedAt.TryGetValue(id, out var at) && now - at <= JustAllowed))
         {
-            if (_grace.Check(id, now, latestRequestAt(id)) is { } closeAt)
+            if (_grace.Check(id, now, latestRequestAt(id), Notice) is { } closeAt)
             {
                 scan.ClosingSoon.Add(new ClosingSoon(id, name, closeAt, decision.Reason, Grace: true));
                 return (false, false);

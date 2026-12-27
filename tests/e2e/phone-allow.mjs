@@ -33,8 +33,12 @@ const server = createServer(async (req, res) => {
 await new Promise(done => server.listen(0, done));
 const home = `http://localhost:${server.address().port}/app/`;
 
+// Between 21:00 and 22:00 here, whenever it runs: "all day" is short then, and nothing else reaches midnight.
+const ahead = (21 - new Date().getUTCHours() + 34) % 24 - 10;
+const timezoneId = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+process.env.TZ = timezoneId;
 const browser = await chromium.launch({ channel: process.env.CI ? 'chrome' : undefined });
-const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
+const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, timezoneId, serviceWorkers: 'block' })).newPage();
 page.setDefaultTimeout(8000);
 let bad = 0;
 const check = (name, ok, more) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${JSON.stringify(more)}`}`); };
@@ -66,7 +70,7 @@ const items = [
   { at: at(35), kind: 'Blocked', name: 'mystery', detail: 'Not on the list' },
 ];
 const data = {
-  now: { pc: 'HOME-PC', child: 'Sam', enabled: true, mode: 'Normal', maxMinutes: 1440, results: [], requests: [], phones: [], overrides: [], groups: [], defaultGroup: 'Blocked', unlocks: [{ rule: 'site:video.test', name: 'video.test', until: new Date(Date.now() + 600_000).toISOString() }] },
+  now: { pc: 'HOME-PC', child: 'Sam', enabled: true, mode: 'Normal', maxMinutes: 1440, results: [], requests: [{ rule: 'steam', name: 'Steam', minutes: 30, at: new Date().toISOString(), openUntil: new Date(Date.now() + 480_000).toISOString() }], phones: [], overrides: [], groups: [], defaultGroup: 'Blocked', unlocks: [{ rule: 'site:video.test', name: 'video.test', until: new Date(Date.now() + 600_000).toISOString() }] },
   activity: { items },
   apps: {
     rules: [{ id: 'steam', name: 'Steam', kind: 'App' }, { id: 'epic', name: 'Epic Games', kind: 'App' }, { id: 'old1', name: 'Old Game', kind: 'App', same: 'o' }, { id: 'old2', name: 'Old Game', kind: 'App', same: 'o' },
@@ -119,7 +123,9 @@ check('The button says for how long', await box.locator('.primary').innerText() 
 await press();
 let s = await told(n);
 check('An app is allowed for the time picked', s.do === 'startOverride' && s.kind === 'UnlockItem' && s.minutes === 60 && s.rule === 'steam' && !s.rules, s);
-check('It says so', await page.waitForSelector('text=/Steam allowed until/', { timeout: 5000 }).then(() => true, () => false));
+const ends = [0, 1].map(late => new Date(Date.now() + (68 - late) * 60_000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }));
+const said = await page.locator('#toast').innerText();
+check('It says until when, after the 8 minutes it has left', ends.some(e => said.includes(`Steam allowed until ${e}`)), { said, ends });
 
 n = await count();
 await row('video.test').click();

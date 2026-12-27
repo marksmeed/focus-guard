@@ -73,6 +73,8 @@ public static class IpcCommands
     /// <summary>Look for newer lists now, without looking for a new version of FocusGuard. Needs the PIN.</summary>
     public const string CheckLists = "checkLists";
     public const string SetBetaUpdates = "setBetaUpdates";
+    /// <summary>How long before an app or website closes the child is told (Minutes). Needs the PIN.</summary>
+    public const string SetClosingNotice = "setClosingNotice";
     /// <summary>How FocusGuard's last check of itself went. Needs the PIN, so a child can't see what they managed to stop.</summary>
     public const string SelfCheck = "selfCheck";
     /// <summary>Has FocusGuard check itself now. Needs the PIN.</summary>
@@ -276,6 +278,8 @@ public sealed record IpcRequest
     public List<FoundChoice>? Choices { get; init; }
     /// <summary>For SaveGroup.</summary>
     public AppGroup? AppGroup { get; init; }
+    /// <summary>For StartOverride: the minutes come after the time it has left, because the child was warned before it ended.</summary>
+    public bool AfterItsTime { get; init; }
     /// <summary>For SetPcHours.</summary>
     public PcHours? PcHours { get; init; }
     /// <summary>For SetHomeworkTimes.</summary>
@@ -398,10 +402,15 @@ public sealed record BlockEvent(DateTimeOffset At, string ItemName, string Reaso
 /// <summary>A running app that will be closed soon, so the child can save first.</summary>
 /// <param name="Reason">Set when the app is already outside its allowed time and is in its short grace period.</param>
 /// <param name="Grace">True during that grace period: the app closes at <paramref name="At"/> unless a parent allows it.</param>
-public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset At, string? Reason = null, bool Grace = false);
+/// <param name="Limit">Its daily time runs out then. That time stops counting while a parent allows it.</param>
+public sealed record ClosingSoon(string RuleId, string ItemName, DateTimeOffset At, string? Reason = null, bool Grace = false, bool Limit = false);
 
 /// <param name="At">When the child asked. Items asked for in one go share exactly the same time (see <see cref="Asks"/>).</param>
-public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes);
+public sealed record TimeRequest(DateTimeOffset At, string RuleId, string ItemName, int Minutes)
+{
+    /// <summary>It was still open when the child asked, until this moment, so the minutes asked for come after it.</summary>
+    public DateTimeOffset? OpenUntil { get; init; }
+}
 
 public sealed record RuleSummary(string Id, string Name, RuleKind Kind, Group Group, string? GroupId = null)
 {
@@ -495,6 +504,8 @@ public sealed record StatusInfo
     public bool BrowserGamesOff { get; init; }
     /// <summary>Search engines and YouTube leave out adult results, while the website rules are on.</summary>
     public bool SafeSearchOn { get; init; } = true;
+    /// <summary>How many minutes before something closes the child is told.</summary>
+    public int ClosingNotice { get; init; } = Core.ClosingNotice.Default;
     public bool NoAiAnswersOn { get; init; }
     /// <summary>The extension it needs is in Chrome's store, so a parent can turn it on.</summary>
     public bool NoAiAnswersReady { get; init; }
