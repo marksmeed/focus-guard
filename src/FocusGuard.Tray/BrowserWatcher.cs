@@ -238,12 +238,17 @@ internal sealed class BrowserWatcher : IDisposable
             switch (++state.Tries)
             {
                 case <= 5: browsers.Reload(window.Handle); state.Reloaded = true; break;
-                case <= 7:
+                case <= 9:
+                    // The window can have allowed pages in its other tabs, with work in them, so it's only closed after
+                    // several tries at this one.
                     var closed = browsers.CloseTab(window.Handle);
                     Say($"closed the tab: {closed}");
-                    if (!closed) BrowserWindows.CloseWindow(window.Handle);
+                    if (!closed && state.Tries > 6 && BrowserWindows.Title(window.Handle) == window.Title) BrowserWindows.AskToCloseTab(window.Handle);
                     break;
-                case <= 9: BrowserWindows.CloseWindow(window.Handle); break;
+                case <= 11:
+                    Say("closing the whole window");
+                    BrowserWindows.CloseWindow(window.Handle);
+                    break;
                 default: Kill(window.ProcessId); break;
             }
             return;
