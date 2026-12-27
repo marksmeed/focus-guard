@@ -469,6 +469,10 @@ public sealed class PhoneLink
             case IpcCommands.SetWord:
                 return Run(phone, c, new IpcRequest { Command = c.Do }); // Only ever to remove it.
 
+            case IpcCommands.SetParentPassword:
+                return Run(phone, c, new IpcRequest { Command = c.Do, Password = c.Password });
+
+            case IpcCommands.CancelParentPassword:
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:
             case IpcCommands.DeclineRequest:
@@ -563,7 +567,7 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck, now);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
         var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);

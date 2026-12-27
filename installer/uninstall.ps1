@@ -7,7 +7,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)] [string] $Pin,
-    [switch] $KeepSettings
+    [switch] $KeepSettings,
+    # Make the child's Windows account an administrator again, if FocusGuard made it an ordinary one.
+    [switch] $RestoreAccounts
 )
 
 $ErrorActionPreference = 'Stop'
@@ -41,6 +43,10 @@ function Restore-Folder([string] $folder) {
 }
 
 if (Get-Service FocusGuard -ErrorAction SilentlyContinue) {
+    if ($RestoreAccounts) {
+        $reply = Send-FocusGuard @{ command = 'undoParentAccount'; pin = $Pin }
+        if (-not $reply.ok) { throw "FocusGuard refused: $($reply.error)" }
+    }
     Write-Host 'Asking FocusGuard to pause so it can be removed...'
     $reply = Send-FocusGuard @{ command = 'maintenance'; pin = $Pin; minutes = 30 }
     if (-not $reply.ok) { throw "FocusGuard refused: $($reply.error)" }

@@ -121,6 +121,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             catch (OperationCanceledException) { break; }
 
             _commands.RemindAboutPinReset(TrustedClock.Now);
+            _commands.RemindAboutParentPassword(TrustedClock.Now);
             if (!_link.Active) { wasActive = told = false; _runtime.RelayWorks = null; _line.Close(); continue; }
             var round = Environment.TickCount64;
             // The PC has been asleep, so the line is probably dead without knowing it.

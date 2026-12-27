@@ -91,6 +91,18 @@ public static class IpcCommands
     public const string SetAuthenticator = "setAuthenticator";
     /// <summary>Set the memorable word (Word), or remove it (empty). Needs the PIN.</summary>
     public const string SetWord = "setWord";
+    /// <summary>About a Windows account of the parent's own (<see cref="ParentAccounts"/>): what there is, or what would change. Needs the PIN.</summary>
+    public const string ParentAccountInfo = "parentAccountInfo";
+    /// <summary>Make one (AccountName, Password) and make the limited administrators ordinary users. Needs the PIN, and to be sent from an administrator's account.</summary>
+    public const string MakeParentAccount = "makeParentAccount";
+    /// <summary>Make them administrators again. Needs the PIN, and the parent account's password (Password) unless it is sent by a program running as administrator.</summary>
+    public const string UndoParentAccount = "undoParentAccount";
+    /// <summary>Set its password (Password). Only from a phone, or with the emailed code (Code) and memorable word (Word) after StartParentPassword. At the PC it needs the PIN as well.</summary>
+    public const string SetParentPassword = "setParentPassword";
+    /// <summary>For a parent without a phone: with the memorable word (Word), starts a 24 hour wait. After that, emails the code. Needs the PIN.</summary>
+    public const string StartParentPassword = "startParentPassword";
+    /// <summary>Stops that. Needs the PIN, or comes from a phone.</summary>
+    public const string CancelParentPassword = "cancelParentPassword";
     /// <summary>Forgot PIN: set a new PIN (NewPin) with the memorable word (Word). No PIN.</summary>
     public const string ResetPinWithWord = "resetPinWithWord";
     /// <summary>Forgot PIN: a parent allows the new PIN typed at the PC (Code: its id). Only from a connected phone.</summary>
@@ -247,6 +259,10 @@ public sealed record IpcRequest
     public string? Code { get; init; }
     /// <summary>For SetWord and ResetPinWithWord.</summary>
     public string? Word { get; init; }
+    /// <summary>For MakeParentAccount: the name of the parent's Windows account.</summary>
+    public string? AccountName { get; init; }
+    /// <summary>For the parent's Windows account. Never kept or written to a log.</summary>
+    public string? Password { get; init; }
     /// <summary>For ResetPin and SetAuthenticator: the code showing in the parent's authenticator app.</summary>
     public string? AuthCode { get; init; }
     /// <summary>For RequestPinReset: the parent can't use a connected phone or authenticator app.</summary>
@@ -366,6 +382,8 @@ public sealed record IpcResponse
     public string? SecretLink { get; init; }
     /// <summary>For ResetPin: the new PIN is waiting for a parent to allow it on a phone, under this id.</summary>
     public string? PinAskId { get; init; }
+    /// <summary>For ParentAccountInfo, and after a change to it.</summary>
+    public ParentAccountInfo? ParentAccount { get; init; }
     /// <summary>For PinResetAnswer.</summary>
     public PinAnswer? PinAnswer { get; init; }
     public List<SentSite>? SentSites { get; init; }
@@ -609,6 +627,8 @@ public sealed record StatusInfo
     public bool AuthenticatorOn { get; init; }
     /// <summary>A memorable word is set for Forgot PIN.</summary>
     public bool WordSet { get; init; }
+    /// <summary>The parent has a Windows account of their own, so the child's is an ordinary one.</summary>
+    public bool ParentAccountOn { get; init; }
     /// <summary>When a code will be enough by itself, if that wait has been started.</summary>
     public DateTimeOffset? PinResetAt { get; init; }
     /// <summary>That time has come, by the service's clock (Windows' own may be wrong).</summary>

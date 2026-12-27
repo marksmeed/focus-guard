@@ -2158,6 +2158,7 @@ public sealed class LimiterRuntime
                 PinResetReady = WaitingPinReset.Current(_config, now)?.IsOver(now) == true,
                 WordSet = _config.MemorableWord is not null,
                 AuthenticatorOn = _config.AuthenticatorSecret is not null,
+                ParentAccountOn = _config.ParentAccount is not null,
                 PinAsk = PinApproval.Current(now),
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 Lists = ListsInUse(),

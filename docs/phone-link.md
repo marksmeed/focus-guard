@@ -207,6 +207,17 @@ The **memorable word**, if a parent sets one, changes the PIN by itself, for som
 The snapshot's `pinWays` says whether there is one, along with the masked email and whether an authenticator app is set up, and a phone can remove the word (`setWord`)
 but not choose one. Changing the parent email is told to the phones and emailed to the old address. Three wrong tries lock it for an hour, then two, up to a day, and each wrong try goes to the phones. There is no way for FocusGuard's makers to reset a PIN.
 
+### The parent's own Windows account
+
+A parent can choose, in Settings, to have a Windows account of their own and an ordinary one for the child. The snapshot then has `parentAccount`: its name,
+the accounts that became ordinary ones, `from` when this phone was connected too recently to set its password, and `resetAt` while a wait is running.
+
+- `setParentPassword` sets a new password (`password`), without the old one. Only a phone that was connected before the account was made, or at least 7 days ago,
+  can. The app always asks for the phone PIN first. The password is only in that one sealed message: the PC gives it to Windows, and never keeps, logs or sends it back.
+- Without a phone it takes the parent PIN, the memorable word and a code emailed after a 24 hour wait. The phones and the parent's email are told, and
+  `cancelParentPassword` stops it. An email address or word that was changed less than 7 days ago can't be used.
+- The PC's parent PIN by itself can neither set that password nor make the child an administrator again.
+
 ## The phone app's own lock
 
 Connecting a phone includes choosing a **phone PIN**. It opens the app on that phone and is separate from the PC PIN. The app

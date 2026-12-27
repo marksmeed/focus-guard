@@ -800,6 +800,39 @@ internal static class Program
             word.Show();
             SaveWindow("memorable-word", word);
         }
+        // A Windows account for the parent: the card in Settings in each state, then its windows.
+        var someone = new ParentAccountInfo { Children = new() { "Sam" }, Phones = new() { "Mum’s iPhone" } };
+        var own = new ParentAccountInfo { Name = "Parent", Children = new() { "Sam" }, Phones = new() { "Mum’s iPhone" } };
+        showPage.Invoke(form, new object[] { "settings" });
+        foreach (var (name, info) in new[] { ("offer", someone), ("ordinary", new ParentAccountInfo { Cannot = ParentAccounts.Cannot(new LimiterConfig(), Array.Empty<WindowsAccount>()) }),
+            ("restart", own with { RestartNeeded = true }), ("on", own), ("waiting", own with { ResetAt = DateTimeOffset.Now.AddHours(20) }) })
+        {
+            form.ShowParentAccount(info);
+            ((ScrollableControl)pages["settings"]).AutoScrollPosition = new Point(0, 400);
+            SaveWindow($"settings-account-{name}", form, check: false);
+            Check($"settings-account-{name}", pages["settings"]);
+        }
+        using (var make = new ParentAccountDialog(someone with { Others = new() { "Mum" } }, (_, _) => Task.FromResult<string?>(null)))
+        {
+            make.Show();
+            SaveWindow("account-make", make);
+        }
+        using (var restart = new ParentAccountRestartDialog(own))
+        {
+            restart.Show();
+            SaveWindow("account-restart", restart);
+        }
+        foreach (var (name, info, open) in new (string, ParentAccountInfo, Action<ParentAccountManageDialog>)[]
+        {
+            ("change", own, d => d.ShowChoices()), ("undo", own, d => d.ShowUndo()), ("forgot", own, d => d.ShowForgotten()), ("forgot-no-word", own with { NoEmailWay = "No memorable word is set." }, d => d.ShowForgotten()),
+            ("forgot-waiting", own with { ResetAt = DateTimeOffset.Now.AddHours(20) }, d => d.ShowForgotten()), ("forgot-ready", own with { ResetAt = DateTimeOffset.Now, ResetReady = true }, d => d.ShowForgotten()), ("forgot-code", own, d => d.ShowCode("")),
+        })
+        {
+            using var manage = new ParentAccountManageDialog(info, _ => Task.FromResult(IpcResponse.Success()));
+            manage.Show();
+            open(manage);
+            SaveWindow($"account-{name}", manage);
+        }
         using (var auth = new AuthenticatorDialog("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", Authenticator.Link("JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP", "SAM-PC"), _ => Task.FromResult<string?>(null)))
         {
             auth.Show();

@@ -20,10 +20,10 @@ $email = trim((string)($_POST['email'] ?? ''));
 $code = trim((string)($_POST['code'] ?? ''));
 if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) reply(400, 'Bad email address');
 $about = (string)($_POST['about'] ?? ''); // One of the other fixed messages below, with no code in it.
-if (!in_array($about, ['', 'wait', 'phone', 'email'], true)) reply(400, 'Bad request');
-if ($about === '' && !preg_match('/^[0-9]{6}$/', $code)) reply(400, 'Bad code');
+if (!in_array($about, ['', 'wait', 'phone', 'email', 'account', 'account-code', 'account-set'], true)) reply(400, 'Bad request');
+if (in_array($about, ['', 'account-code'], true) && !preg_match('/^[0-9]{6}$/', $code)) reply(400, 'Bad code');
 
-// Rate limits: 3 an hour per email address, 10 an hour per connection. The two alerts are counted apart from codes, so
+// Rate limits: 3 an hour per email address, 10 an hour per connection. The alerts are counted apart from codes, so
 // pressing Forgot PIN again and again can't use up their share.
 $dir = dirname(__DIR__, 2) . '/fg-rate';
 if (!is_dir($dir)) @mkdir($dir, 0700, true);
@@ -45,7 +45,7 @@ function allowed(string $dir, string $key, int $max): bool {
 foreach (glob($dir . '/*') ?: [] as $old) {
     if (@filemtime($old) < time() - 86400) @unlink($old);
 }
-$kind = in_array($about, ['phone', 'email'], true) ? "$about-" : '';
+$kind = in_array($about, ['phone', 'email', 'account', 'account-set'], true) ? "$about-" : '';
 if (!allowed($dir, "{$kind}ip:" . ($_SERVER['REMOTE_ADDR'] ?? ''), 10)) reply(429, 'Too many requests');
 if (!allowed($dir, "{$kind}email:" . strtolower($email), 3)) reply(429, 'Too many requests');
 
@@ -55,6 +55,18 @@ if (!allowed($dir, "{$kind}email:" . strtolower($email), 3)) reply(429, 'Too man
         "Someone pressed \"Forgot PIN?\" in FocusGuard on the PC and said they can't use a connected phone.\r\n\r\n"
         . "If it was you: in 24 hours, press \"Forgot PIN?\" again and a code will be emailed to you. There is a quicker way. Open FocusGuard on your phone, go to Settings and press Change PC PIN.\r\n\r\n"
         . "If it wasn't you: open FocusGuard on your phone and stop it, or open the Parent panel on the PC, go to Settings and press Cancel it. Your PIN hasn't changed.\r\n"],
+    // For a parent who has a Windows account of their own on the PC (ParentAccounts in FocusGuard.Core).
+    'account' => ['Someone asked for a new Windows password on the PC',
+        "Someone at the PC asked FocusGuard for a new password for your own Windows account. They typed your parent PIN and memorable word.\r\n\r\n"
+        . "If it was you: in 24 hours, open the same page again and a code will be emailed to you. If you have connected a phone, there is a quicker way. Open FocusGuard on it, go to Settings and choose a new password there.\r\n\r\n"
+        . "If it wasn't you: open FocusGuard on your phone and stop it, or open the Parent panel on the PC, go to Settings and stop it there. Then change your PIN and memorable word. Your Windows password hasn't changed.\r\n"],
+    'account-code' => ['Your FocusGuard code for a new Windows password',
+        "Your FocusGuard code is: $code\r\n\r\n"
+        . "Type it on the PC to choose a new password for your own Windows account. It works for 15 minutes.\r\n\r\n"
+        . "If you didn't ask for this, someone else knows your parent PIN and memorable word. Don't give anyone this code. Open the Parent panel on the PC and change them both.\r\n"],
+    'account-set' => ['Your Windows account on the PC has a new password',
+        "FocusGuard has set a new password for your own Windows account on the PC.\r\n\r\n"
+        . "If it wasn't you, check the Phones page in the Parent panel, remove any phone you don't recognise, and choose another password.\r\n"],
     'email' => ['Your email was removed from FocusGuard',
         "Someone with the parent PIN changed or removed the parent email in FocusGuard on the PC. Codes for a forgotten PIN won't come to this address any more.\r\n\r\n"
         . "If it wasn't you, change the parent PIN, then put your email back in Settings in the Parent panel. Check the Phones page and the memorable word there too.\r\n"],

@@ -422,7 +422,7 @@ internal sealed class ParentForm : ChromeForm
         foreach (var item in _nav) item.Selected = item.Key == (key is "names" or "handling" ? "apps" : key is "webrules" or "sitegroup" ? "websites" : key);
         if (key == "activity") _ = LoadActivityAsync();
         if (key is "apps" or "names") _ = _apps.LoadAsync();
-        if (key == "settings") _ = LoadAntivirusAsync();
+        if (key == "settings") { _ = LoadAntivirusAsync(); _ = LoadParentAccountAsync(); }
         if (key == "handling") _ = LoadAppRulesNoteAsync();
         if (key == "about") _ = LoadPcFactsAsync();
         if (key == "about") _ = LoadSelfCheckAsync();
@@ -1467,6 +1467,20 @@ internal sealed class ParentForm : ChromeForm
         wordGrid.Controls.Add(_wordButton, 1, 0);
         wordCard.Controls.Add(wordGrid);
 
+        var accountCard = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
+        var accountGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        accountGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        accountGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var accountText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        accountText.Controls.Add(Theme.Label("Separate Windows account for you", Theme.CardTitle));
+        _accountStatus.MaximumSize = PxSize(440, 0);
+        accountText.Controls.Add(_accountStatus);
+        _accountButton.Anchor = AnchorStyles.Right;
+        _accountButton.Click += async (_, _) => await ChangeParentAccountAsync();
+        accountGrid.Controls.Add(accountText, 0, 0);
+        accountGrid.Controls.Add(_accountButton, 1, 0);
+        accountCard.Controls.Add(accountGrid);
+
         var virusGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
         virusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         virusGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -1530,7 +1544,7 @@ internal sealed class ParentForm : ChromeForm
         noticeCard.Controls.Add(noticeGrid);
 
         var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, Px(116)), (noticeCard, SizeType.Absolute, Px(116)),
-            (pinCard, SizeType.Absolute, Px(92)), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, Px(92)), (authCard, SizeType.Absolute, Px(104)), (wordCard, SizeType.Absolute, Px(104)), (sendCard, SizeType.Absolute, Px(142)), (sitesCard, SizeType.Absolute, Px(172)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (pinCard, SizeType.Absolute, Px(92)), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, Px(92)), (authCard, SizeType.Absolute, Px(104)), (wordCard, SizeType.Absolute, Px(104)), (accountCard, SizeType.Absolute, Px(116)), (sendCard, SizeType.Absolute, Px(142)), (sitesCard, SizeType.Absolute, Px(172)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
         _virusRow = page.RowStyles[page.GetRow(_virusCard)];
@@ -1935,10 +1949,60 @@ internal sealed class ParentForm : ChromeForm
         if (dialog.ShowDialog(this) == DialogResult.OK) ShowMessage(true, dialog.Removed ? "Memorable word removed." : "Memorable word saved.");
     }
 
+    // ---------- A Windows account for the parent ----------
+
+    private readonly Label _accountStatus = Theme.Label("Checking the accounts on this PC…", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _accountButton = new("Set up…") { Visible = false };
+    private ParentAccountInfo? _account;
+
+    private async Task LoadParentAccountAsync()
+    {
+        var response = await SendChecked(new IpcRequest { Command = IpcCommands.ParentAccountInfo, Pin = _pin });
+        if (IsDisposed || IsLocked || response is not { Ok: true, ParentAccount: { } info }) return;
+        ShowParentAccount(info);
+    }
+
+    public void ShowParentAccount(ParentAccountInfo info)
+    {
+        _account = info;
+        _accountStatus.Text = ParentAccountWords.Card(info);
+        _accountButton.SetText(info.Name is null ? "Set up…" : info.RestartNeeded ? "Restart…" : "Change…");
+        _accountButton.Visible = info.Name is not null || info.Children.Count > 0;
+    }
+
+    private async Task ChangeParentAccountAsync()
+    {
+        if (_account is not { } info) return;
+        if (info.Name is null)
+        {
+            if (info.Cannot is { } cannot) { ShowMessage(false, cannot); return; }
+            using var make = new ParentAccountDialog(info, async (name, password) =>
+            {
+                var reply = await SendChecked(new IpcRequest { Command = IpcCommands.MakeParentAccount, AccountName = name, Password = password, Pin = _pin });
+                if (reply is { Ok: true, ParentAccount: { } made }) ShowParentAccount(info = made);
+                return reply.Ok ? null : reply.Error ?? "That didn’t work. Try again.";
+            });
+            if (make.ShowDialog(this) != DialogResult.OK) return;
+        }
+        if (info.RestartNeeded)
+        {
+            using var restart = new ParentAccountRestartDialog(info);
+            if (restart.ShowDialog(this) == DialogResult.OK) { ParentAccountWords.Restart(); return; }
+            if (_account?.Name is null) return;
+            ShowMessage(true, "Your account is ready. Restart the PC to finish.");
+            return;
+        }
+        if (_account is not { Name: not null } now) return;
+        using var manage = new ParentAccountManageDialog(now, request => SendChecked(request with { Pin = _pin }));
+        manage.ShowDialog(this);
+        if (manage.Done is { } done) ShowMessage(true, done);
+        await LoadParentAccountAsync();
+    }
+
     // ---------- Antivirus ----------
 
     /// <summary>The Settings page without the antivirus card, and that card, which is only there when there is an antivirus.</summary>
-    private const int SettingsHeight = 1040, AntivirusHeight = 124;
+    private const int SettingsHeight = 1156, AntivirusHeight = 124;
 
     private readonly Card _virusCard = new() { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
     private readonly Label _virusTitle = Theme.Label("", Theme.CardTitle), _virusTodo = Theme.Label("", Theme.Body, Theme.Stop), _virusStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
