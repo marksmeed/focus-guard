@@ -62,7 +62,8 @@ while ($true) {
     Note "going $($ways[$round][0])"
     # In the session of the person who is signed in, as from the Start menu.
     schtasks /create /tn FgOff /tr "cmd /c shutdown $($ways[$round][1]) > C:\OEM\off.log 2>&1" /sc once /st 00:00 /ru (Get-CimInstance Win32_ComputerSystem).UserName /it /f | Out-Null
-    if ($ways[$round][2] -lt 0) { ipconfig /release | Out-Null; Start-Sleep 3 }
+    if ($null -ne $ways[$round][2] -and $ways[$round][2] -lt 0) { # An empty one counts as below 0 otherwise.
+        ipconfig /release | Out-Null; Start-Sleep 3 }
     $began = Get-Date
     schtasks /run /tn FgOff | Out-Null
     if ($ways[$round][2] -gt 0) {
