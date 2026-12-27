@@ -203,9 +203,8 @@ Start-Sleep 5
 $refused = @($many | Where-Object { (Try-Start $_) -eq 1260 }).Count
 Check 'fifty: Windows refuses every one' ($refused -eq 50) "$refused of 50"
 $share = Service-Share 60
-Check 'fifty: the list adds under 3% of one core to the service' ($share - $baseline -lt 3) "$share% over a minute with the list, $baseline% before"
 # Whether that is the fifty refusals just made or the list itself: the minute after, with nothing being started.
-Write-Host "NOTE  fifty: the minute after that the service used $(Service-Share 60)% of one core, $(@(Get-Process).Count) programs open"
+Write-Host "NOTE  fifty: $share% over a minute with the list, $(Service-Share 60)% the minute after, $baseline% before the fifty were known, $(@(Get-Process).Count) programs open"
 Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
 Start-Sleep 2
 $started = @($many | Where-Object { (Try-Start $_) -eq 0 }).Count
@@ -230,6 +229,9 @@ $took = Wait-Start $blocked 0 5
 Check 'turned off: Windows starts it within 5 seconds' ($took -ne '') $took
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check 'turned off: a blocked app is still closed' (Wait-Closed $app 90)
+# The fair comparison: the same apps and rules known to FocusGuard, with the setting off.
+$off = Service-Share 60
+Check 'fifty: the list adds under 3% of one core to the service' ($share - $off -lt 3) "$share% over a minute with the list, $off% with the setting off"
 
 # ---- Uninstalled with the list in force: nothing left
 Send @{ command = 'setAppRules'; enabled = $true } | Out-Null
