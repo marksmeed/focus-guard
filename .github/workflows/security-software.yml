@@ -1,0 +1,67 @@
+name: Alongside security software
+
+# Does FocusGuard still install and work normally when common security software is already on the PC? The runners can't
+# have antivirus installed on them, so this installs Windows in a virtual PC (which takes a while) and installs the
+# security software there first. Compatibility only: it never changes the security software or tries to get round it.
+on:
+  push:
+    paths: ['tests/e2e/av-compat.ps1', 'tests/e2e/fake-relay.mjs', '.github/workflows/security-software.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: security-software-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  beside:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { av: [avast, avg, eset] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: Publish the build
+        run: |
+          mkdir -p vm/oem
+          # Release build, but the test define lets it use the made-up relay instead of focusguard.uk.
+          dotnet publish src/FocusGuard.Service -c Release -p:EnableWindowsTargeting=true -p:DefineConstants=DEBUG -o vm/oem/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -p:EnableWindowsTargeting=true -o vm/oem/FocusGuard
+          cp installer/*.ps1 installer/*.cmd vm/oem/FocusGuard/
+          cp tests/e2e/av-compat.ps1 vm/oem/
+          printf '${{ matrix.av }}' > vm/oem/which.txt
+          node tests/e2e/fake-relay.mjs seed vm/oem
+          printf 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\OEM\\av-compat.ps1 -Install\r\n' > vm/oem/install.bat
+          df -h / /mnt; ls -l /dev/kvm; free -g
+      - name: Install Windows, the security software, then FocusGuard
+        run: |
+          node tests/e2e/fake-relay.mjs run vm/oem > relay.log 2>&1 &
+          sudo mkdir -p /mnt/windows
+          docker run -d --name windows --restart always -e VERSION=10 -e DISK_SIZE=40G -e RAM_SIZE=6G -e CPU_CORES=3 \
+            --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -v /mnt/windows:/storage -v "$PWD/vm/oem:/oem" dockurr/windows
+          for i in $(seq 330); do
+            sleep 10
+            grep -q 'note finished\|note failed\|install failed' relay.log && break
+            [ $((i % 30)) = 0 ] && { echo "== $i"; docker logs --tail 3 windows 2>&1 | cut -c1-200; df -h /mnt | tail -1; tail -2 relay.log | cut -c1-200; }
+          done || true
+      - name: What happened
+        if: always()
+        run: |
+          echo "---- the relay heard (${{ matrix.av }}):"
+          grep -a 'note ' relay.log | sed 's/.*note /- /' | cut -c1-400 || true
+          echo "---- relay ops seen (connectivity):"
+          grep -ac 'pc.register\|pc.poll' relay.log || true
+          echo "---- last of the virtual PC:"
+          docker logs windows 2>&1 | tail -20 | cut -c1-300 || true
+      - name: Did it finish well
+        run: |
+          grep -q 'note finished' relay.log || { echo "The run did not reach 'finished' for ${{ matrix.av }}."; exit 1; }
+          # A clean compatibility pass: FocusGuard set up, reached the relay, blocked an app, and was left in place.
+          line=$(grep -a 'note finished' relay.log | tail -1)
+          echo "$line"
+          echo "$line" | grep -q 'fgSetup=True' || { echo "FocusGuard Setup did not complete beside ${{ matrix.av }}."; exit 1; }
+          echo "$line" | grep -q 'blockedClosed=True' || { echo "Blocking an app did not work beside ${{ matrix.av }}."; exit 1; }
+          echo "$line" | grep -q 'stillThere=True' || { echo "FocusGuard was removed/quarantined beside ${{ matrix.av }}."; exit 1; }
+          grep -aq 'pc.register\|pc.poll' relay.log || { echo "FocusGuard did not reach the relay beside ${{ matrix.av }}."; exit 1; }
