@@ -204,6 +204,8 @@ $refused = @($many | Where-Object { (Try-Start $_) -eq 1260 }).Count
 Check 'fifty: Windows refuses every one' ($refused -eq 50) "$refused of 50"
 $share = Service-Share 60
 Check 'fifty: the list adds under 3% of one core to the service' ($share - $baseline -lt 3) "$share% over a minute with the list, $baseline% before"
+# Whether that is the fifty refusals just made or the list itself: the minute after, with nothing being started.
+Write-Host "NOTE  fifty: the minute after that the service used $(Service-Share 60)% of one core, $(@(Get-Process).Count) programs open"
 Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
 Start-Sleep 2
 $started = @($many | Where-Object { (Try-Start $_) -eq 0 }).Count
