@@ -120,6 +120,15 @@ Start-Sleep 5
 Check 'The screen stays on' 1 { (SessionState) -eq 'Active' }
 Picture 'allowed'
 
+# ---- Asked for before the time is up: more time comes after what is left, so 15 minutes and then 30 is about 45
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 15 } | Out-Null
+Check 'The child asks with 15 minutes left' 1 { (Send @{ command = 'askForTime'; ruleId = '*pc*'; minutes = 30; pin = '' }).ok }
+Send @{ command = 'startOverride'; kind = 'UnlockItem'; ruleId = '*pc*'; minutes = 30 } | Out-Null
+Check 'A yes comes after the time that was left' 5 {
+    $until = (Status).activeOverrides | Where-Object ruleId -eq '*pc*' | ForEach-Object { ([DateTimeOffset] $_.until - [DateTimeOffset]::Now).TotalMinutes }
+    $until -gt 43 -and $until -lt 46
+}
+
 # ---- A parent locks it by hand: at once, with no hours set, and with blocking off
 # Before the parts below, which leave Windows' own lock on, where there is nothing left to lock.
 Send @{ command = 'clearOverrides' } | Out-Null

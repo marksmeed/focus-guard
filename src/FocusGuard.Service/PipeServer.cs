@@ -1602,9 +1602,10 @@ public sealed class PipeServer : BackgroundService
         if (_runtime.Config.PcHours is not { On: true }) return IpcResponse.Fail("This account has no set hours.");
         if (_runtime.LatestRequestAt(PcHours.RuleId) is { } last && now - last < TimeSpan.FromMinutes(1)) return IpcResponse.Success(_runtime.BuildStatus(now));
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
+        var open = _runtime.OpenUntil(PcHours.RuleId, now);
         _runtime.UpdateState(s => s with
         {
-            PendingRequests = s.PendingRequests.Where(r => r.RuleId != PcHours.RuleId).Append(new TimeRequest(now, PcHours.RuleId, PcHours.MoreTime, minutes)).ToList(),
+            PendingRequests = s.PendingRequests.Where(r => r.RuleId != PcHours.RuleId).Append(new TimeRequest(now, PcHours.RuleId, PcHours.MoreTime, minutes) { OpenUntil = open }).ToList(),
         });
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Asked, PcHours.MoreTime, $"Asked for {ActivityLog.Duration(minutes)}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
