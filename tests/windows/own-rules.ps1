@@ -150,6 +150,18 @@ Show 'set again'
 $heard = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like '*Windows refused to start FocusGuard.Tray.exe*' }
 Check 'when Windows itself reports refusing the icon program, the parent is told' ($null -ne $heard) "$(@($heard).Count) entries"
 
+# ---- The key that holds all the rules can't be read by Windows' own account
+function Unread { @((Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*can't read or can't change*" }).Count }
+$holder = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2'
+$deny = New-Object Security.AccessControl.RegistryAccessRule('NT AUTHORITY\SYSTEM', 'FullControl', 'None', 'None', 'Deny')
+$acl = Get-Acl $holder; $acl.AddAccessRule($deny); Set-Acl $holder $acl
+New-Item -Force 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\FgOwnTest' | Out-Null # A change, so FocusGuard looks.
+foreach ($try in 1..45) { if ((Unread) -gt 0) { break }; Start-Sleep 2 }
+Check 'the key that holds the rules cannot be read: the parent is told' ((Unread) -gt 0)
+$acl = Get-Acl $holder; $null = $acl.RemoveAccessRule($deny); Set-Acl $holder $acl
+Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\FgOwnTest' -Force
+Write-Host "NOTE  the holder's permissions afterwards: $((Get-Acl $holder).Sddl)"
+
 # ---- The service comes back after being ended
 Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId -Force -ErrorAction SilentlyContinue
 Start-Sleep 20
@@ -161,6 +173,8 @@ Check 'service back: the other rules are still there' ((Applied $others) -and (A
 Check 'service back: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
 
 # ---- One rule that Windows' own account can't read, beside one that refuses the icon program
+# The service has started afresh since the check above, so it says it again.
+$unreadBefore = Unread
 $exe = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe'
 $locked = "$exe\33333333-0000-0000-0000-000000000001"; $plain = "$exe\33333333-0000-0000-0000-000000000002"
 New-Item -Force $locked | Out-Null
@@ -173,10 +187,9 @@ Set-Acl $locked $acl
 Write-Host "NOTE  the locked rule's permissions: $((Get-Acl $locked).Sddl)"
 New-Item -Force $plain | Out-Null
 Set-ItemProperty $plain -Name Value -Value '<FilePathRule Id="33333333-0000-0000-0000-000000000002" Name="x" Description="" UserOrGroupSid="S-1-1-0" Action="Deny"><Conditions><FilePathCondition Path="%PROGRAMFILES%\FocusGuard\*" /></Conditions></FilePathRule>'
-$told = $null
-foreach ($try in 1..45) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like "*can't read or can't change*" }; if ($told) { break }; Start-Sleep 2 }
+foreach ($try in 1..45) { if ((Unread) -gt $unreadBefore) { break }; Start-Sleep 2 }
 Show 'locked'
-Check 'a rule that cannot be read: the parent is told' ($null -ne $told) "$(@($told)[0].detail)"
+Check 'a rule that cannot be read: the parent is told' ((Unread) -gt $unreadBefore) "$(Unread) entries, $unreadBefore before"
 Check 'a rule that cannot be read: the one beside it that refuses the icon program is still taken out' (-not (Test-Path $plain))
 Check 'a rule that cannot be read: it is left as it is' (Test-Path $locked)
 Remove-Item $locked -Recurse -Force

@@ -138,9 +138,18 @@ internal static class AppRulesWindows
     {
         notRead = 0;
         var found = new List<(string Kind, string Id, string Xml)>();
-        using var local = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
-        if (local is null) return found;
-        foreach (var kind in local.GetSubKeyNames())
+        RegistryKey? local;
+        string[] kinds;
+        // The key that holds them all can be locked away too.
+        try
+        {
+            local = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
+            if (local is null) return found;
+            kinds = local.GetSubKeyNames();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { notRead = 1; return found; }
+        using var all = local;
+        foreach (var kind in kinds)
         {
             string[] ids;
             try
