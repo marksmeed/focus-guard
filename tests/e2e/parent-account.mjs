@@ -193,7 +193,7 @@ try {
     check('Removing the phone first is no way round its yes', !early.ok && !early.accountAskId && /removed on this PC less than 7 days ago/.test(early.error) && administrators().includes('fgsam'), early.error);
     // After a restart it asks the website for the time, which is over a week later now.
     ahead = 9 * 24 * 3600_000;
-    ps('Restart-Service FocusGuard -Force');
+    ps('Stop-Service FocusGuardGuard, FocusGuard -Force; Start-Service FocusGuard; Start-Service FocusGuardGuard');
     for (let i = 0; i < 30 && !await ask({ command: 'status' }).then(r => r.ok, () => false); i++) await wait(500);
   }
   const again = await ask({ ...make, password: SECOND });
