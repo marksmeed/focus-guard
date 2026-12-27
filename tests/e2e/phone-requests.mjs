@@ -39,8 +39,12 @@ const server = createServer(async (req, res) => {
 await new Promise(done => server.listen(0, done));
 const home = `http://localhost:${server.address().port}/app/`;
 
+// Between 21:00 and 22:00 here, whenever it runs: "all day" is short then, and nothing else reaches midnight.
+const ahead = (21 - new Date().getUTCHours() + 34) % 24 - 10;
+const timezoneId = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+process.env.TZ = timezoneId;
 const browser = await chromium.launch({ channel: process.env.CI ? 'chrome' : undefined });
-const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
+const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, timezoneId, serviceWorkers: 'block' })).newPage();
 page.setDefaultTimeout(8000);
 let bad = 0;
 const check = (name, ok, more) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${JSON.stringify(more)}`}`); };
@@ -54,7 +58,7 @@ const now = {
   requests: [
     { rule: 'minecraft', name: 'Minecraft', minutes: 60, at: at(1) },
     { rule: 'steam', name: 'Steam', minutes: 45, at: several }, { rule: 'cs2', name: 'Counter-Strike 2', minutes: 45, at: several },
-    { rule: 'roblox', name: 'Roblox', minutes: 30, at: at(5) },
+    { rule: 'roblox', name: 'Roblox', minutes: 30, at: at(5), openUntil: at(-8) },
     { rule: 'spotify', name: 'Spotify', minutes: 30, at: at(6) },
   ],
 };
@@ -88,17 +92,26 @@ await page.waitForTimeout(2500); // The screen is drawn again with news from the
 check('It stays picked when the screen is drawn again', await chosen(minecraft) === '15m');
 await picture('requests-15');
 check('Nothing is sent before Allow is pressed', !await last());
+/** The message at the bottom, once it says how long this app is allowed. After 5 seconds, whatever it says by then. */
+async function toastFor(name) {
+  const toast = page.locator('#toast');
+  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+  return toast.innerText();
+}
 const again = async (...requests) => {
   await page.evaluate(list => { window.askAgain = list; }, requests);
   await page.waitForFunction(() => window.askAgain === null, null, { timeout: 40_000 });
   await page.waitForTimeout(200);
 };
-await again({ rule: 'minecraft', name: 'Minecraft', minutes: 120, at: at(0) });
+await again({ rule: 'minecraft', name: 'Minecraft', minutes: 120, at: at(0), openUntil: at(-8) }); // It has 8 minutes left.
 await card('asked for 2h of Minecraft').waitFor();
 check('It stays picked when the child asks again for longer', await chosen(minecraft) === '15m' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
 await minecraft.locator('.primary').click();
 await gone(minecraft);
 let s = await last();
+const ends = [0, 1].map(late => new Date(Date.now() + (23 - late) * 60_000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }).replace('00:00', 'midnight'));
+const said = await toastFor('Minecraft');
+check('The 15 minutes come after the time it has left', ends.some(e => said.includes(`Minecraft allowed until ${e}.`)), { said, ends });
 check('15 minutes is what the PC is told', s.do === 'startOverride' && s.minutes === 15 && s.rule === 'minecraft', s);
 
 const group = card('of 2 apps');
@@ -132,6 +145,8 @@ const left = (new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000;
 await roblox.locator('.primary').click();
 await gone(roblox);
 s = await last();
+const allDay = await toastFor('Roblox');
+check('All day ends at midnight, whatever time it has left', allDay.includes('Roblox allowed until midnight'), allDay);
 check('All day lasts until midnight', Math.abs(s.minutes - left) < 2, [s, left]);
 
 const spotify = card('of Spotify');

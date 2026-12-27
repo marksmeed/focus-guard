@@ -117,6 +117,7 @@ internal sealed class ParentForm : ChromeForm
 
     // Settings
     private readonly ToggleSwitch _autoSort = new() { Anchor = AnchorStyles.Right };
+    private readonly Segmented _closingNotice = new() { Width = Px(300), Anchor = AnchorStyles.Right, AccessibleName = "Warn before closing" };
     private readonly ToggleSwitch _stopStartup = new() { Anchor = AnchorStyles.Right };
     private readonly Label _learnHint = Theme.Label("", Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _learnButton = new("Start learning…");
@@ -1508,7 +1509,27 @@ internal sealed class ParentForm : ChromeForm
         appsGrid.Controls.Add(openWebRules, 2, 0);
         appsCard.Controls.Add(appsGrid);
 
-        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, Px(116)),
+        var noticeCard = new Card { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
+        var noticeGrid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, BackColor = Theme.CardBg };
+        noticeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        noticeGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        var noticeText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
+        noticeText.Controls.Add(Theme.Label("Warn before closing", Theme.CardTitle));
+        var noticeHint = Theme.Label("How early your child is told that an app or website is about to close, so there is time to find you and ask for more.", Theme.Body, Theme.TextSecondary);
+        noticeHint.MaximumSize = PxSize(360, 0);
+        noticeText.Controls.Add(noticeHint);
+        _closingNotice.SetItems(ClosingNotice.Choices.Select(m => ($"{m} min", (object)m)), ClosingNotice.Choices.ToList().IndexOf(ClosingNotice.Default));
+        _closingNotice.SelectionChanged += async (_, _) =>
+        {
+            if (_last is null || _closingNotice.SelectedValue is not int minutes || minutes == _last.ClosingNotice) return;
+            if (!await SendAsync(new IpcRequest { Command = IpcCommands.SetClosingNotice, Minutes = minutes }, $"Your child will be told {minutes} minutes before something closes.") && _last is { } last)
+                ShowClosingNotice(last);
+        };
+        noticeGrid.Controls.Add(noticeText, 0, 0);
+        noticeGrid.Controls.Add(_closingNotice, 1, 0);
+        noticeCard.Controls.Add(noticeGrid);
+
+        var page = Rows((PageTitle("Settings"), SizeType.AutoSize, 0), (appsCard, SizeType.Absolute, Px(116)), (noticeCard, SizeType.Absolute, Px(116)),
             (pinCard, SizeType.Absolute, Px(92)), (_virusCard, SizeType.Absolute, 0), (emailCard, SizeType.Absolute, Px(92)), (authCard, SizeType.Absolute, Px(104)), (wordCard, SizeType.Absolute, Px(104)), (sendCard, SizeType.Absolute, Px(142)), (sitesCard, SizeType.Absolute, Px(172)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         // Taller than the smallest window, so it scrolls there.
         page.AutoScroll = true;
@@ -1917,7 +1938,7 @@ internal sealed class ParentForm : ChromeForm
     // ---------- Antivirus ----------
 
     /// <summary>The Settings page without the antivirus card, and that card, which is only there when there is an antivirus.</summary>
-    private const int SettingsHeight = 924, AntivirusHeight = 124;
+    private const int SettingsHeight = 1040, AntivirusHeight = 124;
 
     private readonly Card _virusCard = new() { Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 12) };
     private readonly Label _virusTitle = Theme.Label("", Theme.CardTitle), _virusTodo = Theme.Label("", Theme.Body, Theme.Stop), _virusStatus = Theme.Label("", Theme.Body, Theme.TextSecondary);
@@ -2124,6 +2145,7 @@ internal sealed class ParentForm : ChromeForm
         _blockUnlisted.Checked = status.DefaultGroup == Group.Blocked;
         _allowUnlisted.Checked = status.DefaultGroup == Group.Always;
         _autoSort.Checked = status.AutoSortApps;
+        ShowClosingNotice(status);
         _historyOn.Checked = status.SiteHistoryOn;
         _searchesOn.Checked = status.SearchWordsOn;
         _searchesOn.Enabled = status.SiteHistoryOn;
@@ -2807,6 +2829,8 @@ internal sealed class ParentForm : ChromeForm
         1 => " 1 unknown program was left open. Sort it under Unsorted on the Apps page.",
         _ => $" {count} unknown programs were left open. Sort them under Unsorted on the Apps page.",
     };
+
+    private void ShowClosingNotice(StatusInfo status) => _closingNotice.Select(ClosingNotice.Choices.ToList().IndexOf(status.ClosingNotice));
 
     private async Task<bool> SendAsync(IpcRequest request, string successMessage)
     {

@@ -15,7 +15,7 @@ internal static class NoticeText
 
     public static string Detail(NoticeItem item) => item.Kind switch
     {
-        NoticeKind.EndingSoon => $"Its time ends at {Format.When(item.ClosesAt!.Value)}. Save your work now.",
+        NoticeKind.EndingSoon => $"Its time ends at {Format.When(item.ClosesAt!.Value)}. If you need longer, ask a parent now. Save your work too.",
         NoticeKind.Countdown => $"{item.Reason ?? "It isn't allowed right now"}. Save your work, or ask a parent for more time.",
         _ => (item.NextAllowedAt is { } next ? $"{item.Reason}. {item.Name} is allowed again {Format.When(next)}." : $"{item.Reason}.") +
             (item.Site ? " A parent can always allow it on the Websites page." : ""),
@@ -23,7 +23,7 @@ internal static class NoticeText
 
     public static string Detail(NoticeGroup group)
     {
-        if (group.OnlyEndingSoon) return "Their time is nearly up. Save your work now.";
+        if (group.OnlyEndingSoon) return "Their time is nearly up. If you need longer, ask a parent now. Save your work too.";
         var reason = group.SharedReason is { } r ? r + ". " : "";
         return reason + (group.NextClose is null ? "Tick the ones you need and ask a parent." : "Save your work, or tick the ones you need and ask a parent.");
     }
@@ -126,9 +126,10 @@ internal sealed class BlockedDialog : ChromeForm
     }
 
     /// <summary>Takes in the latest countdowns. Closes the window when a parent has allowed everything in it.</summary>
-    public void Update(List<ClosingSoon> closing)
+    /// <param name="allowed">What a parent has allowed for longer than its own times.</param>
+    public void Update(List<ClosingSoon> closing, DateTimeOffset now, IReadOnlyCollection<string>? allowed = null)
     {
-        var changed = _group.Update(closing);
+        var changed = _group.Update(closing, now, allowed);
         if (_group.Items.Count == 0) { if (!_promptOpen) Close(); return; }
         if (changed) ShowGroup();
         else StartCountdown();
@@ -201,6 +202,7 @@ internal sealed class BlockedDialog : ChromeForm
             {
                 var send = AddButton("Send", FlatButton.Kind.Primary);
                 send.Click += async (_, _) => await AskAsync();
+                AddParentIsHere();
                 var cancel = AddButton("Cancel", FlatButton.Kind.Secondary);
                 cancel.Click += (_, _) => { _asking = false; Rebuild(); };
                 AcceptButton = send;
@@ -219,8 +221,7 @@ internal sealed class BlockedDialog : ChromeForm
             // During the countdown, OK means "fine, close it now" rather than waiting for the countdown to end.
             var ok = AddButton(!HasCountdown ? "OK" : Several ? "Close them" : "OK, close it", FlatButton.Kind.Secondary);
             ok.Click += async (_, _) => { if (HasCountdown) await CloseNowAsync(); Close(); };
-            var parent = AddButton("Parent is here", FlatButton.Kind.Secondary, Theme.Glyph.Lock);
-            parent.Click += async (_, _) => await ParentAllowAsync();
+            AddParentIsHere();
             var ask = AddButton("Ask a parent", FlatButton.Kind.Primary);
             ask.Click += async (_, _) => await AskAsync();
             AcceptButton = ask;
@@ -228,6 +229,12 @@ internal sealed class BlockedDialog : ChromeForm
 
         ClientSize = new Size(Px(DialogWidth), Math.Max(y, _badge.Bottom + Px(16)) + Px(8) + _strip.Height + _buttons.Height + Px(2));
         ResumeLayout();
+    }
+
+    private void AddParentIsHere()
+    {
+        var parent = AddButton("Parent is here", FlatButton.Kind.Secondary, Theme.Glyph.Lock);
+        parent.Click += async (_, _) => await ParentAllowAsync();
     }
 
     private FlatButton AddButton(string text, FlatButton.Kind kind, string? glyph = null)
@@ -380,7 +387,7 @@ internal sealed class BlockedDialog : ChromeForm
             var response = await PipeClient.SendAsync(new IpcRequest
             {
                 Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem,
-                RuleIds = chosen.Select(i => i.RuleId).ToList(), Minutes = minutes, Pin = prompt.Pin,
+                RuleIds = chosen.Select(i => i.RuleId).ToList(), Minutes = minutes, Pin = prompt.Pin, AfterItsTime = true,
             });
             if (response.Ok)
             {

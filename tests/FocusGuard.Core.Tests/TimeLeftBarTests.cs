@@ -24,6 +24,25 @@ public class TimeLeftBarTests
     }
 
     [Fact]
+    public void A_longer_notice_shows_again_with_five_minutes_left()
+    {
+        var game = Ends("Minecraft", 600);
+        Assert.Equal(new TimeLeftNotice("Minecraft closes in 10 minutes", true, false), At(0, null, game));
+        Assert.Null(At(20, null, game));
+        Assert.Equal(new TimeLeftNotice("Minecraft closes in 5 minutes", true, false), At(301, null, game));
+        Assert.Null(At(320, null, game));
+        Assert.True(At(530, null, game)!.Announce);
+    }
+
+    [Fact]
+    public void The_PC_locking_has_no_warning_in_between()
+    {
+        Assert.NotNull(At(0, Start.AddSeconds(600)));
+        Assert.Null(At(301, Start.AddSeconds(600)));
+        Assert.NotNull(At(530, Start.AddSeconds(600)));
+    }
+
+    [Fact]
     public void A_countdown_shows_all_the_way()
     {
         var game = Ends("Minecraft", 120, grace: true);

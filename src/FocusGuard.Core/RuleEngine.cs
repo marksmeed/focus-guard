@@ -619,21 +619,28 @@ public sealed class RuleEngine
     /// Null when it is blocked now, or stays allowed past the horizon. Used to warn before an app is closed.
     /// </summary>
     public DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, string? unlistedAppId = null) =>
-        AllowedUntil(rule, now, horizon, at => Evaluate(rule, at, now, unlistedAppId));
+        EndsSoon(rule, now, horizon, unlistedAppId)?.At;
+
+    /// <summary>The same, and whether it's a daily limit that ends it.</summary>
+    public (DateTimeOffset At, bool Limit)? EndsSoon(Rule? rule, DateTimeOffset now, TimeSpan horizon, string? unlistedAppId = null) =>
+        EndsSoon(rule, now, horizon, at => Evaluate(rule, at, now, unlistedAppId));
 
     /// <summary>The same as <see cref="AllowedUntil(Rule?, DateTimeOffset, TimeSpan, string?)"/>, for a website.</summary>
-    public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) =>
-        AllowedUntil(RuleForSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now),
+    public DateTimeOffset? SiteAllowedUntil(string host, DateTimeOffset now, TimeSpan horizon) => SiteEndsSoon(host, now, horizon)?.At;
+
+    public (DateTimeOffset At, bool Limit)? SiteEndsSoon(string host, DateTimeOffset now, TimeSpan horizon) =>
+        EndsSoon(RuleForSite(host) ?? ListRule(host)?.Rule, now, horizon, at => EvaluateSite(host, at, now),
             SiteLimitsOn(host).Where(l => LimitToday(l, now) is not null).Select(l => now.AddSeconds(Math.Max(LimitToday(l, now)!.Value * 60 - UsedSeconds(SiteLimit.UsageKey(l.Site), now), 0))));
 
     /// <param name="limitEnds">Other moments when today's time could be used up.</param>
-    private DateTimeOffset? AllowedUntil(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate, IEnumerable<DateTimeOffset>? limitEnds = null)
+    private (DateTimeOffset At, bool Limit)? EndsSoon(Rule? rule, DateTimeOffset now, TimeSpan horizon, Func<DateTimeOffset, Decision> evaluate, IEnumerable<DateTimeOffset>? limitEnds = null)
     {
         if (!evaluate(now).Allowed) return null;
         var limit = now + horizon;
 
         // Permission can only change when an override ends or a schedule window closes, so check just those moments.
-        var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).Concat((limitEnds ?? Array.Empty<DateTimeOffset>()).Where(t => t > now && t <= limit)).ToList();
+        var candidates = _state.Overrides.Where(o => o.Until > now && o.Until <= limit).Select(o => o.Until).ToList();
+        var limits = (limitEnds ?? Array.Empty<DateTimeOffset>()).Where(t => t > now && t <= limit).ToList();
         if (ScheduleOf(rule) is { Count: > 0 } windows)
             candidates.AddRange(WindowEnds(windows, now).Where(t => t > now && t <= limit));
         // Homework mode starting closes what isn't for homework, and ending it closes what is only for homework.
@@ -643,11 +650,11 @@ public sealed class RuleEngine
         {
             var left = todays * 60 - UsedSeconds(limited.Id, now);
             var end = now.AddSeconds(Math.Max(left, 0));
-            if (end <= limit) candidates.Add(end);
+            if (end <= limit) limits.Add(end);
         }
 
-        foreach (var t in candidates.Distinct().OrderBy(t => t))
-            if (!evaluate(t).Allowed) return t;
+        foreach (var t in candidates.Concat(limits).Distinct().OrderBy(t => t))
+            if (!evaluate(t).Allowed) return (t, !candidates.Contains(t));
         return null;
     }
 

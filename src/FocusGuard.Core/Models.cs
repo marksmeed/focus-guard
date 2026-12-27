@@ -266,6 +266,9 @@ public sealed record LimiterConfig
     /// <summary>Install beta versions on this PC too (see <see cref="Updates.BetaFeedUrl"/>). Off unless a parent turns it on.</summary>
     public bool BetaUpdates { get; init; }
 
+    /// <summary>How many minutes before an app or website closes the child is told (see <see cref="Core.ClosingNotice"/>).</summary>
+    public int ClosingNotice { get; init; } = Core.ClosingNotice.Default;
+
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
 
@@ -306,8 +309,8 @@ public sealed record LimiterConfig
 
     /// <summary>
     /// Have Windows itself refuse to open an app FocusGuard has closed, until it is allowed again (see <see cref="AppRules"/>).
-    /// Null until it has been chosen, which counts as off. A PC that gets beta versions has it turned on for it once
-    /// (see <see cref="AppRules.TurnsOnWithBeta"/>); after that only a parent changes it.
+    /// Null until it has been chosen, which counts as off. FocusGuard turns it on once for a PC where nobody has chosen
+    /// (see <see cref="AppRules.TurnsOnByItself"/>), and says so; after that only a parent changes it.
     /// </summary>
     public bool? StopAppsOpening { get; init; }
 

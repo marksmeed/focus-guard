@@ -68,7 +68,13 @@ $reply = Send @{ command = 'setEnabled'; enabled = $true }
 if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
 
 # ---- Off: closing only, as it always was
-Check 'a new install has the setting off' (-not (Send @{ command = 'status' }).status.stopAppsOpening)
+$on = $false; foreach ($try in 1..15) { $on = (Send @{ command = 'status' }).status.stopAppsOpening; if ($on) { break }; Start-Sleep 1 }
+Check 'a new install has the setting turned on for it' $on
+$said = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like 'Turned on by FocusGuard*' }
+Check 'a new install: Activity says FocusGuard turned it on, and where to turn it off' ("$(@($said)[0].detail)" -like '*Rules for apps*') "$(@($said)[0].detail)"
+$reply = Send @{ command = 'setAppRules'; enabled = $false }
+Start-Sleep 3
+Check "a parent's off is kept" (-not (Send @{ command = 'status' }).status.stopAppsOpening)
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check 'off: a blocked app is closed' (Wait-Closed $app 90)
 Start-Sleep 3
@@ -154,6 +160,14 @@ $took = Wait-Start $blocked 0 80
 Check "someone else's rules: FocusGuard takes its list away" ($took -ne '') $took
 Check "someone else's rules: the Parent panel says why" ((Note) -like '*rules of its own*') (Note)
 Check "someone else's rules: theirs are untouched" (Test-Path $theirs)
+# One of them refuses a program of FocusGuard's own: it is taken out again and the parent is told (more in own-rules.ps1).
+$onUs = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe\{11111111-2222-3333-4444-666666666666}'
+New-Item -Force $onUs | Out-Null
+Set-ItemProperty $onUs -Name Value -Value '<FilePathRule Id="11111111-2222-3333-4444-666666666666" Name="x" Description="" UserOrGroupSid="S-1-1-0" Action="Deny"><Conditions><FilePathCondition Path="%PROGRAMFILES%\FocusGuard\FocusGuard.Tray.exe" /></Conditions></FilePathRule>'
+$told = $null
+foreach ($try in 1..45) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' }; if ($told) { break }; Start-Sleep 2 }
+Check "a rule that refuses FocusGuard's own program: the parent is told" ($null -ne $told) "$(@($told)[0].detail)"
+Check "a rule that refuses FocusGuard's own program: it is taken out again" (-not (Test-Path $onUs))
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check "someone else's rules: a blocked app is still closed" (Wait-Closed $app 90)
 Remove-Item 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2' -Recurse -Force

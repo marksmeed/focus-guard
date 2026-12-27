@@ -45,6 +45,25 @@ public class GraceTrackerTests
     }
 
     [Fact]
+    public void AskingDuringTheWarningCountsOnceTheTimeIsUp()
+    {
+        var g = new GraceTracker();
+        var closes = T0.AddSeconds(30) + GraceTracker.RequestExtension;
+        Assert.Equal(closes, g.Check("mc", T0, T0.AddMinutes(-6), TimeSpan.FromMinutes(10)));
+        g.EndScan(T0);
+        // Asking again doesn't extend further.
+        Assert.Equal(closes, g.Check("mc", T0.AddSeconds(20), T0.AddSeconds(19), TimeSpan.FromMinutes(10)));
+    }
+
+    [Fact]
+    public void AskingBeforeOpeningSomethingThatIsNotAllowedGivesNoExtraTime()
+    {
+        var g = new GraceTracker();
+        Assert.Equal(T0.AddSeconds(30), g.Check("mc", T0, T0.AddMinutes(-6)));
+        Assert.Equal(T0.AddSeconds(30), new GraceTracker().Check("mc", T0, T0.AddMinutes(-11), TimeSpan.FromMinutes(10)));
+    }
+
+    [Fact]
     public void OldRequestDoesNotExtend()
     {
         var g = new GraceTracker();

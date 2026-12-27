@@ -331,14 +331,13 @@ public class AppRulesTests
     public void ASharedNameAloneDoesNotKeepAFileOffTheList(string path) => Assert.False(Never(path));
 
     [Fact]
-    public void APcThatGetsBetaVersionsHasItTurnedOnOnceUnlessAParentChose()
+    public void ItIsTurnedOnOnceUnlessAParentChose()
     {
-        Assert.False(new LimiterConfig().StopsAppsOpening);
-        Assert.False(AppRules.TurnsOnWithBeta(new LimiterConfig()));
-        Assert.True(AppRules.TurnsOnWithBeta(new LimiterConfig { BetaUpdates = true }));
-        Assert.False(new LimiterConfig { BetaUpdates = true }.StopsAppsOpening); // Not before it is turned on and said.
-        Assert.False(AppRules.TurnsOnWithBeta(new LimiterConfig { BetaUpdates = true, StopAppsOpening = false }));
-        Assert.False(AppRules.TurnsOnWithBeta(new LimiterConfig { BetaUpdates = true, StopAppsOpening = true }));
+        Assert.False(new LimiterConfig().StopsAppsOpening); // Not before it is turned on and said.
+        Assert.True(AppRules.TurnsOnByItself(new LimiterConfig()));
+        Assert.True(AppRules.TurnsOnByItself(new LimiterConfig { BetaUpdates = true }));
+        Assert.False(AppRules.TurnsOnByItself(new LimiterConfig { StopAppsOpening = false }));
+        Assert.False(AppRules.TurnsOnByItself(new LimiterConfig { StopAppsOpening = true }));
         Assert.True(new LimiterConfig { StopAppsOpening = true }.StopsAppsOpening);
     }
 
@@ -347,7 +346,8 @@ public class AppRulesTests
     {
         var options = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
         Assert.Null(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{}", options)!.StopAppsOpening);
-        Assert.False(AppRules.TurnsOnWithBeta(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{\"stopAppsOpening\":false,\"betaUpdates\":true}", options)!));
+        Assert.True(AppRules.TurnsOnByItself(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{}", options)!));
+        Assert.False(AppRules.TurnsOnByItself(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{\"stopAppsOpening\":false}", options)!));
         Assert.True(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{\"stopAppsOpening\":true}", options)!.StopsAppsOpening);
     }
 
