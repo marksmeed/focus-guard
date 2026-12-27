@@ -61,6 +61,7 @@ jobs:
           # A clean compatibility pass: FocusGuard set up, reached the relay, blocked an app, and was left in place.
           line=$(grep -a 'note finished' relay.log | tail -1)
           echo "$line"
+          echo "$line" | grep -q 'avInstalled=True' || { echo "${{ matrix.av }} did not actually install, so this is not a real compatibility test. Fix its installer URL/switches."; exit 1; }
           echo "$line" | grep -q 'fgSetup=True' || { echo "FocusGuard Setup did not complete beside ${{ matrix.av }}."; exit 1; }
           echo "$line" | grep -q 'blockedClosed=True' || { echo "Blocking an app did not work beside ${{ matrix.av }}."; exit 1; }
           echo "$line" | grep -q 'stillThere=True' || { echo "FocusGuard was removed/quarantined beside ${{ matrix.av }}."; exit 1; }

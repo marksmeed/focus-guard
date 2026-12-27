@@ -36,9 +36,12 @@ function Send([hashtable] $request) {
 # restart. These are read at install time; the first run reports what actually downloaded and installed, so the
 # exact URL and switches can be corrected without guessing from here.
 $software = @{
-    avast = @{ Name = 'Avast Free Antivirus'; Url = 'https://files.avast.com/iavs9x/avast_free_antivirus_setup_online.exe'; Args = '/silent /norestart'; Service = 'avast* aswbIDSAgent' }
-    avg   = @{ Name = 'AVG AntiVirus Free';   Url = 'https://files.avg.com/si/AVG_Antivirus_Free_Setup.exe';               Args = '/silent /norestart'; Service = 'avg* AVG*' }
-    eset  = @{ Name = 'ESET';                 Url = 'https://download.eset.com/com/eset/apps/home/eis/windows/latest/eis_nt64.exe'; Args = '--silent --accepteula'; Service = 'ekrn' }
+    avast = @{ Name = 'Avast Free Antivirus'; Urls = @('https://files.avast.com/iavs9x/avast_free_antivirus_setup_online.exe'); Args = '/silent /norestart'; Service = 'avast* aswbIDSAgent' }
+    avg   = @{ Name = 'AVG AntiVirus Free';   Urls = @(
+                  'https://bits.avcdn.net/productfamily_ANTIVIRUS/insttype_FREE/platform_WIN/installertype_ONLINE/build_RELEASE',
+                  'https://files.avast.com/iavs9x/avg_antivirus_free_setup_online.exe',
+                  'https://files.avast.com/iavs9x/avg_antivirus_free_setup.exe'); Args = '/silent /norestart'; Service = 'avg* AVG* avast*' }
+    eset  = @{ Name = 'ESET';                 Urls = @('https://download.eset.com/com/eset/apps/home/eis/windows/latest/eis_nt64.exe'); Args = '--silent --accepteula'; Service = 'ekrn' }
 }
 
 if ($Install) {
@@ -50,8 +53,15 @@ if ($Install) {
         $setup = "C:\OEM\av-setup.exe"
         $avInstalled = $false
         try {
-            Note "downloading $which"
-            Invoke-WebRequest $av.Url -OutFile $setup -UseBasicParsing -TimeoutSec 600
+            foreach ($url in $av.Urls) {
+                try {
+                    Note "downloading $which from $($url.Split('/')[2])"
+                    Invoke-WebRequest $url -OutFile $setup -UseBasicParsing -TimeoutSec 600
+                    if ((Get-Item $setup).Length -gt 1MB) { Note "got $which setup from $($url.Split('/')[2])"; break }
+                }
+                catch { Note "no $which from $($url.Split('/')[2]): $($_.Exception.Message)" }
+            }
+            if (-not (Test-Path $setup) -or (Get-Item $setup).Length -le 1MB) { throw "could not download $which from any known URL" }
             Note "running $which setup ($([math]::Round((Get-Item $setup).Length / 1MB)) MB)"
             $p = Start-Process $setup -ArgumentList $av.Args -PassThru -Wait
             Start-Sleep 30
