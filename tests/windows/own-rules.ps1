@@ -121,7 +121,7 @@ Check "back: they are out of the PC's own policy too" ($policy -notlike "*$byPat
 Check 'back: the other rules are still there' ($policy -like "*$others*" -and $policy -like "*$all*" -and (Applied $others) -and (Applied $all))
 Check 'back: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
 $told = $null
-foreach ($try in 1..15) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' }; if ($told) { break }; Start-Sleep 2 }
+foreach ($try in 1..15) { $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }; if ($told) { break }; Start-Sleep 2 }
 Check 'back: the parent is told what was removed, and that other rules remain' ("$(@($told)[-1].detail)" -like '*removed 2 app rules*' -and "$(@($told)[-1].detail)" -like '*Other app rules are still set*' -and "$(@($told)[-1].detail)" -notlike '*may put them back*') "$(@($told)[-1].detail)"
 
 # ---- Windows applies its policy afresh: they stay out
@@ -139,7 +139,9 @@ Check 'set again: taken out again' ($took -ne '') $took
 $took = Wait-Start $icon 0 120
 Check 'set again: the icon program starts' ($took -ne '') $took
 Show 'set again'
-$times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' }).Count
+$times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }).Count
+$heard = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like '*Windows refused to start FocusGuard.Tray.exe*' }
+Check 'when Windows itself reports refusing the icon program, the parent is told' ($null -ne $heard) "$(@($heard).Count) entries"
 Check 'set again: Activity has both times' ($times -ge 2) "$times entries"
 
 # ---- The service comes back after being ended

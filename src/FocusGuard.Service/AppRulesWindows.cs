@@ -123,11 +123,15 @@ internal static class AppRulesWindows
         return false;
     }
 
-    /// <summary>Returns when the key, a value or a key inside it has changed. 0 when it did.</summary>
-    public static int WaitForChange(RegistryKey key) => RegNotifyChangeKeyValue(key.Handle, true, 0x1 | 0x4 /* name, last set */, IntPtr.Zero, false);
+    /// <summary>
+    /// Asks Windows to set the signal at the next change to the key, a value or a key inside it. 0 when Windows took the
+    /// request. It holds for as long as the calling thread lives.
+    /// </summary>
+    public static int TellOfNextChange(RegistryKey key, EventWaitHandle signal) =>
+        RegNotifyChangeKeyValue(key.Handle, true, 0x1 | 0x4 /* name, last set */, signal.SafeWaitHandle, true);
 
     [System.Runtime.InteropServices.DllImport("advapi32.dll")]
-    private static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, IntPtr ev, bool async);
+    private static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, Microsoft.Win32.SafeHandles.SafeWaitHandle signal, bool async);
 
     /// <summary>Every app rule set on this PC itself or by a network it belongs to, as Windows keeps it. Not FocusGuard's own list.</summary>
     public static List<(string Kind, string Id, string Xml)> LocalRules(out int notRead)

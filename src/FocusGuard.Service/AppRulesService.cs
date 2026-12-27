@@ -264,18 +264,28 @@ public sealed class AppRulesService : BackgroundService
         _runtime.AppRulesNote = _identityDown && _written is not null ? AppRulesWords.ServiceDown : AppRulesWords.Working(_apps.All.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
     }
 
-    /// <summary>Waits for a change under Windows' policy keys. The rules' own key may not exist yet, so its parent is watched.</summary>
+    /// <summary>
+    /// Has a look made whenever something changes under Windows' policy keys. The rules' own key may not exist yet, so its
+    /// parent is watched. Windows is asked for the next change before the look for this one is called for, so nothing
+    /// written in between is missed.
+    /// </summary>
     private void WatchPolicy()
     {
+        using var changed = new AutoResetEvent(false);
         while (true)
         {
             try
             {
                 using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows",
                     Microsoft.Win32.RegistryKeyPermissionCheck.ReadSubTree, System.Security.AccessControl.RegistryRights.Notify | System.Security.AccessControl.RegistryRights.ReadKey);
-                if (key is null || AppRulesWindows.WaitForChange(key) != 0) { Thread.Sleep(5000); continue; }
-                _policyChanged = true;
-                Thread.Sleep(500); // Rules are written one after another: one look for the lot.
+                if (key is null) { Thread.Sleep(5000); continue; }
+                while (AppRulesWindows.TellOfNextChange(key, changed) == 0)
+                {
+                    Thread.Sleep(500); // Rules are written one after another: one look for the lot.
+                    _policyChanged = true;
+                    changed.WaitOne();
+                }
+                Thread.Sleep(5000);
             }
             catch (Exception ex)
             {
@@ -541,7 +551,7 @@ public sealed class AppRulesService : BackgroundService
         if (_apps.Find(path) is not { } app)
         {
             // One of FocusGuard's own: whatever the rules look like, Windows has just said it refuses it.
-            if (IsOwn(path) && !_runtime.InMaintenance(TrustedClock.Now))
+            if (IsOwn(path))
             {
                 _policyChanged = true;
                 _runtime.Alert("own-programs-start-refused", AppRulesWords.OwnRefusedTitle, AppRulesWords.OwnStartRefused(Path.GetFileName(path)), TimeSpan.FromHours(24));
