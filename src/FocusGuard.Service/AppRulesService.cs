@@ -108,7 +108,7 @@ public sealed class AppRulesService : BackgroundService
         _own.Look(now, ticks);
         if (AppRules.TurnsOnByItself(config))
         {
-            // Said in Activity, and saved as a choice, so turning beta versions off later doesn't change it unseen.
+            // Said in Activity, and saved as a choice, so it is only ever done once.
             _runtime.UpdateConfig(c => AppRules.TurnsOnByItself(c) ? c with { StopAppsOpening = true } : c);
             _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, AppRulesWords.Title, AppRulesWords.OnByItself));
             config = _runtime.Config;

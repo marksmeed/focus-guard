@@ -199,6 +199,7 @@ public sealed class OwnProgramRulesStandIn : BackgroundService
     {
         _own.Watch();
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(2));
+        var lastLogged = long.MinValue / 2;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -206,9 +207,14 @@ public sealed class OwnProgramRulesStandIn : BackgroundService
                 using var main = new System.ServiceProcess.ServiceController(_role.PartnerServiceName);
                 if (main.Status != System.ServiceProcess.ServiceControllerStatus.Running) _own.Look(TrustedClock.Now, Environment.TickCount64);
             }
-            catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception)
+            catch (Exception ex)
             {
-                _log.LogDebug(ex, "Could not see whether the main service runs");
+                // Whatever it is, the guard service must stay up: this is when it is alone.
+                if (Environment.TickCount64 - lastLogged > 60_000)
+                {
+                    lastLogged = Environment.TickCount64;
+                    _log.LogWarning(ex, "A look at this PC's app rules failed");
+                }
             }
         }
     }
