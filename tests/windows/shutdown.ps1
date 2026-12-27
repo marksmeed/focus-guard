@@ -40,13 +40,14 @@ if ($Install) {
     return
 }
 
-$ways = @(@('restart', '/r'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('off', '/s'))
+$ways = @(@('restart', '/r /t 0'), @('fast', '/s /hybrid /t 0'), @('hibernate', '/h'), @('hibernate', '/h'), @('fast', '/s /hybrid /t 0'), @('off', '/s /t 0'))
 while ($true) {
     $round = [int](Get-Content $state)
     foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
-    Note "back $round"
+    Note "back $round, $(Get-Content C:\OEM\off.log -ErrorAction SilentlyContinue)"
+    if ($round -le 1) { Note "$((powercfg /a) -join ' ' -replace '\s+', ' ') $((reg query 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power') -join ' ' -replace '\s+', ' ')" }
     # What Windows and FocusGuard wrote around the last time it went off.
-    foreach ($query in @{ LogName = 'System'; Id = 1074, 109, 42, 107, 6006, 6005, 187, 27, 7031, 7034, 7043 }, @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' }) {
+    foreach ($query in @{ LogName = 'System'; Id = 1074, 109, 42, 107, 6006, 6005, 187, 27, 29, 41, 7031, 7034, 7043 }, @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' }) {
         $query.StartTime = (Get-Date).AddMinutes(-4)
         Get-WinEvent -FilterHashtable $query -ErrorAction SilentlyContinue | Sort-Object TimeCreated | Select-Object -Last 14 | ForEach-Object {
             $text = $_.Message -replace '\s+', ' '
@@ -57,7 +58,9 @@ while ($true) {
     Start-Sleep 45
     Set-Content $state ($round + 1)
     Note "going $($ways[$round][0])"
-    Start-Process shutdown -ArgumentList "$($ways[$round][1]) /t 0" -Wait
+    # In the session of the person who is signed in, as from the Start menu.
+    schtasks /create /tn FgOff /tr "cmd /c shutdown $($ways[$round][1]) > C:\OEM\off.log 2>&1" /sc once /st 00:00 /ru (Get-CimInstance Win32_ComputerSystem).UserName /it /f | Out-Null
+    schtasks /run /tn FgOff | Out-Null
     # With fast startup this program sleeps too, and carries on here.
     Start-Sleep 100
 }
