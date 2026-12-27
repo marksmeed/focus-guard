@@ -314,7 +314,10 @@ function activityItems() {
 }
 function tappedAlert() {
   const alert = tapped && alerts.find(a => a.at === tapped && a.pc === pc.id);
-  return alert && h('section', { class: 'card warn', 'data-key': 'tapped' }, h('h2', {}, alert.title ?? 'FocusGuard'), alert.body && h('p', {}, alert.body),
+  if (!alert) return null;
+  const about = closedIn(alert);
+  return h('section', { class: 'card warn', 'data-key': 'tapped' }, h('h2', {}, alert.title ?? 'FocusGuard'), alert.body && h('p', {}, alert.body),
+    about.length > 0 && h('button', { class: 'secondary', 'data-key': 'tapped-allow', onclick: () => allowClosed(about) }, about.length === 1 ? `Allow ${about[0].name}…` : 'Allow some of these…'),
     h('p', { class: 'small-print' }, `Notification from ${day(alert.at) === 'Today' ? 'today' : day(alert.at)} at ${time(alert.at)}`));
 }
 
@@ -641,7 +644,10 @@ function timeline(items, empty, review) {
   if (!items.length) return h('p', { class: 'quiet' }, empty);
   return h('ol', { class: 'timeline' }, items.map(i => {
     const [glyph, words] = WHAT[i.kind] ?? ['clock', () => i.name];
-    return h('li', { class: i.kind }, icon(glyph), h('div', {}, h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail),
+    const said = [h('b', {}, words(i)), h('time', {}, time(i.at)), i.detail && h('span', {}, i.detail)];
+    // Anything that was closed opens the choice to allow it.
+    if (wasClosed(i)) return h('li', { class: i.kind }, icon(glyph), h('button', { class: 'closed', 'data-key': `closed-${i.at}-${i.name}`, 'aria-haspopup': 'dialog', onclick: () => allowClosed([i]) }, said, icon('chevron', 'end')));
+    return h('li', { class: i.kind }, icon(glyph), h('div', {}, said,
       review && isWaiting(i) && h('button', { class: 'review', 'data-key': `review-${i.at}`, onclick: () => show('requests') }, 'Review request', icon('chevron', 'end')),
       review && i.undo && h('button', { class: 'review', 'data-key': `undo-${i.undo}`, 'aria-label': i.notThis ? `${i.name}: ${i.notThis}` : `Undo: ${i.name}`, onclick: busy(() => undo(i)) }, i.notThis ?? 'Undo')));
   }));
@@ -756,6 +762,71 @@ function bar(part) {
 }
 
 /** The PC only lists websites while its website rules are on. */
+// ---------- Allowing something that was closed ----------
+
+const COULD_NOT_CLOSE = /^FocusGuard tried to close it but was stopped/;
+const wasClosed = i => i.kind === 'Blocked' || (i.kind === 'Alert' && COULD_NOT_CLOSE.test(i.detail ?? ''));
+
+/** What the tapped alert says couldn't be closed. The PC sends those lines just before the alert. */
+function closedIn(alert) {
+  const single = i => alert.title?.startsWith(`${i.name} on `) && COULD_NOT_CLOSE.test(alert.body ?? '');
+  const several = i => / apps stayed open on /.test(alert.title ?? '') && Math.abs(alert.at - new Date(i.at)) < 15 * 60_000;
+  const found = (pc.data.activity?.items ?? []).filter(i => i.kind === 'Alert' && wasClosed(i) && (single(i) || several(i)));
+  return found.filter((i, at) => found.findIndex(o => o.name === i.name) === at);
+}
+
+/** What to unlock for something that was closed, or null when that isn't certain. It must never be a guess that opens something else. */
+function toUnlock(i) {
+  if (i.open || now()?.enabled === false) return { name: i.name, open: true, ids: [] };
+  if (i.rule) return { name: i.name, ids: [i.rule] };
+  // A PC before 0.9.9 only sends the name.
+  const site = /Websites page$/.test(i.detail ?? ''), name = i.name.toLowerCase();
+  const rules = (pc.data.apps?.rules ?? []).filter(r => (r.kind === 'Site') === site && r.name.toLowerCase() === name);
+  if (rules.length) return rules.length === 1 || (rules[0].same && rules.every(r => r.same === rules[0].same)) ? { name: i.name, ids: rules.map(r => r.id) } : null;
+  if (site) return /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(name) ? { name: i.name, ids: [`site:${name}`] } : null;
+  const files = new Set((pc.data.apps?.apps ?? []).filter(a => a.isNew).map(a => a.exe.toLowerCase()).filter(exe => exe.replace(/\.exe$/, '') === name));
+  return files.size === 1 ? { name: i.name, ids: [`${UNLISTED}:${[...files][0]}`] } : null;
+}
+
+/** Asks how long to allow what was closed. Several each have a tick of their own, and none is ticked for the parent. */
+function allowClosed(items, mins = minutes, ticked = new Set()) {
+  const found = items.map(toUnlock).filter(Boolean), closed = found.filter(f => !f.open);
+  const name = items.length === 1 ? items[0].name : 'these apps';
+  if (!closed.length) {
+    if (found.length) return sheet(`Allow ${name}?`, h('p', {}, `${items.length === 1 ? `${name} isn’t` : 'They aren’t'} blocked on ${pcName()} any more, so there’s nothing to allow.`));
+    return sheet(`Allow ${name}?`, [h('p', {}, `${pcName()} doesn’t say exactly which one this was. You can pick it from the list.`),
+      h('button', { class: 'primary', onclick: chooseUnlock }, 'Choose from the list')]);
+  }
+  const several = items.length > 1, chosen = () => several ? closed.filter(f => ticked.has(f.name)) : closed;
+  const body = h('div', { class: 'allow' });
+  const allow = busy(async () => {
+    const yes = chosen(), ids = yes.flatMap(f => f.ids);
+    if (!yes.length) return toast('Tick at least one.', true);
+    closeSheet();
+    const done = `${yes.length === 1 ? yes[0].name : `${yes.length} apps`} allowed until ${until(mins)}.`;
+    if (ids.length === 1) await start('UnlockItem', mins, ids[0], done);
+    else await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(mins), rule: ids[0], rules: ids }, done);
+  });
+  const chip = (on, label, name, key, onclick) => h('button', { class: on ? 'chip on' : 'chip', 'aria-pressed': String(on), 'aria-label': name, 'data-key': key, onclick }, label);
+  const fill = () => {
+    const other = !DURATIONS.some(([d]) => d === mins), focused = document.activeElement?.dataset?.key;
+    const already = !several && now()?.unlocks?.find(u => closed[0].ids.includes(u.rule) || u.name === closed[0].name);
+    body.replaceChildren(...[
+      already && h('p', {}, `It’s allowed until ${endTime(already.until)}. A new time replaces that.`),
+      several && h('ul', { class: 'ticks', 'aria-label': 'Allow these' }, closed.map(f => h('li', {}, h('label', {},
+        h('input', { type: 'checkbox', checked: ticked.has(f.name), 'data-key': `allow-tick-${f.name}`, onchange: e => { if (e.target.checked) ticked.add(f.name); else ticked.delete(f.name); } }), h('span', {}, f.name))))),
+      several && closed.length < items.length && h('p', { class: 'quiet' }, 'The others are under “Unlock” on Home, if they’re still blocked.'),
+      h('fieldset', { class: 'chips' }, h('legend', {}, 'How long to allow'),
+        DURATIONS.map(([d, label]) => chip(d === mins, label, long(d), `allow-${d}`, () => { mins = d; fill(); })),
+        chip(other, other ? short(mins) : 'Other…', other ? `Another time, now ${long(mins)}` : 'Another time', 'allow-other', () => askMinutes(mins, value => allowClosed(items, value, ticked)))),
+      h('button', { class: 'primary', 'data-key': 'allow-closed', onclick: allow }, `Allow ${several ? 'ticked ' : ''}${mins === ALL_DAY ? 'until midnight' : `for ${short(mins)}`}`),
+    ].filter(Boolean));
+    if (focused) body.querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus();
+  };
+  fill();
+  sheet(`Allow ${name}?`, [items.length === 1 && h('p', { class: 'quiet' }, `On ${pcName()}`), body]);
+}
+
 const sitesToo = () => !!pc.data.apps?.rules.some(r => r.kind === 'Site');
 
 function chooseUnlock() {

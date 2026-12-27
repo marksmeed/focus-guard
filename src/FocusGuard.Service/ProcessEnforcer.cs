@@ -396,7 +396,7 @@ public sealed class ProcessEnforcer : BackgroundService
 
     private readonly CloseRefusals _refusals = new();
     /// <summary>Apps that couldn't be closed in this scan, for one look at why.</summary>
-    private readonly List<(string Name, int Error)> _toTell = new();
+    private readonly List<(string Name, string RuleId, int Error)> _toTell = new();
 
     /// <summary>Tells the parent about them together. In the background: Windows' logs can take a while to read, and other apps still need closing.</summary>
     private void TellRefused()
@@ -407,7 +407,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _ = Task.Run(() =>
         {
             var why = _runtime.WhyStopped();
-            foreach (var (name, error) in apps) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert(why, error), TimeSpan.FromHours(1));
+            foreach (var (name, ruleId, error) in apps) _runtime.Alert("cant-close|" + name, name, AppReport.CannotCloseAlert(why, error), TimeSpan.FromHours(1), ruleId);
         });
     }
 
@@ -421,11 +421,11 @@ public sealed class ProcessEnforcer : BackgroundService
     /// if the tries keep coming, because another program is stopping the close. For a program nobody could close (one Windows
     /// protects, or one already ending) the Activity note still goes, but not the phone alert, since that is nobody's doing.
     /// </summary>
-    private CloseRefusals.Refusal NoteRefused(int processId, string name, DateTimeOffset now, bool canAlert, int error)
+    private CloseRefusals.Refusal NoteRefused(int processId, string name, string ruleId, DateTimeOffset now, bool canAlert, int error)
     {
         var refusal = _refusals.Refused(processId, name, now, canAlert);
-        if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose));
-        if (refusal.Alert) _toTell.Add((name, error));
+        if (refusal.Note) _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, AppReport.CouldNotClose) { RuleId = ruleId });
+        if (refusal.Alert) _toTell.Add((name, ruleId, error));
         return refusal;
     }
 
@@ -449,6 +449,7 @@ public sealed class ProcessEnforcer : BackgroundService
     private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false, string? refuse = null)
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
+        var ruleId = decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath);
         // Before closing, so it counts even when something stops the close.
         // A program that runs as part of a package from the Store is judged by Windows another way, wherever its file is,
         // so it isn't handed over.
@@ -472,7 +473,7 @@ public sealed class ProcessEnforcer : BackgroundService
             // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
             _refusedNow.Add(process.Id);
             var canClose = !NativeMethods.CannotBeClosedByAnyone(process.Id);
-            var refusal = NoteRefused(process.Id, name, now, canAlert: canClose, ex.NativeErrorCode);
+            var refusal = NoteRefused(process.Id, name, ruleId, now, canAlert: canClose, ex.NativeErrorCode);
             // Asking the app to close its own window can work even while something else is stopping FocusGuard from closing
             // it, so have the tray in that session try it. Only for an app that could be closed, and never a quiet helper.
             if (!quiet && canClose && _blockingOn)
@@ -482,7 +483,7 @@ public sealed class ProcessEnforcer : BackgroundService
                         .Add(new CloseNormally(process.Id, started.ToFileTimeUtc(), name, _refusals.ClosePhase(process.Id)));
                 // Once it has refused long enough, cover that person's screen so the blocked app can't just be kept open.
                 if (refusal.Cover && !_stuckNow.ContainsKey(process.SessionId))
-                    _stuckNow[process.SessionId] = new LimiterRuntime.StuckSession(name, decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath), Environment.TickCount64);
+                    _stuckNow[process.SessionId] = new LimiterRuntime.StuckSession(name, ruleId, Environment.TickCount64);
             }
             return; // Windows refused; try again next scan.
         }
@@ -490,9 +491,8 @@ public sealed class ProcessEnforcer : BackgroundService
         if (_lastLogged.TryGetValue(name, out var last) && now - last < RepeatLogWindow) return;
         _lastLogged[name] = now;
 
-        _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt,
-            decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath)) { Quiet = quiet });
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason));
+        _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt, ruleId) { Quiet = quiet });
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason) { RuleId = ruleId });
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }
 
