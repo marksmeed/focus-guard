@@ -134,15 +134,21 @@ Check 'policy applied afresh: the other program is still refused' ((Try-Start $o
 
 # ---- Set again while FocusGuard runs
 Set-Rules
-$took = Wait-Gone $byPath, $byPrint 60
-Check 'set again: taken out again' ($took -ne '') $took
-$took = Wait-Start $icon 0 120
+# Windows applies newly set rules a moment after the command returns, so the wait is for FocusGuard's word that it took them out.
+$clock = [Diagnostics.Stopwatch]::StartNew(); $times = 0
+while ($clock.Elapsed.TotalSeconds -lt 60) {
+    $times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }).Count
+    if ($times -ge 2) { break }
+    Start-Sleep -Milliseconds 500
+}
+Check 'set again: taken out again, and Activity has both times' ($times -ge 2) "$times entries after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+$took = Wait-Gone $byPath, $byPrint 10
+Check 'set again: they are gone' ($took -ne '' -and (Policy) -notlike "*$byPath*") $took
+$took = Wait-Start $icon 0 30
 Check 'set again: the icon program starts' ($took -ne '') $took
 Show 'set again'
-$times = @((Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }).Count
 $heard = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like '*Windows refused to start FocusGuard.Tray.exe*' }
 Check 'when Windows itself reports refusing the icon program, the parent is told' ($null -ne $heard) "$(@($heard).Count) entries"
-Check 'set again: Activity has both times' ($times -ge 2) "$times entries"
 
 # ---- The service comes back after being ended
 Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId -Force -ErrorAction SilentlyContinue
