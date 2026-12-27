@@ -100,6 +100,7 @@ try {
     await page.click('button[data-key=refuse-account]');
     for (let i = 0; i < 40 && await answer() === 'Waiting'; i++) await wait(500);
     check('The phone can turn it down', await answer() === 'Refused' && !(await ask({ ...make, code: id })).ok && !administrators().includes('Mum'));
+    await page.waitForSelector('button[data-key=allow-account]', { state: 'detached' }); // The next one has the same button.
     made = await ask(make);
     await page.click('button[data-key=allow-account]');
     await pinSheet();
