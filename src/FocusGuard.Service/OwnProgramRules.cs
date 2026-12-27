@@ -132,12 +132,18 @@ internal sealed class OwnProgramRules
                 var forGood = LocalPolicy.Remove(refusing.Select(r => (r.Kind, r.Id)).ToList(), out var fromPolicy, out var failure);
                 if (failure is not null) _log.LogWarning(failure, "This PC's own policy couldn't be changed");
                 else _log.LogWarning("App rules that refused FocusGuard's own programs were removed: {Count} found, {InPolicy} of them in the PC's own policy", refusing.Count, fromPolicy);
-                // Said only once they are seen to be gone.
+                // Said only once they are seen to be gone. Windows may be writing its rules afresh at this moment, and a read
+                // then can come back empty, so they are read twice with a pause and must be missing both times.
+                bool StillThere(List<(string Kind, string Id, string Xml)> read) => read.Any(r => refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id));
                 var after = AppRulesWindows.LocalRules(out _);
-                if (!after.Any(r => refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id)))
+                Thread.Sleep(1000);
+                var again = AppRulesWindows.LocalRules(out _);
+                if (!StillThere(after) && !StillThere(again))
                 {
                     _ownRefused = false;
-                    var words = AppRulesWords.OwnRemoved(refusing.Count, forGood, othersLeft: after.Count > 0);
+                    // The other rules were never touched: they count as left if they were there before or are there now.
+                    var othersLeft = rules.Count > refusing.Count || after.Count > 0 || again.Count > 0;
+                    var words = AppRulesWords.OwnRemoved(refusing.Count, forGood, othersLeft);
                     // The phone hears of it once a day; Activity has every time.
                     if (!_runtime.Alert("own-programs-removed", AppRulesWords.OwnRefusedTitle, words, TimeSpan.FromHours(24)))
                         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Alert, AppRulesWords.OwnRefusedTitle, words));
