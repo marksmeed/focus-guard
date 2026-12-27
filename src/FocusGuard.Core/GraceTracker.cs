@@ -14,6 +14,8 @@ public sealed class GraceTracker
     private sealed class Grace
     {
         public DateTimeOffset Start;
+        /// <summary>Asking since then gives the extension.</summary>
+        public DateTimeOffset AskedFrom;
         public DateTimeOffset Deadline;
         public bool Extended;
         public bool SeenThisScan;
@@ -22,19 +24,21 @@ public sealed class GraceTracker
     private readonly Dictionary<string, Grace> _active = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _used = new(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Until then, no new countdowns are given (e.g. after FocusGuard was stopped without closing properly).</summary>
+    public DateTimeOffset NoGraceUntil { get; set; } = DateTimeOffset.MinValue;
+
     /// <summary>
     /// Called for each running app the rules don't allow. Returns the time it will be closed, or null to close it now.
     /// <paramref name="latestRequestAt"/> is when the child last asked for more time for this app, if ever.
     /// </summary>
-    /// <summary>Until then, no new countdowns are given (e.g. after FocusGuard was stopped without closing properly).</summary>
-    public DateTimeOffset NoGraceUntil { get; set; } = DateTimeOffset.MinValue;
-
-    public DateTimeOffset? Check(string key, DateTimeOffset now, DateTimeOffset? latestRequestAt)
+    /// <param name="warnedFor">How long the child had been warned that its time was ending, for an app that was allowed until
+    /// now. Asking then counts as well: a parent may still be about to answer. Null for an app opened when it wasn't allowed.</param>
+    public DateTimeOffset? Check(string key, DateTimeOffset now, DateTimeOffset? latestRequestAt, TimeSpan? warnedFor = null)
     {
         if (_active.TryGetValue(key, out var grace))
         {
             grace.SeenThisScan = true;
-            if (!grace.Extended && latestRequestAt is { } asked && asked >= grace.Start && asked <= grace.Deadline)
+            if (!grace.Extended && latestRequestAt is { } asked && asked >= grace.AskedFrom && asked <= grace.Deadline)
             {
                 grace.Extended = true;
                 grace.Deadline = grace.Start + GraceTime + RequestExtension;
@@ -46,8 +50,11 @@ public sealed class GraceTracker
         }
         if (_used.TryGetValue(key, out var used) && now - used < Cooldown) return null;
         if (now < NoGraceUntil) return null;
-        _active[key] = new Grace { Start = now, Deadline = now + GraceTime, SeenThisScan = true };
-        return now + GraceTime;
+        var from = now - (warnedFor ?? TimeSpan.Zero);
+        var already = latestRequestAt >= from && latestRequestAt <= now;
+        var deadline = now + GraceTime + (already ? RequestExtension : TimeSpan.Zero);
+        _active[key] = new Grace { Start = now, AskedFrom = from, Deadline = deadline, Extended = already, SeenThisScan = true };
+        return deadline;
     }
 
     /// <summary>

@@ -459,6 +459,7 @@ public sealed class LimiterRuntime
             }
             PruneExpired(now);
             var engine = new RuleEngine(_config, _state, RulesZone(_config), _siteLists);
+            _siteWatch.Notice = ClosingNotice.Time(_config);
             scan = _siteWatch.Check(engine, hosts, now, LatestRequestAt, (id, name) => WantsCloseNow(id, name, now));
             _sitesClosingSoon = scan.ClosingSoon;
             _siteGroupsInUse = scan.GroupsInUse;
@@ -958,6 +959,21 @@ public sealed class LimiterRuntime
     public void SetClosingSoon(List<ClosingSoon> items)
     {
         lock (_gate) _closingSoon = items;
+    }
+
+    /// <summary>The time zone the rules go by.</summary>
+    public TimeZoneInfo Zone { get { lock (_gate) return RulesZone(_config); } }
+
+    /// <summary>
+    /// When something open now closes, or the account locks, if the child has been warned about it. Null when a daily limit is what closes it: that
+    /// time waits while a parent allows it, so nothing of it is lost.
+    /// </summary>
+    public DateTimeOffset? OpenUntil(string ruleId, DateTimeOffset now)
+    {
+        if (ruleId == PcHours.RuleId) return CreateEngine(now).PcAllowedUntil(now, TimeSpan.FromMinutes(ClosingNotice.Choices[^1]));
+        lock (_gate)
+            return _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new())
+                .Where(c => c is { Grace: false, Limit: false } && c.At > now && string.Equals(c.RuleId, ruleId, StringComparison.OrdinalIgnoreCase)).Max(c => (DateTimeOffset?)c.At);
     }
 
     /// <summary>Adds programs found in the Start menu and Store apps to the list.</summary>
@@ -2091,6 +2107,7 @@ public sealed class LimiterRuntime
                 SearchWordsOn = _config.SearchWordsOn,
                 BrowserGamesOff = _config.BrowserGamesOff,
                 SafeSearchOn = _config.SafeSearchOn,
+                ClosingNotice = (int)ClosingNotice.Time(_config).TotalMinutes,
                 NoAiAnswersOn = _config.NoAiAnswersOn,
                 NoAiAnswersReady = NoAiAnswers.Extension is not null,
                 NoAiAnswersWaiting = NoAiAnswersWaiting,
