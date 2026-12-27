@@ -202,6 +202,9 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, "Parent PIN", "Works at this PC again, because no phone is connected"));
     }
 
+    public void FirstPhoneRemoved() =>
+        _runtime.UpdateConfig(c => c with { FirstPhoneRemovedAt = ParentAccounts.DateOf(c.ParentAccount, TrustedClock.Now, TrustedClock.Confirmed) });
+
     private void NoteHadPhone()
     {
         if (!_runtime.Config.HadPhone && _link.Phones.Count > 0) _runtime.UpdateConfig(c => c with { HadPhone = true });

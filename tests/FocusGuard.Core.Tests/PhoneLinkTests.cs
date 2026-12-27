@@ -276,6 +276,27 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task Taking_away_the_phone_connected_first_is_noted_whoever_does_it()
+    {
+        var first = await ConnectAsync("First");
+        var second = await ConnectAsync("Second");
+        var third = await ConnectAsync("Third");
+        third.Send(new { @do = "removePhone", phone = second.Id, id = "a" });
+        await _link.StepAsync(default);
+        Assert.Equal(0, _host.FirstRemoved); // The first one can still be asked.
+        third.Send(new { @do = "removePhone", phone = first.Id, id = "b" });
+        await _link.StepAsync(default);
+        Assert.Equal(1, _host.FirstRemoved);
+        third.Send(new { @do = "removePhone", phone = third.Id, id = "c" }); // By itself.
+        await _link.StepAsync(default);
+        Assert.Empty(_link.Phones);
+        Assert.Equal(1, _host.FirstRemoved);
+        var next = await ConnectAsync();
+        _link.Remove(next.Id); // At the PC.
+        Assert.Equal(2, _host.FirstRemoved);
+    }
+
+    [Fact]
     public async Task A_phone_that_leaves_is_forgotten()
     {
         var phone = await ConnectAsync();
@@ -1112,6 +1133,8 @@ public class PhoneLinkTests
         public readonly SemaphoreSlim Checks = new(0);
         public void CheckNow() { CheckNotLocked(); Checks.Release(); }
         public readonly List<string> Noted = new();
+        public int FirstRemoved;
+        public void FirstPhoneRemoved() { CheckNotLocked(); FirstRemoved++; }
         public DateTimeOffset? HeardTime;
         public void RelayTime(DateTimeOffset time) => HeardTime = time;
         public void PhoneChanged(string phoneName, string what) { CheckNotLocked(); Noted.Add($"{phoneName}: {what}"); }

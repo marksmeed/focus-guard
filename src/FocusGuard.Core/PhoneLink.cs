@@ -34,6 +34,8 @@ public interface IPhoneHost
     SelfCheckInfo? SelfCheck => null;
     /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
     void PhoneChanged(string phoneName, string what);
+    /// <summary>The phone connected first is being removed, at the PC or by another phone (<see cref="LimiterConfig.FirstPhoneRemovedAt"/>).</summary>
+    void FirstPhoneRemoved() { }
     PhoneLinkData LoadLink();
     void SaveLink(PhoneLinkData data);
     void Log(string message, Exception? error = null);
@@ -176,8 +178,11 @@ public sealed class PhoneLink
     }
 
     /// <summary>Forgets a phone and its keys straight away; the relay is told at the next step.</summary>
-    public bool Remove(string phoneId)
+    /// <param name="itself">The phone asked for it, so nobody else took it away.</param>
+    public bool Remove(string phoneId, bool itself = false)
     {
+        // Noted first, so nothing can come between the two.
+        if (!itself && Phones.FirstOrDefault()?.Id == phoneId) _host.FirstPhoneRemoved();
         PairedPhone? phone;
         lock (_gate)
         {
@@ -442,7 +447,7 @@ public sealed class PhoneLink
                 catch (InvalidOperationException ex) { return new PhoneResult(c.Id, false, ex.Message); }
 
             case "removePhone":
-                return c.Phone is not null && Remove(c.Phone) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
+                return c.Phone is not null && Remove(c.Phone, itself: c.Phone == phone.Id) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
 
             case IpcCommands.MakeReport:
                 MakeReport(phone.Id, c.Id);

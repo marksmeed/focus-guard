@@ -344,7 +344,7 @@ public sealed record LimiterConfig
     /// <summary>When the parent email and the memorable word were last changed. Null when that was before this was kept.</summary>
     public DateTimeOffset? EmailChangedAt { get; init; }
     public DateTimeOffset? WordChangedAt { get; init; }
-    /// <summary>When the phone connected first was last removed at the PC. Null when none was.</summary>
+    /// <summary>When the phone connected first was last removed, at the PC or by another phone. Null when none was.</summary>
     public DateTimeOffset? FirstPhoneRemovedAt { get; init; }
 }
 
