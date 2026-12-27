@@ -38,13 +38,13 @@ if ($Install) {
     return
 }
 
-$ways = @(@('restart', '/r'), @('off', '/s'), @('off', '/s'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('restart', '/r'))
+$ways = @(@('restart', '/r'), @('off', '/s'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('restart', '/r'))
 while ($true) {
     $round = [int](Get-Content $state)
     foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
     Note "back $round"
     # What Windows and FocusGuard wrote around the last time it went off.
-    foreach ($query in @{ LogName = 'System'; Id = 1074, 109, 42, 107, 6006, 6005, 187, 7031, 7034, 7043 }, @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' }) {
+    foreach ($query in @{ LogName = 'System'; Id = 1074, 109, 42, 107, 6006, 6005, 187, 27, 7031, 7034, 7043 }, @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' }) {
         $query.StartTime = (Get-Date).AddMinutes(-4)
         Get-WinEvent -FilterHashtable $query -ErrorAction SilentlyContinue | Sort-Object TimeCreated | Select-Object -Last 14 | ForEach-Object {
             $text = $_.Message -replace '\s+', ' '

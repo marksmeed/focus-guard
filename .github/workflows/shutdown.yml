@@ -32,10 +32,11 @@ jobs:
           printf 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\OEM\\shutdown.ps1 -Install\r\n' > vm/oem/install.bat
           df -h / /mnt; ls -l /dev/kvm; free -g
       - name: Install Windows, then restart it and turn it off
-        run: |
+        run: | # Fast startup needs hibernation (S4), which this container leaves out.
           node tests/e2e/fake-relay.mjs run vm/oem > relay.log 2>&1 &
           sudo mkdir -p /mnt/windows
           docker run -d --name windows --restart always -e VERSION=10 -e DISK_SIZE=40G -e RAM_SIZE=6G -e CPU_CORES=3 \
+            -e ARGUMENTS='-global ICH9-LPC.disable_s3=0 -global ICH9-LPC.disable_s4=0' \
             --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -v /mnt/windows:/storage -v "$PWD/vm/oem:/oem" dockurr/windows
           sudo tc qdisc add dev docker0 root netem delay 40ms # As far away as a real server.
           for i in $(seq 480); do
