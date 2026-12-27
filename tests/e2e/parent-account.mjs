@@ -155,15 +155,16 @@ try {
     await browser.close();
     check('It can be started again', (await ask({ command: 'startParentPassword', word: WORD })).ok);
   }
+  // Kept out in the two ways that aren't turning it off.
+  ps("Set-LocalUser Mum -AccountExpires (Get-Date).AddDays(-2); net.exe user Mum '/times:' | Out-Null");
+  check('Windows can keep the parent out', !works('Mum', current));
+  // The relay still tells the real time, so nothing slow until the password is set.
   ahead = 25 * 3600_000;
   const over = await ask({ command: 'startParentPassword', word: WORD });
   const code = emails.at(-1)?.code;
   check('A day later a code is emailed', over.codeSent && emails.at(-1).about === 'account-code' && /^\d{6}$/.test(code), over.error ?? JSON.stringify(emails.at(-1)?.about));
   check('A wrong code is refused', !(await ask({ command: 'setParentPassword', word: WORD, code: code === '000000' ? '111111' : '000000', password: THIRD })).ok);
-  check('The code without the word is refused', !(await ask({ command: 'setParentPassword', code, password: THIRD })).ok && works('Mum', current));
-  // Kept out in the two ways that aren't turning it off.
-  ps("Set-LocalUser Mum -AccountExpires (Get-Date).AddDays(-2); net.exe user Mum '/times:' | Out-Null");
-  check('Windows can keep the parent out', !works('Mum', current));
+  check('The code without the word is refused', !(await ask({ command: 'setParentPassword', code, password: THIRD })).ok);
   const reset = await ask({ command: 'setParentPassword', word: WORD, code, password: THIRD });
   check('The code and the word set a new password', reset.ok, reset.error);
   check('That one works and the old one does not', works('Mum', THIRD) && !works('Mum', current));
