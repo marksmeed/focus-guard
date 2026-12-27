@@ -32,10 +32,10 @@ public static class AppRules
     };
 
     /// <summary>
-    /// True when the setting should be turned on for this PC without a parent doing it: it gets beta versions, and nobody
-    /// has chosen yet. A parent's off is never changed.
+    /// True when the setting should be turned on for this PC without a parent doing it: nobody has chosen yet. That is
+    /// a new install, and a PC that had an earlier version. A parent's off is never changed.
     /// </summary>
-    public static bool TurnsOnWithBeta(LimiterConfig config) => config.BetaUpdates && config.StopAppsOpening is null;
+    public static bool TurnsOnByItself(LimiterConfig config) => config.StopAppsOpening is null;
 
     /// <summary>True for the account of a person on this PC or at their work or school, the only kind a list may name.</summary>
     public static bool IsPersonSid(string? sid) =>

@@ -68,7 +68,13 @@ $reply = Send @{ command = 'setEnabled'; enabled = $true }
 if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
 
 # ---- Off: closing only, as it always was
-Check 'a new install has the setting off' (-not (Send @{ command = 'status' }).status.stopAppsOpening)
+$on = $false; foreach ($try in 1..15) { $on = (Send @{ command = 'status' }).status.stopAppsOpening; if ($on) { break }; Start-Sleep 1 }
+Check 'a new install has the setting turned on for it' $on
+$said = (Send @{ command = 'activity' }).activity | Where-Object { $_.detail -like 'Turned on by FocusGuard*' }
+Check 'a new install: Activity says FocusGuard turned it on, and where to turn it off' ("$(@($said)[0].detail)" -like '*Rules for apps*') "$(@($said)[0].detail)"
+$reply = Send @{ command = 'setAppRules'; enabled = $false }
+Start-Sleep 3
+Check "a parent's off is kept" (-not (Send @{ command = 'status' }).status.stopAppsOpening)
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check 'off: a blocked app is closed' (Wait-Closed $app 90)
 Start-Sleep 3
