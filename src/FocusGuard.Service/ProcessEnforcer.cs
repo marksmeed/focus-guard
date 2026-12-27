@@ -450,7 +450,9 @@ public sealed class ProcessEnforcer : BackgroundService
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         // Before closing, so it counts even when something stops the close.
-        if (refuse is not null && _appRules is not null && OperatingSystem.IsWindows())
+        // A program that runs as part of a package from the Store is judged by Windows another way, wherever its file is,
+        // so it isn't handed over.
+        if (refuse is not null && _appRules is not null && OperatingSystem.IsWindows() && NativeMethods.PackageOfProcess(process.Id) is null)
             _appRules.Closed(app.FullPath, refuse, name, NativeMethods.GetSessionUserSid(process.SessionId), process.Id, NativeMethods.GetProcessStart(process.Id)?.ToUniversalTime());
         try
         {

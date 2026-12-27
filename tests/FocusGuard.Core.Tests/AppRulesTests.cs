@@ -355,6 +355,9 @@ public class AppRulesTests
     [InlineData(@"C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.2502.2.0_x64__8wekyb3d8bbwe\CalculatorApp.exe")]
     [InlineData(@"D:\WindowsApps\Some.Game_1.0.0.0_x64__abc\game.exe")]
     [InlineData(@"C:\program files\windowsapps\Some.Game_1.0.0.0_x64__abc\bin\game.exe")]
+    [InlineData(@"C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe")]
+    [InlineData(@"E:\xboxgames\Forza Horizon 5\Content\ForzaHorizon5.exe")]
+    [InlineData(@"C:\Program Files\ModifiableWindowsApps\Halo\halo.exe")]
     public void AppsFromTheStoreStayOffTheList(string path)
     {
         Assert.True(Never(path));

@@ -31,16 +31,19 @@ public static class AppRules
         "setup.exe", "uninstall.exe", "unins000.exe", "unins001.exe", "msiexec.exe",
     };
 
-    /// <summary>True for the account of a person on this PC or at their work or school, the only kind a list may name.</summary>
     /// <summary>
     /// True when the setting should be turned on for this PC without a parent doing it: it gets beta versions, and nobody
     /// has chosen yet. A parent's off is never changed.
     /// </summary>
     public static bool TurnsOnWithBeta(LimiterConfig config) => config.BetaUpdates && config.StopAppsOpening is null;
 
+    /// <summary>True for the account of a person on this PC or at their work or school, the only kind a list may name.</summary>
     public static bool IsPersonSid(string? sid) =>
         sid is not null && (sid.StartsWith("S-1-5-21-", StringComparison.Ordinal) || sid.StartsWith("S-1-12-1-", StringComparison.Ordinal)) &&
         sid.Length <= 100 && sid.All(c => char.IsAsciiDigit(c) || c is 'S' or '-') && !sid.EndsWith('-');
+
+    /// <summary>Folders that apps and games from the Store run from, on any drive.</summary>
+    private static readonly string[] StoreFolders = { @"\WindowsApps\", @"\XboxGames\", @"\ModifiableWindowsApps\" };
 
     /// <summary>
     /// True when a file must never be put on the list: anything in the Windows folder or FocusGuard's own, shared programs,
@@ -51,7 +54,7 @@ public static class AppRules
         if (!IsWholePath(path)) return true;
         // Windows judges an app from the Store by another kind of rule, which FocusGuard doesn't write. Its file would be on
         // the list without being refused, so it stays off. It is closed as before.
-        if (path.Contains(@"\WindowsApps\", StringComparison.OrdinalIgnoreCase)) return true;
+        if (StoreFolders.Any(f => path.Contains(f, StringComparison.OrdinalIgnoreCase))) return true;
         if (IsUnder(path, folders.Windows) || IsUnder(path, folders.InstallDir)) return true;
         if (IsUnder(path, folders.ProgramData.TrimEnd('\\') + @"\Microsoft\Windows Defender") ||
             IsUnder(path, folders.ProgramFiles.TrimEnd('\\') + @"\Windows Defender") ||
