@@ -10,23 +10,17 @@ on:
 jobs:
   shutdown:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
-    strategy:
-      fail-fast: false
-      matrix:
-        code: [6e6b7304bb56802109421e36c54a9a0a1305ef66, '']
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/checkout@v4
-        with: { path: code, ref: '${{ matrix.code }}' }
       - uses: actions/setup-dotnet@v4
         with: { dotnet-version: 8.0.x }
       - name: Publish
         run: |
           mkdir -p vm/oem
-          dotnet publish code/src/FocusGuard.Service -c Release -p:EnableWindowsTargeting=true -p:DefineConstants=DEBUG -o vm/oem/FocusGuard # Released versions only talk to focusguard.uk.
-          dotnet publish code/src/FocusGuard.Tray -c Release -p:EnableWindowsTargeting=true -o vm/oem/FocusGuard
-          cp code/installer/*.ps1 code/installer/*.cmd vm/oem/FocusGuard/
+          dotnet publish src/FocusGuard.Service -c Release -p:EnableWindowsTargeting=true -p:DefineConstants=DEBUG -o vm/oem/FocusGuard # Released versions only talk to focusguard.uk.
+          dotnet publish src/FocusGuard.Tray -c Release -p:EnableWindowsTargeting=true -o vm/oem/FocusGuard
+          cp installer/*.ps1 installer/*.cmd vm/oem/FocusGuard/
           cp tests/windows/shutdown.ps1 vm/oem/
           node tests/e2e/fake-relay.mjs seed vm/oem
           printf 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\OEM\\shutdown.ps1 -Install\r\n' > vm/oem/install.bat

@@ -84,7 +84,14 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
 
     /// <summary>When Windows was last asked to turn off (in milliseconds since it started), or 0.</summary>
     private long _offAskedAt;
-    private bool TurningOff => Interlocked.Read(ref _offAskedAt) is > 0 and var asked && Environment.TickCount64 - asked < SleepSoon;
+    private volatile bool _offAsked;
+    private bool TurningOff => _offAsked && Environment.TickCount64 - Interlocked.Read(ref _offAskedAt) < SleepSoon;
+    private readonly CancellationTokenSource _stopping = new();
+    /// <summary>What a stop of Windows may take for the goodbye. It ends services after about 5 seconds, and others stop after this one.</summary>
+    private static readonly TimeSpan AtTheEnd = TimeSpan.FromSeconds(3);
+    /// <summary>When that time is up (in milliseconds since Windows started), or 0.</summary>
+    private long _endBy;
+    private volatile bool _saidAtTheEnd;
 
     /// <summary>
     /// Windows was asked to turn off. It may still be called off, or take long: then contact starts again after a minute, which
@@ -95,26 +102,56 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         var now = Math.Max(1, Environment.TickCount64);
         if (Interlocked.Read(ref _offAskedAt) is > 0 and var before && now - before < 10 * SleepSoon) return;
         Interlocked.Exchange(ref _offAskedAt, now);
+        _offAsked = true;
         Interlocked.Exchange(ref _asleepAt, now);
-        for (var i = 0; i < 3 && !SayGoodbye(TimeSpan.FromSeconds(5)); i++) Thread.Sleep(500);
+        // Not on Windows' thread: without a network the tries take long, and stopping would wait for them.
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                for (var i = 0; i < 3 && _offAsked && !SayGoodbye(TimeSpan.FromSeconds(5), _stopping.Token); i++) await Task.Delay(500, _stopping.Token);
+            }
+            catch (OperationCanceledException) { } // Windows is stopping this service, which says it itself.
+        });
+    }
+
+    /// <summary>The restart or shutdown was called off, so contact goes on at once.</summary>
+    private void NotTurningOff()
+    {
+        if (!_offAsked) return;
+        _offAsked = false;
+        Woke();
     }
 
     /// <summary>Windows is stopping this service. Said even after <see cref="AskedToTurnOff"/>, because contact may have been made since.</summary>
     private void TurningOffNow()
     {
-        Interlocked.Exchange(ref _asleepAt, Math.Max(1, Environment.TickCount64));
+        var now = Math.Max(1, Environment.TickCount64);
+        Interlocked.Exchange(ref _endBy, now + (long)AtTheEnd.TotalMilliseconds);
+        Interlocked.Exchange(ref _asleepAt, now);
+        _stopping.Cancel();
         _saidAtTheEnd = SayGoodbye(TimeSpan.FromSeconds(2));
     }
 
-    private volatile bool _saidAtTheEnd;
+    /// <summary>What is left of <see cref="AtTheEnd"/>.</summary>
+    private TimeSpan LeftAtTheEnd => Interlocked.Read(ref _endBy) is > 0 and var by ? TimeSpan.FromMilliseconds(Math.Max(0, by - Environment.TickCount64)) : AtTheEnd;
 
+    /// <param name="within">The most this takes, waiting for contact under way included.</param>
     /// <returns>False if the server may not have heard it.</returns>
-    private bool SayGoodbye(TimeSpan within)
+    private bool SayGoodbye(TimeSpan within, CancellationToken stop = default)
     {
         if (!_link.Active) return true;
-        using var time = new CancellationTokenSource(within);
+        if (within <= TimeSpan.Zero || stop.IsCancellationRequested) return false;
+        var began = Environment.TickCount64;
+        using var time = CancellationTokenSource.CreateLinkedTokenSource(stop);
+        time.CancelAfter(within);
         var free = _stepping.Wait(within / 3); // Contact already under way mustn't arrive after the goodbye.
-        try { return Task.Run(() => _link.SayGoodbyeAsync(time.Token, Removing)).Wait(within); }
+        try
+        {
+            var left = within - TimeSpan.FromMilliseconds(Environment.TickCount64 - began);
+            var token = time.Token;
+            return Task.Run(() => _link.SayGoodbyeAsync(token, Removing)).Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+        }
         catch (AggregateException ex)
         {
             _log.LogInformation(ex.InnerException, "Could not say that this PC is going quiet");
@@ -126,13 +163,13 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         using var power = OperatingSystem.IsWindows() ? new PowerWatch(Sleeping, Woke, ScreenTurned, _log) : null;
-        using var off = OperatingSystem.IsWindows() ? ShutdownWatch.Start(AskedToTurnOff, _log) : null;
+        using var off = OperatingSystem.IsWindows() ? ShutdownWatch.Start(AskedToTurnOff, NotTurningOff, _log) : null;
         if (OperatingSystem.IsWindows()) ShutdownAwareLifetime.Stopping += TurningOffNow;
         NoteHadPhone(); // Connected before this was kept.
         await RunAsync(stoppingToken);
         // Only then: a parent should hear about FocusGuard being stopped any other way, or not coming back after an update.
         if ((OperatingSystem.IsWindows() && ShutdownAwareLifetime.ShuttingDown && !_saidAtTheEnd) ||
-            Removing) SayGoodbye(TimeSpan.FromSeconds(3));
+            Removing) SayGoodbye(LeftAtTheEnd);
     }
 
     private bool Removing => _runtime.InMaintenance(TrustedClock.Now) && _runtime.UpdatingTo is null;

@@ -40,12 +40,13 @@ if ($Install) {
     return
 }
 
-# The third value: the network goes this soon after Windows was asked, as Wi-Fi can.
-$ways = @(@('restart', '/r /f /t 0'), @('fast', '/s /hybrid /f /t 0'), @('fast-offline', '/s /hybrid /f /t 0', 0.8), @('hibernate', '/h'), @('off-offline', '/s /f /t 0', 0.8), @('off', '/s /f /t 0'))
+# The third value: the network goes this soon after Windows was asked, as Wi-Fi can. Below 0: it was gone already.
+$ways = @(@('restart', '/r /f /t 0'), @('fast', '/s /hybrid /f /t 0'), @('fast-offline', '/s /hybrid /f /t 0', 0.8), @('hibernate', '/h'), @('off-offline', '/s /f /t 0', 0.8), @('off', '/s /f /t 0'), @('no-network', '/s /f /t 0', -1))
 while ($true) {
     $round = [int](Get-Content $state)
     foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
     Note "back $round, $(Get-Content C:\OEM\off.log -ErrorAction SilentlyContinue)"
+    Note "unclean $(@(Select-String -Path C:\ProgramData\FocusGuard\activity.jsonl -Pattern 'without closing properly').Count)"
     if ($round -le 1) { Note "$((powercfg /a) -join ' ' -replace '\s+', ' ') $((reg query 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power') -join ' ' -replace '\s+', ' ')" }
     # What Windows and FocusGuard wrote around the last time it went off.
     foreach ($query in @{ LogName = 'System'; Id = 1074, 109, 42, 107, 6006, 6005, 187, 27, 29, 41, 7031, 7034, 7043 }, @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' }) {
@@ -61,9 +62,10 @@ while ($true) {
     Note "going $($ways[$round][0])"
     # In the session of the person who is signed in, as from the Start menu.
     schtasks /create /tn FgOff /tr "cmd /c shutdown $($ways[$round][1]) > C:\OEM\off.log 2>&1" /sc once /st 00:00 /ru (Get-CimInstance Win32_ComputerSystem).UserName /it /f | Out-Null
+    if ($ways[$round][2] -lt 0) { ipconfig /release | Out-Null; Start-Sleep 3 }
     $began = Get-Date
     schtasks /run /tn FgOff | Out-Null
-    if ($ways[$round][2]) {
+    if ($ways[$round][2] -gt 0) {
         while (-not (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'User32'; Id = 1074; StartTime = $began } -ErrorAction SilentlyContinue) -and (Get-Date) -lt $began.AddSeconds(20)) { Start-Sleep -Milliseconds 50 }
         Start-Sleep -Milliseconds (1000 * $ways[$round][2])
         ipconfig /release | Out-Null

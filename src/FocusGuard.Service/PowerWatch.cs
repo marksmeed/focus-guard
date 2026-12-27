@@ -31,23 +31,25 @@ public sealed class ShutdownAwareLifetime : WindowsServiceLifetime
 /// <summary>
 /// Calls back when someone or something has asked Windows to restart or turn off. That is some seconds before Windows
 /// tells services, and the network still works. With fast startup services aren't told at all.
+/// Also calls back when it is called off.
 /// </summary>
 [SupportedOSPlatform("windows")]
 public static class ShutdownWatch
 {
     /// <returns>Dispose it to stop. Null if Windows won't say.</returns>
-    public static IDisposable? Start(Action asked, ILogger log)
+    public static IDisposable? Start(Action asked, Action calledOff, ILogger log)
     {
         EventLogWatcher? watcher = null;
         try
         {
-            watcher = new EventLogWatcher(new EventLogQuery("System", PathType.LogName, "*[System[Provider[@Name='User32'] and (EventID=1074)]]"));
+            watcher = new EventLogWatcher(new EventLogQuery("System", PathType.LogName, "*[System[Provider[@Name='User32'] and (EventID=1074 or EventID=1075)]]"));
             watcher.EventRecordWritten += (_, e) =>
             {
                 try
                 {
                     using var record = e.EventRecord;
-                    if (record is not null) asked();
+                    if (record?.Id == 1074) asked();
+                    else if (record?.Id == 1075) calledOff();
                 }
                 catch (Exception ex) { log.LogWarning(ex, "Could not handle Windows being asked to turn off"); }
             };
