@@ -93,12 +93,15 @@ const again = async (...requests) => {
   await page.waitForFunction(() => window.askAgain === null, null, { timeout: 40_000 });
   await page.waitForTimeout(200);
 };
-await again({ rule: 'minecraft', name: 'Minecraft', minutes: 120, at: at(0) });
+await again({ rule: 'minecraft', name: 'Minecraft', minutes: 120, at: at(0), openUntil: at(-8) }); // It has 8 minutes left.
 await card('asked for 2h of Minecraft').waitFor();
 check('It stays picked when the child asks again for longer', await chosen(minecraft) === '15m' && await minecraft.locator('.primary').innerText() === 'Allow 15 min', await minecraft.innerText());
 await minecraft.locator('.primary').click();
 await gone(minecraft);
 let s = await last();
+const ends = [0, 1].map(late => new Date(Date.now() + (23 - late) * 60_000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }).replace('00:00', 'midnight'));
+const said = await page.locator('#toast').innerText();
+check('The 15 minutes come after the time it has left', ends.some(e => said.includes(`Minecraft allowed until ${e}.`)), { said, ends });
 check('15 minutes is what the PC is told', s.do === 'startOverride' && s.minutes === 15 && s.rule === 'minecraft', s);
 
 const group = card('of 2 apps');

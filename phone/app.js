@@ -182,6 +182,8 @@ const start = (kind, mins, rule, done) => tell({ do: 'startOverride', kind, minu
 const lengthOf = mins => mins === ALL_DAY ? Math.max(1, Math.min(now()?.maxMinutes ?? 720, Math.ceil((new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000))) : mins;
 const dayAndTime = d => `${new Date(d).toLocaleDateString('en-GB', { weekday: 'long' })} ${time(d)}`;
 const until = mins => endTime(Date.now() + lengthOf(mins) * 60_000);
+/** For an answer to a request: more time for something still open comes after the time it has left. */
+const untilFor = (mins, asks) => lengthOf(mins) > 240 ? until(mins) : endTime(Math.max(Date.now(), ...asks.map(r => r.openUntil ? Date.parse(r.openUntil) : 0)) + lengthOf(mins) * 60_000);
 const endTime = d => time(d) === '00:00' ? 'midnight' : time(d);
 // "Ends at 17:30.", "Ends at midnight." or "Ends tomorrow at 09:00."
 const endsAt = d => {
@@ -975,7 +977,7 @@ function askCard(g) {
     if (!yes.length) return toast('Tick at least one, or press Not now.', true);
     if (!await sureOf(yes.map(r => r.rule), m)) return;
     await tell({ do: 'startOverride', kind: 'UnlockItem', minutes: lengthOf(m), rules: yes.map(r => r.rule), notRules: g.filter(r => !yes.includes(r)).map(r => r.rule) },
-      `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${until(m)}.`);
+      `${yes.length === 1 ? itemName(yes[0]) : `${yes.length} of ${g.length}`} allowed until ${untilFor(m, yes)}.`);
   });
   return h('section', { class: 'card request' },
     h('div', { class: 'glyph' }, icon('apps')),
@@ -1015,7 +1017,7 @@ function requests() {
       const [r] = g;
       const groupId = pc.data.apps?.rules.find(x => x.id === r.rule)?.groupId;
       const group = groupId && s.groups.find(g => g.id === groupId);
-      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, isReward(r) ? `${child() ?? 'Your child'} can start their ${m === ALL_DAY ? 'extra time' : short(m)} when they like.` : `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${until(m)}.`); });
+      const allow = m => busy(async () => { if (await sureOf([r.rule], m)) await start('UnlockItem', m, r.rule, isReward(r) ? `${child() ?? 'Your child'} can start their ${m === ALL_DAY ? 'extra time' : short(m)} when they like.` : `${r.rule === UNLISTED ? 'Other apps' : r.name} allowed until ${untilFor(m, [r])}.`); });
       return h('section', { class: 'card request' },
         h('div', { class: 'glyph' }, icon(isReward(r) ? 'star' : 'clock')),
         h('h2', {}, askedFor(g)), h('p', { class: 'quiet' }, `${pcName()} · ${day(r.at)} at ${time(r.at)}`),

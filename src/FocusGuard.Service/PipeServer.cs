@@ -201,6 +201,7 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.CheckPrograms:
             case IpcCommands.CheckLists:
             case IpcCommands.SetBetaUpdates:
+            case IpcCommands.SetClosingNotice:
             case IpcCommands.SelfCheck:
             case IpcCommands.CheckSelfNow:
             case IpcCommands.StartLearning:
@@ -290,6 +291,15 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { BetaUpdates = on });
         if (changed) NoteSetting("Beta versions", on ? "Turned on" : "Turned off", $"Beta versions were turned {(on ? "on" : "off")}", now, null);
         if (changed && on) _updates.CheckNow();
+        return IpcResponse.Success(_runtime.BuildStatus(now));
+    }
+
+    private IpcResponse SetClosingNotice(IpcRequest request, DateTimeOffset now)
+    {
+        if (!ClosingNotice.Choices.Contains(request.Minutes)) return IpcResponse.Fail($"Choose {string.Join(", ", ClosingNotice.Choices.SkipLast(1))} or {ClosingNotice.Choices[^1]} minutes.");
+        var changed = _runtime.Config.ClosingNotice != request.Minutes;
+        _runtime.UpdateConfig(c => c with { ClosingNotice = request.Minutes });
+        if (changed) NoteSetting("Warning before closing", $"Set to {request.Minutes} minutes", $"The warning before apps and websites close was set to {request.Minutes} minutes", now, null);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -386,6 +396,7 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.SelfCheck => new IpcResponse { Ok = true, SelfCheck = _runtime.SelfCheck },
         IpcCommands.CheckSelfNow => CheckSelfNow(),
         IpcCommands.SetBetaUpdates => SetBetaUpdates(request, now),
+        IpcCommands.SetClosingNotice => SetClosingNotice(request, now),
         IpcCommands.StartLearning => StartLearning(now, phone),
         IpcCommands.EndLearning => EndLearning(now, phone),
         IpcCommands.KeepLearning => KeepLearning(now, phone),
@@ -496,7 +507,7 @@ public sealed class PipeServer : BackgroundService
         if (asked.Count == 0) return IpcResponse.Fail("Unknown app or website.");
         var minutes = Math.Clamp(request.Minutes == 0 ? 30 : request.Minutes, 5, 240);
         // The same time on each is what keeps them together for the parent.
-        var requests = asked.Select(id => new TimeRequest(now, id, _runtime.NameForRule(id), minutes)).ToList();
+        var requests = asked.Select(id => new TimeRequest(now, id, _runtime.NameForRule(id), minutes) { OpenUntil = _runtime.OpenUntil(id, now) }).ToList();
 
         List<TimeRequest> With(IEnumerable<TimeRequest> waiting) => waiting.Where(r => !asked.Contains(r.RuleId)).Concat(requests).ToList();
         if (!Asks.Fit(With(_runtime.State.PendingRequests))) return IpcResponse.Fail("Too many requests are waiting. A parent needs to answer those first.");
@@ -519,7 +530,12 @@ public sealed class PipeServer : BackgroundService
         var ruleIds = unlock ? request.Targets() : new List<string>();
         if (unlock && ruleIds.Count == 0) return IpcResponse.Fail("Choose an app or website.");
         // A yes for one copy of an app is a yes for the app, whichever copy the child starts.
+        var asked = ruleIds;
         if (unlock) ruleIds = _runtime.WithSameApp(ruleIds);
+        // More time for something still open comes after the time it has left, or asking early would lose what was left.
+        var ends = request.Minutes > ClosingNotice.MostAfter ? new() : asked.Distinct().Select(id => (Id: id, At: request.AfterItsTime ? _runtime.OpenUntil(id, now) : _runtime.State.PendingRequests.FirstOrDefault(r => r.RuleId == id)?.OpenUntil))
+            .Where(e => e.At > now).ToDictionary(e => e.Id, e => e.At!.Value);
+        DateTimeOffset StartsFrom(string id) => ends.TryGetValue(id, out var at) ? at : ends.Count > 0 && !asked.Contains(id) ? ends.Values.Max() : now;
         // Extra time that was earned is the child's to start when they like, so nothing opens yet.
         var rewards = ruleIds.Where(Rewards.IsRequest).ToList();
         if (rewards.Count > 0)
@@ -534,7 +550,7 @@ public sealed class PipeServer : BackgroundService
         }
 
         var entry = new Override { Kind = kind, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
-        var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id }) : new[] { entry };
+        var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id, Until = StartsFrom(id).AddMinutes(request.Minutes) }) : new[] { entry };
         _runtime.UpdateState(s => s with
         {
             // A new mode replaces any running mode, so "latest wins" is also what the parent sees.

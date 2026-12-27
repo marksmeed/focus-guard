@@ -12,7 +12,8 @@ public sealed class ProcessEnforcer : BackgroundService
 {
     private static readonly TimeSpan ScanInterval = TimeSpan.FromSeconds(1);
     private static readonly TimeSpan RepeatLogWindow = TimeSpan.FromSeconds(30);
-    private static readonly TimeSpan WarningTime = TimeSpan.FromMinutes(5);
+    /// <summary>An app allowed this recently was open when its time ended. One opened when it isn't allowed never was.</summary>
+    private static readonly TimeSpan JustAllowed = TimeSpan.FromSeconds(10);
 
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<ProcessEnforcer> _log;
@@ -120,6 +121,8 @@ public sealed class ProcessEnforcer : BackgroundService
     private readonly Dictionary<string, DateTimeOffset> _lastLogged = new(StringComparer.OrdinalIgnoreCase);
     private readonly RunningFiles _files = new();
     private readonly GraceTracker _grace = new();
+    /// <summary>When each running app was last seen allowed, by its rule.</summary>
+    private readonly Dictionary<string, DateTimeOffset> _allowedAt = new(StringComparer.OrdinalIgnoreCase);
     private readonly QuietStart _quiet = new();
     private static readonly string Desktop = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "explorer.exe");
     /// <summary>Runs Windows' own services, the Task Scheduler among them.</summary>
@@ -173,7 +176,8 @@ public sealed class ProcessEnforcer : BackgroundService
         var self = Environment.ProcessId;
         var running = new HashSet<int>();
         var closingSoon = new Dictionary<string, ClosingSoon>(StringComparer.OrdinalIgnoreCase);
-        var untilCache = new Dictionary<string, DateTimeOffset?>();
+        var untilCache = new Dictionary<string, (DateTimeOffset At, bool Limit)?>();
+        var notice = ClosingNotice.Time(config);
         var groupsInUse = new HashSet<string>();
         var groupsOpen = new HashSet<string>();
 
@@ -301,7 +305,8 @@ public sealed class ProcessEnforcer : BackgroundService
                     _quiet.NoteOpen(process.Id);
                     if (engine.GroupUsingTime(rule, now) is { } usingGroup) groupsInUse.Add(usingGroup.Id);
                     if (engine.GroupOpen(rule) is { } openGroup) groupsOpen.Add(openGroup.Id);
-                    NoteClosingSoon(engine, rule, path, now, untilCache, closingSoon);
+                    _allowedAt[rule?.Id ?? unlistedId!] = now;
+                    NoteClosingSoon(engine, rule, path, now, notice, untilCache, closingSoon);
                     continue;
                 }
 
@@ -330,7 +335,8 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (_runtime.WantsCloseNow(ruleId, name, now)) _grace.EndNow(graceKey, now);
                 // A program already being refused its close mustn't get a fresh countdown, or the count (and the cover) would
                 // drop for those seconds and start over (SC4). Keep trying to close it.
-                if (!_refusedLast.Contains(process.Id) && _grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId)) is { } closeAt)
+                var wasAllowed = _allowedAt.TryGetValue(ruleId, out var allowedAt) && now - allowedAt <= JustAllowed;
+                if (!_refusedLast.Contains(process.Id) && _grace.Check(graceKey, now, _runtime.LatestRequestAt(ruleId), wasAllowed ? notice : null) is { } closeAt)
                 {
                     closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
                     continue;
@@ -346,6 +352,7 @@ public sealed class ProcessEnforcer : BackgroundService
         groupsOpen.UnionWith(_runtime.SiteGroupsOpen(now));
         if (config.Enabled) _runtime.AddUsage(groupsInUse, groupsOpen, elapsed, now);
         _grace.EndScan(now);
+        foreach (var id in _allowedAt.Where(a => now - a.Value > JustAllowed).Select(a => a.Key).ToList()) _allowedAt.Remove(id);
         _files.KeepOnly(running);
         _quiet.KeepOnly(running);
         _refusals.KeepOnly(_refusedNow); // Anything not refused this scan (allowed, closed, or gone) starts afresh.
@@ -383,16 +390,16 @@ public sealed class ProcessEnforcer : BackgroundService
     }
 
     /// <summary>If this running app's permission ends within the warning time, note it so the tray can warn.</summary>
-    private void NoteClosingSoon(RuleEngine engine, Rule? rule, string path, DateTimeOffset now,
-        Dictionary<string, DateTimeOffset?> cache, Dictionary<string, ClosingSoon> closingSoon)
+    private void NoteClosingSoon(RuleEngine engine, Rule? rule, string path, DateTimeOffset now, TimeSpan notice,
+        Dictionary<string, (DateTimeOffset At, bool Limit)?> cache, Dictionary<string, ClosingSoon> closingSoon)
     {
         var ruleId = rule?.Id ?? RuleEngine.UnlistedAppId(path);
         if (!cache.TryGetValue(ruleId, out var until))
-            cache[ruleId] = until = engine.AllowedUntil(rule, now, WarningTime, rule is null ? ruleId : null);
-        if (until is not { } at) return;
+            cache[ruleId] = until = engine.EndsSoon(rule, now, notice, rule is null ? ruleId : null);
+        if (until is not var (at, limit)) return;
 
         var name = rule?.Name is { Length: > 0 } n ? n : GetDisplayName(path) ?? Path.GetFileNameWithoutExtension(path);
-        closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at);
+        closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, at, Limit: limit);
     }
 
     private readonly CloseRefusals _refusals = new();

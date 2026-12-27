@@ -581,6 +581,19 @@ internal static class Program
             popUp.Show();
             SaveWindow("several-closing", popUp);
         }
+        // The early warning, choosing how much more to ask for, and gone once a parent has said yes.
+        using (var popUp = new BlockedDialog())
+        {
+            var ends = new ClosingSoon("game", "Minecraft", DateTimeOffset.Now.AddMinutes(10));
+            popUp.Add(new[] { NoticeItem.From(ends) });
+            popUp.Show();
+            SaveWindow("closing-early", popUp);
+            typeof(BlockedDialog).GetField("_asking", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(popUp, true);
+            typeof(BlockedDialog).GetMethod("Rebuild", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(popUp, null);
+            SaveWindow("closing-early-ask", popUp);
+            popUp.Update(new(), DateTimeOffset.Now, new[] { "game" });
+            if (popUp.Visible) Fault("closing-early: it stays after a parent allowed the game");
+        }
         using (var popUp = new BlockedDialog())
         {
             popUp.Add(Enumerable.Range(1, 9).Select(i => new NoticeItem($"app{i}", $"Game {i}", NoticeKind.Closed, "Blocked")));
