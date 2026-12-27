@@ -168,7 +168,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         {
             var left = within - TimeSpan.FromMilliseconds(Environment.TickCount64 - began);
             var token = time.Token;
-            return Task.Run(() => _link.SayGoodbyeAsync(token, Removing)).Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero);
+            return Task.Run(() => _link.SayGoodbyeAsync(token, Removing)).Wait(left > TimeSpan.Zero ? left : TimeSpan.Zero) && free; // Not free: that contact may still undo it.
         }
         catch (AggregateException ex)
         {
