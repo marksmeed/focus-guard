@@ -55,12 +55,15 @@ New-Item -ItemType Directory -Force "$root\Blocked", "$root\Free" | Out-Null
 $blocked = "$root\Blocked\blocked.exe"; $free = "$root\Free\free.exe"
 Copy-Item "$env:WINDIR\System32\ping.exe" $blocked
 Copy-Item "$env:WINDIR\System32\ping.exe" $free
+$later = "$root\Blocked\later.exe" # Blocked too, but not started until the service has come back.
+Copy-Item "$env:WINDIR\System32\ping.exe" $later
 
 & (Join-Path $Build 'install.ps1') -Pin 4821 -EnforceUser $env:USERNAME
 Start-Sleep 8
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
 Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $blocked; group = 'Blocked' } | Out-Null
+Send @{ command = 'setAppGroup'; exePath = $later; group = 'Blocked' } | Out-Null
 $reply = Send @{ command = 'setEnabled'; enabled = $true }
 if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
 
@@ -124,6 +127,12 @@ Check 'pause over: Windows refuses it again, without it being closed first' ($to
 Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId -Force -ErrorAction SilentlyContinue
 $took = Wait-Start $blocked 1260 10
 Check 'service ended: back within seconds, and the app is still refused' ($took -ne '' -and (Get-Service FocusGuard).Status -eq 'Running') "$took, service $((Get-Service FocusGuard).Status)"
+
+# The service that came back still closes a blocked app that Windows hasn't been told about.
+$app = Start-Process $later -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
+Check 'service back: FocusGuard closes it' (Wait-Closed $app 90)
+$took = Wait-Start $later 1260 20
+Check 'service back: and Windows then refuses it too' ($took -ne '') $took
 
 # ---- Rules of someone else's on this PC: FocusGuard leaves app rules alone
 $theirs = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe\{11111111-2222-3333-4444-555555555555}'
