@@ -83,12 +83,19 @@ function ShieldIcon {
 }
 function OpenDay {
     if ([Win]::Find($day) -ne [IntPtr]::Zero) { return }
-    $icon = ShieldIcon
-    if (-not $icon) {
-        $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
-            Where-Object { $_.Current.Name -match 'hidden icons|Notification Chevron' } | Select-Object -First 1
-        if ($more) { ClickMiddle $more; $icon = ShieldIcon }
-    }
+    # The taskbar can be busy with a message that has just opened or closed, and then says nothing about its icons.
+    $script:icon = $null
+    Until 20 {
+        if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find('FocusGuard')); Start-Sleep 1 }
+        $script:icon = ShieldIcon
+        if (-not $script:icon) {
+            $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+                Where-Object { $_.Current.Name -match 'hidden icons|Notification Chevron' } | Select-Object -First 1
+            if ($more) { ClickMiddle $more; $script:icon = ShieldIcon }
+        }
+        $null -ne $script:icon
+    } | Out-Null
+    $icon = $script:icon
     if (-not $icon) { throw 'The shield icon is not by the clock' }
     ClickMiddle $icon
     if (-not (Until 20 { [Win]::Find($day) -ne [IntPtr]::Zero })) { throw 'The child''s page did not open' }
