@@ -124,6 +124,60 @@ internal static class AppRulesWindows
     }
 
     /// <summary>
+    /// Asks Windows to set the signal at the next change to the key, a value or a key inside it. 0 when Windows took the
+    /// request. It holds for as long as the calling thread lives.
+    /// </summary>
+    public static int TellOfNextChange(RegistryKey key, EventWaitHandle signal) =>
+        RegNotifyChangeKeyValue(key.Handle, true, 0x1 | 0x4 /* name, last set */, signal.SafeWaitHandle, true);
+
+    [System.Runtime.InteropServices.DllImport("advapi32.dll")]
+    private static extern int RegNotifyChangeKeyValue(Microsoft.Win32.SafeHandles.SafeRegistryHandle key, bool subtree, int filter, Microsoft.Win32.SafeHandles.SafeWaitHandle signal, bool async);
+
+    /// <summary>Every app rule set on this PC itself or by a network it belongs to, as Windows keeps it. Not FocusGuard's own list.</summary>
+    public static List<(string Kind, string Id, string Xml)> LocalRules(out int notRead)
+    {
+        notRead = 0;
+        var found = new List<(string Kind, string Id, string Xml)>();
+        RegistryKey? local;
+        string[] kinds;
+        // The key that holds them all can be locked away too.
+        try
+        {
+            local = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
+            if (local is null) return found;
+            kinds = local.GetSubKeyNames();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { notRead = 1; return found; }
+        using var all = local;
+        foreach (var kind in kinds)
+        {
+            string[] ids;
+            try
+            {
+                using var rules = local.OpenSubKey(kind);
+                if (rules is null) continue;
+                // 0 means Windows only writes down what the rules would have refused.
+                if (rules.GetValue("EnforcementMode") is int mode && mode == 0) continue;
+                ids = rules.GetSubKeyNames();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { notRead++; continue; }
+            if (ids.Length > 2000) notRead += ids.Length - 2000;
+            // Each by itself: one that is locked away mustn't hide the others.
+            foreach (var id in ids.Take(2000))
+            {
+                try
+                {
+                    using var rule = local.OpenSubKey($@"{kind}\{id}");
+                    if (rule?.GetValue("Value") is string xml && RulesOnFiles.CanBeRead(xml)) found.Add((kind, id, xml));
+                    else if (rule is null || rule.GetValue("Value") is not null) notRead++;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { notRead++; }
+            }
+        }
+        return found;
+    }
+
+    /// <summary>
     /// Windows only applies app rules while its Application Identity service runs. Starts it as it is, without changing how
     /// it starts: once that is changed Windows doesn't let it be put back. True when it runs.
     /// </summary>

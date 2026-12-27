@@ -28,6 +28,7 @@ public sealed class AppRulesService : BackgroundService
     private bool _knowWritten;           // False until Windows has been asked once what is there.
     private string? _wanted;             // The list as it should be, from the last time it was worked out.
     private long _builtVersion = -1, _lastBuild = long.MinValue / 2, _lastGone = long.MinValue / 2;
+    private readonly OwnProgramRules _own;
     private long _savedVersion = -1;
     private long _lastCheck = long.MinValue / 2, _lastOthersLook = long.MinValue / 2, _lastSids = long.MinValue / 2;
     private long _removeAfter, _readAfter;
@@ -53,6 +54,7 @@ public sealed class AppRulesService : BackgroundService
         _runtime = runtime;
         _apps = apps;
         _log = log;
+        _own = new OwnProgramRules(runtime, log);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -60,6 +62,7 @@ public sealed class AppRulesService : BackgroundService
         try { if (File.Exists(_saved)) { _apps.Load(File.ReadAllText(_saved)); _everOn = true; } }
         catch (Exception ex) { _log.LogWarning(ex, "Could not read the saved list of apps not to start"); }
         using var watch = AppRulesWindows.WatchRefusals(Refused, ex => _log.LogDebug(ex, "Could not read Windows' record of refused programs"));
+        _own.Watch();
         using var timer = new PeriodicTimer(Step);
         var lastLogged = long.MinValue / 2;
         do
@@ -102,11 +105,12 @@ public sealed class AppRulesService : BackgroundService
         var now = TrustedClock.Now;
         var ticks = Environment.TickCount64;
         var config = _runtime.Config;
-        if (AppRules.TurnsOnWithBeta(config))
+        _own.Look(now, ticks);
+        if (AppRules.TurnsOnByItself(config))
         {
-            // Said in Activity, and saved as a choice, so turning beta versions off later doesn't change it unseen.
-            _runtime.UpdateConfig(c => AppRules.TurnsOnWithBeta(c) ? c with { StopAppsOpening = true } : c);
-            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, AppRulesWords.Title, AppRulesWords.OnWithBeta));
+            // Said in Activity, and saved as a choice, so it is only ever done once.
+            _runtime.UpdateConfig(c => AppRules.TurnsOnByItself(c) ? c with { StopAppsOpening = true } : c);
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, AppRulesWords.Title, AppRulesWords.OnByItself));
             config = _runtime.Config;
         }
         if (!config.Enabled || !config.StopsAppsOpening || _runtime.InMaintenance(now))
@@ -409,7 +413,11 @@ public sealed class AppRulesService : BackgroundService
     /// <summary>Windows refused to start a program. If it is one of ours, the child gets FocusGuard's usual message.</summary>
     private void Refused(string path, string? accountSid)
     {
-        if (_apps.Find(path) is not { } app) return;
+        if (_apps.Find(path) is not { } app)
+        {
+            _own.StartRefused(path);
+            return;
+        }
         var ticks = Environment.TickCount64;
         lock (_told)
         {
