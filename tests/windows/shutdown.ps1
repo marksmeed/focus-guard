@@ -19,7 +19,9 @@ if ($Install) {
     Note 'installing'
     try {
         [Environment]::SetEnvironmentVariable('FOCUSGUARD_RELAY', $relay, 'Machine')
+        # Fast startup, as Windows has it by itself.
         powercfg /hibernate on
+        reg add 'HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Power' /v HiberbootEnabled /t REG_DWORD /d 1 /f | Out-Null
         Note "sleep states: $((powercfg /a) -join ' ')"
         # So that a round's services see the variable: services read it when Windows starts.
         & C:\OEM\FocusGuard\install.ps1 -Pin 4821 -EnforceUser $env:USERNAME *>&1 | Out-File C:\OEM\install.log
@@ -38,7 +40,7 @@ if ($Install) {
     return
 }
 
-$ways = @(@('restart', '/r'), @('off', '/s'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('restart', '/r'))
+$ways = @(@('restart', '/r'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('off', '/s'))
 while ($true) {
     $round = [int](Get-Content $state)
     foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
