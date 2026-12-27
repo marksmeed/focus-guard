@@ -5,8 +5,10 @@
   It changes this machine's policy, so only for a throwaway test machine.
 .PARAMETER Build
   Folder with the published service and tray, plus install.ps1 and uninstall.ps1.
+.PARAMETER MainDown
+  Only the case where the rules are set while the main service can't start. Needs a service built with DEBUG.
 #>
-param([Parameter(Mandatory)] [string] $Build)
+param([Parameter(Mandatory)] [string] $Build, [switch] $MainDown)
 
 $ErrorActionPreference = 'Stop'
 $failures = @()
@@ -68,6 +70,8 @@ New-Item -ItemType Directory -Force $root | Out-Null
 $other = "$root\other.exe"
 Copy-Item "$env:WINDIR\System32\ping.exe" $other
 
+$noStart = Join-Path $env:TEMP 'fg-no-start'
+if ($MainDown) { [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_NO_START', $noStart, 'Machine') }
 & (Join-Path $Build 'install.ps1') -Pin 4821 -EnforceUser $env:USERNAME
 Start-Sleep 8
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
@@ -98,6 +102,41 @@ function Set-Rules { $clock = [Diagnostics.Stopwatch]::StartNew(); Old "Set-AppL
 Start-Service AppIDSvc -ErrorAction SilentlyContinue
 $class = 'HKLM:\SOFTWARE\Classes\CLSID\{F1ED7D4C-F863-4DE6-A1CA-7253EFDEE1F3}'
 Write-Host "NOTE  Windows' handler for app rules: $(if (Test-Path $class) { "$((Get-Item $class).GetValue('')) in $((Get-Item "$class\InprocServer32" -ErrorAction SilentlyContinue).GetValue(''))" } else { 'not found under that id' })"
+
+if ($MainDown) {
+    # ---- The main service can't start, and the rules are set then: the guard service takes them out
+    Check 'main down: the icon program starts beforehand' ((Try-Start $icon) -eq 0)
+    Set-Content $noStart '1'
+    Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId -Force
+    Start-Sleep 5
+    Check 'main down: the main service is not running' ((Get-Service FocusGuard).Status -ne 'Running') "$((Get-Service FocusGuard).Status)"
+    Set-Rules
+    $clock = [Diagnostics.Stopwatch]::StartNew(); $out = $false
+    while ($clock.Elapsed.TotalSeconds -lt 90) {
+        $policy = Policy
+        if ($policy -like "*$others*" -and $policy -notlike "*$byPath*" -and $policy -notlike "*$byPrint*" -and -not (Applied $byPath) -and -not (Applied $byPrint)) { $out = $true; break }
+        Start-Sleep 1
+    }
+    Show 'main down'
+    Check 'main down: both rules on its own programs are taken out' $out "after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s"
+    Check 'main down: the main service was not running meanwhile' ((Get-Service FocusGuard).Status -ne 'Running') "$((Get-Service FocusGuard).Status)"
+    Check 'main down: the other rules are still there' ((Applied $others) -and (Applied $all))
+    # Newly set rules count after a minute or two. These never should.
+    Start-Sleep 150
+    Check 'main down: the icon program still starts three minutes on' ((Try-Start $icon) -eq 0) "$(Try-Start $icon)"
+    Check 'main down: the other program is refused by then' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
+    Remove-Item $noStart
+    foreach ($try in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 1 }
+    Start-Sleep 5
+    $told = (Send @{ command = 'activity' }).activity | Where-Object { $_.itemName -eq 'Windows is set to block FocusGuard' -and $_.detail -like '*removed*' }
+    Check 'main down: Activity says what was removed' ($null -ne $told) "$(@($told)[-1].detail)"
+    Old "'<AppLockerPolicy Version=`"1`" />' | Set-Content `$env:TEMP\none.xml; Set-AppLockerPolicy -XmlPolicy `$env:TEMP\none.xml"
+    [Environment]::SetEnvironmentVariable('FOCUSGUARD_TEST_NO_START', $null, 'Machine')
+    & (Join-Path $Build 'uninstall.ps1') -Pin 4821
+    if ($failures) { Write-Host "`n$($failures.Count) failed: $($failures -join '; ')"; exit 1 }
+    Write-Host "`nAll passed"
+    exit 0
+}
 
 # ---- While FocusGuard is paused for an update it changes nothing, so here the rules are seen to work
 Send @{ command = 'maintenance'; minutes = 15 } | Out-Null

@@ -70,6 +70,7 @@ if (!role.IsEnforcer)
 {
     builder.Services.AddSingleton<BackupAlertService>();
     builder.Services.AddHostedService(sp => sp.GetRequiredService<BackupAlertService>());
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<OwnProgramRulesStandIn>();
 }
 
 if (role.IsEnforcer)

@@ -27,12 +27,8 @@ public sealed class AppRulesService : BackgroundService
     private string? _written;            // What Windows was last given. Null: nothing of ours is there.
     private bool _knowWritten;           // False until Windows has been asked once what is there.
     private string? _wanted;             // The list as it should be, from the last time it was worked out.
-    private long _builtVersion = -1, _lastBuild = long.MinValue / 2, _lastGone = long.MinValue / 2, _lastOwnLook = long.MinValue / 2;
-    private bool _ownRefused;
-    private volatile bool _policyChanged = true;   // Windows' policy keys changed since the last look at them.
-    private bool? _inDomain;
-    private const int MostRemovalsADay = 12;
-    private readonly Queue<long> _removals = new();
+    private long _builtVersion = -1, _lastBuild = long.MinValue / 2, _lastGone = long.MinValue / 2;
+    private readonly OwnProgramRules _own;
     private long _savedVersion = -1;
     private long _lastCheck = long.MinValue / 2, _lastOthersLook = long.MinValue / 2, _lastSids = long.MinValue / 2;
     private long _removeAfter, _readAfter;
@@ -58,6 +54,7 @@ public sealed class AppRulesService : BackgroundService
         _runtime = runtime;
         _apps = apps;
         _log = log;
+        _own = new OwnProgramRules(runtime, log);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -65,7 +62,7 @@ public sealed class AppRulesService : BackgroundService
         try { if (File.Exists(_saved)) { _apps.Load(File.ReadAllText(_saved)); _everOn = true; } }
         catch (Exception ex) { _log.LogWarning(ex, "Could not read the saved list of apps not to start"); }
         using var watch = AppRulesWindows.WatchRefusals(Refused, ex => _log.LogDebug(ex, "Could not read Windows' record of refused programs"));
-        new Thread(WatchPolicy) { IsBackground = true, Name = "policy watch" }.Start();
+        _own.Watch();
         using var timer = new PeriodicTimer(Step);
         var lastLogged = long.MinValue / 2;
         do
@@ -108,13 +105,7 @@ public sealed class AppRulesService : BackgroundService
         var now = TrustedClock.Now;
         var ticks = Environment.TickCount64;
         var config = _runtime.Config;
-        // When Windows' policy keys change, and once a minute. Not while FocusGuard is being updated or removed.
-        if ((_policyChanged || ticks - _lastOwnLook > Minute) && !_runtime.InMaintenance(now))
-        {
-            _policyChanged = false;
-            _lastOwnLook = ticks;
-            LookForRulesOnOwnFiles(ticks);
-        }
+        _own.Look(now, ticks);
         if (AppRules.TurnsOnWithBeta(config))
         {
             // Said in Activity, and saved as a choice, so turning beta versions off later doesn't change it unseen.
@@ -262,132 +253,6 @@ public sealed class AppRulesService : BackgroundService
             return;
         }
         _runtime.AppRulesNote = _identityDown && _written is not null ? AppRulesWords.ServiceDown : AppRulesWords.Working(_apps.All.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
-    }
-
-    /// <summary>
-    /// Has a look made whenever something changes under Windows' policy keys. The rules' own key may not exist yet, so its
-    /// parent is watched. Windows is asked for the next change before the look for this one is called for, so nothing
-    /// written in between is missed.
-    /// </summary>
-    private void WatchPolicy()
-    {
-        using var changed = new AutoResetEvent(false);
-        while (true)
-        {
-            try
-            {
-                using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows",
-                    Microsoft.Win32.RegistryKeyPermissionCheck.ReadSubTree, System.Security.AccessControl.RegistryRights.Notify | System.Security.AccessControl.RegistryRights.ReadKey);
-                if (key is null) { Thread.Sleep(5000); continue; }
-                while (AppRulesWindows.TellOfNextChange(key, changed) == 0)
-                {
-                    Thread.Sleep(500); // Rules are written one after another: one look for the lot.
-                    _policyChanged = true;
-                    changed.WaitOne();
-                }
-                Thread.Sleep(5000);
-            }
-            catch (Exception ex)
-            {
-                _log.LogDebug(ex, "The watch on Windows' policy keys stopped for a moment");
-                Thread.Sleep(5000);
-            }
-        }
-    }
-
-    /// <summary>
-    /// Windows' own app rules can be set to refuse FocusGuard's programs. Rules that do are taken out again where this PC
-    /// is its own (not one of a work or school network), a limited number of times a day, and the parent is told either
-    /// way. Nothing here stands in the way of closing apps: every failure ends in telling, or in the log.
-    /// </summary>
-    private void LookForRulesOnOwnFiles(long ticks)
-    {
-        try
-        {
-            var rules = AppRulesWindows.LocalRules(out var notRead);
-            // What can't be read can't be judged: the parent hears that, and the rest is still dealt with.
-            if (notRead > 0)
-            {
-                _log.LogWarning("{Count} of this PC's app rules couldn't be read", notRead);
-                _runtime.Alert("own-programs-cannot-tell", AppRulesWords.OwnRefusedTitle, AppRulesWords.OwnCannotTell, TimeSpan.FromHours(24));
-            }
-            if (rules.Count == 0) { _ownRefused = false; return; }
-            // Fingerprints are only worked out when a rule goes by one.
-            var withFingerprints = rules.Any(r => r.Xml.Contains("FileHash", StringComparison.OrdinalIgnoreCase));
-            var programs = OwnFiles("*.exe", withFingerprints);
-            var parts = rules.Any(r => IsKind(r, "Dll")) ? OwnFiles("*.dll", withFingerprints) : new List<ProgramFile>();
-            // Each kind of rule is for one kind of file. The other kinds (scripts, installers, Store apps) aren't ours.
-            List<ProgramFile> For((string Kind, string Id, string Xml) rule) => IsKind(rule, "Exe") ? programs : IsKind(rule, "Dll") ? parts : new List<ProgramFile>();
-
-            var refusing = rules.Where(r => RulesOnFiles.Refuses(r.Xml, For(r), ProgramFiles.Folders)).ToList();
-            if (refusing.Count == 0)
-            {
-                _ownRefused = false;
-                // No rule refuses them, but the rules may allow only other programs. That is told, and left as it is.
-                var leftOut = RulesOnFiles.LeavesOut(rules.Where(r => IsKind(r, "Exe")).Select(r => r.Xml).ToList(), programs, ProgramFiles.Folders) ||
-                    RulesOnFiles.LeavesOut(rules.Where(r => IsKind(r, "Dll")).Select(r => r.Xml).ToList(), parts, ProgramFiles.Folders);
-                if (leftOut) _runtime.Alert("own-programs-left-out", AppRulesWords.OwnRefusedTitle, AppRulesWords.OwnLeftOut, TimeSpan.FromHours(24));
-                return;
-            }
-            if (!_ownRefused) _log.LogWarning("App rules on this PC refuse FocusGuard's own programs ({Count} rules)", refusing.Count);
-            _ownRefused = true;
-
-            _inDomain ??= LocalPolicy.PcIsInDomain();
-            if (_inDomain == true)
-            {
-                _runtime.Alert("own-programs-refused", AppRulesWords.OwnRefusedTitle, AppRulesWords.OwnRefusedByNetwork, TimeSpan.FromHours(24));
-                return;
-            }
-            while (_removals.Count > 0 && ticks - _removals.Peek() > Day) _removals.Dequeue();
-            if (_removals.Count < MostRemovalsADay)
-            {
-                _removals.Enqueue(ticks);
-                var forGood = LocalPolicy.Remove(refusing.Select(r => (r.Kind, r.Id)).ToList(), out var fromPolicy, out var failure);
-                if (failure is not null) _log.LogWarning(failure, "This PC's own policy couldn't be changed");
-                else _log.LogWarning("App rules that refused FocusGuard's own programs were removed: {Count} found, {InPolicy} of them in the PC's own policy", refusing.Count, fromPolicy);
-                // Said only once they are seen to be gone.
-                var after = AppRulesWindows.LocalRules(out _);
-                if (!after.Any(r => refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id)))
-                {
-                    _ownRefused = false;
-                    var words = AppRulesWords.OwnRemoved(refusing.Count, forGood, othersLeft: after.Count > 0);
-                    // The phone hears of it once a day; Activity has every time.
-                    if (!_runtime.Alert("own-programs-removed", AppRulesWords.OwnRefusedTitle, words, TimeSpan.FromHours(24)))
-                        _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Alert, AppRulesWords.OwnRefusedTitle, words));
-                    return;
-                }
-            }
-            // Not removed, or put back too often: said once a day for as long as it lasts.
-            _runtime.Alert("own-programs-refused", AppRulesWords.OwnRefusedTitle, AppRulesWords.OwnRefusedStill, TimeSpan.FromHours(24));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException or System.ComponentModel.Win32Exception or System.Runtime.InteropServices.ExternalException or ObjectDisposedException)
-        {
-            _log.LogWarning(ex, "Could not look at this PC's app rules, or change them");
-        }
-    }
-
-    private static bool IsOwn(string path)
-    {
-        try
-        {
-            var full = Path.GetFullPath(path);
-            return new[] { AppContext.BaseDirectory, RecoveryCopy.Folder }.Any(folder => full.StartsWith(folder.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase));
-        }
-        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or IOException) { return false; }
-    }
-
-    private static bool IsKind((string Kind, string Id, string Xml) rule, string kind) => string.Equals(rule.Kind, kind, StringComparison.OrdinalIgnoreCase);
-
-    private static List<ProgramFile> OwnFiles(string pattern, bool withFingerprints)
-    {
-        var found = new List<ProgramFile>();
-        foreach (var folder in new[] { AppContext.BaseDirectory, RecoveryCopy.Folder })
-        {
-            if (!Directory.Exists(folder)) continue;
-            foreach (var file in Directory.EnumerateFiles(folder, pattern, SearchOption.TopDirectoryOnly).Take(600))
-                found.Add(new ProgramFile(Path.GetFullPath(file), withFingerprints ? FileFingerprints.Of(file) : null));
-        }
-        return found;
     }
 
     private static bool Never(string path) =>
@@ -550,12 +415,7 @@ public sealed class AppRulesService : BackgroundService
     {
         if (_apps.Find(path) is not { } app)
         {
-            // One of FocusGuard's own: whatever the rules look like, Windows has just said it refuses it.
-            if (IsOwn(path))
-            {
-                _policyChanged = true;
-                _runtime.Alert("own-programs-start-refused", AppRulesWords.OwnRefusedTitle, AppRulesWords.OwnStartRefused(Path.GetFileName(path)), TimeSpan.FromHours(24));
-            }
+            _own.StartRefused(path);
             return;
         }
         var ticks = Environment.TickCount64;
