@@ -44,7 +44,15 @@ public sealed class Watchdog : BackgroundService
                     if (OperatingSystem.IsWindows()) _health?.Beat(); // so neither service looks frozen when maintenance ends
                     continue;
                 }
-                if (CheckPartner()) hardened = false; // A re-created service needs locking again.
+                try
+                {
+                    if (CheckPartner()) hardened = false; // A re-created service needs locking again.
+                }
+                catch (Exception ex)
+                {
+                    // Carry on: without the heartbeat below, the health check would end this service too.
+                    _log.LogError(ex, "Could not check the other service");
+                }
                 if (OperatingSystem.IsWindows()) _health?.Check(TrustedClock.Now);
 
                 // Re-lock permissions at start-up and whenever maintenance mode ends.
@@ -105,9 +113,26 @@ public sealed class Watchdog : BackgroundService
         if (partnerRuns) _backup?.Over();
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)
         {
-            _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);
-            if (sc.Status == ServiceControllerStatus.Paused) sc.Continue(); else sc.Start();
+            // Windows can take minutes to give up on a service that doesn't get ready. This one must keep answering meanwhile.
+            if (_starting is null or { IsCompleted: true }) _starting = Task.Run(() => StartPartner(partner));
         }
         return recreated;
+    }
+
+    private Task? _starting;
+
+    private void StartPartner(string partner)
+    {
+        try
+        {
+            using var sc = new ServiceController(partner);
+            _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);
+            if (sc.Status == ServiceControllerStatus.Paused) sc.Continue();
+            else if (sc.Status == ServiceControllerStatus.Stopped) sc.Start();
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Could not start {Partner}", partner);
+        }
     }
 }

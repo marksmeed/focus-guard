@@ -40,6 +40,7 @@ if (what === 'seed') {
     let body = '';
     for await (const part of req) body += part;
     const { op, body: sent } = JSON.parse(body);
+    console.log(new Date().toISOString().slice(11, 23), op);
     if (op === 'pc.push') appendFileSync(join(folder, 'alerts.jsonl'), JSON.stringify(open(sent)) + '\n');
     const answer = op === 'pc.poll' ? { ok: true, time: Date.now(), next: 2, messages: [], watching: [], phones: [phone] } : { ok: true };
     res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(answer));
