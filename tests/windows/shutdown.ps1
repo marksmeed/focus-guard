@@ -40,7 +40,8 @@ if ($Install) {
     return
 }
 
-$ways = @(@('restart', '/r /t 0'), @('fast', '/s /hybrid /t 0'), @('hibernate', '/h'), @('hibernate', '/h'), @('fast', '/s /hybrid /t 0'), @('off', '/s /t 0'))
+# The third value: the network goes this soon after Windows was asked, as Wi-Fi can.
+$ways = @(@('restart', '/r /f /t 0'), @('fast', '/s /hybrid /f /t 0'), @('fast-offline', '/s /hybrid /f /t 0', 0.8), @('hibernate', '/h'), @('off-offline', '/s /f /t 0', 0.8), @('off', '/s /f /t 0'))
 while ($true) {
     $round = [int](Get-Content $state)
     foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
@@ -60,7 +61,14 @@ while ($true) {
     Note "going $($ways[$round][0])"
     # In the session of the person who is signed in, as from the Start menu.
     schtasks /create /tn FgOff /tr "cmd /c shutdown $($ways[$round][1]) > C:\OEM\off.log 2>&1" /sc once /st 00:00 /ru (Get-CimInstance Win32_ComputerSystem).UserName /it /f | Out-Null
+    $began = Get-Date
     schtasks /run /tn FgOff | Out-Null
+    if ($ways[$round][2]) {
+        while (-not (Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'User32'; Id = 1074; StartTime = $began } -ErrorAction SilentlyContinue) -and (Get-Date) -lt $began.AddSeconds(20)) { Start-Sleep -Milliseconds 50 }
+        Start-Sleep -Milliseconds (1000 * $ways[$round][2])
+        ipconfig /release | Out-Null
+    }
     # With fast startup this program sleeps too, and carries on here.
     Start-Sleep 100
+    if ($ways[$round][2]) { ipconfig /renew | Out-Null }
 }

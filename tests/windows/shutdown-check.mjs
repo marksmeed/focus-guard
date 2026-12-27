@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 const lines = readFileSync(process.argv[2], 'utf8').split('\n').filter(Boolean);
 let rounds = 0, bad = 0;
 lines.forEach((line, i) => {
-  const way = /note going (\w+)/.exec(line)?.[1];
+  const way = /note going ([\w-]+)/.exec(line)?.[1];
   if (!way) return;
   rounds++;
   const rest = lines.slice(i + 1);
