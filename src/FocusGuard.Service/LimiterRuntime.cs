@@ -481,7 +481,7 @@ public sealed class LimiterRuntime
         foreach (var block in scan.Blocked)
         {
             RecordBlock(block);
-            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, $"{block.Reason}. It's on the Parent panel's Websites page", Site: true));
+            RecordActivity(new ActivityEntry(now, ActivityType.Blocked, block.ItemName, $"{block.Reason}. It's on the Parent panel's Websites page", Site: true) { RuleId = block.RuleId });
             _log.LogInformation("Blocked website {Name}: {Reason}", block.ItemName, block.Reason);
         }
         return verdicts;
@@ -1493,8 +1493,9 @@ public sealed class LimiterRuntime
     /// kind of alert (by <paramref name="key"/>) is noted at most once every <paramref name="quiet"/> (default 10 minutes).
     /// With zero every one counts, so phones are also told each time.
     /// </summary>
+    /// <param name="ruleId">What a parent can allow about it, for an app that couldn't be closed.</param>
     /// <returns>False if it was left out, because the last one with this key was too recent.</returns>
-    public bool Alert(string key, string item, string detail, TimeSpan? quiet = null)
+    public bool Alert(string key, string item, string detail, TimeSpan? quiet = null, string? ruleId = null)
     {
         _log.LogWarning("Alert: {Item}: {Detail}", item, detail);
         var now = TrustedClock.Now;
@@ -1503,7 +1504,7 @@ public sealed class LimiterRuntime
             if (_lastAlert.TryGetValue(key, out var last) && now >= last && now - last < (quiet ?? TimeSpan.FromMinutes(10))) return false;
             _lastAlert[key] = now;
         }
-        NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail), again: quiet == TimeSpan.Zero, kind: key);
+        NoteForPhones(new ActivityEntry(now, ActivityType.Alert, item, detail) { RuleId = ruleId }, again: quiet == TimeSpan.Zero, kind: key);
         return true;
     }
 

@@ -76,6 +76,14 @@ The child decides when to ask, so there is at most one alert per app every 5 min
 News about FocusGuard itself (`Alert` and `Protected` in Activity) goes out as it happens. The same words aren't sent to a phone again for 6 hours after it was told,
 except where every time counts, such as Forgot PIN and wrong PINs. Activity still lists each one. Apps that couldn't be closed share one alert.
 The PC sends `activity` just before such an alert. The phone keeps the alerts it is sent for 7 days, at most 50 (`sw.js`), so tapping one shows its words at the top of Activity.
+
+Something in `activity` that was closed, or couldn't be, carries `rule`: what to send with `startOverride` to allow it. It is worked out when the list
+is sent (`ClosedItems`), because the app may have been sorted since, or its rule deleted. `ruleName` is what that
+allows, when it isn't the name on the line: a rule can cover more than what was closed. `open` says that it is always allowed by now, and `unsure` that no single
+rule would open it, so the parent picks. Outside the account hours it is `*pc*`, because only more time on the account helps then. The app opens a
+menu from such a line, and from an alert about an app that couldn't be closed, with how long to allow it. One alert about several apps has a tick for each,
+and none is ticked beforehand. PCs before 0.9.9 only send the name, so the app looks for the one app or website with that name, and shows the whole list
+when it can't be certain.
 "Not heard from" alerts are listed there too, because the PC couldn't note them itself.
 
 ### What FocusGuard changed by itself

@@ -425,6 +425,6 @@ public sealed class AppRulesService : BackgroundService
         var quiet = SessionLauncher.AllSessions().Any(id => NativeMethods.GetSessionUserSid(id) == accountSid &&
             NativeMethods.GetSignInTime(id) is { } at && DateTime.UtcNow - at.ToUniversalTime() < TimeSpan.FromMinutes(2));
         _runtime.RecordBlock(new BlockEvent(now, app.Name, decision.Reason, decision.NextAllowedAt, app.RuleId) { Quiet = quiet });
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, app.Name, $"{decision.Reason}. Windows didn't let it open"));
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, app.Name, $"{decision.Reason}. Windows didn't let it open") { RuleId = app.RuleId });
     }
 }

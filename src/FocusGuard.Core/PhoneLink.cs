@@ -617,7 +617,7 @@ public sealed class PhoneLink
         }
         if (!watching) return;
         await SendAsync("apps", PhoneSnapshots.Apps(status));
-        await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now)));
+        await SendAsync("activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config));
         await SendAsync("sites", PhoneSnapshots.Sites(status));
 
         Task SendAsync(string slot, object data) => SendSnapshotAsync(pc, token, phone, view, slot, data, relayTime, ct);
@@ -649,7 +649,7 @@ public sealed class PhoneLink
             if (notices.Count > 0)
             {
                 // Tapping the alert opens Activity, so what it is about goes first: the PC may be off by the time the parent looks.
-                try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now)), relayTime, ct); }
+                try { await SendSnapshotAsync(pc, token, phone, view, "activity", PhoneSnapshots.Activity(_host.Activity(now), status, _host.Config), relayTime, ct); }
                 catch (Exception ex) when (!ct.IsCancellationRequested) { _host.Log($"Couldn't send {phone.Name} the latest activity before an alert", ex); }
             }
             var late = notices.Where(n => now - n.At > LateNews.Late).ToList();

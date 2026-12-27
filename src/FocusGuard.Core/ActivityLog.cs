@@ -47,7 +47,10 @@ public enum ActivityType
 /// <summary>One line in the Activity page: what happened, to which app, and when.</summary>
 public sealed record ActivityEntry(DateTimeOffset At, ActivityType Kind, string ItemName, string? Detail = null, bool Site = false)
 {
-    /// <summary>For <see cref="ActivityType.Sorted"/>: the rule that was made, so it can be undone.</summary>
+    /// <summary>
+    /// For <see cref="ActivityType.Sorted"/>: the rule that was made, so it can be undone. For something that was closed, or couldn't
+    /// be: what to unlock to allow it, which may have changed since (<see cref="ClosedItems"/>). Entries from before 0.9.9 don't have that.
+    /// </summary>
     [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
     public string? RuleId { get; init; }
 
