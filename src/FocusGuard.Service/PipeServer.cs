@@ -377,8 +377,10 @@ public sealed partial class PipeServer : BackgroundService
 
     private IpcResponse RemovePhone(IpcRequest request, DateTimeOffset now)
     {
+        var first = Phones?.Phones.FirstOrDefault()?.Id == request.PhoneId;
         if (request.PhoneId is null || Phones?.Remove(request.PhoneId) != true) return IpcResponse.Fail("That phone isn't connected any more.");
         _log.LogInformation("Phone {Id} removed at the PC", request.PhoneId);
+        if (first) _runtime.UpdateConfig(c => c with { FirstPhoneRemovedAt = ParentAccounts.DateOf(c.ParentAccount, now, TrustedClock.Confirmed) });
         if (Phones.Phones.Count == 0) _runtime.UpdateConfig(c => c with { HadPhone = false });
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }

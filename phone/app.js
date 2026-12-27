@@ -535,7 +535,7 @@ function accountAsk(s) {
   const target = pc, ask = s.accountAsk;
   return ask && h('section', { class: 'card warn' }, h('h2', {}, `Make the Windows account ${ask.name}?`),
     h('p', {}, `At ${time(ask.at)}, someone at ${pcName()} asked for an account that can change everything on the PC, with a password they chose. Only allow it if that was you.`),
-    ask.from ? h('p', {}, `This phone was connected less than 7 days ago. Allow it on the phone you connected first.`)
+    ask.from ? h('p', {}, `This phone is too new to allow it. Use one that has been connected for longer.`)
       : h('button', { class: 'primary', 'data-key': 'allow-account', onclick: () => pinSheet(`Make the Windows account ${ask.name}?`, `Type your phone PIN, the one that opens this app, to allow it on ${pcName(target)}.`, null, 'Allow it', async () => {
         closeSheet();
         await tell({ do: 'allowParentAccount', ask: ask.id }, 'Allowed. The PC carries on by itself.', target);

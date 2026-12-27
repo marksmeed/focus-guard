@@ -11,7 +11,7 @@ namespace FocusGuard.Service;
 /// because their names are in Windows' language.
 /// </summary>
 [SupportedOSPlatform("windows")]
-internal sealed class WindowsAccounts : IWindowsAccounts
+internal sealed class WindowsAccounts(ILogger? log = null) : IWindowsAccounts
 {
     private const uint AccountDisabled = 0x2, LockedOut = 0x10, NormalAccount = 0x200, Script = 0x1, PasswordStays = 0x10000;
     /// <summary>A bit for each hour of the week.</summary>
@@ -132,7 +132,13 @@ internal sealed class WindowsAccounts : IWindowsAccounts
         uint flags;
         try { flags = Marshal.PtrToStructure<UserInfo2>(buffer).Flags; }
         finally { NetApiBufferFree(buffer); }
-        // At any hour, and with no last day.
+        if ((flags & (AccountDisabled | LockedOut)) != 0)
+        {
+            var usable = new UserInfo1008 { Flags = flags & ~(AccountDisabled | LockedOut) };
+            code = NetUserSetInfoFlags(null, name, 1008, ref usable, out _);
+            if (code != 0) throw Failed("The password was changed, but Windows wouldn't turn the account back on", code);
+        }
+        // At any hour, and with no last day. Hardly any account has either, so the rest carries on without.
         var hours = Marshal.AllocHGlobal(HourBytes);
         try
         {
@@ -141,16 +147,10 @@ internal sealed class WindowsAccounts : IWindowsAccounts
             code = NetUserSetInfoHours(null, name, 1020, ref always, out _);
         }
         finally { Marshal.FreeHGlobal(hours); }
-        if (code == 0)
-        {
-            var never = new UserInfo1017 { Expires = uint.MaxValue };
-            code = NetUserSetInfoExpires(null, name, 1017, ref never, out _);
-        }
-        if (code != 0) throw Failed("The password was changed, but Windows wouldn't let the account be used at any time", code);
-        if ((flags & (AccountDisabled | LockedOut)) == 0) return;
-        var usable = new UserInfo1008 { Flags = flags & ~(AccountDisabled | LockedOut) };
-        code = NetUserSetInfoFlags(null, name, 1008, ref usable, out _);
-        if (code != 0) throw Failed("The password was changed, but Windows wouldn't turn the account back on", code);
+        if (code != 0) log?.LogWarning("Windows wouldn't let the parent account be used at any hour (error {Code})", code);
+        var never = new UserInfo1017 { Expires = uint.MaxValue };
+        code = NetUserSetInfoExpires(null, name, 1017, ref never, out _);
+        if (code != 0) log?.LogWarning("Windows wouldn't take the last day off the parent account (error {Code})", code);
     }
 
     private static string? Resolve(string sid)

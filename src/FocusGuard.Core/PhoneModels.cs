@@ -168,7 +168,7 @@ public static class PhoneSnapshots
         pinWays = new { email = s.ParentEmailMasked, word = s.WordSet, authenticator = s.AuthenticatorOn },
         pinAsk = s.PinAsk is { } ask ? new { id = ask.Id, at = ask.At } : null,
         // Someone at the PC wants to make one. "from" is when this phone can allow it, if an older one has to for now.
-        accountAsk = s.AccountAsk is { } account0 ? new { id = account0.Id, name = account0.Name, at = account0.At, from = ParentAccounts.MayAllowFrom(phones.ToList(), phoneId ?? "", at ?? DateTimeOffset.UtcNow) } : null,
+        accountAsk = s.AccountAsk is { } account0 ? new { id = account0.Id, name = account0.Name, at = account0.At, from = ParentAccounts.MayAllowFrom(phones.ToList(), phoneId ?? "", config.FirstPhoneRemovedAt, at ?? DateTimeOffset.UtcNow) } : null,
         // The parent's own Windows account. "from" is when this phone can set its password, if it can't yet.
         parentAccount = config.ParentAccount is { } account ? new
         {

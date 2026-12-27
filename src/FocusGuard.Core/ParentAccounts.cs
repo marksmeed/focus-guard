@@ -114,7 +114,7 @@ public static class ParentAccounts
     /// <summary>For something changed while the PC couldn't check the time. Counts as new until it gets a real date.</summary>
     public static readonly DateTimeOffset NotKnown = new(9999, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
-    /// <summary>The date to keep for a phone, email or word that is added or changed now.</summary>
+    /// <summary>The date to keep for a phone, email or word that is added, changed or removed now.</summary>
     /// <param name="sure">The website has confirmed the time since FocusGuard started. Windows' clock alone may be wrong.</param>
     public static DateTimeOffset DateOf(ParentAccount? account, DateTimeOffset now, bool sure) =>
         !sure ? NotKnown : account is not null && now <= account.MadeAt ? account.MadeAt.AddSeconds(1) : now;
@@ -122,18 +122,41 @@ public static class ParentAccounts
     /// <summary>Once the time is confirmed, gives a date to what was changed before that.</summary>
     public static LimiterConfig WithDates(LimiterConfig config, DateTimeOffset now)
     {
-        if (config.EmailChangedAt != NotKnown && config.WordChangedAt != NotKnown) return config;
+        if (config.EmailChangedAt != NotKnown && config.WordChangedAt != NotKnown && config.FirstPhoneRemovedAt != NotKnown) return config;
         DateTimeOffset? Date(DateTimeOffset? at) => at == NotKnown ? DateOf(config.ParentAccount, now, true) : at;
-        return config with { EmailChangedAt = Date(config.EmailChangedAt), WordChangedAt = Date(config.WordChangedAt) };
+        return config with { EmailChangedAt = Date(config.EmailChangedAt), WordChangedAt = Date(config.WordChangedAt), FirstPhoneRemovedAt = Date(config.FirstPhoneRemovedAt) };
     }
 
     /// <summary>
-    /// From when a phone can allow the account to be made, or null when it can now. The phone connected first always can. A
-    /// newer one waits a week, so the PIN isn't enough to connect a phone and allow it with that.
+    /// From when a phone can allow the account to be made, or null when it can now. The phone connected first can, and any
+    /// other after a week, so the PIN isn't enough to connect a phone and allow it with that. For a week after the first one
+    /// was removed at the PC, being next in line doesn't count either.
     /// </summary>
     /// <param name="phones">In the order they were connected.</param>
-    public static DateTimeOffset? MayAllowFrom(IReadOnlyList<PhoneSummary> phones, string phoneId, DateTimeOffset now) =>
-        phones.Count == 0 || phones[0].Id == phoneId || phones.FirstOrDefault(p => p.Id == phoneId) is not { } me || now - me.PairedAt >= Settled ? null : me.PairedAt + Settled;
+    /// <param name="removedAt">When the phone connected first was last removed at the PC, or null.</param>
+    public static DateTimeOffset? MayAllowFrom(IReadOnlyList<PhoneSummary> phones, string phoneId, DateTimeOffset? removedAt, DateTimeOffset now)
+    {
+        if (phones.FirstOrDefault(p => p.Id == phoneId) is not { } me) return null;
+        var first = me.Id == phones[0].Id;
+        if (now - me.PairedAt >= Settled || (first && !IsRecent(removedAt, now))) return null;
+        return (first && removedAt < me.PairedAt ? removedAt.Value : me.PairedAt) + Settled;
+    }
+
+    private static bool IsRecent(DateTimeOffset? at, DateTimeOffset now) => at is { } then && now - then < Settled;
+
+    /// <summary>Why the account can't be made yet, because the phone that would have been asked was removed at the PC. Null when it can.</summary>
+    public static string? WaitsAfterRemoval(LimiterConfig config, IReadOnlyList<PhoneSummary> phones, DateTimeOffset now)
+    {
+        if (config.FirstPhoneRemovedAt is not { } removed || !IsRecent(removed, now)) return null;
+        var from = phones.Count == 0 ? removed + Settled : DateTimeOffset.MaxValue;
+        foreach (var phone in phones)
+        {
+            if (MayAllowFrom(phones, phone.Id, removed, now) is not { } at) return null;
+            if (at < from) from = at;
+        }
+        var when = from >= NotKnown ? "7 days after the PC is next online" : $"from {from.ToLocalTime().ToString("d MMMM HH:mm", System.Globalization.CultureInfo.InvariantCulture)}";
+        return $"A phone was removed on this PC less than 7 days ago, and no other has been connected for that long. You can do this {when}.";
+    }
 
     /// <summary>From when a phone can set a new password, or null when it can now.</summary>
     public static DateTimeOffset? PhoneWaitsUntil(ParentAccount account, PhoneSummary phone, DateTimeOffset now) =>

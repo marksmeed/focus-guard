@@ -185,9 +185,17 @@ try {
   // ---- Putting it back, by the parent and with the password
   undo = askAs('fgsam', child, { command: 'undoParentAccount', password: SECOND });
   check("The parent's password puts it back", undo.ok && administrators().includes('fgsam') && administrators().includes('Mum'), undo.error);
-  for (const phone of (await ask({ command: 'status' })).status.phones) await ask({ command: 'removePhone', phoneId: phone.id }); // Its Chrome is closed by now.
   const wrong = await ask({ ...make, password: 'not the password' });
   check('An account that is there already needs its own password', !wrong.ok && /isn't the password of Mum/.test(wrong.error) && administrators().includes('fgsam'), wrong.error);
+  if (withPhone) {
+    for (const phone of (await ask({ command: 'status' })).status.phones) await ask({ command: 'removePhone', phoneId: phone.id });
+    const early = await ask({ ...make, password: SECOND });
+    check('Removing the phone first is no way round its yes', !early.ok && !early.accountAskId && /removed on this PC less than 7 days ago/.test(early.error) && administrators().includes('fgsam'), early.error);
+    // After a restart it asks the website for the time, which is over a week later now.
+    ahead = 9 * 24 * 3600_000;
+    ps('Restart-Service FocusGuard -Force');
+    for (let i = 0; i < 30 && !await ask({ command: 'status' }).then(r => r.ok, () => false); i++) await wait(500);
+  }
   const again = await ask({ ...make, password: SECOND });
   check('It can be done again with the same account', again.ok && !administrators().includes('fgsam'), again.error);
 } catch (e) { check('The checks ran to the end', false, e.stack); }

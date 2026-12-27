@@ -282,9 +282,44 @@ public class ParentAccountsTests
     {
         PhoneSummary Phone(string id, int days) => new(id, id, Now.AddDays(-days), true);
         var phones = new[] { Phone("first", 3), Phone("second", 1) };
-        Assert.Null(ParentAccounts.MayAllowFrom(phones, "first", Now));
-        Assert.Equal(Now.AddDays(6), ParentAccounts.MayAllowFrom(phones, "second", Now));
-        Assert.Null(ParentAccounts.MayAllowFrom(phones, "second", Now.AddDays(6)));
+        Assert.Null(ParentAccounts.MayAllowFrom(phones, "first", null, Now));
+        Assert.Equal(Now.AddDays(6), ParentAccounts.MayAllowFrom(phones, "second", null, Now));
+        Assert.Null(ParentAccounts.MayAllowFrom(phones, "second", null, Now.AddDays(6)));
+    }
+
+    [Fact]
+    public void Removing_the_phones_isnt_a_way_to_make_it_without_a_yes()
+    {
+        var none = Array.Empty<PhoneSummary>();
+        var config = new LimiterConfig { FirstPhoneRemovedAt = Now };
+        Assert.Null(ParentAccounts.WaitsAfterRemoval(new LimiterConfig(), none, Now));
+        Assert.Contains("7 days", ParentAccounts.WaitsAfterRemoval(config, none, Now.AddDays(6)));
+        Assert.Null(ParentAccounts.WaitsAfterRemoval(config, none, Now.AddDays(7)));
+        // While the PC doesn't know the time, and a week from when it does.
+        config = config with { FirstPhoneRemovedAt = ParentAccounts.DateOf(null, Now, sure: false) };
+        Assert.Contains("next online", ParentAccounts.WaitsAfterRemoval(config, none, Now));
+        config = ParentAccounts.WithDates(config, Now);
+        Assert.NotNull(ParentAccounts.WaitsAfterRemoval(config, none, Now.AddDays(6)));
+        Assert.Null(ParentAccounts.WaitsAfterRemoval(config, none, Now.AddDays(7)));
+    }
+
+    [Theory]
+    [InlineData(1)] // Connected after the first one was removed,
+    [InlineData(-1)] // or just before it.
+    public void A_phone_put_in_its_place_cant_allow_it_for_a_week(int hours)
+    {
+        var config = new LimiterConfig { FirstPhoneRemovedAt = Now };
+        var phone = new PhoneSummary("new", "New", Now.AddHours(hours), true);
+        var old = new PhoneSummary("old", "Old", Now.AddDays(-30), true);
+        DateTimeOffset? From(DateTimeOffset at, params PhoneSummary[] phones) => ParentAccounts.MayAllowFrom(phones, "new", config.FirstPhoneRemovedAt, at);
+        Assert.NotNull(From(Now.AddDays(6), phone));
+        Assert.NotNull(ParentAccounts.WaitsAfterRemoval(config, new[] { phone }, Now.AddDays(6)));
+        Assert.Null(From(Now.AddDays(7), phone));
+        Assert.Null(ParentAccounts.WaitsAfterRemoval(config, new[] { phone }, Now.AddDays(7)));
+        // Another parent's phone that was there all along still can.
+        Assert.Null(ParentAccounts.WaitsAfterRemoval(config, new[] { old, phone }, Now.AddDays(1)));
+        Assert.Null(ParentAccounts.MayAllowFrom(new[] { old, phone }, "old", config.FirstPhoneRemovedAt, Now.AddDays(1)));
+        Assert.NotNull(From(Now.AddDays(1), old, phone));
     }
 
     [Fact]

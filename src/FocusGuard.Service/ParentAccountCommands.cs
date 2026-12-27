@@ -13,7 +13,7 @@ public sealed partial class PipeServer
     /// <summary>Wrong tries at the parent account's password. Windows limits those too, and three here never reach its limit.</summary>
     private readonly PinAttemptLimiter _accountTries = new(maxFailures: 3, lockout: TimeSpan.FromMinutes(15));
 
-    private static IWindowsAccounts WindowsPeople => new WindowsAccounts();
+    private IWindowsAccounts WindowsPeople => new WindowsAccounts(_log);
 
     private ParentAccountInfo ParentAccountInfo(DateTimeOffset now)
     {
@@ -36,7 +36,7 @@ public sealed partial class PipeServer
             {
                 Children = children.Select(c => c.Name).ToList(), Others = others.Select(o => o.Name).ToList(), Phones = phones.Select(p => p.Name).ToList(),
                 Cannot = LocalPolicy.PcIsInDomain() ? ParentAccounts.WorkPc : ParentAccounts.Cannot(config, administrators)
-                    ?? (ParentAccounts.HasWayBack(config, phones.Count, now) ? null : ParentAccounts.NoWayBack),
+                    ?? (ParentAccounts.HasWayBack(config, phones.Count, now) ? ParentAccounts.WaitsAfterRemoval(config, phones, now) : ParentAccounts.NoWayBack),
                 NoEmailWay = ParentAccounts.NoEmailWay(config, now),
             };
         }
@@ -89,6 +89,7 @@ public sealed partial class PipeServer
                 }
                 else if (ParentAccounts.PasswordProblem(password, name, IsParentPin) is { } bad) return IpcResponse.Fail(bad);
 
+                if (ParentAccounts.WaitsAfterRemoval(_runtime.Config, Phones?.Phones ?? new(), now) is { } wait) return IpcResponse.Fail(wait);
                 if (Phones?.Phones.Count > 0 && !_runtime.AccountApproval.Take(request.Code, name, password, now))
                 {
                     if (request.Code is not null) return IpcResponse.Fail("That took too long, so nothing has changed. Try again.");
@@ -119,8 +120,8 @@ public sealed partial class PipeServer
     /// <summary>The app asks for the phone PIN first. The PC then sends the name and password again.</summary>
     private IpcResponse AllowParentAccount(IpcRequest request, DateTimeOffset now, PhoneSummary phone)
     {
-        if (ParentAccounts.MayAllowFrom(Phones?.Phones ?? new(), phone.Id, now) is { } from)
-            return IpcResponse.Fail($"This phone was connected less than 7 days ago. Allow it on the phone you connected first, or on this one {FromTime(from)}.");
+        if (ParentAccounts.MayAllowFrom(Phones?.Phones ?? new(), phone.Id, _runtime.Config.FirstPhoneRemovedAt, now) is { } from)
+            return IpcResponse.Fail($"This phone is too new to allow this. Use one that has been connected for longer, or this one {FromTime(from)}.");
         if (!_runtime.AccountApproval.Allow(request.Code, now)) return IpcResponse.Fail("That took too long, so nothing has changed. Try again on the PC.");
         _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Parent account", $"Allowed from {phone.Name}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
