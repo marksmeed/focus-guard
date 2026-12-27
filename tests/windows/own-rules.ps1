@@ -146,6 +146,8 @@ Check 'set again: Activity has both times' ($times -ge 2) "$times entries"
 Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId -Force -ErrorAction SilentlyContinue
 Start-Sleep 20
 Check 'service back: it runs' ((Get-Service FocusGuard).Status -eq 'Running') "$((Get-Service FocusGuard).Status)"
+Show 'service back'
+Check 'service back: the rules on its own programs are still out' (-not (Applied $byPath) -and -not (Applied $byPrint) -and (Policy) -notlike "*$byPath*")
 Check 'service back: the icon program starts' ((Try-Start $icon) -eq 0) "$(Try-Start $icon)"
 Check 'service back: the other rules are still there' ((Applied $others) -and (Applied $all) -and (Policy) -like "*$others*")
 Check 'service back: the other program is still refused' ((Try-Start $other) -eq 1260) "$(Try-Start $other)"
