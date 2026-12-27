@@ -2,7 +2,7 @@ name: Accounts trial
 on:
   push:
     branches: [claude/project-thread-bsr8er]
-    paths: ['tests/windows/accounts-trial.ps1', '.github/workflows/accounts-trial.yml']
+    paths: ['tests/windows/accounts-trial-2.ps1']
 jobs:
   trial:
     strategy:
@@ -10,8 +10,8 @@ jobs:
       matrix:
         os: [windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 25
+    timeout-minutes: 8
     steps:
       - uses: actions/checkout@v4
       - shell: powershell
-        run: ./tests/windows/accounts-trial.ps1
+        run: ./tests/windows/accounts-trial-2.ps1
