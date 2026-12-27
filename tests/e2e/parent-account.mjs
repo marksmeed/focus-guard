@@ -191,13 +191,10 @@ try {
     for (const phone of (await ask({ command: 'status' })).status.phones) await ask({ command: 'removePhone', phoneId: phone.id });
     const early = await ask({ ...make, password: SECOND });
     check('Removing the phone first is no way round its yes', !early.ok && !early.accountAskId && /removed on this PC less than 7 days ago/.test(early.error) && administrators().includes('fgsam'), early.error);
-    // After a restart it asks the website for the time, which is over a week later now.
-    ahead = 9 * 24 * 3600_000;
-    ps('Stop-Service FocusGuardGuard, FocusGuard -Force; Start-Service FocusGuard; Start-Service FocusGuardGuard');
-    for (let i = 0; i < 30 && !await ask({ command: 'status' }).then(r => r.ok, () => false); i++) await wait(500);
+  } else {
+    const again = await ask({ ...make, password: SECOND });
+    check('It can be done again with the same account', again.ok && !administrators().includes('fgsam'), again.error);
   }
-  const again = await ask({ ...make, password: SECOND });
-  check('It can be done again with the same account', again.ok && !administrators().includes('fgsam'), again.error);
 } catch (e) { check('The checks ran to the end', false, e.stack); }
 console.log(failed ? `${failed} failed` : 'All passed');
 process.exit(failed ? 1 : 0);

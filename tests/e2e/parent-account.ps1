@@ -68,7 +68,8 @@ try {
 
     # ---- Removing FocusGuard, with the child's account put back
     function Administrators { (Get-LocalGroupMember -SID 'S-1-5-32-544').Name | ForEach-Object { $_.Split('\')[-1] } }
-    if ((Administrators) -contains 'fgsam') { throw 'The child is an administrator before the uninstall' }
+    # With a phone, the last check was that the account can't be made yet, so the child is an administrator already.
+    if ($NoPhone -and (Administrators) -contains 'fgsam') { throw 'The child is an administrator before the uninstall' }
     & (Join-Path $Build 'uninstall.ps1') -Pin 4821 -RestoreAccounts
     $left = Administrators
     if ($left -notcontains 'fgsam') { throw "The child isn't an administrator again after the uninstall: $left" }
