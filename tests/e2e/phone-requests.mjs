@@ -39,8 +39,12 @@ const server = createServer(async (req, res) => {
 await new Promise(done => server.listen(0, done));
 const home = `http://localhost:${server.address().port}/app/`;
 
+// Between 21:00 and 22:00 here, whenever it runs: "all day" is short then, and nothing else reaches midnight.
+const ahead = (21 - new Date().getUTCHours() + 34) % 24 - 10;
+const timezoneId = `Etc/GMT${ahead > 0 ? '-' : '+'}${Math.abs(ahead)}`;
+process.env.TZ = timezoneId;
 const browser = await chromium.launch({ channel: process.env.CI ? 'chrome' : undefined });
-const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, serviceWorkers: 'block' })).newPage();
+const page = await (await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, timezoneId, serviceWorkers: 'block' })).newPage();
 page.setDefaultTimeout(8000);
 let bad = 0;
 const check = (name, ok, more) => { if (!ok) bad++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${name}${ok ? '' : `: ${JSON.stringify(more)}`}`); };
@@ -54,7 +58,7 @@ const now = {
   requests: [
     { rule: 'minecraft', name: 'Minecraft', minutes: 60, at: at(1) },
     { rule: 'steam', name: 'Steam', minutes: 45, at: several }, { rule: 'cs2', name: 'Counter-Strike 2', minutes: 45, at: several },
-    { rule: 'roblox', name: 'Roblox', minutes: 30, at: at(5) },
+    { rule: 'roblox', name: 'Roblox', minutes: 30, at: at(5), openUntil: at(-8) },
     { rule: 'spotify', name: 'Spotify', minutes: 30, at: at(6) },
   ],
 };
@@ -135,6 +139,8 @@ const left = (new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000;
 await roblox.locator('.primary').click();
 await gone(roblox);
 s = await last();
+const allDay = await page.locator('#toast').innerText();
+check('All day ends at midnight, whatever time it has left', allDay.includes('Roblox allowed until midnight'), allDay);
 check('All day lasts until midnight', Math.abs(s.minutes - left) < 2, [s, left]);
 
 const spotify = card('of Spotify');

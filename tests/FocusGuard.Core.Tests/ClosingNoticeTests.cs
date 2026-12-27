@@ -103,6 +103,20 @@ public class ClosingNoticeTests
         Assert.Null(Engine(null, 0).EndsSoon(Game, At(17, 49), notice));
     }
 
+    [Theory]
+    [InlineData(17, 52, 15, 18, 0)] // 8 minutes left, then 15 more.
+    [InlineData(17, 52, 300, 17, 52)] // Long enough by itself.
+    [InlineData(21, 52, 128, 21, 52)] // "All day" ends at midnight.
+    [InlineData(21, 52, 127, 21, 52)] // The same, a minute on its way.
+    [InlineData(21, 52, 60, 22, 0)]
+    public void Extra_time_starts_after_what_is_left_but_all_day_ends_at_midnight(int hour, int minute, int minutes, int fromHour, int fromMinute)
+    {
+        var now = At(hour, minute);
+        Assert.Equal(At(fromHour, fromMinute), ClosingNotice.ExtraFrom(now, minutes, now.AddMinutes(8), TimeZoneInfo.Utc));
+        Assert.Equal(now, ClosingNotice.ExtraFrom(now, minutes, now.AddMinutes(-1), TimeZoneInfo.Utc));
+        Assert.Equal(now, ClosingNotice.ExtraFrom(now, minutes, null, TimeZoneInfo.Utc));
+    }
+
     // ---------- The pop-up ----------
 
     [Fact]

@@ -11,8 +11,19 @@ public static class ClosingNotice
     public const int Default = 10;
     public static readonly IReadOnlyList<int> Choices = new[] { 5, 10, 15, 20 };
 
-    /// <summary>The most minutes that are added after the time something has left. A longer yes, such as "all day", starts now.</summary>
+    /// <summary>The most minutes that are added after the time something has left. A longer yes starts now.</summary>
     public const int MostAfter = 240;
+
+    /// <summary>
+    /// When extra time starts: once the time something still has is over, or asking early would lose what was left. A yes that
+    /// reaches midnight starts now, because "all day" comes as the minutes until then and mustn't run into the next day.
+    /// </summary>
+    public static DateTimeOffset ExtraFrom(DateTimeOffset now, int minutes, DateTimeOffset? openUntil, TimeZoneInfo zone)
+    {
+        DateTime Day(DateTimeOffset at) => TimeZoneInfo.ConvertTime(at, zone).Date;
+        // A minute spare, as a phone's clock and the way here can take a little off.
+        return openUntil is { } end && end > now && minutes <= MostAfter && Day(now.AddMinutes(minutes + 1)) == Day(now) ? end : now;
+    }
 
     public static TimeSpan Time(LimiterConfig config) => TimeSpan.FromMinutes(Math.Clamp(config.ClosingNotice, Choices[0], Choices[^1]));
 }

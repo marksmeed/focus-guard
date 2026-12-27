@@ -961,12 +961,16 @@ public sealed class LimiterRuntime
         lock (_gate) _closingSoon = items;
     }
 
+    /// <summary>The time zone the rules go by.</summary>
+    public TimeZoneInfo Zone { get { lock (_gate) return RulesZone(_config); } }
+
     /// <summary>
-    /// When something open now closes, if the child has been warned about it. Null when a daily limit is what closes it: that
+    /// When something open now closes, or the account locks, if the child has been warned about it. Null when a daily limit is what closes it: that
     /// time waits while a parent allows it, so nothing of it is lost.
     /// </summary>
     public DateTimeOffset? OpenUntil(string ruleId, DateTimeOffset now)
     {
+        if (ruleId == PcHours.RuleId) return CreateEngine(now).PcAllowedUntil(now, TimeSpan.FromMinutes(ClosingNotice.Choices[^1]));
         lock (_gate)
             return _closingSoon.Concat(now - _sitesReportedAt <= SiteReportLife ? _sitesClosingSoon : new())
                 .Where(c => c is { Grace: false, Limit: false } && c.At > now && string.Equals(c.RuleId, ruleId, StringComparison.OrdinalIgnoreCase)).Max(c => (DateTimeOffset?)c.At);

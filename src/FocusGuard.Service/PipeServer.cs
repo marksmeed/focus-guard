@@ -530,12 +530,16 @@ public sealed class PipeServer : BackgroundService
         var ruleIds = unlock ? request.Targets() : new List<string>();
         if (unlock && ruleIds.Count == 0) return IpcResponse.Fail("Choose an app or website.");
         // A yes for one copy of an app is a yes for the app, whichever copy the child starts.
-        var asked = ruleIds;
+        var asked = ruleIds.Distinct().ToList();
         if (unlock) ruleIds = _runtime.WithSameApp(ruleIds);
-        // More time for something still open comes after the time it has left, or asking early would lose what was left.
-        var ends = request.Minutes > ClosingNotice.MostAfter ? new() : asked.Distinct().Select(id => (Id: id, At: request.AfterItsTime ? _runtime.OpenUntil(id, now) : _runtime.State.PendingRequests.FirstOrDefault(r => r.RuleId == id)?.OpenUntil))
-            .Where(e => e.At > now).ToDictionary(e => e.Id, e => e.At!.Value);
-        DateTimeOffset StartsFrom(string id) => ends.TryGetValue(id, out var at) ? at : ends.Count > 0 && !asked.Contains(id) ? ends.Values.Max() : now;
+        // Each copy goes by the app it belongs to.
+        var starts = new Dictionary<string, DateTimeOffset>();
+        foreach (var id in asked)
+        {
+            var open = request.AfterItsTime ? _runtime.OpenUntil(id, now) : _runtime.State.PendingRequests.FirstOrDefault(r => r.RuleId == id)?.OpenUntil;
+            if (ClosingNotice.ExtraFrom(now, request.Minutes, open, _runtime.Zone) is var from && from > now)
+                foreach (var copy in _runtime.WithSameApp(new() { id })) if (copy == id || !asked.Contains(copy)) starts[copy] = from;
+        }
         // Extra time that was earned is the child's to start when they like, so nothing opens yet.
         var rewards = ruleIds.Where(Rewards.IsRequest).ToList();
         if (rewards.Count > 0)
@@ -550,7 +554,7 @@ public sealed class PipeServer : BackgroundService
         }
 
         var entry = new Override { Kind = kind, Until = now.AddMinutes(request.Minutes), Source = phone is null ? "pin" : "phone" };
-        var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id, Until = StartsFrom(id).AddMinutes(request.Minutes) }) : new[] { entry };
+        var entries = unlock ? ruleIds.Select(id => entry with { RuleId = id, Until = starts.GetValueOrDefault(id, now).AddMinutes(request.Minutes) }) : new[] { entry };
         _runtime.UpdateState(s => s with
         {
             // A new mode replaces any running mode, so "latest wins" is also what the parent sees.
