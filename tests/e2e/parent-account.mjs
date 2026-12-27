@@ -4,7 +4,7 @@ import { createServer } from 'node:http';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 
-const PIN = '4821', PHONE_PIN = '5678', WORD = 'three odd kettles', FIRST = 'blue kettle 42', SECOND = 'green ladder 57', THIRD = 'quiet lemon 63';
+const PIN = '4821', PHONE_PIN = '5678', WORD = 'three odd kettles', FIRST = 'Blue kettle 42', SECOND = 'Green ladder 57', THIRD = 'Quiet lemon 63';
 const withPhone = !process.env.FG_NO_PHONE, child = process.env.FG_CHILD_PASSWORD, folder = 'C:\\FgAccounts';
 let failed = 0;
 const check = (name, ok, more = '') => { console.log(ok ? 'PASS ' : 'FAIL ', name, ok ? '' : more); if (!ok) failed++; };
@@ -19,7 +19,9 @@ const ask = request => new Promise((resolve, reject) => {
   pipe.on('error', reject);
 });
 const info = async () => (await ask({ command: 'parentAccountInfo' })).parentAccount;
-const ps = script => execFileSync('powershell.exe', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'; ${script}`], { encoding: 'utf8' }).trim();
+// Without PowerShell 7's own modules, which this was started from.
+const { PSModulePath: _, ...env } = process.env;
+const ps = script => execFileSync('powershell.exe', ['-NoProfile', '-Command', `$ErrorActionPreference = 'Stop'; ${script}`], { encoding: 'utf8', env }).trim();
 const administrators = () => ps("(Get-LocalGroupMember -SID 'S-1-5-32-544').Name").split(/\r?\n/).map(n => n.split('\\').pop());
 /** Runs something as someone else, with their password, and gives what it wrote, or null when Windows refuses the password. */
 function as(user, password, script) {
@@ -98,7 +100,11 @@ try {
   now = await info();
   check('FocusGuard knows it', now.name === 'Mum' && now.children.join() === 'fgsam' && !now.noEmailWay, JSON.stringify(now));
   check('It cannot be made twice', !(await ask({ ...make, accountName: 'Dad' })).ok);
-  check('The password is in none of its files', ps(`@(Get-ChildItem $env:ProgramData\\FocusGuard -Recurse -File | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains('${FIRST}') } catch { $false } }).Count`) === '0');
+  // Only Windows itself can read them all.
+  writeFileSync(`${folder}\\look.ps1`, `$f = @(Get-ChildItem $env:ProgramData\\FocusGuard -Recurse -File); "$($f.Count -gt 3) $(@($f | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains('${FIRST}') } catch { $false } }).Count)" | Set-Content ${folder}\\look.txt`);
+  ps(`schtasks.exe /create /tn fg-look /ru SYSTEM /sc once /st 00:00 /f /tr 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${folder}\\look.ps1' 2>$null | Out-Null; schtasks.exe /run /tn fg-look | Out-Null; foreach ($i in 1..40) { if (Test-Path ${folder}\\look.txt) { break }; Start-Sleep -Milliseconds 500 }; Start-Sleep 1`);
+  const found = readFileSync(`${folder}\\look.txt`, 'utf8').trim();
+  check('The password is in none of its files', found === 'True 0', found);
 
   // ---- What the child can do with the PIN
   check('The PIN alone cannot set the password', !askAs('fgsam', child, { command: 'setParentPassword', password: SECOND }).ok && works('Mum', FIRST));
