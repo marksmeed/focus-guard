@@ -38,9 +38,8 @@ function Send([hashtable] $request) {
 $software = @{
     avast = @{ Name = 'Avast Free Antivirus'; Urls = @('https://files.avast.com/iavs9x/avast_free_antivirus_setup_online.exe'); Args = '/silent /norestart'; Service = 'avast* aswbIDSAgent' }
     avg   = @{ Name = 'AVG AntiVirus Free';   Urls = @(
-                  'https://bits.avcdn.net/productfamily_ANTIVIRUS/insttype_FREE/platform_WIN/installertype_ONLINE/build_RELEASE',
-                  'https://files.avast.com/iavs9x/avg_antivirus_free_setup_online.exe',
-                  'https://files.avast.com/iavs9x/avg_antivirus_free_setup.exe'); Args = '/silent /norestart'; Service = 'avg* AVG* avast*' }
+                  'https://bits.avcdn.net/productfamily_ANTIVIRUS/insttype_FREE/platform_WIN_AVG/installertype_FULL/build_RELEASE',
+                  'https://bits.avcdn.net/productfamily_ANTIVIRUS/insttype_FREE/platform_WIN_AVG/installertype_ONLINE/build_RELEASE'); Args = '/silent /norestart'; Service = 'avg* AVG* avast*' }
     eset  = @{ Name = 'ESET';                 Urls = @('https://download.eset.com/com/eset/apps/home/eis/windows/latest/eis_nt64.exe'); Args = '--silent --accepteula'; Service = 'ekrn' }
 }
 
