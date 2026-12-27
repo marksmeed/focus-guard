@@ -253,8 +253,9 @@ public static class PhoneSnapshots
     private static object Entry(ActivityEntry e, ClosedItems.Item? item) => new
     {
         at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail, undo = e.CanUndo ? e.RuleId : null, notThis = e.CanUndo ? e.NotThis : null,
-        // For something that was closed: what to unlock to allow it, or that it opens anyway by now.
-        rule = item?.RuleId, open = item is { Open: true } ? true : (bool?)null,
+        // For something that was closed: what to unlock to allow it, or that it opens anyway by now, or that it isn't certain.
+        rule = item?.RuleId, ruleName = item?.Name is { } name && Asks.Short(name) is var allows && allows != Asks.Short(e.ItemName) ? allows : null,
+        open = item is { Open: true } ? true : (bool?)null, unsure = item is { Unsure: true } ? true : (bool?)null,
     };
 
     private static string RuleName(StatusInfo s, string? ruleId)

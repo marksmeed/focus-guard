@@ -49,6 +49,9 @@ const items = [
   { at: at(1), kind: 'Blocked', name: 'Steam', detail: 'Not allowed now', rule: 'steam' },
   { at: at(2), kind: 'Blocked', name: 'video.test', detail: site, rule: 'site:video.test' },
   { at: at(3), kind: 'Blocked', name: 'Paint', detail: 'Not on the list', open: true },
+  { at: at(3), kind: 'Blocked', name: 'clips.test', detail: site, rule: 'videos', ruleName: 'Videos' },
+  { at: at(3), kind: 'Blocked', name: 'Old Game', detail: 'Not on the list', unsure: true },
+  { at: at(3), kind: 'Blocked', name: 'Chess', detail: 'Outside the account hours', rule: '*pc*', ruleName: 'Time on the account' },
   { at: at(4), kind: 'Allowed', name: 'Roblox', detail: '30 minutes, from Mum’s phone' },
   { at: at(20), kind: 'Alert', name: 'node', detail: STUCK, rule: '*unlisted*:node.exe' },
   { at: at(20), kind: 'Alert', name: 'Epic Games', detail: STUCK, rule: 'epic' },
@@ -106,7 +109,7 @@ check('Nothing is sent by the tap', await count() === 0);
 await box.locator('.close').click();
 await page.click('[data-key=all]');
 await picture('activity');
-check('Only what was closed can be tapped', await page.locator('.closed').count() === 12 && await page.locator('.closed', { hasText: /Roblox|Clock/ }).count() === 0, await page.locator('.closed').count());
+check('Only what was closed can be tapped', await page.locator('.closed').count() === 15 && await page.locator('.closed', { hasText: /Roblox|Clock/ }).count() === 0, await page.locator('.closed').count());
 
 let n = await count();
 await row('Steam').click();
@@ -131,14 +134,27 @@ s = await told(n);
 check('A website is allowed by itself', s.minutes === 20 && s.rule === 'site:video.test', s);
 
 n = await count();
+await row('clips.test').click();
+check('It names the rule when that allows more than what was closed', /^Allow Videos\?.*clips\.test goes by the rule “Videos”/.test(await words()), await words());
+await picture('allow-rule');
+await press();
+s = await told(n);
+check('And that is what is allowed', s.rule === 'videos', s);
+await row('Old Game').click();
+check('When the PC isn’t certain, the name isn’t used to guess', /doesn’t say exactly which one/.test(await words()), await words());
+await box.locator('.close').click();
+await row('Chess').click();
+check('Nothing to allow once the account can be used again', /can be used now/.test(await words()) && await box.locator('.primary').count() === 0, await words());
+await box.locator('.close').click();
+
 await row('Paint').click();
 check('Something that opens by now has nothing to allow', /isn’t blocked on Sam’s PC any more/.test(await words()) && await box.locator('.primary').count() === 0, await words());
 await box.locator('.close').click();
 
 // A PC from before 0.9.9 only sends names.
-for (const [name, rules] of [['Old Game', 'old1,old2'], ['Discord', 'discord-site'], ['thing', '*unlisted*:thing.exe'], ['other.test', 'site:other.test']]) {
+for (const [name, rules, nth = 0] of [['Old Game', 'old1,old2', 1], ['Discord', 'discord-site'], ['thing', '*unlisted*:thing.exe'], ['other.test', 'site:other.test']]) {
   n = await count();
-  await page.locator('.closed', { has: page.locator(`b:text-is("${name} closed")`) }).click();
+  await page.locator('.closed', { has: page.locator(`b:text-is("${name} closed")`) }).nth(nth).click();
   await press();
   s = await told(n);
   check(`${name}: found by its name`, (s.rules ?? [s.rule]).join() === rules, s);
@@ -176,6 +192,29 @@ await page.evaluate(alert => { window.saved.push(alert); }, { at: Date.now() - 1
 await tapped();
 await page.click('[data-key=tapped-allow]');
 check('An alert about one app is about that app', /Allow node\?/.test(await words()) && await box.locator('.ticks').count() === 0, await words());
+
+await box.locator('.close').click();
+
+// Outside the account hours only more time on the account helps.
+await page.evaluate(async () => {
+  const db = await new Promise(done => { const r = indexedDB.open('focusguard'); r.onsuccess = () => done(r.result); });
+  const store = () => db.transaction('pcs', 'readwrite').objectStore('pcs');
+  const pc = await new Promise(done => { const r = store().get('a'); r.onsuccess = () => done(r.result); });
+  pc.data.now.pcHours = { rule: '*pc*', allowed: false };
+  await new Promise(done => { const r = store().put(pc); r.onsuccess = done; });
+  db.close();
+  history.replaceState(null, '', location.pathname);
+});
+await page.reload();
+await unlock();
+await page.click('[data-key=all]');
+await row('Chess').click();
+check('Outside the account hours it offers time on the account', /^Allow time on the account\?.*Chess was closed because it’s outside the account hours/.test(await words()), await words());
+await picture('allow-account');
+n = await count();
+await press();
+s = await told(n);
+check('And allows that', s.rule === '*pc*', s);
 
 await browser.close();
 server.close();

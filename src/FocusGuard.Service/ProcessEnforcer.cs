@@ -281,6 +281,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 }
                 if (outsideHours) decision = decision with { Reason = "Outside the account hours" };
                 var unlistedId = rule is null ? RuleEngine.UnlistedAppId(path) : null;
+                var toAllow = outsideHours ? PcHours.RuleId : judgedAsPart && rule is null ? ClosedItems.NotSure : null;
                 if (!config.Enabled)
                 {
                     _quiet.NoteOpen(process.Id);
@@ -307,7 +308,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 // Nobody opens these themselves, so there is nothing to explain.
                 if (ownFile && ProgramFiles.IsAppPart(path) && _quiet.AppliesToPart(OriginOf(process.Id, parents.Value)))
                 {
-                    Close(process, app, decision, now, quiet: true);
+                    Close(process, app, decision, now, quiet: true, toAllow: toAllow);
                     continue;
                 }
 
@@ -317,7 +318,7 @@ public sealed class ProcessEnforcer : BackgroundService
                 if (_quiet.Applies(process.Id, p => string.Equals(p, path, StringComparison.OrdinalIgnoreCase) ? rule is not null : engine.MatchApp(ProgramFiles.AppFor(p, config)) is not null,
                         signedIn, DateTime.UtcNow, () => OriginOf(process.Id, parents.Value)))
                 {
-                    Close(process, app, decision, now, quiet: true, refuse: refuse);
+                    Close(process, app, decision, now, quiet: true, refuse: refuse, toAllow: toAllow);
                     continue;
                 }
 
@@ -334,7 +335,7 @@ public sealed class ProcessEnforcer : BackgroundService
                     closingSoon[ruleId + "|" + name] = new ClosingSoon(ruleId, name, closeAt, decision.Reason, Grace: true);
                     continue;
                 }
-                Close(process, app, decision, now, refuse: refuse);
+                Close(process, app, decision, now, refuse: refuse, toAllow: toAllow);
             }
         }
         // Count the time since the last scan (capped, so sleep or a paused service doesn't count) towards each
@@ -446,7 +447,8 @@ public sealed class ProcessEnforcer : BackgroundService
         Origin.Of(processId, id => parents.TryGetValue(id, out var parent) && NativeMethods.GetProcessStart(id) is { } started
             ? new RunningProgram(parent, started, NativeMethods.GetProcessPath(id)) : null, Desktop, ServiceHost);
 
-    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false, string? refuse = null)
+    /// <param name="toAllow">What a parent would have to allow, when that isn't the app's own rule.</param>
+    private void Close(Process process, AppInfo app, Decision decision, DateTimeOffset now, bool quiet = false, string? refuse = null, string? toAllow = null)
     {
         var name = decision.Rule?.Name is { Length: > 0 } n ? n : Path.GetFileNameWithoutExtension(app.ExeName);
         var ruleId = decision.Rule?.Id ?? RuleEngine.UnlistedAppId(app.FullPath);
@@ -473,7 +475,7 @@ public sealed class ProcessEnforcer : BackgroundService
             // protects, nor one already ending, since a refused close for those is nobody getting round FocusGuard.
             _refusedNow.Add(process.Id);
             var canClose = !NativeMethods.CannotBeClosedByAnyone(process.Id);
-            var refusal = NoteRefused(process.Id, name, ruleId, now, canAlert: canClose, ex.NativeErrorCode);
+            var refusal = NoteRefused(process.Id, name, toAllow ?? ruleId, now, canAlert: canClose, ex.NativeErrorCode);
             // Asking the app to close its own window can work even while something else is stopping FocusGuard from closing
             // it, so have the tray in that session try it. Only for an app that could be closed, and never a quiet helper.
             if (!quiet && canClose && _blockingOn)
@@ -492,7 +494,7 @@ public sealed class ProcessEnforcer : BackgroundService
         _lastLogged[name] = now;
 
         _runtime.RecordBlock(new BlockEvent(now, name, decision.Reason, decision.NextAllowedAt, ruleId) { Quiet = quiet });
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason) { RuleId = ruleId });
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Blocked, name, decision.Reason) { RuleId = toAllow ?? ruleId });
         _log.LogInformation("Closed {Name} ({Path}): {Reason}", name, app.FullPath, decision.Reason);
     }
 

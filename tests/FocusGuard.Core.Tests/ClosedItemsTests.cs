@@ -16,7 +16,7 @@ public class ClosedItemsTests
         Rules = new()
         {
             new("steam", "Steam", RuleKind.App, Group.Blocked), new("paint", "Paint", RuleKind.App, Group.Always),
-            new("yt", "YouTube", RuleKind.Site, Group.Blocked),
+            new("yt", "Videos", RuleKind.Site, Group.Blocked),
         },
         SeenApps = new()
         {
@@ -31,14 +31,15 @@ public class ClosedItemsTests
     private static readonly LimiterConfig Config = new() { Rules = new() { new Rule { Id = "yt", Name = "YouTube", Kind = RuleKind.Site, Domains = new() { "youtube.com" } } } };
 
     [Theory]
-    [InlineData("steam", "steam")]
-    [InlineData("*unlisted*:new.exe", "*unlisted*:new.exe")]
-    [InlineData("*unlisted*:gone.exe", "*unlisted*:gone.exe")]
-    [InlineData("*unlisted*:steam.exe", "steam")] // Put in a group since it was closed.
-    [InlineData("site:video.test", "site:video.test")]
-    [InlineData("site:youtube.com", "yt")] // Given a rule since.
-    public void Says_what_to_unlock_now(string then, string now) =>
-        Assert.Equal(new ClosedItems.Item(now), new ClosedItems(Status, Config).Find(Closed(then)));
+    [InlineData("steam", "steam", "Steam")]
+    [InlineData("*unlisted*:new.exe", "*unlisted*:new.exe", null)]
+    [InlineData("*unlisted*:gone.exe", "*unlisted*:gone.exe", null)]
+    [InlineData("*unlisted*:steam.exe", "steam", "Steam")] // Put in a group since it was closed.
+    [InlineData("site:video.test", "site:video.test", null)]
+    [InlineData("site:youtube.com", "yt", "Videos")] // Given a rule since, which can be wider.
+    [InlineData("*pc*", "*pc*", "Time on the account")]
+    public void Says_what_to_unlock_now(string then, string now, string? allows) =>
+        Assert.Equal(new ClosedItems.Item(now, allows), new ClosedItems(Status, Config).Find(Closed(then)));
 
     [Theory]
     [InlineData("paint")]
@@ -55,11 +56,36 @@ public class ClosedItemsTests
     }
 
     [Theory]
-    [InlineData(null)] // From an older version.
+    [InlineData(ClosedItems.NotSure)] // A part of an app that the app didn't start.
     [InlineData("deleted")]
     [InlineData("*unlisted*")] // Would open everything on no list.
     [InlineData("*unlisted*:setup.exe")] // Two apps in different groups.
-    public void Never_guesses(string? rule) => Assert.Null(new ClosedItems(Status, Config).Find(Closed(rule)));
+    public void Never_guesses(string rule) => Assert.True(new ClosedItems(Status, Config).Find(Closed(rule))!.Unsure);
+
+    [Fact]
+    public void Says_nothing_about_an_entry_from_an_older_version() => Assert.Null(new ClosedItems(Status, Config).Find(Closed(null)));
+
+    [Fact]
+    public void An_always_allowed_website_can_be_unlocked_once_its_own_limit_closes_it()
+    {
+        var status = Status with
+        {
+            Rules = new() { new("yt", "Videos", RuleKind.Site, Group.Always) },
+            SiteLimitsToday = new() { new SiteLimitToday("youtube.com", "Videos", 30, 1800) { RuleId = "yt" } },
+        };
+        Assert.Equal("yt", new ClosedItems(status, Config).Find(Closed("yt"))!.RuleId);
+        Assert.True(new ClosedItems(status with { SiteLimitsToday = new() }, Config).Find(Closed("yt"))!.Open);
+    }
+
+    [Fact]
+    public void Phones_get_the_name_of_what_would_be_allowed()
+    {
+        var items = JsonSerializer.SerializeToElement(PhoneSnapshots.Activity(new[] { Closed("site:youtube.com", "youtube.com"), Closed("yt", "Videos"), Closed(ClosedItems.NotSure), Closed(null) }, Status, Config), PhoneSnapshots.Json).GetProperty("items");
+        Assert.Equal("Videos", items[0].GetProperty("ruleName").GetString());
+        Assert.False(items[1].TryGetProperty("ruleName", out _));
+        Assert.True(items[2].GetProperty("unsure").GetBoolean());
+        Assert.False(items[3].TryGetProperty("unsure", out _));
+    }
 
     [Fact]
     public void Phones_get_it_only_for_what_was_closed()
