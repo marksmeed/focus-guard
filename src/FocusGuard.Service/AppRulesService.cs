@@ -86,14 +86,15 @@ public sealed class AppRulesService : BackgroundService
     /// </summary>
     public void Closed(string path, string ruleId, string name, string? accountSid, int processId, DateTime? startedUtc)
     {
-        if (!_runtime.Config.StopAppsOpening) return;
+        if (!_runtime.Config.StopsAppsOpening) return;
         lock (_gate)
         {
             if (startedUtc is { } started && accountSid is not null && _inForceFor.Contains(accountSid) &&
                 _inForce.TryGetValue(path, out var since) && started > since + Settle && _startedAnyway.Note(processId, started))
                 _suspect = true;
         }
-        _apps.Refuse(path, ruleId, name);
+        // What can never go to Windows isn't kept either, so the Parent panel doesn't name it as refused.
+        if (!Never(path)) _apps.Refuse(path, ruleId, name);
     }
 
     private void Look()
@@ -101,14 +102,21 @@ public sealed class AppRulesService : BackgroundService
         var now = TrustedClock.Now;
         var ticks = Environment.TickCount64;
         var config = _runtime.Config;
-        if (!config.Enabled || !config.StopAppsOpening || _runtime.InMaintenance(now))
+        if (AppRules.TurnsOnWithBeta(config))
+        {
+            // Said in Activity, and saved as a choice, so turning beta versions off later doesn't change it unseen.
+            _runtime.UpdateConfig(c => AppRules.TurnsOnWithBeta(c) ? c with { StopAppsOpening = true } : c);
+            _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, AppRulesWords.Title, AppRulesWords.OnWithBeta));
+            config = _runtime.Config;
+        }
+        if (!config.Enabled || !config.StopsAppsOpening || _runtime.InMaintenance(now))
         {
             // Off, or FocusGuard is being updated or removed: nothing of ours stays behind in Windows.
             // The list itself is kept through an update, so it is back in force when the update is done.
-            if (!config.Enabled || !config.StopAppsOpening) _apps.Clear();
+            if (!config.Enabled || !config.StopsAppsOpening) _apps.Clear();
             Save();
-            TakeAway(ticks, quiet: !config.StopAppsOpening && !_everOn);
-            if (!config.StopAppsOpening) { _notObeyedUntil = 0; _troubleUntil = 0; _failures = 0; _suspect = false; _startedAnyway.Reset(); }
+            TakeAway(ticks, quiet: !config.StopsAppsOpening && !_everOn);
+            if (!config.StopsAppsOpening) { _notObeyedUntil = 0; _troubleUntil = 0; _failures = 0; _suspect = false; _startedAnyway.Reset(); }
             _runtime.AppRulesNote = "";
             return;
         }

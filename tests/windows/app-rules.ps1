@@ -68,6 +68,7 @@ $reply = Send @{ command = 'setEnabled'; enabled = $true }
 if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
 
 # ---- Off: closing only, as it always was
+Check 'a new install has the setting off' (-not (Send @{ command = 'status' }).status.stopAppsOpening)
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check 'off: a blocked app is closed' (Wait-Closed $app 90)
 Start-Sleep 3
@@ -100,6 +101,18 @@ if ($store) {
     $opened = $false
     foreach ($try in 1..40) { if (@(Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" }).Count -gt $before) { $opened = $true; break }; Start-Sleep -Milliseconds 500 }
     Check 'a Store app still opens' $opened $store.Name
+    # Blocked, a Store app is closed like any other, but its file stays off Windows' list: Windows judges those another way.
+    $storeExe = Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" } | Select-Object -First 1 -ExpandProperty Path
+    if ($storeExe) {
+        $noteBefore = Note
+        Send @{ command = 'setAppGroup'; exePath = $storeExe; group = 'Blocked' } | Out-Null
+        $gone = $false
+        foreach ($try in 1..180) { if (@(Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" }).Count -le $before) { $gone = $true; break }; Start-Sleep -Milliseconds 500 }
+        Check 'a blocked Store app is closed' $gone $storeExe
+        Start-Sleep 5
+        Check "a blocked Store app is not put on Windows' list" ((Note) -eq $noteBefore) (Note)
+        Send @{ command = 'setAppGroup'; exePath = $storeExe; group = 'Always' } | Out-Null
+    } else { Write-Host 'NOTE  the Store app had no program file to block, so that step was not run' }
     Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 } else { Write-Host 'NOTE  no Store app on this machine, so that step was not run' }
 

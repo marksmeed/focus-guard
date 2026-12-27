@@ -68,6 +68,7 @@ try {
 
     $reply = Send @{ command = 'setBetaUpdates'; enabled = $true }
     Check 'the switch turns on' 5 { $reply.ok -and (Status).betaUpdates }
+    Check 'with beta versions, "Stop blocked apps from opening" comes on by itself' 15 { (Status).stopAppsOpening }
     Check 'no beta is there yet' 240 { (Status).updateStatus -like 'Up to date*' }
     Publish 'beta' '9.0.0.1'
     # Nobody asks for this one. The look every 5 minutes finds it.
