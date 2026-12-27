@@ -1,0 +1,55 @@
+name: Shutdown
+
+# Does FocusGuard say goodbye when Windows really restarts and turns off? The runners can't be turned off, so this installs
+# Windows in a virtual PC, which takes a while.
+on:
+  push:
+    paths: ['src/FocusGuard.Service/PhoneLinkService.cs', 'src/FocusGuard.Service/PowerWatch.cs', 'tests/windows/shutdown*', '.github/workflows/shutdown.yml']
+  workflow_dispatch:
+
+concurrency:
+  group: shutdown-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shutdown:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        code: [6e6b730, '']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with: { path: code, ref: '${{ matrix.code }}' }
+      - uses: actions/setup-dotnet@v4
+        with: { dotnet-version: 8.0.x }
+      - name: Publish
+        run: |
+          mkdir -p vm/oem
+          dotnet publish code/src/FocusGuard.Service -c Release -p:EnableWindowsTargeting=true -p:DefineConstants=DEBUG -o vm/oem/FocusGuard # Released versions only talk to focusguard.uk.
+          dotnet publish code/src/FocusGuard.Tray -c Release -p:EnableWindowsTargeting=true -o vm/oem/FocusGuard
+          cp code/installer/*.ps1 code/installer/*.cmd vm/oem/FocusGuard/
+          cp tests/windows/shutdown.ps1 vm/oem/
+          node tests/e2e/fake-relay.mjs seed vm/oem
+          printf 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\\OEM\\shutdown.ps1 -Install\r\n' > vm/oem/install.bat
+          df -h / /mnt; ls -l /dev/kvm; free -g
+      - name: Install Windows, then restart it and turn it off
+        run: |
+          node tests/e2e/fake-relay.mjs run vm/oem > relay.log 2>&1 &
+          sudo mkdir -p /mnt/windows
+          docker run -d --name windows --restart always -e VERSION=10 -e DISK_SIZE=40G -e RAM_SIZE=6G -e CPU_CORES=3 \
+            --device=/dev/kvm --device=/dev/net/tun --cap-add NET_ADMIN -v /mnt/windows:/storage -v "$PWD/vm/oem:/oem" dockurr/windows
+          sudo tc qdisc add dev docker0 root netem delay 40ms # As far away as a real server.
+          for i in $(seq 480); do
+            sleep 10
+            grep -q 'note finished\|install failed' relay.log && break
+            [ $((i % 30)) = 0 ] && { echo "== $i"; docker logs --tail 3 windows 2>&1 | cut -c1-200; df -h /mnt | tail -1; tail -2 relay.log | cut -c1-200; }
+          done || true
+      - name: What happened
+        if: always()
+        run: |
+          docker logs windows 2>&1 | tail -40 | cut -c1-300
+          uniq -c -f1 relay.log | cut -c1-420
+          node tests/windows/shutdown-check.mjs relay.log

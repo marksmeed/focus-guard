@@ -1,0 +1,61 @@
+<#
+.SYNOPSIS
+  Runs inside a virtual Windows PC (see .github/workflows/shutdown.yml): installs FocusGuard, then restarts Windows and turns it
+  off again and again, in each of the ways Windows has. The made-up relay outside notes whether FocusGuard said goodbye.
+.PARAMETER Install
+  The first run, by Windows' setup. The later ones are a task of Windows itself.
+#>
+param([switch] $Install)
+
+$relay = 'http://172.17.0.1:8080/api/relay.php'
+$state = 'C:\OEM\round.txt'
+function Note([string] $text) {
+    foreach ($i in 1..10) {
+        try { Invoke-RestMethod $relay -Method Post -Body (@{ op = "note $text" } | ConvertTo-Json) -TimeoutSec 5 | Out-Null; return } catch { Start-Sleep 2 }
+    }
+}
+
+if ($Install) {
+    Note 'installing'
+    try {
+        [Environment]::SetEnvironmentVariable('FOCUSGUARD_RELAY', $relay, 'Machine')
+        powercfg /hibernate on
+        Note "sleep states: $((powercfg /a) -join ' ')"
+        # So that a round's services see the variable: services read it when Windows starts.
+        & C:\OEM\FocusGuard\install.ps1 -Pin 4821 -EnforceUser $env:USERNAME *>&1 | Out-File C:\OEM\install.log
+        Start-Sleep 5
+        Stop-Service FocusGuardGuard, FocusGuard -Force
+        # FocusGuard keeps the phones where only Windows itself can write.
+        schtasks /create /tn FgPhones /tr 'cmd /c copy /y C:\OEM\phones.json C:\ProgramData\FocusGuard\phone\phones.json' /sc once /st 00:00 /ru SYSTEM /f | Out-Null
+        schtasks /run /tn FgPhones | Out-Null
+        Start-Sleep 5
+        Set-Content $state 0
+        schtasks /create /tn FgRounds /tr 'powershell -NoProfile -ExecutionPolicy Bypass -File C:\OEM\shutdown.ps1' /sc onstart /ru SYSTEM /f | Out-Null
+        Note 'installed'
+        shutdown /r /t 0
+    }
+    catch { Note "install failed: $_ $(Get-Content C:\OEM\install.log -Tail 5)" }
+    return
+}
+
+$ways = @(@('restart', '/r'), @('off', '/s'), @('off', '/s'), @('fast', '/s /hybrid'), @('fast', '/s /hybrid'), @('restart', '/r'))
+while ($true) {
+    $round = [int](Get-Content $state)
+    foreach ($i in 1..60) { if ((Get-Service FocusGuard).Status -eq 'Running') { break }; Start-Sleep 2 }
+    Note "back $round"
+    # What Windows and FocusGuard wrote around the last time it went off.
+    foreach ($query in @{ LogName = 'System'; Id = 1074, 109, 42, 107, 6006, 6005, 187, 7031, 7034, 7043 }, @{ LogName = 'Application'; ProviderName = 'FocusGuard.Service' }) {
+        $query.StartTime = (Get-Date).AddMinutes(-4)
+        Get-WinEvent -FilterHashtable $query -ErrorAction SilentlyContinue | Sort-Object TimeCreated | Select-Object -Last 14 | ForEach-Object {
+            $text = $_.Message -replace '\s+', ' '
+            Note "  $($_.TimeCreated.ToUniversalTime().ToString('HH:mm:ss.fff')) $($_.ProviderName) $($_.Id): $($text.Substring(0, [Math]::Min(300, $text.Length)))"
+        }
+    }
+    if ($round -ge $ways.Count) { Note 'finished'; return }
+    Start-Sleep 45
+    Set-Content $state ($round + 1)
+    Note "going $($ways[$round][0])"
+    Start-Process shutdown -ArgumentList "$($ways[$round][1]) /t 0" -Wait
+    # With fast startup this program sleeps too, and carries on here.
+    Start-Sleep 100
+}
