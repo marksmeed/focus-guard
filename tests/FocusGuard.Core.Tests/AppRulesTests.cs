@@ -329,4 +329,38 @@ public class AppRulesTests
     [InlineData(@"C:\Users\Sam\Downloads\setup.exe")]
     [InlineData(@"D:\Play\node.exe")]
     public void ASharedNameAloneDoesNotKeepAFileOffTheList(string path) => Assert.False(Never(path));
+
+    [Fact]
+    public void APcThatGetsBetaVersionsHasItTurnedOnOnceUnlessAParentChose()
+    {
+        Assert.False(new LimiterConfig().StopsAppsOpening);
+        Assert.False(AppRules.TurnsOnWithBeta(new LimiterConfig()));
+        Assert.True(AppRules.TurnsOnWithBeta(new LimiterConfig { BetaUpdates = true }));
+        Assert.False(new LimiterConfig { BetaUpdates = true }.StopsAppsOpening); // Not before it is turned on and said.
+        Assert.False(AppRules.TurnsOnWithBeta(new LimiterConfig { BetaUpdates = true, StopAppsOpening = false }));
+        Assert.False(AppRules.TurnsOnWithBeta(new LimiterConfig { BetaUpdates = true, StopAppsOpening = true }));
+        Assert.True(new LimiterConfig { StopAppsOpening = true }.StopsAppsOpening);
+    }
+
+    [Fact]
+    public void AChoiceSavedByAnEarlierVersionIsKept()
+    {
+        var options = new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true };
+        Assert.Null(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{}", options)!.StopAppsOpening);
+        Assert.False(AppRules.TurnsOnWithBeta(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{\"stopAppsOpening\":false,\"betaUpdates\":true}", options)!));
+        Assert.True(System.Text.Json.JsonSerializer.Deserialize<LimiterConfig>("{\"stopAppsOpening\":true}", options)!.StopsAppsOpening);
+    }
+
+    [Theory]
+    [InlineData(@"C:\Program Files\WindowsApps\Microsoft.WindowsCalculator_11.2502.2.0_x64__8wekyb3d8bbwe\CalculatorApp.exe")]
+    [InlineData(@"D:\WindowsApps\Some.Game_1.0.0.0_x64__abc\game.exe")]
+    [InlineData(@"C:\program files\windowsapps\Some.Game_1.0.0.0_x64__abc\bin\game.exe")]
+    [InlineData(@"C:\XboxGames\Minecraft Launcher\Content\Minecraft.exe")]
+    [InlineData(@"E:\xboxgames\Forza Horizon 5\Content\ForzaHorizon5.exe")]
+    [InlineData(@"C:\Program Files\ModifiableWindowsApps\Halo\halo.exe")]
+    public void AppsFromTheStoreStayOffTheList(string path)
+    {
+        Assert.True(Never(path));
+        Assert.Null(Build(new[] { path }, new[] { "S-1-5-21-1-2-3-1001" }));
+    }
 }

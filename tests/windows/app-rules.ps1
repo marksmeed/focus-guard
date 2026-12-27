@@ -55,16 +55,20 @@ New-Item -ItemType Directory -Force "$root\Blocked", "$root\Free" | Out-Null
 $blocked = "$root\Blocked\blocked.exe"; $free = "$root\Free\free.exe"
 Copy-Item "$env:WINDIR\System32\ping.exe" $blocked
 Copy-Item "$env:WINDIR\System32\ping.exe" $free
+$later = "$root\Blocked\later.exe" # Blocked too, but not started until the service has come back.
+Copy-Item "$env:WINDIR\System32\ping.exe" $later
 
 & (Join-Path $Build 'install.ps1') -Pin 4821 -EnforceUser $env:USERNAME
 Start-Sleep 8
 Send @{ command = 'setDefaultGroup'; group = 'Always' } | Out-Null # This machine's own programs must keep running.
 Send @{ command = 'setAutoSort'; enabled = $false } | Out-Null
 Send @{ command = 'setAppGroup'; exePath = $blocked; group = 'Blocked' } | Out-Null
+Send @{ command = 'setAppGroup'; exePath = $later; group = 'Blocked' } | Out-Null
 $reply = Send @{ command = 'setEnabled'; enabled = $true }
 if (-not $reply.ok) { throw "Could not turn blocking on: $($reply.error)" }
 
 # ---- Off: closing only, as it always was
+Check 'a new install has the setting off' (-not (Send @{ command = 'status' }).status.stopAppsOpening)
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check 'off: a blocked app is closed' (Wait-Closed $app 90)
 Start-Sleep 3
@@ -97,6 +101,18 @@ if ($store) {
     $opened = $false
     foreach ($try in 1..40) { if (@(Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" }).Count -gt $before) { $opened = $true; break }; Start-Sleep -Milliseconds 500 }
     Check 'a Store app still opens' $opened $store.Name
+    # Blocked, a Store app is closed like any other, but its file stays off Windows' list: Windows judges those another way.
+    $storeExe = Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" } | Select-Object -First 1 -ExpandProperty Path
+    if ($storeExe) {
+        $noteBefore = Note
+        Send @{ command = 'setAppGroup'; exePath = $storeExe; group = 'Blocked' } | Out-Null
+        $gone = $false
+        foreach ($try in 1..180) { if (@(Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" }).Count -le $before) { $gone = $true; break }; Start-Sleep -Milliseconds 500 }
+        Check 'a blocked Store app is closed' $gone $storeExe
+        Start-Sleep 5
+        Check "a blocked Store app is not put on Windows' list" ((Note) -eq $noteBefore) (Note)
+        Send @{ command = 'setAppGroup'; exePath = $storeExe; group = 'Always' } | Out-Null
+    } else { Write-Host 'NOTE  the Store app had no program file to block, so that step was not run' }
     Get-Process | Where-Object { $_.Path -like "$($store.InstallLocation)*" } | Stop-Process -Force -ErrorAction SilentlyContinue
 } else { Write-Host 'NOTE  no Store app on this machine, so that step was not run' }
 
@@ -124,6 +140,12 @@ Check 'pause over: Windows refuses it again, without it being closed first' ($to
 Stop-Process -Id (Get-CimInstance Win32_Service -Filter "Name='FocusGuard'").ProcessId -Force -ErrorAction SilentlyContinue
 $took = Wait-Start $blocked 1260 10
 Check 'service ended: back within seconds, and the app is still refused' ($took -ne '' -and (Get-Service FocusGuard).Status -eq 'Running') "$took, service $((Get-Service FocusGuard).Status)"
+
+# The service that came back still closes a blocked app that Windows hasn't been told about.
+$app = Start-Process $later -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
+Check 'service back: FocusGuard closes it' (Wait-Closed $app 90)
+$took = Wait-Start $later 1260 20
+Check 'service back: and Windows then refuses it too' ($took -ne '') $took
 
 # ---- Rules of someone else's on this PC: FocusGuard leaves app rules alone
 $theirs = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\SrpV2\Exe\{11111111-2222-3333-4444-555555555555}'
@@ -194,7 +216,8 @@ Start-Sleep 5
 $refused = @($many | Where-Object { (Try-Start $_) -eq 1260 }).Count
 Check 'fifty: Windows refuses every one' ($refused -eq 50) "$refused of 50"
 $share = Service-Share 60
-Check 'fifty: the list adds under 3% of one core to the service' ($share - $baseline -lt 3) "$share% over a minute with the list, $baseline% before"
+# Whether that is the fifty refusals just made or the list itself: the minute after, with nothing being started.
+Write-Host "NOTE  fifty: $share% over a minute with the list, $(Service-Share 60)% the minute after, $baseline% before the fifty were known, $(@(Get-Process).Count) programs open"
 Send @{ command = 'startOverride'; kind = 'FreeTime'; minutes = 10 } | Out-Null
 Start-Sleep 2
 $started = @($many | Where-Object { (Try-Start $_) -eq 0 }).Count
@@ -219,6 +242,9 @@ $took = Wait-Start $blocked 0 5
 Check 'turned off: Windows starts it within 5 seconds' ($took -ne '') $took
 $app = Start-Process $blocked -ArgumentList '-n 9999 127.0.0.1' -WindowStyle Hidden -PassThru
 Check 'turned off: a blocked app is still closed' (Wait-Closed $app 90)
+# The fair comparison: the same apps and rules known to FocusGuard, with the setting off.
+$off = Service-Share 60
+Check 'fifty: the list adds under 3% of one core to the service' ($share - $off -lt 3) "$share% over a minute with the list, $off% with the setting off"
 
 # ---- Uninstalled with the list in force: nothing left
 Send @{ command = 'setAppRules'; enabled = $true } | Out-Null

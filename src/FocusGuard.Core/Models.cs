@@ -306,9 +306,13 @@ public sealed record LimiterConfig
 
     /// <summary>
     /// Have Windows itself refuse to open an app FocusGuard has closed, until it is allowed again (see <see cref="AppRules"/>).
-    /// Off unless a parent turns it on.
+    /// Null until it has been chosen, which counts as off. A PC that gets beta versions has it turned on for it once
+    /// (see <see cref="AppRules.TurnsOnWithBeta"/>); after that only a parent changes it.
     /// </summary>
-    public bool StopAppsOpening { get; init; }
+    public bool? StopAppsOpening { get; init; }
+
+    /// <summary>Whether Windows is asked to refuse closed apps.</summary>
+    [JsonIgnore] public bool StopsAppsOpening => StopAppsOpening == true;
 
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }

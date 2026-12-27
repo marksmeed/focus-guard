@@ -5,6 +5,9 @@ public static class AppRulesWords
 {
     public const string Title = "Stop blocked apps from opening";
 
+    /// <summary>In Activity, when a PC that gets beta versions has the setting turned on for it.</summary>
+    public const string OnWithBeta = "Turned on by FocusGuard, because this PC gets beta versions. It can be turned off under Rules for apps.";
+
     public const string Hint = "When FocusGuard closes an app because it isn't allowed now, Windows itself then refuses to open it again until it is allowed. " +
         "This still works if something stops FocusGuard closing apps. Apps on no list are closed as before.";
 
