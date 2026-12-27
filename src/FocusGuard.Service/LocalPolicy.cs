@@ -1,25 +1,22 @@
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 using Microsoft.Win32;
-using Microsoft.Win32.SafeHandles;
+using System.Xml.Linq;
 
 namespace FocusGuard.Service;
 
 /// <summary>
 /// Takes single app rules out of this PC's own policy (the one Local Security Policy edits), through Windows' own
-/// interface for it and without starting a program. Rules that come from a work or school network are not in that
+/// handler for it and without starting a program. Rules that come from a work or school network are not in that
 /// policy and are never touched here.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal static class LocalPolicy
 {
     private const string RulesKey = @"Software\Policies\Microsoft\Windows\SrpV2";
-    private const uint LoadRegistry = 1, MachineSection = 2, Force = 1;
+    private const uint Force = 1;
     private const int JoinedToDomain = 3;
-
-    // Windows' extension that applies registry settings, and a name of our own for who changed them.
-    private static readonly Guid RegistryExtension = new("35378EAC-683F-11D2-A89A-00C04FBBCF2B");
-    private static readonly Guid ChangedBy = new("7C6E7D0B-2F1A-4F7B-9C55-0B5D5A0C8E31");
+    private static readonly Guid RulesHandler = new("F1ED7D4C-F863-4DE6-A1CA-7253EFDEE1F3");
 
     /// <summary>True when this PC belongs to a work or school network, whose rules are its own business.</summary>
     public static bool PcIsInDomain()
@@ -64,56 +61,23 @@ internal static class LocalPolicy
 
     private static int RemoveFromPolicy(IReadOnlyList<(string Kind, string Id)> rules)
     {
-        var policy = (IGroupPolicyObject)new GroupPolicyObject();
+        // Windows' own handler for these rules: the one its policy editor and its commands go through.
+        var type = Type.GetTypeFromCLSID(RulesHandler, throwOnError: true)!;
+        dynamic handler = Activator.CreateInstance(type) ?? throw new InvalidOperationException("Windows gave no handler for app rules");
         try
         {
-            Marshal.ThrowExceptionForHR(policy.OpenLocalMachineGPO(LoadRegistry));
-            Marshal.ThrowExceptionForHR(policy.GetRegistryKey(MachineSection, out var handle));
-            var removed = 0;
-            using (var machine = RegistryKey.FromHandle(new SafeRegistryHandle(handle, ownsHandle: true)))
-            using (var all = machine.OpenSubKey(RulesKey, writable: true))
-            {
-                if (all is null) return 0;
-                foreach (var (kind, id) in rules)
-                {
-                    using var of = all.OpenSubKey(kind, writable: true);
-                    if (of?.OpenSubKey(id) is not { } there) continue;
-                    there.Dispose();
-                    of.DeleteSubKeyTree(id, throwOnMissingSubKey: false);
-                    removed++;
-                }
-            }
-            if (removed > 0)
-            {
-                var extension = RegistryExtension;
-                var by = ChangedBy;
-                Marshal.ThrowExceptionForHR(policy.Save(true, true, ref extension, ref by));
-            }
-            return removed;
+            string? xml = handler.GetPolicy(null);
+            if (string.IsNullOrWhiteSpace(xml)) return 0;
+            var policy = XDocument.Parse(xml);
+            var ids = rules.Select(r => r.Id.Trim('{', '}')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            var there = policy.Descendants().Where(e => (string?)e.Attribute("Id") is { } id && ids.Contains(id.Trim('{', '}')) && e.Name.LocalName.EndsWith("Rule", StringComparison.Ordinal)).ToList();
+            if (there.Count == 0) return 0;
+            foreach (var rule in there) rule.Remove();
+            // Everything else goes back exactly as it was read.
+            handler.SetPolicy(null, policy.ToString(SaveOptions.DisableFormatting));
+            return there.Count;
         }
-        finally { Marshal.ReleaseComObject(policy); }
-    }
-
-    [ComImport, Guid("EA502722-A23D-11d1-A7D3-0000F87571E3")]
-    private class GroupPolicyObject { }
-
-    // The methods stand in the order Windows declares them; only three are used.
-    [ComImport, Guid("EA502723-A23D-11d1-A7D3-0000F87571E3"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IGroupPolicyObject
-    {
-        [PreserveSig] int New([MarshalAs(UnmanagedType.LPWStr)] string domain, [MarshalAs(UnmanagedType.LPWStr)] string name, uint flags);
-        [PreserveSig] int OpenDSGPO([MarshalAs(UnmanagedType.LPWStr)] string path, uint flags);
-        [PreserveSig] int OpenLocalMachineGPO(uint flags);
-        [PreserveSig] int OpenRemoteMachineGPO([MarshalAs(UnmanagedType.LPWStr)] string computer, uint flags);
-        [PreserveSig] int Save([MarshalAs(UnmanagedType.Bool)] bool machine, [MarshalAs(UnmanagedType.Bool)] bool add, ref Guid extension, ref Guid tool);
-        [PreserveSig] int Delete();
-        [PreserveSig] int GetName(IntPtr name, int length);
-        [PreserveSig] int GetDisplayName(IntPtr name, int length);
-        [PreserveSig] int SetDisplayName([MarshalAs(UnmanagedType.LPWStr)] string name);
-        [PreserveSig] int GetPath(IntPtr path, int length);
-        [PreserveSig] int GetDSPath(uint section, IntPtr path, int length);
-        [PreserveSig] int GetFileSysPath(uint section, IntPtr path, int length);
-        [PreserveSig] int GetRegistryKey(uint section, out IntPtr key);
+        finally { Marshal.ReleaseComObject(handler); }
     }
 
     [DllImport("userenv.dll", SetLastError = true)]

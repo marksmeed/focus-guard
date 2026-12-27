@@ -96,6 +96,8 @@ $file = Join-Path $env:TEMP 'own-rules.xml'
 "@ | Set-Content $file -Encoding UTF8
 function Set-Rules { $clock = [Diagnostics.Stopwatch]::StartNew(); Old "Set-AppLockerPolicy -XmlPolicy '$file'"; Write-Host "NOTE  the rules took $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s to set" }
 Start-Service AppIDSvc -ErrorAction SilentlyContinue
+$class = 'HKLM:\SOFTWARE\Classes\CLSID\{F1ED7D4C-F863-4DE6-A1CA-7253EFDEE1F3}'
+Write-Host "NOTE  Windows' handler for app rules: $(if (Test-Path $class) { "$((Get-Item $class).GetValue('')) in $((Get-Item "$class\InprocServer32" -ErrorAction SilentlyContinue).GetValue(''))" } else { 'not found under that id' })"
 
 # ---- While FocusGuard is paused for an update it changes nothing, so here the rules are seen to work
 Send @{ command = 'maintenance'; minutes = 15 } | Out-Null
