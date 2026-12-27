@@ -93,7 +93,7 @@ try {
   check('Refused from an ordinary account, even with the PIN', !ordinary.ok && /administrator/.test(ordinary.error), ordinary.error);
   let made = await ask(make);
   if (withPhone) {
-    const answer = async () => (await ask({ command: 'parentAccountAnswer', code: made.accountAskId, pin: undefined })).pinAnswer;
+    const answer = async () => ['Waiting', 'Allowed', 'Refused', 'Gone'][(await ask({ command: 'parentAccountAnswer', code: made.accountAskId, pin: undefined })).pinAnswer];
     const id = made.accountAskId;
     check('With a phone connected, making it needs a yes from there', made.ok && !!id && !administrators().includes('Mum'), made.error);
     check('The PC cannot say yes itself', !(await ask({ command: 'allowParentAccount', code: id })).ok && !(await ask({ ...make, code: id })).ok && !administrators().includes('Mum'));
