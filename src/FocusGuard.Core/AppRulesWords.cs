@@ -3,6 +3,12 @@ namespace FocusGuard.Core;
 /// <summary>What a parent is told about "Stop blocked apps from opening" (see <see cref="AppRules"/>).</summary>
 public static class AppRulesWords
 {
+    /// <summary>For the alert and Activity when Windows has been set to refuse FocusGuard's own programs.</summary>
+    public const string OwnRefusedTitle = "Windows is set to block FocusGuard";
+
+    public const string OwnRefused = "Windows on this PC has app rules that refuse FocusGuard's own programs, so its icon and windows may not open. " +
+        "Someone with an administrator account set them. To remove them, open Local Security Policy in Windows, then Application Control Policies, AppLocker, and delete the rules that name FocusGuard.";
+
     public const string Title = "Stop blocked apps from opening";
 
     /// <summary>In Activity, when a PC that gets beta versions has the setting turned on for it.</summary>

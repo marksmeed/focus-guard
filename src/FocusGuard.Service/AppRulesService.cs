@@ -27,7 +27,8 @@ public sealed class AppRulesService : BackgroundService
     private string? _written;            // What Windows was last given. Null: nothing of ours is there.
     private bool _knowWritten;           // False until Windows has been asked once what is there.
     private string? _wanted;             // The list as it should be, from the last time it was worked out.
-    private long _builtVersion = -1, _lastBuild = long.MinValue / 2, _lastGone = long.MinValue / 2;
+    private long _builtVersion = -1, _lastBuild = long.MinValue / 2, _lastGone = long.MinValue / 2, _lastOwnLook = long.MinValue / 2;
+    private bool _ownRefused;
     private long _savedVersion = -1;
     private long _lastCheck = long.MinValue / 2, _lastOthersLook = long.MinValue / 2, _lastSids = long.MinValue / 2;
     private long _removeAfter, _readAfter;
@@ -102,6 +103,11 @@ public sealed class AppRulesService : BackgroundService
         var now = TrustedClock.Now;
         var ticks = Environment.TickCount64;
         var config = _runtime.Config;
+        if (ticks - _lastOwnLook > Minute)
+        {
+            _lastOwnLook = ticks;
+            LookForRulesOnOwnFiles(now);
+        }
         if (AppRules.TurnsOnWithBeta(config))
         {
             // Said in Activity, and saved as a choice, so turning beta versions off later doesn't change it unseen.
@@ -249,6 +255,46 @@ public sealed class AppRulesService : BackgroundService
             return;
         }
         _runtime.AppRulesNote = _identityDown && _written is not null ? AppRulesWords.ServiceDown : AppRulesWords.Working(_apps.All.Select(a => a.Name).Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+    }
+
+    /// <summary>
+    /// Whether this PC's own app rules refuse FocusGuard's programs. Looked at whether the setting is on or off, because
+    /// such rules don't need it. The parent is told.
+    /// </summary>
+    private void LookForRulesOnOwnFiles(DateTimeOffset now)
+    {
+        try
+        {
+            var rules = AppRulesWindows.LocalRules();
+            var own = OwnPrograms();
+            var refusing = rules.Where(r => RulesOnFiles.Refuses(r, own, ProgramFiles.Folders)).ToList();
+            var icon = own.Where(f => f.Path.EndsWith(@"\FocusGuard.Tray.exe", StringComparison.OrdinalIgnoreCase)).ToList();
+            // Rules only count while Windows applies them.
+            var iconRefused = refusing.Any(r => RulesOnFiles.Refuses(r, icon, ProgramFiles.Folders)) && AppRulesWindows.IdentityServiceRuns();
+            _runtime.IconRefused = iconRefused;
+            if (refusing.Count == 0) { _ownRefused = false; return; }
+            if (!_ownRefused) _log.LogWarning("App rules on this PC refuse FocusGuard's own programs ({Count} rules)", refusing.Count);
+            _ownRefused = true;
+            var words = AppRulesWords.OwnRefused;
+            // Alert says it at most once a day, and puts it in Activity then.
+            _runtime.Alert("own-programs-refused", AppRulesWords.OwnRefusedTitle, words, TimeSpan.FromHours(24));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            _log.LogDebug(ex, "Could not look at this PC's app rules");
+        }
+    }
+
+    private static List<ProgramFile> OwnPrograms()
+    {
+        var found = new List<ProgramFile>();
+        foreach (var folder in new[] { AppContext.BaseDirectory, RecoveryCopy.Folder })
+        {
+            if (!Directory.Exists(folder)) continue;
+            foreach (var file in Directory.EnumerateFiles(folder, "*.exe", SearchOption.TopDirectoryOnly).Take(200))
+                found.Add(new ProgramFile(Path.GetFullPath(file), new FileInfo(file).Length));
+        }
+        return found;
     }
 
     private static bool Never(string path) =>

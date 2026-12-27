@@ -123,6 +123,25 @@ internal static class AppRulesWindows
         return false;
     }
 
+    /// <summary>Every app rule set on this PC itself or by a network it belongs to, as Windows keeps it. Not FocusGuard's own list.</summary>
+    public static List<string> LocalRules()
+    {
+        var found = new List<string>();
+        using var local = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Policies\Microsoft\Windows\SrpV2");
+        if (local is null) return found;
+        foreach (var kind in local.GetSubKeyNames())
+        {
+            using var rules = local.OpenSubKey(kind);
+            if (rules is null) continue;
+            foreach (var id in rules.GetSubKeyNames().Take(2000))
+            {
+                using var rule = rules.OpenSubKey(id);
+                if (rule?.GetValue("Value") is string xml) found.Add(xml);
+            }
+        }
+        return found;
+    }
+
     /// <summary>
     /// Windows only applies app rules while its Application Identity service runs. Starts it as it is, without changing how
     /// it starts: once that is changed Windows doesn't let it be put back. True when it runs.
