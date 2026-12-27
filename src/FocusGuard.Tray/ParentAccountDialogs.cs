@@ -18,7 +18,7 @@ internal static class ParentAccountWords
             : info.ResetAt is { } at ? info.ResetReady ? $"You can now set a new password for {name} with a code from your email." : $"Someone asked for a new password for {name}. It can be set from {Format.When(at)}."
             : $"{name} is your account, and {List(info.Children)} {(info.Children.Count > 1 ? "have" : "has")} {An(info.Children)}."
         : info.Children.Count == 0 && info.Cannot is { } cannot ? cannot
-        : $"Optional. {List(info.Children)} can change anything on this PC. You can have an account of your own with a password, and make {(info.Children.Count > 1 ? "theirs ordinary ones" : "theirs an ordinary one")}.";
+        : $"Optional. {List(info.Children)} can change anything on this PC. Have an account of your own with a password, and give {List(info.Children)} {An(info.Children)}.";
 
     /// <summary>Restarts the way the Start menu does, so a program with unsaved work can still ask about it.</summary>
     public static void Restart()

@@ -93,6 +93,11 @@ internal static class Program
         Set("_notDeleted", true);
         Set("_resultText", SetupForm.Removed(new() { Installer.InstallDir, Installer.DataDir }, settingsLeft: true, keep: false));
         Shot("setup-removed-left", "Finished");
+        Set("_parentAccount", true);
+        Field<System.Windows.Forms.CheckBox>("_restoreAccounts").Visible = Field<System.Windows.Forms.CheckBox>("_keepSettings").Visible = true;
+        Shot("setup-remove-account", "Welcome");
+        Field<System.Windows.Forms.CheckBox>("_restoreAccounts").Visible = Field<System.Windows.Forms.CheckBox>("_keepSettings").Visible = false;
+        Set("_parentAccount", false);
         Field<ChoiceCard>("_doRemove").Selected = false;
         Set("_notDeleted", false);
         Set("_state", PcState.SettingsKept);

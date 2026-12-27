@@ -102,7 +102,7 @@ try {
   check('It cannot be made twice', !(await ask({ ...make, accountName: 'Dad' })).ok);
   // Only Windows itself can read them all.
   writeFileSync(`${folder}\\look.ps1`, `$f = @(Get-ChildItem $env:ProgramData\\FocusGuard -Recurse -File); "$($f.Count -gt 3) $(@($f | Where-Object { try { [IO.File]::ReadAllText($_.FullName).Contains('${FIRST}') } catch { $false } }).Count)" | Set-Content ${folder}\\look.txt`);
-  ps(`schtasks.exe /create /tn fg-look /ru SYSTEM /sc once /st 00:00 /f /tr 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${folder}\\look.ps1' 2>$null | Out-Null; schtasks.exe /run /tn fg-look | Out-Null; foreach ($i in 1..40) { if (Test-Path ${folder}\\look.txt) { break }; Start-Sleep -Milliseconds 500 }; Start-Sleep 1`);
+  ps(`$ErrorActionPreference = 'Continue'; schtasks.exe /create /tn fg-look /ru SYSTEM /sc once /st 00:00 /f /tr 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File ${folder}\\look.ps1' 2>$null | Out-Null; schtasks.exe /run /tn fg-look | Out-Null; foreach ($i in 1..40) { if (Test-Path ${folder}\\look.txt) { break }; Start-Sleep -Milliseconds 500 }; Start-Sleep 1`);
   const found = readFileSync(`${folder}\\look.txt`, 'utf8').trim();
   check('The password is in none of its files', found === 'True 0', found);
 
