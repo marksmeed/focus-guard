@@ -74,9 +74,11 @@ internal static class Program
             AppVersion = built.Revision > 0 ? built.ToString(4) : built.ToString(3), ParentEmailMasked = "m•••@example.com",
             ClosedToday = 3, AskedToday = 1, Groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups, UsedToday = new() { ["games"] = 1800 },
         });
+        typeof(ParentForm).GetMethod("ShowMessage", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(bool), typeof(string) })!.Invoke(form, new object?[] { true, null });
+        var scale = form.DeviceDpi / 96f;
         foreach (var (name, height) in new[] { ("now-website", 572), ("now-website-tall", 704) })
         {
-            form.Size = new Size(900, height);
+            form.Size = new Size((int)(900 * scale), (int)(height * scale));
             SaveWindow(name, form, check: false);
         }
         form.Size = size;
