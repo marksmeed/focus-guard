@@ -187,16 +187,16 @@ WholeScreen 'not-needed'
 
 function UninstallFromPanel([string] $name, [string] $what, [scriptblock] $there) {
     Press $panel "Uninstall $name"
-    if (-not (Until 15 { Named 'FocusGuard' "Uninstall $name`?" })) { throw "Nothing asked about $name" }
+    if (-not (Until 15 { Named 'FocusCollie' "Uninstall $name`?" })) { throw "Nothing asked about $name" }
     WholeScreen "ask-$what"
-    Press 'FocusGuard' 'Uninstall'
+    Press 'FocusCollie' 'Uninstall'
     Start-Sleep 8
     WholeScreen "during-$what"
-    $told = Until 110 { Named 'FocusGuard' "$name has gone" }
+    $told = Until 110 { Named 'FocusCollie' "$name has gone" }
     Check "${what}: the panel says that it has gone" $told
     Check "${what}: and it has" (-not (& $there))
     WholeScreen "after-$what"
-    if ($told) { Press 'FocusGuard' 'OK' }
+    if ($told) { Press 'FocusCollie' 'OK' }
     $status = (Send @{ command = 'status' }).status
     $blocks = @($status.recentBlocks | Where-Object { "$($_.itemName) $($_.reason)" -match 'remove|Un_A' -and [DateTimeOffset] $_.at -gt $script:since })
     Check "${what}: nothing of it was closed" ($blocks.Count -eq 0) ($blocks | ConvertTo-Json -Compress)

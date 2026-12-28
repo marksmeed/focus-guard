@@ -23,6 +23,10 @@ public static class AppReport
     /// <summary>What the history says about a program that Windows or the program itself didn't let FocusGuard close.</summary>
     public const string CouldNotClose = "FocusCollie tried to close it, but it is protected, so it stayed open";
 
+    /// <summary>True for <see cref="CouldNotClose"/>, also as versions before the new name wrote it in the history.</summary>
+    public static bool IsCouldNotClose(string? detail) =>
+        detail is CouldNotClose or "FocusGuard tried to close it, but it is protected, so it stayed open";
+
     /// <summary>The "Check this" alert sent to the parent's phone when FocusGuard keeps being stopped from closing a blocked app.</summary>
     /// <param name="why">What may have stopped it.</param>
     /// <param name="error">Windows' number for why it refused.</param>
@@ -30,7 +34,11 @@ public static class AppReport
 
     private const string CannotClose = "FocusCollie tried to close it but was stopped, so it stayed open.";
 
-    public static bool IsCannotClose(string body) => body.StartsWith(CannotClose, StringComparison.Ordinal);
+    // Versions before the new name wrote this, and their alerts are still in the history after an update.
+    private const string OldCannotClose = "FocusGuard tried to close it but was stopped, so it stayed open.";
+
+    public static bool IsCannotClose(string body) =>
+        body.StartsWith(CannotClose, StringComparison.Ordinal) || body.StartsWith(OldCannotClose, StringComparison.Ordinal);
 
     /// <summary>The same for several apps, as one alert.</summary>
     /// <param name="body">What was said about the last of them, for why.</param>
@@ -38,7 +46,7 @@ public static class AppReport
     {
         var said = names.Take(names.Count > 4 ? 3 : 4).Select(n => n.Length <= 16 ? n : n[..15] + "…").ToList();
         var list = names.Count > said.Count ? $"{string.Join(", ", said)} and {names.Count - said.Count} more" : $"{string.Join(", ", said.SkipLast(1))} and {said[^1]}";
-        var why = body[CannotClose.Length..].Split(" (Windows error ")[0].Trim();
+        var why = body[(body.StartsWith(OldCannotClose, StringComparison.Ordinal) ? OldCannotClose : CannotClose).Length..].Split(" (Windows error ")[0].Trim();
         return ($"{names.Count} apps stayed open on {pcName}", $"FocusCollie was stopped from closing {list}. {why}");
     }
 
@@ -48,7 +56,7 @@ public static class AppReport
         // The history has names only: the rule's name, or the file name for an app on no list.
         var closed = activity.Where(e => e.Kind == ActivityType.Blocked)
             .GroupBy(e => e.ItemName, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(g => g.Key, g => (Times: g.Count(), Last: g.Max(e => e.At), Refused: g.All(e => e.Detail == CouldNotClose)), StringComparer.OrdinalIgnoreCase);
+            .ToDictionary(g => g.Key, g => (Times: g.Count(), Last: g.Max(e => e.At), Refused: g.All(e => IsCouldNotClose(e.Detail))), StringComparer.OrdinalIgnoreCase);
         return apps
             .Where(a => a.Starts > 0 && (a.RuleId is null || a.Group == Group.Always || a.GroupAlways))
             .Select(a => closed.TryGetValue(Path.GetFileNameWithoutExtension(a.ExeName), out var c) ? new ClosedApp(a, c.Times, c.Last, c.Refused) : null)

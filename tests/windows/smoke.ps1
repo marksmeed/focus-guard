@@ -253,8 +253,8 @@ Get-ChildItem "$env:ProgramFiles\Common Files\microsoft shared\ink\*.exe" -Error
 $reply = Send-FocusGuard @{ command = 'makeReport' }
 Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
-Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
-Check 'the report names Windows and the antivirus' ($reply.report -match '^FocusGuard \S+, Windows .+\(build \d+\.\d+\)\r?\nAntivirus: \S') "$(($reply.report -split "`n")[0..1])"
+Check 'report made' ($reply.ok -and $reply.report -like 'FocusCollie *') "$($reply.error)"
+Check 'the report names Windows and the antivirus' ($reply.report -match '^FocusCollie \S+, Windows .+\(build \d+\.\d+\)\r?\nAntivirus: \S') "$(($reply.report -split "`n")[0..1])"
 $reply = Send-FocusGuard @{ command = 'pcFacts' }
 Check 'the PC details need the PIN' (-not $reply.ok)
 

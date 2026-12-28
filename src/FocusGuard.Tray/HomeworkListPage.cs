@@ -8,7 +8,7 @@ internal sealed class HomeworkListPage : Card
     private readonly Func<IpcRequest, Task<IpcResponse>> _ask;
     private readonly Action<bool, string?> _say;
     private readonly ToggleSwitch _on = new() { Margin = PxPad(0, 3, 10, 0) };
-    private readonly Label _about = Theme.Label("Shows homework on your child’s own page, the one that opens from the shield icon. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools, with their lessons too. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
+    private readonly Label _about = Theme.Label("Shows homework on your child’s own page, the one that opens from the FocusCollie shield by the clock. They can add their own, and it can also come from a website their school uses, such as GO 4 Schools, with their lessons too. It stays on this PC, and anyone who uses this PC can see it.", Theme.Body, Theme.TextSecondary);
     private readonly FlowLayoutPanel _list = new() { Dock = DockStyle.Fill, FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly Lazy<bool> _webView = new(HomeworkWeb.Installed);
     private string _shown = "?";
@@ -32,7 +32,7 @@ internal sealed class HomeworkListPage : Card
         var onText = new Label { Text = "Show a homework list to your child", AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(0, 8, 0, 0) };
         _on.AccessibleName = onText.Text;
         _on.Toggled += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.SetHomeworkList, Enabled = !_on.Checked },
-            _on.Checked ? "The homework list is off and was deleted." : "The homework list is on. Your child sees it when they click the shield icon.");
+            _on.Checked ? "The homework list is off and was deleted." : "The homework list is on. Your child sees it when they click the FocusCollie shield by the clock.");
         onRow.Controls.AddRange(new Control[] { _on, onText });
         _list.Controls.Add(onRow);
         _list.Controls.Add(_about);

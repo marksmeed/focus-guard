@@ -106,7 +106,7 @@ internal sealed class TrayContext : ApplicationContext
         {
             _learningTold = stamp; // Then it may be said again after signing in.
         }
-        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusCollie", Learning.Text(learning) + " Click the FocusCollie icon and then Parent sign-in to look.", ToolTipIcon.Info);
+        _icon.ShowBalloonTip(10000, learning.Early ? Learning.ReadyTitle : "FocusCollie", Learning.Text(learning) + " Click the FocusCollie shield by the clock and then Parent sign-in to look.", ToolTipIcon.Info);
     }
 
     private DateTime _openParentHandled = DateTime.UtcNow.AddMinutes(-2), _exampleHandled = DateTime.UtcNow.AddMinutes(-2);
@@ -504,7 +504,7 @@ internal sealed class TrayContext : ApplicationContext
         _parentForm = new ParentForm(pin);
         _parentForm.FormClosed += (_, _) => _parentForm = null;
         _parentForm.Locked += (_, why) => _icon.ShowBalloonTip(6000, "Parent panel locked",
-            _status is { PinOff: true } ? why : $"{why} Click the FocusCollie icon, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
+            _status is { PinOff: true } ? why : $"{why} Click the FocusCollie shield by the clock, then Parent sign-in, and type the PIN to carry on where you left off.", ToolTipIcon.Info);
         _parentForm.ChildPageWanted += (child, status) =>
         {
             // The next status comes in a few seconds, and until then this one may not know a child who was just added.

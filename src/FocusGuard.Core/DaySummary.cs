@@ -10,7 +10,7 @@ public sealed record DayGroup(string Id, string Name, bool Open, string When, in
 public sealed record DayChange(string At, string Text);
 
 /// <summary>
-/// What the page behind the shield icon shows. Anyone at the PC can open it, so it leaves out everything that could help
+/// What the page behind the icon by the clock shows. Anyone at the PC can open it, so it leaves out everything that could help
 /// a child get round the rules: blocked and unsorted apps, what learning mode leaves open, phones, and whether
 /// FocusGuard is updating, paused or has a problem.
 /// </summary>

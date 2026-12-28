@@ -467,14 +467,14 @@ Extra 'homework-list' {
 function AddBen {
     Press $panel 'Add another child'
     Keys 'Ben'
-    Press 'FocusGuard' 'Name of the child already on the list' 0 28 # The box is below its label.
+    Press 'FocusCollie' 'Name of the child already on the list' 0 28 # The box is below its label.
     Keys 'Sam'
 }
-Extra 'homework-list-add-child' { AddBen } 'FocusGuard'
+Extra 'homework-list-add-child' { AddBen } 'FocusCollie'
 # What the parent sees straight afterwards.
 Extra 'homework-list-children' {
-    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { AddBen }
-    Press 'FocusGuard' 'Add'
+    if ([Win]::Find('FocusCollie') -eq [IntPtr]::Zero) { AddBen }
+    Press 'FocusCollie' 'Add'
     Start-Sleep 5
     $list = (Send @{ command = 'status' }).status.homeworkToDo
     $ben = $list.children | Where-Object name -eq 'Ben'
@@ -482,7 +482,7 @@ Extra 'homework-list-children' {
     if (@($list.children).Count -ne 2 -or $websites.Count -ne 3) { throw "Ben has $($websites.Count) websites, and there are $(@($list.children).Count) children" }
 }
 # Their page opens on them, and the panel locks, as they may sit down to sign in.
-$yourDay = "FocusGuard $([char]0x2013) Your day"
+$yourDay = "FocusCollie $([char]0x2013) Your day"
 Extra 'homework-list-open-page' {
     Press $panel "Open Ben$([char]0x2019)s page"
     Window $yourDay | Out-Null
@@ -491,7 +491,7 @@ Extra 'homework-list-open-page' {
 if ([Win]::Find($yourDay) -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find($yourDay)) }
 if ([Win]::Find($panel) -eq [IntPtr]::Zero) {
     Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
-    Window 'FocusGuard' | Out-Null
+    Window 'FocusCollie' | Out-Null
     Start-Sleep 1
     Keys "$pin{ENTER}"
     Window $panel | Out-Null
@@ -572,7 +572,7 @@ Extra 'settings-email' { Press $panel "Add email$([char]0x2026)" } 'FocusCollie'
 Extra 'settings-authenticator' { Press $panel "Set up$([char]0x2026)"; Start-Sleep 2 } 'FocusCollie'
 Extra 'settings-memorable-word' { Press $panel "Set$([char]0x2026)" } 'FocusCollie'
 Extra 'settings-bottom' { [Win]::Wheel($r[0] + 550, $r[1] + 450, -1200) }
-Extra 'settings-websites-sent' { Press $panel 'See the names of the websites that were sent' } 'FocusGuard'
+Extra 'settings-websites-sent' { Press $panel 'See the names of the websites that were sent' } 'FocusCollie'
 Extra 'settings-see-the-names' { Press $panel "See what$([char]0x2019)s sent" }
 
 # Forgot PIN, from the box that asks for it. No email is set, so nothing is sent.
@@ -580,15 +580,15 @@ Press $panel 'Close parent panel'
 Start-Sleep 2
 Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
 Start-Sleep 7
-Extra 'forgot-pin' { Press 'FocusGuard' 'Forgot PIN?'; Start-Sleep 3 } 'FocusGuard'
+Extra 'forgot-pin' { Press 'FocusCollie' 'Forgot PIN?'; Start-Sleep 3 } 'FocusCollie'
 
 # The child's day, opened the way a child does: a click on the shield icon.
-$day = "FocusGuard $([char]0x2013) Your day"
+$day = "FocusCollie $([char]0x2013) Your day"
 function ShieldIcon {
     $ui::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
         Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
         ForEach-Object { $_.FindAll('Descendants', [System.Windows.Automation.Condition]::TrueCondition) } |
-        Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+        Where-Object { $_.Current.Name -like '*FocusCollie*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
 }
 function TrayNames {
     $ui::RootElement.FindAll('Children', [System.Windows.Automation.Condition]::TrueCondition) |
@@ -610,7 +610,7 @@ function OpenDay {
 Extra 'day-holiday' { OpenDay } $day
 Extra 'day-ask' { Press $day 'Ask for more time' } $day
 Keys '{ESC}'
-Extra 'day-parent-sign-in' { Press $day 'Parent sign-in' } 'FocusGuard'
+Extra 'day-parent-sign-in' { Press $day 'Parent sign-in' } 'FocusCollie'
 Extra 'day' {
     foreach ($d in (Send @{ command = 'status' }).status.specialDays) { Send @{ command = 'removeSpecialDay'; specialDay = $d } | Out-Null }
     Start-Sleep 5
@@ -737,10 +737,10 @@ Extra 'day-125-laptop' { Scaled 1366 768 1; DayIs 1350 768 } $day
 Extra 'day-125-laptop-bottom' { ScrollDay -2400 } $day
 Extra 'day-150' { Scaled 1920 1080 2; DayIs 1620 1080 } $day
 Extra 'day-150-bottom' { ScrollDay -2400 } $day
-Extra 'pin-150' { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 } 'FocusGuard'
+Extra 'pin-150' { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 } 'FocusCollie'
 Extra 'now-150' {
-    if ([Win]::Find('FocusGuard') -eq [IntPtr]::Zero) { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 }
-    Window 'FocusGuard' | Out-Null
+    if ([Win]::Find('FocusCollie') -eq [IntPtr]::Zero) { Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'; Start-Sleep 5 }
+    Window 'FocusCollie' | Out-Null
     Keys "$pin{ENTER}"
     Window $panel | Out-Null
     Start-Sleep 4
@@ -754,7 +754,7 @@ Extra 'day-homework-six-children' {
     }
     Start-Sleep 5
 } $day
-Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusGuard'
+Extra 'day-homework-list-add' { Press $day 'Add your own' } 'FocusCollie'
 # The due date: unticked saves no date, and ticked saves the day shown.
 function SavedDue([string] $subject) {
     $row = (Send @{ command = 'status' }).status.homeworkToDo.rows | Where-Object subject -eq $subject
@@ -762,24 +762,24 @@ function SavedDue([string] $subject) {
     if (-not $row.title) { throw "The Tab key didn't go from Subject to What to do" }
     return $row.due
 }
-function TickDue { $b = (DateBox 'FocusGuard' 'Due').Current.BoundingRectangle; [Win]::Click([int]($b.X + 11), [int]($b.Y + $b.Height / 2)); Start-Sleep 1 }
-Extra 'day-homework-due-unticked' { Press $day 'Add your own'; Keys 'No date'; Keys '{TAB}'; Keys 'Unticked'; TickDue } 'FocusGuard'
+function TickDue { $b = (DateBox 'FocusCollie' 'Due').Current.BoundingRectangle; [Win]::Click([int]($b.X + 11), [int]($b.Y + $b.Height / 2)); Start-Sleep 1 }
+Extra 'day-homework-due-unticked' { Press $day 'Add your own'; Keys 'No date'; Keys '{TAB}'; Keys 'Unticked'; TickDue } 'FocusCollie'
 Extra 'day-homework-due-none' {
     Press $day 'Add your own'; Keys 'No date'; Keys '{TAB}'; Keys 'Unticked'; TickDue
-    Press 'FocusGuard' 'Add'
+    Press 'FocusCollie' 'Add'
     Start-Sleep 2
     $due = SavedDue 'No date'
     if ($due) { throw "Unticked, but saved as: $due" }
 } $day
 Extra 'day-homework-due-picked' {
     Press $day 'Add your own'; Keys 'Picked'; Keys '{TAB}'; Keys 'Ticked again'; TickDue; TickDue
-    $before = DateIn (DateBox 'FocusGuard' 'Due')
+    $before = DateIn (DateBox 'FocusCollie' 'Due')
     Keys '{UP}'
-    $after = DateIn (DateBox 'FocusGuard' 'Due')
+    $after = DateIn (DateBox 'FocusCollie' 'Due')
     if ($after -ne $before.AddDays(1)) { throw "Up changed $before to $after" }
-    $picked = PickNextMonth 'FocusGuard' 'Due'
-    Shot 'day-homework-due-ticked' 'FocusGuard'
-    Press 'FocusGuard' 'Add'
+    $picked = PickNextMonth 'FocusCollie' 'Due'
+    Shot 'day-homework-due-ticked' 'FocusCollie'
+    Press 'FocusCollie' 'Add'
     Start-Sleep 2
     $due = SavedDue 'Picked'
     $shown = $picked.ToString('d MMMM', [Globalization.CultureInfo]::GetCultureInfo('en-GB'))
@@ -793,19 +793,19 @@ function DayShows([bool] $want, [string] $when) {
         Start-Sleep -Milliseconds 300
     }
 }
-Extra 'day-parent-pin-only' { Press $day 'Parent sign-in'; Window 'FocusGuard' | Out-Null; DayShows $false 'behind the PIN box'; WholeScreen 'day-parent-pin-screen' } 'FocusGuard'
+Extra 'day-parent-pin-only' { Press $day 'Parent sign-in'; Window 'FocusCollie' | Out-Null; DayShows $false 'behind the PIN box'; WholeScreen 'day-parent-pin-screen' } 'FocusCollie'
 Extra 'day-parent-cancelled' {
-    if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { Keys '{ESC}' }
+    if ([Win]::Find('FocusCollie') -ne [IntPtr]::Zero) { Keys '{ESC}' }
     DayShows $true 'after cancelling'
 } $day
 # Asked for from outside the day, as the shield's menu does, with a wrong PIN first.
 Extra 'day-parent-signed-in' {
     Set-Content "$env:ProgramData\FocusGuard\tray\open-parent.flag" 'x'
-    Window 'FocusGuard' | Out-Null
+    Window 'FocusCollie' | Out-Null
     Start-Sleep 1
     Keys '9999{ENTER}'
     Start-Sleep 3
-    Window 'FocusGuard' | Out-Null
+    Window 'FocusCollie' | Out-Null
     DayShows $false 'after a wrong PIN'
     Keys "$pin{ENTER}"
     Window $panel | Out-Null
@@ -819,13 +819,13 @@ if (-not (Test-Path "$signIns\*\EBWebView")) { throw 'There is no sign-in for Se
 Start-Process $Setup
 Window $wizard 60 | Out-Null
 Start-Sleep 2
-Press $wizard 'Remove FocusGuard'
+Press $wizard 'Remove FocusCollie'
 Press $wizard 'Keep my settings and apps list, in case I install it again'
 Shot 'setup-remove' $wizard
 Press $wizard 'Next'
 Keys $pin
 Press $wizard 'Remove'
-WaitFor 'FocusGuard is removed' 120
+WaitFor 'FocusCollie is removed' 120
 Shot 'setup-removed' $wizard
 $left = @($signIns, "$env:ProgramData\FocusGuard", "$env:ProgramFiles\FocusGuard") | Where-Object { Test-Path $_ }
 if ($left) { throw "Setup left behind: $($left -join ', ')" }

@@ -4,7 +4,7 @@ using FocusGuard.Core;
 namespace FocusGuard.Tray;
 
 /// <summary>
-/// What clicking the shield icon opens: the child's day, with a way in for a parent. It needs no PIN, so it only shows
+/// What clicking the icon by the clock opens: the child's day, with a way in for a parent. It needs no PIN, so it only shows
 /// <see cref="StatusInfo.Day"/>, never the rest of the status.
 /// </summary>
 internal sealed class DayWindow : ChromeForm
