@@ -16,20 +16,30 @@ export const randomId = (n = 16) => encode(random(n));
 
 // ---------- Storage ----------
 
+const OPEN_WAIT = 3000;
 let opening;
 function database() {
   opening ??= new Promise((done, fail) => {
+    // An iPhone sometimes never answers. Asking again usually works.
+    let late = false;
+    const timer = setTimeout(() => { late = true; opening = null; fail(Object.assign(new Error('Saved data didn’t open'), { code: 'slow' })); }, OPEN_WAIT);
     const request = indexedDB.open('focusguard', 2);
     request.onupgradeneeded = () => {
       for (const name of ['pcs', 'app']) if (!request.result.objectStoreNames.contains(name)) request.result.createObjectStore(name, { keyPath: 'id' });
     };
-    request.onsuccess = () => done(request.result);
-    request.onerror = () => fail(request.error);
+    request.onsuccess = () => {
+      const db = request.result;
+      clearTimeout(timer);
+      if (late) { db.close(); return; }
+      db.onclose = () => { opening = null; }; // The phone can cut it off while the app is in the background.
+      done(db);
+    };
+    request.onerror = () => { clearTimeout(timer); if (!late) opening = null; fail(request.error); };
   });
   return opening;
 }
 async function stored(mode, use, store = 'pcs') {
-  const db = await database();
+  const db = await database().catch(e => { if (e.code !== 'slow') throw e; return database(); });
   return new Promise((done, fail) => {
     const tx = db.transaction(store, mode);
     const request = use(tx.objectStore(store));
@@ -38,7 +48,7 @@ async function stored(mode, use, store = 'pcs') {
   });
 }
 export const loadPcs = () => stored('readonly', s => s.getAll());
-const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put(pc));
+const savePc = ({ line, lineWorks, ...pc }) => stored('readwrite', s => s.put({ ...pc, data: { ...pc.data, preview: undefined } })); // Pictures of websites aren't kept on the phone.
 const deletePc = id => stored('readwrite', s => s.delete(id));
 /** For the app's own settings (see lock.js). Kept beside the keys, so one can't be cleared without the other. */
 export const appStore = {
@@ -46,6 +56,15 @@ export const appStore = {
   put: item => stored('readwrite', s => s.put(item), 'app'),
   delete: id => stored('readwrite', s => s.delete(id), 'app'),
 };
+
+const ALERTS = 'alerts'; // sw.js puts them there.
+async function savedAlerts() {
+  if (!('caches' in window)) return [];
+  const cache = await caches.open(ALERTS);
+  return Promise.all((await cache.keys()).map(async request => ({ request, alert: await (await cache.match(request)).json() })));
+}
+/** The alerts this phone was sent in the last 7 days, as far as they are kept, newest first. */
+export const loadAlerts = async () => (await savedAlerts()).map(s => s.alert).filter(a => Date.now() - a.at < 7 * 86_400_000).sort((a, b) => b.at - a.at);
 
 // ---------- Relay ----------
 
@@ -205,6 +224,11 @@ async function sendNow(pc, command) {
 export async function leave(pc) {
   try { await call('phone.leave', login(pc)); }
   catch (e) { if (e.code !== 'gone') throw e; }
-  await deletePc(pc.id);
+  await forget(pc);
 }
-export const forget = pc => deletePc(pc.id);
+/** Deletes everything this phone keeps about a PC. */
+export async function forget(pc) {
+  await deletePc(pc.id);
+  try { for (const { request, alert } of await savedAlerts()) if (alert.pc === pc.id) await (await caches.open(ALERTS)).delete(request); }
+  catch (e) { console.warn('Alerts not deleted', e); } // The keys have gone, which matters most.
+}

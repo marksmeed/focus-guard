@@ -10,38 +10,46 @@ namespace FocusGuard.Tray;
 /// </summary>
 internal sealed class AppsPage : UserControl
 {
-    private enum View { All, Unsorted, Allowed, Blocked }
+    private enum View { All, Unsorted, Allowed, Blocked, NotNeeded }
 
     private readonly Func<IpcRequest, Task<IpcResponse>> _send;
     private readonly Action<bool, string?> _say;
-    private readonly Label _title = new() { Text = "Apps on this PC", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = new Point(0, 4) };
-    private readonly SearchBox _search = new() { Width = 260 };
+    private readonly Label _title = new() { Text = "Apps on this PC", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Location = PxPoint(0, 4) };
+    private readonly SearchBox _search = new() { Width = Px(260) };
     private readonly Dictionary<View, ParentForm.FilterPill> _pills = new();
     private readonly FlowLayoutPanel _pillFlow = new() { BackColor = Theme.WindowBg, WrapContents = false, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, Margin = Padding.Empty };
-    private readonly GroupPicker _groups = new() { Width = 150 };
+    private readonly GroupPicker _groups = new() { Width = Px(150) };
     private readonly RulesStrip _rules = new("Rules for apps");
     private readonly LineTab _suggested = new("Suggestions") { Selected = true };
     private readonly LineTab _noSuggestion = new("No suggestion");
     private readonly FlowLayoutPanel _tabs = new() { BackColor = Theme.WindowBg, WrapContents = false, Margin = Padding.Empty, Visible = false };
     private readonly AppList _list = new() { Dock = DockStyle.Fill, NewFirst = true };
     private readonly SelectAllHeader _selectAll;
+    private readonly UninstallList _uninstall = new() { Dock = DockStyle.Fill, Visible = false };
+    private readonly Card _listCard = new() { Padding = new Padding(1), Dock = DockStyle.Fill };
+    private const string NotNeededText = "Not needed?";
     /// <summary>Under the All list: the programs that are never closed are only shown when asked for.</summary>
     private readonly LinkLabel _needed = PlainLink();
-    private readonly Card _selectionBar = new() { Padding = new Padding(16, 12, 12, 12), Margin = new Padding(0, 10, 0, 0), Visible = false };
+    private readonly Card _selectionBar = new() { Padding = PxPad(16, 12, 12, 12), Margin = PxPad(0, 10, 0, 0), Visible = false };
     private readonly Label _selectionText = Theme.Label("", Theme.BodyBold);
     /// <summary>At the bottom of every view while there is something to accept: the suggestions, then what comes after them.</summary>
     private readonly StepBar _next = new() { Visible = false };
     /// <summary>Above the programs FocusGuard doesn't recognise: whether their names are sent.</summary>
-    private readonly StepBar _names = new() { Dock = DockStyle.Fill, Margin = new Padding(0, 0, 0, 10) };
-    private readonly Panel _bars = new() { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = new Padding(0, 10, 0, 0), Visible = false };
+    private readonly StepBar _names = new() { Dock = DockStyle.Fill, Margin = PxPad(0, 0, 0, 10) };
+    private readonly Panel _bars = new() { BackColor = Theme.WindowBg, Margin = Padding.Empty, Padding = PxPad(0, 10, 0, 0), Visible = false };
     private readonly TableLayoutPanel _rows = new() { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 6, BackColor = Theme.WindowBg };
     private const int PillsRow = 2, TabsRow = 3, NamesRow = 4, BarRow = 6;
 
     private View _view = View.All;
+    private bool _offersSending;
     private bool _showOthers;
     private bool _showNeeded;
     private bool _loading, _loadAgain;
     private StatusInfo? _status;
+    /// <summary>What can be uninstalled, from Windows' own list. Null until it has been read.</summary>
+    private List<InstalledProgram>? _installed;
+    private List<GuideEntry> _uninstallAdvice = new();
+    private List<UninstallOffer> _offers = new();
     private List<SeenApp> _apps = new();
     /// <summary>What FocusGuard knows about each program, by path. Null until the service has looked at them.</summary>
     private Dictionary<string, FoundItem>? _found;
@@ -50,6 +58,8 @@ internal sealed class AppsPage : UserControl
 
     /// <summary>The parent says what FocusGuard thinks of a program isn't right.</summary>
     public event EventHandler<FoundItem>? NotRight;
+    /// <summary>The parent wants to uninstall an app. Nothing has been asked yet.</summary>
+    public event EventHandler<UninstallOffer>? UninstallWanted;
     /// <summary>The parent wants learning to end and blocking to start.</summary>
     public event EventHandler? StartBlocking;
     /// <summary>The parent wants to read exactly what is sent about the programs FocusGuard doesn't know.</summary>
@@ -78,17 +88,17 @@ internal sealed class AppsPage : UserControl
         // Title on the left, then the search box, which gives up width first in a narrow window.
         header.Resize += (_, _) =>
         {
-            var gap = 16 * DeviceDpi / 96;
+            var gap = Px(16);
             var width = header.ClientSize.Width;
-            _search.Width = Math.Clamp(width - _title.Right - gap, 120 * DeviceDpi / 96, 260 * DeviceDpi / 96);
-            _search.Location = new Point(width - _search.Width, 4);
+            _search.Width = Math.Clamp(width - _title.Right - gap, Px(120), Px(260));
+            _search.Location = new Point(width - _search.Width, Px(4));
         };
         _rules.Change.Click += (_, _) => Handling?.Invoke(this, EventArgs.Empty);
 
         var filters = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         foreach (var view in Enum.GetValues<View>())
         {
-            var pill = new ParentForm.FilterPill(view.ToString()) { Selected = view == _view };
+            var pill = new ParentForm.FilterPill(view == View.NotNeeded ? NotNeededText : view.ToString()) { Selected = view == _view };
             pill.Click += (_, _) => Show(view);
             _pills[view] = pill;
             _pillFlow.Controls.Add(pill);
@@ -103,25 +113,31 @@ internal sealed class AppsPage : UserControl
         _tabs.Controls.Add(_suggested);
         _tabs.Controls.Add(_noSuggestion);
 
-        var listCard = new Card { Padding = new Padding(1), Margin = Padding.Empty };
+        var lists = new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty };
         _needed.AutoSize = false;
         _needed.Dock = DockStyle.Bottom;
-        _needed.Height = 34;
-        _needed.Padding = new Padding(16, 0, 16, 0);
+        _needed.Height = Px(34);
+        _needed.Padding = PxPad(16, 0, 16, 0);
         _needed.TextAlign = ContentAlignment.MiddleLeft;
         _needed.AutoEllipsis = true;
         _needed.Visible = false;
         _needed.LinkClicked += (_, _) => { _showNeeded = !_showNeeded; Fill(); };
-        listCard.Controls.Add(_list);
-        listCard.Controls.Add(_needed);
-        listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
+        _listCard.Controls.Add(_list);
+        _listCard.Controls.Add(_needed);
+        _listCard.Controls.Add(_selectAll); // Docked above the list (added after the Fill control so it docks first).
+        lists.Controls.Add(_listCard);
+        lists.Controls.Add(_uninstall);
+        _uninstall.Chosen += (_, offer) => UninstallWanted?.Invoke(this, offer);
+        _uninstall.MenuWanted += _list.ShowMenu;
+        _list.CanUninstall = app => OfferFor(app) is not null;
+        _list.UninstallChosen += (_, app) => { if (OfferFor(app) is { } offer) UninstallWanted?.Invoke(this, offer); };
         _list.CheckedChanged += (_, _) => ShowBars();
         _list.GroupChosen += async (_, e) => await SetGroupAsync(new[] { e.App }, e.Group, e.GroupId);
         _list.NotRight += (_, item) => NotRight?.Invoke(this, item);
         _list.SendChanged += async (_, item) => await SetSendAsync(item);
 
         BuildSelectionBar();
-        _next.LinkClicked += (_, _) => ShowUnsorted();
+        _next.LinkClicked += (_, _) => { if (_offersSending) SeeNames?.Invoke(this, EventArgs.Empty); else ShowUnsorted(); };
         _names.LinkClicked += (_, _) => SeeNames?.Invoke(this, EventArgs.Empty);
         _next.Dock = _selectionBar.Dock = DockStyle.Fill;
         _bars.Controls.Add(_next);
@@ -130,7 +146,7 @@ internal sealed class AppsPage : UserControl
         _rows.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         foreach (var (control, type, size) in new (Control, SizeType, float)[]
                  {
-                     (header, SizeType.Absolute, 50), (_rules, SizeType.Absolute, 56), (filters, SizeType.Absolute, 48), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (listCard, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
+                     (header, SizeType.Absolute, Px(50)), (_rules, SizeType.Absolute, Px(56)), (filters, SizeType.Absolute, Px(48)), (_tabs, SizeType.Absolute, 0), (_names, SizeType.Absolute, 0), (lists, SizeType.Percent, 100), (_bars, SizeType.Absolute, 0),
                  })
         {
             _rows.RowStyles.Add(new RowStyle(type, size));
@@ -177,7 +193,7 @@ internal sealed class AppsPage : UserControl
         buttons.Controls.AddRange(new Control[] { allow, times, block });
         // No space above or below the buttons, or the bar's padding cuts off their bottom edge.
         buttons.Margin = Padding.Empty;
-        foreach (Control b in buttons.Controls) b.Margin = new Padding(8, 0, 0, 0);
+        foreach (Control b in buttons.Controls) b.Margin = PxPad(8, 0, 0, 0);
         grid.Controls.Add(_selectionText, 0, 0);
         grid.Controls.Add(buttons, 1, 0);
         _selectionBar.Controls.Add(grid);
@@ -209,6 +225,14 @@ internal sealed class AppsPage : UserControl
         _search.Box.Text = "";
         _groups.Selected = null;
         Show(View.Unsorted);
+    }
+
+    /// <summary>Opens the page at one app, wherever it is sorted.</summary>
+    public void Find(string name)
+    {
+        _groups.Selected = null;
+        Show(View.All);
+        _search.Box.Text = name;
     }
 
     private void Show(View view)
@@ -244,7 +268,14 @@ internal sealed class AppsPage : UserControl
         }
         while (_loadAgain);
         _loading = false;
-        if (response.Found is { } found) { SetFound(found); return; }
+        if (response.Found is { } found)
+        {
+            _uninstallAdvice = response.UninstallAdvice ?? new();
+            SetFound(found);
+            var installed = await Task.Run(InstalledPrograms.Read);
+            if (!IsDisposed) SetInstalled(installed, _uninstallAdvice);
+            return;
+        }
         _say(false, response.Error);
         if (_found is null) SetFound(new()); // The apps can be sorted without it.
     }
@@ -257,6 +288,16 @@ internal sealed class AppsPage : UserControl
         else Fill();
         FoundChanged?.Invoke(this, EventArgs.Empty);
     }
+
+    internal void SetInstalled(List<InstalledProgram> installed, List<GuideEntry> advice)
+    {
+        (_installed, _uninstallAdvice) = (installed, advice);
+        Fill();
+    }
+
+    /// <summary>Only for an app of which that is the only one known by this program's folder.</summary>
+    private UninstallOffer? OfferFor(SeenApp app) =>
+        _installed is { } installed && Uninstall.Of(app.Path, installed) is { } program ? _offers.FirstOrDefault(o => o.Program == program) : null;
 
     private FoundItem? ItemFor(SeenApp app) => _found is { } found && found.TryGetValue(app.Path, out var item) ? item : null;
 
@@ -298,7 +339,12 @@ internal sealed class AppsPage : UserControl
         var waiting = _apps.Where(IsUnsorted).ToList();
         _pills[View.Unsorted].Text = waiting.Count > 0 ? $"Unsorted ({waiting.Count})" : "Unsorted";
 
-        var inView = _apps.Where(a => IsIn(_view, a)).ToList();
+        _offers = _installed is null || _found is null ? new() : Uninstall.Offers(_installed, _apps, _found.Values, _uninstallAdvice, _status?.OtherAccounts == true, DateTimeOffset.Now);
+        var listed = _offers.Where(o => o.Listed).ToList();
+        _pills[View.NotNeeded].Text = listed.Count > 0 ? $"{NotNeededText} ({listed.Count})" : NotNeededText;
+        var notNeeded = _view == View.NotNeeded;
+
+        var inView = notNeeded ? listed.Select(o => o.App).ToList() : _apps.Where(a => IsIn(_view, a)).ToList();
         _groups.SetGroups(_status?.Groups ?? new(), inView.Count, id => inView.Count(a => KindOf(a) == id));
         if (_groups.Selected is { } kind) inView = inView.Where(a => KindOf(a) == kind).ToList();
 
@@ -308,6 +354,15 @@ internal sealed class AppsPage : UserControl
         _noSuggestion.Text = others > 0 ? $"No suggestion ({others})" : "No suggestion";
         (_suggested.Selected, _noSuggestion.Selected) = (!_showOthers, _showOthers);
         if (unsorted) inView = _found is null ? new() : inView.Where(a => HasNoSuggestion(a) == _showOthers).ToList();
+
+        if (notNeeded)
+        {
+            var kindOnly = _groups.Selected;
+            var paths = _apps.Select(a => a.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            _uninstall.SetOffers(listed.Where(o => (kindOnly is null || KindOf(o.App) == kindOnly) && (Matches(o.App, term) || o.Name.Contains(term, StringComparison.CurrentCultureIgnoreCase))).ToList(),
+                a => paths.Contains(a.Path), _installed is null ? "Looking at the apps on this PC. The first time can take a minute." : EmptyText(term) ?? "FocusGuard hasn’t found any apps you may not need.");
+        }
+        (_uninstall.Visible, _listCard.Visible) = (notNeeded, !notNeeded);
 
         var shown = inView.Where(a => Matches(a, term)).ToList();
         var needed = _view == View.All && _groups.Selected is null ? Needed() : new();
@@ -372,9 +427,18 @@ internal sealed class AppsPage : UserControl
     /// <summary>Works out what the bar at the bottom says. False when there is nothing to say.</summary>
     private bool NextStep()
     {
-        if (_found is null || _status is not { } status) return false;
+        if (_found is null || _status is not { } status || _view == View.NotNeeded) return false; // Accepting there would look like removing.
         var ready = ToAccept().Count;
         var learning = status.Learning;
+        _offersSending = false;
+        // Its answers bring more suggestions. On their own page the ones that are ready come first, and starting to block always does.
+        if (learning is not { Finished: true } && !(OnSuggestions && ready > 0) && !(_view == View.Unsorted && _showOthers) && WaitingADay is > 0 and var waiting)
+        {
+            _offersSending = true;
+            _next.Say(waiting == 1 ? "1 name waits a day" : $"{waiting} names wait a day", "Their names wait a day before they’re sent to us. You can send them now instead, and new ones within minutes.", "See what’s sent");
+            _next.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync, ready == 0 ? null : ready == 1 ? "Accept 1 suggestion" : $"Accept all {ready}", AcceptAsync);
+            return true;
+        }
         if (ready > 0)
         {
             _next.Say(ready == 1 ? "1 suggestion" : $"{ready} suggestions", "Change any you don’t agree with, then accept the rest.", OnSuggestions ? null : ready == 1 ? "See it" : "See them");
@@ -399,6 +463,17 @@ internal sealed class AppsPage : UserControl
         Task Start() { StartBlocking?.Invoke(this, EventArgs.Empty); return Task.CompletedTask; }
     }
 
+    /// <summary>Names on the one-day wait of a parent who said yes before 0.8.0.</summary>
+    public int WaitingADay => _status is { } s ? UnknownPrograms.WaitingADay(Found, s.SendUnknown, s.SendUnknownFrom, s.SendSoon, DateTimeOffset.Now) : 0;
+
+    /// <summary>Ends the one-day wait, for these names and new ones.</summary>
+    public async Task SendNowAsync()
+    {
+        var response = await _send(new IpcRequest { Command = IpcCommands.SetSendUnknown, Enabled = true, Confirmed = true });
+        if (IsDisposed) return;
+        _say(response.Ok, response.Ok ? "Thank you. The names are sent one at a time, about one a minute. Most answers come within a few hours." : response.Error);
+    }
+
     private bool AboutNames()
     {
         const string link = "See what’s sent";
@@ -421,7 +496,12 @@ internal sealed class AppsPage : UserControl
         {
             var text = status.SendUnknownFrom is { } from && from > DateTimeOffset.Now ? $"The names we don’t know will be sent to us after {Format.When(from)}, so we can look them up." : "We’re looking up the ones we don’t know. Any answer goes to Suggestions.";
             _names.Say(alert ?? "You don’t need to do anything here", text + (alert is null ? "" : " Choose for any you need now."), link);
-            _names.Buttons("Stop sending", FlatButton.Kind.Secondary, () => SetSendingAsync(false));
+            if (WaitingADay > 0)
+            {
+                _names.Say(alert ?? "Their names wait a day before they’re sent", "You can send them now, and new ones within minutes, so that we can look them up sooner.", link);
+                _names.Buttons("Send them now", FlatButton.Kind.Primary, SendNowAsync, "Stop sending", () => SetSendingAsync(false));
+            }
+            else _names.Buttons("Stop sending", FlatButton.Kind.Secondary, () => SetSendingAsync(false));
         }
         return true;
     }
@@ -434,11 +514,13 @@ internal sealed class AppsPage : UserControl
     /// <summary>The list of groups sits at the right of the filters, or below them where the window is too narrow for both.</summary>
     private void PlaceFilters()
     {
-        if (Width < 50) return;
-        _pillFlow.Location = new Point(0, 6);
+        if (Width < Px(50)) return;
+        var tight = _pills.Values.Sum(p => p.FullWidth) + _groups.Width > Width;
+        foreach (var pill in _pills.Values) pill.Tight = tight;
+        _pillFlow.Location = PxPoint(0, 6);
         var fits = _pillFlow.Width + _groups.Width <= Width;
         _groups.Location = fits ? new Point(Width - _groups.Width, LogicalToDeviceUnits(6)) : new Point(0, LogicalToDeviceUnits(46));
-        SetRow(PillsRow, LogicalToDeviceUnits(fits ? 48 : 88)); // Set after start-up, so not scaled for the display by Windows Forms.
+        SetRow(PillsRow, LogicalToDeviceUnits(fits ? 48 : 88));
     }
 
     // ---------- Changes ----------
@@ -467,6 +549,12 @@ internal sealed class AppsPage : UserControl
         if (response.Found is { } found) SetFound(found);
         _say(true, choices.Count == 1 ? "1 app sorted." : $"{choices.Count} apps sorted.");
     }
+
+    /// <summary>Blocks one app, for a parent who chose that over uninstalling it.</summary>
+    public Task BlockAsync(SeenApp app) => SetGroupAsync(new[] { app }, Group.Blocked);
+
+    /// <summary>Whether blocking an app is a choice: FocusGuard has it on its list, and it isn't blocked already.</summary>
+    public bool CanBlock(SeenApp app) => _apps.Any(a => a.Path.Equals(app.Path, StringComparison.OrdinalIgnoreCase) && !(a.Group == Group.Blocked && a.RuleId is not null));
 
     private async Task SetGroupAsync(IReadOnlyList<SeenApp> apps, Group group, string? groupId = null)
     {
@@ -512,12 +600,12 @@ internal sealed class StepBar : Card
 
     public StepBar()
     {
-        Padding = new Padding(16, 8, 12, 8);
+        Padding = PxPad(16, 8, 12, 8);
         var grid = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 3, RowCount = 2, BackColor = Theme.CardBg, Margin = Padding.Empty };
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         grid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, 22));
+        grid.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(22)));
         grid.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         foreach (var label in new[] { _title, _text })
         {
@@ -561,9 +649,9 @@ internal sealed class StepBar : Card
     /// <summary>Room for the title and for the text, which takes more lines in a narrow window.</summary>
     public int HeightFor(int width)
     {
-        var buttons = (_hasMain ? _main.Width + 6 : 0) + (_hasOther ? _other.Width + 6 : 0);
-        var room = Math.Max(80, width - Padding.Horizontal - buttons - 12);
-        return Math.Max(62, Padding.Vertical + 22 + TextRenderer.MeasureText(_text.Text, _text.Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + 6);
+        var buttons = (_hasMain ? _main.Width + Px(6) : 0) + (_hasOther ? _other.Width + Px(6) : 0);
+        var room = Math.Max(Px(80), width - Padding.Horizontal - buttons - Px(12));
+        return Math.Max(Px(62), Padding.Vertical + Px(22) + TextRenderer.MeasureText(_text.Text, _text.Font, new Size(room, 0), TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix).Height + Px(6));
     }
 }
 
@@ -576,8 +664,8 @@ internal sealed class LineTab : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint, true);
         Font = Theme.BodyBold;
-        Height = 34;
-        Margin = new Padding(0, 0, 18, 0);
+        Height = Px(34);
+        Margin = PxPad(0, 0, 18, 0);
         Cursor = Cursors.Hand;
         AccessibleRole = AccessibleRole.PageTab;
         Text = text;
@@ -588,18 +676,18 @@ internal sealed class LineTab : Control
     protected override void OnTextChanged(EventArgs e)
     {
         base.OnTextChanged(e);
-        Width = TextRenderer.MeasureText(Text, Theme.BodyBold).Width + 8;
+        Width = TextRenderer.MeasureText(Text, Theme.BodyBold).Width + Px(8);
         Invalidate();
     }
 
     protected override void OnPaint(PaintEventArgs e)
     {
         e.Graphics.Clear(Theme.WindowBg);
-        TextRenderer.DrawText(e.Graphics, Text, _selected ? Theme.BodyBold : Theme.Body, new Rectangle(0, 0, Width, Height - 3), _selected ? Theme.Accent : Theme.TextSecondary,
+        TextRenderer.DrawText(e.Graphics, Text, _selected ? Theme.BodyBold : Theme.Body, new Rectangle(0, 0, Width, Height - Px(3)), _selected ? Theme.Accent : Theme.TextSecondary,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
         if (!_selected) return;
         using var line = new SolidBrush(Theme.Accent);
-        e.Graphics.FillRectangle(line, 0, Height - 3, Width, 3);
+        e.Graphics.FillRectangle(line, 0, Height - Px(3), Width, Px(3));
     }
 }
 
@@ -616,7 +704,7 @@ internal sealed class GroupPicker : Control
     {
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw | ControlStyles.Selectable, true);
         Font = Theme.Body;
-        Height = 32;
+        Height = Px(32);
         Cursor = Cursors.Hand;
         AccessibleRole = AccessibleRole.ComboBox;
         TabStop = true;
@@ -664,7 +752,7 @@ internal sealed class GroupPicker : Control
         foreach (var g in _groups) Add(g.Name, g.Id, _count(g.Id));
         menu.MinimumSize = new Size(Width, 0);
         menu.Closed += (_, _) => BeginInvoke(menu.Dispose);
-        menu.Show(this, new Point(Width, Height + 2), ToolStripDropDownDirection.BelowLeft);
+        menu.Show(this, new Point(Width, Height + Px(2)), ToolStripDropDownDirection.BelowLeft);
     }
 
     protected override void OnGotFocus(EventArgs e) { base.OnGotFocus(e); Invalidate(); }
@@ -676,17 +764,17 @@ internal sealed class GroupPicker : Control
         g.Clear(Theme.WindowBg);
         g.SmoothingMode = SmoothingMode.AntiAlias;
         var on = _selected is not null;
-        using (var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), 6))
+        using (var path = Theme.Rounded(new Rectangle(0, 0, Width - 1, Height - 1), Px(6)))
         using (var pen = new Pen(on || Focused ? Theme.Accent : Theme.Border))
         {
             g.FillPath(Brushes.White, path);
             g.DrawPath(pen, path);
         }
         var colour = on ? Theme.Accent : Theme.Text;
-        TextRenderer.DrawText(g, Text, on ? Theme.BodyBold : Theme.Body, new Rectangle(10, 0, Width - 38, Height), colour,
+        TextRenderer.DrawText(g, Text, on ? Theme.BodyBold : Theme.Body, new Rectangle(Px(10), 0, Width - Px(38), Height), colour,
             TextFormatFlags.Left | TextFormatFlags.VerticalCenter | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         using var chevron = Theme.Icon(9f);
-        TextRenderer.DrawText(g, Theme.Glyph.ChevronDown, chevron, new Rectangle(Width - 28, 0, 24, Height), on ? Theme.Accent : Theme.TextSecondary,
+        TextRenderer.DrawText(g, Theme.Glyph.ChevronDown, chevron, new Rectangle(Width - Px(28), 0, Px(24), Height), on ? Theme.Accent : Theme.TextSecondary,
             TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
     }
 }

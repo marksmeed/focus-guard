@@ -86,13 +86,16 @@ public static class OwnChanges
     public static ActivityEntry NewList(AiSites before, AiSites after, DateTimeOffset now) =>
         new(now, ActivityType.Changed, $"AI helpers updated to version {after.Version}", Added(before.Helpers.Select(h => h.Name), after.Helpers.Select(h => h.Name)) ?? Corrections);
 
+    public static ActivityEntry NewList(HomeworkProviders before, HomeworkProviders after, DateTimeOffset now) =>
+        new(now, ActivityType.Changed, $"Homework websites updated to version {after.Version}", Added(before.Providers.Select(p => p.Name), after.Providers.Select(p => p.Name)) ?? Corrections);
+
     /// <summary>For programs that stay open because a newer list knows them.</summary>
     /// <param name="wereWaiting">They were marked "Open for now". Otherwise they were being closed.</param>
     public static ActivityEntry NowKnown(IReadOnlyCollection<string> names, bool wereWaiting, DateTimeOffset now)
     {
         var several = names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() > 1;
         return new(now, ActivityType.Changed, $"{StartupApps.Names(names)} can stay open",
-            $"FocusGuard's list now says {(several ? "they're parts" : "it's a part")} the PC needs{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
+            $"FocusGuard's list now leaves {(several ? "them" : "it")} open{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
     }
 
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>

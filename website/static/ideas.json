@@ -1,1 +1,12 @@
-[{"title":"Phone app for approving requests","status":"progress"},{"title":"Website rules for Chrome, Edge and Firefox","status":"planned"},{"title":"Countdown before an app closes","status":"done"},{"title":"Forgotten PIN by email","status":"done"}]
+[
+{"title":"Google results without AI answers","status":"progress","note":"A Chrome extension that takes the AI answers out of Google searches, which FocusGuard will be able to switch on for you."},
+{"title":"A digitally signed installer","status":"progress","note":"This tells Windows who made FocusGuard."},
+{"title":"A group for AI helpers","status":"done","note":"ChatGPT, Gemini, Copilot and others are off in homework mode unless you allow them."},
+{"title":"A parent app for your phone","status":"done","note":"You can answer requests for more time from an iPhone or Android phone."},
+{"title":"Website rules in Chrome, Edge and Brave","status":"done","note":"There are ready-made groups too, such as gambling and social media."},
+{"title":"Homework mode that starts by itself","status":"done","note":"You choose the times, and what still works during them."},
+{"title":"Daily limits, with a different one at weekends","status":"done","note":"The limit is shared by a whole group, such as Games."},
+{"title":"Hours the account can be used","status":"done","note":"Your child’s account is locked outside the hours you set."},
+{"title":"Suggestions for each program","status":"done","note":"FocusGuard learns about the PC first, then says what each program does and what you might do with it."},
+{"title":"A warning that shows over games","status":"done","note":"Your child can see the time left before a game closes."}
+]

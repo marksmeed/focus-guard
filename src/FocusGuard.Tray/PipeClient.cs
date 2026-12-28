@@ -28,8 +28,9 @@ internal static class PipeClient
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(request.Command switch
             {
                 IpcCommands.MakeReport or IpcCommands.CheckPrograms or IpcCommands.SetEnabled or IpcCommands.SetDefaultGroup or
-                    IpcCommands.EndLearning or IpcCommands.WhatWeFound or IpcCommands.AcceptFound or IpcCommands.MakeFeedback => 120,
+                    IpcCommands.EndLearning or IpcCommands.WhatWeFound or IpcCommands.AcceptFound or IpcCommands.MakeFeedback or IpcCommands.UninstallEnded => 120,
                 IpcCommands.RequestPinReset or IpcCommands.PairPhone or IpcCommands.SendReport => 30,
+                IpcCommands.PreviewSite => 40,
                 _ => 5,
             }));
             await pipe.ConnectAsync(cts.Token);

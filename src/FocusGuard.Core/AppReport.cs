@@ -23,6 +23,25 @@ public static class AppReport
     /// <summary>What the history says about a program that Windows or the program itself didn't let FocusGuard close.</summary>
     public const string CouldNotClose = "FocusGuard tried to close it, but it is protected, so it stayed open";
 
+    /// <summary>The "Check this" alert sent to the parent's phone when FocusGuard keeps being stopped from closing a blocked app.</summary>
+    /// <param name="why">What may have stopped it.</param>
+    /// <param name="error">Windows' number for why it refused.</param>
+    public static string CannotCloseAlert(string why, int error) => $"{CannotClose} {why} (Windows error {error})";
+
+    private const string CannotClose = "FocusGuard tried to close it but was stopped, so it stayed open.";
+
+    public static bool IsCannotClose(string body) => body.StartsWith(CannotClose, StringComparison.Ordinal);
+
+    /// <summary>The same for several apps, as one alert.</summary>
+    /// <param name="body">What was said about the last of them, for why.</param>
+    public static (string Title, string Body) CannotCloseSeveral(IReadOnlyList<string> names, string pcName, string body)
+    {
+        var said = names.Take(names.Count > 4 ? 3 : 4).Select(n => n.Length <= 16 ? n : n[..15] + "…").ToList();
+        var list = names.Count > said.Count ? $"{string.Join(", ", said)} and {names.Count - said.Count} more" : $"{string.Join(", ", said.SkipLast(1))} and {said[^1]}";
+        var why = body[CannotClose.Length..].Split(" (Windows error ")[0].Trim();
+        return ($"{names.Count} apps stayed open on {pcName}", $"FocusGuard was stopped from closing {list}. {why}");
+    }
+
     /// <summary>The closed programs that belong in a report, most often closed first.</summary>
     public static List<ClosedApp> Closed(IEnumerable<SeenApp> apps, IEnumerable<ActivityEntry> activity)
     {
@@ -42,12 +61,13 @@ public static class AppReport
     /// <param name="isLeftAlone">True for a program this version no longer closes.</param>
     /// <param name="waiting">Programs left open until a parent sorts them (see <see cref="RunningScan"/>).</param>
     /// <param name="people">The names of the Windows accounts on this PC and their folders, which are taken out.</param>
-    public static string Build(string version, string windows, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
+    public static string Build(string version, string windows, string antivirus, LimiterConfig config, IReadOnlyList<ClosedApp> closed, DateTimeOffset now,
         Func<string, string?> publisherOf, Func<string, bool> isLeftAlone, SystemFolders folders, IEnumerable<string> people,
         IReadOnlyList<SeenApp>? waiting = null)
     {
         var text = new StringBuilder();
         text.AppendLine($"FocusGuard {version}, {windows}");
+        text.AppendLine($"Antivirus: {antivirus}");
         text.AppendLine($"Report made {Date(now)}");
         text.AppendLine($"Blocking is {(config.Enabled ? "on" : "off")}. Apps on no list are {(config.UnlistedGroup == Group.Always ? "allowed" : "blocked")}{(config.Learning is null ? "" : " while FocusGuard learns about this PC")}.");
         text.AppendLine();
@@ -60,7 +80,7 @@ public static class AppReport
         text.AppendLine(closed.Count == 0 ? "No programs on no list were closed in the last 30 days." : $"Programs closed in the last 30 days: {closed.Count}");
         foreach (var (app, times, last, refused) in closed)
         {
-            var state = isLeftAlone(app.Path) ? "left open by this version" : app.Unchecked ? "left open until it is sorted" : app.RuleId is not null ? "always allowed by a parent" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
+            var state = isLeftAlone(app.Path) ? "left open by this version" : app.Unchecked ? "left open until it is sorted" : app.RuleId is not null ? "always allowed by a parent" : config.Rules.FirstOrDefault(r => r.Id == app.PartOf) is { } main ? $"goes with {OneLine(main.Name)}" : PcHelpers.IsWebView(app.Path) ? "depends on the program using it" : "on no list";
             Describe(app);
             text.AppendLine($"  {(refused ? "Tried to close (it stayed open)" : "Closed")} {times} time{(times == 1 ? "" : "s")}, last on {Date(last)}. Now: {state}.");
         }

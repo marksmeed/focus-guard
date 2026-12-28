@@ -1,0 +1,33 @@
+name: Light with a lot open
+
+# Opens about 150 more programs beside an installed FocusGuard, with blocking on, and fails if the service keeps the
+# processor busy. Every program is looked at each second, so whatever one look costs is paid all day.
+on:
+  pull_request:
+    paths: ['src/**', 'installer/**', 'tests/windows/many-programs.ps1', '.github/workflows/many-programs.yml']
+  workflow_dispatch:
+
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: many-programs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  many-programs:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Many programs
+        shell: pwsh
+        timeout-minutes: 8
+        run: tests/windows/many-programs.ps1 -Build out/FocusGuard

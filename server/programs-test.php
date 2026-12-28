@@ -32,7 +32,7 @@ foreach ([
     'a path in the name' => ['name' => 'C:\\Users\\Sam\\thing'] + $good, 'an email address' => ['name' => 'me@example.com'] + $good, 'a new line' => ['name' => "a\nb"] + $good,
     'no company' => ['company' => ''] + $good, 'words in the version' => ['version' => '1 by Sam'] + $good, 'a folder of its own' => ['folder' => 'C:\\Users\\Sam'] + $good,
     'a wrong fingerprint' => ['sha256' => 'abc'] + $good, 'something extra' => $good + ['pc' => 'SAMS-PC'], 'a list in a field' => ['name' => ['x']] + $good,
-    'something missing' => array_diff_key($good, ['folder' => 1]), 'a long name' => ['name' => str_repeat('n', 121)] + $good, 'not JSON' => 'hello', 'too much' => str_repeat(' ', 5000) . json_encode($good),
+    'something missing' => array_diff_key($good, ['folder' => 1]), 'a long name' => ['name' => str_repeat('n', 121)] + $good, 'not JSON' => 'hello', 'too much' => str_repeat(' ', 8001) . json_encode($good),
     'text that is not UTF-8' => '{"name":"' . "\xff\xfe" . 'ab","company":"Example","version":"1","folder":"AppData","sha256":"' . str_repeat('a', 64) . '"}',
 ] as $what => $bad) check("refused: $what", post($bad) === 400);
 check('refused: a slash in the name', post(['name' => 'a/b'] + $good) === 400);

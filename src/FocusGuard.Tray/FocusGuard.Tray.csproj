@@ -15,10 +15,23 @@
 
   <ItemGroup>
     <PackageReference Include="QRCoder" Version="1.6.0" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4402.50" GeneratePathProperty="true" />
     <PackageReference Include="Interop.UIAutomationClient" Version="10.19041.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Its licence asks for this text to come with the program. -->
+    <None Include="$(PkgMicrosoft_Web_WebView2)\LICENSE.txt" Link="WebView2-licence.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\FocusGuard.Core\FocusGuard.Core.csproj" />
   </ItemGroup>
+
+  <!-- The package brings its WPF half as well, which nothing here uses. -->
+  <Target Name="WithoutWebViewForWpf" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
 </Project>

@@ -6,7 +6,13 @@ namespace FocusGuard.Service;
 public static class CliCommands
 {
     /// <summary>"-" means read the value from standard input, so a PIN doesn't show up in the list of running programs.</summary>
-    private static string? Secret(string? value) => value == "-" ? Console.In.ReadLine()?.Trim() : value;
+    private static string? Secret(string? value) => value == "-" ? ReadSecret() : value;
+
+    /// <summary>
+    /// A line from standard input. Setup puts an invisible mark (U+FEFF) before it on a PC where Windows is set to use UTF-8
+    /// for every language, and that isn't part of the PIN.
+    /// </summary>
+    internal static string? ReadSecret() => Console.In.ReadLine()?.TrimStart('\uFEFF').Trim();
 
     /// <summary>set-pin &lt;new&gt; [current]. The current PIN is required once one exists.</summary>
     public static int SetPin(string[] args)
@@ -102,6 +108,7 @@ public static class CliCommands
                 SendUnknown = Value("--send-unknown") switch { "yes" => true, "no" => false, _ => null },
                 SendUnknownFrom = Value("--send-unknown") == "yes" ? DateTimeOffset.Now + UnknownPrograms.Grace : null,
                 SendSoon = Value("--send-unknown") == "yes",
+                SendSites = Value("--send-sites") switch { "yes" => true, "no" => false, _ => null },
                 HardenServices = args.Contains("--harden"),
                 ParentEmail = string.IsNullOrEmpty(email) ? null : email,
             };
@@ -117,6 +124,90 @@ public static class CliCommands
     }
 
     /// <summary>
+    /// clear-app-rules: takes FocusGuard's list of apps not to open out of Windows, by hand. For a PC where FocusGuard
+    /// doesn't answer. A running FocusGuard with the setting on writes its list again when it next closes a blocked app.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int ClearAppRules(string[] args)
+    {
+        var (ok, said) = ClearAppRulesNow();
+        if (args.Length == 2 && args[0] == "--result")
+        {
+            try { File.WriteAllText(args[1], $"{(ok ? 0 : 1)}\n{said}"); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+        (ok ? Console.Out : Console.Error).WriteLine(said);
+        return ok ? 0 : 1;
+    }
+
+    /// <summary>
+    /// Windows shows that list only to itself, so an administrator's call is handed to a task that runs once as Windows.
+    /// </summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static (bool Ok, string Said) ClearAppRulesNow()
+    {
+        using (var me = System.Security.Principal.WindowsIdentity.GetCurrent())
+            if (!me.IsSystem) return ClearAppRulesAsWindows();
+        try
+        {
+            var was = AppRulesWindows.Remove();
+            try { File.Delete(Path.Combine(Store.DefaultDirectory, "app-rules.json")); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return (true, was ? "FocusGuard's list of apps not to open has been taken out of Windows." : "Windows had no list of FocusGuard's.");
+        }
+        catch (Exception ex) { return (false, ex.Message); }
+    }
+
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    private static (bool Ok, string Said) ClearAppRulesAsWindows()
+    {
+        const string task = "FocusGuard Clear App Rules";
+        const int createOrUpdate = 6, asServiceAccount = 5;
+        var result = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows), "Temp", $"focusguard-clear-{Guid.NewGuid():N}.txt");
+        var program = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "FocusGuard.Service.exe");
+        static string X(string text) => System.Security.SecurityElement.Escape(text)!;
+        // Asked of the Task Scheduler directly, without starting another program. It runs on battery too.
+        var xml = $"""
+            <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
+              <RegistrationInfo><Description>Takes FocusGuard's list of apps not to open out of Windows, once.</Description></RegistrationInfo>
+              <Principals><Principal id="Author"><UserId>S-1-5-18</UserId><RunLevel>HighestAvailable</RunLevel></Principal></Principals>
+              <Settings>
+                <DisallowStartIfOnBatteries>false</DisallowStartIfOnBatteries>
+                <StopIfGoingOnBatteries>false</StopIfGoingOnBatteries>
+                <AllowStartOnDemand>true</AllowStartOnDemand>
+                <ExecutionTimeLimit>PT2M</ExecutionTimeLimit>
+                <Enabled>true</Enabled>
+              </Settings>
+              <Actions Context="Author"><Exec><Command>{X(program)}</Command><Arguments>clear-app-rules --result "{X(result)}"</Arguments></Exec></Actions>
+            </Task>
+            """;
+        dynamic? folder = null;
+        try
+        {
+            var type = Type.GetTypeFromProgID("Schedule.Service") ?? throw new InvalidOperationException("The Task Scheduler isn't there.");
+            dynamic service = Activator.CreateInstance(type)!;
+            service.Connect();
+            folder = service.GetFolder("\\");
+            dynamic registered = folder.RegisterTask(task, xml, createOrUpdate, "SYSTEM", null, asServiceAccount, null);
+            registered.Run(null);
+            for (var waited = 0; waited < 100 && !File.Exists(result); waited++) Thread.Sleep(250); // Under Setup's own half minute.
+            Thread.Sleep(250); // Let the writer finish.
+            var lines = File.Exists(result) ? File.ReadAllLines(result) : Array.Empty<string>();
+            return lines.Length < 2 ? (false, "Windows didn't run the task that clears the list.") : (lines[0] == "0", lines[1]);
+        }
+        catch (UnauthorizedAccessException) { return (false, "This needs an administrator: open Terminal (Admin) and run it again."); }
+        catch (Exception ex) when (ex is System.Runtime.InteropServices.COMException or IOException or InvalidOperationException or Microsoft.CSharp.RuntimeBinder.RuntimeBinderException)
+        {
+            return (false, ex.Message);
+        }
+        finally
+        {
+            try { folder?.DeleteTask(task, 0); } catch (Exception) { /* nothing more to do */ }
+            try { File.Delete(result); } catch (Exception) { /* left in Windows' temporary folder */ }
+        }
+    }
+
+    /// <summary>
     /// remove-website-rules: takes FocusGuard's lists out of the browsers and puts back what was there before. Also lets
     /// the apps it stopped start with the PC again: PCs that updated themselves still have an older uninstaller, which
     /// only knows this command.
@@ -126,7 +217,7 @@ public static class CliCommands
     {
         var failed = 0;
         void Failed(Exception ex) { Console.Error.WriteLine(ex.Message); failed = 1; }
-        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed) })
+        foreach (var putBack in new[] { () => BrowserPolicies.Apply(SitePolicy.None), () => StartupItems.PutBackEverything(Failed), () => { if (ClearAppRulesNow() is { Ok: false } clear) throw new InvalidOperationException(clear.Said); } })
         {
             try { putBack(); }
             catch (Exception ex) { Failed(ex); }
@@ -189,13 +280,31 @@ public static class CliCommands
         Console.WriteLine($"essential={essential}");
         Console.WriteLine($"helper={ProgramFiles.IsHelper(path)}");
         Console.WriteLine($"security={ProgramFiles.IsSecuritySoftware(path)}");
+        Console.WriteLine($"antivirus={string.Join(",", AntivirusService.Look().Found)}"); // On this PC, whatever the program.
         Console.WriteLine($"antivirus running={string.Join("; ", ProgramFiles.ProtectedAntivirus())}");
+        Console.WriteLine($"antivirus listed={PcFacts.Antivirus(PcFactsReader.Antivirus())}");
+        Console.WriteLine($"windows={PcFactsReader.Windows()}");
         Console.WriteLine($"publisher={publisher ?? "(none)"}");
+        Console.WriteLine($"pc maker={ProgramFiles.PcManufacturer ?? "(none)"}; by it={PcMaker.Of(ProgramFiles.PcManufacturer, publisher) ?? "no"}");
+        Console.WriteLine($"name={ProgramFiles.OwnName(path) ?? "(none)"}");
+        Console.WriteLine($"details={NativeMethods.OwnWords(path)?.Details}");
+        Console.WriteLine($"part={ProgramFiles.IsAppPart(path)}");
         Console.WriteLine($"setup={ProgramFiles.IsOwnSetup(path)}");
         Console.WriteLine($"stamp={NativeMethods.FileStamp(path) ?? "(none)"}");
         Console.WriteLine($"rule={rule?.Id ?? "(none)"}");
         Console.WriteLine($"group={rule?.Group ?? config.DefaultGroup}");
         if (PcHelpers.PackageOf(path, ProgramFiles.Folders) is { } package) Console.WriteLine($"package={NativeMethods.DescribePackage(package)}");
+        return 0;
+    }
+
+    /// <summary>Says what Windows' logs hold about FocusGuard being stopped in the last week. For working out a problem on a PC.</summary>
+    [System.Runtime.Versioning.SupportedOSPlatform("windows")]
+    public static int WhyStopped()
+    {
+        using var logs = LoggerFactory.Create(b => b.AddConsole().SetMinimumLevel(LogLevel.Debug));
+        var found = WindowsLogReader.Newest(logs.CreateLogger("logs"));
+        Console.WriteLine(found is null ? "stopped=nothing found" : $"stopped={found.By} {WindowsLogs.Describe(found, DateTimeOffset.Now)}");
+        Console.WriteLine($"online={InternetCheck.Online(logs.CreateLogger("online"))}");
         return 0;
     }
 

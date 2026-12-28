@@ -12,8 +12,8 @@ internal sealed class WeekGrid : Control
     public const int Slots = 48;
     private static readonly DayOfWeek[] Days =
         { DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday };
-    private const int LabelWidth = 44;
-    private const int HeaderHeight = 22;
+    private static readonly int LabelWidth = Px(44);
+    private static readonly int HeaderHeight = Px(22);
 
     private readonly bool[,] _cells = new bool[7, Slots];
     private bool? _paint;
@@ -24,7 +24,7 @@ internal sealed class WeekGrid : Control
         SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
         BackColor = Theme.CardBg;
         Font = Theme.Hint;
-        Height = HeaderHeight + 7 * 30;
+        Height = HeaderHeight + 7 * Px(30);
         Cursor = Cursors.Hand;
     }
 
@@ -199,7 +199,7 @@ internal sealed class WeekGrid : Control
         {
             var x = LabelWidth + h * 2 * cw;
             var label = h == 24 ? "" : $"{h:00}:00";
-            TextRenderer.DrawText(g, label, Theme.Hint, new Point((int)x - 2, 2), Theme.TextSecondary);
+            TextRenderer.DrawText(g, label, Theme.Hint, new Point((int)x - Px(2), Px(2)), Theme.TextSecondary);
         }
 
         using var on = new SolidBrush(Painted);
@@ -211,7 +211,7 @@ internal sealed class WeekGrid : Control
         for (var d = 0; d < 7; d++)
         {
             var y = HeaderHeight + d * rh;
-            TextRenderer.DrawText(g, Days[d].ToString()[..3], Theme.Body, new Rectangle(0, (int)y, LabelWidth - 6, (int)rh), Theme.Text,
+            TextRenderer.DrawText(g, Days[d].ToString()[..3], Theme.Body, new Rectangle(0, (int)y, LabelWidth - Px(6), (int)rh), Theme.Text,
                 TextFormatFlags.Right | TextFormatFlags.VerticalCenter);
             for (var s = 0; s < Slots; s++)
             {
@@ -242,7 +242,7 @@ internal sealed class WeekGrid : Control
             using var fill = new SolidBrush(colour);
             g.FillRectangle(fill, x, y, box, box);
             var size = TextRenderer.MeasureText(g, text, Theme.Hint);
-            TextRenderer.DrawText(g, text, Theme.Hint, new Point(x + box + 3, y + (box - size.Height) / 2), Theme.TextSecondary);
+            TextRenderer.DrawText(g, text, Theme.Hint, new Point(x + box + Px(3), y + (box - size.Height) / 2), Theme.TextSecondary);
             x += box + size.Width + LogicalToDeviceUnits(18);
         }
     }

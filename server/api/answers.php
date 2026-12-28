@@ -5,18 +5,6 @@
 
 require __DIR__ . '/lookups.php';
 
-header('Content-Type: application/json');
-header('Cache-Control: no-cache');
-$file = programsFolder() . '/answers-signed.json';
-if ($_SERVER['REQUEST_METHOD'] !== 'GET') http_response_code(405);
-elseif (!is_file($file)) http_response_code(404);
-else {
-    $text = (string)file_get_contents($file);
-    $tag = '"' . substr(hash('sha256', $text), 0, 32) . '"';
-    header('ETag: ' . $tag);
-    // The server may add "-gzip" to the tag or a W/ in front.
-    if (str_contains($_SERVER['HTTP_IF_NONE_MATCH'] ?? '', trim($tag, '"'))) http_response_code(304);
-    else echo $text;
-}
+sendSigned('answers-signed.json');
 finishReply();
 startLookupIfDue();

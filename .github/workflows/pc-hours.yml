@@ -3,7 +3,7 @@ name: PC hours on Windows
 # Installs FocusGuard on a real Windows machine and checks that it locks the screen outside the PC's hours.
 on:
   pull_request:
-    paths: ['src/**', 'installer/**', 'tools/TrayShots/**', 'tests/e2e/pc-hours.ps1', '.github/workflows/pc-hours.yml']
+    paths: ['src/**', 'installer/**', 'tools/TrayShots/**', 'tests/e2e/pc-hours.ps1', 'tests/e2e/sign-ins.ps1', '.github/workflows/pc-hours.yml']
   workflow_dispatch:
 
 # A newer push makes an unfinished run pointless.
@@ -33,6 +33,7 @@ jobs:
           $code = $LASTEXITCODE
           Write-Host "SHOT pctime $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime.png')))"
           Write-Host "SHOT pctime-narrow $([Convert]::ToBase64String([IO.File]::ReadAllBytes('out/pictures/pctime-narrow.png')))"
+          foreach ($name in 'activity-sign-ins', 'activity-sign-ins-narrow') { Write-Host "SHOT $name $([Convert]::ToBase64String([IO.File]::ReadAllBytes("out/pictures/$name.png")))" }
           exit $code
       - name: Check the PC's hours
         shell: pwsh
@@ -42,3 +43,21 @@ jobs:
         with:
           name: pc-hours
           path: out/pictures
+
+  sign-ins:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Sign a second account in and out
+        shell: pwsh
+        run: tests/e2e/sign-ins.ps1 -Build out/FocusGuard

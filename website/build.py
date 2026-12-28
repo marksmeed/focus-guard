@@ -1,12 +1,17 @@
 #!/usr/bin/env python3
 """Builds the static focusguard.uk site into dist/. Run: python3 build.py"""
-import json, pathlib, shutil
+import hashlib, json, pathlib, shutil
 
 SITE = "https://focusguard.uk"
-UPDATED = "2026-12-21"  # Change this when the wording changes; it goes in sitemap.xml.
+UPDATED = "2026-12-26"  # Change this when the wording changes; it goes in sitemap.xml.
+OWNER = "Mark Smeed"
+FIRST_YEAR = "2026"  # When FocusGuard was first published. Later years are added from UPDATED, as in 2026–2027.
+YEARS = FIRST_YEAR if UPDATED[:4] == FIRST_YEAR else f"{FIRST_YEAR}–{UPDATED[:4]}"
+REPO = "https://github.com/marksmeed/focus-guard"
 ROOT = pathlib.Path(__file__).parent
 DIST = ROOT / "dist"
 # Mark will create this in his Stripe account; until then it is a placeholder.
+GA_ID = "G-CB1BY5JHX7"  # The website’s Google Analytics measurement ID (public). Empty means no visits are counted.
 STRIPE_LINK = "https://buy.stripe.com/8x228rdm9folayo0BK8g000"
 
 SHIELD = '<svg viewBox="0 0 32 32" aria-hidden="true"><path d="M16 2 4 6.5v8.3c0 7.4 5.1 13.6 12 15.2 6.9-1.6 12-7.8 12-15.2V6.5z" fill="#0F766E"/><path d="m10.5 16.2 3.8 3.8 7.4-7.6" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>'
@@ -54,14 +59,20 @@ FACTS = json.dumps({
     "@type": "SoftwareApplication",
     "name": "FocusGuard",
     "url": SITE + "/",
-    "description": "A free Windows app that lets parents choose which apps their child can use on a PC, and when, so that homework gets done before games.",
+    "description": "A free parental control app for Windows that lets parents choose which apps their child can use on a PC, and when, so that homework gets done before games.",
     "applicationCategory": "UtilitiesApplication",
     "operatingSystem": "Windows 10, Windows 11",
     "downloadUrl": SITE + "/download.html",
     "inLanguage": "en-GB",
     "offers": {"@type": "Offer", "price": "0", "priceCurrency": "GBP"},
-    "author": {"@type": "Person", "name": "Mark Smeed"},
+    "author": {"@type": "Person", "name": OWNER},
+    "copyrightHolder": {"@type": "Person", "name": OWNER},
+    "copyrightYear": int(FIRST_YEAR),
+    "license": REPO + "/blob/main/LICENSE",
 }, indent=1)
+
+# A changed file gets a new address, so returning visitors don't see new pages with the old styles their browser kept.
+def asset(name): return f"/assets/{name}?v={hashlib.sha256((ROOT / 'assets' / name).read_bytes()).hexdigest()[:8]}"
 
 def url(file): return SITE + "/" + ("" if file == "index.html" else file)
 
@@ -82,8 +93,9 @@ def page(file, title, desc, body):
 <meta property="og:type" content="website">
 <meta name="theme-color" content="#0F766E">
 <link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="/assets/style.css">
-<script src="/assets/site.js" defer></script>
+<link rel="stylesheet" href="{asset('style.css')}">
+<script src="{asset('site.js')}" defer></script>
+<script src="{asset('analytics.js')}" data-id="{GA_ID}"></script>
 {facts}</head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
@@ -99,6 +111,7 @@ def page(file, title, desc, body):
 <div class="top"><a class="brand" href="/">{SHIELD}FocusGuard</a>
 <nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/contact.html">Contact</a><a href="/donate.html">Support FocusGuard</a></nav></div>
 <div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="/contact.html">Contact me</a></div>
+<p class="legal">© {YEARS} {OWNER}. FocusGuard is open source, and you are welcome to use it under the GPL-3.0 licence. <a href="/copyright.html">More about copyright</a></p>
 </div></footer>
 </body>
 </html>
@@ -113,7 +126,7 @@ HOME = f'''
     <div>
       <p class="made-pill">{HEART_O}Made by a parent in the UK</p>
       <h1>Homework first.<br><span class="soft">Games later.</span></h1>
-      <p class="lead">FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.</p>
+      <p class="lead">FocusGuard is a free parental control app for Windows that keeps games closed while your child does their homework. You choose which apps they can use, and when.</p>
       <div class="ctas">{DL_BTN}<a class="text-link" href="#how">How it works {ARROW_D}</a></div>
       <ul class="ticks"><li>{TICK}Windows 10 &amp; 11</li><li>{TICK}Free forever</li><li>{TICK}No adverts</li></ul>
     </div>
@@ -140,7 +153,7 @@ HOME = f'''
     <details open><summary>Does FocusGuard cost anything?</summary><p>No, FocusGuard is free and will stay free. There are no adverts and no subscriptions. If you would like to help with the hosting costs you can <a href="/donate.html">make a donation</a>, but please don’t feel you have to.</p></details>
     <details><summary>Who made FocusGuard?</summary><p>I did. I’m Mark Smeed, a parent in the UK, and I made FocusGuard for my own family. It seemed a shame not to share it, so other families are welcome to use it too.</p></details>
     <details><summary>Can my child just close FocusGuard?</summary><p>Not easily. FocusGuard runs as two Windows services, and if one is stopped the other starts it again within a few seconds. Changing the rules or removing FocusGuard needs your PIN. If your child’s account is an administrator, there is an extra option to tick during setup. <a href="/help.html#administrator">More about administrator accounts</a>.</p></details>
-    <details><summary>Does FocusGuard block websites as well as apps?</summary><p>Yes, in Chrome, Edge and Brave. You can always allow a site, allow it at set times or block it. A list of school, video, game and social sites is there to start you off, and there are ready-made groups for things like porn, gambling and social media, updated every day. Other browsers such as Firefox are blocked unless you allow them.</p></details>
+    <details><summary>Does FocusGuard block websites as well as apps?</summary><p>Yes, in Chrome, Edge, Brave and Firefox. You can always allow a site, allow it at set times or block it. A list of school, video, game and social sites is there to start you off, and there are ready-made groups for things like porn, gambling and social media, updated every day. Firefox and other browsers such as Opera are blocked until you allow them.</p></details>
     <details><summary>Do I need the phone app?</summary><p>No. Everything can be done at the PC with your PIN. That said, with the parent app on your phone you can say yes to extra time without getting up from the sofa.</p></details>
     <details><summary>Where is my family’s data stored?</summary><p>On your own PC. That includes your rules, the list of apps and the activity history. The <a href="/privacy.html">privacy page</a> explains the few things that do go over the internet, and why.</p></details>
   </div>
@@ -244,13 +257,18 @@ PARENT = '''
 </div></section>
 '''
 
-IDEAS = '''
+def ideas_list(status):
+    # The list lives in static/ideas.json: "progress" is being worked on, "done" is in the released version.
+    ideas = json.loads((ROOT / "static" / "ideas.json").read_text(encoding="utf-8"))
+    return "".join(f'<li>{TICK if status == "done" else I_CLOCK}<p><strong>{i["title"]}</strong><span>{i["note"]}</span></p></li>' for i in ideas if i["status"] == status)
+
+IDEAS = f'''
 <div class="page-head with-art"><div class="wrap"><div><h1>Ideas for FocusGuard</h1><p>If something would make FocusGuard more useful for your family, I would love to hear about it.</p></div><img class="head-art small-art" src="/assets/img/ideas-bulb.webp" width="360" height="364" alt=""></div></div>
 <section><div class="wrap cards two">
-  <div>
+  <div class="ideas-col">
     <h2>Share an idea</h2>
     <form id="idea-form" action="/api/idea.php" method="post">
-      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, different limits at weekends"></div>
+      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, a weekly summary by email"></div>
       <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000" placeholder="How would this help your family?"></textarea></div>
       <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">Only if you’d like a reply.</p></div>
       <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
@@ -258,9 +276,12 @@ IDEAS = '''
       <p class="form-msg" role="status"></p>
     </form>
   </div>
-  <div>
-    <h2>What is on the list so far?</h2>
-    <ul class="ideas-list" id="ideas-list"><li><span class="muted">Loading…</span></li></ul>
+  <div class="ideas-col">
+    <h2>What am I working on now?</h2>
+    <ul class="idea-notes">{ideas_list("progress")}</ul>
+    <h2>What has been added so far?</h2>
+    <p class="muted">All of these are in FocusGuard now. If yours isn’t here, please do send it to me.</p>
+    <ul class="idea-notes done">{ideas_list("done")}</ul>
   </div>
 </div></section>
 '''
@@ -291,8 +312,8 @@ PRIVACY = f'''
 <section><div class="wrap">
   <h2>What happens to my family’s data?</h2>
   <div class="cards two">
-    <div class="card row">{I_PC}<p><strong>What stays on your PC</strong><span>Your rules, the list of apps, 30 days of activity, the names of websites opened in the last 30 days with when and roughly how long (not the pages; you can turn that list off), words searched for on Google, Bing and YouTube if you turn that on, and your email address if you add one. Your PIN is stored as a hash, so the PIN itself isn’t saved. If you connect your phone, it gets the lists of apps and websites and the activity history, encrypted. Otherwise these only leave the PC if you choose to send me a report, or say yes to sending the names of programs FocusGuard doesn’t know.</span></p></div>
-    <div class="card row">{I_CLOUD}<p><strong>What passes through the server</strong><span>If you use the parent app, its requests, approvals and updates pass through the server encrypted. What your phone sends is deleted once the PC has it, or after about 10 minutes. The latest update from the PC is kept, still encrypted, until a newer one replaces it. If alerts are on, the server also keeps where to send them and one encrypted alert, to use if the PC goes quiet.</span></p></div>
+    <div class="card row">{I_PC}<p><strong>What stays on your PC</strong><span>Your rules, the list of apps, 30 days of activity, including when each account signed in and out and when its screen was locked, the names of websites opened in the last 30 days with when and roughly how long (not the pages; you can turn that list off), words searched for on Google, Bing and YouTube if you turn that on, how long each group of apps was open on each of the last 14 days, and your email address if you add one. Your PIN is stored as a hash, so the PIN itself isn’t saved. If you connect your phone, it gets the lists of apps and websites, the activity history and the time in each group, encrypted. Otherwise these only leave the PC if you choose to send me a report, or say yes to sending the names of programs or websites FocusGuard doesn’t know.</span></p></div>
+    <div class="card row">{I_CLOUD}<p><strong>What passes through the server</strong><span>If you use the parent app, its requests, approvals and updates pass through the server encrypted. What your phone sends is deleted once the PC has it, or after about 10 minutes. The latest update from the PC is kept, still encrypted, until a newer one replaces it. If alerts are on, the server also keeps where to send them and two encrypted alerts, to use if the PC goes quiet or is off for two days.</span></p></div>
     <div class="card row">{I_ID}<p><strong>What the server keeps</strong><span>For the parent app, a pairing ID for each device and the time it last checked in. There are no accounts and it doesn’t ask for names.</span></p></div>
     <div class="card row">{I_EYE}<p><strong>What I will never do</strong><span>I won’t sell or share your data, show adverts, or use tracking cookies or analytics that identify you.</span></p></div>
   </div>
@@ -301,16 +322,19 @@ PRIVACY = f'''
     <div>{I_GLOBE}<dt>Checking for updates</dt><dd>The PC checks focusguard.uk for new versions of FocusGuard, and for an updated list of common apps.</dd></div>
     <div>{I_MAIL}<dt>Resetting your PIN</dt><dd>If you forget your PIN, the PC makes a one-time code and sends it to the server with your email address, so the code can be emailed to you. The server doesn’t store your address. It keeps a scrambled count of recent requests for a short time, to prevent misuse.</dd></div>
     <div>{I_GLOBE}<dt>Sorting new apps</dt><dd>When a new Microsoft Store app is installed, the PC asks the Microsoft Store what kind of app it is, so it can go in the right group. Only the app’s package name is sent, and you can turn this off on the Apps page, under Rules for apps.</dd></div>
-    <div>{I_GLOBE}<dt>Website groups</dt><dd>While website rules are on, the PC downloads lists of websites, such as gambling and social media, once a day from <a href="https://www.ipfire.org/dbl/">the IPFire project</a>. Each website is checked against them on the PC itself, so the sites your child opens are never sent anywhere.</dd></div>
-    <div>{I_MAIL}<dt>Sending a report</dt><dd>If FocusGuard closes something your PC needs, you can press <strong>Send a report</strong> on the Activity page, or in the phone app. It lists the programs that were closed, and any that are open until you sort them, where they are on the PC, who made them and how often they were closed, along with your FocusGuard and Windows versions. You see all of it first, and nothing is sent unless you press Send. It can include games you haven’t sorted yet. It leaves out websites, Windows account names, and apps you have blocked or given times. The report is kept on the server and emailed to my FocusGuard mailbox, with your note and email address if you add them.</dd></div>
-    <div>{I_GLOBE}<dt>Finding out what unknown programs do</dt><dd><p>Setup asks whether you would like to send me the names of programs FocusGuard doesn’t know, so I can find out what they are. Nothing is sent unless you say yes. After that, names are sent within a few minutes, so that you can have an answer soon. You can read the list and take off any name that hasn’t gone yet. If you said yes in a version before 0.8.0, each name still waits a day unless you turn sending off and on again. For each program it sends the name, the company that made it, the version, the kind of folder it is in (such as Program Files) and the file’s fingerprint, which is usually the same on every PC. It never sends full folder names, websites, games it recognises, documents, account names, or what your child did and when. Programs that no company has signed are left out, and so is anything with an account name, the PC’s name or an email address in it.</p><p>When FocusGuard finds a program it doesn’t recognise, it sends me the details of that program, but nothing about you, your child or your PC. They go into one list for everyone, which also shows how many times each program has been sent and the day it first appeared.</p><p>That being said, like any website, my hosting keeps a log of internet addresses and times. As a PC sends its programs about a minute apart, someone with that log could work out that a group of them came from the same address. I do not do this.</p><p>I use Claude, an AI assistant made by Anthropic, to look up each program and write the description you see. If it suggests that a program should be left open or blocked on every PC, I check that myself first.</p><p>How long the hosting’s log is kept is under “This website” below. As the list doesn’t say whose PC a name came from, I can’t find or remove yours afterwards. You can turn it off at any time in Settings.</p></dd></div>
-    <div>{I_MAIL}<dt>Telling me a suggestion isn’t right</dt><dd>If you press <strong>Not right?</strong> beside a program, FocusGuard shows you a short message with the program’s name, who made it and what FocusGuard said about it. It is only sent if you press Send, along with your note and email address if you add them, and it is kept in the same place as reports.</dd></div>
+    <div>{I_GLOBE}<dt>Website groups</dt><dd>While website rules are on, the PC downloads lists of websites, such as gambling and social media, once a day from <a href="https://www.ipfire.org/dbl/">the IPFire project</a>. Each website is checked against them on the PC itself. If a website is on none of them, FocusGuard opens its front page from your PC to see whether it says it is for adults, and I am told nothing about it. The name of a website is only sent to me if you say yes to that, as explained next.</dd></div>
+    <div>{I_GLOBE}<dt>Finding out what unknown websites are</dt><dd><p>Setup asks whether you would like FocusGuard to look up websites that aren’t on its lists. Nothing is sent unless you say yes. If you do, FocusGuard sends me the name of each one, such as example.com, and nothing else: not the page, not what was searched for, and nothing about you, your child or your PC. School, NHS, police and government websites are left out, and so is any name that has the name of an account on this PC in it.</p><p>My server asks Cloudflare’s family filter about the name, and I use Claude, an AI assistant made by Anthropic, to look up the rest. They see the website’s name, but not who asked. Once there is an answer the name is deleted, and only a code for it is kept, with the kind of website it is. A name without an answer is deleted after 30 days.</p><p>That being said, like any website, my hosting keeps a log of internet addresses and times. Someone with that log could work out that a PC at your address sent a name at a certain time, but the log doesn’t say which name. I do not do this. You can turn it off at any time in Settings.</p></dd></div>
+    <div>{I_GLOBE}<dt>Showing your child’s homework</dt><dd><p>FocusGuard can show your child their homework, so that they know what needs doing before the games come out. It is switched off until you decide to turn it on.</p><p>To do this, your child signs in to GO 4 Schools on its own page, inside FocusGuard. I never see their password, and FocusGuard does not keep it either. Your child stays signed in on that PC, so that they are not asked every time. If GO 4 Schools signs your child out, FocusGuard may sign them in again through Microsoft, if Microsoft still remembers them on that PC.</p><p>FocusGuard then looks at the homework page about once an hour while your child is using the PC, and more often while they have the list open, so that it stays up to date. GO 4 Schools will see this as your child visiting the page.</p><p>The only things it keeps are the subject, the task, when it is due, what your child ticks off, the times, subjects and rooms of their lessons and, if you add more than one child, the names you type for them. That being said, all of this stays on your PC and I do not receive any of it. If you connect your phone, it can show those names too, in the activity history, which is sent to it encrypted.</p><p>The page is shown using a part of Windows made by Microsoft, called WebView2, which sends Microsoft some technical information about itself. If your child’s school uses Microsoft accounts, Microsoft will also see them signing in, as it does in any web browser.</p><p>Sparx Maths works differently, as FocusGuard does not read anything from it. You choose a day, and your child gets a reminder with a button to open the website.</p><p>If you change your mind, please do turn it off. FocusGuard will delete the homework straight away, and the sign-in as well, or the next time your child signs in to Windows if they are not signed in at the time.</p></dd></div>
+    <div>{I_MAIL}<dt>Sending a report</dt><dd>If FocusGuard closes something your PC needs, you can press <strong>Send a report</strong> on the Activity page, or in the phone app. It lists the programs that were closed, and any that are open until you sort them, where they are on the PC, who made them and how often they were closed, along with your FocusGuard version, your Windows edition and version, and the name of your antivirus and whether it is on. You see all of it first, and nothing is sent unless you press Send. It can include games you haven’t sorted yet. It leaves out websites, Windows account names, and apps you have blocked or given times. The report is kept on the server and emailed to my FocusGuard mailbox, with your note and email address if you add them.</dd></div>
+    <div>{I_GLOBE}<dt>Finding out what unknown programs do</dt><dd><p>Setup asks whether you would like to send me the names of programs FocusGuard doesn’t know, so I can find out what they are. Nothing is sent unless you say yes. After that, names are sent within a few minutes, so that you can have an answer soon. You can read the list and take off any name that hasn’t gone yet. If you said yes in a version before 0.8.0, each name still waits a day, unless you press “Send them now” or turn sending off and on again. After that, new names are sent within a few minutes too. For each program it sends the name, the company that made it, the version, the product name and original file name written in the file, the kind of folder it is in (such as Program Files), up to four folder names inside it (such as HP, Telemetry), the program that opens it if we know the company that signed it, and the file’s fingerprint, which is usually the same on every PC. If I couldn’t find out what a program is before FocusGuard sent all of these, it is sent once more. It never sends the full folder path, websites, games it recognises, documents, account names, or what your child did and when. Programs that no company has signed are left out, and so is anything with an account name, the PC’s name or an email address in it.</p><p>When FocusGuard finds a program it doesn’t recognise, it sends me the details of that program, but nothing about you, your child or your PC. They go into one list for everyone, which also shows how many times each program has been sent and the day it first appeared.</p><p>That being said, like any website, my hosting keeps a log of internet addresses and times. As a PC sends its programs about a minute apart, someone with that log could work out that a group of them came from the same address. I do not do this.</p><p>I use Claude, an AI assistant made by Anthropic, to look up each program and write the description you see. If it suggests that a program should be left open or blocked on every PC, I check that myself first.</p><p>How long the hosting’s log is kept is under “This website” below. As the list doesn’t say whose PC a name came from, I can’t find or remove yours afterwards. You can turn it off at any time in Settings.</p></dd></div>
+    <div>{I_MAIL}<dt>Telling me a suggestion isn’t right</dt><dd>If you press <strong>Not right?</strong> beside a program, FocusGuard shows you a short message with the program’s name, who made it and what FocusGuard said about it, along with your FocusGuard version and your Windows edition and version. It is only sent if you press Send, along with your note and email address if you add them, and it is kept in the same place as reports.</dd></div>
     <div>{I_GLOBE}<dt>Telling the PC to check</dt><dd>If you use the parent app, your PC keeps a connection open to Cloudflare, which tells it straight away when a message is waiting on the FocusGuard server. Cloudflare sees your PC’s internet address, but none of the messages.</dd></div>
     <div>{I_GLOBE}<dt>The browser extension</dt><dd>No AI Answers for Google Search is a separate, optional extension. It asks Google for its plain list of websites, and does all of this in your browser. It doesn’t read, keep or send your searches or the websites you open. The only thing it saves is whether you have switched it on or off.</dd></div>
   </dl>
   <h2 style="margin-top:44px">Other things you may want to know</h2>
   <dl class="details">
-    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies. The company that hosts it keeps a log of visits and update checks, including internet addresses, for up to about two months. It also keeps monthly visitor statistics, which include internet addresses too and have no set end date. I use the log to count how many homes use FocusGuard and how often it is downloaded, and I count how many PCs have a phone connected. I only save the totals, so they don’t say who anyone is. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
+    <div>{I_GLOBE}<dt>This website</dt><dd>It doesn’t use cookies, so there is no cookie message to click. The company that hosts it keeps a log of visits and update checks, including internet addresses, for up to about two months. It also keeps monthly visitor statistics, which include internet addresses too and have no set end date. I use the log to count how many homes use FocusGuard and how often it is downloaded, and I count how many PCs have a phone connected. I only save the totals, so they don’t say who anyone is. If you send me a message or an idea, it is kept on the server and emailed to my FocusGuard mailbox, along with your name and email address if you gave them. I only use your address to reply to you. If you open the contact page from the app, your FocusGuard version is sent too. If you would like a message deleted, please ask me on the contact page.</dd></div>
+    <div>{I_EYE}<dt>Counting visits</dt><dd><p>I use Google Analytics on this website to see how often each page is opened, which websites people come from, roughly where they are, what kind of device they use and how often FocusGuard is downloaded. This helps me see which pages are useful and which need more work.</p><p>I have set it up without cookies, so it can’t tell whether you have been here before, and it counts each page you open separately. Google receives your internet address to work out your rough area, but says that it doesn’t keep it. I have switched off the advert features, and Google’s use of the numbers for its own products. The separate records are deleted after two months, which leaves only the totals.</p><p>It is only on this website. It isn’t in FocusGuard on your PC or in the parent app. That said, if you would rather not be counted, please press the button below. Your browser will remember that, and nothing will be sent to Google from this website.</p><p><button class="btn btn-quiet" id="count-toggle" type="button" hidden>Don’t count my visits</button> <span id="count-note" role="status"></span></p></dd></div>
     <div>{I_BIN}<dt>Deleting your data</dt><dd>When you remove FocusGuard, untick “Keep my settings and apps list” and everything it saved on the PC is deleted. Disconnecting your phone removes its ID and its messages from the server.</dd></div>
     <div>{I_PERSON}<dt>Who runs FocusGuard</dt><dd>I do. I’m Mark Smeed, in the UK, and you can send me a message on the <a href="/contact.html">contact page</a>.</dd></div>
   </dl>
@@ -328,9 +352,9 @@ HELP = f'''
   <details><summary>What is learning mode?</summary><p>For up to 7 days on a new PC, FocusGuard watches which programs run and only closes the ones you have blocked or given times. Afterwards the <strong>Apps</strong> page in the Parent panel says, under <strong>Unsorted</strong>, what each program does and suggests whether to leave it open, set times or block it. You can change any of them before you accept. Homework mode works during those days too, and closes programs FocusGuard doesn’t recognise as well, but leaves open the ones it knows your PC needs. You can end learning early from the <strong>Now</strong> page, or start it again under <strong>Rules for apps</strong> on the <strong>Apps</strong> page, and both need your PIN.</p></details>
   <details><summary>Can I limit how long my child plays each day?</summary><p>Yes. Open the Parent panel, go to <strong>Group times</strong> and choose a group such as Games. You can set the times it is allowed and a daily limit, with a different one at weekends if you like. Choose a ready-made time or type your own. The limit is shared by all the apps in that group.</p></details>
   <details><summary>Can homework mode start by itself?</summary><p>Yes. Open the Parent panel, go to <strong>Homework</strong>, paint the times you want on the week chart, switch them on and choose <strong>Save changes</strong>. The same page lists everything that works during homework, and you can add or remove apps, websites and groups there. You can still start or end homework mode yourself at any time.</p></details>
-  <details><summary>Which browsers does FocusGuard work with?</summary><p>Website rules work in Chrome, Edge and Brave. Other browsers such as Firefox are blocked unless you allow them, because the rules can’t reach the sites inside them. You can turn that off under <strong>Rules for websites</strong> on the Websites page.</p></details>
+  <details><summary>Which browsers does FocusGuard work with?</summary><p>Website rules work in Chrome, Edge, Brave and Firefox. Firefox stays blocked until you allow it on the Apps page, so that an update never opens it by itself, and it needs to be version 140 or later. Other browsers such as Opera are blocked unless you allow them, because the rules can’t reach the sites inside them. You can turn that off under <strong>Rules for websites</strong> on the Websites page.</p></details>
   <details><summary>Can FocusGuard block porn and gambling sites?</summary><p>Yes. The <strong>Websites</strong> page has ready-made groups with hundreds of thousands of sites in them, and porn, gambling, dating, violence, piracy and VPN sites start out blocked. They stay blocked in free time too. No list has every site, so the safest choice for younger children is to keep unsorted websites blocked. The lists come from the <a href="https://www.ipfire.org/dbl/">IPFire Domain Blocklist</a> (CC BY-SA 4.0).</p></details>
-  <details><summary>Why do websites stop opening in every browser?</summary><p>If FocusGuard has been damaged or partly deleted, Chrome, Edge and Brave may wait for it and open nothing. Run <strong>FocusGuard Setup</strong> again to repair it, or use Setup to remove it properly. Your settings are kept.</p></details>
+  <details><summary>Why do websites stop opening in every browser?</summary><p>If FocusGuard has been damaged or partly deleted, Chrome, Edge, Brave and Firefox may wait for it and open nothing. Run <strong>FocusGuard Setup</strong> again to repair it, or use Setup to remove it properly. Your settings are kept.</p></details>
   <details><summary>Can my child get round FocusGuard with a VPN?</summary><p>No, a VPN makes no difference to which apps are allowed, because FocusGuard checks the apps on the PC itself. You can also block the VPN app if you would rather it wasn’t used.</p></details>
   <details><summary>Does FocusGuard work without the internet?</summary><p>Yes. The rules are kept on the PC, so blocking carries on as normal. You only need the internet for updates, for sorting new Store apps and for PIN reset emails.</p></details>
   <details><summary>Why does Windows say “Windows protected your PC”?</summary><p>Windows shows this for apps that haven’t been digitally signed, and FocusGuard hasn’t been signed yet. If you downloaded it from focusguard.uk, choose <strong>More info</strong> and then <strong>Run anyway</strong>.</p></details>
@@ -354,16 +378,34 @@ CONTACT = '''
 </div></section>
 '''
 
+COPYRIGHT = f'''
+<div class="page-head"><div class="wrap"><h1>Copyright and licence</h1><p>© {YEARS} {OWNER}</p></div></div>
+<section><div class="wrap prose">
+  <h2>Who owns FocusGuard?</h2>
+  <p>I do. I’m {OWNER}, and the copyright in FocusGuard, and in the words and design of this website, belongs to me. That said, I would like other families to get some use out of it, so I have made it open source.</p>
+  <h2>Can I use, copy or change FocusGuard?</h2>
+  <p>Yes, please do. FocusGuard is free software under the <a href="{REPO}/blob/main/LICENSE">GNU General Public License, version 3</a>, which is usually shortened to GPL-3.0. You can use it, give copies to other people and change it to suit yourself. The <a href="{REPO}">source code is on GitHub</a>, along with the files for this website.</p>
+  <p>If you pass on a copy, or your own version of it, the licence asks you to keep the copyright notice and the licence with it. You also need to make your source code available under the same licence, so that the next person can do the same.</p>
+  <p>As with most free software, FocusGuard comes without a warranty, and the licence explains what that means.</p>
+  <h2>Which parts belong to other people?</h2>
+  <p>The ready-made website groups use lists from the <a href="https://www.ipfire.org/dbl/">IPFire Domain Blocklist</a>, which is © the IPFire Team and shared under the <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0 licence</a>. FocusGuard also uses some smaller pieces made by other people, such as the <a href="{REPO}/tree/main/phone/vendor">lettering and the QR code reader in the parent app</a>, and each of those has a licence of its own.</p>
+  <p>Windows, Chrome, iPhone, Android and the other product names on this website are trade marks of the companies that own them. I only mention them to explain what FocusGuard works with, and those companies have nothing to do with FocusGuard.</p>
+  <h2>What if I have a question about copyright?</h2>
+  <p>Please do <a href="/contact.html">send me a message</a>. If you think I have used something of yours without permission, I would like to know, so that I can put it right.</p>
+</div></section>
+'''
+
 PAGES = [
-    ("index.html", "FocusGuard: free Windows app to block games during homework", "FocusGuard is a free Windows app that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
+    ("index.html", "FocusGuard UK: free parental control app for Windows", "FocusGuard is a free parental control app for Windows that keeps games closed while your child does their homework. You choose which apps they can use, and when.", HOME),
     ("how-it-works.html", "How FocusGuard works", "Sort the apps on your child’s PC into always allowed, set times or blocked. FocusGuard closes the ones that aren’t allowed at that time.", HOW),
     ("download.html", "Download FocusGuard for Windows 10 and 11", "Download FocusGuard free for Windows 10 and Windows 11, and see how to set it up on your child’s PC.", DOWNLOAD),
     ("parent-app.html", "The FocusGuard parent app for iPhone and Android", "The FocusGuard parent app lets you answer requests for more time from an iPhone or Android phone. It is free and optional.", PARENT),
-    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what is on the list so far.", IDEAS),
+    ("ideas.html", "Ideas for FocusGuard", "Suggest something that would make FocusGuard more useful for your family, and see what I am working on and what has been added so far.", IDEAS),
     ("donate.html", "Support FocusGuard", "FocusGuard is free and will stay free. If you would like to help with the hosting costs, you can make a donation.", DONATE),
     ("privacy.html", "FocusGuard and your privacy", "FocusGuard keeps your rules, apps list and activity on your own PC. See what does go over the internet, and why.", PRIVACY),
     ("contact.html", "Contact FocusGuard", "Send me a question, a problem or an idea about FocusGuard, and I will reply by email.", CONTACT),
     ("help.html", "FocusGuard help", "Help with a forgotten PIN, removing FocusGuard, administrator accounts, daily limits, VPNs and Windows warnings.", HELP),
+    ("copyright.html", "FocusGuard copyright and licence", f"FocusGuard is © {OWNER}, and free to use, share and change under the GPL-3.0 licence. See what that means, and which parts belong to others.", COPYRIGHT),
 ]
 
 if __name__ == "__main__":

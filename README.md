@@ -26,11 +26,18 @@ days. They can also let the days run. Programs nobody could say anything about s
 programs are checked first, and ones FocusGuard doesn't know stay open until they are sorted.
 
 **Unknown programs.** If the parent says yes in Setup, the PC sends the names of programs it doesn't know to
-`server/api/programs.php` within minutes: name, maker, version, kind of folder and file fingerprint, one program at a
+`server/api/programs.php` within minutes: name, maker, version, kind of folder, file fingerprint, product name, original file name, folder names and what opens it, one program at a
 time, with nothing that says whose PC it is. A name nobody has looked up starts a Claude scheduled task (`server/api/lookups.php`,
 with limits), which finds out what the program does and hands its answers to `server/api/lookup.php`. PCs collect them from
 `server/api/answers.php`. They are signed with a key that is only good for descriptions, and never leave a program open.
 `php server/lookup-test.php` checks this. Without a settings file on the server nothing is looked up by itself.
+
+**Unknown websites.** A question of its own in Setup and Settings. If the parent says yes, the PC sends the name of a website that is on
+no list, such as example.com, to `server/api/sites.php`, one at a time and at most 30 a day. School, NHS and government websites, home network
+addresses, personal pages and names that hold the name of an account on the PC are never sent. The server asks Cloudflare's family filter at once, and
+the same scheduled task looks up the rest (`server/api/site-lookups.php`, only once the empty file `fg-programs/sites-on` is there). It then deletes the name and keeps a code and
+one word from a fixed list. PCs collect those from `server/api/site-answers.php`, signed. An answer can close a website or ask the parent about it, never open one.
+`php server/sites-test.php` checks the server's part.
 
 Parent overrides, all with an end time:
 
@@ -75,21 +82,34 @@ Website rules are off until a parent turns them on from the **Websites** page. W
 - Policies don't touch pages that are already open. The tray reads the address bar through Windows' accessibility
   features, shows the usual countdown, then reloads the tab so the browser blocks it. If a page resists, it closes the
   tab, then the window, then the browser. The service restarts the tray if it is closed.
-- Other browsers (Firefox, Opera, ...) are blocked unless a parent has listed them. That has a switch of its own on the
+- Firefox only reads its own block list when it starts, so it can't follow set times. Instead FocusGuard puts its own
+  extension into it (`extension/firefox`, installed and locked by Firefox's policies), which asks about every page before it
+  opens and says which are open. The questions go to `FocusGuard.Service.exe`, started by Firefox, and from there to the
+  service (`FirefoxLink`). Without an answer nothing opens, and a Firefox in which the extension isn't working is closed after
+  half a minute. Safe search is done by changing the search address. This needs Firefox 140 or later, and an extension signed
+  by Mozilla: run `tools/pack-firefox.sh`, have the file signed as an add-on that isn't listed, and save it as
+  `extension/firefox-signed/firefox.xpi`. In a build without that file, Firefox counts as one of the other browsers.
+- Other browsers (Opera, ...) are blocked unless a parent has listed them, and so is Firefox, so that an update never opens it by itself. That has a switch of its own on the
   Websites page (`otherBrowsersBlocked`, on to start with), which works with website rules off too.
 - "School and homework" is a ready-made group of about 270 websites that schools set work on, allowed unless a parent changes
   it. The list is `src/FocusGuard.Core/school-sites.json`; newer copies come signed from focusguard.uk, so a missing site
   doesn't need a new version (raise its "version", then `tools/sign-list.sh`). Sign-in checks those sites use stay allowed.
+- Safe search is a switch on the Websites page, on to start with, and works while website rules are on, in free time too.
+  Google, YouTube and Bing in Edge have a browser setting for it. Bing elsewhere and DuckDuckGo are connected to their own
+  safe addresses. Most other search engines (`SafeSearch.NotCovered`) are blocked while it's on, unless a parent has listed them.
 - A switch on the Websites page blocks the browsers' own games, including the dinosaur Chrome shows with no internet
   (`AllowDinosaurEasterEgg`, and `AllowSurfGame` in Edge). Off to start with, and separate from the website rules. The
   browsers read it when they start.
 - The policies apply to the whole PC, so they are taken out while someone the rules don't cover is signed in.
 - Site names (never pages) opened by the child are kept in `seen-sites.json` for 30 days, for the parent to sort.
+- Every account signing in to Windows and out, and locking and unlocking its screen, is noted on the Activity page
+  (`SignInService`). Sleep is only noted when it locks the screen. `signed-in.json` holds who was signed in at the last look, so a
+  restart isn't taken for signing in again.
 - Websites visited, with when and roughly how long they were showing, are kept in `site-visits.jsonl` for 30 days, for the
   parent to read on the Activity page. Names only, never pages, and never sent with a report. A parent can also have the words
   searched for on Google, Bing and YouTube kept (off to start with); nothing else in an address ever is. On unless a parent
   turns it off; the child's menu by the clock says when it's on. Private windows are included, because the browser's own
-  address bar is read. Firefox and other browsers can't be seen, and are blocked to start with.
+  address bar is read. Firefox's come from the extension. Other browsers can't be seen, and are blocked to start with.
 - Ready-made groups (porn, gambling, dating, violence, piracy, VPNs, games, video and music, social media) cover sites a
   parent hasn't listed. Each PC downloads the lists once a day from the [IPFire Domain Blocklist](https://www.ipfire.org/dbl/)
   (CC BY-SA 4.0). There are far too many sites for the browsers' own lists, so when sites on no list are allowed the
@@ -117,6 +137,32 @@ A parent can set when the child's account can be used, on the Parent panel's **A
 - If Windows can't lock the session, apps that aren't always allowed are closed in it instead.
 - Free time also opens the account. Unlocking one app doesn't.
 
+### Locking it now, and turning off the PIN
+
+- **Lock the PC now** in the phone app locks the same accounts at once, with no notice, until a parent unlocks them. It needs no
+  account hours, and holds while blocking is off and after a restart. Signing in again gives the same covered screen, where the PIN unlocks it.
+- **Turn off the PC PIN** in the phone app stops the PC taking the parent PIN, for when a child is trying to guess it. The PIN isn't even
+  checked, so guesses say nothing. Only a phone can turn it off or back on. For a parent without their phone, **Forgot PIN** still
+  works, and a new PIN set that way turns it back on. So does disconnecting the last phone.
+
+## Website limits and rewards
+
+On the Parent panel's **Website limits** page a parent gives a website its own daily time, such as an hour of YouTube, with a different one at weekends.
+It counts as well as the website's other rules. When it's used up the website closes until the next day, and the child can ask for more.
+
+On the **Rewards** page, time spent on the websites a parent chooses, such as GO 4 Schools, earns extra time in one app group. Only the time is
+counted, while the page is in front and in use: nothing is read from the website. There is a most for each day, and a parent says yes to each reward
+unless they choose otherwise. The child starts the time from their own page, that day or the next, and homework mode still comes first.
+Both need the website rules to be on.
+
+## The child's day and holidays
+
+Clicking the shield icon opens a page with the child's day: the mode, the time left in each group, what changes next, and what a parent can see.
+It needs no PIN, so it never names blocked or unsorted apps. **Ask for more time** and **Parent sign-in** are on it.
+
+On the Parent panel's **Holidays** page a parent can add school holidays or a single day off. On those days Saturday's times and limits
+apply, Account hours included, and homework mode doesn't start by itself. Blocked apps and websites stay blocked, and the usual rules come back afterwards.
+
 ## Install from a build
 
 Most people should use **FocusGuard-Setup.exe** from [focusguard.uk](https://focusguard.uk/download.html). To try a
@@ -125,8 +171,8 @@ build instead:
 1. Download the `FocusGuard` artifact from the latest successful **Build** run in the Actions tab and unzip it.
 2. Double-click **Install.cmd** and say yes to the administrator prompt. It asks which Windows account to apply
    to and for a parent PIN, then installs. Blocking starts off, so nothing is closed yet.
-3. Let your child use the PC as normal for a day or two, then right-click the shield icon in the taskbar, open
-   **Parent…**, sort the apps it has seen, and turn blocking on.
+3. Let your child use the PC as normal for a day or two, then click the shield icon in the taskbar, press
+   **Parent sign-in**, sort the apps it has seen, and turn blocking on.
 
 Advanced: `install.ps1` can be run directly from an administrator PowerShell, e.g.
 `.\install.ps1 -Pin 4821 -EnforceUser Sam -StartEnabled -Harden`. `-Harden` stops even administrators from
@@ -183,7 +229,7 @@ it works. Connecting a phone includes choosing a PIN for the app on that phone, 
 
 Commands arrive in about a second through `cloudflare/worker.js`, which is optional ([cloudflare/README.md](cloudflare/README.md)).
 
-To put it on a server: copy `phone/` to `public_html/app`, `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
+To put it on a server: copy `phone/` to `public_html/app` (`sw.js` last: phones only fetch the other files again when it changes, so give `CACHE` in it a new number each time), `server/api/relay.php` to `public_html/api/`, make a MySQL database, and run
 `server/relay-setup.php` once with PHP 8.1 or later. Run `php public_html/api/relay.php watch` every 5 minutes with cron, for
 the alert when a PC goes quiet. `server/relay-test.php` checks the relay against an empty test database, and
 `tools/FakePc` runs the service's phone code without Windows, so the app can be tried in a browser.
@@ -202,7 +248,7 @@ Windows (`win-x64`). GitHub Actions builds, tests and packages everything on eac
 ## Automatic updates
 
 From version 0.2.0 the FocusGuard service checks `https://focusguard.uk/updates/latest.json` about 3 minutes
-after it starts and then every 6 hours (or straight away with **Check for updates** in the Parent panel).
+after it starts and then every 6 hours (or straight away with **Check for updates** in the Parent panel; **Check lists now** there looks for newer lists only).
 If a newer version is listed it downloads the zip, checks it, and installs it, keeping all settings:
 
 - `latest.json` must be signed (`latest.json.sig`, ECDSA P-256) with the release key whose public half is
@@ -213,6 +259,22 @@ If a newer version is listed it downloads the zip, checks it, and installs it, k
   copies the new files in and starts everything again. If the new version doesn't stay running, the backup is put back.
   A log is kept at `C:\ProgramData\FocusGuard\updates\update.log`.
 - Automatic updates are on by default (`autoUpdate` in the settings).
+- A parent can also ask for the check from their phone, under Settings.
+
+### Beta versions
+
+With **Get beta versions** on (About page, off by default, needs the PIN) a PC also looks at `updates/beta.json` every 5 minutes.
+It is signed and checked in the same way, and says `"channel": "beta"`. Each feed refuses the other's kind of version.
+
+- The PC installs whichever of the two is higher. A beta has a fourth number above the last full version (`0.9.6.1`), so
+  the next full version (`0.9.7`) replaces it.
+- Turning the switch off never goes back a version. The PC keeps the beta until a higher full version is out.
+- A beta that doesn't work out never holds back the full version. One that can't be fetched is tried again after an hour. One that
+  didn't install, or whose zip doesn't match its feed, waits for a new beta or for a parent to press **Check for updates**.
+- `tools/make-release.sh --beta` makes one. Upload the zip, then `beta.json.sig`, then `beta.json`. When the full version is out,
+  delete `beta.json` first, then its `.sig` and the zip, so that no PC is sent to a missing zip.
+- Never give a beta number out twice, even if its upload was broken. A PC with part of the old zip would join it to the new one and then leave that beta alone.
+- **Never upload a beta's feed as `latest.json`.** Version 0.9.5 and older don't look at `channel`, so every family on them would get it.
 
 ### Publishing a release
 
@@ -230,7 +292,7 @@ The private signing key is not in this repository. Anyone holding it can push so
 .NET Framework 4.8 program (built into Windows 10 and 11) with the app's zip inside. It asks for administrator rights, then:
 
 - **New PC:** which account is the child's, a parent PIN, whether to learn about the PC for 7 days or start blocking now, and whether to send
-  the names of unknown programs (yes or no, with neither chosen).
+  the names of unknown programs, and of unknown websites (yes or no to each, with neither chosen).
 - **Settings kept from before:** the old PIN, then reinstalls with those settings.
 - **Already installed:** update in place (PIN), or remove it, with the choice to keep settings.
 

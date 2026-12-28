@@ -21,6 +21,12 @@ public sealed record PairedPhone
     public bool NoChangeAlerts { get; init; }
     /// <summary>When it was last sent one. Kept, so a restart doesn't send it again.</summary>
     public DateTimeOffset? ChangesToldAt { get; init; }
+    /// <summary>Don't send this phone the weekly summary.</summary>
+    public bool NoWeekAlerts { get; init; }
+    /// <summary>The Monday of the week it was last told about. Kept, so a restart doesn't send it again.</summary>
+    public DateOnly? WeekTold { get; init; }
+    /// <summary>Don't tell this phone when the PC said it was turning off and wasn't heard from for two days.</summary>
+    public bool NoAwayAlerts { get; init; }
     /// <summary>Hash of the phone's password at the relay, so the PC can put the phone back if the relay loses its data.</summary>
     public string TokenHash { get; init; } = "";
 }
@@ -53,10 +59,14 @@ public sealed record PhoneLinkData
     public List<PairedPhone> Phones { get; init; } = new();
     /// <summary>Phones removed here that the relay hasn't been told about yet.</summary>
     public List<string> Removed { get; init; } = new();
+    /// <summary>Warnings that haven't reached a phone yet.</summary>
+    public List<WaitingNews> Waiting { get; init; } = new();
+    /// <summary>Set while the relay can't be reached.</summary>
+    public CutOff? CutOff { get; init; }
 }
 
 /// <summary>A paired phone, as shown in the Parent panel.</summary>
-public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true);
+public sealed record PhoneSummary(string Id, string Name, DateTimeOffset PairedAt, bool Alerts, bool ChangeAlerts = true, bool WeekAlerts = true, bool AwayAlerts = true);
 
 /// <summary>A message from a phone, once opened.</summary>
 public sealed record PhoneCommand
@@ -65,7 +75,7 @@ public sealed record PhoneCommand
     public long N { get; init; }
     /// <summary>Lets the phone match the result to what it asked.</summary>
     public string Id { get; init; } = "";
-    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "invite" or "removePhone".</summary>
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "setAwayAlerts", "invite" or "removePhone".</summary>
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
@@ -74,6 +84,8 @@ public sealed record PhoneCommand
     /// <summary>For "startOverride": the ones asked for together that the parent didn't allow.</summary>
     public List<string>? NotRules { get; init; }
     public int Minutes { get; init; }
+    /// <summary>For setParentLock: when the lock ends by itself. 0 for not at all, null to leave that as it is.</summary>
+    public int? EndMinutes { get; init; }
     public bool? On { get; init; }
     /// <summary>The app's id from the apps list (<see cref="PhoneSnapshots.AppId"/>).</summary>
     public string? App { get; init; }
@@ -114,27 +126,40 @@ public static class PhoneSnapshots
     public static string AppId(string path) =>
         PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
 
-    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results) => new
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null) => new
     {
         pc = pcName,
         child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
         enabled = s.Enabled,
         mode = s.Mode,
         until = s.ModeUntil,
+        // One app's copies and helpers are unlocked together, so they show once.
         unlocks = s.ActiveOverrides.Where(o => o.Kind == OverrideKind.UnlockItem)
-            .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until }).ToList(),
-        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At }).ToList(),
+            .Select(o => new { rule = o.RuleId, name = Asks.Short(RuleName(s, o.RuleId)), until = o.Until, same = s.Rules.FirstOrDefault(r => r.Id == o.RuleId)?.Same ?? o.RuleId })
+            .GroupBy(u => (u.name.ToLowerInvariant(), u.same)).Select(g => g.OrderBy(u => u.until).First()).Select(u => new { u.rule, u.name, u.until }).ToList(),
+        requests = s.PendingRequests.OrderByDescending(r => r.At).Select(r => new { rule = r.RuleId, name = Asks.Short(r.ItemName), minutes = r.Minutes, at = r.At, openUntil = r.OpenUntil }).ToList(),
+        // Websites that were looked up, look fine and are blocked. Answered with "setSiteGroup" or "dismissSite".
+        questions = s.SiteQuestions.Count == 0 ? null : s.SiteQuestions.Take(20).Select(q => new { site = q.Site, about = q.About, groupId = q.GroupId, group = q.GroupName }).ToList(),
         groups = s.Groups.Select(g => new { id = g.Id, name = g.Name, limit = g.AlwaysAllowed ? null : s.LimitToday.TryGetValue(g.Id, out var l) ? l : (int?)null, always = g.AlwaysAllowed ? true : (bool?)null, homework = g.InHomework && !g.AlwaysAllowed ? true : (bool?)null, closedInHomework = g.AlwaysAllowed && !g.InHomework ? true : (bool?)null, used = s.UsedToday.GetValueOrDefault(g.Id) / 60 }).ToList(),
+        // Websites with a daily limit of their own, and today's revision.
+        siteLimits = !s.WebsitesOn || s.SiteLimitsToday.Count == 0 ? null : s.SiteLimitsToday.Where(l => l.LimitMinutes is not null).Select(l => new { name = l.Name, limit = l.LimitMinutes, used = l.UsedSeconds / 60 }).ToList(),
+        reward = s.Day?.Reward is { } reward ? new { group = reward.Group, sites = reward.Websites, done = reward.DoneMinutes, of = reward.EarnMinutes, earns = reward.RewardMinutes, ready = reward.ReadyMinutes, all = reward.AllEarned ? true : (bool?)null } : null,
         // When homework mode runs by itself: until when it does now (also under free time), and when it next starts.
         homeworkTimes = s.Homework is { On: true } ? new { until = s.HomeworkTimeUntil, next = s.HomeworkStartsAt } : null,
         // Single apps, websites or website groups have a choice of their own for homework, so the groups don't say it all.
         homeworkChoices = HomeworkRules.HasChoices(config) ? true : (bool?)null,
         // Only when they apply. More time is a "startOverride" of kind UnlockItem with this rule.
         pcHours = s.Enabled && s.PcHours is { On: true } ? new { rule = PcHours.RuleId, allowed = s.PcAllowed, opens = s.PcOpensAt } : null,
+        // Always there, so the app knows that this PC can do it.
+        parentLock = new { on = s.ParentLock is not null, at = s.ParentLock?.At, by = s.ParentLock?.By, until = s.ParentLock?.Until, opens = s.ParentLock?.Until is null ? null : s.PcOpensAt, canEnd = true },
+        pinOff = s.PinOff,
+        // Nothing is enforced meanwhile, not even that lock.
+        paused = s.MaintenanceUntil is { } paused ? new { until = paused, updating = s.UpdatingTo is not null } : null,
         seriousBlocked = s.SeriousBlocked ? true : (bool?)null,
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
         maxMinutes = Override.MaxMinutes,
+        previews = true, // This PC can send pictures of websites ("previewSite").
         pinResetAt = s.PinResetAt,
         pinResetReady = s.PinResetReady,
         // The other ways to change the PC PIN, so a parent notices one they didn't set up.
@@ -144,10 +169,34 @@ public static class PhoneSnapshots
         // Only while learning, when apps on no list stay open whatever defaultGroup says. A phone may end it on a PC that says "early".
         learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown, choose = l.Choose } : null,
         version = s.AppVersion,
-        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts }).ToList(),
+        // Also tells the app that it can ask this PC to look ("checkForUpdates"). Without the percentage, which would be news every second.
+        update = s.UpdatePercent is null ? s.UpdateStatus : "Downloading a new version…",
+        phones = phones.Select(p => new { id = p.Id, name = p.Name, you = p.Id == phoneId, alerts = p.Alerts, changes = p.ChangeAlerts, week = p.WeekAlerts, away = p.AwayAlerts }).ToList(),
         // What FocusGuard changed by itself and nobody has looked at yet.
         changes = new { count = s.ChangesUnseen, upTo = s.ChangesUpTo },
+        // When it was changes every 10 minutes, which isn't news on its own.
+        check = check is null ? null : new
+        {
+            running = !quiet && check.Running, at = quiet ? null : check.Last?.At, summary = Core.SelfCheck.Summary(check.Last),
+            lines = check.Last is null ? null : Core.SelfCheck.Lines(check.Last).Select(l => new { name = l.Name, ok = l.Ok, said = l.Said }).ToList(),
+        },
+        // This week changes every minute, so it is left out when only looking whether there is news.
+        weeks = weeks is null ? null : new { @this = quiet ? null : Week(weeks.This), last = Week(weeks.Last) },
         results = results.ToList(),
+    };
+
+    private static object Week(WeekSummary w) => new
+    {
+        from = w.From,
+        to = w.To,
+        timeFrom = w.TimeFrom,
+        groups = w.Groups.Select(g => new { name = g.Name, minutes = g.Minutes }).ToList(),
+        appsClosed = w.AppsClosed,
+        sitesClosed = w.SitesClosed,
+        apps = w.Apps.Select(a => new { name = a.Name, times = a.Times }).ToList(),
+        asked = w.Asked,
+        allowed = w.Allowed,
+        declined = w.Declined,
     };
 
     public static object Apps(StatusInfo s) => new
@@ -161,7 +210,8 @@ public static class PhoneSnapshots
             groupId = a.GroupId,
             isNew = a.IsUnsorted ? true : (bool?)null,
         }).ToList(),
-        rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null }).ToList(),
+        rules = s.Rules.Where(r => !s.NeverCloses(r) && (r.Kind != RuleKind.Site || s.WebsitesOn)).Select(r => new { id = r.Id, name = r.Name, kind = r.Kind, groupId = r.Group == Group.Scheduled ? r.GroupId : null, same = r.Same })
+            .Concat(s.OnlyLimited().Select(l => new { id = l.RuleId, name = l.Name, kind = RuleKind.Site, groupId = (string?)null, same = (string?)null })).ToList(),
     };
 
     /// <summary>The Websites page. Leaves out visits, which would mean sending the whole list again each time a page is opened.</summary>
@@ -187,14 +237,25 @@ public static class PhoneSnapshots
             // Browsers the rules don't work in that the parent has allowed, to mention before turning the rules on.
             otherBrowsers = Browsers.AllowedOthers(s.SeenApps),
             otherBrowsersBlocked = s.OtherBrowsersBlocked,
+            // The rules work in Firefox too.
+            firefox = FirefoxRules.Ready,
             lists = s.SiteLists.Select(l => new { site = l.Id, name = l.Name, group = l.Group, groupId = l.GroupId, count = l.Count }).ToList(),
             sites,
         };
     }
 
-    public static object Activity(IEnumerable<ActivityEntry> entries) => new
+    public static object Activity(IEnumerable<ActivityEntry> entries, StatusInfo s, LimiterConfig config)
     {
-        items = entries.Take(MaxActivity).Select(e => new { at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail, undo = e.CanUndo ? e.RuleId : null }).ToList(),
+        var closed = new ClosedItems(s, config);
+        return new { items = entries.Take(MaxActivity).Select(e => Entry(e, closed.Find(e))).ToList() };
+    }
+
+    private static object Entry(ActivityEntry e, ClosedItems.Item? item) => new
+    {
+        at = e.At, kind = e.Kind, name = Asks.Short(e.ItemName), detail = e.Detail, undo = e.CanUndo ? e.RuleId : null, notThis = e.CanUndo ? e.NotThis : null,
+        // For something that was closed: what to unlock to allow it, or that it opens anyway by now, or that it isn't certain.
+        rule = item?.RuleId, ruleName = item?.Name is { } name && Asks.Short(name) is var allows && allows != Asks.Short(e.ItemName) ? allows : null,
+        open = item is { Open: true } ? true : (bool?)null, unsure = item is { Unsure: true } ? true : (bool?)null,
     };
 
     private static string RuleName(StatusInfo s, string? ruleId)
@@ -202,6 +263,7 @@ public static class PhoneSnapshots
         if (s.Rules.FirstOrDefault(r => r.Id == ruleId) is { } rule) return rule.Name;
         if (ruleId == PcHours.RuleId) return PcHours.MoreTime;
         if (SiteNames.FromId(ruleId) is { } site) return SiteNames.Display(site);
+        if (Rewards.NameOf(s.Groups, ruleId) is { } earned) return earned;
         if (ruleId is null || ruleId == RuleEngine.UnlistedRuleId || !RuleEngine.IsUnlisted(ruleId)) return "Other apps and sites";
         // One app on no list: the name it gives itself, or its file name.
         var exe = ruleId[(RuleEngine.UnlistedRuleId.Length + 1)..];

@@ -1,4 +1,5 @@
 using System.ServiceProcess;
+using FocusGuard.Core;
 
 namespace FocusGuard.Service;
 
@@ -14,12 +15,14 @@ public sealed class Watchdog : BackgroundService
     private readonly ServiceRoles _role;
     private readonly LimiterRuntime _runtime;
     private readonly ILogger<Watchdog> _log;
+    private readonly BackupAlertService? _backup;
 
-    public Watchdog(ServiceRoles role, LimiterRuntime runtime, ILogger<Watchdog> log)
+    public Watchdog(ServiceRoles role, LimiterRuntime runtime, ILogger<Watchdog> log, BackupAlertService? backup = null)
     {
         _role = role;
         _runtime = runtime;
         _log = log;
+        _backup = backup;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -29,6 +32,7 @@ public sealed class Watchdog : BackgroundService
         _health = OperatingSystem.IsWindows() ? new ServiceHealth(_role, _runtime, _log) : null;
         if (OperatingSystem.IsWindows() && _health!.OnStart())
             _runtime.NoGraceUntil = TrustedClock.Now.AddMinutes(10); // Ended on purpose? Then no fresh countdowns for a while.
+        long hardenAgain = 0;
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
             try
@@ -40,14 +44,22 @@ public sealed class Watchdog : BackgroundService
                     if (OperatingSystem.IsWindows()) _health?.Beat(); // so neither service looks frozen when maintenance ends
                     continue;
                 }
-                if (CheckPartner()) hardened = false; // A re-created service needs locking again.
+                try
+                {
+                    if (CheckPartner()) hardened = false; // A re-created service needs locking again.
+                }
+                catch (Exception ex)
+                {
+                    // Carry on: without the heartbeat below, the health check would end this service too.
+                    _log.LogError(ex, "Could not check the other service");
+                }
                 if (OperatingSystem.IsWindows()) _health?.Check(TrustedClock.Now);
 
                 // Re-lock permissions at start-up and whenever maintenance mode ends.
-                if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices)
+                if (!hardened && _role.IsEnforcer && _runtime.Config.HardenServices && Environment.TickCount64 >= hardenAgain)
                 {
-                    ServiceSecurity.Apply(ServiceSecurity.Hardened, _log);
-                    hardened = true;
+                    hardened = ServiceSecurity.Apply(ServiceSecurity.Hardened, _log);
+                    hardenAgain = hardened ? 0 : Environment.TickCount64 + 60_000; // Not every few seconds, when it is refused.
                 }
             }
             catch (Exception ex)
@@ -58,6 +70,8 @@ public sealed class Watchdog : BackgroundService
     }
 
     private ServiceHealth? _health;
+    private readonly StartTrouble _partnerTrouble = new();
+    private bool _rulesCleared;
 
     public override Task StopAsync(CancellationToken cancellationToken)
     {
@@ -78,11 +92,47 @@ public sealed class Watchdog : BackgroundService
         var recreated = !exists;
 
         using var sc = new ServiceController(partner);
+        var partnerRuns = sc.Status == ServiceControllerStatus.Running;
+        if (partnerRuns) _rulesCleared = false;
+        if (_partnerTrouble.Look(partnerRuns, TimeSpan.FromMilliseconds(Environment.TickCount64)))
+        {
+            if (_runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
+                ? $"Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard."
+                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6)))
+                // Activity is read later, but this arrives while it is still happening.
+                _backup?.Tell($"FocusGuard on {Environment.MachineName}", $"FocusGuard's main service can't start, so nothing is being blocked. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.", "partner-start");
+            // The main service keeps Windows' list of apps not to open up to date. Without it nobody could lift an entry,
+            // so the list goes; the main service writes it again when it is back. Once each time it is down, and again
+            // only if that didn't work. After the parent has been told: asking Windows can take a while.
+            if (!_role.IsEnforcer && OperatingSystem.IsWindows() && !_rulesCleared)
+            {
+                if (AppRulesWindows.TryRemove() is { } why) _log.LogWarning("Could not take the app rules away: {Why}", why);
+                else _rulesCleared = true;
+            }
+        }
+        if (partnerRuns) _backup?.Over();
         if (sc.Status is ServiceControllerStatus.Stopped or ServiceControllerStatus.Paused)
         {
-            _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);
-            if (sc.Status == ServiceControllerStatus.Paused) sc.Continue(); else sc.Start();
+            // Windows can take minutes to give up on a service that doesn't get ready. This one must keep answering meanwhile.
+            if (_starting is null or { IsCompleted: true }) _starting = Task.Run(() => StartPartner(partner));
         }
         return recreated;
+    }
+
+    private Task? _starting;
+
+    private void StartPartner(string partner)
+    {
+        try
+        {
+            using var sc = new ServiceController(partner);
+            _log.LogWarning("{Partner} was {Status}; starting it again", partner, sc.Status);
+            if (sc.Status == ServiceControllerStatus.Paused) sc.Continue();
+            else if (sc.Status == ServiceControllerStatus.Stopped) sc.Start();
+        }
+        catch (Exception ex)
+        {
+            _log.LogError(ex, "Could not start {Partner}", partner);
+        }
     }
 }
