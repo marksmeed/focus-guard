@@ -22,6 +22,14 @@ public static class TrustedClock
     /// <summary>Called when the correction changes, with the new value, so it can be saved.</summary>
     public static event Action<TimeSpan>? CorrectionChanged;
 
+    private static volatile bool _confirmed;
+
+    /// <summary>
+    /// A server has given the time since FocusGuard started. Before that it is only Windows' clock, which could have been
+    /// changed while the PC was off. Later changes to that clock are noticed, so it stays true.
+    /// </summary>
+    public static bool Confirmed => _confirmed;
+
     public static TimeSpan Correction { get { lock (Gate) return _correction; } }
 
     /// <summary>Starts from a saved correction (from before a restart).</summary>
@@ -102,6 +110,7 @@ public static class TrustedClock
                 changed = _correction = serverUtc - wall;
             }
         }
+        _confirmed = true;
         if (changed is { } c) Task.Run(() => CorrectionChanged?.Invoke(c));
     }
 }

@@ -530,6 +530,19 @@ function forgotPin(s) {
     h('button', { class: 'secondary', 'data-key': 'cancel-code', onclick: stop }, 'Stop it'));
 }
 
+/** Someone at the PC wants to make a Windows account for the parent, which needs a parent's OK. */
+function accountAsk(s) {
+  const target = pc, ask = s.accountAsk;
+  return ask && h('section', { class: 'card warn' }, h('h2', {}, `Make the Windows account ${ask.name}?`),
+    h('p', {}, `At ${time(ask.at)}, someone at ${pcName()} asked for an account that can change everything on the PC, with a password they chose. Only allow it if that was you.`),
+    ask.from ? h('p', {}, `This phone is too new to allow it. Use one that has been connected for longer.`)
+      : h('button', { class: 'primary', 'data-key': 'allow-account', onclick: () => pinSheet(`Make the Windows account ${ask.name}?`, `Type your phone PIN, the one that opens this app, to allow it on ${pcName(target)}.`, null, 'Allow it', async () => {
+        closeSheet();
+        await tell({ do: 'allowParentAccount', ask: ask.id }, 'Allowed. The PC carries on by itself.', target);
+      }) }, 'Allow it'),
+    h('button', { class: 'secondary', 'data-key': 'refuse-account', onclick: busy(() => tell({ do: 'refuseParentAccount' }, 'Stopped. Nothing has changed.', target)) }, 'It wasn’t me'));
+}
+
 function home() {
   const s = now();
   if (!s) return [title('Home'), h('div', { class: 'card skeleton', 'aria-label': 'Loading' })];
@@ -546,6 +559,8 @@ function home() {
       h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
     elsewhere(),
     forgotPin(s),
+    accountAsk(s),
+    accountReset(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
       h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
@@ -699,7 +714,7 @@ function activity() {
   return [
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title('Activity'),
-    now() && forgotPin(now()), // An alert about it opens this page.
+    now() && [forgotPin(now()), accountAsk(now()), accountReset(now())], // An alert about it opens this page.
     tappedAlert(),
     canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
     !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or locked the screen show here.')
@@ -1012,6 +1027,7 @@ function requests() {
     title(asks(pc) === 1 ? 'Request' : 'Requests'),
     elsewhere(),
     s.pinAsk && forgotPin(s), // An alert opens this page.
+    accountAsk(s),
     asks(pc) === 0 && h('div', { class: 'empty' }, icon('bell'), h('p', {}, `No requests right now. When ${child() ?? 'your child'} asks for more time, it shows here.`),
       canAlert() && !alertsOn() && h('button', { class: 'primary', onclick: busy(async () => { if (await turnOnAlerts()) refresh(); }) }, 'Turn on alerts')),
     list.map(g => {
@@ -1251,6 +1267,9 @@ function settings() {
       h('button', { class: 'secondary', 'data-key': 'pc-pin', onclick: changePcPin }, 'Change PC PIN'),
       h('button', { class: 'secondary', 'data-key': 'phone-pin', onclick: changePhonePin }, 'Change phone PIN'),
       (faceReady || faceOn()) && toggle('face', `Unlock with ${FACE}`, FACE_NOTE, faceOn(), faceOn() ? async () => { await turnOffFace(); refresh(); } : askFacePin)),
+    s.parentAccount && h('section', { class: 'card' }, h('h2', {}, 'Your Windows account'),
+      h('p', { class: 'quiet' }, `${s.parentAccount.name} is your account on ${pcName()}, and ${both(s.parentAccount.children)} ${s.parentAccount.children.length > 1 ? 'have ordinary accounts' : 'has an ordinary one'}.${s.parentAccount.from ? ` This phone can set its password from ${dayAndTime(s.parentAccount.from)}, a week after it was connected.` : ''}`),
+      !s.parentAccount.from && h('button', { class: 'secondary', 'data-key': 'account-password', onclick: changeAccountPassword }, `New password for ${s.parentAccount.name}`)),
     // PCs before this could be asked send no "update".
     s.update !== undefined && h('section', { class: 'card' }, h('h2', {}, 'Updates'),
       h('p', { class: 'quiet' }, `${pcName()} has FocusGuard ${versionName(s.version)}. ${s.update}`),
@@ -1363,25 +1382,29 @@ async function invite(target) {
 // the phone's passcode could then have the PIN filled in.
 const HIDES_TEXT = CSS.supports('-webkit-text-security', 'disc');
 const pinField = (name, label) => h('label', { class: 'field' }, label, h('input', { type: HIDES_TEXT ? 'text' : 'password', class: 'pin', name, inputmode: 'numeric', autocomplete: 'off', autocorrect: 'off', spellcheck: 'false', maxlength: '12', required: true }));
+const both = n => n.length < 2 ? n[0] ?? 'your child' : `${n.slice(0, -1).join(', ')} and ${n[n.length - 1]}`;
+const passwordField = (name, label) => h('label', { class: 'field' }, label, h('input', { type: HIDES_TEXT ? 'text' : 'password', class: 'pin', name, autocomplete: 'off', autocapitalize: 'none', autocorrect: 'off', spellcheck: 'false', maxlength: '64', required: true }));
+/** What's wrong with a new Windows password typed twice, or null. The PC checks it again. */
+const passwordProblem = (a, b) => a.length < 8 ? 'Use at least 8 characters.' : /^\d+$/.test(a) ? 'Use letters as well as numbers.' : a !== b ? 'Those don’t match. Type the same password twice.' : null;
 /** What's wrong with a new PIN typed twice, or null. */
 const pinProblem = (a, b) => !/^\d{4,12}$/.test(a) ? 'Use 4 to 12 digits.' : a !== b ? 'Those don’t match. Type the same PIN twice.' : null;
 
 /** A sheet that needs the phone PIN before it does anything, so finding the app open isn't enough. */
-function pinSheet(name, words, newLabel, button, act, onclose, stops = false, nowLabel = 'Phone PIN') {
+function pinSheet(name, words, newLabel, button, act, onclose, stops = false, nowLabel = 'Phone PIN', field = pinField, wrong = pinProblem) {
   const error = h('p', { class: 'error', role: 'alert' });
   const go = h('button', { class: stops ? 'primary stop' : 'primary' }, button);
   sheet(name, h('form', { onsubmit: async e => {
     e.preventDefault();
     if (go.disabled) return;
     const { now, a, b } = Object.fromEntries(new FormData(e.target));
-    error.textContent = (newLabel && pinProblem(a, b)) ?? '';
+    error.textContent = (newLabel && wrong(a, b)) || '';
     if (error.textContent) return;
     go.disabled = true;
     const problem = await checkPhonePin(now);
     go.disabled = false;
     if (problem) { error.textContent = problem; return; }
     await act(a);
-  } }, words && h('p', { class: 'quiet' }, words), pinField('now', nowLabel), newLabel && [pinField('a', newLabel), pinField('b', 'Type it again')], error, go), onclose);
+  } }, words && h('p', { class: 'quiet' }, words), pinField('now', nowLabel), newLabel && [field('a', newLabel), field('b', 'Type it again')], error, go), onclose);
 }
 
 /** Asks for the phone PIN before a change that lets a lot through, unless it was typed in the last few minutes. False if they cancel. */
@@ -1409,6 +1432,24 @@ function changePcPin() {
     closeSheet();
     if (await tell({ do: 'setPin', newPin: pin }, 'The PC PIN is changed.', target) && (target.data.now.phones.length > 1 || target.data.now.pinWays?.word)) checkPhones(target);
   }, undefined, false, 'Phone PIN (the one that opens this app)');
+}
+
+/** The password of the parent's own Windows account. The PC never shows or keeps it. */
+function changeAccountPassword() {
+  const target = pc;
+  const { name } = target.data.now.parentAccount;
+  pinSheet(`New password for ${name}`, `This is the Windows password for ${name} on ${pcName(target)}. You don’t need the old one. Don’t use your PIN, and write it down away from the PC. Passwords saved in that account, such as in a browser, will need typing again.`, 'New password (8 characters or more)', 'Save password', async password => {
+    closeSheet();
+    await tell({ do: 'setParentPassword', password }, s => s.parentAccount && s.parentAccount.name !== name ? `${name} was gone, so your account is now ${s.parentAccount.name}.` : `${name} has a new password.`, target);
+  }, undefined, false, 'Phone PIN (the one that opens this app)', passwordField, passwordProblem);
+}
+
+/** Someone at the PC asked for a new password for the parent's account, without a phone. */
+function accountReset(s) {
+  const account = s.parentAccount;
+  return account?.resetAt && h('section', { class: 'card warn' }, h('h2', {}, `New password for ${account.name}?`),
+    h('p', {}, `Someone at ${pcName()} asked for one with your PIN and memorable word. They can set it with a code from your email ${account.resetReady ? 'now' : `from ${dayAndTime(account.resetAt)}`}. If that wasn’t you, stop it.`),
+    h('button', { class: 'secondary', 'data-key': 'stop-account', onclick: busy(() => tell({ do: 'cancelParentPassword' }, 'Stopped. The password hasn’t changed.')) }, 'Stop it'));
 }
 
 function changePhonePin() {

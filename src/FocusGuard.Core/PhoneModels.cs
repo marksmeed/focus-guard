@@ -94,7 +94,9 @@ public sealed record PhoneCommand
     /// <summary>For "setSiteGroup": a website, or a ready-made group of them ("group:porn").</summary>
     public string? Site { get; init; }
     public string? NewPin { get; init; }
-    /// <summary>For "allowPinReset": which new PIN the parent is allowing.</summary>
+    /// <summary>For "setParentPassword": the new password of the parent's Windows account.</summary>
+    public string? Password { get; init; }
+    /// <summary>For "allowPinReset" and "allowParentAccount": which new PIN or account the parent is allowing.</summary>
     public string? Ask { get; init; }
     /// <summary>For "sendReport": the report the parent was shown, by the id of the command that asked for it.</summary>
     public string? Report { get; init; }
@@ -126,7 +128,7 @@ public static class PhoneSnapshots
     public static string AppId(string path) =>
         PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
 
-    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null) => new
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null, DateTimeOffset? at = null) => new
     {
         pc = pcName,
         child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
@@ -165,6 +167,15 @@ public static class PhoneSnapshots
         // The other ways to change the PC PIN, so a parent notices one they didn't set up.
         pinWays = new { email = s.ParentEmailMasked, word = s.WordSet, authenticator = s.AuthenticatorOn },
         pinAsk = s.PinAsk is { } ask ? new { id = ask.Id, at = ask.At } : null,
+        // Someone at the PC wants to make one. "from" is when this phone can allow it, if an older one has to for now.
+        accountAsk = s.AccountAsk is { } account0 ? new { id = account0.Id, name = account0.Name, at = account0.At, from = ParentAccounts.MayAllowFrom(phones.ToList(), phoneId ?? "", config.FirstPhoneRemovedAt, at ?? DateTimeOffset.UtcNow) } : null,
+        // The parent's own Windows account. "from" is when this phone can set its password, if it can't yet.
+        parentAccount = config.ParentAccount is { } account ? new
+        {
+            name = account.Name, children = account.Children.Select(c => c.Name).ToList(),
+            from = phones.FirstOrDefault(p => p.Id == phoneId) is { } me ? ParentAccounts.PhoneWaitsUntil(account, me, at ?? DateTimeOffset.UtcNow) : null,
+            resetAt = account.Reset?.ReadyAt, resetReady = account.Reset?.IsOver(at ?? DateTimeOffset.UtcNow) == true ? true : (bool?)null,
+        } : null,
         defaultGroup = s.DefaultGroup,
         // Only while learning, when apps on no list stay open whatever defaultGroup says. A phone may end it on a PC that says "early".
         learning = s.Learning is { } l ? new { until = l.Until, finished = l.Finished, early = l.Early, suggestions = l.NeedYou, unknown = l.Unknown, choose = l.Choose } : null,

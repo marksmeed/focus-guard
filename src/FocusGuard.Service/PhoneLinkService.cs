@@ -209,6 +209,7 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
             catch (OperationCanceledException) { break; }
 
             _commands.RemindAboutPinReset(TrustedClock.Now);
+            _commands.RemindAboutParentPassword(TrustedClock.Now);
             if (!_link.Active) { wasActive = told = false; _runtime.RelayWorks = null; _line.Close(); continue; }
             var round = Environment.TickCount64;
             // The PC has been asleep, so the line is probably dead without knowing it.
@@ -288,6 +289,9 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
         _runtime.UpdateConfig(c => c with { PinOffSince = null });
         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Setting, "Parent PIN", "Works at this PC again, because no phone is connected"));
     }
+
+    public void FirstPhoneRemoved() =>
+        _runtime.UpdateConfig(c => c with { FirstPhoneRemovedAt = ParentAccounts.DateOf(c.ParentAccount, TrustedClock.Now, TrustedClock.Confirmed) });
 
     private void NoteHadPhone()
     {

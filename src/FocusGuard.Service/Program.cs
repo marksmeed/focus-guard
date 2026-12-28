@@ -96,6 +96,7 @@ if (role.IsEnforcer)
     }
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<PcHoursService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<SignInService>();
+    if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<ParentAccountService>();
     if (OperatingSystem.IsWindows()) builder.Services.AddHostedService<AntivirusService>();
     builder.Services.AddHostedService<InstalledAppsScanner>();
     builder.Services.AddHostedService<ClockSync>();
