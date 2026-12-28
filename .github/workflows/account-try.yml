@@ -1,0 +1,28 @@
+# Builds the try-out of the account changes (tools/AccountTry) and runs it on GitHub's machine before a real PC.
+name: Account try
+on:
+  push:
+    branches: ['claude/project-thread-bsr8er']
+    paths: ['tools/AccountTry/**', '.github/workflows/account-try.yml']
+jobs:
+  try:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - shell: pwsh
+        run: |
+          dotnet publish tools/AccountTry -c Release -o out/try
+          Copy-Item tools/AccountTry/try.ps1 out/try
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File out/try/try.ps1 -NoPause
+          $said = Get-Content out/try/account-try-result.txt -Raw
+          if ($said -notmatch 'All passed' -or $said -notmatch 'same as before: True') { throw 'It failed' }
+          Remove-Item out/try/account-try-result.txt, out/try/*.pdb
+          (Get-FileHash out/try/AccountTry.exe).Hash
+      - uses: actions/upload-artifact@v4
+        with:
+          name: account-try
+          path: out/try
