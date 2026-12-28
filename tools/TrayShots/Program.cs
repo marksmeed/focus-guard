@@ -129,7 +129,7 @@ internal static class Program
         };
         items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
-        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
+        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusCollie’s website rules don’t work in it.", Advice.YouChoose));
         items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
         items.Add(Item("Device Platform", "HP Inc.", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, PcMaker = "HP", StaysOpen = true });
         // Less than a day ago, so that where each name waits a day, some still do.
@@ -564,7 +564,7 @@ internal static class Program
                 SaveWindow($"day-reward-{name}{(wide ? "-wide" : "")}", childs, check: false);
                 Check($"day-reward-{name}", (Control)typeof(DayWindow).GetField("_reward", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(childs)!);
             }
-        using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
+        using (var report = new ReportDialog("FocusCollie 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();
             Application.DoEvents();

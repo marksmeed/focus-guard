@@ -313,8 +313,7 @@ internal sealed class StepPanel : Control
         var g = e.Graphics;
         g.Clear(Ui.Accent);
         g.SmoothingMode = SmoothingMode.AntiAlias;
-        using (var icon = Ui.Icon(26f))
-            TextRenderer.DrawText(g, Ui.GlyphShield, icon, new Rectangle(Px(24), Px(28), Px(44), Px(44)), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+        Ui.DrawMark(g, new Rectangle(Px(26), Px(30), Px(40), Px(40)), 26f, Ui.GlyphShield);
         using (var name = new Font(Ui.Title.FontFamily, 15f, FontStyle.Bold))
             TextRenderer.DrawText(g, "FocusCollie", name, PxPoint(72, 36), Color.White);
         TextRenderer.DrawText(g, "Setup", Ui.Hint, PxPoint(74, 62), Ui.AccentLight);

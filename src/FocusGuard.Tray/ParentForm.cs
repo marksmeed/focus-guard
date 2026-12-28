@@ -273,7 +273,7 @@ internal sealed class ParentForm : ChromeForm
         _content.Controls.Add(_notInForce);
 
         // The page area, with the donation bar below it on Now: outside the page's padding and scrolling, full width.
-        _donateBar.Donate += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        _donateBar.Donate += (_, _) => OpenLink("https://focuscollie.uk/donate.html");
         _contentHost.Controls.Add(_content);
         _contentHost.Controls.Add(_donateBar);
         Controls.Add(_contentHost);
@@ -314,8 +314,7 @@ internal sealed class ParentForm : ChromeForm
         var brand = new Panel { Dock = DockStyle.Top, Height = Px(72), BackColor = Theme.Accent };
         brand.Paint += (_, e) =>
         {
-            using (var icon = Theme.Icon(22f))
-                TextRenderer.DrawText(e.Graphics, Theme.Glyph.Shield, icon, new Rectangle(Px(4), Px(10), Px(40), Px(40)), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Theme.DrawMark(e.Graphics, new Rectangle(Px(6), Px(12), Px(36), Px(36)), 22f, Theme.Glyph.Shield);
             using (var name = new Font(Theme.CardTitle.FontFamily, 14f, FontStyle.Bold))
                 TextRenderer.DrawText(e.Graphics, "FocusCollie", name, PxPoint(46, 12), Color.White);
             TextRenderer.DrawText(e.Graphics, "Parent", Theme.Hint, PxPoint(48, 36), Theme.AccentLight);
@@ -1697,7 +1696,7 @@ internal sealed class ParentForm : ChromeForm
         var name = Theme.Label("FocusCollie", Theme.PageTitle);
         name.Location = PxPoint(92, 12);
         _aboutVersion.Location = PxPoint(94, 50);
-        var site = new LinkLabel { Text = "focusguard.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = PxPoint(210, 50) };
+        var site = new LinkLabel { Text = "focuscollie.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = PxPoint(210, 50) };
         site.LinkClicked += (_, _) =>
         {
             try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://focuscollie.uk") { UseShellExecute = true }); }
@@ -1793,7 +1792,7 @@ internal sealed class ParentForm : ChromeForm
         var supHint = Theme.Label("Read the help pages, or email us. The email says which version you have, and nothing about your child or their apps.", Theme.Body, Theme.TextSecondary);
         supText.Controls.Add(supHint);
         var help = new FlatButton("Help pages") { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0) };
-        help.Click += (_, _) => OpenLink("https://focusguard.uk/help.html");
+        help.Click += (_, _) => OpenLink("https://focuscollie.uk/help.html");
         var email = new FlatButton("Contact support", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0) };
         email.Click += (_, _) => OpenLink(SupportEmailLink());
         supGrid.Controls.Add(supText, 0, 0);
