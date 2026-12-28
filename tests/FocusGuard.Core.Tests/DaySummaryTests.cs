@@ -101,11 +101,11 @@ public class DaySummaryTests
         var withGroups = WithHoliday(At(9).Day, At(9).Day + 2) with { Learning = learning };
         var day = Day(At(16, 45), withGroups);
         Assert.Equal("Getting to know this PC", day.Title);
-        Assert.Equal("FocusGuard is new here and still learning. Today: Christmas. Your weekend times apply.", day.Detail);
+        Assert.Equal("FocusCollie is new here and still learning. Today: Christmas. Your weekend times apply.", day.Detail);
 
         var noGroups = withGroups with { Groups = new() };
-        Assert.Equal("FocusGuard is new here and still learning. Today: Christmas.", Day(At(16, 45), noGroups).Detail);
-        Assert.Equal("FocusGuard is new here and still learning. Your set times already count.", Day(At(16, 45), Config() with { Learning = learning }).Detail);
+        Assert.Equal("FocusCollie is new here and still learning. Today: Christmas.", Day(At(16, 45), noGroups).Detail);
+        Assert.Equal("FocusCollie is new here and still learning. Your set times already count.", Day(At(16, 45), Config() with { Learning = learning }).Detail);
     }
 
     [Fact]

@@ -507,7 +507,7 @@ public sealed class PhoneLink
                 });
 
             default:
-                return new PhoneResult(c.Id, false, "This PC's FocusGuard is too old for that. Update it and try again.");
+                return new PhoneResult(c.Id, false, "This PC's FocusCollie is too old for that. Update it and try again.");
         }
     }
 
@@ -798,7 +798,7 @@ public sealed class PhoneLink
             await _relay.AwayAsync(pc, token, phone.Id, push?.Endpoint, push is null ? null : Sealed(new
             {
                 title = $"No word from {name} for 2 days",
-                body = "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusGuard from getting online.",
+                body = "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusCollie from getting online.",
                 pc, tag = $"{pc}-away", open = "activity",
             }, push), ct);
         }

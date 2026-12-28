@@ -196,8 +196,8 @@ internal sealed class ParentForm : ChromeForm
         _pin = pin;
         _idle = new IdleWatch(this);
         _idle.TimedOut += (_, _) => Lock();
-        Text = "FocusGuard – Parent";
-        Icon = SystemIcons.Shield;
+        Text = "FocusCollie – Parent";
+        Icon = Theme.AppIcon;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
         ClientSize = PxSize(900, OpenHeight); // Fitted to the screen in OnLoad.
@@ -273,7 +273,7 @@ internal sealed class ParentForm : ChromeForm
         _content.Controls.Add(_notInForce);
 
         // The page area, with the donation bar below it on Now: outside the page's padding and scrolling, full width.
-        _donateBar.Donate += (_, _) => OpenLink("https://focusguard.uk/donate.html");
+        _donateBar.Donate += (_, _) => OpenLink("https://focuscollie.uk/donate.html");
         _contentHost.Controls.Add(_content);
         _contentHost.Controls.Add(_donateBar);
         Controls.Add(_contentHost);
@@ -314,10 +314,9 @@ internal sealed class ParentForm : ChromeForm
         var brand = new Panel { Dock = DockStyle.Top, Height = Px(72), BackColor = Theme.Accent };
         brand.Paint += (_, e) =>
         {
-            using (var icon = Theme.Icon(22f))
-                TextRenderer.DrawText(e.Graphics, Theme.Glyph.Shield, icon, new Rectangle(Px(4), Px(10), Px(40), Px(40)), Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+            Theme.DrawMark(e.Graphics, new Rectangle(Px(6), Px(12), Px(36), Px(36)), 22f, Theme.Glyph.Shield);
             using (var name = new Font(Theme.CardTitle.FontFamily, 14f, FontStyle.Bold))
-                TextRenderer.DrawText(e.Graphics, "FocusGuard", name, PxPoint(46, 12), Color.White);
+                TextRenderer.DrawText(e.Graphics, "FocusCollie", name, PxPoint(46, 12), Color.White);
             TextRenderer.DrawText(e.Graphics, "Parent", Theme.Hint, PxPoint(48, 36), Theme.AccentLight);
         };
         var list = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.Accent };
@@ -510,7 +509,7 @@ internal sealed class ParentForm : ChromeForm
             else await EndLearningAsync();
         };
         _startNow.Click += async (_, _) => await EndLearningAsync();
-        _keepLearning.LinkClicked += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.KeepLearning }, "FocusGuard keeps learning, and will tell you when it has finished.");
+        _keepLearning.LinkClicked += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.KeepLearning }, "FocusCollie keeps learning, and will tell you when it has finished.");
         _endNow.Click += async (_, _) => await EndNowAsync();
 
         // Today so far: a strip of small counts, with a link to the Activity page.
@@ -812,7 +811,7 @@ internal sealed class ParentForm : ChromeForm
         var done = kind switch
         {
             OverrideKind.FreeTime => $"Everything is allowed for {DurationOf(time)}.",
-            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationOf(time)}." + (_last?.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open."),
+            OverrideKind.HomeworkMode => $"Homework mode is on for {DurationOf(time)}." + (_last?.Learning is null ? "" : " Apps FocusCollie doesn’t know close too, but ones it knows this PC needs stay open."),
             _ when ruleIds?.Any(Rewards.IsRequest) == true => $"Your child can start their {DurationOf(time)} of extra time when they like.",
             _ => $"{name} is allowed for {DurationOf(time)}.",
         };
@@ -866,7 +865,7 @@ internal sealed class ParentForm : ChromeForm
             _statusBadge.Set(Theme.Glyph.Book, Theme.Ok, Theme.OkBg);
             title = "Homework mode";
             var single = s.HomeworkChoices;
-            sub = $"{HomeworkLine(s.Groups, single)}.{(single ? " You’ve set some apps or websites separately on the Homework page." : "")}{(s.Learning is null ? "" : " Apps FocusGuard doesn’t know close too, but ones it knows this PC needs stay open.")} {Format.EndsAt(s.ModeUntil!.Value)}";
+            sub = $"{HomeworkLine(s.Groups, single)}.{(single ? " You’ve set some apps or websites separately on the Homework page." : "")}{(s.Learning is null ? "" : " Apps FocusCollie doesn’t know close too, but ones it knows this PC needs stay open.")} {Format.EndsAt(s.ModeUntil!.Value)}";
         }
         else if (unlocks.Count > 0)
         {
@@ -901,7 +900,7 @@ internal sealed class ParentForm : ChromeForm
         {
             _statusBadge.Set(Theme.Glyph.Search, Theme.Accent, Theme.AccentLight);
             title = "Learning mode";
-            sub = $"FocusGuard is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.";
+            sub = $"FocusCollie is learning about this PC until {learning.Until.ToLocalTime():dddd d MMMM}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.";
         }
         else
         {
@@ -1007,11 +1006,11 @@ internal sealed class ParentForm : ChromeForm
         if (learning.Choose is { } choose and > 0) need += Learning.MayClose(choose, others: need.Length > 0).TrimStart() + (need.Length > 0 ? " " : $" You’ll find {(choose == 1 ? "it" : "them")} under Unsorted on the Apps page. ");
         if (MessageBox.Show(this,
                 (learning.Finished ? "Start blocking now?" : "End learning now and start blocking?") + "\n\n" + need +
-                "FocusGuard first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +
+                "FocusCollie first checks what is running. Programs it doesn’t know stay open until you sort them. Games and browsers follow your normal setting.\n\n" +
                 (_last.DefaultGroup == Group.Always
                     ? "Other unsorted programs can still be opened, because that is your setting."
                     : "After that, any other unsorted program is closed when it’s opened."),
-                "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+                "FocusCollie", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
         _endLearning.SetBusy("Checking…");
         await SendAsync(new IpcRequest { Command = IpcCommands.EndLearning }, "Learning has ended and blocking is on.");
         if (!IsDisposed) _endLearning.SetBusy(null);
@@ -1022,8 +1021,8 @@ internal sealed class ParentForm : ChromeForm
     {
         if (MessageBox.Show(this,
                 $"Learn about this PC for {Learning.Days} days?\n\nUnsorted programs stay open until you end it, except in homework mode. Anything you’ve blocked or timed keeps its rules.",
-                "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
-        await SendAsync(new IpcRequest { Command = IpcCommands.StartLearning }, $"FocusGuard is learning about this PC for {Learning.Days} days.");
+                "FocusCollie", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
+        await SendAsync(new IpcRequest { Command = IpcCommands.StartLearning }, $"FocusCollie is learning about this PC for {Learning.Days} days.");
     }
 
     /// <summary>For the Apps page and the names that are sent: adds the PIN, and shows any change of settings on the other pages.</summary>
@@ -1327,7 +1326,7 @@ internal sealed class ParentForm : ChromeForm
         sitesGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         var sitesText = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Theme.CardBg, Anchor = AnchorStyles.Left };
         sitesText.Controls.Add(Theme.Label("Look up unknown websites", Theme.CardTitle));
-        var sitesHint = Theme.Label("Sends the name of a website FocusGuard doesn’t know, such as example.com, so it can be looked up. If it turns out to be a kind you block, it closes by itself. If it looks fine, you’re asked whether to allow it. " +
+        var sitesHint = Theme.Label("Sends the name of a website FocusCollie doesn’t know, such as example.com, so it can be looked up. If it turns out to be a kind you block, it closes by itself. If it looks fine, you’re asked whether to allow it. " +
             "The page and what was searched for are never sent, and we are never told your child’s name or your PC’s name.", Theme.Body, Theme.TextSecondary);
         sitesHint.MaximumSize = PxSize(520, 0);
         sitesText.Controls.Add(sitesHint);
@@ -1419,7 +1418,7 @@ internal sealed class ParentForm : ChromeForm
             if (_last is null) return;
             var on = !_last.StopAppsOpening;
             await SendAsync(new IpcRequest { Command = IpcCommands.SetAppRules, Enabled = on },
-                on ? "Windows will refuse to open apps FocusGuard has closed." : "Windows no longer refuses apps. Blocked ones are still closed.");
+                on ? "Windows will refuse to open apps FocusCollie has closed." : "Windows no longer refuses apps. Blocked ones are still closed.");
         };
         rulesGrid.Controls.Add(rulesText, 0, 0);
         rulesGrid.Controls.Add(_appRules, 1, 0);
@@ -1685,22 +1684,22 @@ internal sealed class ParentForm : ChromeForm
             if (ask.ShowDialog(this) != DialogResult.OK || IsDisposed || IsLocked) return;
         }
         await SendAsync(new IpcRequest { Command = IpcCommands.SetBetaUpdates, Enabled = on },
-            on ? "Looking for a beta… If there is one, FocusGuard downloads it, then closes and opens again here."
+            on ? "Looking for a beta… If there is one, FocusCollie downloads it, then closes and opens again here."
             : Updates.IsBetaVersion(status.AppVersion) ? "This PC won't get any more betas." : "This PC only gets full versions now.");
     }
 
     private Control BuildAboutPage()
     {
         var head = new Card { Padding = PxPad(20, 16, 20, 16), Margin = PxPad(0, 0, 0, 12) };
-        var badge = new GlyphBadge(52) { Location = PxPoint(20, 14) };
+        var badge = new GlyphBadge(52) { Location = PxPoint(20, 14), Logo = true };
         badge.Set(Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight);
-        var name = Theme.Label("FocusGuard", Theme.PageTitle);
+        var name = Theme.Label("FocusCollie", Theme.PageTitle);
         name.Location = PxPoint(92, 12);
         _aboutVersion.Location = PxPoint(94, 50);
-        var site = new LinkLabel { Text = "focusguard.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = PxPoint(210, 50) };
+        var site = new LinkLabel { Text = "focuscollie.uk", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.CardBg, Location = PxPoint(210, 50) };
         site.LinkClicked += (_, _) =>
         {
-            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://focusguard.uk") { UseShellExecute = true }); }
+            try { System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("https://focuscollie.uk") { UseShellExecute = true }); }
             catch { /* no browser */ }
         };
         head.Controls.AddRange(new Control[] { badge, name, _aboutVersion, site });
@@ -1716,7 +1715,7 @@ internal sealed class ParentForm : ChromeForm
         upText.Controls.Add(_updateBar);
         var check = new FlatButton("Check for updates") { Anchor = AnchorStyles.Right };
         check.Click += async (_, _) => await SendAsync(new IpcRequest { Command = IpcCommands.CheckForUpdates },
-            "Checking for updates… If there is one, FocusGuard downloads it, then closes and opens again here.");
+            "Checking for updates… If there is one, FocusCollie downloads it, then closes and opens again here.");
         upGrid.Controls.Add(upText, 0, 0);
         upGrid.Controls.Add(check, 1, 0);
         var divider = new Panel { Height = 1, Dock = DockStyle.Top, BackColor = Theme.Border, Margin = PxPad(3, 10, 3, 10) };
@@ -1755,7 +1754,7 @@ internal sealed class ParentForm : ChromeForm
         var selfGrid = new TableLayoutPanel { ColumnCount = 2, RowCount = 3, Dock = DockStyle.Fill, AutoSize = true, BackColor = Theme.CardBg, Margin = Padding.Empty };
         selfGrid.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         selfGrid.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
-        var selfTitle = Theme.Label("Is FocusGuard working?", Theme.CardTitle);
+        var selfTitle = Theme.Label("Is FocusCollie working?", Theme.CardTitle);
         selfTitle.Anchor = AnchorStyles.Left;
         _checkSelf.Click += async (_, _) => await LoadSelfCheckAsync(now: true);
         selfGrid.Controls.Add(selfTitle, 0, 0);
@@ -1793,7 +1792,7 @@ internal sealed class ParentForm : ChromeForm
         var supHint = Theme.Label("Read the help pages, or email us. The email says which version you have, and nothing about your child or their apps.", Theme.Body, Theme.TextSecondary);
         supText.Controls.Add(supHint);
         var help = new FlatButton("Help pages") { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0) };
-        help.Click += (_, _) => OpenLink("https://focusguard.uk/help.html");
+        help.Click += (_, _) => OpenLink("https://focuscollie.uk/help.html");
         var email = new FlatButton("Contact support", FlatButton.Kind.Primary) { Anchor = AnchorStyles.Right, Margin = PxPad(8, 0, 0, 0) };
         email.Click += (_, _) => OpenLink(SupportEmailLink());
         supGrid.Controls.Add(supText, 0, 0);
@@ -1807,12 +1806,12 @@ internal sealed class ParentForm : ChromeForm
         foreach (var line in new[]
                  {
                      "Your rules, PIN and parent email stay on this PC. For websites, only the site's name and when and how long it was open are kept, for 30 days, never the page. Words searched for are kept only if you turn that on. Both switches are on the Activity page. If you connect a phone, it gets the lists of apps and websites and the activity history, encrypted.",
-                     "FocusGuard goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
+                     "FocusCollie goes online to check focusguard.uk for signed updates, and to ask the Microsoft Store which kind of app a new Store app is (only the app's name is sent).",
                      "While website rules are on it also downloads the ready-made website groups from ipfire.org once a day. Websites are checked on this PC, so which ones are opened is only sent to a phone you connect, encrypted.",
-                     "If you turn on the homework list, FocusGuard opens your school’s homework website on this PC about once an hour and copies the list from it. The homework and your child’s sign-in stay on this PC, and turning the list off deletes them.",
+                     "If you turn on the homework list, FocusCollie opens your school’s homework website on this PC about once an hour and copies the list from it. The homework and your child’s sign-in stay on this PC, and turning the list off deletes them.",
                      "If you connect a phone, its messages pass through focusguard.uk end to end encrypted, so the website can't read them. Cloudflare tells this PC when one is waiting; it sees this PC's internet address but no messages.",
                      "If you press Send a report or Not right?, what it shows you is sent to focusguard.uk. Nothing from Activity is sent unless you do.",
-                     "If you said yes to sending the names of programs FocusGuard doesn’t know, each one goes to focusguard.uk by itself: its name, maker, version, product name, original file name, folder names, what opens it and its file fingerprint. Nothing says whose PC it came from. The names and the switch are in Settings.",
+                     "If you said yes to sending the names of programs FocusCollie doesn’t know, each one goes to focusguard.uk by itself: its name, maker, version, product name, original file name, folder names, what opens it and its file fingerprint. Nothing says whose PC it came from. The names and the switch are in Settings.",
                  })
         {
             var l = Theme.Label("•  " + line, Theme.Body, Theme.TextSecondary);
@@ -1879,7 +1878,7 @@ internal sealed class ParentForm : ChromeForm
     private string SupportEmailLink()
     {
         var version = _last?.AppVersion is { Length: > 0 } v ? v : "";
-        return "https://focusguard.uk/contact.html" + (version.Length > 0 ? "?v=" + Uri.EscapeDataString(version) : "");
+        return "https://focuscollie.uk/contact.html" + (version.Length > 0 ? "?v=" + Uri.EscapeDataString(version) : "");
     }
 
     private const string CheckHint = "Finds running programs to sort, and suggests what to do with each.";
@@ -2101,7 +2100,7 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_last?.AuthenticatorOn == true)
         {
-            await SendAsync(new IpcRequest { Command = IpcCommands.SetAuthenticator, Enabled = false }, "Removed. You can delete FocusGuard from the authenticator app too.");
+            await SendAsync(new IpcRequest { Command = IpcCommands.SetAuthenticator, Enabled = false }, "Removed. You can delete FocusCollie from the authenticator app too.");
             return;
         }
         var made = await SendChecked(new IpcRequest { Command = IpcCommands.NewAuthenticator, Pin = _pin });
@@ -2121,7 +2120,7 @@ internal sealed class ParentForm : ChromeForm
             : "Not set yet. It's your way back in if you ever lose your phone and your email as well as the PIN.";
         _wordButton.Text = s.WordSet ? "Change…" : "Set…";
         _authStatus.Text = s.AuthenticatorOn ? "Set up. If you forget the PIN, you can use a code from the app as well as the one from your email."
-            : "Not needed if you use the FocusGuard phone app. Without it, this stops someone who can read your email from resetting the PIN.";
+            : "Not needed if you use the FocusCollie phone app. Without it, this stops someone who can read your email from resetting the PIN.";
         _authButton.Text = s.AuthenticatorOn ? "Remove" : "Set up…";
         _codeWaiting = s.PinResetAt is not null;
         if (s.PinResetAt is { } ready)
@@ -2183,10 +2182,10 @@ internal sealed class ParentForm : ChromeForm
         _websites.ShowStatus(status);
         _siteGroup.ShowStatus(status);
         foreach (var item in _nav) if (item.Key == "apps") item.Badge = status.Learning is { NeedYou: { } need } ? Math.Min(need, 99) : 0;
-        _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusGuard then says what each program does and what to do with it."
-            : plan.Early ? "FocusGuard has checked the apps on this PC. Unsorted programs stay open until you press Start blocking on the Now page."
-            : plan.Finished ? "FocusGuard has finished learning. Unsorted programs stay open until you press Start blocking on the Now page."
-            : $"FocusGuard is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
+        _learnHint.Text = status.Learning is not { } plan ? $"For {Learning.Days} days, only what you’ve blocked or timed is closed. FocusCollie then says what each program does and what to do with it."
+            : plan.Early ? "FocusCollie has checked the apps on this PC. Unsorted programs stay open until you press Start blocking on the Now page."
+            : plan.Finished ? "FocusCollie has finished learning. Unsorted programs stay open until you press Start blocking on the Now page."
+            : $"FocusCollie is learning about this PC until {Format.When(plan.Until)}. You can end it early on the Now page.";
         _learnButton.SetText(status.Learning is null ? "Start learning…" : "Start again…");
         _sendUnknown.Checked = status.SendUnknown == true;
         _sendSites.Checked = status.SendSites == true;
@@ -2416,7 +2415,7 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_groupDirty && id == _groupId) return; // Already open, with changes that aren't saved yet.
         if (_groupDirty && id != _groupId &&
-            MessageBox.Show(this, "Leave without saving the changes to this group?", "FocusGuard", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
+            MessageBox.Show(this, "Leave without saving the changes to this group?", "FocusCollie", MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes)
             return;
         _groupId = id;
         _groupDirty = false;
@@ -2605,7 +2604,7 @@ internal sealed class ParentForm : ChromeForm
     {
         if (_groupId is null || _last?.Groups.FirstOrDefault(g => g.Id == _groupId) is not { } group) return;
         var after = group.AlwaysAllowed ? "will stay always allowed" : "will be blocked until you sort them again";
-        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps and websites {after}.", "FocusGuard",
+        if (MessageBox.Show(this, $"Delete {group.Name}? Its apps and websites {after}.", "FocusCollie",
                 MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
         var response = await SendChecked(new IpcRequest { Command = IpcCommands.DeleteGroup, GroupId = group.Id, Pin = _pin });
         if (!response.Ok) { ShowMessage(false, response.Error); return; }
@@ -2640,7 +2639,7 @@ internal sealed class ParentForm : ChromeForm
             var delete = !on ? AskToDelete("the list of websites visited") : DialogResult.No;
             if (delete == DialogResult.Cancel || IsLocked) { _historyOn.Checked = !on; return; }
             var saved = await SendAsync(new IpcRequest { Command = IpcCommands.SetSiteHistory, Enabled = on },
-                on ? "FocusGuard will list the websites visited." : "Websites visited won't be listed from now on.");
+                on ? "FocusCollie will list the websites visited." : "Websites visited won't be listed from now on.");
             if (saved && delete == DialogResult.Yes) await SendAsync(new IpcRequest { Command = IpcCommands.DeleteSiteVisits }, "The list is off, and what was kept is deleted.");
             await LoadActivityAsync();
         };
@@ -2704,7 +2703,7 @@ internal sealed class ParentForm : ChromeForm
     {
         ("All", ActivityFilter.All), ("To check", ActivityFilter.ToCheck), (shorter > 1 ? "Apps" : "Apps closed", ActivityFilter.Closed),
         (shorter > 1 ? "Sites" : "Sites closed", ActivityFilter.SitesClosed), ("Requests", ActivityFilter.Requests), ("Settings", ActivityFilter.Settings),
-        (shorter > 0 ? "Changes" : "Changed by FocusGuard", ActivityFilter.Changed), ("Sign-ins", ActivityFilter.SignIns),
+        (shorter > 0 ? "Changes" : "Changed by FocusCollie", ActivityFilter.Changed), ("Sign-ins", ActivityFilter.SignIns),
     }, _activityFilter.SelectedValue is ActivityFilter chosen ? (int)chosen : 0);
     private readonly FilterPill _happenedPill = new("What happened") { Selected = true };
     private readonly FilterPill _visitsPill = new("Websites visited");
@@ -2728,7 +2727,7 @@ internal sealed class ParentForm : ChromeForm
         ShowPage("activity");
     }
 
-    private const string ReportQuestion = "Did FocusGuard close something this PC needs?";
+    private const string ReportQuestion = "Did FocusCollie close something this PC needs?";
     private readonly Label _reportHint = Theme.Label(ReportQuestion, Theme.Body, Theme.TextSecondary);
     private readonly FlatButton _reportButton = new("Send a report…");
 
@@ -2779,9 +2778,9 @@ internal sealed class ParentForm : ChromeForm
         if (_askingAboutHistory || IsLocked) return;
         _askingAboutHistory = true;
         var keep = MessageBox.Show(this,
-            "FocusGuard keeps a list of the websites visited on this PC, for you to look at on the Activity page.\n\n" +
+            "FocusCollie keeps a list of the websites visited on this PC, for you to look at on the Activity page.\n\n" +
             "It keeps the websites' names only, never the pages or searches. The list stays on this PC and goes back 30 days. " +
-            "Your child can see that it's on, in FocusGuard's menu by the clock.\n\nKeep the list on?",
+            "Your child can see that it's on, in FocusCollie's menu by the clock.\n\nKeep the list on?",
             "Websites visited", MessageBoxButtons.YesNo, MessageBoxIcon.Question) == DialogResult.Yes;
         // If the panel locked in the meantime, the answer isn't saved, and the question comes back once it's unlocked.
         if (!IsLocked)

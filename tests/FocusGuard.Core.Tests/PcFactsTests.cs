@@ -43,5 +43,5 @@ public class PcFactsTests
 
     [Fact]
     public void CopiesEverythingThatHelps() =>
-        Assert.Equal("FocusGuard 0.9.6\r\nWindows 11 Home 25H2 (build 26200.7462)\r\nAntivirus: ESET Security (on)", PcFacts.Copy("0.9.6", "Windows 11 Home 25H2 (build 26200.7462)", "ESET Security (on)"));
+        Assert.Equal("FocusCollie 0.9.6\r\nWindows 11 Home 25H2 (build 26200.7462)\r\nAntivirus: ESET Security (on)", PcFacts.Copy("0.9.6", "Windows 11 Home 25H2 (build 26200.7462)", "ESET Security (on)"));
 }

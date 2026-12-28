@@ -110,7 +110,7 @@ check('So is turning off the alert for two days without word', await page.evalua
 check('A PC that can’t be asked for updates has no button for it', await page.locator('[data-key=check-updates]').count() === 0);
 await open({ ...now, version: '0.9.6.1', update: 'Up to date (checked 19:06)' });
 await page.click('[data-key=tab-settings]');
-await has('Settings says which version the PC has', 'Sam’s PC has FocusGuard 0.9.6.1 (beta). Up to date (checked 19:06)');
+await has('Settings says which version the PC has', 'Sam’s PC has FocusCollie 0.9.6.1 (beta). Up to date (checked 19:06)');
 await picture('updates-settings');
 await page.click('[data-key=check-updates]');
 await page.waitForFunction(() => sent.some(s => s.do === 'checkForUpdates'));
@@ -137,7 +137,7 @@ const empty = { from: '2027-01-04', to: '2027-01-10', groups: [], appsClosed: 0,
 await open({ ...now, weeks: { this: { ...empty, timeFrom: '2027-01-06' }, last: { ...empty, from: '2026-12-28', to: '2027-01-03', timeFrom: '2027-01-06' } } }, '#week/a');
 await has('A week with nothing in it', 'No time counted.', 'Nothing was closed.');
 await page.click('[data-key=last-week]');
-await has('A week before counting began', 'FocusGuard wasn’t counting this yet.');
+await has('A week before counting began', 'FocusCollie wasn’t counting this yet.');
 const { weeks, ...old } = now;
 await open({ ...old, phones: [{ ...now.phones[0], week: undefined, away: undefined }] });
 check('An older PC: nothing about the week', !(await text()).includes('This week'));

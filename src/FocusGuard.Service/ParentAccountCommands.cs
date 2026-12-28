@@ -72,7 +72,7 @@ public sealed partial class PipeServer
         if (LocalPolicy.PcIsInDomain()) return IpcResponse.Fail(ParentAccounts.WorkPc);
         if (!ParentAccounts.HasWayBack(_runtime.Config, Phones?.Phones.Count ?? 0, TrustedClock.Now)) return IpcResponse.Fail(ParentAccounts.NoWayBack);
         // What is added later is told from what was there by this date, so it has to be right.
-        if (!TrustedClock.Confirmed && !await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusGuard's website couldn't be reached. Check the PC is online and try again.");
+        if (!TrustedClock.Confirmed && !await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusCollie's website couldn't be reached. Check the PC is online and try again.");
         var now = TrustedClock.Now;
         var (name, password) = (request.AccountName!.Trim(), request.Password ?? "");
         lock (_accounts)
@@ -94,7 +94,7 @@ public sealed partial class PipeServer
                 {
                     if (request.Code is not null) return IpcResponse.Fail("That took too long, so nothing has changed. Try again.");
                     var id = _runtime.AccountApproval.Ask(name, password, now);
-                    _runtime.Alert("parent-account-ask", "Parent account", $"Someone at the PC wants to make a Windows account called {name} that can change everything on the PC. Open FocusGuard to allow it, or to stop it if it wasn't you.", TimeSpan.Zero);
+                    _runtime.Alert("parent-account-ask", "Parent account", $"Someone at the PC wants to make a Windows account called {name} that can change everything on the PC. Open FocusCollie to allow it, or to stop it if it wasn't you.", TimeSpan.Zero);
                     Phones.CheckNow();
                     return new IpcResponse { Ok = true, AccountAskId = id, Status = _runtime.BuildStatus(now) };
                 }
@@ -237,7 +237,7 @@ public sealed partial class PipeServer
         if (_runtime.Config.ParentAccount is not { } account) return IpcResponse.Fail("This PC has no separate parent account.");
         if (CheckWord(request.Word, TrustedClock.Now) is { } wrongWord) return IpcResponse.Fail(wrongWord);
         // Windows' clock can be changed, so the wait starts and ends by the website's.
-        if (!await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusGuard's website couldn't be reached. Check the PC is online and try again.");
+        if (!await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusCollie's website couldn't be reached. Check the PC is online and try again.");
         var now = TrustedClock.Now;
         _runtime.UpdateConfig(c => ParentAccounts.WithDates(c, now));
         if (ParentAccounts.NoEmailWay(_runtime.Config, now) is { } why) return IpcResponse.Fail(why);
@@ -265,7 +265,7 @@ public sealed partial class PipeServer
     }
 
     private void TellAboutParentPassword(ParentAccount account, string from) => _runtime.Alert("parent-password", "Parent account",
-        $"Someone at the PC asked for a new password for the Windows account {account.Name}, with your PIN and memorable word. They can set it with an emailed code {from}. If that wasn't you, open FocusGuard and stop it.", TimeSpan.Zero);
+        $"Someone at the PC asked for a new password for the Windows account {account.Name}, with your PIN and memorable word. They can set it with an emailed code {from}. If that wasn't you, open FocusCollie and stop it.", TimeSpan.Zero);
 
     /// <summary>Tells the phones again halfway through the wait and when it is over, in case the first alert was missed.</summary>
     public void RemindAboutParentPassword(DateTimeOffset now)

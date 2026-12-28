@@ -66,5 +66,5 @@ public static class SiteKinds
 
     /// <summary>One line for a parent who is deciding about it, or null when there is nothing to say.</summary>
     public static string? About(string? kind) => kind is null ? null
-        : kind == Unclear ? "FocusGuard couldn’t tell what this website is, so have a look before you allow it." : LooksLike.GetValueOrDefault(kind);
+        : kind == Unclear ? "FocusCollie couldn’t tell what this website is, so have a look before you allow it." : LooksLike.GetValueOrDefault(kind);
 }

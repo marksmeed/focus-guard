@@ -44,7 +44,7 @@ public static class SpecialDays
         if (day.To.DayNumber - day.From.DayNumber >= MaxLength) throw new ArgumentException($"Choose up to {MaxLength} days at a time.");
         var kept = config.SpecialDays.Where(d => d.To >= today.AddDays(-7)).ToList();
         if (kept.FirstOrDefault(d => d.From <= day.To && day.From <= d.To) is { } other) throw new ArgumentException($"Some of those days are already in “{other.Name}”. Remove that one first.");
-        if (kept.Count >= Most) throw new ArgumentException("That is as many as FocusGuard can keep. Remove one first.");
+        if (kept.Count >= Most) throw new ArgumentException("That is as many as FocusCollie can keep. Remove one first.");
         return config with { SpecialDays = kept.Append(day with { Id = Guid.NewGuid().ToString("N")[..8], Name = name }).OrderBy(d => d.From).ToList() };
     }
 

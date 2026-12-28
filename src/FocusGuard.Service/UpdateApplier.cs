@@ -125,7 +125,7 @@ public static class UpdateApplier
     {
         var text = $"The update to version {LimiterRuntime.AppVersion} didn't install. " + (why is UpdateFiles.BlockedException blocked
             ? $"Another program, perhaps security software, stopped {string.Join(", ", blocked.Files.Take(3).Select(Path.GetFileName))} from being replaced."
-            : "FocusGuard didn't stop or start in time.") + " To try again, press Check for updates on the About page.";
+            : "FocusCollie didn't stop or start in time.") + " To try again, press Check for updates on the About page.";
         var note = Path.Combine(updatesDir, FailedNoteFile);
         try { if (!File.Exists(note)) File.WriteAllText(note, text); } // The first reason is the one that matters.
         catch (Exception ex) { Log($"Could not leave a note about it: {ex.Message}"); }
@@ -230,7 +230,7 @@ public static class UpdateApplier
         Thread.Sleep(TimeSpan.FromSeconds(10));
         using var enforcer = new ServiceController(ServiceRoles.EnforcerServiceName);
         if (enforcer.Status != ServiceControllerStatus.Running)
-            throw new InvalidOperationException("FocusGuard stopped soon after starting");
+            throw new InvalidOperationException("FocusCollie stopped soon after starting");
     }
 
     /// <summary>
@@ -289,13 +289,15 @@ public static class UpdateApplier
         }
     }
 
-    /// <summary>Keeps the version shown in Settings > Apps in step.</summary>
+    /// <summary>Keeps the name and version shown in Settings > Apps in step.</summary>
     private static void UpdateAppsListVersion()
     {
         try
         {
             using var key = Microsoft.Win32.Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\FocusGuard", writable: true);
             key?.SetValue("DisplayVersion", LimiterRuntime.AppVersion);
+            key?.SetValue("DisplayName", "FocusCollie");
+            key?.SetValue("Publisher", "FocusCollie");
         }
         catch (Exception ex)
         {

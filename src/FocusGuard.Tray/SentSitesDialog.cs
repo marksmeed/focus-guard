@@ -8,7 +8,7 @@ internal sealed class SentSitesDialog : StyledDialog
     private const int ListWidth = 560, Inner = ListWidth - 48;
 
     public SentSitesDialog(IReadOnlyList<SentSite> sent)
-        : base("FocusGuard", "Names that were sent", Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight, ListWidth)
+        : base("FocusCollie", "Names that were sent", Theme.Glyph.Globe, Theme.Accent, Theme.AccentLight, ListWidth)
     {
         StartPosition = FormStartPosition.CenterParent;
         var about = Theme.Label("Only these names were sent, one at a time. Nothing said whose PC it was. Each stays on this list for 60 days.", Theme.Body, Theme.TextSecondary);

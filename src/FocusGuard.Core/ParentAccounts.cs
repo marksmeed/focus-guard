@@ -202,7 +202,7 @@ public static class ParentAccounts
         if (administrators.Any(a => IsWorkAccount(a.Sid))) return WorkPc;
         var (children, _) = Sort(config, administrators);
         if (children.FirstOrDefault(c => IsBuiltIn(c.Sid)) is { } own) return $"{own.Name} is Windows' own administrator account, which can't be made an ordinary one.";
-        return children.Count == 0 ? "The accounts FocusGuard limits are already ordinary ones, so there is nothing to change." : null;
+        return children.Count == 0 ? "The accounts FocusCollie limits are already ordinary ones, so there is nothing to change." : null;
     }
 
     /// <summary>
@@ -369,11 +369,11 @@ public static class ParentAccounts
         else if (administrators.All(a => a.Sid != account.Sid)) news.Add(new("lowered", $"The parent account {account.Name} is no longer an administrator. Choosing a new password for it on your phone puts that right."));
         if (now is not null && (now.PasswordSetAt - account.PasswordSetAt).Duration() > TimeSpan.FromSeconds(10))
         {
-            news.Add(new("password", $"The password of the parent account {account.Name} was changed in Windows, not with FocusGuard. If that wasn't you, choose a new one on your phone."));
+            news.Add(new("password", $"The password of the parent account {account.Name} was changed in Windows, not with FocusCollie. If that wasn't you, choose a new one on your phone."));
             account = account with { PasswordSetAt = now.PasswordSetAt };
         }
         foreach (var child in account.Children.Where(c => administrators.Any(a => a.Sid == c.Sid)))
-            news.Add(new($"child {child.Sid}", $"{child.Name} is an administrator again, so that account can change FocusGuard and Windows' settings."));
+            news.Add(new($"child {child.Sid}", $"{child.Name} is an administrator again, so that account can change FocusCollie and Windows' settings."));
         var known = account.Administrators.Concat(account.Children.Select(c => c.Sid)).ToHashSet();
         var added = administrators.Where(a => !known.Contains(a.Sid)).ToList();
         foreach (var a in added) news.Add(new($"new {a.Sid}", $"{a.Name} is now an administrator of this PC. If you didn't do that, check the accounts in Windows Settings."));

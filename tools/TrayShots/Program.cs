@@ -67,6 +67,21 @@ internal static class Program
         form.Size = form.MinimumSize;
         SaveWhole("now-changes-narrow");
         form.Size = size;
+        // For the website: blocking on, the usual groups, a parent email set (so no tip), the version being built.
+        var built = typeof(ParentForm).Assembly.GetName().Version!;
+        form.ShowStatus(status with
+        {
+            AppVersion = built.Revision > 0 ? built.ToString(4) : built.ToString(3), ParentEmailMasked = "m•••@example.com",
+            ClosedToday = 3, AskedToday = 1, Groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups, UsedToday = new() { ["games"] = 1800 },
+        });
+        typeof(ParentForm).GetMethod("ShowMessage", BindingFlags.Instance | BindingFlags.NonPublic, new[] { typeof(bool), typeof(string) })!.Invoke(form, new object?[] { true, null });
+        var scale = form.DeviceDpi / 96f;
+        foreach (var (name, height) in new[] { ("now-website", 572), ("now-website-tall", 704) })
+        {
+            form.Size = new Size((int)(900 * scale), (int)(height * scale));
+            SaveWindow(name, form, check: false);
+        }
+        form.Size = size;
         form.ShowStatus(status);
         // Locked by a parent, with a long phone name, and the PIN box while the PIN is turned off.
         form.ShowStatus(status with { ParentLock = new ParentLock(DateTimeOffset.Now.AddDays(-1), "Alexandrina-Maximiliana’s iPhone"), PcAllowed = false });
@@ -129,7 +144,7 @@ internal static class Program
         };
         items.AddRange(new[] { "Capture", "Notes", "Scanner" }.Select(n => Item("Example " + n, "Example Audio Ltd", ProgramGuide.UnknownText, Advice.YouChoose, known: false)));
         items.Add(Item("Example Tool", "x", ProgramGuide.UnknownText, Advice.YouChoose, known: false) with { Company = null, Send = null });
-        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusGuard’s website rules don’t work in it.", Advice.YouChoose));
+        items.Add(Item("Mozilla Firefox", "Mozilla Corporation", "A web browser. FocusCollie’s website rules don’t work in it.", Advice.YouChoose));
         items.Add(Item("Example Data Collector", "Example Audio Ltd", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, Again = true });
         items.Add(Item("Device Platform", "HP Inc.", ProgramGuide.NotFoundOutText, Advice.YouChoose, known: false) with { Known = true, Answered = true, Sent = true, PcMaker = "HP", StaysOpen = true });
         // Less than a day ago, so that where each name waits a day, some still do.
@@ -311,7 +326,7 @@ internal static class Program
             SaveWindow(name, form, check: false);
         }
         form.Size = size;
-        using (var notRight = new ReportDialog("FocusGuard 0.9.0, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusGuard said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
+        using (var notRight = new ReportDialog("FocusCollie 0.9.0, Windows 10.0.26100.0\nNot right? A parent thinks a suggestion is wrong.\n\nProgram: Sound Helper\nSigned by: Example Audio Ltd\nWhat FocusCollie said: We don’t know this one yet.\nWhat it suggested: You choose\n", "1234", "Sound Helper"))
         {
             notRight.Show();
             SaveWindow("not-right", notRight);
@@ -564,7 +579,7 @@ internal static class Program
                 SaveWindow($"day-reward-{name}{(wide ? "-wide" : "")}", childs, check: false);
                 Check($"day-reward-{name}", (Control)typeof(DayWindow).GetField("_reward", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(childs)!);
             }
-        using (var report = new ReportDialog("FocusGuard 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
+        using (var report = new ReportDialog("FocusCollie 0.7.1, Windows 10.0.26100.0\nReport made 22 December 2026 10:00\nBlocking is on. Apps on no list are blocked.\n\nPrograms closed in the last 30 days: 1\n\nsndhelper.exe (Sound helper)\n  C:\\Program Files\\Sound Maker\\sndhelper.exe\n  Signed by: Sound Maker Ltd\n  Closed 14 times, last on 22 December 2026 09:12. Now: on no list.\n", "1234"))
         {
             report.Show();
             Application.DoEvents();
