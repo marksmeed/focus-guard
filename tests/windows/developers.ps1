@@ -45,11 +45,17 @@ Copy-Item installer/*.ps1, installer/*.cmd $out
 $service = "$out\FocusGuard.Service.exe"
 
 $apps = Join-Path $env:ProgramFiles 'FgDevelopers'
-$paint = "$apps\paintpal.exe"; $other = "$apps\other.exe"
+$paint = "$apps\paintpal.exe"; $early = "$apps\early.exe"; $late = "$apps\late.exe"
 New-Item -ItemType Directory -Force $apps | Out-Null
-foreach ($file in $paint, $other) { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') $file }
+foreach ($file in $paint, $early, $late) { Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') $file }
 Set-AuthenticodeSignature $paint -Certificate $made -HashAlgorithm SHA256 | Out-Null
-$result = & $service check-app $paint
+# A file that was changed a moment ago may not be readable at once.
+for ($i = 1; $i -le 10; $i++) {
+    $result = & $service check-app $paint
+    if ($result -match '^publisher=.*Test Person') { break }
+    Start-Sleep -Seconds 2
+}
+Write-Host "NOTE  Windows says $((Get-AuthenticodeSignature $paint).Status), look number $i"
 Check 'the test program counts as signed by its developer' ([bool]($result -match '^publisher=.*Test Person')) ($result -join ' ')
 
 '4821' | & $service configure --pin - --enabled --send-unknown no
@@ -69,6 +75,7 @@ $config.rules = @($config.rules) + [pscustomobject]@{ id = 'test-machine'; name 
 $config | ConvertTo-Json -Depth 20 | Set-Content "$data\config.json" -Encoding UTF8
 
 $before = Start-Process $paint -ArgumentList '-n 1500 127.0.0.1' -PassThru -WindowStyle Hidden
+$unlisted = Start-Process $early -ArgumentList '-n 1500 127.0.0.1' -PassThru -WindowStyle Hidden
 Push-Location $out
 .\install.ps1 -Pin 4821
 Pop-Location
@@ -79,16 +86,17 @@ Check 'and Activity names FocusCollie' ($notes[0].detail -like 'FocusCollie now 
 $gone = @(Wait-Notes '*choosing again')
 Check 'a rule whose program is gone needs choosing again' ($gone.Count -eq 1 -and $gone[0].itemName -eq 'Note Pal needs choosing again') ($gone | ConvertTo-Json -Compress)
 
-# Blocking has started once an unlisted program is closed.
-$closed = $null
-for ($i = 0; $i -lt 60 -and -not $closed; $i++) {
-    if (-not $unlisted -or $unlisted.HasExited) {
-        try { $unlisted = Start-Process $other -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden } catch { Write-Host "NOTE  $_" }
-    }
+# Blocking starts once the running programs have been checked: an unlisted one then waits for a parent, and one that is
+# opened later is closed.
+$row = $null
+for ($i = 0; $i -lt 60 -and -not $row.unchecked; $i++) {
     Start-Sleep -Seconds 5
-    try { $closed = (Send @{ command = 'status' }).status.recentBlocks | Where-Object { $_.itemName -eq 'other' } } catch { Write-Host "NOTE  $_" }
+    try { $row = (Send @{ command = 'whatWeFound' }).status.seenApps | Where-Object { $_.path -eq $early } } catch { Write-Host "NOTE  $_" }
 }
-Check 'blocking is on: an unlisted program is closed' ([bool]$closed) "after $($i * 5) s"
+Check 'the running programs have been checked' ([bool]$row.unchecked) "after $($i * 5) s: $($row | ConvertTo-Json -Compress)"
+$closed = Start-Process $late -ArgumentList '-n 600 127.0.0.1' -PassThru -WindowStyle Hidden
+for ($i = 0; $i -lt 90 -and -not $closed.HasExited; $i++) { Start-Sleep -Seconds 1 }
+Check 'blocking is on: an unlisted program is closed' $closed.HasExited "after $i s"
 $after = $null
 try { $after = Start-Process $paint -ArgumentList '-n 1500 127.0.0.1' -PassThru -WindowStyle Hidden } catch { Write-Host "NOTE  $_" }
 Start-Sleep -Seconds 20 # Several looks at what is running.
@@ -108,7 +116,7 @@ Check 'the next start says nothing more' ($notes.Count -eq 1 -and $gone.Count -e
 Push-Location $out
 .\uninstall.ps1 -Pin 4821
 Pop-Location
-$before, $after, $unlisted | Where-Object { $_ -and -not $_.HasExited } | Stop-Process -Force -ErrorAction SilentlyContinue
+$before, $after, $unlisted, $closed | Where-Object { $_ -and -not $_.HasExited } | Stop-Process -Force -ErrorAction SilentlyContinue
 $root.Open('ReadWrite'); $root.Remove($made); $root.Close()
 Remove-Item "Cert:\LocalMachine\My\$($made.Thumbprint)" -ErrorAction SilentlyContinue
 
