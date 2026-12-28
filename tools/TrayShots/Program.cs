@@ -67,6 +67,19 @@ internal static class Program
         form.Size = form.MinimumSize;
         SaveWhole("now-changes-narrow");
         form.Size = size;
+        // For the website: blocking on, the usual groups, a parent email set (so no tip), the version being built.
+        var built = typeof(ParentForm).Assembly.GetName().Version!;
+        form.ShowStatus(status with
+        {
+            AppVersion = built.Revision > 0 ? built.ToString(4) : built.ToString(3), ParentEmailMasked = "m•••@example.com",
+            ClosedToday = 3, AskedToday = 1, Groups = AppGroups.AddUtilities(AppGroups.Ensure(new LimiterConfig())).Groups, UsedToday = new() { ["games"] = 1800 },
+        });
+        foreach (var (name, height) in new[] { ("now-website", 572), ("now-website-tall", 704) })
+        {
+            form.Size = new Size(900, height);
+            SaveWindow(name, form, check: false);
+        }
+        form.Size = size;
         form.ShowStatus(status);
         // Locked by a parent, with a long phone name, and the PIN box while the PIN is turned off.
         form.ShowStatus(status with { ParentLock = new ParentLock(DateTimeOffset.Now.AddDays(-1), "Alexandrina-Maximiliana’s iPhone"), PcAllowed = false });
