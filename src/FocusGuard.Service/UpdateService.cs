@@ -436,7 +436,7 @@ public sealed class UpdateService : BackgroundService
             // The installer didn't start, or did nothing: don't leave blocking paused.
             _runtime.UpdateState(s => s with { MaintenanceUntil = null });
             _runtime.UpdatingTo = null;
-            _runtime.Alert("update-blocked", "FocusCollie", $"The update to version {manifest.Version} couldn't install. {_runtime.MayBlock} may be stopping it: check its rules for FocusCollie, or install the update with Setup from focusguard.uk.", TimeSpan.FromDays(1));
+            _runtime.Alert("update-blocked", "FocusCollie", $"The update to version {manifest.Version} couldn't install. {_runtime.MayBlock} may be stopping it: check its rules for FocusCollie, or install the update with Setup from focuscollie.uk.", TimeSpan.FromDays(1));
             throw;
         }
     }
