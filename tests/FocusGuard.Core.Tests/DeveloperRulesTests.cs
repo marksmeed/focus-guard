@@ -76,7 +76,8 @@ public class DeveloperRulesTests
     [Fact]
     public void AnOlderRuleIsTiedToThePersonOnce()
     {
-        var (config, names) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), p => p == Tool ? Jane : null);
+        var (config, names, toChoose) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), p => p == Tool ? Jane : null);
+        Assert.Empty(toChoose);
         Assert.Equal(new[] { "Paint Pal" }, names);
         Assert.Equal(new[] { "O=Open Source Developer Jane Smith" }, Assert.Single(config.Rules).SignedBy);
         Assert.True(Opens(config, Jane));
@@ -89,25 +90,43 @@ public class DeveloperRulesTests
     [Fact]
     public void AnOlderRuleWithoutItsProgramWaitsForTheParent()
     {
-        var (config, names) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => null);
+        // Gone, or its signature can't be read.
+        var (config, names, toChoose) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => null);
         Assert.Empty(names);
+        Assert.Equal(new[] { "Paint Pal" }, toChoose);
         Assert.False(Opens(config, Jane));
         // It happens only once.
         config = DeveloperRules.Tie(config, new[] { Tool }, _ => Sam).Config;
         Assert.False(Opens(config, Sam));
-        // Until the parent chooses it again.
+        // Until the parent chooses it again, in the place it already has.
+        Assert.Equal(Group.Always, Assert.Single(config.Rules).Group);
         config = ProgramGuide.Accept(config, new[] { new FoundChoice(Tool, Group.Always) }, _ => null, _ => Jane, AppCategories.BuiltIn, _ => null);
         Assert.True(Opens(config, Jane));
         Assert.False(Opens(config, Sam));
+        Assert.Single(config.Rules, r => r.ExeNames.Contains("paintpal.exe"));
+    }
+
+    [Fact]
+    public void TheParentIsToldWhatToChooseAgain()
+    {
+        var one = OwnChanges.ToChooseAgain(new[] { "Paint Pal" }, DateTimeOffset.Now);
+        Assert.Equal("Paint Pal needs choosing again", one.ItemName);
+        Assert.Contains("so it's closed for now", one.Detail);
+        var two = OwnChanges.ToChooseAgain(new[] { "Paint Pal", "Acme Notes" }, DateTimeOffset.Now);
+        Assert.Equal("Acme Notes and Paint Pal need choosing again", two.ItemName);
+        Assert.Contains("so they're closed for now", two.Detail);
+        Assert.True(OwnChanges.IsOne(one));
     }
 
     [Fact]
     public void AnotherCompanysProgramOrCopiesByTwoPeopleTieNothing()
     {
-        Assert.Empty(DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => "CN=Acme Ltd, O=Acme Ltd, C=GB").Names);
+        Assert.Equal(new[] { "Paint Pal" }, DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => "CN=Acme Ltd, O=Acme Ltd, C=GB").ToChoose);
         const string first = @"C:\Users\Sam\AppData\Local\Paint Pal\app-1\paintpal.exe", second = @"C:\Users\Sam\AppData\Local\Paint Pal\app-2\paintpal.exe";
         var config = Old(@"\AppData\Local\Paint Pal\");
-        Assert.Empty(DeveloperRules.Tie(config, new[] { first, second }, p => p == first ? Jane : Sam).Names);
+        var (_, names, toChoose) = DeveloperRules.Tie(config, new[] { first, second }, p => p == first ? Jane : Sam);
+        Assert.Empty(names);
+        Assert.Equal(new[] { "Paint Pal" }, toChoose);
         Assert.True(Opens(DeveloperRules.Tie(config, new[] { first, second }, _ => Jane).Config, Jane, path: first));
     }
 

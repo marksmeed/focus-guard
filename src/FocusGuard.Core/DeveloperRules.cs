@@ -11,23 +11,26 @@ public static class DeveloperRules
 
     /// <summary>
     /// The settings with those rules changed, and the names of the programs. A rule stays as it is, and so matches nothing, when
-    /// its program is gone, isn't validly signed by an individual developer, or has copies by more than one.
+    /// its program is gone, isn't validly signed by an individual developer, or has copies by more than one. A parent has to
+    /// choose those again.
     /// </summary>
     /// <param name="seen">Programs seen on this PC, for rules whose folder isn't written out in full.</param>
     /// <param name="publisherOf">The signer's certificate subject for a program, or null when it isn't there or isn't validly signed.</param>
-    public static (LimiterConfig Config, List<string> Names) Tie(LimiterConfig config, IReadOnlyCollection<string> seen, Func<string, string?> publisherOf)
+    public static (LimiterConfig Config, List<string> Names, List<string> ToChoose) Tie(LimiterConfig config, IReadOnlyCollection<string> seen, Func<string, string?> publisherOf)
     {
-        var names = new List<string>();
-        if (!IsDue(config)) return (config, names);
+        var (names, toChoose) = (new List<string>(), new List<string>());
+        if (!IsDue(config)) return (config, names, toChoose);
         Rule Tied(Rule rule)
         {
             if (rule.Replaced is { } before) rule = rule with { Replaced = Tied(before) };
-            if (!IsShared(rule) || DeveloperOf(rule, seen, publisherOf) is not { } developer) return rule;
-            names.Add(rule.Name);
+            if (!IsShared(rule)) return rule;
+            var developer = DeveloperOf(rule, seen, publisherOf);
+            (developer is null ? toChoose : names).Add(rule.Name);
+            if (developer is null) return rule;
             return rule with { SignedBy = WithoutShared(rule.SignedBy).Append(Company + developer).ToList() };
         }
         var rules = config.Rules.Select(Tied).ToList();
-        return (config with { Rules = rules, DevelopersTold = true }, names.Distinct(StringComparer.OrdinalIgnoreCase).ToList());
+        return (config with { Rules = rules, DevelopersTold = true }, names, toChoose);
     }
 
     /// <summary>The makers on a rule, without the organisation that individual developers share.</summary>

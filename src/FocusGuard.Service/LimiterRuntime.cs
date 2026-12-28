@@ -1461,9 +1461,10 @@ public sealed class LimiterRuntime
         if (!_owner || !DeveloperRules.IsDue(config)) return;
         // The first time outside the lock, because it reads whole files. After that their signers are remembered.
         DeveloperRules.Tie(config, seen, ProgramFiles.Publisher);
-        var names = new List<string>();
-        UpdateConfig(c => { (c, names) = DeveloperRules.Tie(c, seen, ProgramFiles.Publisher); return c; });
+        var (names, toChoose) = (new List<string>(), new List<string>());
+        UpdateConfig(c => { (c, names, toChoose) = DeveloperRules.Tie(c, seen, ProgramFiles.Publisher); return c; });
         if (names.Count > 0) RecordActivity(OwnChanges.TiedToDeveloper(names, TrustedClock.Now));
+        if (toChoose.Count > 0) RecordActivity(OwnChanges.ToChooseAgain(toChoose, TrustedClock.Now));
     }
 
     private string NameOf(string path) => FindSeen(path)?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(path);

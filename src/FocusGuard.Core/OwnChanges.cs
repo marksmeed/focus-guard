@@ -103,6 +103,15 @@ public static class OwnChanges
         new(now, ActivityType.Changed, $"Checked who made {StartupApps.Names(names)}",
             "FocusGuard now goes by the developer's own name. Nothing else has changed");
 
+    /// <summary>For programs whose rule couldn't be moved over to the developer's own name, so they are closed.</summary>
+    public static ActivityEntry ToChooseAgain(IReadOnlyCollection<string> names, DateTimeOffset now)
+    {
+        var several = names.Distinct(StringComparer.CurrentCultureIgnoreCase).Count() > 1;
+        return new(now, ActivityType.Changed, $"{StartupApps.Names(names)} {(several ? "need" : "needs")} choosing again",
+            several ? "FocusGuard couldn't check who made them, so they're closed for now. To allow them, choose their places again on the Apps page"
+                : "FocusGuard couldn't check who made it, so it's closed for now. To allow it, choose its place again on the Apps page");
+    }
+
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>
     public static ActivityEntry? NewVersion(string? before, string running, DateTimeOffset now) =>
         before == running ? null
