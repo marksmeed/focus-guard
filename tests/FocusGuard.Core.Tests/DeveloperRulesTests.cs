@@ -130,6 +130,47 @@ public class DeveloperRulesTests
         Assert.True(Opens(DeveloperRules.Tie(config, new[] { first, second }, _ => Jane).Config, Jane, path: first));
     }
 
+    [Theory]
+    [InlineData(1, 0, true)]
+    [InlineData(2, 1, true)]
+    [InlineData(3, 2, true)]
+    [InlineData(4, 2, false)]
+    public void AProgramWithoutASignerIsLookedAtAgain(int readable, int waits, bool tied)
+    {
+        // As the service has it: an answer is remembered until it is dropped.
+        var remembered = new Dictionary<string, string?>();
+        var (reads, waited) = (0, 0);
+        string? Publisher(string path) => remembered.TryGetValue(path, out var known) ? known : remembered[path] = ++reads >= readable ? Jane : null;
+        var old = Old(@"C:\Program Files\Paint Pal\");
+        DeveloperRules.LookAgain(old, new[] { Tool }, Publisher, _ => true, p => remembered.Remove(p), () => waited++);
+        var (config, names, toChoose) = DeveloperRules.Tie(old, new[] { Tool }, Publisher);
+        Assert.Equal(waits, waited);
+        Assert.Equal(Math.Min(readable, DeveloperRules.Looks), reads);
+        Assert.Equal(new[] { "Paint Pal" }, tied ? names : toChoose);
+        Assert.Equal(tied, Opens(config, Jane));
+        Assert.False(DeveloperRules.IsDue(config));
+    }
+
+    [Fact]
+    public void OnlyAProgramThatIsThereWithoutASignerIsWaitedFor()
+    {
+        int Waits(LimiterConfig config, Func<string, string?> publisherOf, bool there = true)
+        {
+            var waited = 0;
+            DeveloperRules.LookAgain(config, new[] { Tool }, publisherOf, _ => there, _ => { }, () => waited++);
+            return waited;
+        }
+        var old = Old(@"C:\Program Files\Paint Pal\");
+        Assert.Equal(0, Waits(old, _ => null, there: false));
+        Assert.Equal(0, Waits(old, _ => "CN=Acme Ltd, O=Acme Ltd, C=GB"));
+        Assert.Equal(0, Waits(old with { DevelopersTold = true }, _ => null));
+        // All rules wait together, also one that another took the place of.
+        var rule = Assert.Single(old.Rules);
+        var more = old with { Rules = new() { rule, rule with { Id = "two", ExeNames = new() { "two.exe" } }, new Rule { Id = "three", Name = "Three", Replaced = rule with { ExeNames = new() { "three.exe" } } } } };
+        Assert.Equal(2, Waits(more, _ => null));
+        Assert.Equal(2, Waits(old with { Rules = new() { more.Rules[^1] } }, _ => null));
+    }
+
     [Fact]
     public void WhatIsSentStaysTheSame()
     {

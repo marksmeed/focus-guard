@@ -1459,6 +1459,7 @@ public sealed class LimiterRuntime
         List<string> seen;
         lock (_gate) (config, seen) = (_config, _seen.Snapshot().Select(a => a.Path).ToList());
         if (!_owner || !DeveloperRules.IsDue(config)) return;
+        DeveloperRules.LookAgain(config, seen, ProgramFiles.Publisher, File.Exists, ProgramFiles.Forget, () => Thread.Sleep(2000));
         // The first time outside the lock, because it reads whole files. After that their signers are remembered.
         DeveloperRules.Tie(config, seen, ProgramFiles.Publisher);
         var (names, toChoose) = (new List<string>(), new List<string>());
