@@ -233,7 +233,7 @@ public static class RuleEditor
                 Group = group, GroupId = groupId, AutoSorted = false, FollowsAiHelpers = false, Replaced = null, Unchecked = false, Sha256 = null,
                 // One that is left open is tied to its maker; a block or set times cover every copy in the folder. A starter app
                 // gets its makers back when it is allowed again.
-                SignedBy = !AppGroups.IsAlways(config, group, groupId) ? new() : DefaultConfig.StarterSigners(rules[index]) ?? rules[index].SignedBy,
+                SignedBy = !AppGroups.IsAlways(config, group, groupId) ? new() : DefaultConfig.StarterSigners(rules[index]) ?? DeveloperRules.WithoutShared(rules[index].SignedBy),
                 // An older rule for the file name only now stands for this copy of it alone.
                 Folders = rules[index].Folders.Count > 0 ? rules[index].Folders : folders,
             };

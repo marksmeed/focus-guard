@@ -1,0 +1,124 @@
+using FocusGuard.Core;
+
+namespace FocusGuard.Core.Tests;
+
+public class DeveloperRulesTests
+{
+    private const string Tool = @"C:\Program Files\Paint Pal\paintpal.exe";
+    private static string By(string name) => $"CN={name}, O=Open Source Developer, L=Leeds, C=GB";
+    private static readonly string Jane = By("Open Source Developer Jane Smith"), Sam = By("Open Source Developer Sam Jones");
+
+    private static LimiterConfig Old(params string[] folders) => new()
+    {
+        Rules = { new Rule { Id = "paint", Name = "Paint Pal", Kind = RuleKind.App, Group = Group.Always, ExeNames = { "paintpal.exe" }, Folders = folders.ToList(), SignedBy = { "O=Open Source Developer" } } },
+    };
+
+    private static bool Opens(LimiterConfig config, string? publisher, string? print = null, string path = Tool) =>
+        new RuleEngine(config, new LimiterState()).MatchApp(new AppInfo(path, publisher, print)) is not null;
+
+    [Fact]
+    public void IndividualDevelopersAreToldApart()
+    {
+        Assert.Equal("Open Source Developer Jane Smith", Signers.Organisation(Jane));
+        Assert.False(Signers.IsBy(Sam, Signers.Organisation(Jane)!));
+        Assert.True(Signers.IsBy(Jane, Signers.Organisation(Jane)!));
+        // One name that starts with the other, either way round.
+        var longer = By("Open Source Developer Jane Smithson");
+        Assert.False(AppFolders.IsSignedBy(longer, "O=" + Signers.Organisation(Jane)));
+        Assert.False(AppFolders.IsSignedBy(Jane, "O=" + Signers.Organisation(longer)));
+        Assert.False(AppFolders.IsSignedBy(Jane, "O=Open Source Developer"));
+        // Capitals in the shared name don't matter.
+        Assert.Equal("Jane Smith", Signers.Organisation("CN=Jane Smith, O=OPEN SOURCE DEVELOPER, C=GB"));
+    }
+
+    [Fact]
+    public void ANameWithACommaIsReadWhole()
+    {
+        var signer = By("\"Open Source Developer, Jane Smith\"");
+        Assert.Equal("Open Source Developer, Jane Smith", Signers.Organisation(signer));
+        Assert.True(AppFolders.IsSignedBy(signer, "O=" + Signers.Organisation(signer)));
+        Assert.False(AppFolders.IsSignedBy(Sam, "O=" + Signers.Organisation(signer)));
+    }
+
+    [Theory]
+    [InlineData("O=Open Source Developer, C=GB")]
+    [InlineData("CN=Jane Smith, CN=Sam Jones, O=Open Source Developer, C=GB")]
+    [InlineData("CN=Open Source Developer, O=Open Source Developer, C=GB")]
+    public void OneWithoutASingleNameIsKnownByItsFile(string signer)
+    {
+        Assert.Null(Signers.Organisation(signer));
+        var print = new string('a', 64);
+        LimiterConfig Put(string publisher) => ProgramGuide.Accept(new LimiterConfig(), new[] { new FoundChoice(Tool, Group.Always) }, _ => "Paint Pal", _ => publisher, AppCategories.BuiltIn, _ => print);
+        var config = Put(signer);
+        Assert.True(Opens(config, signer, print));
+        Assert.False(Opens(config, signer, new string('b', 64)));
+        // With a name, an update by the same person stays open.
+        Assert.True(Opens(Put(Jane), Jane, new string('b', 64)));
+        Assert.False(Opens(Put(Jane), Sam, print));
+        var checkedFirst = RunningScan.LeaveOpen(new LimiterConfig(), new[] { new FoundProgram(Tool, "Paint Pal", signer, print) }).Config;
+        Assert.Equal(print, Assert.Single(checkedFirst.Rules).Sha256);
+    }
+
+    [Fact]
+    public void AnOrdinaryCompanyIsUnchanged()
+    {
+        const string signer = "CN=Acme Signing, O=Acme Ltd, C=GB";
+        Assert.Equal("Acme Ltd", Signers.Organisation(signer));
+        Assert.Equal("Acme Ltd", Signers.CompanyText(signer));
+        Assert.False(Signers.IsDeveloper(signer));
+        Assert.Equal("Open Source Developers Ltd", Signers.Organisation("CN=Jane Smith, O=Open Source Developers Ltd, C=GB"));
+        var config = new LimiterConfig { Rules = { new Rule { Id = "acme", Kind = RuleKind.App, ExeNames = { "acme.exe" }, SignedBy = { "O=Acme Ltd" } } } };
+        Assert.False(DeveloperRules.IsDue(config));
+        Assert.Same(config, DeveloperRules.Tie(config, Array.Empty<string>(), _ => Jane).Config);
+        Assert.DoesNotContain("DevelopersTold", Store.ToJson(config), StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void AnOlderRuleIsTiedToThePersonOnce()
+    {
+        var (config, names) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), p => p == Tool ? Jane : null);
+        Assert.Equal(new[] { "Paint Pal" }, names);
+        Assert.Equal(new[] { "O=Open Source Developer Jane Smith" }, Assert.Single(config.Rules).SignedBy);
+        Assert.True(Opens(config, Jane));
+        Assert.False(Opens(config, Sam));
+        Assert.False(DeveloperRules.IsDue(config));
+        Assert.Same(config, DeveloperRules.Tie(config, Array.Empty<string>(), _ => Sam).Config);
+        Assert.Contains("Paint Pal", OwnChanges.TiedToDeveloper(names, DateTimeOffset.Now).ItemName);
+    }
+
+    [Fact]
+    public void AnOlderRuleWithoutItsProgramStaysClosedForGood()
+    {
+        var (config, names) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => null);
+        Assert.Empty(names);
+        Assert.False(Opens(config, Jane));
+        // A file put there later isn't taken for the one the parent chose.
+        config = DeveloperRules.Tie(config, new[] { Tool }, _ => Sam).Config;
+        Assert.False(Opens(config, Sam));
+        // Until the parent chooses it again.
+        config = ProgramGuide.Accept(config, new[] { new FoundChoice(Tool, Group.Always) }, _ => null, _ => Jane, AppCategories.BuiltIn, _ => null);
+        Assert.True(Opens(config, Jane));
+        Assert.False(Opens(config, Sam));
+    }
+
+    [Fact]
+    public void AnotherCompanysProgramOrCopiesByTwoPeopleTieNothing()
+    {
+        Assert.Empty(DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => "CN=Acme Ltd, O=Acme Ltd, C=GB").Names);
+        const string first = @"C:\Users\Sam\AppData\Local\Paint Pal\app-1\paintpal.exe", second = @"C:\Users\Sam\AppData\Local\Paint Pal\app-2\paintpal.exe";
+        var config = Old(@"\AppData\Local\Paint Pal\");
+        Assert.Empty(DeveloperRules.Tie(config, new[] { first, second }, p => p == first ? Jane : Sam).Names);
+        Assert.True(Opens(DeveloperRules.Tie(config, new[] { first, second }, _ => Jane).Config, Jane, path: first));
+    }
+
+    [Fact]
+    public void WhatIsSentStaysTheSame()
+    {
+        var folders = new SystemFolders(@"C:\Windows", @"C:\Program Files\FocusGuard");
+        var sent = UnknownPrograms.From(Tool, "Paint Pal", Jane, "1.0", new string('a', 64), folders, Array.Empty<string>())!;
+        Assert.Equal("Open Source Developer", sent.Company);
+        Assert.DoesNotContain("Jane", Store.ToJson(sent));
+        Assert.Equal("paint pal|open source developer", UnknownPrograms.Key(sent));
+        Assert.Equal(UnknownPrograms.Key(sent), UnknownPrograms.KeyOf(Tool, "Paint Pal", Jane));
+    }
+}

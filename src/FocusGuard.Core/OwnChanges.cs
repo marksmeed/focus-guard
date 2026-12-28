@@ -98,6 +98,11 @@ public static class OwnChanges
             $"FocusGuard's list now leaves {(several ? "them" : "it")} open{(wereWaiting ? $", so {(several ? "they're" : "it's")} no longer \u201COpen for now\u201D" : "")}");
     }
 
+    /// <summary>For programs whose rule now goes by the developer's own name.</summary>
+    public static ActivityEntry TiedToDeveloper(IReadOnlyCollection<string> names, DateTimeOffset now) =>
+        new(now, ActivityType.Changed, $"Checked who made {StartupApps.Names(names)}",
+            "FocusGuard now tells individual developers apart, so another developer's program can't take its place. Nothing else has changed");
+
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>
     public static ActivityEntry? NewVersion(string? before, string running, DateTimeOffset now) =>
         before == running ? null

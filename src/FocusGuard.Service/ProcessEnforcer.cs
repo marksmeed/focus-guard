@@ -142,6 +142,8 @@ public sealed class ProcessEnforcer : BackgroundService
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         _log.LogInformation("FocusGuard enforcer started");
+        try { _runtime.TellDevelopersApart(); }
+        catch (Exception ex) { _log.LogError(ex, "Could not check who made the programs that are left open"); }
         using var timer = new PeriodicTimer(ScanInterval);
         do
         {

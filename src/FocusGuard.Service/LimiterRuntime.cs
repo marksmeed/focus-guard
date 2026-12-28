@@ -1452,6 +1452,20 @@ public sealed class LimiterRuntime
         RecordActivity(OwnChanges.NowKnown(known.Select(NameOf).ToList(), wereWaiting: true, TrustedClock.Now));
     }
 
+    /// <summary>Once, before anything is closed: ties older rules for individual developers' programs to the person (see <see cref="DeveloperRules"/>).</summary>
+    public void TellDevelopersApart()
+    {
+        LimiterConfig config;
+        List<string> seen;
+        lock (_gate) (config, seen) = (_config, _seen.Snapshot().Select(a => a.Path).ToList());
+        if (!_owner || !DeveloperRules.IsDue(config)) return;
+        // The first time outside the lock, because it reads whole files. After that their signers are remembered.
+        DeveloperRules.Tie(config, seen, ProgramFiles.Publisher);
+        var names = new List<string>();
+        UpdateConfig(c => { (c, names) = DeveloperRules.Tie(c, seen, ProgramFiles.Publisher); return c; });
+        if (names.Count > 0) RecordActivity(OwnChanges.TiedToDeveloper(names, TrustedClock.Now));
+    }
+
     private string NameOf(string path) => FindSeen(path)?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(path);
 
     /// <summary>Programs on no parent's list that stay open because FocusGuard's own list knows them.</summary>
@@ -1939,7 +1953,7 @@ public sealed class LimiterRuntime
                 Path = app.Path, What = known.What,
                 // One whose own file gives no name is listed by its file name. Windows may show a better one.
                 Name = known.Name == Path.GetFileNameWithoutExtension(app.Path) ? ProgramFiles.ShownName(app.Path) ?? known.Name : known.Name,
-                Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                Company = Signers.CompanyText(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 PcMaker = PcMaker.Of(ProgramFiles.PcManufacturer, facts.Publisher),
                 StillLooking = looking,
                 Answered = known.Known && key is not null && sent.Contains(key),

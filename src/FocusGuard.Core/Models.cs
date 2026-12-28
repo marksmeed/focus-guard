@@ -209,6 +209,9 @@ public sealed record LimiterConfig
     /// <summary>True once the running programs have been checked (see <see cref="RunningScan"/>), which happens by itself only once.</summary>
     public bool ProgramsChecked { get; init; }
 
+    /// <summary>True once rules for individual developers' programs have been tied to the person (see <see cref="DeveloperRules"/>), which happens only once.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool DevelopersTold { get; init; }
+
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
     /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>
     public List<string> EnforcedUsers { get; init; } = new();

@@ -214,7 +214,9 @@ public static class ProgramGuide
     /// so another program put in its place isn't left open too. A tool that comes with helpers is tied to the companies on
     /// <paramref name="list"/>, as when FocusGuard first sorted it.
     /// </summary>
-    public static LimiterConfig Accept(LimiterConfig config, IEnumerable<FoundChoice> choices, Func<string, string?> nameOf, Func<string, string?> publisherOf, CategoryList list)
+    /// <param name="printOf">A file's fingerprint. A program by an individual developer whose certificate doesn't name them is tied to it instead.</param>
+    public static LimiterConfig Accept(LimiterConfig config, IEnumerable<FoundChoice> choices, Func<string, string?> nameOf, Func<string, string?> publisherOf, CategoryList list,
+        Func<string, string?>? printOf = null)
     {
         foreach (var choice in choices)
         {
@@ -223,8 +225,9 @@ public static class ProgramGuide
             if (RuleEditor.OwnRule(config.Rules, choice.Path) is not { SignedBy.Count: 0, Sha256: null } rule) continue;
             var signers = rule.WithHelpers ? AppCategories.ToolSigners(list, rule) : null;
             if (signers is null && Signers.Organisation(publisherOf(choice.Path)) is { } company) signers = new() { "O=" + company };
-            if (signers is null) continue;
-            config = config with { Rules = config.Rules.Select(r => r.Id == rule.Id ? r with { SignedBy = signers } : r).ToList() };
+            var print = signers is null && Signers.IsDeveloper(publisherOf(choice.Path)) ? printOf?.Invoke(choice.Path) : null;
+            if (signers is null && print is null) continue;
+            config = config with { Rules = config.Rules.Select(r => r.Id == rule.Id ? r with { SignedBy = signers ?? new(), Sha256 = print } : r).ToList() };
         }
         return config;
     }

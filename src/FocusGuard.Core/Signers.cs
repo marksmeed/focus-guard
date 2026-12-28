@@ -7,19 +7,38 @@ namespace FocusGuard.Core;
 /// <summary>Reads the company out of a code-signing certificate's subject, e.g. "CN=Google LLC, O=Google LLC, C=US".</summary>
 public static class Signers
 {
-    private const string OrganisationOid = "2.5.4.10";
+    private const string OrganisationOid = "2.5.4.10", NameOid = "2.5.4.3";
+
+    /// <summary>What certificates for individual open source developers give as the organisation. Each has the person's own name as the common name.</summary>
+    public const string SharedByDevelopers = "Open Source Developer";
 
     /// <summary>
     /// Subjects and names already worked out. Every running program's signer is compared with a long list of
     /// companies each second, and taking a subject apart is slow. The answer depends on the text alone.
     /// </summary>
-    private static readonly ConcurrentDictionary<string, string?> Organisations = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, (string? Maker, string? Company)> Makers = new(StringComparer.Ordinal);
     private static readonly ConcurrentDictionary<string, string> Plains = new(StringComparer.Ordinal);
     private const int MostKept = 2000;
 
-    /// <summary>The organisation in a certificate subject, or null when there isn't exactly one.</summary>
-    public static string? Organisation(string? subject) =>
-        string.IsNullOrWhiteSpace(subject) ? null : Remembered(Organisations, subject, Read);
+    /// <summary>
+    /// Who made a program: the organisation in a certificate subject, or null when there isn't exactly one. For an individual
+    /// developer it is the certificate's common name, as their organisation is the same for all of them.
+    /// </summary>
+    public static string? Organisation(string? subject) => Of(subject).Maker;
+
+    /// <summary>
+    /// The organisation as the certificate has it, for anything that is sent or shown. An individual developer's own name
+    /// is left out, so never compare makers by this.
+    /// </summary>
+    public static string? CompanyText(string? subject) => Of(subject).Company;
+
+    /// <summary>True when the certificate is one for an individual developer.</summary>
+    public static bool IsDeveloper(string? subject) => IsShared(CompanyText(subject));
+
+    internal static bool IsShared(string? company) => string.Equals(company?.Trim(), SharedByDevelopers, StringComparison.OrdinalIgnoreCase);
+
+    private static (string? Maker, string? Company) Of(string? subject) =>
+        string.IsNullOrWhiteSpace(subject) ? default : Remembered(Makers, subject, Read);
 
     private static T Remembered<T>(ConcurrentDictionary<string, T> kept, string text, Func<string, T> read)
     {
@@ -28,18 +47,20 @@ public static class Signers
         return kept[text] = read(text);
     }
 
-    private static string? Read(string subject)
+    private static (string? Maker, string? Company) Read(string subject)
     {
         try
         {
-            var names = new X500DistinguishedName(subject).EnumerateRelativeDistinguishedNames()
-                .Where(r => !r.HasMultipleElements && r.GetSingleElementType().Value == OrganisationOid)
-                .Select(r => r.GetSingleElementValue()).ToList();
-            return names.Count == 1 ? names[0] : null;
+            var parts = new X500DistinguishedName(subject).EnumerateRelativeDistinguishedNames().Where(r => !r.HasMultipleElements).ToList();
+            string? Only(string oid) => parts.Where(r => r.GetSingleElementType().Value == oid).Select(r => r.GetSingleElementValue()).ToList() is [{ } one] ? one : null;
+            var company = Only(OrganisationOid);
+            // One that gives no name of its own, or only the shared one, can't be told from the others.
+            var maker = !IsShared(company) ? company : Only(NameOid) is { } name && Plain(name).Length > 0 && Plain(name) != Plain(SharedByDevelopers) ? name : null;
+            return (maker, company);
         }
         catch (Exception ex) when (ex is CryptographicException or InvalidOperationException)
         {
-            return null;
+            return default;
         }
     }
 

@@ -939,6 +939,10 @@ public sealed partial class PipeServer : BackgroundService
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
+    /// <summary>The file's fingerprint, only for a program that nothing else tells apart, as it reads the whole file.</summary>
+    private static string? PrintFor(string path, string? publisher) =>
+        Signers.IsDeveloper(publisher) && Signers.Organisation(publisher) is null ? ProgramFiles.Sha256(path) : null;
+
     private IpcResponse AcceptFound(IpcRequest request, DateTimeOffset now)
     {
         // Only programs seen on this PC, once each.
@@ -947,9 +951,10 @@ public sealed partial class PipeServer : BackgroundService
         if (choices.Count == 0) return IpcResponse.Fail("Choose a program first.");
         // Reads signatures, so not inside the change itself, which holds the lock.
         var publishers = choices.ToDictionary(c => c.Path, c => ProgramFiles.Publisher(c.Path), StringComparer.OrdinalIgnoreCase);
+        var prints = choices.ToDictionary(c => c.Path, c => PrintFor(c.Path, publishers[c.Path]), StringComparer.OrdinalIgnoreCase);
         var names = choices.ToDictionary(c => c.Path, c => _runtime.FindSeen(c.Path)?.DisplayName, StringComparer.OrdinalIgnoreCase);
         var list = _runtime.Categories;
-        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list)); }
+        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list, p => prints[p])); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("{Count} programs sorted from What we found", choices.Count);
         return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), UninstallAdvice = UninstallAdvice(), Status = _runtime.BuildStatus(now) };
@@ -1076,7 +1081,8 @@ public sealed partial class PipeServer : BackgroundService
             var displayName = _runtime.FindSeen(request.ExePath)?.DisplayName;
             // Read before the change, which holds the lock. One that is always allowed is tied to the company that signed it.
             var (publisher, list) = (ProgramFiles.Publisher(request.ExePath), _runtime.Categories);
-            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher, list));
+            var print = PrintFor(request.ExePath, publisher);
+            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher, list, _ => print));
         }
         catch (ArgumentException ex)
         {
