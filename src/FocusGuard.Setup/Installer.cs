@@ -54,9 +54,9 @@ internal sealed class InstallOptions
 /// <summary>A reply from the FocusGuard service.</summary>
 internal sealed class ServiceReply
 {
-    public ServiceReply(bool ok, string? error, bool answered = true, bool dropped = false, bool paused = false)
+    public ServiceReply(bool ok, string? error, bool answered = true, bool dropped = false, bool paused = false, bool parentAccount = false)
     {
-        Ok = ok; Error = error; Answered = answered; Dropped = dropped; Paused = paused;
+        Ok = ok; Error = error; Answered = answered; Dropped = dropped; Paused = paused; ParentAccount = parentAccount;
     }
 
     public bool Answered { get; }
@@ -64,6 +64,8 @@ internal sealed class ServiceReply
     public bool Dropped { get; }
     /// <summary>FocusGuard says it is paused. Only a reply to "status" tells.</summary>
     public bool Paused { get; }
+    /// <summary>The parent has a Windows account of their own. Only a reply to "status" tells.</summary>
+    public bool ParentAccount { get; }
     public bool Ok { get; }
     public string? Error { get; }
 }
@@ -671,8 +673,18 @@ internal sealed class Installer
         throw new InvalidOperationException("FocusGuard isn’t answering and couldn’t be started." + Advice);
     }
 
-    public void Uninstall(string pin, bool keepSettings)
+    /// <summary>Whether the child's Windows account was made an ordinary one with FocusGuard. Can take a few seconds.</summary>
+    public static bool HasParentAccount() => Send("status", "").ParentAccount;
+
+    /// <param name="restoreAccounts">Make the child's Windows account an administrator again first, as only the running service knows which it was.</param>
+    public void Uninstall(string pin, bool keepSettings, bool restoreAccounts = false)
     {
+        if (restoreAccounts)
+        {
+            Step("Making your child’s account an administrator again…");
+            var back = Send("undoParentAccount", pin);
+            if (!back.Ok) throw new InvalidOperationException((back.Error ?? "FocusGuard couldn’t change the accounts.") + " Nothing was removed.");
+        }
         Step("Asking FocusGuard to pause so it can be removed…");
         var reply = Send("maintenance", pin, 30);
         if (!reply.Answered)
@@ -1015,7 +1027,7 @@ internal sealed class Installer
             var line = reader.ReadLine() ?? "";
             if (line.Length == 0) return new ServiceReply(false, "No reply from FocusGuard.", dropped: true);
             if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true"))
-                return new ServiceReply(true, null, paused: Regex.IsMatch(line, "\"maintenanceUntil\"\\s*:\\s*\""));
+                return new ServiceReply(true, null, paused: Regex.IsMatch(line, "\"maintenanceUntil\"\\s*:\\s*\""), parentAccount: Regex.IsMatch(line, "\"parentAccountOn\"\\s*:\\s*true"));
             var error = Regex.Match(line, "\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
             return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusGuard.");
         }

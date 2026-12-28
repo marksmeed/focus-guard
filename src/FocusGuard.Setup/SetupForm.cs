@@ -33,6 +33,9 @@ internal sealed class SetupForm : Form
 
     // Welcome (installed): what to do
     private readonly ChoiceCard _doUpdate = new("Update", $"To version {Installer.Version}, keeping settings", "\uE895") { Width = Px(300) };
+    private readonly CheckBox _restoreAccounts = new() { Text = "Make my child’s Windows account an administrator again", AutoSize = true, Font = Ui.Body, Margin = PxPad(2, 4, 0, 0) };
+    /// <summary>The parent has a Windows account of their own, so there is something to put back.</summary>
+    private bool _parentAccount;
     private readonly ChoiceCard _doRemove = new("Remove FocusGuard", "Take it off this PC", "\uE74D") { Width = Px(300) };
     private readonly CheckBox _keepSettings = new() { Text = "Keep my settings and apps list, in case I install it again", AutoSize = true, Checked = true, Font = Ui.Body, Margin = PxPad(2, 4, 0, 0) };
 
@@ -110,9 +113,15 @@ internal sealed class SetupForm : Form
         foreach (var c in new Control[] { _steps, _content, footer }) c.MouseDown += DragWindow;
 
         _doUpdate.Selected = true;
-        _doUpdate.Click += (_, _) => { _doUpdate.Selected = true; _doRemove.Selected = false; _keepSettings.Visible = false; };
-        _doRemove.Click += (_, _) => { _doRemove.Selected = true; _doUpdate.Selected = false; _keepSettings.Visible = true; };
-        _keepSettings.Visible = false;
+        _doUpdate.Click += (_, _) => { _doUpdate.Selected = true; _doRemove.Selected = false; _keepSettings.Visible = _restoreAccounts.Visible = false; };
+        _doRemove.Click += (_, _) => { _doRemove.Selected = true; _doUpdate.Selected = false; _keepSettings.Visible = true; _restoreAccounts.Visible = _parentAccount; };
+        _keepSettings.Visible = _restoreAccounts.Visible = false;
+        if (_state == PcState.Installed)
+            Load += async (_, _) =>
+            {
+                _parentAccount = await Task.Run(Installer.HasParentAccount);
+                if (!IsDisposed) _restoreAccounts.Visible = _parentAccount && _doRemove.Selected;
+            };
 
         BuildAccountCards();
         _pin.Box.TextChanged += (_, _) => CheckPinMatch();
@@ -264,7 +273,7 @@ internal sealed class SetupForm : Form
                 {
                     Title("FocusGuard is already on this PC");
                     Para("Choose what you'd like to do.");
-                    stack.Controls.AddRange(new Control[] { _doUpdate, _doRemove, _keepSettings });
+                    stack.Controls.AddRange(new Control[] { _doUpdate, _doRemove, _keepSettings, _restoreAccounts });
                 }
                 else if (_state == PcState.SettingsKept)
                 {
@@ -716,6 +725,7 @@ internal sealed class SetupForm : Form
         void Add(string text, params string[] starts) => _checklist.Add((new CheckRow(text) { Width = Px(BodyWidth) }, starts));
         if (Removing)
         {
+            if (_parentAccount && _restoreAccounts.Checked) Add("Make your child’s account an administrator", "Making your child");
             Add("Pause FocusGuard", "Asking FocusGuard to pause");
             Add("Stop and remove the two protection services", "Stopping and removing");
             Add("Delete the program files", "Deleting the program files");
@@ -768,11 +778,13 @@ internal sealed class SetupForm : Form
         var state = _state;
         var removing = Removing;
         var keep = _keepSettings.Checked;
+        var restore = _parentAccount && _restoreAccounts.Checked;
+        var parentStays = _parentAccount && !restore;
         try
         {
             await Task.Run(() =>
             {
-                if (state == PcState.Installed && removing) installer.Uninstall(pin, keep);
+                if (state == PcState.Installed && removing) installer.Uninstall(pin, keep, restore);
                 else if (state == PcState.Installed) installer.Update(pin);
                 else installer.Install(options, keepExistingSettings: state == PcState.SettingsKept);
             });
@@ -783,7 +795,7 @@ internal sealed class SetupForm : Form
                     ? CheckRow.State.Failed : CheckRow.State.Done;
             _progress.Value = 100;
             _failed = false;
-            _resultText = removing ? Removed(installer.NotDeleted, installer.SettingsLeft, keep)
+            _resultText = removing ? Removed(installer.NotDeleted, installer.SettingsLeft, keep) + (parentStays ? " Your own Windows account and your child’s ordinary one stay as they are." : "")
                 : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
                 : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
                 : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."

@@ -2,7 +2,7 @@ name: Phone link
 
 on:
   pull_request:
-    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', 'tests/e2e/cut-off.ps1', 'tests/e2e/fake-relay.mjs', '.github/workflows/phone.yml']
+    paths: ['src/**', 'server/**', 'cloudflare/**', 'phone/**', 'tools/**', 'tests/e2e/phone-*', 'tests/e2e/parent-account.*', 'installer/**', 'tests/e2e/cut-off.ps1', 'tests/e2e/fake-relay.mjs', '.github/workflows/phone.yml']
   workflow_dispatch:
     inputs:
       show:
@@ -125,6 +125,33 @@ jobs:
         run: |
           npm install --no-save --prefix tests/e2e playwright-core@1
           tests/e2e/phone-lock.ps1 -Build out/FocusGuard
+
+  # A Windows account for the parent, from making it to uninstalling. ARM has no database for the relay, so no phone there.
+  parent-account:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, more: '' }
+          - { os: windows-11-arm, more: '-NoPhone' }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -p:DefineConstants=DEBUG -o out/FocusGuard # Released versions only talk to focusguard.uk.
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Make a parent account, forget its password, put it back and uninstall
+        shell: pwsh
+        run: |
+          npm install --no-save --prefix tests/e2e playwright-core@1
+          tests/e2e/parent-account.ps1 -Build out/FocusGuard ${{ matrix.more }}
 
   cut-off:
     runs-on: windows-latest

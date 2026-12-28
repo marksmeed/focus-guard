@@ -73,6 +73,11 @@ public sealed class LimiterRuntime
     /// <summary>A new PIN typed with an emailed code, until a parent allows it on a phone.</summary>
     public PinApproval PinApproval { get; } = new();
 
+    /// <summary>A Windows account for the parent, until a parent allows it on a phone.</summary>
+    public AccountApproval AccountApproval { get; } = new();
+    /// <summary>Held while this PC's accounts are changed or looked at, so a look can't fall halfway through a change.</summary>
+    public object AccountsLock { get; } = new();
+
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
@@ -2158,7 +2163,9 @@ public sealed class LimiterRuntime
                 PinResetReady = WaitingPinReset.Current(_config, now)?.IsOver(now) == true,
                 WordSet = _config.MemorableWord is not null,
                 AuthenticatorOn = _config.AuthenticatorSecret is not null,
+                ParentAccountOn = _config.ParentAccount is not null,
                 PinAsk = PinApproval.Current(now),
+                AccountAsk = AccountApproval.Current(now),
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 Lists = ListsInUse(),
                 ListsCheckedAt = ListsCheckedAt,

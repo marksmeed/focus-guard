@@ -337,6 +337,15 @@ public sealed record LimiterConfig
 
     /// <summary>A parent who can't use their phone pressed Forgot PIN, and this is the wait before a code is enough by itself. Null when there is none.</summary>
     public WaitingPinReset? PinReset { get; init; }
+
+    /// <summary>The parent's own Windows account, when they chose to have one (<see cref="ParentAccounts"/>). Null when they didn't.</summary>
+    public ParentAccount? ParentAccount { get; init; }
+
+    /// <summary>When the parent email and the memorable word were last changed. Null when that was before this was kept.</summary>
+    public DateTimeOffset? EmailChangedAt { get; init; }
+    public DateTimeOffset? WordChangedAt { get; init; }
+    /// <summary>When the phone connected first was last removed, at the PC or by another phone. Null when none was.</summary>
+    public DateTimeOffset? FirstPhoneRemovedAt { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
