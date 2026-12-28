@@ -154,7 +154,7 @@ public static class Uninstall
         if (apps.Count == 0 || apps.Any(a => a.ListedAt is not { } listed || now - listed < Unused)) return null;
         var where = others ? "on your child’s account " : "";
         var last = apps.Where(a => a.Starts > 0).Select(a => a.LastSeen).DefaultIfEmpty(DateTimeOffset.MinValue).Max();
-        if (last == DateTimeOffset.MinValue) return $"Not opened {where}since FocusGuard first saw it, on {apps.Min(a => a.ListedAt)!.Value.ToLocalTime():d MMMM}.";
+        if (last == DateTimeOffset.MinValue) return $"Not opened {where}since FocusCollie first saw it, on {apps.Min(a => a.ListedAt)!.Value.ToLocalTime():d MMMM}.";
         return now - last < Unused ? null : $"Not opened {where}for {(int)((now - last).TotalDays / 7)} weeks.";
     }
 
@@ -166,7 +166,7 @@ public static class Uninstall
         if (!offer.Game && offer.After is null) lines.Add("What it has saved for itself, such as its settings, may be deleted.");
         lines.Add(offer.Program.Package is not null ? "Windows removes it from this account, with what the app has saved on this PC."
             : offer.Program.ByLauncher ? "Its game launcher will open and ask you to confirm. If the launcher is blocked just now, allow it first."
-            : "Its own uninstaller will open. Follow its steps, and FocusGuard will check that it has gone.");
+            : "Its own uninstaller will open. Follow its steps, and FocusCollie will check that it has gone.");
         return lines;
     }
 }

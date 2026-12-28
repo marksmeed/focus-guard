@@ -320,7 +320,7 @@ function tappedAlert() {
   const alert = tapped && alerts.find(a => a.at === tapped && a.pc === pc.id);
   if (!alert) return null;
   const about = closedIn(alert);
-  return h('section', { class: 'card warn', 'data-key': 'tapped' }, h('h2', {}, alert.title ?? 'FocusGuard'), alert.body && h('p', {}, alert.body),
+  return h('section', { class: 'card warn', 'data-key': 'tapped' }, h('h2', {}, alert.title ?? 'FocusCollie'), alert.body && h('p', {}, alert.body),
     about.length > 0 && h('button', { class: 'secondary', 'data-key': 'tapped-allow', onclick: () => allowClosed(about) }, about.length === 1 ? `Allow ${inLine(toUnlock(about[0])?.name ?? about[0].name)}…` : 'Allow some of these…'),
     h('p', { class: 'small-print' }, `Notification from ${day(alert.at) === 'Today' ? 'today' : day(alert.at)} at ${time(alert.at)}`));
 }
@@ -340,7 +340,7 @@ async function subscription(renew) {
 async function turnOnAlerts() {
   // Asked first: iPhone only shows the question straight after a tap.
   if (await Notification.requestPermission() !== 'granted') {
-    toast(iPhone ? 'Alerts are off for FocusGuard. Turn them on in Settings, Notifications, FocusGuard.' : 'Alerts are blocked. Allow notifications for this site in your browser’s settings.', true);
+    toast(iPhone ? 'Alerts are off for this app. Turn them on in Settings, Notifications, then tap this app’s name.' : 'Alerts are blocked. Allow notifications for this site in your browser’s settings.', true);
     return false;
   }
   localStorage.alerts = 'on';
@@ -410,7 +410,7 @@ function header() {
   const initial = (child() ?? pcName()).slice(0, 1).toUpperCase();
   const asking = othersAsking().length > 0;
   return h('header', { class: 'top' },
-    h('span', { class: 'brand' }, icon('shield'), 'FocusGuard'),
+    h('span', { class: 'brand' }, h('img', { src: 'icons/shield.svg', alt: '' }), 'FocusCollie'),
     pcs.length > 1
       ? h('button', { class: asking ? 'avatar asking' : 'avatar', 'aria-label': `Showing ${pcName()}. ${asking ? 'Requests are waiting on another PC. ' : ''}Choose a PC`, 'data-key': 'pcs', onclick: choosePc }, initial)
       : h('span', { class: 'avatar', 'aria-hidden': 'true' }, initial));
@@ -480,19 +480,19 @@ const paused = s => !!s.paused && new Date(s.paused.until) > new Date();
 
 // The same mode names and lines as the Now page on the PC.
 function statusOf(s) {
-  if (s.parentLock?.on && paused(s)) return ['amber', 'lock', 'PC not locked yet', s.paused.updating ? `FocusGuard is updating itself on ${pcName()}. It locks as soon as that’s done, in a minute or two.`
-    : `FocusGuard was paused on ${pcName()}, for Setup or to remove it. It locks again at ${time(s.paused.until)}, or now if you press Lock it now.`];
+  if (s.parentLock?.on && paused(s)) return ['amber', 'lock', 'PC not locked yet', s.paused.updating ? `FocusCollie is updating itself on ${pcName()}. It locks as soon as that’s done, in a minute or two.`
+    : `FocusCollie was paused on ${pcName()}, for Setup or to remove it. It locks again at ${time(s.paused.until)}, or now if you press Lock it now.`];
   if (s.parentLock?.on && s.parentLock.until) return ['amber', 'lock', `PC locked until ${opensAt(s.parentLock.opens ?? s.parentLock.until)}`, `Locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}. ${s.parentLock.opens && s.parentLock.opens !== s.parentLock.until ? `Your lock ends at ${opensAt(s.parentLock.until)}, and the hours you set start after that. ` : ''}Your child can see this time on the PC.`];
   if (s.parentLock?.on) return ['amber', 'lock', 'PC locked', `${child() ? `${child()}’s account` : 'Your child’s account'} has been locked since ${day(s.parentLock.at) === 'Today' ? '' : `${day(s.parentLock.at)} `}${time(s.parentLock.at)}, and stays locked until you unlock it. Everything open stays open.`];
   if (!s.enabled) return ['grey', 'shield', 'Blocking is off', 'Every app and website works. Turn it back on in the Parent panel on the PC.'];
   if (pcLocked(s)) return ['amber', 'lock', s.pcHours.opens ? `Account locked until ${opensAt(s.pcHours.opens)}` : 'Account locked', 'Outside the hours you set.'];
   if (s.mode === 'FreeTime') return ['amber', 'unlock', 'Everything allowed', `${s.seriousBlocked ? 'Every app works, and every website except blocked groups such as gambling.' : 'Every app and website works.'} ${endsAt(s.until)}${new Date(s.homeworkTimes?.until ?? 0) > new Date(s.until) ? ` Then homework mode until ${endTime(s.homeworkTimes.until)}.` : ''}`];
-  if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusGuard doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
+  if (s.mode === 'HomeworkMode') return ['green', 'book', 'Homework mode', `${homeworkLine(s)}${s.learning ? ' Apps FocusCollie doesn’t know close too, but ones it knows the PC needs stay open.' : ''} ${endsAt(s.until)}`];
   if (s.unlocks.length === 1) return ['amber', 'unlock', `${s.unlocks[0].name} allowed until ${endTime(s.unlocks[0].until)}`, 'Normal rules for everything else.'];
   if (s.unlocks.length) return ['amber', 'unlock', `${s.unlocks.length} apps have extra time`, s.unlocks.map(u => `${u.name} until ${endTime(u.until)}`).join(', ')];
   if (s.learning?.early) return ['amber', 'shield', 'Ready to start blocking', checkedText(s.learning)];
   if (s.learning?.finished) return ['amber', 'shield', 'Learning has finished', canStart(s) ? 'Unsorted programs are still open, until you start blocking.' : 'Unsorted programs are still open. Press Start blocking in the Parent panel on the PC.'];
-  if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusGuard is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
+  if (s.learning) return ['blue', 'shield', 'Learning mode', `FocusCollie is learning about this PC until ${new Date(s.learning.until).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}. Until then, apps it doesn’t know stay open, except in homework mode. Apps you have blocked or given set times still follow your rules.`];
   return ['teal', 'shield', 'Normal rules', s.closedNow ? normalLine(s.closedNow) : 'Your rules are in force.'];
 }
 
@@ -562,7 +562,7 @@ function home() {
     accountAsk(s),
     accountReset(s),
     s.changes?.count > 0 && h('button', { class: 'ask', 'data-key': 'changes', onclick: showChanges }, icon('settings'),
-      h('span', {}, s.changes.count === 1 ? 'FocusGuard made a change' : `FocusGuard made ${s.changes.count} changes`), icon('chevron', 'end')),
+      h('span', {}, s.changes.count === 1 ? 'FocusCollie made a change' : `FocusCollie made ${s.changes.count} changes`), icon('chevron', 'end')),
     h('section', { class: `status ${colour}` }, icon(glyph), h('div', {}, h('small', { class: 'mode' }, 'Mode right now'), h('h2', {}, head), sub && h('p', {}, sub), nextLine(s) && h('p', { class: 'next' }, nextLine(s)),
         canStart(s) && h('div', { class: 'start' }, h('button', { class: 'primary', 'data-key': 'start-blocking', onclick: startBlocking }, 'Start blocking'),
           h('button', { class: 'secondary', 'data-key': 'see-apps', onclick: () => show('apps') }, 'See the apps first'))),
@@ -590,7 +590,7 @@ function home() {
 }
 
 /** One tap, because it may be urgent, and it only makes things stricter. Unlocking needs the phone PIN. */
-const lockPc = () => tell({ do: 'setParentLock', on: true }, s => paused(s) ? `${pcName()} locks when FocusGuard has updated.` : `${pcName()} is locked.`);
+const lockPc = () => tell({ do: 'setParentLock', on: true }, s => paused(s) ? `${pcName()} locks when FocusCollie has updated.` : `${pcName()} is locked.`);
 async function unlockPc() {
   const target = pc;
   if (await sure('Unlock the PC?', `${child() ?? 'Your child'} can use ${pcName(target)} again, with your usual rules.`, 'Unlock it', false)) await tell({ do: 'setParentLock', on: false }, `${pcName(target)} is unlocked.`, target);
@@ -699,7 +699,7 @@ async function undo(item) {
       await tell({ do: 'undoChange', rule: item.undo }, `${item.name} is always allowed. You can change that on the Websites page.`);
     return;
   }
-  if (await sure(`Undo this for ${item.name}?`, `${item.name} leaves the group FocusGuard put it in, and won’t be put back. You can choose its place on the Apps page.`, 'Undo', false))
+  if (await sure(`Undo this for ${item.name}?`, `${item.name} leaves the group FocusCollie put it in, and won’t be put back. You can choose its place on the Apps page.`, 'Undo', false))
     await tell({ do: 'undoChange', rule: item.undo }, `Undone. ${item.name} is on the Apps page if you want to move it.`);
 }
 
@@ -716,8 +716,8 @@ function activity() {
     title('Activity'),
     now() && [forgotPin(now()), accountAsk(now()), accountReset(now())], // An alert about it opens this page.
     tappedAlert(),
-    canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusGuard', only)),
-    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusGuard hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or locked the screen show here.')
+    canFilter && h('div', { class: 'filters' }, choice('everything', 'All', !only), choice('only-changes', 'Changed by FocusCollie', only)),
+    !items ? h('p', { class: 'quiet' }, 'Waiting for the PC…') : days.size === 0 ? h('p', { class: 'quiet' }, only ? 'FocusCollie hasn’t changed anything by itself in the last 7 days.' : 'Nothing in the last 7 days. Closed apps, requests, what you allowed and who signed in or locked the screen show here.')
       : [...days].map(([name, list]) => h('section', {}, h('h2', {}, name), timeline(list, null, true))),
     reportCard(),
   ];
@@ -750,7 +750,7 @@ function week() {
     h('button', { class: 'link back', 'data-key': 'back', onclick: () => show('home') }, icon('back'), 'Home'),
     title(child() ? `${child()}${/s$/i.test(child()) ? '’' : '’s'} week` : 'The week'),
   ];
-  if (!w) return [...top, h('p', { class: 'quiet' }, weeks || !now() ? 'Waiting for the PC…' : `${pcName()} needs a newer FocusGuard to show this. It updates by itself.`)];
+  if (!w) return [...top, h('p', { class: 'quiet' }, weeks || !now() ? 'Waiting for the PC…' : `${pcName()} needs a newer FocusCollie to show this. It updates by itself.`)];
   const most = Math.max(...w.groups.map(g => g.minutes), 1);
   const notCounted = w.timeFrom > w.to; // Both are written so that the later one is the larger.
   const unanswered = w.asked - w.allowed - w.declined;
@@ -760,9 +760,9 @@ function week() {
     h('p', { class: 'quiet' }, `${dates(w)}${lastWeek ? '' : ', so far'}`),
     h('section', { class: 'card' }, h('h2', {}, 'Time in each group'),
       w.groups.length ? h('ul', { class: 'rows week' }, w.groups.map(g => h('li', {}, h('span', { class: 'grow' }, g.name), h('b', {}, short(g.minutes)), h('span', { class: 'bar', 'aria-hidden': 'true' }, bar(g.minutes / most)))))
-        : h('p', { class: 'quiet' }, notCounted ? 'FocusGuard wasn’t counting this yet.' : 'No time counted.'),
+        : h('p', { class: 'quiet' }, notCounted ? 'FocusCollie wasn’t counting this yet.' : 'No time counted.'),
       !notCounted && h('p', { class: 'quiet small-print' }, `How long an app or website from each group was open, including extra time you allowed. Groups that are always allowed aren’t counted.${w.timeFrom ? ` Counted since ${dayOf(w.timeFrom).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}.` : ''}`)),
-    h('section', { class: 'card' }, h('h2', {}, 'Closed by FocusGuard'),
+    h('section', { class: 'card' }, h('h2', {}, 'Closed by FocusCollie'),
       !w.appsClosed && !w.sitesClosed ? h('p', { class: 'quiet' }, 'Nothing was closed.') : [
         h('p', {}, [w.appsClosed && times(w.appsClosed, 'app'), w.sitesClosed && times(w.sitesClosed, 'website')].filter(Boolean).join(' and ')),
         w.apps.length > 0 && h('ul', { class: 'rows' }, w.apps.map(a => h('li', {}, h('span', { class: 'grow' }, a.name), h('span', { class: 'quiet' }, times(a.times, 'time')))))]),
@@ -783,7 +783,7 @@ function bar(part) {
 // ---------- Allowing something that was closed ----------
 
 const ACCOUNT = '*pc*';
-const COULD_NOT_CLOSE = /^FocusGuard tried to close it but was stopped/;
+const COULD_NOT_CLOSE = /^Focus(?:Guard|Collie) tried to close it but was stopped/;
 const wasClosed = i => i.kind === 'Blocked' || (i.kind === 'Alert' && COULD_NOT_CLOSE.test(i.detail ?? ''));
 
 /** What the tapped alert says couldn't be closed. The PC sends those lines just before the alert. */
@@ -1149,7 +1149,7 @@ function drawSites() {
   const listed = all?.some(s => s.site === typed || s.domains?.split(', ').includes(typed));
   drawList({
     // PCs from before websites were in this app don't send how long extra time can be either.
-    all, waiting: now() && !now().maxMinutes ? `Update FocusGuard on ${pcName()} to see its websites here.` : null,
+    all, waiting: now() && !now().maxMinutes ? `Update FocusCollie on ${pcName()} to see its websites here.` : null,
     filters: SITE_FILTERS, filter: siteFilter, setFilter: key => { siteFilter = key; drawSites(); },
     found: s => `${s.name} ${s.site} ${s.domains ?? ''}`.toLowerCase().includes(query),
     row: s => h('button', { 'data-key': `site-${s.site}`, onclick: () => chooseSite(s) },
@@ -1214,7 +1214,7 @@ const toggle = (key, label, hint, on, act) => h('div', { class: 'setting' }, h('
 function selfCheck(check) {
   if (!check) return null;
   const wrong = check.lines?.some(l => !l.ok);
-  return h('section', { class: 'card', 'data-key': 'self-check' }, h('h2', {}, 'Is FocusGuard working?'),
+  return h('section', { class: 'card', 'data-key': 'self-check' }, h('h2', {}, 'Is FocusCollie working?'),
     h('p', { class: wrong ? 'error' : 'quiet' }, `${check.summary}${check.at ? ` Checked ${day(check.at) === 'Today' ? '' : `${day(check.at)} `}at ${time(check.at)}.` : ''}`),
     check.lines?.length > 0 && h('ul', { class: 'rows' }, check.lines.map(l => h('li', {}, h('span', { class: 'grow' }, l.name), h('span', { class: l.ok ? 'quiet' : 'error' }, l.said)))),
     h('button', { class: 'secondary', 'data-key': 'check-self', disabled: check.running, onclick: busy(() => tell({ do: 'checkSelfNow' }, `${pcName()} is checking. It takes a few seconds.`)) }, check.running ? 'Checking…' : 'Check now'));
@@ -1240,18 +1240,18 @@ function settings() {
       canAlert()
         ? toggle('alerts', 'Alerts on this phone', `When ${child() ?? 'your child'} asks for more time.`, alertsOn() && mine?.alerts, busy(async () => {
           if (!(alertsOn() && mine?.alerts)) await turnOnAlerts();
-          else if (await sure('Turn alerts off?', 'This phone won’t be told about requests, or if something happens to FocusGuard on the PC.', 'Turn alerts off')) await turnOffAlerts();
+          else if (await sure('Turn alerts off?', 'This phone won’t be told about requests, or if something happens to FocusCollie on the PC.', 'Turn alerts off')) await turnOffAlerts();
           refresh();
         }))
-        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusGuard to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.'))),
-      alertsOn() && mine?.alerts && mine.changes !== undefined && toggle('change-alerts', 'Tell me what FocusGuard changes', 'At most one a day, when it sorts an app or updates by itself.', mine.changes, busy(async () => {
+        : h('div', { class: 'setting' }, h('div', {}, h('b', {}, 'Alerts on this phone'), h('p', { class: 'quiet' }, iPhone ? 'Add FocusCollie to your Home Screen to get alerts. This needs iOS 16.4 or later.' : 'This browser can’t show alerts. Try Chrome.'))),
+      alertsOn() && mine?.alerts && mine.changes !== undefined && toggle('change-alerts', 'Tell me what FocusCollie changes', 'At most one a day, when it sorts an app or updates by itself.', mine.changes, busy(async () => {
         if (mine.changes && !await sure('Turn these off?', 'You can still see what changed in Activity.', 'Turn off')) return;
         await tell({ do: 'setChangeAlerts', on: !mine.changes }, mine.changes ? 'You won’t be told about changes.' : 'You’ll be told about changes, at most once a day.');
       })),
       alertsOn() && mine?.alerts && mine.week !== undefined && toggle('week-alerts', 'Weekly summary', 'On Sunday evening: time used, what was closed and what was asked for.', mine.week, busy(async () => {
         await tell({ do: 'setWeekAlerts', on: !mine.week }, mine.week ? 'You won’t get the weekly summary. You can still see the week on Home.' : 'You’ll get the weekly summary on Sunday evenings.');
       })),
-      alertsOn() && mine?.alerts && mine.away !== undefined && toggle('away-alerts', 'PC off for 2 days', 'In case it was used while something kept FocusGuard offline. Turn this off for holidays.', mine.away, busy(async () => {
+      alertsOn() && mine?.alerts && mine.away !== undefined && toggle('away-alerts', 'PC off for 2 days', 'In case it was used while something kept FocusCollie offline. Turn this off for holidays.', mine.away, busy(async () => {
         await tell({ do: 'setAwayAlerts', on: !mine.away }, mine.away ? 'You won’t be told when the PC is off for 2 days.' : 'You’ll be told when the PC hasn’t been heard from for 2 days.');
       }))),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
@@ -1272,7 +1272,7 @@ function settings() {
       !s.parentAccount.from && h('button', { class: 'secondary', 'data-key': 'account-password', onclick: changeAccountPassword }, `New password for ${s.parentAccount.name}`)),
     // PCs before this could be asked send no "update".
     s.update !== undefined && h('section', { class: 'card' }, h('h2', {}, 'Updates'),
-      h('p', { class: 'quiet' }, `${pcName()} has FocusGuard ${versionName(s.version)}. ${s.update}`),
+      h('p', { class: 'quiet' }, `${pcName()} has FocusCollie ${versionName(s.version)}. ${s.update}`),
       h('button', { class: 'secondary', 'data-key': 'check-updates', onclick: busy(() => tell({ do: 'checkForUpdates' }, `${pcName()} is looking for updates. If there is one, it installs by itself.`)) }, 'Check for updates')),
     selfCheck(s.check),
     reportCard(),
@@ -1288,14 +1288,14 @@ function settings() {
         badge();
         show(pc ? 'home' : 'welcome');
       }) }, `Disconnect from ${pcName()}`)),
-    h('p', { class: 'quiet small-print' }, `FocusGuard ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
+    h('p', { class: 'quiet small-print' }, `FocusCollie ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
   ];
 }
 
 // ---------- Reports ----------
 
 const reportCard = () => h('section', { class: 'card' }, h('h2', {}, 'Something not working?'),
-  h('p', { class: 'quiet' }, 'If FocusGuard closed something the PC needs, send us a report so it can be fixed.'),
+  h('p', { class: 'quiet' }, 'If FocusCollie closed something the PC needs, send us a report so it can be fixed.'),
   h('button', { class: 'secondary', 'data-key': 'report', onclick: askReport }, 'Send a report'));
 
 function askReport() {
@@ -1312,7 +1312,7 @@ async function makeReport(target) {
   sheet('Send a report', body, () => { closed = true; waiting.delete(`report ${id}`); });
   const show = (...content) => { body.removeAttribute('aria-busy'); body.replaceChildren(...content.filter(Boolean)); };
   const failed = words => show(h('p', { class: 'error', role: 'alert' }, words), h('button', { class: 'primary', onclick: () => makeReport(target) }, 'Try again'),
-    h('p', { class: 'quiet' }, 'You can also ', h('a', { href: 'https://focusguard.uk/contact.html', target: '_blank', rel: 'noopener' }, 'write to us'), '.'));
+    h('p', { class: 'quiet' }, 'You can also ', h('a', { href: 'https://focuscollie.uk/contact.html', target: '_blank', rel: 'noopener' }, 'write to us'), '.'));
 
   await check(target);
   for (let tries = 0; tries < 3 && !online(target) && !closed; tries++) {
@@ -1453,7 +1453,7 @@ function accountReset(s) {
 }
 
 function changePhonePin() {
-  pinSheet('Change phone PIN', 'This PIN only opens FocusGuard on this phone.', 'New phone PIN (4 to 12 digits)', 'Save phone PIN', async pin => {
+  pinSheet('Change phone PIN', 'This PIN only opens FocusCollie on this phone.', 'New phone PIN (4 to 12 digits)', 'Save phone PIN', async pin => {
     await setPhonePin(pin);
     closeSheet();
     toast('The phone PIN is changed.');
@@ -1485,7 +1485,7 @@ function pinWays() {
 // ---------- App lock ----------
 
 const FACE = iPhone ? 'Face ID or Touch ID' : 'fingerprint or face';
-const FACE_NOTE = 'This also accepts the phone’s own passcode. Anyone who knows that can open FocusGuard and allow apps, so only use this if your child doesn’t know it.';
+const FACE_NOTE = 'This also accepts the phone’s own passcode. Anyone who knows that can open FocusCollie and allow apps, so only use this if your child doesn’t know it.';
 
 /** Covers the app until the phone PIN or Face ID opens it. What was on screen is still there underneath. */
 function lockApp() {
@@ -1513,7 +1513,7 @@ function lockApp() {
     if (faceDropped) sayFaceDropped();
   };
   const face = async () => { if (await checkFace()) open(); };
-  const cover = h('main', { id: 'lock' }, h('div', { class: 'glyph' }, icon('lock')), h('h1', { tabindex: '-1' }, 'FocusGuard is locked'),
+  const cover = h('main', { id: 'lock' }, h('div', { class: 'glyph' }, icon('lock')), h('h1', { tabindex: '-1' }, 'FocusCollie is locked'),
     h('p', { class: 'quiet which' }, 'Enter the PIN you chose for this phone, not the PC PIN.'),
     faceOn() && h('button', { class: 'secondary', onclick: face }, icon('face'), `Use ${FACE}`),
     h('form', { onsubmit: async e => {
@@ -1536,7 +1536,7 @@ function lockApp() {
 
 function sayFaceDropped() {
   faceDropped = false;
-  sheet(`Unlocking with ${FACE} is off`, [h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusGuard. The phone PIN is now the only way in.'),
+  sheet(`Unlocking with ${FACE} is off`, [h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusCollie. The phone PIN is now the only way in.'),
     h('p', { class: 'quiet' }, 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')], () => { if (!locked) toldFaceGone().catch(e => console.warn(e)); });
 }
 
@@ -1572,7 +1572,7 @@ function firstPin(next) {
     offerFace(() => show(next));
   } }, newPhonePin(), error, h('button', { class: 'primary' }, 'Save PIN')));
 }
-const newPhonePin = () => [h('p', { class: 'quiet' }, 'You’ll need this PIN to open FocusGuard on this phone. Choose a different one from the PC PIN.'), pinField('a', 'Phone PIN (4 to 12 digits)'), pinField('b', 'Type it again')];
+const newPhonePin = () => [h('p', { class: 'quiet' }, 'You’ll need this PIN to open FocusCollie on this phone. Choose a different one from the PC PIN.'), pinField('a', 'Phone PIN (4 to 12 digits)'), pinField('b', 'Type it again')];
 
 const turnOnFaceFrom = then => busy(async () => {
   try { await turnOnFace(); }
@@ -1634,7 +1634,7 @@ function pick(p) {
 const page = (...content) => {
   stopCamera?.();
   screen = 'setup';
-  root.replaceChildren(h('header', { class: 'top' }, h('span', { class: 'brand' }, icon('shield'), 'FocusGuard')), h('main', { class: 'setup' }, content));
+  root.replaceChildren(h('header', { class: 'top' }, h('span', { class: 'brand' }, h('img', { src: 'icons/shield.svg', alt: '' }), 'FocusCollie')), h('main', { class: 'setup' }, content));
   scrollTo(0, 0);
   root.querySelector('h1')?.focus();
 };
@@ -1643,7 +1643,7 @@ const steps = (...items) => h('ol', { class: 'steps' }, items.map(i => h('li', {
 function welcome() {
   if (iPhone && !installed) { addToHome(null); return; }
   page(title('Connect to your child’s PC'),
-    steps('On the PC, right-click the FocusGuard shield by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
+    steps('On the PC, right-click the FocusCollie shield by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
     h('button', { class: 'primary', onclick: () => scan() }, icon('camera'), 'Scan the code'),
     installPrompt && h('button', { class: 'secondary', onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; welcome(); } }, 'Add to Home screen'));
 }
@@ -1665,7 +1665,7 @@ function chooseIcon(code) {
   const error = h('p', { class: 'error', role: 'alert' });
   const chosen = look?.colour ?? 'teal';
   page(title('Choose your Home Screen icon'),
-    h('p', {}, 'On iPhone, FocusGuard needs to be on your Home Screen to send you alerts. The name and colour can’t be changed after you add it.'),
+    h('p', {}, 'On iPhone, FocusCollie needs to be on your Home Screen to send you alerts. The name and colour can’t be changed after you add it.'),
     h('form', { onsubmit: e => {
       e.preventDefault();
       const { name, colour } = Object.fromEntries(new FormData(e.target));
@@ -1673,12 +1673,12 @@ function chooseIcon(code) {
       sessionStorage.look = JSON.stringify({ code: code ? location.hash : '', name: name.trim(), colour });
       location.reload();
     } },
-      h('label', { class: 'field' }, 'Name', h('input', { name: 'name', value: look?.name ?? (code?.name || 'FocusGuard'), maxlength: '24', autocomplete: 'off', 'aria-describedby': 'name-hint', oninput: () => { error.textContent = ''; } }),
+      h('label', { class: 'field' }, 'Name', h('input', { name: 'name', value: look?.name ?? (code?.name || 'FocusCollie'), maxlength: '24', autocomplete: 'off', 'aria-describedby': 'name-hint', oninput: () => { error.textContent = ''; } }),
         error, h('small', { id: 'name-hint' }, 'Long names are cut short under the icon. About 12 letters fit.')),
       h('fieldset', { class: 'colours' }, h('legend', {}, 'Colour'), Object.entries(colours).map(([key, label]) =>
         h('label', {}, h('input', { type: 'radio', name: 'colour', value: key, checked: key === chosen }), h('img', { src: iconFile(key), alt: '' }), h('span', {}, label)))),
       h('button', { class: 'primary' }, 'Next')),
-    code && h('p', { class: 'quiet' }, 'Already have FocusGuard on your Home Screen? One icon can look after several PCs. Open it, go to Settings and tap Connect another PC.'),
+    code && h('p', { class: 'quiet' }, 'Already have FocusCollie on your Home Screen? One icon can look after several PCs. Open it, go to Settings and tap Connect another PC.'),
     inSafari(code));
 }
 
@@ -1698,7 +1698,7 @@ async function scan() {
   const use = (value, always) => {
     const code = value && readCode(value);
     if (code) { nameIt(code); return true; }
-    if (always || value !== seen) say.textContent = value ? 'That isn’t a FocusGuard code. Scan the one on the PC’s Phones page.' : 'No code found in that photo. Try a closer one.';
+    if (always || value !== seen) say.textContent = value ? 'That isn’t a FocusCollie code. Scan the one on the PC’s Phones page.' : 'No code found in that photo. Try a closer one.';
     seen = value;
     return false;
   };
@@ -1803,7 +1803,7 @@ function askAlerts() {
 /** Android can add the app after connecting, because it shares what the browser saved. */
 function askInstall() {
   if (!installPrompt || installed) return false;
-  page(h('div', { class: 'glyph big' }, icon('phone')), title('Add FocusGuard to your Home screen?'), h('p', {}, 'Then it opens like any other app.'),
+  page(h('div', { class: 'glyph big' }, icon('phone')), title('Add FocusCollie to your Home screen?'), h('p', {}, 'Then it opens like any other app.'),
     h('button', { class: 'primary', onclick: async () => { const ask = installPrompt; installPrompt = null; ask.prompt(); await ask.userChoice; show('home'); } }, 'Add to Home screen'),
     h('button', { class: 'secondary', onclick: () => { installPrompt = null; show('home'); } }, 'Not now'));
   return true;
@@ -1865,7 +1865,7 @@ async function begin() {
   catch (e) {
     if (e.code === 'slow') throw e;
     window.opening?.done();
-    page(title('FocusGuard can’t save anything here'), h('p', {}, 'Private browsing stops it remembering your PC. Open this page in a normal tab.'));
+    page(title('FocusCollie can’t save anything here'), h('p', {}, 'Private browsing stops it remembering your PC. Open this page in a normal tab.'));
     return;
   }
   if (!pcs.length && hasLock()) await clearLock();

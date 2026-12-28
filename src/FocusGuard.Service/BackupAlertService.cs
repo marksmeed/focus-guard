@@ -57,7 +57,7 @@ public sealed class BackupAlertService : BackgroundService
                     _alert.Tell(news.Title, news.Body, news.Kind, now);
                     (due, wait, since) = (0, FirstWait, now);
                 }
-                else if (_over && _alert.Waiting) _alert.Over($"FocusGuard's main service couldn't start from {LateNews.When(since, now)} to {LateNews.When(now, now)}, so nothing was blocked then. It works again.");
+                else if (_over && _alert.Waiting) _alert.Over($"FocusCollie's main service couldn't start from {LateNews.When(since, now)} to {LateNews.When(now, now)}, so nothing was blocked then. It works again.");
                 _new = null;
                 _over = false;
             }

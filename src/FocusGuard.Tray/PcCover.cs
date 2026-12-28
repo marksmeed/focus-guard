@@ -85,7 +85,7 @@ internal sealed class PcCover : Form
         _zoom = zoom ?? Zoom;
         _now = now ?? (() => DateTimeOffset.Now);
         _words = PcCoverWords.For(_now(), _opensAt, _who, _byParent);
-        Text = "FocusGuard account hours";
+        Text = "FocusCollie account hours";
         AutoScaleMode = AutoScaleMode.None; // It is laid out from the size of the screen instead.
         FormBorderStyle = FormBorderStyle.None;
         ShowInTaskbar = false;
@@ -257,7 +257,7 @@ internal sealed class PcCover : Form
             : view == View.Allow && _byParent ? _who.Length > 0 ? $"Unlock the account for {_who}?" : "Unlock this account?"
             : view == View.Allow ? $"Let {(_who.Length > 0 ? _who : "them")} use the account now?"
             : stuck ? $"Ask a parent to allow {_stuckApp}?" : "How much more time?";
-        _detail.Text = view == View.Allow && _pinOff ? "The parent PIN is turned off on this PC. Use the FocusGuard app on your phone instead."
+        _detail.Text = view == View.Allow && _pinOff ? "The parent PIN is turned off on this PC. Use the FocusCollie app on your phone instead."
             : stuck && view == View.Allow ? $"The PIN gives 10 minutes to sort it out. {_stuckApp} stays blocked."
             : view == View.Allow && _byParent ? _words.HasTime ? $"Otherwise it stays locked until {_words.OpensAt}." : "It stays locked until a parent unlocks it, here or on their phone."
             : view == View.Ask ? "A parent can say yes on their phone, or here with the PIN."

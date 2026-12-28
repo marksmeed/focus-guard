@@ -50,6 +50,8 @@ public class UpdatesTests
     [InlineData("0.2.0.1", "0.2.0.0", true)]
     [InlineData("0.1.9", "0.2.0.0", false)]
     [InlineData("1.0", "0.9.9.9", true)]
+    [InlineData("0.10.0", "0.9.9.0", true)] // Each part is a number, not text: 10 is above 9.
+    [InlineData("0.9.9", "0.10.0.0", false)]
     [InlineData("rubbish", "0.2.0.0", false)]
     public void IsNewer_compares_versions(string candidate, string current, bool expected) =>
         Assert.Equal(expected, Updates.IsNewer(candidate, Version.Parse(current)));

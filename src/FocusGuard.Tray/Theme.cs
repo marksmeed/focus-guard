@@ -42,6 +42,45 @@ internal static class Theme
     public static Font Nav { get; } = new(UiFamily, 11f);
     public static Font Icon(float size) => new(IconFamily, size);
 
+    private static Icon? _appIcon;
+    private static Image? _mark;
+
+    /// <summary>The FocusCollie logo for windows and the icon by the clock. Falls back to Windows' shield if it can't be read.</summary>
+    public static Icon AppIcon => _appIcon ??= Load(s => { using var decoded = new Icon(s); return (Icon)decoded.Clone(); }) ?? SystemIcons.Shield;
+
+    /// <summary>The logo as a picture, drawn in the teal header and title bars.</summary>
+    public static Image? Mark => _mark ??= Load(s => { using var decoded = new Bitmap(s); return (Image)new Bitmap(decoded); });
+
+    private static T? Load<T>(Func<System.IO.Stream, T> make) where T : class
+    {
+        try
+        {
+            var name = typeof(T) == typeof(Icon) ? "collie.ico" : "collie-mark.png";
+            using var stream = typeof(Theme).Assembly.GetManifestResourceStream(name);
+            if (stream is null) return null;
+            using var copy = new System.IO.MemoryStream();
+            stream.CopyTo(copy);
+            copy.Position = 0;
+            return make(copy);
+        }
+        catch { return null; }
+    }
+
+    /// <summary>Draws the logo in a square, or the shield glyph if the picture is missing.</summary>
+    public static void DrawMark(Graphics g, Rectangle box, float glyphSize, string glyph)
+    {
+        if (Mark is { } mark)
+        {
+            var old = g.InterpolationMode;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.DrawImage(mark, box);
+            g.InterpolationMode = old;
+            return;
+        }
+        using var font = new Font(IconFamily, glyphSize);
+        TextRenderer.DrawText(g, glyph, font, box, Color.White, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);
+    }
+
     /// <summary>Segoe MDL2 (Windows 10) and Fluent (Windows 11) icon glyphs. Those that aren't in both are chosen by the font.</summary>
     public static class Glyph
     {
@@ -476,6 +515,9 @@ internal sealed class GlyphBadge : Control
     public Color Tint { get; set; } = Theme.Accent;
     public Color Circle { get; set; } = Theme.AccentLight;
 
+    /// <summary>Draws the FocusCollie logo on a teal circle instead of the glyph, when the logo can be read.</summary>
+    public bool Logo { get; set; }
+
     public void Set(string glyph, Color tint, Color circle)
     {
         if (Glyph == glyph && Tint == tint && Circle == circle) return;
@@ -489,6 +531,13 @@ internal sealed class GlyphBadge : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (Logo && Theme.Mark is not null)
+        {
+            using (var teal = new SolidBrush(Theme.Accent)) g.FillEllipse(teal, 0, 0, Width - 1, Height - 1);
+            var inset = Width / 5;
+            Theme.DrawMark(g, new Rectangle(inset, inset, Width - 2 * inset, Height - 2 * inset), Width / Zoom * 0.36f, Glyph);
+            return;
+        }
         using (var b = new SolidBrush(Circle)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
         using var font = Theme.Icon(Width / Zoom * 0.36f);
         TextRenderer.DrawText(g, Glyph, font, ClientRectangle, Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);

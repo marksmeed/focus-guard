@@ -176,7 +176,7 @@ internal sealed class UninstallDialog : StyledDialog
     private const int Wide = 440;
 
     public UninstallDialog(UninstallOffer offer, bool canBlock)
-        : base("FocusGuard", $"Uninstall {offer.Name}?", Theme.Glyph.Apps, offer.Game ? Theme.Warn : Theme.Accent, offer.Game ? Theme.WarnBg : Theme.AccentLight, Wide)
+        : base("FocusCollie", $"Uninstall {offer.Name}?", Theme.Glyph.Apps, offer.Game ? Theme.Warn : Theme.Accent, offer.Game ? Theme.WarnBg : Theme.AccentLight, Wide)
     {
         StartPosition = FormStartPosition.CenterParent;
         // What will go is what Windows lists, so its name is always there when ours is another.
@@ -187,7 +187,7 @@ internal sealed class UninstallDialog : StyledDialog
         {
             var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = PxPad(12, 10, 12, 10), Margin = PxPad(0, 2, 0, 10), MinimumSize = PxSize(Wide - 48, 0) };
             warning.Controls.Add(Line("Saved games may be lost.", Theme.BodyBold, Theme.Warn, Wide - 80));
-            warning.Controls.Add(Line("FocusGuard can’t tell whether they are kept online.", Theme.Body, Theme.Text, Wide - 80));
+            warning.Controls.Add(Line("FocusCollie can’t tell whether they are kept online.", Theme.Body, Theme.Text, Wide - 80));
             Body.Controls.Add(warning);
             if (canBlock) Say("Blocking it keeps the game and its saves on this PC.");
         }
@@ -215,7 +215,7 @@ internal sealed class UninstallDialog : StyledDialog
 /// <summary>What is happening with an uninstall, or how it ended.</summary>
 internal sealed class UninstallNews : StyledDialog
 {
-    private UninstallNews(string title, string glyph, Color tint, Color circle, string button, params string[] lines) : base("FocusGuard", title, glyph, tint, circle, 400)
+    private UninstallNews(string title, string glyph, Color tint, Color circle, string button, params string[] lines) : base("FocusCollie", title, glyph, tint, circle, 400)
     {
         StartPosition = FormStartPosition.CenterParent;
         foreach (var line in lines) Body.Controls.Add(UninstallDialog.Line(line, Theme.Body, Theme.Text, 352));

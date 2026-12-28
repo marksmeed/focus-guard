@@ -136,7 +136,7 @@ public static class DebugMessages {
                 Marshal.Copy(IntPtr.Add(view, 4), bytes, 0, bytes.Length);
                 var end = Array.IndexOf(bytes, (byte)0);
                 var text = Encoding.Default.GetString(bytes, 0, end < 0 ? bytes.Length : end).Trim();
-                if (text.StartsWith("FocusGuard")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
+                if (text.StartsWith("FocusGuard") || text.StartsWith("FocusCollie")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
             }
         }) { IsBackground = true }.Start();
     }

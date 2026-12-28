@@ -27,15 +27,15 @@ public static class FirefoxLinkProgram
             using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(4));
             await pipe.ConnectAsync(limit.Token);
             // As in the tray: the service is in session 0, and anything else answering to this name isn't it.
-            if (NativeMethods.GetPipeServerSession(pipe.SafePipeHandle) != 0) return IpcResponse.Fail("FocusGuard isn't running properly.");
+            if (NativeMethods.GetPipeServerSession(pipe.SafePipeHandle) != 0) return IpcResponse.Fail("FocusCollie isn't running properly.");
             using var reader = new StreamReader(pipe, leaveOpen: true);
             await using var writer = new StreamWriter(pipe, leaveOpen: true) { AutoFlush = true };
             await writer.WriteLineAsync(Ipc.Serialize(request));
-            return await reader.ReadLineAsync(limit.Token) is { } line && Ipc.Deserialize<IpcResponse>(line) is { } response ? response : IpcResponse.Fail("No reply from FocusGuard.");
+            return await reader.ReadLineAsync(limit.Token) is { } line && Ipc.Deserialize<IpcResponse>(line) is { } response ? response : IpcResponse.Fail("No reply from FocusCollie.");
         }
         catch (Exception ex) when (ex is IOException or OperationCanceledException or TimeoutException or UnauthorizedAccessException)
         {
-            return IpcResponse.Fail("FocusGuard isn't running.");
+            return IpcResponse.Fail("FocusCollie isn't running.");
         }
     }
 }

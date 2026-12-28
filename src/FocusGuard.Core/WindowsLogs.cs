@@ -66,8 +66,8 @@ public static class WindowsLogs
         return finding.By switch
         {
             StoppedBy.Defender => $"Windows' log says that Microsoft Defender stopped it ({when}).",
-            StoppedBy.Firewall => $"A Windows firewall rule that blocks FocusGuard was added ({when}).",
-            _ => $"Windows' log says that an app rule stopped FocusGuard ({when}).",
+            StoppedBy.Firewall => $"A Windows firewall rule that blocks FocusCollie was added ({when}).",
+            _ => $"Windows' log says that an app rule stopped FocusCollie ({when}).",
         };
     }
 }

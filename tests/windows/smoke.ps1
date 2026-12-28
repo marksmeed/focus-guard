@@ -253,8 +253,8 @@ Get-ChildItem "$env:ProgramFiles\Common Files\microsoft shared\ink\*.exe" -Error
 $reply = Send-FocusGuard @{ command = 'makeReport' }
 Check 'report needs the PIN' (-not $reply.ok)
 $reply = Send-FocusGuard @{ command = 'makeReport'; pin = '4821' }
-Check 'report made' ($reply.ok -and $reply.report -like 'FocusGuard *') "$($reply.error)"
-Check 'the report names Windows and the antivirus' ($reply.report -match '^FocusGuard \S+, Windows .+\(build \d+\.\d+\)\r?\nAntivirus: \S') "$(($reply.report -split "`n")[0..1])"
+Check 'report made' ($reply.ok -and $reply.report -like 'FocusCollie *') "$($reply.error)"
+Check 'the report names Windows and the antivirus' ($reply.report -match '^FocusCollie \S+, Windows .+\(build \d+\.\d+\)\r?\nAntivirus: \S') "$(($reply.report -split "`n")[0..1])"
 $reply = Send-FocusGuard @{ command = 'pcFacts' }
 Check 'the PC details need the PIN' (-not $reply.ok)
 
@@ -398,7 +398,7 @@ Check 'learning: nothing to send has the account or PC name in it' (-not $named)
 Check 'learning: nothing unsigned is on the list to send' (-not ($reply.found | Where-Object { $_.send -and -not $_.company }))
 Check 'learning: nothing is sent unless a parent says yes' ($null -eq $reply.status.sendUnknown -and -not (Test-Path (Join-Path $env:ProgramData 'FocusGuard\sent-programs.json')))
 $reply = Send-FocusGuard @{ command = 'makeFeedback'; pin = '4821'; exePath = "$scan\learned.exe" }
-Check 'learning: Not right? makes a message without the folder' ($reply.ok -and $reply.report -like 'FocusGuard *' -and $reply.report -notlike '*FgScan*') "$($reply.error)"
+Check 'learning: Not right? makes a message without the folder' ($reply.ok -and $reply.report -like 'FocusCollie *' -and $reply.report -notlike '*FgScan*') "$($reply.error)"
 $reply = Send-FocusGuard @{ command = 'acceptFound'; pin = '4821'; choices = @(@{ path = "$scan\learned.exe"; group = 'Blocked' }) }
 for ($i = 0; $i -lt 60 -and -not $learned.HasExited; $i++) { Start-Sleep 1 }
 Check 'learning: a choice from the page is applied' ($reply.ok -and $learned.HasExited) "$($reply.error)"

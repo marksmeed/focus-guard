@@ -71,7 +71,7 @@ public class FirstLookTests
         Assert.Equal("Still checking 1 other app", Second(status.Learning! with { Checking = 1 }).Title);
         Assert.Equal("14 suggestions are ready for you", Second(status.Learning! with { Checking = 0, NeedYou = 14 }).Title);
         Assert.Equal("Other apps stay open", Second(status.Learning! with { Checking = 0, NeedYou = 0 }).Title);
-        Assert.Equal("Apps FocusGuard doesn’t know", Second(null).Title); // The parent skipped learning.
+        Assert.Equal("Apps FocusCollie doesn’t know", Second(null).Title); // The parent skipped learning.
     }
 
     [Fact]
@@ -79,7 +79,7 @@ public class FirstLookTests
     {
         var phone = new PhoneSummary("1", "Alex’s iPhone", Now, Alerts: true);
         var status = Status(Now.AddHours(2), Found) with { Phones = new() { phone } };
-        Assert.Equal(new FirstLook.Line("phone", "Alex’s iPhone is connected", "We’ll send a message to it when FocusGuard is ready."), Look(status)[^1]);
+        Assert.Equal(new FirstLook.Line("phone", "Alex’s iPhone is connected", "We’ll send a message to it when FocusCollie is ready."), Look(status)[^1]);
         Assert.StartsWith("Turn on alerts", Look(status with { Phones = new() { phone with { Alerts = false } } })[^1].Text);
         Assert.Equal("2 phones are connected", Look(status with { Phones = new() { phone, phone with { Id = "2" } } })[^1].Title);
     }

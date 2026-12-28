@@ -36,7 +36,7 @@ internal sealed class SetupForm : Form
     private readonly CheckBox _restoreAccounts = new() { Text = "Make my child’s Windows account an administrator again", AutoSize = true, Font = Ui.Body, Margin = PxPad(2, 4, 0, 0) };
     /// <summary>The parent has a Windows account of their own, so there is something to put back.</summary>
     private bool _parentAccount;
-    private readonly ChoiceCard _doRemove = new("Remove FocusGuard", "Take it off this PC", "\uE74D") { Width = Px(300) };
+    private readonly ChoiceCard _doRemove = new("Remove FocusCollie", "Take it off this PC", "\uE74D") { Width = Px(300) };
     private readonly CheckBox _keepSettings = new() { Text = "Keep my settings and apps list, in case I install it again", AutoSize = true, Checked = true, Font = Ui.Body, Margin = PxPad(2, 4, 0, 0) };
 
     // Account
@@ -64,7 +64,7 @@ internal sealed class SetupForm : Form
     private readonly ChoiceCard _sitesNo = new("No, thank you", "You can change this later", "\uE711");
 
     // Ready
-    private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusGuard off, even administrators", AutoSize = true, Font = Ui.Body };
+    private readonly CheckBox _harden = new() { Text = "Stop anyone turning FocusCollie off, even administrators", AutoSize = true, Font = Ui.Body };
 
     // Working
     private readonly ProgressBar _progress = new() { Style = ProgressBarStyle.Continuous, Width = Px(BodyWidth - 10), Height = Px(8), Maximum = 100 };
@@ -88,7 +88,7 @@ internal sealed class SetupForm : Form
 
     public SetupForm()
     {
-        Text = "FocusGuard Setup";
+        Text = "FocusCollie Setup";
         // No Windows title bar: the teal design runs to the top, with our own minimise and close buttons.
         FormBorderStyle = FormBorderStyle.None;
         MaximizeBox = false;
@@ -271,26 +271,26 @@ internal sealed class SetupForm : Form
             case Page.Welcome:
                 if (_state == PcState.Installed)
                 {
-                    Title("FocusGuard is already on this PC");
+                    Title("FocusCollie is already on this PC");
                     Para("Choose what you'd like to do.");
                     stack.Controls.AddRange(new Control[] { _doUpdate, _doRemove, _keepSettings, _restoreAccounts });
                 }
                 else if (_state == PcState.SettingsKept)
                 {
-                    Title("Welcome back to FocusGuard");
-                    Para("Your settings and apps list from before are still on this PC. Setup will put FocusGuard back and keep them.");
+                    Title("Welcome back to FocusCollie");
+                    Para("Your settings and apps list from before are still on this PC. Setup will put FocusCollie back and keep them.");
                     Hint("You'll need the parent PIN you used before.");
                 }
                 else
                 {
-                    Title("Set up FocusGuard on this PC");
-                    Para("FocusGuard limits which apps your child can use, and when. You choose which apps are always allowed, allowed at set times, or blocked.");
+                    Title("Set up FocusCollie on this PC");
+                    Para("FocusCollie limits which apps your child can use, and when. You choose which apps are always allowed, allowed at set times, or blocked.");
                     Para("It can learn about this PC first, so nothing you need is closed by mistake.");
                 }
                 break;
 
             case Page.Account:
-                Title("Whose account should FocusGuard look after?");
+                Title("Whose account should FocusCollie look after?");
                 var cards = new FlowLayoutPanel
                 {
                     Size = PxSize(BodyWidth + 12, Math.Min(222, ((_accountCards.Count + 1) / 2) * 74)), AutoScroll = _accountCards.Count > 6,
@@ -324,14 +324,14 @@ internal sealed class SetupForm : Form
                     Hint("You'll need this to open the Parent panel or allow extra time.");
                     Label("Your email, in case you forget the PIN");
                     stack.Controls.Add(_email);
-                    Hint("Kept only on this PC. If you forget the PIN, FocusGuard can email you a one-time code.");
+                    Hint("Kept only on this PC. If you forget the PIN, FocusCollie can email you a one-time code.");
                     CheckPinMatch();
                 }
                 else
                 {
                     var what = _state == PcState.SettingsKept ? "install" : Removing ? "remove" : "update";
                     Title("Enter your parent PIN");
-                    Para(_state == PcState.SettingsKept ? "Type the parent PIN you used before." : $"FocusGuard needs the parent PIN to {what} it.");
+                    Para(_state == PcState.SettingsKept ? "Type the parent PIN you used before." : $"FocusCollie needs the parent PIN to {what} it.");
                     stack.Controls.Add(_pin);
                     _next.Text = _state == PcState.SettingsKept ? "Install" : Removing ? "Remove" : "Update";
                 }
@@ -340,18 +340,18 @@ internal sealed class SetupForm : Form
                 break;
 
             case Page.Learn:
-                Title("How should FocusGuard start?");
+                Title("How should FocusCollie start?");
                 stack.Controls.Add(_learn);
-                Hint("FocusGuard spends up to 7 days learning about this PC, and tells you sooner if it has checked every app. Games, video and social apps it recognises open only at their set times, which you can change, and browsers such as Firefox and Opera are closed until you allow them. Nothing else is closed unless you block it. It then says what each program does and what to do with it.", 4);
+                Hint("FocusCollie spends up to 7 days learning about this PC, and tells you sooner if it has checked every app. Games, video and social apps it recognises open only at their set times, which you can change, and browsers such as Firefox and Opera are closed until you allow them. Nothing else is closed unless you block it. It then says what each program does and what to do with it.", 4);
                 stack.Controls.Add(_skip);
-                Hint("FocusGuard checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
+                Hint("FocusCollie checks what is running first. Programs it doesn’t know stay open until you sort them. You can also end learning at any time in the Parent panel.", 4);
                 break;
 
             case Page.Names:
                 Title("Help identify unknown programs?");
                 Para("This helps us tell you, and other parents, what they are. For example:");
                 stack.Controls.Add(Summary("\uE71D", "What is sent about one program", "Sound Helper, Example Audio Ltd, version 2.1"));
-                Hint("We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC. This never includes websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusGuard is installed. You can take names off the list, or stop, in the Parent panel.");
+                Hint("We also get facts that help us look it up: its product name and original file name, the kind of folder it is in, the maker’s folder names, the program that opens it, and the file’s fingerprint, which is usually the same on every PC. This never includes websites, games, documents, account names, or anything that says whose PC it is. Names start going a few minutes after FocusCollie is installed. You can take names off the list, or stop, in the Parent panel.");
                 var choice = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
                 choice.Controls.AddRange(new Control[] { _sendYes, _sendNo });
                 stack.Controls.Add(choice);
@@ -360,7 +360,7 @@ internal sealed class SetupForm : Form
 
             case Page.Websites:
                 Title("Look up unknown websites?");
-                Para("Some websites are too new or too small to be on FocusGuard’s lists. If you say yes, FocusGuard sends the name of a website it doesn’t know, such as example.com, so it can be looked up.");
+                Para("Some websites are too new or too small to be on FocusCollie’s lists. If you say yes, FocusCollie sends the name of a website it doesn’t know, such as example.com, so it can be looked up.");
                 Para("If it turns out to be porn, gambling or another kind you block, it closes by itself. Nothing is ever opened by itself. If it looks fine, you’re asked whether to allow it.");
                 Hint("Only the website’s name is sent, never the page or what was searched for. We are never told your child’s name or your PC’s name. You can read the list of names in Settings, and turn this off whenever you like.");
                 var lookUp = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = Padding.Empty };
@@ -384,7 +384,7 @@ internal sealed class SetupForm : Form
                 break;
 
             case Page.Working:
-                Title(Removing ? "Removing FocusGuard" : _state == PcState.Installed ? "Updating FocusGuard" : "Installing FocusGuard");
+                Title(Removing ? "Removing FocusCollie" : _state == PcState.Installed ? "Updating FocusCollie" : "Installing FocusCollie");
                 Hint("This takes a minute. Please don't turn off the PC.");
                 _progress.Value = 0;
                 _progress.Margin = PxPad(0, 4, 0, 16);
@@ -410,7 +410,7 @@ internal sealed class SetupForm : Form
                 }
                 Para("Answer requests and give extra time, wherever you are.");
                 var side = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, BackColor = Color.White, Margin = Padding.Empty };
-                foreach (var step in new[] { "1.  Press Show the code, then point the phone’s camera at it.", "2.  Tap the focusguard.uk link.", "3.  Follow the steps on the phone. It tells you when FocusGuard is ready to start blocking." })
+                foreach (var step in new[] { "1.  Press Show the code, then point the phone’s camera at it.", "2.  Tap the focusguard.uk link.", "3.  Follow the steps on the phone. It tells you when FocusCollie is ready to start blocking." })
                     side.Controls.Add(Ui.Para(step, 190, Ui.Body, Ui.Text, 8));
                 var both = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 0, 0, 8) };
                 both.Controls.AddRange(new Control[] { _qr, side });
@@ -422,7 +422,7 @@ internal sealed class SetupForm : Form
                 break;
 
             case Page.Finished when !_failed && _state != PcState.Installed && _working is not null:
-                Title(_working.Any(l => l.Kind == "off") ? "FocusGuard is installed" : "FocusGuard is working");
+                Title(_working.Any(l => l.Kind == "off") ? "FocusCollie is installed" : "FocusCollie is working");
                 // The most there is room for. How many are always blocked can wait for the Parent panel.
                 foreach (var line in (_working.Count > 4 ? _working.Where(l => l.Kind != "blocked") : _working).Take(4))
                     stack.Controls.Add(new InfoRow(GlyphFor(line.Kind), line.Title, line.Text, BodyWidth));
@@ -449,7 +449,7 @@ internal sealed class SetupForm : Form
                     {
                         try
                         {
-                            Clipboard.SetText($"FocusGuard Setup {Installer.Version}\r\n{PcFactsReader.Windows()}\r\nAntivirus: {PcFacts.Antivirus(PcFactsReader.Antivirus())}\r\n{_resultText}\r\n\r\n{string.Join("\r\n", _log)}");
+                            Clipboard.SetText($"FocusCollie Setup {Installer.Version}\r\n{PcFactsReader.Windows()}\r\nAntivirus: {PcFacts.Antivirus(PcFactsReader.Antivirus())}\r\n{_resultText}\r\n\r\n{string.Join("\r\n", _log)}");
                             copy.Text = "Copied";
                         }
                         catch
@@ -461,10 +461,10 @@ internal sealed class SetupForm : Form
                 }
                 else
                 {
-                    Title(Removing ? _notDeleted ? "FocusGuard is almost removed" : "FocusGuard is removed" : "All done");
+                    Title(Removing ? _notDeleted ? "FocusCollie is almost removed" : "FocusCollie is removed" : "All done");
                     Para(_resultText);
                     if (!Removing)
-                        Para("Look for the FocusGuard shield by the clock. Click it and choose Parent sign-in to sort apps and set times.");
+                        Para("Look for the FocusCollie shield by the clock. Click it and choose Parent sign-in to sort apps and set times.");
                 }
                 _next.Text = "Finish";
                 break;
@@ -516,7 +516,7 @@ internal sealed class SetupForm : Form
         _qr.Show(null, waiting: phone);
         _codeNote.Text = "";
         PlaceButton(!phone && _pin.Text.Length > 0);
-        watcher.Code += (until, rows) => Later(() => { _qr.Show(rows); _codeNote.Text = $"The code works once, until {until}. Whoever scans it can control FocusGuard on this PC."; });
+        watcher.Code += (until, rows) => Later(() => { _qr.Show(rows); _codeNote.Text = $"The code works once, until {until}. Whoever scans it can control FocusCollie on this PC."; });
         watcher.Problem += why => Later(() => { if (_phoneName is null) NoCode(why); });
         watcher.PhoneConnected += name => Later(() => { _phoneName = name; ForgetPin(); if (_page == Page.Phone) ShowPage(Page.Phone); });
         watcher.Working += lines => Later(() => { _working = lines; if (_page == Page.Finished) ShowPage(Page.Finished); });
@@ -726,23 +726,23 @@ internal sealed class SetupForm : Form
         if (Removing)
         {
             if (_parentAccount && _restoreAccounts.Checked) Add("Make your child’s account an administrator", "Making your child");
-            Add("Pause FocusGuard", "Asking FocusGuard to pause");
+            Add("Pause FocusCollie", "Asking FocusCollie to pause");
             Add("Stop and remove the two protection services", "Stopping and removing");
             Add("Delete the program files", "Deleting the program files");
             if (!_keepSettings.Checked) Add("Delete settings and apps list", "Deleting your settings");
         }
         else if (_state == PcState.Installed)
         {
-            Add("Pause FocusGuard", "Asking FocusGuard to pause");
-            Add("Stop FocusGuard", "Stopping FocusGuard");
+            Add("Pause FocusCollie", "Asking FocusCollie to pause");
+            Add("Stop FocusCollie", "Stopping FocusCollie");
             Add("Copy the new version", "Copying the new version");
-            Add("Start the two protection services", "Starting FocusGuard again");
+            Add("Start the two protection services", "Starting FocusCollie again");
         }
         else
         {
-            Add("Copy files", "Copying FocusGuard");
+            Add("Copy files", "Copying FocusCollie");
             Add("Save your settings", "Creating the settings folder", "Keeping your settings");
-            Add("Start the two protection services", "Creating the two FocusGuard services");
+            Add("Start the two protection services", "Creating the two FocusCollie services");
             Add("Add the tray icon", "Starting the tray icon");
         }
     }
@@ -760,11 +760,11 @@ internal sealed class SetupForm : Form
     /// <summary>What the last page says after a removal.</summary>
     internal static string Removed(List<string> notDeleted, bool settingsLeft, bool keep)
     {
-        var left = settingsLeft ? " Windows wouldn’t delete a copy of its settings, so if you install FocusGuard again, it asks for the PIN you have now." : "";
+        var left = settingsLeft ? " Windows wouldn’t delete a copy of its settings, so if you install FocusCollie again, it asks for the PIN you have now." : "";
         if (notDeleted.Count > 0)
-            return $"FocusGuard has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", notDeleted)}. Restart the PC, then delete {(notDeleted.Count == 1 ? "that folder" : "those folders")} yourself.{left}";
-        if (settingsLeft) return "FocusGuard has been removed." + left;
-        return keep ? "FocusGuard has been removed. Your settings were kept for next time." : "FocusGuard and its settings have been removed.";
+            return $"FocusCollie has stopped and won’t start again, but Windows wouldn’t delete {string.Join(" or ", notDeleted)}. Restart the PC, then delete {(notDeleted.Count == 1 ? "that folder" : "those folders")} yourself.{left}";
+        if (settingsLeft) return "FocusCollie has been removed." + left;
+        return keep ? "FocusCollie has been removed. Your settings were kept for next time." : "FocusCollie and its settings have been removed.";
     }
 
     private async Task RunAsync()
@@ -796,10 +796,10 @@ internal sealed class SetupForm : Form
             _progress.Value = 100;
             _failed = false;
             _resultText = removing ? Removed(installer.NotDeleted, installer.SettingsLeft, keep) + (parentStays ? " Your own Windows account and your child’s ordinary one stay as they are." : "")
-                : state == PcState.Installed ? $"FocusGuard has been updated to version {Installer.Version}. Your settings are unchanged."
-                : state == PcState.SettingsKept ? "FocusGuard is installed, with your settings from before."
-                : options.StartBlocking ? "FocusGuard is installed. It’s checking what is running, and then blocking starts."
-                : "FocusGuard is installed and will spend up to 7 days learning about this PC. Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.";
+                : state == PcState.Installed ? $"FocusCollie has been updated to version {Installer.Version}. Your settings are unchanged."
+                : state == PcState.SettingsKept ? "FocusCollie is installed, with your settings from before."
+                : options.StartBlocking ? "FocusCollie is installed. It’s checking what is running, and then blocking starts."
+                : "FocusCollie is installed and will spend up to 7 days learning about this PC. Until then it only closes what you’ve blocked, games, video and social apps outside their set times, and browsers it can’t check.";
             await Task.Delay(600);
         }
         catch (Exception ex)
