@@ -101,7 +101,7 @@ public static class OwnChanges
     /// <summary>For programs whose rule now goes by the developer's own name.</summary>
     public static ActivityEntry TiedToDeveloper(IReadOnlyCollection<string> names, DateTimeOffset now) =>
         new(now, ActivityType.Changed, $"Checked who made {StartupApps.Names(names)}",
-            "FocusGuard now tells individual developers apart, so another developer's program can't take its place. Nothing else has changed");
+            "FocusGuard now goes by the developer's own name. Nothing else has changed");
 
     /// <summary>A different version is running from last time. Null when there is nothing to say.</summary>
     public static ActivityEntry? NewVersion(string? before, string running, DateTimeOffset now) =>

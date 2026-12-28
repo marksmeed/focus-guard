@@ -87,12 +87,12 @@ public class DeveloperRulesTests
     }
 
     [Fact]
-    public void AnOlderRuleWithoutItsProgramStaysClosedForGood()
+    public void AnOlderRuleWithoutItsProgramWaitsForTheParent()
     {
         var (config, names) = DeveloperRules.Tie(Old(@"C:\Program Files\Paint Pal\"), Array.Empty<string>(), _ => null);
         Assert.Empty(names);
         Assert.False(Opens(config, Jane));
-        // A file put there later isn't taken for the one the parent chose.
+        // It happens only once.
         config = DeveloperRules.Tie(config, new[] { Tool }, _ => Sam).Config;
         Assert.False(Opens(config, Sam));
         // Until the parent chooses it again.

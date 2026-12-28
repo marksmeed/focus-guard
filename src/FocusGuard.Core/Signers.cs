@@ -28,7 +28,7 @@ public static class Signers
 
     /// <summary>
     /// The organisation as the certificate has it, for anything that is sent or shown. An individual developer's own name
-    /// is left out, so never compare makers by this.
+    /// is left out. To compare makers, use <see cref="Organisation"/>.
     /// </summary>
     public static string? CompanyText(string? subject) => Of(subject).Company;
 
@@ -54,7 +54,7 @@ public static class Signers
             var parts = new X500DistinguishedName(subject).EnumerateRelativeDistinguishedNames().Where(r => !r.HasMultipleElements).ToList();
             string? Only(string oid) => parts.Where(r => r.GetSingleElementType().Value == oid).Select(r => r.GetSingleElementValue()).ToList() is [{ } one] ? one : null;
             var company = Only(OrganisationOid);
-            // One that gives no name of its own, or only the shared one, can't be told from the others.
+            // Null for one that gives no name of its own.
             var maker = !IsShared(company) ? company : Only(NameOid) is { } name && Plain(name).Length > 0 && Plain(name) != Plain(SharedByDevelopers) ? name : null;
             return (maker, company);
         }

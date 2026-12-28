@@ -1,8 +1,7 @@
 namespace FocusGuard.Core;
 
 /// <summary>
-/// Rules made before FocusGuard told individual developers apart name the organisation that all their certificates share.
-/// Each is tied once to the developer who signed the program that is there now.
+/// Moves older rules for individual developers' programs over to the developer's own name, once.
 /// </summary>
 public static class DeveloperRules
 {
