@@ -90,7 +90,7 @@ Start-Sleep 60 # The services settle, and make their second copy.
 # ---- An update while both services hang
 $before = Get-Ids
 $began = Get-Date
-$why = Invoke-Setup 'Update' @($pin) 'Stopping FocusGuard'
+$why = Invoke-Setup 'Update' @($pin) 'Stopping FocusCollie'
 Check 'both services hung for the update' (@($hung -like '*: 0').Count -eq 2) "$hung"
 Check 'the update installs although FocusGuard hangs' ($why -eq '' -and (Test-Running)) $why
 Check 'Setup ended what hung' (@($said -like '*so Setup ended it*').Count -ge 1)
