@@ -54,7 +54,7 @@ internal sealed class DayWindow : ChromeForm
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) Close(); };
 
         _header = new Panel { Dock = DockStyle.Top, Height = Px(62), BackColor = Theme.Accent };
-        var shield = new Label { Text = Theme.Glyph.Shield, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = PxSize(44, 62), Location = PxPoint(14, 0), TextAlign = ContentAlignment.MiddleCenter };
+        var shield = new Label { Text = Theme.Mark is null ? Theme.Glyph.Shield : "", Image = Theme.Mark is { } mark ? new Bitmap(mark, PxSize(34, 34)) : null, ImageAlign = ContentAlignment.MiddleCenter, Font = Theme.Icon(18f), ForeColor = Color.White, BackColor = Theme.Accent, AutoSize = false, Size = PxSize(44, 62), Location = PxPoint(14, 0), TextAlign = ContentAlignment.MiddleCenter };
         _name.Location = PxPoint(60, 9);
         _date.Location = PxPoint(62, 35);
         var close = new CaptionButton(CaptionButton.Close, Theme.Accent, Color.White);

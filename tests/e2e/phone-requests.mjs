@@ -64,6 +64,9 @@ const now = {
 };
 await page.goto(home);
 await page.waitForSelector('text=Connect to your child');
+// The logo in the header is a picture file; one that can't be decoded shows as nothing at all.
+const logo = await page.locator('.brand img').evaluate(img => img.decode().then(() => img.naturalWidth, () => 0));
+check('The logo in the header can be shown', logo > 0, logo);
 await page.evaluate(async now => {
   const { setPhonePin } = await import('./lock.js');
   await setPhonePin('1234');

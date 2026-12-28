@@ -515,6 +515,9 @@ internal sealed class GlyphBadge : Control
     public Color Tint { get; set; } = Theme.Accent;
     public Color Circle { get; set; } = Theme.AccentLight;
 
+    /// <summary>Draws the FocusCollie logo on a teal circle instead of the glyph, when the logo can be read.</summary>
+    public bool Logo { get; set; }
+
     public void Set(string glyph, Color tint, Color circle)
     {
         if (Glyph == glyph && Tint == tint && Circle == circle) return;
@@ -528,6 +531,13 @@ internal sealed class GlyphBadge : Control
     {
         var g = e.Graphics;
         g.SmoothingMode = SmoothingMode.AntiAlias;
+        if (Logo && Theme.Mark is not null)
+        {
+            using (var teal = new SolidBrush(Theme.Accent)) g.FillEllipse(teal, 0, 0, Width - 1, Height - 1);
+            var inset = Width / 5;
+            Theme.DrawMark(g, new Rectangle(inset, inset, Width - 2 * inset, Height - 2 * inset), Width / Zoom * 0.36f, Glyph);
+            return;
+        }
         using (var b = new SolidBrush(Circle)) g.FillEllipse(b, 0, 0, Width - 1, Height - 1);
         using var font = Theme.Icon(Width / Zoom * 0.36f);
         TextRenderer.DrawText(g, Glyph, font, ClientRectangle, Tint, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter);

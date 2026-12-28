@@ -1691,7 +1691,7 @@ internal sealed class ParentForm : ChromeForm
     private Control BuildAboutPage()
     {
         var head = new Card { Padding = PxPad(20, 16, 20, 16), Margin = PxPad(0, 0, 0, 12) };
-        var badge = new GlyphBadge(52) { Location = PxPoint(20, 14) };
+        var badge = new GlyphBadge(52) { Location = PxPoint(20, 14), Logo = true };
         badge.Set(Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight);
         var name = Theme.Label("FocusCollie", Theme.PageTitle);
         name.Location = PxPoint(92, 12);
