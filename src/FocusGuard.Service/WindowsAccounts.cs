@@ -67,7 +67,7 @@ internal sealed class WindowsAccounts(ILogger? log = null) : IWindowsAccounts
 
     public string Create(string name, string password)
     {
-        var user = new UserInfo1 { Name = name, Password = password, Privilege = 1, Comment = "Parent's account, made with FocusGuard", Flags = NormalAccount | Script | PasswordStays };
+        var user = new UserInfo1 { Name = name, Password = password, Privilege = 1, Comment = "Parent's account, made with FocusCollie", Flags = NormalAccount | Script | PasswordStays };
         var code = NetUserAdd(null, 1, ref user, out _);
         if (code != 0) throw Failed("Windows couldn't make the account", code);
         var sid = SidOf(name) ?? throw new AccountException("Windows made the account but couldn't find it again.");
@@ -167,7 +167,7 @@ internal sealed class WindowsAccounts(ILogger? log = null) : IWindowsAccounts
     {
         UserExists => "There is already an account with that name. Choose another name.",
         PasswordRefused => "Windows says that password is too short or too simple. Try a longer one with capitals and numbers.",
-        AccessDenied => $"{what}, because it said FocusGuard isn't allowed to.",
+        AccessDenied => $"{what}, because it said FocusCollie isn't allowed to.",
         _ => $"{what} (error {code}: {(code is >= 2100 and < 3000 ? "from its account service" : new Win32Exception(code).Message)}).",
     });
 

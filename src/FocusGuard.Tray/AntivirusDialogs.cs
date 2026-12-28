@@ -8,10 +8,10 @@ internal sealed class AntivirusDialog : StyledDialog
     private const int Wide = 440;
 
     public AntivirusDialog(AntivirusProduct product, bool hasPassword)
-        : base("FocusGuard", $"Put a password on {product.Name}", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
+        : base("FocusCollie", $"Put a password on {product.Name}", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
     {
         StartPosition = FormStartPosition.CenterParent;
-        Body.Controls.Add(UninstallDialog.Line("FocusGuard can’t do this for you. It takes about two minutes.", Theme.Body, Theme.TextSecondary, Wide - 48));
+        Body.Controls.Add(UninstallDialog.Line("FocusCollie can’t do this for you. It takes about two minutes.", Theme.Body, Theme.TextSecondary, Wide - 48));
         var steps = new TableLayoutPanel { AutoSize = true, ColumnCount = 2, BackColor = Color.White, Margin = PxPad(0, 0, 0, 4) };
         steps.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         steps.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
@@ -22,7 +22,7 @@ internal sealed class AntivirusDialog : StyledDialog
         }
         Body.Controls.Add(steps);
         var warning = new TableLayoutPanel { AutoSize = true, ColumnCount = 1, BackColor = Theme.WarnBg, Padding = PxPad(12, 10, 12, 2), Margin = PxPad(0, 2, 0, 10), MinimumSize = PxSize(Wide - 48, 0) };
-        warning.Controls.Add(UninstallDialog.Line("Use a password your child doesn’t know, not your FocusGuard PIN.", Theme.Body, Theme.Text, Wide - 80));
+        warning.Controls.Add(UninstallDialog.Line("Use a password your child doesn’t know, not your FocusCollie PIN.", Theme.Body, Theme.Text, Wide - 80));
         if (product.Note is { } note) warning.Controls.Add(UninstallDialog.Line(note, Theme.Body, Theme.Text, Wide - 80));
         Body.Controls.Add(warning);
 
@@ -44,7 +44,7 @@ internal sealed class AntivirusDialog : StyledDialog
 internal sealed class AntivirusNewsDialog : StyledDialog
 {
     public AntivirusNewsDialog(AntivirusNews news)
-        : base("FocusGuard", Antivirus.NewsTitle(news), Theme.Glyph.Shield, Theme.Warn, Theme.WarnBg, 420)
+        : base("FocusCollie", Antivirus.NewsTitle(news), Theme.Glyph.Shield, Theme.Warn, Theme.WarnBg, 420)
     {
         StartPosition = FormStartPosition.CenterParent;
         foreach (var line in new[] { $"Noticed on {news.At.ToLocalTime():dddd d MMMM 'at' HH:mm}. {Antivirus.WhatToDo(news)}", "This is in Activity too." })

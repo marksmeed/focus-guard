@@ -171,10 +171,10 @@ public static class HealthTask
     private sealed record Job(string Name, string Description, string Exe, string Arguments, string Interval, string IfStillRunning, string TimeLimit);
 
     /// <summary>Every minute. One still running after a minute is stopped or replaced.</summary>
-    private static Job HealthCheck => new(TaskName, "Keeps FocusGuard's two services answering.", Exe, "health-check", "PT1M", "StopExisting", "PT1M");
+    private static Job HealthCheck => new(TaskName, "Keeps FocusCollie's two services answering.", Exe, "health-check", "PT1M", "StopExisting", "PT1M");
 
     /// <summary>Every five minutes, and never stopped halfway by the next one.</summary>
-    private static Job StartupCheckJob => new(StartupCheckName, "Puts FocusGuard back if it is removed without the parent PIN. Removing FocusGuard with the PIN removes this too.",
+    private static Job StartupCheckJob => new(StartupCheckName, "Puts FocusCollie back if it is removed without the parent PIN. Removing FocusCollie with the PIN removes this too.",
         RecoveryCopy.Exe, "startup-check", "PT5M", "IgnoreNew", "PT15M");
 
     public const string StartupCheckName = "FocusGuard Startup Check";

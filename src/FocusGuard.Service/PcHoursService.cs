@@ -197,8 +197,8 @@ public sealed class PcHoursService : BackgroundService
             }, TimeSpan.FromHours(1));
         if (tries == TriesBeforeClosing)
             _runtime.Alert(stuck ? "stuck-failed" : "pc-hours-failed", alertName, stuck
-                ? $"Windows didn't let FocusGuard cover {name}'s screen while {app} is stuck open. FocusGuard keeps trying."
-                : $"Windows didn't let FocusGuard lock {name}'s account{(config.Enabled ? ", so apps that aren't always allowed are closed instead" : "")}. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+                ? $"Windows didn't let FocusCollie cover {name}'s screen while {app} is stuck open. FocusCollie keeps trying."
+                : $"Windows didn't let FocusCollie lock {name}'s account{(config.Enabled ? ", so apps that aren't always allowed are closed instead" : "")}. FocusCollie keeps trying.", TimeSpan.FromHours(1));
         // Still on the screen after a few seconds, or back again each time (Windows can sign in by itself): lock it from
         // inside the session instead, which Windows doesn't undo.
         if (tries % TriesBeforeSecondWay == 0)

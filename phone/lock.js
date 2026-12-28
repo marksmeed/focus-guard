@@ -79,7 +79,7 @@ export const stopAskingFace = () => { asking?.abort(); asking = null; };
 /** Must run straight from a tap. Throws if the person cancels. */
 export async function turnOnFace() {
   const made = await navigator.credentials.create({ publicKey: {
-    challenge: random(32), rp: { name: 'FocusGuard' }, user: { id: random(16), name: 'FocusGuard app lock', displayName: 'FocusGuard app lock' },
+    challenge: random(32), rp: { name: 'FocusCollie' }, user: { id: random(16), name: 'FocusCollie app lock', displayName: 'FocusCollie app lock' },
     pubKeyCredParams: [{ type: 'public-key', alg: -7 }, { type: 'public-key', alg: -257 }],
     authenticatorSelection: { authenticatorAttachment: 'platform', residentKey: 'discouraged', userVerification: 'required' }, timeout: 60_000,
   } });

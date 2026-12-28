@@ -71,7 +71,7 @@ public sealed record DaySummary
             return page with
             {
                 Kind = "Learning", Title = "Getting to know this PC",
-                Detail = "FocusGuard is new here and still learning." + (holiday is not null
+                Detail = "FocusCollie is new here and still learning." + (holiday is not null
                     ? $" Today: {holiday.Name}." + (groups.Count == 0 ? "" : " Your weekend times apply.")
                     : groups.Count == 0 ? "" : " Your set times already count."),
             };

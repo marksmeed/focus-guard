@@ -200,7 +200,7 @@ internal sealed class CaptionButton : Label
     }
 }
 
-/// <summary>A coloured title bar for small windows: shield, "FocusGuard" and a close button. The window is dragged by it.</summary>
+/// <summary>A coloured title bar for small windows: logo, "FocusCollie" and a close button. The window is dragged by it.</summary>
 internal sealed class TitleBar : Panel
 {
     private readonly Label _title;

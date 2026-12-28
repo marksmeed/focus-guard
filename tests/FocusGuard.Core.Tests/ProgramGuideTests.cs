@@ -114,7 +114,7 @@ public class ProgramGuideTests
     public void FeedbackCanBeSentAsAReportAndHasNoFolder()
     {
         var text = ProgramGuide.Feedback(new FoundItem { Path = @"C:\Users\Sam\x.exe", Name = "Example", What = "A thing.", Advice = Advice.Block }, "0.7.8", "Windows 11");
-        Assert.StartsWith("FocusGuard 0.7.8, ", text);
+        Assert.StartsWith("FocusCollie 0.7.8, ", text);
         Assert.DoesNotContain("Sam", text);
     }
 }

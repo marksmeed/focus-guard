@@ -61,7 +61,7 @@ internal sealed class SitePreviewWindow : ChromeForm
             _words.Text = $"There’s no picture of this one, because {SitePreviews.CantHere}.";
             return;
         }
-        _note.Text = "Its front page today, seen from the PC and signed out." + (answer.Preview.About is { } about ? " " + about : answer.Preview.Blurred ? " FocusGuard doesn’t know this website, so the picture is blurred until you ask to see it." : "");
+        _note.Text = "Its front page today, seen from the PC and signed out." + (answer.Preview.About is { } about ? " " + about : answer.Preview.Blurred ? " FocusCollie doesn’t know this website, so the picture is blurred until you ask to see it." : "");
         _picture.Image = answer.Preview.Blurred ? Blur(_clear) : _clear;
         _show.Visible = answer.Preview.Blurred;
         _words.Visible = false;

@@ -801,16 +801,16 @@ public class PhoneLinkTests
         var phone = await ConnectAsync();
         phone.Send(new { @do = "makeReport", id = "r1" });
         await _link.StepAsync(default); // Doesn't wait for it.
-        _host.Report.SetResult("FocusGuard 1.0, closed apps");
+        _host.Report.SetResult("FocusCollie 1.0, closed apps");
         Assert.True(await _host.Checks.WaitAsync(TimeSpan.FromSeconds(5)));
         await _link.StepAsync(default);
-        Assert.Equal(("r1", "FocusGuard 1.0, closed apps"), (phone.Read("report").GetProperty("id").GetString(), phone.Read("report").GetProperty("text").GetString()));
+        Assert.Equal(("r1", "FocusCollie 1.0, closed apps"), (phone.Read("report").GetProperty("id").GetString(), phone.Read("report").GetProperty("text").GetString()));
 
         phone.Send(new { @do = "sendReport", report = "other", id = "s0" });
         _host.ReportError = "No";
         phone.Send(new { @do = "sendReport", report = "r1", note = "Sound", id = "s1" });
         await _link.StepAsync(default);
-        Assert.Equal(new[] { "FocusGuard 1.0, closed apps|Sound||Mum's iPhone" }, _host.Reports);
+        Assert.Equal(new[] { "FocusCollie 1.0, closed apps|Sound||Mum's iPhone" }, _host.Reports);
         _host.ReportError = null;
         phone.Send(new { @do = "sendReport", report = "r1", note = "Sound", id = "s2" });
         await _link.StepAsync(default);

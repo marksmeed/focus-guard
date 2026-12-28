@@ -44,7 +44,7 @@ internal sealed class DayWindow : ChromeForm
     {
         _reward = new RewardView(startReward) { Visible = false };
         _homework = new HomeworkCardView(homework);
-        Text = "FocusGuard – Your day";
+        Text = "FocusCollie – Your day";
         Icon = SystemIcons.Shield;
         Font = Theme.Body;
         AutoScaleMode = AutoScaleMode.Dpi;

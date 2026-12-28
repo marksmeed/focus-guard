@@ -30,7 +30,7 @@ public static class SelfCheck
 
     public static string Summary(SelfCheckResult? result)
     {
-        if (result is null) return "FocusGuard checks itself a few minutes after the PC starts, then every 10 minutes.";
+        if (result is null) return "FocusCollie checks itself a few minutes after the PC starts, then every 10 minutes.";
         var wrong = Lines(result).Count(l => !l.Ok);
         return wrong == 0 ? "Everything works." : wrong == 1 ? "One thing isn’t working." : $"{wrong} things aren’t working.";
     }
@@ -38,8 +38,8 @@ public static class SelfCheck
     /// <summary>The alert about one that keeps failing, without why. Null for those that have an alert of their own elsewhere.</summary>
     public static string? Alert(string id) => id switch
     {
-        Close => "FocusGuard can't close programs, so blocked apps may stay open.",
-        Files => "FocusGuard can't change its own files, so it can't update itself. Blocking still works.",
+        Close => "FocusCollie can't close programs, so blocked apps may stay open.",
+        Files => "FocusCollie can't change its own files, so it can't update itself. Blocking still works.",
         _ => null,
     };
 }

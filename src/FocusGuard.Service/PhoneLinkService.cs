@@ -276,8 +276,8 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public Task<SitePreview> PreviewAsync(string? rule, string? site) => _runtime.PreviewAsync(rule, site);
     void IPhoneHost.CheckNow() => CheckNow();
     public SelfCheckInfo? SelfCheck => _runtime.SelfCheck;
-    public void WasCutOff(DateTimeOffset from, DateTimeOffset to) => _runtime.Alert("cut-off", "FocusGuard",
-        $"This PC was online, but FocusGuard couldn't reach focusguard.uk from {LateNews.When(from, to)} to {LateNews.When(to, to)}. " +
+    public void WasCutOff(DateTimeOffset from, DateTimeOffset to) => _runtime.Alert("cut-off", "FocusCollie",
+        $"This PC was online, but FocusCollie couldn't reach focusguard.uk from {LateNews.When(from, to)} to {LateNews.When(to, to)}. " +
         (_runtime.LogSaysWhy(online: true) ?? $"{_runtime.MayBlock} may have stopped it, or our website was down.") + " Blocking carried on.");
     public void PhoneChanged(string phoneName, string what)
     {

@@ -39,7 +39,7 @@ internal sealed class ParentAccountDialog : StyledDialog
     private readonly PinBox _first = new(text: true), _second = new(text: true);
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
-    private readonly Label _asking = Theme.Label("Now open FocusGuard on your phone and press Allow it. You’ll need your phone PIN.\n\nKeep this open. It carries on by itself once you’ve allowed it, within 15 minutes.", Theme.Body, Theme.TextSecondary);
+    private readonly Label _asking = Theme.Label("Now open FocusCollie on your phone and press Allow it. You’ll need your phone PIN.\n\nKeep this open. It carries on by itself once you’ve allowed it, within 15 minutes.", Theme.Body, Theme.TextSecondary);
     private readonly Func<IpcRequest, Task<IpcResponse>> _send;
     private readonly FlatButton _ok;
     private List<Control> _form = new();
@@ -50,7 +50,7 @@ internal sealed class ParentAccountDialog : StyledDialog
 
     /// <param name="send">Sends a request with the PIN added.</param>
     public ParentAccountDialog(ParentAccountInfo info, Func<IpcRequest, Task<IpcResponse>> send)
-        : base("FocusGuard", "A Windows account of your own", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
+        : base("FocusCollie", "A Windows account of your own", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
     {
         StartPosition = FormStartPosition.CenterParent;
         _send = send;
@@ -61,7 +61,7 @@ internal sealed class ParentAccountDialog : StyledDialog
             label.Margin = PxPad(0, 0, 0, below);
             Body.Controls.Add(label);
         }
-        Add($"FocusGuard makes a new Windows account for you. {children} {(info.Children.Count > 1 ? "keep their accounts" : "keeps the same account")}, with the same games, files and saved passwords, but Windows will ask for your password before anything new is installed or a setting is changed.", Theme.Body, Theme.Text, 8);
+        Add($"FocusCollie makes a new Windows account for you. {children} {(info.Children.Count > 1 ? "keep their accounts" : "keeps the same account")}, with the same games, files and saved passwords, but Windows will ask for your password before anything new is installed or a setting is changed.", Theme.Body, Theme.Text, 8);
         if (info.Others.Count > 0) Add($"{ParentAccountWords.List(info.Others)} {(info.Others.Count > 1 ? "stay administrators" : "stays an administrator")} too.", Theme.Body, Theme.TextSecondary, 8);
         Body.Controls.Add(Theme.Label("Name for your account", Theme.BodyBold));
         Body.Controls.Add(new FieldFrame(_name, 292, 40) { Margin = PxPad(0, 4, 0, 8) });
@@ -144,7 +144,7 @@ internal sealed class ParentAccountDialog : StyledDialog
 internal sealed class ParentAccountRestartDialog : StyledDialog
 {
     public ParentAccountRestartDialog(ParentAccountInfo info)
-        : base("FocusGuard", "Your account is ready", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, 400)
+        : base("FocusCollie", "Your account is ready", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, 400)
     {
         StartPosition = FormStartPosition.CenterParent;
         var children = ParentAccountWords.List(info.Children);
@@ -172,7 +172,7 @@ internal sealed class ParentAccountManageDialog : StyledDialog
 
     /// <param name="send">Sends a request with the PIN added.</param>
     public ParentAccountManageDialog(ParentAccountInfo info, Func<IpcRequest, Task<IpcResponse>> send)
-        : base("FocusGuard", "Your Windows account", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
+        : base("FocusCollie", "Your Windows account", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, Wide)
     {
         StartPosition = FormStartPosition.CenterParent;
         (_info, _send) = (info, send);
@@ -222,7 +222,7 @@ internal sealed class ParentAccountManageDialog : StyledDialog
     public void ShowForgotten()
     {
         var controls = new List<Control>();
-        if (_info.Phones.Count > 0) controls.Add(Text($"On {ParentAccountWords.List(_info.Phones)}, open FocusGuard, go to Settings and press “New password for {_info.Name}”."));
+        if (_info.Phones.Count > 0) controls.Add(Text($"On {ParentAccountWords.List(_info.Phones)}, open FocusCollie, go to Settings and press “New password for {_info.Name}”."));
         if (_info.ResetAt is { } at)
         {
             if (!_info.ResetReady)

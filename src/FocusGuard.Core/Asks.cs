@@ -123,7 +123,7 @@ public sealed record AskAnswer(string Title, string Text)
         var answers = new List<AskAnswer>();
         // Extra time for revision, whoever said yes: the child starts it, so they need to know where.
         if (after.Day?.Reward is { } reward && before.Day?.Reward is { } earlier && reward.ReadyMinutes > earlier.ReadyMinutes)
-            answers.Add(new("You earned extra time", $"{ActivityLog.Duration(reward.ReadyMinutes)} of {reward.Group}. Click the FocusGuard shield to start it."));
+            answers.Add(new("You earned extra time", $"{ActivityLog.Duration(reward.ReadyMinutes)} of {reward.Group}. Click the FocusCollie shield to start it."));
         foreach (var ask in Asks.From(before.PendingRequests))
         {
             var yes = ask.Items.Where(r => !waiting.Contains(r.RuleId))

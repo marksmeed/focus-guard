@@ -96,11 +96,11 @@ public sealed class Watchdog : BackgroundService
         if (partnerRuns) _rulesCleared = false;
         if (_partnerTrouble.Look(partnerRuns, TimeSpan.FromMilliseconds(Environment.TickCount64)))
         {
-            if (_runtime.Alert("partner-start", "FocusGuard", _role.IsEnforcer
-                ? $"Part of FocusGuard, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard."
-                : $"FocusGuard's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusGuard.", TimeSpan.FromHours(6)))
+            if (_runtime.Alert("partner-start", "FocusCollie", _role.IsEnforcer
+                ? $"Part of FocusCollie, the guard that keeps it running, can't start. Blocking still works. {_runtime.MayBlock} may be stopping it: check its rules for FocusCollie."
+                : $"FocusCollie's main service couldn't start for a while, so nothing was blocked. {_runtime.MayBlock} may have stopped it: check its rules for FocusCollie.", TimeSpan.FromHours(6)))
                 // Activity is read later, but this arrives while it is still happening.
-                _backup?.Tell($"FocusGuard on {Environment.MachineName}", $"FocusGuard's main service can't start, so nothing is being blocked. {_runtime.MayBlock} may be stopping it: check its rules for FocusGuard.", "partner-start");
+                _backup?.Tell($"FocusCollie on {Environment.MachineName}", $"FocusCollie's main service can't start, so nothing is being blocked. {_runtime.MayBlock} may be stopping it: check its rules for FocusCollie.", "partner-start");
             // The main service keeps Windows' list of apps not to open up to date. Without it nobody could lift an entry,
             // so the list goes; the main service writes it again when it is back. Once each time it is down, and again
             // only if that didn't work. After the parent has been told: asking Windows can take a while.

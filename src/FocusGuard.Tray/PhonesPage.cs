@@ -106,7 +106,7 @@ internal sealed class PhonesPage : UserControl
             return;
         }
         _heading.Text = "Scan this with the phone";
-        _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusGuard to the Home Screen, then scan the code again from there.";
+        _steps.Text = "1.  Open the phone's camera and point it at the code.\n2.  Tap the focusguard.uk link.\n3.  Follow the steps on the phone. On iPhone, you add FocusCollie to the Home Screen, then scan the code again from there.";
         _expires.Text = $"The code works once, until {offer.Expires.LocalDateTime:HH:mm}. Whoever scans it can control this PC.";
         _connect.Text = "New code";
     }
@@ -146,7 +146,7 @@ internal sealed class PhonesPage : UserControl
 
     private async Task RemoveAsync(PhoneSummary phone)
     {
-        if (MessageBox.Show(this, $"Remove {phone.Name}? It won't be able to control this PC until it's connected again.", "FocusGuard",
+        if (MessageBox.Show(this, $"Remove {phone.Name}? It won't be able to control this PC until it's connected again.", "FocusCollie",
                 MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
         var response = await _ask(new IpcRequest { Command = IpcCommands.RemovePhone, PhoneId = phone.Id });
         if (IsDisposed) return;

@@ -76,7 +76,7 @@ internal static class HomeworkWeb
 
     public static async Task<CoreWebView2Environment> EnvironmentAsync(string stamp)
     {
-        if (ChangedFromOutside()) throw new HomeworkRefused("WebView2’s settings on this PC were changed, so FocusGuard can’t open this page safely.");
+        if (ChangedFromOutside()) throw new HomeworkRefused("WebView2’s settings on this PC were changed, so FocusCollie can’t open this page safely.");
         if (Environments.TryGetValue(stamp, out var known)) return known;
         // Windows' own account isn't used to sign in: only what the child types on the page. When it crashes, what was in
         // its memory isn't sent to Microsoft: that could be the child's homework.
@@ -458,7 +458,7 @@ internal sealed class HomeworkSignIn : ChromeForm
         Font = Theme.Body;
         AutoScaleMode = AutoScaleMode.Dpi;
         StartPosition = FormStartPosition.CenterScreen;
-        _note.Text = $"This is {source.Provider.Name}’s own page. FocusGuard doesn’t read or keep your password. If it asks, choose to stay signed in.";
+        _note.Text = $"This is {source.Provider.Name}’s own page. FocusCollie doesn’t read or keep your password. If it asks, choose to stay signed in.";
         Controls.Add(_web);
         Controls.Add(_note);
         Controls.Add(_address);

@@ -94,7 +94,7 @@ public static class Learning
     }
 
     /// <summary>"FocusGuard has finished learning. 3 suggestions are ready to accept, then you can start blocking."</summary>
-    public static string FinishedText(int suggestions, int choose = 0) => "FocusGuard has finished learning. " +
+    public static string FinishedText(int suggestions, int choose = 0) => "FocusCollie has finished learning. " +
         (suggestions == 0 ? "You can start blocking when you’re ready."
             : $"{(suggestions == 1 ? "1 suggestion is" : $"{suggestions} suggestions are")} ready to accept, then you can start blocking.") + MayClose(choose, others: suggestions > 0);
 

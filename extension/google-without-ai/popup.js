@@ -7,11 +7,11 @@ const whenOff = 'New searches from the address bar can show AI answers again. On
 
 async function show() {
   const [{ WebResultsOnly }, { on }] = await Promise.all([chrome.storage.managed.get('WebResultsOnly'), chrome.storage.local.get('on')]);
-  const byFocusGuard = WebResultsOnly !== undefined;
+  const byParent = WebResultsOnly !== undefined;
   box.checked = WebResultsOnly ?? on ?? true;
-  box.disabled = byFocusGuard;
+  box.disabled = byParent;
   about.textContent = box.checked ? whenOn : whenOff;
-  state.textContent = `${box.checked ? 'On' : 'Off'}${byFocusGuard ? ', set by FocusGuard on this PC' : ''}`;
+  state.textContent = `${box.checked ? 'On' : 'Off'}${byParent ? ', set by FocusCollie on this PC' : ''}`;
 }
 
 box.addEventListener('change', () => chrome.storage.local.set({ on: box.checked }));
