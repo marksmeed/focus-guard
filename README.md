@@ -3,6 +3,8 @@
 FocusGuard limits which apps and websites can be used on a Windows 10 or 11 PC, and when. A parent controls it
 with a PIN at the PC, or from a phone web app (iPhone or Android). It's free, and your family's data stays on your PC.
 
+FocusGuard is written and maintained by Mark Smeed, a parent in the UK.
+
 **To install it, download it from [focusguard.uk](https://focusguard.uk/download.html).** The rest of this page is for
 people who want to know how it works or build it themselves.
 
