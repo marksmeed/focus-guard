@@ -1,6 +1,8 @@
 # With -Feed: reads the live update feed into live/latest.json and says which version it names.
 # Without: makes sure live/live.zip is the file that feed names, downloading it only if it isn't there yet.
-param([switch] $Feed, [string] $Site = 'https://focusguard.uk', [int] $Wait = 10)
+# With -Setup: downloads the live Setup to live/FocusGuard-Setup.exe. The feed doesn't name it, so the check that uses it
+# also checks that it is FocusGuard's own.
+param([switch] $Feed, [switch] $Setup, [string] $Site = 'https://focusguard.uk', [int] $Wait = 10)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 New-Item -ItemType Directory -Force live | Out-Null
@@ -23,6 +25,18 @@ if ($Feed) {
         if ($try -lt 6) { Start-Sleep -Seconds $Wait }
     }
     throw 'The update feed could not be read.'
+}
+
+if ($Setup) {
+    $file = 'live/FocusGuard-Setup.exe'
+    # A robot-check page is a few KB, and must not be kept as if it were Setup.
+    for ($try = 1; $try -le 6; $try++) {
+        try { Invoke-WebRequest "$Site/download/FocusGuard-Setup.exe" -OutFile $file } catch { Write-Host "NOTE  try $try`: $($_.Exception.Message)" }
+        if ((Test-Path $file) -and (Get-Item $file).Length -gt 10MB) { Write-Host 'NOTE  the live Setup was downloaded'; exit 0 }
+        Remove-Item $file -ErrorAction SilentlyContinue
+        if ($try -lt 6) { Start-Sleep -Seconds $Wait }
+    }
+    throw 'The live Setup could not be downloaded.'
 }
 
 $live = Get-Content $saved -Raw | ConvertFrom-Json
