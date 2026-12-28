@@ -101,7 +101,7 @@ public sealed class BrowserPolicyService : BackgroundService
             try
             {
                 using var process = Process.GetProcessById(id);
-                if (Kill(process)) _runtime.Alert("browsers-closed", "Website rules", "Firefox was closed because FocusGuard's website rules weren't working in it. They start when it's opened again. If this keeps happening, update Firefox");
+                if (Kill(process)) _runtime.Alert("browsers-closed", "Website rules", "Firefox was closed because FocusCollie's website rules weren't working in it. They start when it's opened again. If this keeps happening, update Firefox");
             }
             catch (ArgumentException) { } // Already closed.
     }
@@ -163,7 +163,7 @@ public sealed class BrowserPolicyService : BackgroundService
         {
             BrowserPolicies.Apply(policy, _log);
             if (policy.Firefox && BrowserPolicies.RemoveOtherLinks(childSessions.Select(NativeMethods.GetSessionUserSid).OfType<string>()))
-                _runtime.Alert("firefox-link", "Website rules", "Something on this PC was set up to answer Firefox in FocusGuard's place. It was taken out");
+                _runtime.Alert("firefox-link", "Website rules", "Something on this PC was set up to answer Firefox in FocusCollie's place. It was taken out");
             _failingSince = null;
             _runtime.WebsiteRulesFailing = false;
         }
@@ -204,7 +204,7 @@ public sealed class BrowserPolicyService : BackgroundService
         }
     }
 
-    private const string TrayStopped = "FocusGuard's icon by the clock was stopped, so the browser was closed";
+    private const string TrayStopped = "FocusCollie's icon by the clock was stopped, so the browser was closed";
 
     private static IEnumerable<Process> BrowserProcesses(List<int> sessions)
     {
@@ -255,7 +255,7 @@ public sealed class BrowserPolicyService : BackgroundService
         {
             if (!_trayTrouble.TryGetValue(session, out var trouble)) _trayTrouble[session] = trouble = new StartTrouble();
             if (trouble.Look(running.Contains(session), TimeSpan.FromMilliseconds(Environment.TickCount64)))
-                _runtime.Alert("tray-start", "FocusGuard", $"FocusGuard's icon by the clock and its windows can't open. {_runtime.MayBlock} may be stopping them: check its rules for FocusGuard.", TimeSpan.FromHours(6));
+                _runtime.Alert("tray-start", "FocusCollie", $"FocusCollie's icon by the clock and its windows can't open. {_runtime.MayBlock} may be stopping them: check its rules for FocusCollie.", TimeSpan.FromHours(6));
             if (running.Contains(session)) continue;
             if (_trays.TryGetValue(session, out var watch)) watch.WasMissing(TrustedClock.Now);
             SessionLauncher.Start(_trayPath, session, m => _log.LogInformation("{Message}", m));

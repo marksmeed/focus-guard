@@ -66,7 +66,7 @@ public class SelfCheckTests
     {
         var found = WindowsLogs.Read(Event(8004, @"<UserData><RuleAndFileData xmlns='x'><FilePath>%PROGRAMFILES%\FOCUSGUARD\FOCUSGUARD.TRAY.EXE</FilePath></RuleAndFileData></UserData>"));
         Assert.Equal(new DateTime(2026, 12, 21, 16, 2, 3), found!.At.UtcDateTime, TimeSpan.FromSeconds(1));
-        Assert.Equal("Windows' log says that an app rule stopped FocusGuard (Mon 16:02).", WindowsLogs.Describe(found, new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero)));
+        Assert.Equal("Windows' log says that an app rule stopped FocusCollie (Mon 16:02).", WindowsLogs.Describe(found, new DateTimeOffset(2026, 12, 22, 9, 0, 0, TimeSpan.Zero)));
     }
 
     [Fact]

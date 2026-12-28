@@ -73,6 +73,11 @@ public sealed class LimiterRuntime
     /// <summary>A new PIN typed with an emailed code, until a parent allows it on a phone.</summary>
     public PinApproval PinApproval { get; } = new();
 
+    /// <summary>A Windows account for the parent, until a parent allows it on a phone.</summary>
+    public AccountApproval AccountApproval { get; } = new();
+    /// <summary>Held while this PC's accounts are changed or looked at, so a look can't fall halfway through a change.</summary>
+    public object AccountsLock { get; } = new();
+
     /// <summary>The connected phones, set by the phone link.</summary>
     public Func<List<PhoneSummary>>? PhonesSource { get; set; }
 
@@ -224,13 +229,13 @@ public sealed class LimiterRuntime
         if (_owner && stateChangedWhileStopped)
         {
             SaveStateNow();
-            Alert("state-changed", "FocusGuard", "FocusGuard's saved state was changed while it wasn't running, so any extra time and unlocks were cancelled.");
+            Alert("state-changed", "FocusCollie", "FocusCollie's saved state was changed while it wasn't running, so any extra time and unlocks were cancelled.");
         }
         if (_owner && changedWhileStopped)
-            Alert("settings-changed", "FocusGuard settings", "The settings file was changed while FocusGuard wasn't running, so the change was undone.");
+            Alert("settings-changed", "FocusCollie settings", "The settings file was changed while FocusCollie wasn't running, so the change was undone.");
         else if (_owner && restored)
-            NoteForPhones(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusGuard settings",
-                "The settings file was missing or damaged, so FocusGuard restored it"));
+            NoteForPhones(new ActivityEntry(TrustedClock.Now, ActivityType.Protected, "FocusCollie settings",
+                "The settings file was missing or damaged, so FocusCollie restored it"));
         _configStamp = Stamp(store.ConfigPath);
         _stateStamp = Stamp(store.StatePath);
         _seen = new SeenAppsTracker(TryLoadSeenApps(store, log));
@@ -706,7 +711,7 @@ public sealed class LimiterRuntime
                 using var process = System.Diagnostics.Process.GetProcessById(id);
                 if (process.SessionId != session || !Browsers.IsControlled(process.ProcessName + ".exe")) continue;
                 process.Kill();
-                Alert("browser-unreadable", "Website rules", "A browser was closed because FocusGuard couldn't see which website was open in it");
+                Alert("browser-unreadable", "Website rules", "A browser was closed because FocusCollie couldn't see which website was open in it");
             }
             catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
             {
@@ -1034,7 +1039,7 @@ public sealed class LimiterRuntime
     {
         if (config.TimeZoneId is not { } id) return TimeZoneInfo.Local;
         if (id != TimeZoneInfo.Local.Id)
-            Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusGuard keeps to the times it was set up with.", TimeSpan.FromHours(12));
+            Alert("timezone", "Windows time zone", $"The PC's time zone was changed to {TimeZoneInfo.Local.DisplayName}. FocusCollie keeps to the times it was set up with.", TimeSpan.FromHours(12));
         // Always the zone's own rules, so turning off Windows' automatic daylight saving doesn't move the times.
         if (_zone?.Id == id) return _zone;
         try { return _zone = TimeZoneInfo.FindSystemTimeZoneById(id); }
@@ -1076,7 +1081,7 @@ public sealed class LimiterRuntime
             ConfigVault.SaveRewards(Rewards.Keep(_state), _log);
         }
         CopyMissing?.Invoke();
-        Alert("vault-removed", "FocusGuard settings", "FocusGuard's protected copy of the settings was removed or changed. It was put back.");
+        Alert("vault-removed", "FocusCollie settings", "FocusCollie's protected copy of the settings was removed or changed. It was put back.");
     }
 
     /// <summary>Saves the settings file and, on Windows, the protected copy (only once a PIN is set).</summary>
@@ -1123,7 +1128,7 @@ public sealed class LimiterRuntime
         {
             _lastSaveFailure = Environment.TickCount64;
             _log.LogWarning(ex, "Could not save the {What} file; will try again", what);
-            Alert("save-failed", "FocusGuard settings", "FocusGuard couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
+            Alert("save-failed", "FocusCollie settings", "FocusCollie couldn't save its settings because another program had the file open. It carries on and will try again.", TimeSpan.FromHours(1));
             return false;
         }
     }
@@ -1217,7 +1222,7 @@ public sealed class LimiterRuntime
             if (first && config.EnforcedUsers.All(u => !string.Equals(u, name, StringComparison.OrdinalIgnoreCase)))
             {
                 var entry = new ActivityEntry(TrustedClock.Now, ActivityType.Protected, name ?? "Another account",
-                    "This Windows account isn't one you chose as a parent's, so FocusGuard limits it too");
+                    "This Windows account isn't one you chose as a parent's, so FocusCollie limits it too");
                 NoteForPhones(entry);
             }
             return true;
@@ -1255,7 +1260,7 @@ public sealed class LimiterRuntime
                     else if (loaded is null || Store.ToJson(loaded) != Store.ToJson(_config))
                     {
                         SaveConfigNow();
-                        NoteProtected("The settings file was changed outside FocusGuard, so the change was undone");
+                        NoteProtected("The settings file was changed outside FocusCollie, so the change was undone");
                     }
                     _configStamp = Stamp(_store.ConfigPath);
                 }
@@ -1279,7 +1284,7 @@ public sealed class LimiterRuntime
                         if (outside)
                         {
                             SaveStateNow();
-                            NoteProtected("FocusGuard's state file was changed outside FocusGuard, so the change was undone");
+                            NoteProtected("FocusCollie's state file was changed outside FocusCollie, so the change was undone");
                         }
                     }
                     _stateStamp = Stamp(_store.StatePath);
@@ -1417,7 +1422,7 @@ public sealed class LimiterRuntime
         _log.LogInformation("Checked the running programs: {Count} unknown ones left open", names.Count);
         if (names.Count > 0)
             RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Running programs",
-                $"{names.Count} program{(names.Count == 1 ? "" : "s")} FocusGuard doesn't know left open until you sort {(names.Count == 1 ? "it" : "them")}"));
+                $"{names.Count} program{(names.Count == 1 ? "" : "s")} FocusCollie doesn't know left open until you sort {(names.Count == 1 ? "it" : "them")}"));
         return names.Count;
     }
 
@@ -1445,6 +1450,22 @@ public sealed class LimiterRuntime
         if (known.Count == 0) return;
         UpdateConfig(c => RunningScan.Settle(c, known));
         RecordActivity(OwnChanges.NowKnown(known.Select(NameOf).ToList(), wereWaiting: true, TrustedClock.Now));
+    }
+
+    /// <summary>Once, before anything is closed: ties older rules for individual developers' programs to the person (see <see cref="DeveloperRules"/>).</summary>
+    public void TellDevelopersApart()
+    {
+        LimiterConfig config;
+        List<string> seen;
+        lock (_gate) (config, seen) = (_config, _seen.Snapshot().Select(a => a.Path).ToList());
+        if (!_owner || !DeveloperRules.IsDue(config)) return;
+        DeveloperRules.LookAgain(config, seen, ProgramFiles.Publisher, File.Exists, ProgramFiles.Forget, () => Thread.Sleep(2000));
+        // The first time outside the lock, because it reads whole files. After that their signers are remembered.
+        DeveloperRules.Tie(config, seen, ProgramFiles.Publisher);
+        var (names, toChoose) = (new List<string>(), new List<string>());
+        UpdateConfig(c => { (c, names, toChoose) = DeveloperRules.Tie(c, seen, ProgramFiles.Publisher); return c; });
+        if (names.Count > 0) RecordActivity(OwnChanges.TiedToDeveloper(names, TrustedClock.Now));
+        if (toChoose.Count > 0) RecordActivity(OwnChanges.ToChooseAgain(toChoose, TrustedClock.Now));
     }
 
     private string NameOf(string path) => FindSeen(path)?.DisplayName is { Length: > 0 } name ? name : Path.GetFileNameWithoutExtension(path);
@@ -1475,7 +1496,7 @@ public sealed class LimiterRuntime
 
     /// <summary>Reports a change to Windows' clock that the server's time didn't show to be a fix.</summary>
     public void ClockMoved(TimeSpan j) => Alert("clock", "Windows clock",
-        $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusGuard carries on with the real time.");
+        $"The PC's clock was moved {(j > TimeSpan.Zero ? "forward" : "back")} by {ActivityLog.Duration(Math.Max(1, (int)Math.Round(j.Duration().TotalMinutes)))}. FocusCollie carries on with the real time.");
 
     private readonly object _toldGate = new();
 
@@ -1530,7 +1551,7 @@ public sealed class LimiterRuntime
         var now = TrustedClock.Now;
         if (now - _lastProtectNote < TimeSpan.FromMinutes(10)) return;
         _lastProtectNote = now;
-        var entry = new ActivityEntry(now, ActivityType.Protected, "FocusGuard settings", detail);
+        var entry = new ActivityEntry(now, ActivityType.Protected, "FocusCollie settings", detail);
         NoteForPhones(entry);
     }
 
@@ -1736,12 +1757,12 @@ public sealed class LimiterRuntime
             known = _state.Antivirus?.Any(a => a.Confirmed) == true;
         }
         // Kept short: a phone shows 200 characters.
-        return came is not null ? $"{MayBlock} (new here, {LateNews.When(came.At, now)}) may be stopping it: check its rules for FocusGuard."
-            : $"{MayBlock} may be stopping it: check its rules for FocusGuard{(known ? ", and put a password on it" : "")}.";
+        return came is not null ? $"{MayBlock} (new here, {LateNews.When(came.At, now)}) may be stopping it: check its rules for FocusCollie."
+            : $"{MayBlock} may be stopping it: check its rules for FocusCollie{(known ? ", and put a password on it" : "")}.";
     }
 
-    public void AlertStartBlocked() => Alert("start-blocked", "FocusGuard",
-        $"FocusGuard can't start Windows tools, so it can't update itself. Blocking still works. {WhyStopped()}", TimeSpan.FromHours(12));
+    public void AlertStartBlocked() => Alert("start-blocked", "FocusCollie",
+        $"FocusCollie can't start Windows tools, so it can't update itself. Blocking still works. {WhyStopped()}", TimeSpan.FromHours(12));
 
     /// <summary>A parent says an antivirus has a password, or has none. False when that was already noted.</summary>
     public bool SetAntivirusPassword(string id, bool has)
@@ -1934,7 +1955,7 @@ public sealed class LimiterRuntime
                 Path = app.Path, What = known.What,
                 // One whose own file gives no name is listed by its file name. Windows may show a better one.
                 Name = known.Name == Path.GetFileNameWithoutExtension(app.Path) ? ProgramFiles.ShownName(app.Path) ?? known.Name : known.Name,
-                Company = Signers.Organisation(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
+                Company = Signers.CompanyText(facts.Publisher), Advice = known.Advice, GroupId = known.GroupId,
                 PcMaker = PcMaker.Of(ProgramFiles.PcManufacturer, facts.Publisher),
                 StillLooking = looking,
                 Answered = known.Known && key is not null && sent.Contains(key),
@@ -2158,7 +2179,9 @@ public sealed class LimiterRuntime
                 PinResetReady = WaitingPinReset.Current(_config, now)?.IsOver(now) == true,
                 WordSet = _config.MemorableWord is not null,
                 AuthenticatorOn = _config.AuthenticatorSecret is not null,
+                ParentAccountOn = _config.ParentAccount is not null,
                 PinAsk = PinApproval.Current(now),
+                AccountAsk = AccountApproval.Current(now),
                 Phones = PhonesSource?.Invoke() ?? new List<PhoneSummary>(),
                 Lists = ListsInUse(),
                 ListsCheckedAt = ListsCheckedAt,

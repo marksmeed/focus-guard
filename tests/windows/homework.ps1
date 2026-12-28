@@ -41,7 +41,7 @@ public static class Win {
 '@
 $ui = [System.Windows.Automation.AutomationElement]
 $all = [System.Windows.Automation.Condition]::TrueCondition
-$day = "FocusGuard $([char]0x2013) Your day"
+$day = "FocusCollie $([char]0x2013) Your day"
 $signIn = 'Sign in to GO 4 Schools'
 
 function Check([string] $name, [bool] $ok, [string] $detail = '') {
@@ -79,16 +79,23 @@ function ClickMiddle($found) { $b = $found.Current.BoundingRectangle; [Win]::Cli
 # Not the taskbar's button of a FocusGuard message that is open, which has the same name.
 function ShieldIcon {
     $ui::RootElement.FindAll('Children', $all) | Where-Object { $_.Current.ClassName -in 'Shell_TrayWnd', 'NotifyIconOverflowWindow', 'TopLevelWindowForOverflowXamlIsland' } |
-        ForEach-Object { $_.FindAll('Descendants', $all) } | Where-Object { $_.Current.Name -like '*FocusGuard*' -and $_.Current.Name -notlike '*running window*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
+        ForEach-Object { $_.FindAll('Descendants', $all) } | Where-Object { $_.Current.Name -like '*FocusCollie*' -and $_.Current.Name -notlike '*running window*' -and $_.Current.BoundingRectangle.Width -gt 0 } | Select-Object -First 1
 }
 function OpenDay {
     if ([Win]::Find($day) -ne [IntPtr]::Zero) { return }
-    $icon = ShieldIcon
-    if (-not $icon) {
-        $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
-            Where-Object { $_.Current.Name -match 'hidden icons|Notification Chevron' } | Select-Object -First 1
-        if ($more) { ClickMiddle $more; $icon = ShieldIcon }
-    }
+    # The taskbar can be busy with a message that has just opened or closed, and then says nothing about its icons.
+    $script:icon = $null
+    Until 20 {
+        if ([Win]::Find('FocusCollie') -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find('FocusCollie')); Start-Sleep 1 }
+        $script:icon = ShieldIcon
+        if (-not $script:icon) {
+            $more = $ui::RootElement.FindAll('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button))) |
+                Where-Object { $_.Current.Name -match 'hidden icons|Notification Chevron' } | Select-Object -First 1
+            if ($more) { ClickMiddle $more; $script:icon = ShieldIcon }
+        }
+        $null -ne $script:icon
+    } | Out-Null
+    $icon = $script:icon
     if (-not $icon) { throw 'The shield icon is not by the clock' }
     ClickMiddle $icon
     if (-not (Until 20 { [Win]::Find($day) -ne [IntPtr]::Zero })) { throw 'The child''s page did not open' }
@@ -151,7 +158,7 @@ Send @{ command = 'addHomeworkSource'; homeworkSource = @{ id = 'go4schools' } }
 $stamp = (School).stamp
 $folder = Join-Path $own "Homework\$stamp"
 # The message about the closed program doesn't always show, and would lie over the pages that are clicked below.
-if (Until 10 { [Win]::Find('FocusGuard') -ne [IntPtr]::Zero }) { [Win]::Close([Win]::Find('FocusGuard')); Start-Sleep 1 }
+if (Until 10 { [Win]::Find('FocusCollie') -ne [IntPtr]::Zero }) { [Win]::Close([Win]::Find('FocusCollie')); Start-Sleep 1 }
 OpenSignIn
 $first = @(Browser)
 Write-Host "NOTE  the tray's browser: $($first -join ', ')"
@@ -219,7 +226,7 @@ function ClickPage([string] $page) {
     if (-not (Until 40 { (Site).page -eq $page })) { throw "The window did not get to '$page', but to '$((Site).page)'" }
     Start-Sleep 3
     # The message about the other program's page, closed earlier, can still lie over this one.
-    if ([Win]::Find('FocusGuard') -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find('FocusGuard')); Start-Sleep 1 }
+    if ([Win]::Find('FocusCollie') -ne [IntPtr]::Zero) { [Win]::Close([Win]::Find('FocusCollie')); Start-Sleep 1 }
     ClickMiddle ($ui::FromHandle([Win]::Find($signIn)))
 }
 function RestartTray {

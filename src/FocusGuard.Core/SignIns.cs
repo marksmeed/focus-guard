@@ -30,7 +30,7 @@ public sealed class SignInTracker
 {
     /// <summary>With longer than this between two looks, someone may have left well after they were last seen.</summary>
     public static readonly TimeSpan LongGap = TimeSpan.FromSeconds(90);
-    public const string AboutThen = "At about this time. The PC was turned off, or FocusGuard wasn't running";
+    public const string AboutThen = "At about this time. The PC was turned off, or FocusCollie wasn't running";
 
     /// <summary>
     /// After a restart Windows can sign the last person in by itself and lock the screen, a moment later. So signing in is
@@ -43,8 +43,8 @@ public sealed class SignInTracker
     public static readonly TimeSpan JustStarted = TimeSpan.FromMinutes(30);
     public const string ByWindows = "The screen was locked, so Windows may have done this by itself after a restart";
 
-    public const string BeforeSleep = "At about this time. The PC went to sleep, or FocusGuard wasn't running";
-    public const string UnlockedBefore = "At this time or before. The PC was asleep, or FocusGuard wasn't running";
+    public const string BeforeSleep = "At about this time. The PC went to sleep, or FocusCollie wasn't running";
+    public const string UnlockedBefore = "At this time or before. The PC was asleep, or FocusCollie wasn't running";
 
     /// <summary>Whose screen was locked at the last look, and since when it looks different from that.</summary>
     private readonly Dictionary<(int Session, DateTimeOffset Since), (bool Locked, (DateTimeOffset At, bool Gap)? Change)> _screens = new();

@@ -34,6 +34,8 @@ public interface IPhoneHost
     SelfCheckInfo? SelfCheck => null;
     /// <summary>Notes in the Activity history that a phone was connected or removed.</summary>
     void PhoneChanged(string phoneName, string what);
+    /// <summary>The phone connected first is being removed, at the PC or by another phone (<see cref="LimiterConfig.FirstPhoneRemovedAt"/>).</summary>
+    void FirstPhoneRemoved() { }
     PhoneLinkData LoadLink();
     void SaveLink(PhoneLinkData data);
     void Log(string message, Exception? error = null);
@@ -176,8 +178,11 @@ public sealed class PhoneLink
     }
 
     /// <summary>Forgets a phone and its keys straight away; the relay is told at the next step.</summary>
-    public bool Remove(string phoneId)
+    /// <param name="itself">The phone asked for it, so nobody else took it away.</param>
+    public bool Remove(string phoneId, bool itself = false)
     {
+        // Noted first, so nothing can come between the two.
+        if (!itself && Phones.FirstOrDefault()?.Id == phoneId) _host.FirstPhoneRemoved();
         PairedPhone? phone;
         lock (_gate)
         {
@@ -366,7 +371,7 @@ public sealed class PhoneLink
                 var (up, down) = PhoneCrypto.LinkKeys(offer.Key, PhoneCrypto.Decode(body.Pub), offer.Secret, pc, message.Phone);
                 var phone = new PairedPhone
                 {
-                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = now,
+                    Id = message.Phone, Name = CleanName(body.Name), PairedAt = ParentAccounts.DateOf(_host.Config.ParentAccount, now, sure: true), // The relay has just told the time.
                     UpKey = PhoneCrypto.Encode(up), DownKey = PhoneCrypto.Encode(down), TokenHash = body.TokenHash,
                 };
                 DropOffer(offer);
@@ -442,7 +447,7 @@ public sealed class PhoneLink
                 catch (InvalidOperationException ex) { return new PhoneResult(c.Id, false, ex.Message); }
 
             case "removePhone":
-                return c.Phone is not null && Remove(c.Phone) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
+                return c.Phone is not null && Remove(c.Phone, itself: c.Phone == phone.Id) ? new PhoneResult(c.Id, true) : new PhoneResult(c.Id, false, "That phone isn't connected any more.");
 
             case IpcCommands.MakeReport:
                 MakeReport(phone.Id, c.Id);
@@ -469,6 +474,10 @@ public sealed class PhoneLink
             case IpcCommands.SetWord:
                 return Run(phone, c, new IpcRequest { Command = c.Do }); // Only ever to remove it.
 
+            case IpcCommands.SetParentPassword:
+                return Run(phone, c, new IpcRequest { Command = c.Do, Password = c.Password });
+
+            case IpcCommands.CancelParentPassword:
             case IpcCommands.StartOverride:
             case IpcCommands.ClearOverrides:
             case IpcCommands.DeclineRequest:
@@ -486,6 +495,8 @@ public sealed class PhoneLink
             case IpcCommands.UndoChange:
             case IpcCommands.CancelPinReset:
             case IpcCommands.AllowPinReset:
+            case IpcCommands.AllowParentAccount:
+            case IpcCommands.RefuseParentAccount:
             case IpcCommands.SetParentLock:
             case IpcCommands.SetPinAtPc:
             case IpcCommands.CheckForUpdates:
@@ -496,7 +507,7 @@ public sealed class PhoneLink
                 });
 
             default:
-                return new PhoneResult(c.Id, false, "This PC's FocusGuard is too old for that. Update it and try again.");
+                return new PhoneResult(c.Id, false, "This PC's FocusCollie is too old for that. Update it and try again.");
         }
     }
 
@@ -563,7 +574,7 @@ public sealed class PhoneLink
             view = ViewOf(phone.Id);
             results = view.Results.ToList();
         }
-        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck);
+        object NowOf(StatusInfo s, bool quietly = false) => PhoneSnapshots.Now(s, _host.Config, _host.PcName, Phones, phone.Id, results, weeks, quietly, _host.SelfCheck, now);
 
         // Time used today changes every minute, so on its own it is only sent to a phone with the app open.
         var quiet = JsonSerializer.Serialize(NowOf(status with { UsedToday = new() }, true), PhoneSnapshots.Json);
@@ -787,7 +798,7 @@ public sealed class PhoneLink
             await _relay.AwayAsync(pc, token, phone.Id, push?.Endpoint, push is null ? null : Sealed(new
             {
                 title = $"No word from {name} for 2 days",
-                body = "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusGuard from getting online.",
+                body = "It said it was going to sleep or turning off. If it has only been off, all is well. If it has been used since, something may be keeping FocusCollie from getting online.",
                 pc, tag = $"{pc}-away", open = "activity",
             }, push), ct);
         }

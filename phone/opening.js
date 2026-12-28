@@ -10,7 +10,7 @@
   const message = (words, reason) => {
     const el = make('main', '', { id: 'stuck' });
     el.setAttribute('role', 'alert');
-    el.append(make('h1', 'FocusGuard didn’t open'), make('p', words),
+    el.append(make('h1', 'FocusCollie didn’t open'), make('p', words),
       make('button', 'Try again', { className: 'primary', onclick: () => location.reload() }),
       make('p', 'If this keeps happening, close the app fully and open it again.', { className: 'quiet' }),
       make('p', `What it was doing: ${reason}`, { className: 'quiet' }));

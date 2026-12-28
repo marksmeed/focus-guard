@@ -9,12 +9,14 @@ namespace FocusGuard.Service;
 /// Answers the tray app over a named pipe. Any signed-in user can connect, but everything that loosens the
 /// rules needs the parent PIN, which is checked here in the service, with a lockout after repeated wrong guesses.
 /// </summary>
-public sealed class PipeServer : BackgroundService
+public sealed partial class PipeServer : BackgroundService
 {
     private readonly LimiterRuntime _runtime;
     private readonly UpdateService _updates;
     /// <summary>Set by <see cref="SelfCheckService"/>.</summary>
     public Action? CheckSelf { get; set; }
+    /// <summary>Set by <see cref="PhoneLinkService"/>: says goodbye to the phones' server.</summary>
+    public Func<Task>? TurningOff { get; set; }
     private readonly ILogger<PipeServer> _log;
 
     /// <summary>Set by <see cref="PhoneLinkService"/>, which also runs phones' commands through <see cref="HandleFromPhone"/>.</summary>
@@ -48,7 +50,7 @@ public sealed class PipeServer : BackgroundService
             {
                 _log.LogError(ex, "Pipe accept failed");
                 if (!_firstCreated && ex is UnauthorizedAccessException or IOException)
-                    _runtime.Alert("pipe-taken", "FocusGuard", "Another program was using FocusGuard's connection to the tray. FocusGuard keeps trying.", TimeSpan.FromHours(1));
+                    _runtime.Alert("pipe-taken", "FocusCollie", "Another program was using FocusCollie's connection to the tray. FocusCollie keeps trying.", TimeSpan.FromHours(1));
                 await Task.Delay(1000, stoppingToken);
             }
             finally
@@ -90,7 +92,10 @@ public sealed class PipeServer : BackgroundService
                     : request.Command == IpcCommands.Status ? StatusFor(pipe, request)
                     : request.Command == IpcCommands.ReprieveStuck ? ReprieveStuck(pipe, request)
                     : request.Command == IpcCommands.VerifyPin ? VerifyPinFor(pipe, request)
+                    : request.Command == IpcCommands.MakeParentAccount ? await MakeParentAccountAsync(pipe, request, ct)
+                    : request.Command == IpcCommands.UndoParentAccount ? UndoParentAccount(pipe, request)
                     : request.Command == IpcCommands.TrayAlive ? TrayAlive(pipe)
+                    : request.Command == IpcCommands.TurningOff ? await TurningOffAsync(pipe)
                     : request.Command is IpcCommands.FirefoxPage or IpcCommands.FirefoxTabs ? Firefox(pipe, request)
                     : request.Command == IpcCommands.PreviewTaken ? new IpcResponse { Ok = IsTray(pipe) && _runtime.Previews.Take(request.Preview, TrustedClock.Now) }
                     : await AnswerAsync(request, ct);
@@ -108,6 +113,7 @@ public sealed class PipeServer : BackgroundService
     {
         IpcCommands.RequestPinReset => await RequestPinResetAsync(request, ct),
         IpcCommands.PairPhone => await PairPhoneAsync(request, ct),
+        IpcCommands.StartParentPassword => await StartParentPasswordAsync(request, ct),
         IpcCommands.SendReport => await SendReportAsync(request, ct),
         IpcCommands.PreviewSite => CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError ? IpcResponse.Fail(pinError)
             : new IpcResponse { Ok = true, Preview = await _runtime.PreviewAsync(request.RuleId, request.Site) },
@@ -139,6 +145,9 @@ public sealed class PipeServer : BackgroundService
 
             case IpcCommands.PinResetAnswer:
                 return new IpcResponse { Ok = true, PinAnswer = _runtime.PinApproval.Look(request.Code, now) };
+
+            case IpcCommands.ParentAccountAnswer:
+                return new IpcResponse { Ok = true, PinAnswer = _runtime.AccountApproval.Look(request.Code, now) };
 
             case IpcCommands.CloseNow:
                 // Only ever closes an app the rules already block, so it needs no PIN.
@@ -236,6 +245,10 @@ public sealed class PipeServer : BackgroundService
             case IpcCommands.RemoveHomeworkChild:
             case IpcCommands.CancelPinReset:
             case IpcCommands.SetWord:
+            case IpcCommands.ParentAccountInfo:
+            case IpcCommands.SetParentPassword:
+            case IpcCommands.CancelParentPassword:
+            case IpcCommands.RefuseParentAccount:
             case IpcCommands.NewAuthenticator:
             case IpcCommands.SetAuthenticator:
                 if (CheckPin(request.Pin, now, allowWhenUnset: request.Command == IpcCommands.SetPin) is { } pinError)
@@ -269,8 +282,8 @@ public sealed class PipeServer : BackgroundService
 
     private IpcResponse CheckSelfNow()
     {
-        if (_runtime.InMaintenance(TrustedClock.Now)) return IpcResponse.Fail("FocusGuard is paused. Try again once it is back.");
-        if (CheckSelf is not { } check) return IpcResponse.Fail("FocusGuard can't check itself here.");
+        if (_runtime.InMaintenance(TrustedClock.Now)) return IpcResponse.Fail("FocusCollie is paused. Try again once it is back.");
+        if (CheckSelf is not { } check) return IpcResponse.Fail("FocusCollie can't check itself here.");
         check();
         return new IpcResponse { Ok = true, SelfCheck = _runtime.SelfCheck };
     }
@@ -306,7 +319,7 @@ public sealed class PipeServer : BackgroundService
     private async Task<IpcResponse> PairPhoneAsync(IpcRequest request, CancellationToken ct)
     {
         if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
-        if (Phones is null) return IpcResponse.Fail("FocusGuard is still starting. Try again in a moment.");
+        if (Phones is null) return IpcResponse.Fail("FocusCollie is still starting. Try again in a moment.");
         try
         {
             return new IpcResponse { Ok = true, PhoneOffer = await Phones.CreateOfferAsync(ct) };
@@ -361,7 +374,7 @@ public sealed class PipeServer : BackgroundService
             return IpcResponse.Fail("The report couldn't be sent. Check the PC is online and try again.");
         }
         var now = TrustedClock.Now;
-        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Report", $"Sent to FocusGuard from {phone?.Name ?? "this PC"}"));
+        _runtime.RecordActivity(new ActivityEntry(now, ActivityType.Setting, "Report", $"Sent to FocusCollie from {phone?.Name ?? "this PC"}"));
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -441,6 +454,11 @@ public sealed class PipeServer : BackgroundService
         IpcCommands.RemovePhone => RemovePhone(request, now),
         IpcCommands.CancelPinReset => CancelPinReset(now, phone),
         IpcCommands.SetWord => SetWord(request, now, phone),
+        IpcCommands.ParentAccountInfo when phone is null => new IpcResponse { Ok = true, ParentAccount = ParentAccountInfo(now) },
+        IpcCommands.SetParentPassword => SetParentPassword(request, now, phone),
+        IpcCommands.CancelParentPassword => CancelParentPassword(now, phone),
+        IpcCommands.AllowParentAccount when phone is not null => AllowParentAccount(request, now, phone),
+        IpcCommands.RefuseParentAccount => RefuseParentAccount(now, phone),
         IpcCommands.NewAuthenticator when phone is null => NewAuthenticator(),
         IpcCommands.SetAuthenticator when phone is null => SetAuthenticator(request, now),
         IpcCommands.AllowPinReset when phone is not null => AllowPinReset(request, now, phone),
@@ -475,11 +493,11 @@ public sealed class PipeServer : BackgroundService
     {
         var stored = _runtime.Config.ParentPin;
         if (stored is null && _runtime.SettingsLost)
-            return "FocusGuard's settings were lost, so blocking stays on. To set a new PIN, run FocusGuard Setup again.";
+            return "FocusCollie's settings were lost, so blocking stays on. To set a new PIN, run FocusCollie Setup again.";
         if (stored is null)
             return allowWhenUnset ? null : "No parent PIN has been set yet.";
         if (_runtime.PinOff)
-            return "The parent PIN is turned off on this PC. Turn it back on in the FocusGuard app on your phone."; // Not looked at, so guessing is no use.
+            return "The parent PIN is turned off on this PC. Turn it back on in the FocusCollie app on your phone."; // Not looked at, so guessing is no use.
         if (string.IsNullOrEmpty(pin))
             return "Enter the parent PIN."; // Not a guess, so it doesn't count towards the lockout.
         var (ok, lockedUntil) = _runtime.PinAttempts.Check(() => PinHasher.Verify(pin, stored), now);
@@ -624,7 +642,7 @@ public sealed class PipeServer : BackgroundService
         if (WaitingPinReset.Needed(_runtime.Config))
         {
             // Windows' clock can be changed, so the wait starts and ends by the website's. Both need it anyway, for the email.
-            if (!await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusGuard's website couldn't be reached. Check the PC is online and try again.");
+            if (!await ClockSync.AskServerAsync(ResetHttp, PinResetUrl, ct)) return IpcResponse.Fail("FocusCollie's website couldn't be reached. Check the PC is online and try again.");
             enough = WaitingPinReset.Current(_runtime.Config, TrustedClock.Now)?.IsOver(TrustedClock.Now) == true;
             if (!enough && (request.WithoutPhone || (!PhoneConnected && _runtime.Config.AuthenticatorSecret is null))) return await StartPinResetWaitAsync(email, ct);
         }
@@ -666,16 +684,16 @@ public sealed class PipeServer : BackgroundService
         lock (_reset) _reset.Forget(); // One that needed the phone, or from before one was connected.
         _runtime.UpdateConfig(c => WaitingPinReset.Start(c, now));
         _log.LogInformation("Forgot PIN: the wait has started");
-        _runtime.Alert("pin-reset-code", "Forgot PIN", $"Someone at the PC pressed Forgot PIN and said they can't use a phone. They can change the PIN with an emailed code {FromTime(_runtime.Config.PinReset!.ReadyAt)}. If that wasn't you, open FocusGuard and cancel it.", TimeSpan.Zero);
+        _runtime.Alert("pin-reset-code", "Forgot PIN", $"Someone at the PC pressed Forgot PIN and said they can't use a phone. They can change the PIN with an emailed code {FromTime(_runtime.Config.PinReset!.ReadyAt)}. If that wasn't you, open FocusCollie and cancel it.", TimeSpan.Zero);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
     /// <summary>Emails the parent one of the website's fixed messages.</summary>
-    private async Task<bool> EmailNoticeAsync(string email, string about, CancellationToken ct)
+    private async Task<bool> EmailNoticeAsync(string email, string about, CancellationToken ct, string? code = null)
     {
         try
         {
-            using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["email"] = email, ["about"] = about });
+            using var body = new FormUrlEncodedContent(new Dictionary<string, string> { ["email"] = email, ["about"] = about, ["code"] = code ?? "" });
             using var reply = await ResetHttp.PostAsync(PinResetUrl, body, ct);
             if (reply.IsSuccessStatusCode) return true;
             _log.LogWarning("Could not email the parent: HTTP {Status}", (int)reply.StatusCode);
@@ -729,7 +747,7 @@ public sealed class PipeServer : BackgroundService
         var due = waiting.Due(now);
         if (due <= waiting.Told) return;
         _runtime.UpdateConfig(c => c.PinReset is { } r ? c with { PinReset = r with { Told = due } } : c);
-        _runtime.Alert("pin-reset-code", "Forgot PIN", $"Someone at the PC pressed Forgot PIN and said they can't use a phone. They can change the PIN with an emailed code {(due == 2 ? "now" : FromTime(waiting.ReadyAt))}. If that wasn't you, open FocusGuard and cancel it.", TimeSpan.Zero);
+        _runtime.Alert("pin-reset-code", "Forgot PIN", $"Someone at the PC pressed Forgot PIN and said they can't use a phone. They can change the PIN with an emailed code {(due == 2 ? "now" : FromTime(waiting.ReadyAt))}. If that wasn't you, open FocusCollie and cancel it.", TimeSpan.Zero);
     }
 
     private IpcResponse ResetPin(IpcRequest request, DateTimeOffset now)
@@ -767,7 +785,7 @@ public sealed class PipeServer : BackgroundService
             {
                 var id = _runtime.PinApproval.Ask(hash, now);
                 _log.LogInformation("The emailed code was right; waiting for a parent to allow the new PIN on a phone");
-                _runtime.Alert("pin-reset-ask", "Forgot PIN", "Someone typed the code from your email and wants to change the PC PIN. Open FocusGuard to allow it, or to stop it if it wasn't you.", TimeSpan.Zero);
+                _runtime.Alert("pin-reset-ask", "Forgot PIN", "Someone typed the code from your email and wants to change the PC PIN. Open FocusCollie to allow it, or to stop it if it wasn't you.", TimeSpan.Zero);
                 Phones?.CheckNow();
                 return new IpcResponse { Ok = true, PinAskId = id, Status = _runtime.BuildStatus(now) };
             }
@@ -820,7 +838,7 @@ public sealed class PipeServer : BackgroundService
             if (MemorableWord.Problem(request.Word, names) is { } problem) return IpcResponse.Fail(problem);
         }
         var hash = remove ? null : MemorableWord.Create(request.Word!);
-        _runtime.UpdateConfig(c => c with { MemorableWord = hash });
+        _runtime.UpdateConfig(c => c with { MemorableWord = hash, WordChangedAt = ParentAccounts.DateOf(c.ParentAccount, now, TrustedClock.Confirmed) });
         _runtime.WordAttempts.RecordResult(true, now); // Wrong tries at the old one don't count against the new one.
         NoteSetting("Memorable word", remove ? "Removed" : "Set", $"The memorable word was {(remove ? "removed" : "changed")}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
@@ -872,6 +890,8 @@ public sealed class PipeServer : BackgroundService
         _runtime.UpdateConfig(c => c with { ParentEmail = email.Length > 0 ? email : null });
         if (!string.Equals(old ?? "", email, StringComparison.OrdinalIgnoreCase))
         {
+            _runtime.UpdateConfig(c => c with { EmailChangedAt = ParentAccounts.DateOf(c.ParentAccount, now, TrustedClock.Confirmed) });
+            lock (_accountCode) _accountCode.Forget();
             lock (_reset) _reset.Forget(); // Sent to the old one.
             // Codes for a forgotten PIN go there, so a parent should hear if it wasn't them.
             var what = email.Length > 0 ? $"to {ParentEmail.Mask(email)}" : null;
@@ -897,7 +917,7 @@ public sealed class PipeServer : BackgroundService
         var again = _runtime.Config.Learning is not null;
         _runtime.UpdateConfig(c => Learning.Start(c, now));
         _runtime.UpdateState(s => s with { LearningToldAt = null, LearningReadyAt = null });
-        NoteSetting("Learning mode", again ? "Started again" : "Started", $"FocusGuard is learning about the PC for {Learning.Days} days, so unsorted programs stay open", now, phone);
+        NoteSetting("Learning mode", again ? "Started again" : "Started", $"FocusCollie is learning about the PC for {Learning.Days} days, so unsorted programs stay open", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
 
@@ -915,9 +935,13 @@ public sealed class PipeServer : BackgroundService
     {
         if (_runtime.Config.Learning is not { } plan) return IpcResponse.Fail("Learning has already ended.");
         _runtime.UpdateConfig(c => c.Learning is null ? c : c with { Learning = c.Learning with { KeepGoing = true } });
-        NoteSetting("Learning mode", "Kept going", $"FocusGuard keeps learning about the PC until {plan.Until.ToLocalTime():dddd d MMMM}", now, phone);
+        NoteSetting("Learning mode", "Kept going", $"FocusCollie keeps learning about the PC until {plan.Until.ToLocalTime():dddd d MMMM}", now, phone);
         return IpcResponse.Success(_runtime.BuildStatus(now));
     }
+
+    /// <summary>The file's fingerprint, only for a program that nothing else tells apart, as it reads the whole file.</summary>
+    private static string? PrintFor(string path, string? publisher) =>
+        Signers.IsDeveloper(publisher) && Signers.Organisation(publisher) is null ? ProgramFiles.Sha256(path) : null;
 
     private IpcResponse AcceptFound(IpcRequest request, DateTimeOffset now)
     {
@@ -927,9 +951,10 @@ public sealed class PipeServer : BackgroundService
         if (choices.Count == 0) return IpcResponse.Fail("Choose a program first.");
         // Reads signatures, so not inside the change itself, which holds the lock.
         var publishers = choices.ToDictionary(c => c.Path, c => ProgramFiles.Publisher(c.Path), StringComparer.OrdinalIgnoreCase);
+        var prints = choices.ToDictionary(c => c.Path, c => PrintFor(c.Path, publishers[c.Path]), StringComparer.OrdinalIgnoreCase);
         var names = choices.ToDictionary(c => c.Path, c => _runtime.FindSeen(c.Path)?.DisplayName, StringComparer.OrdinalIgnoreCase);
         var list = _runtime.Categories;
-        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list)); }
+        try { _runtime.UpdateConfig(c => ProgramGuide.Accept(c, choices, p => names[p], p => publishers[p], list, p => prints[p])); }
         catch (ArgumentException ex) { return IpcResponse.Fail(ex.Message); }
         _log.LogInformation("{Count} programs sorted from What we found", choices.Count);
         return new IpcResponse { Ok = true, Found = _runtime.WhatWeFound(now), UninstallAdvice = UninstallAdvice(), Status = _runtime.BuildStatus(now) };
@@ -971,7 +996,7 @@ public sealed class PipeServer : BackgroundService
             if (!File.Exists(file)) return IpcResponse.Fail("Its uninstaller isn’t there any more.");
             // Removing FocusGuard has its own way, which asks for the PIN.
             if (ProgramFiles.IsAnyOwnSetup(file) || file.StartsWith(ProgramFiles.Folders.InstallDir.TrimEnd('\\') + "\\", StringComparison.OrdinalIgnoreCase))
-                return IpcResponse.Fail("FocusGuard can’t be uninstalled here. Use Windows Settings, under Apps.");
+                return IpcResponse.Fail("FocusCollie can’t be uninstalled here. Use Windows Settings, under Apps.");
         }
         var name = request.ItemName.Trim();
         var id = _runtime.Uninstalling.Begin(name.Length > 100 ? name[..100] : name, request.ExePath, now, DateTime.UtcNow);
@@ -1056,7 +1081,8 @@ public sealed class PipeServer : BackgroundService
             var displayName = _runtime.FindSeen(request.ExePath)?.DisplayName;
             // Read before the change, which holds the lock. One that is always allowed is tied to the company that signed it.
             var (publisher, list) = (ProgramFiles.Publisher(request.ExePath), _runtime.Categories);
-            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher, list));
+            var print = PrintFor(request.ExePath, publisher);
+            _runtime.UpdateConfig(c => ProgramGuide.Accept(c, new[] { new FoundChoice(request.ExePath, group, request.GroupId) }, _ => displayName, _ => publisher, list, _ => print));
         }
         catch (ArgumentException ex)
         {
@@ -1269,6 +1295,14 @@ public sealed class PipeServer : BackgroundService
         NativeMethods.GetPipeClientProcess(pipe.SafePipeHandle) is { } id &&
         string.Equals(NativeMethods.GetProcessPath(id), TrayPath, StringComparison.OrdinalIgnoreCase) && NativeMethods.RunsFrom(id, TrayPath) == OwnFile.Yes;
 
+    /// <summary>Windows waits for the tray, and the tray for this, so the network is still there. Only for a moment: turning off mustn't seem slow.</summary>
+    private async Task<IpcResponse> TurningOffAsync(NamedPipeServerStream pipe)
+    {
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusCollie's own icon by the clock can say that.");
+        if (TurningOff is { } say) await Task.WhenAny(say(), Task.Delay(2000));
+        return new IpcResponse { Ok = true };
+    }
+
     private IpcResponse TrayAlive(NamedPipeServerStream pipe)
     {
         var fromTray = IsTray(pipe);
@@ -1279,7 +1313,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>Only sites in a limited user's own session count: nobody else's browsing is looked at or kept.</summary>
     private IpcResponse SitesOpen(NamedPipeServerStream pipe, IpcRequest request)
     {
-        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusGuard's own icon by the clock can say which websites are open.");
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusCollie's own icon by the clock can say which websites are open.");
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true)
             return new IpcResponse { Ok = true }; // No verdicts tells the tray to stop looking.
         foreach (var (id, name) in (request.Extensions ?? new()).Take(20)) BrowserExtensions.Remember(id, name);
@@ -1313,7 +1347,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>Firefox's extension asks whether a page may open, or says which are open. As with the tray, only a limited user's session counts.</summary>
     private IpcResponse Firefox(NamedPipeServerStream pipe, IpcRequest request)
     {
-        if (FirefoxBehind(pipe) is not { } firefox) return IpcResponse.Fail("Only FocusGuard's own extension in Firefox can ask this.");
+        if (FirefoxBehind(pipe) is not { } firefox) return IpcResponse.Fail("Only FocusCollie's own extension in Firefox can ask this.");
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is not { } session || _runtime.IsSessionLimited(session) != true) return new IpcResponse { Ok = true };
         var pages = (request.Sites ?? new()).Where(SiteNames.IsPage).ToList();
         return new IpcResponse
@@ -1338,7 +1372,7 @@ public sealed class PipeServer : BackgroundService
     /// <summary>A parent typed the PIN at the stuck-app cover: this session gets 10 minutes free of that cover (the app stays blocked).</summary>
     private IpcResponse ReprieveStuck(NamedPipeServerStream pipe, IpcRequest request)
     {
-        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusGuard's own icon by the clock can do this.");
+        if (!IsTray(pipe)) return IpcResponse.Fail("Only FocusCollie's own icon by the clock can do this.");
         if (CheckPin(request.Pin, TrustedClock.Now, allowWhenUnset: false) is { } pinError) return IpcResponse.Fail(pinError);
         if (NativeMethods.GetPipeClientSession(pipe.SafePipeHandle) is { } session)
             _runtime.ReprieveStuck(NativeMethods.GetSessionUserSid(session));
@@ -1362,7 +1396,7 @@ public sealed class PipeServer : BackgroundService
         if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
         var accounts = Accounts.People();
         if (Accounts.Limited(accounts, config).Count() < accounts.Count) return null;
-        return $"FocusGuard limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
+        return $"FocusCollie limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
             "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn account hours on?";
     }
 
@@ -1694,7 +1728,7 @@ public sealed class PipeServer : BackgroundService
             // Whoever asked won't go on, so blocking mustn't stay paused.
             _log.LogError(ex, "Could not get ready for maintenance");
             EndMaintenance(now);
-            return IpcResponse.Fail("FocusGuard couldn't pause. Restart the PC and try again.");
+            return IpcResponse.Fail("FocusCollie couldn't pause. Restart the PC and try again.");
         }
         _log.LogWarning("Maintenance mode for {Minutes} minutes: enforcement and watchdogs paused", minutes);
         return IpcResponse.Success(_runtime.BuildStatus(now));

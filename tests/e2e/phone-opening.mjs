@@ -114,7 +114,7 @@ async function newVersion() {
   server.closeAllConnections();
 }
 
-const LOCKED = /FocusGuard is locked/;
+const LOCKED = /FocusCollie is locked/;
 const STUCK = /didn’t open[\s\S]*Try again/;
 await Promise.all([
   check('Nothing wrong', { expect: LOCKED, within: 3 }),

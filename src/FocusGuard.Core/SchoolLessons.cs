@@ -169,7 +169,7 @@ public static class SchoolLessons
             Text = day is null ? otherwise : day.Lessons.Count > 0 ? null : day.Closed ? "School is closed." : $"No lessons on {website}.",
             Lessons = (day?.Lessons ?? new()).Select(l => new LessonLine(l.From.ToString("HH:mm", English), l.Subject, l.Room, day!.Date == today && l.To <= TimeOnly.FromDateTime(now))).ToList(),
         };
-        const string notYet = "Not here yet. FocusGuard tries again by itself.";
+        const string notYet = "Not here yet. FocusCollie tries again by itself.";
         var days = book?.Days ?? new();
         bool Weekend(DateOnly date) => date.DayOfWeek is DayOfWeek.Saturday or DayOfWeek.Sunday;
         var todays = days.FirstOrDefault(d => d.Date == today);

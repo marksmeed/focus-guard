@@ -40,7 +40,7 @@ public static class Win {
 '@
 $ui = [System.Windows.Automation.AutomationElement]
 $all = [System.Windows.Automation.Condition]::TrueCondition
-$panel = "FocusGuard $([char]0x2013) Parent"
+$panel = "FocusCollie $([char]0x2013) Parent"
 $entries = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
 
 function Check([string] $name, [bool] $ok, [string] $detail = '') {
@@ -167,13 +167,13 @@ $byHand = Start-Process "$scan\FgQuick\remove.exe" -ArgumentList 'FgNothing' -Pa
 $closed = Until 45 { $byHand.HasExited }
 Check 'blocking is on: an uninstaller that no parent started is closed' ($checked -and $closed) "checked $checked, closed $closed"
 Start-Sleep 5
-[Win]::CloseAll('FocusGuard')
+[Win]::CloseAll('FocusCollie')
 
 # ---------- The Parent panel ----------
 Set-Content "$data\tray\open-parent.flag" 'x'
-if (-not (Until 30 { [Win]::Find('FocusGuard') -ne [IntPtr]::Zero })) { throw 'The PIN was not asked for' }
+if (-not (Until 30 { [Win]::Find('FocusCollie') -ne [IntPtr]::Zero })) { throw 'The PIN was not asked for' }
 Start-Sleep 2
-$box = $ui::FromHandle([Win]::Find('FocusGuard')).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
+$box = $ui::FromHandle([Win]::Find('FocusCollie')).FindFirst('Descendants', (New-Object System.Windows.Automation.PropertyCondition($ui::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)))
 $b = $box.Current.BoundingRectangle
 [Win]::Click([int]($b.X + $b.Width / 2), [int]($b.Y + $b.Height / 2)); Start-Sleep 1
 [System.Windows.Forms.SendKeys]::SendWait("$pin{ENTER}")
@@ -187,16 +187,16 @@ WholeScreen 'not-needed'
 
 function UninstallFromPanel([string] $name, [string] $what, [scriptblock] $there) {
     Press $panel "Uninstall $name"
-    if (-not (Until 15 { Named 'FocusGuard' "Uninstall $name`?" })) { throw "Nothing asked about $name" }
+    if (-not (Until 15 { Named 'FocusCollie' "Uninstall $name`?" })) { throw "Nothing asked about $name" }
     WholeScreen "ask-$what"
-    Press 'FocusGuard' 'Uninstall'
+    Press 'FocusCollie' 'Uninstall'
     Start-Sleep 8
     WholeScreen "during-$what"
-    $told = Until 110 { Named 'FocusGuard' "$name has gone" }
+    $told = Until 110 { Named 'FocusCollie' "$name has gone" }
     Check "${what}: the panel says that it has gone" $told
     Check "${what}: and it has" (-not (& $there))
     WholeScreen "after-$what"
-    if ($told) { Press 'FocusGuard' 'OK' }
+    if ($told) { Press 'FocusCollie' 'OK' }
     $status = (Send @{ command = 'status' }).status
     $blocks = @($status.recentBlocks | Where-Object { "$($_.itemName) $($_.reason)" -match 'remove|Un_A' -and [DateTimeOffset] $_.at -gt $script:since })
     Check "${what}: nothing of it was closed" ($blocks.Count -eq 0) ($blocks | ConvertTo-Json -Compress)

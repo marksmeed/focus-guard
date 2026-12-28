@@ -209,6 +209,9 @@ public sealed record LimiterConfig
     /// <summary>True once the running programs have been checked (see <see cref="RunningScan"/>), which happens by itself only once.</summary>
     public bool ProgramsChecked { get; init; }
 
+    /// <summary>True once rules for individual developers' programs have been tied to the person (see <see cref="DeveloperRules"/>), which happens only once.</summary>
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] public bool DevelopersTold { get; init; }
+
     /// <summary>Windows user names to enforce for. Empty means every user signed in to the PC.</summary>
     /// <remarks>Kept for older settings and for showing the child's name; enforcement goes by <see cref="ExemptUserSids"/> once set.</remarks>
     public List<string> EnforcedUsers { get; init; } = new();
@@ -337,6 +340,15 @@ public sealed record LimiterConfig
 
     /// <summary>A parent who can't use their phone pressed Forgot PIN, and this is the wait before a code is enough by itself. Null when there is none.</summary>
     public WaitingPinReset? PinReset { get; init; }
+
+    /// <summary>The parent's own Windows account, when they chose to have one (<see cref="ParentAccounts"/>). Null when they didn't.</summary>
+    public ParentAccount? ParentAccount { get; init; }
+
+    /// <summary>When the parent email and the memorable word were last changed. Null when that was before this was kept.</summary>
+    public DateTimeOffset? EmailChangedAt { get; init; }
+    public DateTimeOffset? WordChangedAt { get; init; }
+    /// <summary>When the phone connected first was last removed, at the PC or by another phone. Null when none was.</summary>
+    public DateTimeOffset? FirstPhoneRemovedAt { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]

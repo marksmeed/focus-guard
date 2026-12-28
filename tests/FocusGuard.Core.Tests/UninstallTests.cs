@@ -94,7 +94,7 @@ public class UninstallTests
         var idle = Assert.Single(Offers(Program("Idle"), App("Idle", usedDaysAgo: 24), Item("Idle")));
         Assert.True(idle is { Listed: true, NotNeeded: false, Why: "Not opened for 3 weeks." });
         Assert.Equal("Not opened on your child’s account for 3 weeks.", Assert.Single(Offers(Program("Idle"), App("Idle", usedDaysAgo: 24), Item("Idle"), others: true)).Why);
-        Assert.StartsWith("Not opened since FocusGuard first saw it, on ", Assert.Single(Offers(Program("New"), App("New", starts: 0), Item("New"))).Why);
+        Assert.StartsWith("Not opened since FocusCollie first saw it, on ", Assert.Single(Offers(Program("New"), App("New", starts: 0), Item("New"))).Why);
     }
 
     [Fact]

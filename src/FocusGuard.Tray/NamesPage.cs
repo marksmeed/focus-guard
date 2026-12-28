@@ -92,11 +92,11 @@ internal sealed class NamesPage : UserControl
         _sending.SetKind(on ? FlatButton.Kind.Secondary : FlatButton.Kind.Primary);
         _hint.Text = _status switch
         {
-            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusGuard what these programs are. Take off any you’d rather keep first.",
-            { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusGuard. New names are sent within a few minutes.",
+            { SendUnknown: true, SendUnknownFrom: { } from } when from > DateTimeOffset.Now => $"Sending starts {Format.When(from)}, so we can teach FocusCollie what these programs are. Take off any you’d rather keep first.",
+            { SendUnknown: true, SendSoon: true } => "Sending is on, so we can find out what these programs do and teach FocusCollie. New names are sent within a few minutes.",
             { SendUnknown: true } when waiting > 0 => "Each name waits a day first. Take off any you’d rather keep, then send the rest now.",
             { SendUnknown: true } => "Sending is on, and each new name waits a day first.",
-            _ => "Send us these names and we’ll teach FocusGuard what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
+            _ => "Send us these names and we’ll teach FocusCollie what the programs are. Take off any you’d rather keep first. New ones are sent within minutes too, until you stop it.",
         };
     }
 
@@ -257,7 +257,7 @@ internal sealed class NamesList : Control
             if (width - nameWidth > Px(60)) TextRenderer.DrawText(g, item.Company ?? "", Theme.Hint, new Rectangle(x + nameWidth + Px(4), row.Y + Px(6), width - nameWidth - Px(4), Px(22)), Theme.TextSecondary, line);
             var (what, note) = item.Send is { } sent
                 ? ($"{(sent.Version.Length > 0 ? $"Version {sent.Version}. " : "")}Kind of folder: {sent.Folder}", $"File fingerprint: {sent.Sha256}")
-                : (item.What, item.What != ProgramGuide.NotFoundOutText ? "This is on FocusGuard’s list now" : item.Decided ? "You’ve chosen where it goes" : "You can choose where it goes on the Apps page");
+                : (item.What, item.What != ProgramGuide.NotFoundOutText ? "This is on FocusCollie’s list now" : item.Decided ? "You’ve chosen where it goes" : "You can choose where it goes on the Apps page");
             TextRenderer.DrawText(g, what, Theme.Body, new Rectangle(x, row.Y + Px(25), width, Px(20)), Theme.Text, line);
             var y = row.Y + Px(45);
             foreach (var more in MoreLines(item.Send).Append(note))

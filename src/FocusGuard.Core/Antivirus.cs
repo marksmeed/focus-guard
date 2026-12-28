@@ -65,7 +65,7 @@ public static class Antivirus
         // https://bitdefender.com/consumer/support/answer/2076
         new("bitdefender", "Bitdefender", "Bitdefender", new[] { "Bitdefender SRL" },
             new[] { "Open Bitdefender and choose “Settings”.", "On the “General” tab, turn on “Password protection”.", "Type a password of 8 characters or more twice, then press “OK”." },
-            "It may not stop someone uninstalling Bitdefender. FocusGuard tells you if it goes."),
+            "It may not stop someone uninstalling Bitdefender. FocusCollie tells you if it goes."),
         // https://support.kaspersky.com/kaspersky-for-windows/21.21/70756
         new("kaspersky", "Kaspersky", "Kaspersky", new[] { "Kaspersky Lab JSC", "AO Kaspersky Lab", "Kaspersky Lab" },
             new[] { "Open Kaspersky and choose “Settings”.", "Choose “Interface settings”, then turn on “Password protection”.", "Fill in the boxes, then press “Save”. Leave the user name as “KLAdmin”." }),
@@ -167,7 +167,7 @@ public static class Antivirus
     public static string WhatToDo(AntivirusNews news) => news.Change switch
     {
         AntivirusChange.Gone => "If you didn’t remove it, ask who did.",
-        AntivirusChange.CantTell => $"FocusGuard can’t tell whether {NameOf(news.Id)} is still on this PC. Open it to check.",
+        AntivirusChange.CantTell => $"FocusCollie can’t tell whether {NameOf(news.Id)} is still on this PC. Open it to check.",
         _ => "If you didn’t install it, ask who did.",
     };
 
@@ -190,7 +190,7 @@ public static class Antivirus
 
     /// <param name="Todo">Shown in red, in front of the rest.</param>
     public static (string? Todo, string Text) CardText(AntivirusProduct product, bool hasPassword) =>
-        product.Steps.Length == 0 ? (null, $"FocusGuard doesn’t know a way to put a password on {product.Name}’s settings. It tells you if {product.Name} is removed.")
-        : hasPassword ? (null, $"You said {product.Name} has a password. FocusGuard can’t check that, but it tells you if {product.Name} is removed.")
-        : ("No password noted yet.", $"Without one, someone using this PC could use {product.Name}’s settings to stop FocusGuard working.");
+        product.Steps.Length == 0 ? (null, $"FocusCollie doesn’t know a way to put a password on {product.Name}’s settings. It tells you if {product.Name} is removed.")
+        : hasPassword ? (null, $"You said {product.Name} has a password. FocusCollie can’t check that, but it tells you if {product.Name} is removed.")
+        : ("No password noted yet.", $"Without one, someone using this PC could use {product.Name}’s settings to stop FocusCollie working.");
 }

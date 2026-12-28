@@ -136,7 +136,7 @@ public static class DebugMessages {
                 Marshal.Copy(IntPtr.Add(view, 4), bytes, 0, bytes.Length);
                 var end = Array.IndexOf(bytes, (byte)0);
                 var text = Encoding.Default.GetString(bytes, 0, end < 0 ? bytes.Length : end).Trim();
-                if (text.StartsWith("FocusGuard")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
+                if (text.StartsWith("FocusGuard") || text.StartsWith("FocusCollie")) Lines.Enqueue(DateTime.UtcNow.ToString("HH:mm:ss.f ") + text);
             }
         }) { IsBackground = true }.Start();
     }
@@ -662,6 +662,14 @@ Check 'Google Sites: one whose name starts the same is closed' 60 {
 Write-Host "      it was open first: $seen"
 Check 'Google Sites: the allowed one stays open' 1 { GoogleSite 'focusguard-test' }
 OpenTabs
+# When a tab's close button can't be used, the browser is asked itself, by the number of its "Close tab" command.
+Add-Type -Name Ask -Namespace Win32 -MemberDefinition '[DllImport("user32.dll")] public static extern bool PostMessage(IntPtr window, uint message, IntPtr w, IntPtr l);'
+$before = @(Tabs | ForEach-Object id)
+Open 'about:blank'
+Check 'Closing a tab: another one opens' 20 { @(Tabs | Where-Object id -notin $before).Count -eq 1 }
+Start-Sleep 2
+Get-Process chrome | Where-Object MainWindowTitle | Select-Object -First 1 | ForEach-Object { [Win32.Ask]::PostMessage($_.MainWindowHandle, 0x111, [IntPtr] 34015, [IntPtr]::Zero) | Out-Null }
+Check 'Closing a tab: the browser closes only the one showing when asked' 20 { $now = @(Tabs | ForEach-Object id); $now.Count -eq $before.Count -and -not ($now | Where-Object { $_ -notin $before }) }
 
 # The parent's list of websites visited, with one opened in a private window.
 Send @{ command = 'setSiteGroup'; site = 'private.test'; group = 'Always' } | Out-Null

@@ -61,18 +61,18 @@ Start-Sleep 60
 $relay = Start-Process node -ArgumentList $fake, 'run', $temp -PassThru -WindowStyle Hidden -RedirectStandardOutput "$temp\relay.log" -RedirectStandardError "$temp\relay-errors.log"
 $null = $relay.Handle # Or its exit code can't be read later.
 try {
-    Check 'Once back online, the phone hears that FocusGuard was cut off, and why' 180 { Alerts | Where-Object { $_.body -like "This PC was online, but FocusGuard couldn't reach*firewall rule*" } }
+    Check 'Once back online, the phone hears that FocusGuard was cut off, and why' 180 { Alerts | Where-Object { $_.body -like "This PC was online, but FocusCollie couldn't reach*firewall rule*" } }
 
     # ---- The main service can't start
     Set-Content $noStart $(if ($Hang) { 'hang' } else { 'end' })
     $guard = ProcessOf 'FocusGuardGuard'
     Stop-Process -Id (ProcessOf 'FocusGuard') -Force
     $ended = Get-Date
-    Check 'The guard service tells the phone that the main service can''t start' 240 { Alerts | Where-Object { $_.body -like "FocusGuard's main service can't start*" } }
+    Check 'The guard service tells the phone that the main service can''t start' 240 { Alerts | Where-Object { $_.body -like "FocusCollie's main service can't start*" } }
     # The health check looks every minute, and ends a service at its second look without a sign of life.
     Start-Sleep ([Math]::Max(0, 190 - ((Get-Date) - $ended).TotalSeconds))
     Check 'The guard service itself keeps running meanwhile' 0 { (ProcessOf 'FocusGuardGuard') -eq $guard }
-    Check 'and tells it once' 0 { @(Alerts | Where-Object { $_.body -like "FocusGuard's main service can't start*" }).Count -eq 1 }
+    Check 'and tells it once' 0 { @(Alerts | Where-Object { $_.body -like "FocusCollie's main service can't start*" }).Count -eq 1 }
     Remove-Item $noStart
     Check 'The main service comes back by itself' $(if ($Hang) { 180 } else { 60 }) { (Get-Service FocusGuard).Status -eq 'Running' }
     Alerts | ForEach-Object { Write-Host "ALERT $($_.title): $($_.body)" }

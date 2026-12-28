@@ -64,6 +64,9 @@ const now = {
 };
 await page.goto(home);
 await page.waitForSelector('text=Connect to your child');
+// The logo in the header is a picture file; one that can't be decoded shows as nothing at all.
+const logo = await page.locator('.brand img').evaluate(img => img.decode().then(() => img.naturalWidth, () => 0));
+check('The logo in the header can be shown', logo > 0, logo);
 await page.evaluate(async now => {
   const { setPhonePin } = await import('./lock.js');
   await setPhonePin('1234');
@@ -92,6 +95,12 @@ await page.waitForTimeout(2500); // The screen is drawn again with news from the
 check('It stays picked when the screen is drawn again', await chosen(minecraft) === '15m');
 await picture('requests-15');
 check('Nothing is sent before Allow is pressed', !await last());
+/** The message at the bottom, once it says how long this app is allowed. After 5 seconds, whatever it says by then. */
+async function toastFor(name) {
+  const toast = page.locator('#toast');
+  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
+  return toast.innerText();
+}
 const again = async (...requests) => {
   await page.evaluate(list => { window.askAgain = list; }, requests);
   await page.waitForFunction(() => window.askAgain === null, null, { timeout: 40_000 });
@@ -104,7 +113,7 @@ await minecraft.locator('.primary').click();
 await gone(minecraft);
 let s = await last();
 const ends = [0, 1].map(late => new Date(Date.now() + (23 - late) * 60_000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }).replace('00:00', 'midnight'));
-const said = await page.locator('#toast').innerText();
+const said = await toastFor('Minecraft');
 check('The 15 minutes come after the time it has left', ends.some(e => said.includes(`Minecraft allowed until ${e}.`)), { said, ends });
 check('15 minutes is what the PC is told', s.do === 'startOverride' && s.minutes === 15 && s.rule === 'minecraft', s);
 
@@ -139,7 +148,7 @@ const left = (new Date().setHours(24, 0, 0, 0) - Date.now()) / 60_000;
 await roblox.locator('.primary').click();
 await gone(roblox);
 s = await last();
-const allDay = await page.locator('#toast').innerText();
+const allDay = await toastFor('Roblox');
 check('All day ends at midnight, whatever time it has left', allDay.includes('Roblox allowed until midnight'), allDay);
 check('All day lasts until midnight', Math.abs(s.minutes - left) < 2, [s, left]);
 
