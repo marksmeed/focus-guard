@@ -64,6 +64,8 @@ $own = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=FocusGuard t
 $root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
 $root.Open('ReadWrite'); $root.Add($own)
 $setups = @{}
+# The installed copy: blocking closes the one in out/, which is a program it doesn't know.
+$installed = "$env:ProgramFiles\FocusGuard\FocusGuard.Service.exe"
 foreach ($name in 'signed', 'changed') {
     $setups[$name] = "$scan\FocusGuard-Setup-$name.exe"
     Copy-Item live/FocusGuard-Setup.exe $setups[$name]
@@ -74,14 +76,16 @@ foreach ($name in 'signed', 'changed') {
     }
     Set-AuthenticodeSignature $setups[$name] -Certificate $own -HashAlgorithm SHA256 | Out-Null
     $status = (Get-AuthenticodeSignature $setups[$name]).Status
-    $result = & "$out\FocusGuard.Service.exe" check-app $setups[$name]
+    $result = & $installed check-app $setups[$name]
+    $code = $LASTEXITCODE
     Check "signed Setup: Windows accepts the signature ($name)" ($status -eq 'Valid') "$status"
-    Check "signed Setup: known as FocusGuard's own only when unchanged ($name)" ($result -contains "setup=$($name -eq 'signed')") ($result -join ' ')
+    Check "signed Setup: known as FocusGuard's own only when unchanged ($name)" ($result -contains "setup=$($name -eq 'signed')") "exit $code $($result -join ' ')"
 }
 $signedSetup = Start-Process $setups.signed -PassThru
 $changedSetup = Start-Process $setups.changed -PassThru
 for ($i = 0; $i -lt 90 -and -not $changedSetup.HasExited; $i++) { Start-Sleep 1 }
 $blocked = (Send-FocusGuard @{ command = 'status' }).status.recentBlocks
+Write-Host "NOTE  closed so far: $(@($blocked | ForEach-Object { $_.itemName }) -join ', ')"
 Check 'signed Setup: a changed one is closed' ($changedSetup.HasExited -and ($blocked | Where-Object { $_.itemName -like '*FocusGuard*' })) "closed: $($changedSetup.HasExited) after $i s, $($blocked | ConvertTo-Json -Compress)"
 Start-Sleep -Seconds 10 # Several more looks at what is running.
 Check 'signed Setup: stays open' (-not $signedSetup.HasExited -and $signedSetup.MainWindowHandle -ne 0) "closed: $($signedSetup.HasExited)"
