@@ -1,4 +1,5 @@
 using FocusGuard.Core;
+using Microsoft.Win32;
 
 namespace FocusGuard.Tray;
 
@@ -48,7 +49,19 @@ internal sealed class TrayContext : ApplicationContext
         ShowIfUpdated();
         _poll.Tick += async (_, _) => await RefreshAsync();
         _poll.Start();
+        SystemEvents.SessionEnding += SayTurningOff;
         _ = RefreshAsync();
+    }
+
+    /// <summary>
+    /// Windows is closing this account to restart or turn off. The service hears of that later, often when the network is
+    /// already going, so it is told now and Windows waits for the answer.
+    /// </summary>
+    private static void SayTurningOff(object? sender, SessionEndingEventArgs e)
+    {
+        if (e.Reason != SessionEndReasons.SystemShutdown) return;
+        try { Task.Run(() => PipeClient.SendAsync(new IpcRequest { Command = IpcCommands.TurningOff })).Wait(TimeSpan.FromSeconds(2.5)); }
+        catch (AggregateException) { } // The service says goodbye by itself as well.
     }
 
     /// <summary>After an update, says so once, so it's clear FocusGuard came back (as just an icon by the clock).</summary>
@@ -510,6 +523,7 @@ internal sealed class TrayContext : ApplicationContext
     {
         if (disposing)
         {
+            SystemEvents.SessionEnding -= SayTurningOff;
             _poll.Dispose();
             _browsers.Dispose();
             _homework.Dispose();

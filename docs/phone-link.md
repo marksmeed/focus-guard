@@ -108,6 +108,8 @@ It isn't in the status that the child's own page gets.
 The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.
 `php relay.php watch`, run every 5 minutes, sends it when a PC hasn't asked for anything for 15 minutes. The PC says goodbye (`pc.bye`) when Windows
 sleeps or shuts down and when FocusGuard is being removed with the PIN, and then nothing is sent. Its next contact cancels the goodbye.
+The PC says it as soon as Windows is asked to turn off, while the network still works (Windows' log says so, or the icon by the clock
+when its account is being closed), and again when Windows suspends or stops its services.
 A laptop can stay half awake with its lid shut. Contact it makes with the screen still off is marked `asleep` and leaves the goodbye standing.
 
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.

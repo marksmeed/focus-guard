@@ -160,6 +160,8 @@ public static class IpcCommands
     public const string SitesOpen = "sitesOpen";
     /// <summary>The tray says it is still running and looking at the browsers. No PIN.</summary>
     public const string TrayAlive = "trayAlive";
+    /// <summary>The tray says that Windows is closing its account to restart or turn off. Answered once the phones' server knows. No PIN.</summary>
+    public const string TurningOff = "turningOff";
     /// <summary>From Firefox's extension (<see cref="FirefoxLink"/>): may this page (Sites) open? No PIN.</summary>
     public const string FirefoxPage = "firefoxPage";
     /// <summary>From Firefox's extension: the pages open in its tabs (Sites, BackgroundSites, Searches). Gets back which to close. No PIN.</summary>
