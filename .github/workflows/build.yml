@@ -23,6 +23,10 @@ on:
         description: Only the PC's details
         type: boolean
         default: false
+      developers:
+        description: Only programs by individual developers
+        type: boolean
+        default: false
 
 jobs:
   build:
@@ -92,7 +96,7 @@ jobs:
 
   # On a machine of its own, because it ends with blocking on.
   homework:
-    if: github.event_name != 'workflow_dispatch' || !(inputs.uninstall || inputs.beta || inputs.pcfacts)
+    if: github.event_name != 'workflow_dispatch' || !(inputs.uninstall || inputs.beta || inputs.pcfacts || inputs.developers)
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -145,3 +149,18 @@ jobs:
       - name: A beta, then the full version
         shell: pwsh
         run: ./tests/windows/beta.ps1
+
+  # On a machine of its own, as it makes a build that trusts the test's certificate.
+  developers:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows || inputs.developers
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: An older rule for an individual developer's program
+        shell: pwsh
+        timeout-minutes: 25
+        run: ./tests/windows/developers.ps1

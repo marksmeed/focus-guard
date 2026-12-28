@@ -127,7 +127,7 @@ public static class AppReport
 
     /// <summary>The company in a certificate subject, e.g. "NVIDIA Corporation".</summary>
     private static string Signer(string? subject) =>
-        subject is null ? "nobody, or not valid" : Signers.Organisation(subject) ?? "someone with no company name";
+        subject is null ? "nobody, or not valid" : Signers.CompanyText(subject) ?? "someone with no company name";
 
     private static string OneLine(string s) => Regex.Replace(s, @"\s+", " ").Trim();
 

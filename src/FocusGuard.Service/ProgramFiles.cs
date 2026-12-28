@@ -276,6 +276,12 @@ internal static class ProgramFiles
     /// <summary>Who signed a program, when the signature counts (see <see cref="NativeMethods.TrustedPublisher"/>).</summary>
     public static string? Publisher(string path) => Signed(path).Publisher;
 
+    /// <summary>Reads who signed a program again the next time it is asked for.</summary>
+    public static void Forget(string path)
+    {
+        if (KeyFor(path) is { } key) Facts.TryRemove(key, out _);
+    }
+
     /// <summary>True for a background part of an app that nobody opens themselves (see <see cref="AppParts"/>).</summary>
     public static bool IsAppPart(string path) => AppParts.MayBePart(path, WordsOf(path)?.Details ?? "") && Signed(path) is var f && AppParts.IsPart(path, f.Publisher, f.Details);
 
