@@ -63,6 +63,13 @@ public static class ConfigVault
         return key?.GetValue(RemovalName) is not null;
     }
 
+    /// <summary>The same, and false when Windows won't say.</summary>
+    public static bool MarkedForRemoval()
+    {
+        try { return IsRemovalAllowed(); }
+        catch { return false; }
+    }
+
     /// <summary>Both copies are there and are these settings.</summary>
     public static bool Holds(LimiterConfig config)
     {
@@ -255,6 +262,33 @@ public static class ConfigVault
         catch (Exception ex)
         {
             log.LogDebug(ex, "Could not save the state fingerprint");
+        }
+    }
+
+    private const string RewardsName = "Rewards";
+
+    /// <summary>What the child has earned, or null when nothing is kept.</summary>
+    public static RewardRecord? LoadRewards()
+    {
+        try
+        {
+            using var key = Open(KeyPath);
+            return key?.GetValue(RewardsName) is string json ? JsonSerializer.Deserialize<RewardRecord>(json, Store.JsonOptions) : null;
+        }
+        catch { return null; }
+    }
+
+    public static void SaveRewards(RewardRecord? rewards, ILogger log)
+    {
+        try
+        {
+            using var key = Registry.LocalMachine.OpenSubKey(KeyPath, writable: true);
+            if (rewards is null) key?.DeleteValue(RewardsName, throwOnMissingValue: false);
+            else key?.SetValue(RewardsName, JsonSerializer.Serialize(rewards, Store.JsonOptions), RegistryValueKind.String); // only once the settings copy exists
+        }
+        catch (Exception ex)
+        {
+            log.LogDebug(ex, "Could not save what was earned");
         }
     }
 

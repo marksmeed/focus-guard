@@ -4,9 +4,29 @@ on:
   push:
     branches: [main]
   pull_request:
+  # By hand: only the homework list's checks, unless the Windows checks are asked for too.
+  workflow_dispatch:
+    inputs:
+      windows:
+        description: Run the Windows checks too
+        type: boolean
+        default: false
+      uninstall:
+        description: Only uninstalling apps from the Parent panel
+        type: boolean
+        default: false
+      beta:
+        description: Only beta versions
+        type: boolean
+        default: false
+      pcfacts:
+        description: Only the PC's details
+        type: boolean
+        default: false
 
 jobs:
   build:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -37,12 +57,89 @@ jobs:
         timeout-minutes: 40
         run: ./tests/windows/smoke.ps1
 
+      - uses: ./.github/actions/live-version
+
       - name: Windows update check (live release, then this build)
         shell: pwsh
-        timeout-minutes: 10
+        timeout-minutes: 15
         run: ./tests/windows/update.ps1
 
       - name: Windows check of a fresh install that skips learning (blocking on)
         shell: pwsh
         timeout-minutes: 15
         run: ./tests/windows/skip-learning.ps1
+
+  # On Windows 11, because Windows Server has no list of antivirus.
+  pc-facts:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows || inputs.pcfacts
+    runs-on: windows-11-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Setup -c Release -o out/setup
+      - name: The Windows edition, version and antivirus
+        shell: powershell
+        run: ./tests/windows/pc-facts.ps1 -Build out/FocusGuard -Setup out/setup/FocusGuard-Setup.exe
+
+  # On a machine of its own, because it ends with blocking on.
+  homework:
+    if: github.event_name != 'workflow_dispatch' || !(inputs.uninstall || inputs.beta || inputs.pcfacts)
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Homework list with blocking on
+        shell: pwsh
+        timeout-minutes: 30
+        run: ./tests/windows/homework.ps1 -Build out/FocusGuard
+
+  # On a machine of its own too, for the same reason.
+  uninstall:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows || inputs.uninstall
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: Uninstalling apps from the Parent panel with blocking on
+        shell: pwsh
+        timeout-minutes: 20
+        run: ./tests/windows/uninstall.ps1 -Build out/FocusGuard
+
+  # On a machine of its own, as it takes a test build with feeds of its own.
+  beta:
+    if: github.event_name != 'workflow_dispatch' || inputs.windows || inputs.beta
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: A beta, then the full version
+        shell: pwsh
+        run: ./tests/windows/beta.ps1

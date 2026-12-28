@@ -1,6 +1,7 @@
 bin/
 obj/
 out/
+/live/
 *.user
 .vs/
 TestResults/

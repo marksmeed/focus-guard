@@ -30,11 +30,13 @@ public sealed record SeenApp
     public bool Unchecked { get; init; }
     /// <summary>Waiting for a parent to sort it. These are under "Unsorted" on the Apps page.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
-    public bool IsUnsorted => (RuleId is null && !KeptOpen) || Unchecked;
+    public bool IsUnsorted => (RuleId is null && !KeptOpen && (PartOf is null || Installed)) || Unchecked;
     /// <summary>Running, or opened not long ago. Such a program is always shown to the parent, even when its file is gone now.</summary>
     public bool OpenedLately(DateTimeOffset now) => Starts > 0 && now - LastSeen < TimeSpan.FromDays(7);
     /// <summary>Never closed when it was last looked at: antivirus, or something the PC needs. The Apps page shows these only when asked.</summary>
     public bool KeptOpen { get; init; }
+    /// <summary>For a crash helper or updater on no list: the rule of the app it goes with (see <see cref="AppParts"/>). It isn't on the Apps page, unless it is also in the Start menu.</summary>
+    public string? PartOf { get; init; }
     /// <summary>Found in the Start menu or as a Store app. Such apps are listed even before they are first opened.</summary>
     public bool Installed { get; init; }
     /// <summary>FocusGuard keeps it from starting with the PC. Worked out each time for the Parent panel, not saved.</summary>
@@ -59,7 +61,7 @@ public sealed class SeenAppsTracker
     }
 
     /// <summary>Records one running process. Returns true when the list changed in a way worth saving.</summary>
-    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null, bool keptOpen = false)
+    public bool Observe(int processId, string path, Rule? rule, Group group, DateTimeOffset now, string? displayName = null, bool keptOpen = false, string? partOf = null)
     {
         var newProcess = !_processes.TryGetValue(processId, out var knownPath)
             || !string.Equals(knownPath, path, StringComparison.OrdinalIgnoreCase);
@@ -73,7 +75,7 @@ public sealed class SeenAppsTracker
                 ExeName = exe,
                 DisplayName = string.IsNullOrWhiteSpace(displayName) ? System.IO.Path.GetFileNameWithoutExtension(exe) : displayName.Trim(),
                 Path = path, FirstSeen = now, LastSeen = now, ListedAt = now, Starts = 1,
-                RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen,
+                RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen, PartOf = partOf,
             };
             Trim();
             return true;
@@ -83,7 +85,7 @@ public sealed class SeenAppsTracker
         {
             Starts = newProcess ? app.Starts + 1 : app.Starts,
             LastSeen = now - app.LastSeen >= LastSeenResolution || newProcess ? now : app.LastSeen,
-            RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen,
+            RuleId = rule?.Id, RuleName = rule?.Name, Group = group, KeptOpen = keptOpen, PartOf = partOf,
             DisplayName = string.IsNullOrWhiteSpace(app.DisplayName) && !string.IsNullOrWhiteSpace(displayName) ? displayName.Trim() : app.DisplayName,
         };
         if (updated == app) return false;

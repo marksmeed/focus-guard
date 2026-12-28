@@ -15,7 +15,7 @@ internal static class NoticeText
 
     public static string Detail(NoticeItem item) => item.Kind switch
     {
-        NoticeKind.EndingSoon => $"Its time ends at {Format.When(item.ClosesAt!.Value)}. Save your work now.",
+        NoticeKind.EndingSoon => $"Its time ends at {Format.When(item.ClosesAt!.Value)}. If you need longer, ask a parent now. Save your work too.",
         NoticeKind.Countdown => $"{item.Reason ?? "It isn't allowed right now"}. Save your work, or ask a parent for more time.",
         _ => (item.NextAllowedAt is { } next ? $"{item.Reason}. {item.Name} is allowed again {Format.When(next)}." : $"{item.Reason}.") +
             (item.Site ? " A parent can always allow it on the Websites page." : ""),
@@ -23,7 +23,7 @@ internal static class NoticeText
 
     public static string Detail(NoticeGroup group)
     {
-        if (group.OnlyEndingSoon) return "Their time is nearly up. Save your work now.";
+        if (group.OnlyEndingSoon) return "Their time is nearly up. If you need longer, ask a parent now. Save your work too.";
         var reason = group.SharedReason is { } r ? r + ". " : "";
         return reason + (group.NextClose is null ? "Tick the ones you need and ask a parent." : "Save your work, or tick the ones you need and ask a parent.");
     }
@@ -46,17 +46,17 @@ internal sealed class BlockedDialog : ChromeForm
     private static readonly (string Label, object Value)[] AskChoices = { ("15 min", 15), ("30 min", 30), ("1 hour", 60) };
 
     private readonly TitleBar _strip;
-    private readonly GlyphBadge _badge = new(48) { Location = new Point(22, 24) };
-    private readonly Label _title = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.DialogTitle, ForeColor = Theme.Text, Location = new Point(84, 22) };
-    private readonly Label _detail = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.TextSecondary };
-    private readonly Panel _lines = new() { Width = DialogWidth - 106, AutoScroll = true, BackColor = Color.White };
-    private readonly CountdownBar _countdown = new() { Height = 6, Width = DialogWidth - 106 };
+    private readonly GlyphBadge _badge = new(48) { Location = PxPoint(22, 24) };
+    private readonly Label _title = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.DialogTitle, ForeColor = Theme.Text, Location = PxPoint(84, 22) };
+    private readonly Label _detail = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.TextSecondary };
+    private readonly Panel _lines = new() { Width = Px(DialogWidth - 106), AutoScroll = true, BackColor = Color.White };
+    private readonly CountdownBar _countdown = new() { Height = Px(6), Width = Px(DialogWidth - 106) };
     private readonly Label _howLong = Theme.Label("How much more time?", Theme.BodyBold);
-    private readonly Segmented _minutes = new() { Width = DialogWidth - 106 };
-    private readonly Label _result = new() { AutoSize = true, MaximumSize = new Size(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.Ok };
+    private readonly Segmented _minutes = new() { Width = Px(DialogWidth - 106) };
+    private readonly Label _result = new() { AutoSize = true, MaximumSize = PxSize(DialogWidth - 110, 0), Font = Theme.Body, ForeColor = Theme.Ok };
     private readonly FlowLayoutPanel _buttons = new()
     {
-        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Theme.WindowBg, Padding = new Padding(16, 12, 16, 12),
+        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Theme.WindowBg, Padding = PxPad(16, 12, 16, 12),
     };
     private readonly Panel _body = new() { Dock = DockStyle.Fill, BackColor = Color.White };
     private readonly System.Windows.Forms.Timer _tick = new() { Interval = 1000 };
@@ -126,9 +126,10 @@ internal sealed class BlockedDialog : ChromeForm
     }
 
     /// <summary>Takes in the latest countdowns. Closes the window when a parent has allowed everything in it.</summary>
-    public void Update(List<ClosingSoon> closing)
+    /// <param name="allowed">What a parent has allowed for longer than its own times.</param>
+    public void Update(List<ClosingSoon> closing, DateTimeOffset now, IReadOnlyCollection<string>? allowed = null)
     {
-        var changed = _group.Update(closing);
+        var changed = _group.Update(closing, now, allowed);
         if (_group.Items.Count == 0) { if (!_promptOpen) Close(); return; }
         if (changed) ShowGroup();
         else StartCountdown();
@@ -164,30 +165,30 @@ internal sealed class BlockedDialog : ChromeForm
     {
         SuspendLayout();
         _buttons.Controls.Clear();
-        var y = _title.Bottom + 6;
-        _detail.Location = new Point(84, y);
-        y = _detail.Bottom + 12;
+        var y = _title.Bottom + Px(6);
+        _detail.Location = new Point(Px(84), y);
+        y = _detail.Bottom + Px(12);
 
         var choosing = !_asked && (!IsWarning || _asking);
         _lines.Visible = Several;
-        if (Several) { FillLines(choosing); _lines.Location = new Point(84, y); y = _lines.Bottom + 12; }
+        if (Several) { FillLines(choosing); _lines.Location = new Point(Px(84), y); y = _lines.Bottom + Px(12); }
 
         // Not read back from Visible, which is false for everything until the window itself is showing.
         var counting = _group.NextClose is not null && (!_asked || HasCountdown);
         _countdown.Visible = counting;
-        if (counting) { _countdown.Location = new Point(84, y); y = _countdown.Bottom + 14; }
+        if (counting) { _countdown.Location = new Point(Px(84), y); y = _countdown.Bottom + Px(14); }
 
         _howLong.Visible = _minutes.Visible = choosing;
         if (choosing)
         {
-            _howLong.Location = new Point(84, y);
-            _minutes.Location = new Point(84, _howLong.Bottom + 6);
-            y = _minutes.Bottom + 12;
+            _howLong.Location = new Point(Px(84), y);
+            _minutes.Location = new Point(Px(84), _howLong.Bottom + Px(6));
+            y = _minutes.Bottom + Px(12);
         }
 
         var answered = _result.Text.Length > 0;
         _result.Visible = answered;
-        if (answered) { _result.Location = new Point(84, y); y = _result.Bottom + 12; }
+        if (answered) { _result.Location = new Point(Px(84), y); y = _result.Bottom + Px(12); }
 
         if (_asked)
         {
@@ -201,6 +202,7 @@ internal sealed class BlockedDialog : ChromeForm
             {
                 var send = AddButton("Send", FlatButton.Kind.Primary);
                 send.Click += async (_, _) => await AskAsync();
+                AddParentIsHere();
                 var cancel = AddButton("Cancel", FlatButton.Kind.Secondary);
                 cancel.Click += (_, _) => { _asking = false; Rebuild(); };
                 AcceptButton = send;
@@ -219,20 +221,25 @@ internal sealed class BlockedDialog : ChromeForm
             // During the countdown, OK means "fine, close it now" rather than waiting for the countdown to end.
             var ok = AddButton(!HasCountdown ? "OK" : Several ? "Close them" : "OK, close it", FlatButton.Kind.Secondary);
             ok.Click += async (_, _) => { if (HasCountdown) await CloseNowAsync(); Close(); };
-            var parent = AddButton("Parent is here", FlatButton.Kind.Secondary, Theme.Glyph.Lock);
-            parent.Click += async (_, _) => await ParentAllowAsync();
+            AddParentIsHere();
             var ask = AddButton("Ask a parent", FlatButton.Kind.Primary);
             ask.Click += async (_, _) => await AskAsync();
             AcceptButton = ask;
         }
 
-        ClientSize = new Size(DialogWidth, Math.Max(y, _badge.Bottom + 16) + 8 + _strip.Height + _buttons.Height + 2);
+        ClientSize = new Size(Px(DialogWidth), Math.Max(y, _badge.Bottom + Px(16)) + Px(8) + _strip.Height + _buttons.Height + Px(2));
         ResumeLayout();
+    }
+
+    private void AddParentIsHere()
+    {
+        var parent = AddButton("Parent is here", FlatButton.Kind.Secondary, Theme.Glyph.Lock);
+        parent.Click += async (_, _) => await ParentAllowAsync();
     }
 
     private FlatButton AddButton(string text, FlatButton.Kind kind, string? glyph = null)
     {
-        var b = new FlatButton(text, kind, glyph) { Margin = new Padding(8, 0, 0, 0) };
+        var b = new FlatButton(text, kind, glyph) { Margin = PxPad(8, 0, 0, 0) };
         _buttons.Controls.Add(b);
         return b;
     }
@@ -245,7 +252,7 @@ internal sealed class BlockedDialog : ChromeForm
         foreach (var old in _lines.Controls.Cast<Control>().ToList()) old.Dispose();
         _states.Clear();
         var now = DateTimeOffset.Now;
-        var rowHeight = Math.Max(26, _title.Font.Height + 4);
+        var rowHeight = Math.Max(Px(26), _title.Font.Height + Px(4));
         var width = _lines.Width - (_group.Items.Count > LinesShown ? SystemInformation.VerticalScrollBarWidth : 0);
         var y = 0;
         foreach (var item in _group.Items)
@@ -253,7 +260,7 @@ internal sealed class BlockedDialog : ChromeForm
             var state = new Label
             {
                 AutoSize = false, Font = Theme.Body, ForeColor = Theme.TextSecondary, TextAlign = ContentAlignment.MiddleRight,
-                Size = new Size(140, rowHeight), Location = new Point(width - 140, y), Text = StateOf(item, now),
+                Size = new Size(Px(140), rowHeight), Location = new Point(width - Px(140), y), Text = StateOf(item, now),
             };
             Control name;
             if (choosing && !item.Asked)
@@ -270,7 +277,7 @@ internal sealed class BlockedDialog : ChromeForm
             name.Font = Theme.BodyBold;
             name.ForeColor = Theme.Text;
             name.Text = item.Name.Replace("&", "&&");
-            name.Bounds = new Rectangle(0, y, width - 144, rowHeight);
+            name.Bounds = new Rectangle(0, y, width - Px(144), rowHeight);
             if (name is CheckBox box) box.AutoEllipsis = true;
             _lines.Controls.Add(name);
             _lines.Controls.Add(state);
@@ -380,7 +387,7 @@ internal sealed class BlockedDialog : ChromeForm
             var response = await PipeClient.SendAsync(new IpcRequest
             {
                 Command = IpcCommands.StartOverride, Kind = OverrideKind.UnlockItem,
-                RuleIds = chosen.Select(i => i.RuleId).ToList(), Minutes = minutes, Pin = prompt.Pin,
+                RuleIds = chosen.Select(i => i.RuleId).ToList(), Minutes = minutes, Pin = prompt.Pin, AfterItsTime = true,
             });
             if (response.Ok)
             {

@@ -27,6 +27,7 @@ internal static class Format
         NameStage.Due => "Its name is waiting its turn to be sent to us.",
         NameStage.Waiting => "Its name was sent to us and is waiting for an answer.",
         NameStage.Answered => "We looked this one up after its name was sent.",
+        NameStage.NotFound => "You can choose where it goes.",
         _ => "",
     };
 
@@ -34,11 +35,12 @@ internal static class Format
     public static string Short(FoundItem item, NameStatus name) => name.Stage switch
     {
         NameStage.Private => item.Company is null ? "No company has signed it, so its name isn’t sent" : "Its name may be private, so it isn’t sent",
-        NameStage.Off => item.Company ?? "Its name isn’t sent",
+        NameStage.Off => UnknownPrograms.Clues(item.Send) ?? item.Company ?? "Its name isn’t sent",
         NameStage.LeftOut => "You took its name off the list",
         NameStage.Due when name.Due > DateTimeOffset.Now => $"Name to be sent after {When(name.Due.Value)}",
         NameStage.Due => "Waiting its turn to be sent",
         NameStage.Waiting => "Waiting for an answer",
+        NameStage.NotFound when UnknownPrograms.Clues(item.Send) is { } clues => "We couldn’t find out what it does. " + clues,
         _ when item.StillLooking => "The Microsoft Store hasn’t told us what it is yet",
         _ => item.What,
     };

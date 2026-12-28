@@ -61,6 +61,21 @@ internal sealed class BrowserWindows
         return windows;
     }
 
+    /// <summary>The processes with a Firefox window, on any desktop and minimised ones too.</summary>
+    public static List<int> Firefox()
+    {
+        var found = new HashSet<int>();
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            var name = new StringBuilder(64);
+            GetClassName(h, name, name.Capacity);
+            if (name.ToString() is "MozillaWindowClass" or "MozillaDialogClass" && GetWindowThreadProcessId(h, out var pid) != 0) found.Add(pid);
+            return true;
+        }, IntPtr.Zero);
+        return found.ToList();
+    }
+
     public static string Title(IntPtr window)
     {
         var text = new StringBuilder(1024);
@@ -142,6 +157,9 @@ internal sealed class BrowserWindows
         return true;
     });
 
+    /// <summary>Whether another tab is showing instead. False when it can't be told.</summary>
+    public bool IsBehind(Tab tab) => Try(() => tab.Element.GetCurrentPattern(SelectionItemPatternId) is IUIAutomationSelectionItemPattern item && item.CurrentIsSelected == 0);
+
     /// <summary>Reloads the page showing, so the browser checks it against the rules again.</summary>
     public void Reload(IntPtr window)
     {
@@ -154,13 +172,31 @@ internal sealed class BrowserWindows
     /// Closes the tab showing. Closing a window's only tab closes the window, and often the whole browser with it, so an
     /// empty tab is opened first. Returns false when it couldn't be closed that way.
     /// </summary>
-    public bool CloseTab(IntPtr window) => Try(() =>
+    public bool CloseTab(IntPtr window)
     {
-        var tabs = Tabs(window);
-        if (tabs.FirstOrDefault(t => t.Selected) is not { } tab) return false;
-        if (tabs.Count == 1 && !OpenTab(window)) return false;
-        return Search(tab.Element, e => e.CachedControlType == ButtonType, 1).FirstOrDefault() is { } button && Press(button);
-    });
+        var title = Title(window);
+        for (var i = 0; i < 4; i++)
+        {
+            // The browser can be rebuilding its tabs at that moment, and is ready again a little later.
+            if (i > 0) Thread.Sleep(300);
+            if (Title(window) != title) return false; // Another page by now, which may be an allowed one.
+            var missing = "the tabs";
+            if (Try(() =>
+            {
+                var tabs = Tabs(window);
+                if (tabs.FirstOrDefault(t => t.Selected) is not { } tab) { missing = $"the tab showing, of {tabs.Count}"; return false; }
+                if (tabs.Count == 1 && !OpenTab(window)) { missing = "a new tab"; return false; }
+                missing = "its close button";
+                return Search(tab.Element, e => e.CachedControlType == ButtonType, 1).FirstOrDefault() is { } button && Press(button);
+            })) return true;
+            Trace.WriteLine($"FocusGuard websites: couldn't use {missing}");
+            if (missing == "a new tab") return false; // That one has waited already.
+        }
+        return false;
+    }
+
+    /// <summary>Asks the browser itself to close the tab showing, for when its close button can't be used.</summary>
+    public static void AskToCloseTab(IntPtr window) => PostMessage(window, WmCommand, CloseTabCommand, IntPtr.Zero);
 
     /// <summary>Opens an empty tab and waits for it.</summary>
     private bool OpenTab(IntPtr window)
@@ -238,9 +274,9 @@ internal sealed class BrowserWindows
     }
 
     private const uint WmClose = 0x0010, WmKeyDown = 0x0100, WmKeyUp = 0x0101;
-    /// <summary>The number Chrome, Edge and Brave give their own "New tab" command.</summary>
+    /// <summary>The numbers Chrome, Edge and Brave give their own "New tab" and "Close tab" commands.</summary>
     private const uint WmCommand = 0x0111;
-    private static readonly IntPtr NewTabCommand = (IntPtr)34014;
+    private static readonly IntPtr NewTabCommand = (IntPtr)34014, CloseTabCommand = (IntPtr)34015;
     private static readonly IntPtr VkF5 = (IntPtr)0x74;
 
     private delegate bool EnumProc(IntPtr window, IntPtr parameter);
@@ -260,6 +296,24 @@ internal sealed class BrowserWindows
         return true;
     }
 
+    /// <summary>
+    /// The window in front and the program it belongs to, while somebody is using the PC: not when it is locked, or nobody has
+    /// touched the mouse or keyboard for <paramref name="most"/>.
+    /// </summary>
+    public static (IntPtr Handle, int ProcessId)? InUse(TimeSpan most)
+    {
+        var last = new LastInput { Size = (uint)Marshal.SizeOf<LastInput>() };
+        if (!DesktopShowing() || !GetLastInputInfo(ref last) || unchecked((uint)Environment.TickCount - last.At) > most.TotalMilliseconds) return null;
+        var window = GetForegroundWindow();
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out var process) == 0) return null;
+        return (window, process);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct LastInput { public uint Size; public uint At; }
+
+    [DllImport("user32.dll")] private static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("user32.dll")] private static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] private static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
     [DllImport("user32.dll")] private static extern bool CloseDesktop(IntPtr desktop);
     private const uint ProcessTerminate = 0x0001, AbortIfHung = 0x0002;

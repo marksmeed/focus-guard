@@ -29,29 +29,29 @@ internal sealed class PhonesPage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var title = new Label { Text = "Phones", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = new Padding(0, 0, 0, 10) };
+        var title = new Label { Text = "Phones", Font = Theme.PageTitle, ForeColor = Theme.Text, AutoSize = true, Margin = PxPad(0, 0, 0, 10) };
 
         var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg };
-        _steps.Margin = new Padding(3, 0, 3, 10);
-        _expires.Margin = new Padding(3, 0, 3, 10);
+        _steps.Margin = PxPad(3, 0, 3, 10);
+        _expires.Margin = PxPad(3, 0, 3, 10);
         var buttons = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Theme.CardBg, Margin = Padding.Empty };
-        _hide.Margin = new Padding(8, 3, 3, 3);
+        _hide.Margin = PxPad(8, 3, 3, 3);
         buttons.Controls.AddRange(new Control[] { _connect, _hide });
         text.Controls.AddRange(new Control[] { _heading, _steps, _expires, buttons });
-        text.Layout += (_, _) => _steps.MaximumSize = _expires.MaximumSize = new Size(Math.Max(200, text.ClientSize.Width - 12), 0);
-        var connectCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 14, 16, 12), Margin = new Padding(0, 0, 0, 12) };
+        text.Layout += (_, _) => _steps.MaximumSize = _expires.MaximumSize = new Size(Math.Max(Px(200), text.ClientSize.Width - Px(12)), 0);
+        var connectCard = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 14, 16, 12), Margin = PxPad(0, 0, 0, 12) };
         connectCard.Controls.Add(text);
         connectCard.Controls.Add(_qr);
 
         var listTitle = Theme.Label("Connected phones", Theme.CardTitle);
         listTitle.Dock = DockStyle.Top;
-        var listCard = new Card { Dock = DockStyle.Fill, Padding = new Padding(16, 12, 16, 12), Margin = new Padding(0, 0, 0, 8) };
+        var listCard = new Card { Dock = DockStyle.Fill, Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 8) };
         listCard.Controls.Add(_rows);
         listCard.Controls.Add(listTitle);
 
         _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
-        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 160));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(160)));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         _layout.Controls.Add(title, 0, 0);
         _layout.Controls.Add(connectCard, 0, 1);
@@ -60,7 +60,7 @@ internal sealed class PhonesPage : UserControl
 
         _connect.Click += async (_, _) => await ConnectAsync();
         _hide.Click += (_, _) => ShowOffer(null);
-        _rows.Layout += (_, _) => { foreach (Control row in _rows.Controls) row.Width = _rows.ClientSize.Width - 4; };
+        _rows.Layout += (_, _) => { foreach (Control row in _rows.Controls) row.Width = _rows.ClientSize.Width - Px(4); };
         _timer.Tick += (_, _) => { if (_offer?.Expires <= DateTimeOffset.Now) { ShowOffer(null); _say(false, "The code ran out. Press Connect a phone for a new one."); } };
         Disposed += (_, _) => _timer.Dispose();
         // Don't leave a code on screen behind another page.
@@ -129,7 +129,7 @@ internal sealed class PhonesPage : UserControl
         row.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         row.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
         row.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-        var badge = new GlyphBadge(34) { Anchor = AnchorStyles.Left, Margin = new Padding(0, 0, 10, 0) };
+        var badge = new GlyphBadge(34) { Anchor = AnchorStyles.Left, Margin = PxPad(0, 0, 10, 0) };
         badge.Set(Theme.Glyph.Phone, Theme.Accent, Theme.AccentLight);
         var text = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, AutoSize = true, Anchor = AnchorStyles.Left, BackColor = Theme.CardBg };
         var name = Theme.Label(phone.Name, Theme.BodyBold);
@@ -163,7 +163,7 @@ internal sealed class PhonesPage : UserControl
         public QrBox()
         {
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.ResizeRedraw, true);
-            Width = 270;
+            Width = Px(270);
             BackColor = Color.White;
             AccessibleName = "Code to scan with the phone";
         }
@@ -185,8 +185,8 @@ internal sealed class PhonesPage : UserControl
             e.Graphics.Clear(Color.White);
             if (_modules is null) return;
             var count = _modules.Count;
-            var size = Math.Max(1, Math.Min(Width - 8, Height) / (count - Border)); // Its own white space overlaps the card's a little.
-            var left = (Width - 8 - size * count) / 2;
+            var size = Math.Max(1, Math.Min(Width - Px(8), Height) / (count - Border)); // Its own white space overlaps the card's a little.
+            var left = (Width - Px(8) - size * count) / 2;
             var top = (Height - size * count) / 2;
             for (var y = 0; y < count; y++)
                 for (var x = 0; x < count; x++)

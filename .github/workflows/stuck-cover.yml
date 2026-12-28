@@ -1,0 +1,81 @@
+name: Cover when an app won't close
+
+# Installs FocusGuard on a real Windows machine and checks the cover for a blocked app that keeps refusing to close.
+# A DEBUG service build has a test hook so a PC with nothing stopping FocusGuard can still exercise it; a released build
+# ignores that hook, which the second job checks on its own runner.
+on:
+  pull_request:
+    paths: ['src/**', 'installer/**', 'tests/e2e/stuck-cover.ps1', '.github/workflows/stuck-cover.yml']
+  workflow_dispatch:
+
+# A newer push makes an unfinished run pointless.
+concurrency:
+  group: stuck-cover-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  stuck-cover:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish the test build
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Debug -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Debug -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: A parent clears the warning with the PIN
+        shell: pwsh
+        run: tests/e2e/stuck-cover.ps1 -Build out/FocusGuard -Out out/pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stuck-cover-pin
+          path: out/pictures
+
+  # The warning and the cover can't both be driven in one run (a quick reopen skips the repeat warning), so the
+  # cover flow gets its own fresh runner.
+  stuck-cover-flow:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish the test build
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Debug -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Debug -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: The warning, the lock and then the cover
+        shell: pwsh
+        run: tests/e2e/stuck-cover.ps1 -Build out/FocusGuard -Cover -Out out/pictures
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: stuck-cover-flow
+          path: out/pictures
+
+  released-ignores-the-hook:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - name: Publish the released build
+        shell: pwsh
+        run: |
+          dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
+          dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
+          Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+      - name: A released build ignores the test hook
+        shell: pwsh
+        run: tests/e2e/stuck-cover.ps1 -Build out/FocusGuard -Released -Out out/pictures

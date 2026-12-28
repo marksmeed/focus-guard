@@ -18,13 +18,14 @@ internal abstract class StyledDialog : ChromeForm
     };
     protected readonly FlowLayoutPanel Buttons = new()
     {
-        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = 58, BackColor = Theme.WindowBg,
-        Padding = new Padding(Side - 8, 12, Side - 8, 12),
+        FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Bottom, Height = Px(58), BackColor = Theme.WindowBg,
+        Padding = PxPad(Side - 8, 12, Side - 8, 12),
     };
 
     /// <summary>Makes the window as tall as what's in it. Call it after showing or hiding something.</summary>
     protected readonly Action Fit;
 
+    /// <param name="width">At 100% display scaling, like every size here.</param>
     protected StyledDialog(string windowTitle, string title, string glyph, Color tint, Color circle, int width = DialogWidth)
     {
         Text = windowTitle;
@@ -33,20 +34,20 @@ internal abstract class StyledDialog : ChromeForm
         AutoScaleMode = AutoScaleMode.Dpi;
         Icon = SystemIcons.Shield;
 
-        var badge = new GlyphBadge(40) { Margin = new Padding(0, 0, 12, 0) };
+        var badge = new GlyphBadge(40) { Margin = PxPad(0, 0, 12, 0) };
         badge.Set(glyph, tint, circle);
         var heading = Theme.Label(title, Theme.DialogTitle);
-        heading.MaximumSize = new Size(width - 2 * Side - 52, 0);
+        heading.MaximumSize = PxSize(width - 2 * Side - 52, 0);
         heading.Anchor = AnchorStyles.Left;
         heading.Margin = Padding.Empty;
-        var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 0, 0, 14) };
+        var head = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 0, 0, 14) };
         head.Controls.Add(badge);
         head.Controls.Add(heading);
 
         var outer = new FlowLayoutPanel
         {
             FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Color.White,
-            Padding = new Padding(Side, 18, Side, 10),
+            Padding = PxPad(Side, 18, Side, 10),
         };
         outer.Controls.Add(head);
         outer.Controls.Add(Body);
@@ -58,22 +59,40 @@ internal abstract class StyledDialog : ChromeForm
         Controls.Add(Buttons);
         Controls.Add(titleBar);
         DragFrom(outer, head, heading);
-        ClientSize = new Size(width, 240);
+        ClientSize = PxSize(width, 240);
         Fit = () =>
         {
             outer.PerformLayout();
-            ClientSize = new Size(width, titleBar.Height + outer.PreferredSize.Height + Buttons.Height + 2);
+            ClientSize = new Size(Px(width), titleBar.Height + outer.PreferredSize.Height + Buttons.Height + Px(2));
         };
         Load += (_, _) => Fit();
+        // It is placed before it has its real height, so a tall one could end below the taskbar on a small screen.
+        Shown += (_, _) =>
+        {
+            var screen = Screen.FromControl(this).WorkingArea;
+            if (Bottom > screen.Bottom) Top = Math.Max(screen.Top, screen.Bottom - Height);
+        };
         KeyPreview = true;
         KeyDown += (_, e) => { if (e.KeyCode == Keys.Escape) { DialogResult = DialogResult.Cancel; Close(); } };
     }
 
     protected FlatButton AddButton(string text, FlatButton.Kind kind, DialogResult result = DialogResult.None)
     {
-        var b = new FlatButton(text, kind) { DialogResult = result, Margin = new Padding(8, 0, 0, 0) };
+        var b = new FlatButton(text, kind) { DialogResult = result, Margin = PxPad(8, 0, 0, 0) };
         Buttons.Controls.Add(b);
         return b;
+    }
+}
+
+/// <summary>Asks before this PC starts to get beta versions.</summary>
+internal sealed class BetaDialog : StyledDialog
+{
+    public BetaDialog() : base("FocusGuard", "Get beta versions on this PC?", Theme.Glyph.Shield, Theme.Accent, Theme.AccentLight, 400)
+    {
+        StartPosition = FormStartPosition.CenterParent;
+        Body.Controls.Add(UninstallDialog.Line("FocusGuard will install them by itself, like any other update. If one goes wrong, you may have to wait for the next version to put it right.", Theme.Body, Theme.Text, 352));
+        AcceptButton = AddButton("Get beta versions", FlatButton.Kind.Primary, DialogResult.OK);
+        CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
     }
 }
 
@@ -83,16 +102,16 @@ internal sealed class PinBox : Panel
     public readonly TextBox Box = new()
     {
         UseSystemPasswordChar = true, MaxLength = 12, Font = new Font(Theme.Body.FontFamily, 13f), BorderStyle = BorderStyle.None,
-        Width = 272, Location = new Point(10, 9),
+        Width = Px(272), Location = PxPoint(10, 9),
     };
 
     /// <param name="text">For a word instead of a PIN: any characters, and longer.</param>
     public PinBox(bool text = false)
     {
         if (text) Box.MaxLength = MemorableWord.MaxLength;
-        Size = new Size(292, 40);
+        Size = PxSize(292, 40);
         BackColor = Color.White;
-        Margin = new Padding(0, 4, 0, 8);
+        Margin = PxPad(0, 4, 0, 8);
         if (!text) Box.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
         Controls.Add(Box);
         Click += (_, _) => Box.Focus();
@@ -100,7 +119,7 @@ internal sealed class PinBox : Panel
         {
             e.Graphics.Clear(Parent?.BackColor ?? Color.White);
             e.Graphics.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
-            using var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), 6);
+            using var path = Theme.Rounded(new Rectangle(1, 1, Width - 3, Height - 3), Px(6));
             using var fill = new SolidBrush(Color.White);
             using var pen = new Pen(Box.Focused ? Theme.Accent : Theme.Border, Box.Focused ? 2 : 1);
             e.Graphics.FillPath(fill, path);
@@ -127,24 +146,41 @@ internal sealed class PinPromptDialog : StyledDialog
 
     public string Pin => _pin.Text;
 
+    /// <summary>A parent has stopped this PC taking the PIN, from their phone, so there is no box for it. Kept up to date by the tray.</summary>
+    public static bool PinOff { get; set; }
+
     /// <param name="about">What the PIN allows, so a parent knows before typing it.</param>
-    public PinPromptDialog(string about, string? error = null)
+    /// <remarks>With no <paramref name="about"/>, one line asks for the PIN to change the rules (the Parent panel).</remarks>
+    public PinPromptDialog(string? about, string? error = null)
         : base("FocusGuard", "Parent PIN", Theme.Glyph.Lock, Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
-        what.MaximumSize = new Size(DialogWidth - 48, 0);
-        Body.Controls.Add(what);
-        Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
-        Body.Controls.Add(_pin);
-        if (!string.IsNullOrEmpty(error))
+        var off = PinOff;
+        if (off)
+        {
+            var why = Theme.Label("The parent PIN is turned off on this PC. Use the FocusGuard app on your phone, or turn the PIN back on there.", Theme.Body);
+            why.MaximumSize = PxSize(DialogWidth - 48, 0);
+            why.Margin = PxPad(0, 0, 0, 10);
+            Body.Controls.Add(why);
+        }
+        else if (about is null)
+            Body.Controls.Add(Theme.Label("Type your parent PIN to change the rules.", Theme.Body));
+        else
+        {
+            var what = Theme.Label(about.Replace("&", "&&"), Theme.Body);
+            what.MaximumSize = PxSize(DialogWidth - 48, 0);
+            Body.Controls.Add(what);
+            Body.Controls.Add(Theme.Label("Type the parent PIN to carry on.", Theme.Body, Theme.TextSecondary));
+        }
+        if (!off) Body.Controls.Add(_pin);
+        if (!off && !string.IsNullOrEmpty(error))
         {
             var e = Theme.Label(error, Theme.Body, Theme.Stop);
-            e.MaximumSize = new Size(DialogWidth - 48, 0);
+            e.MaximumSize = PxSize(DialogWidth - 48, 0);
             Body.Controls.Add(e);
         }
-        var forgot = new LinkLabel { Text = "Forgot PIN?", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
+        var forgot = new LinkLabel { Text = off ? "I can't use my phone" : "Forgot PIN?", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Color.White };
         forgot.LinkClicked += (_, _) =>
         {
             using var reset = new ForgotPinDialog();
@@ -153,6 +189,11 @@ internal sealed class PinPromptDialog : StyledDialog
             DialogResult = DialogResult.OK;
         };
         Body.Controls.Add(forgot);
+        if (off)
+        {
+            AcceptButton = CancelButton = AddButton("Close", FlatButton.Kind.Primary, DialogResult.Cancel);
+            return;
+        }
         var ok = AddButton("Unlock", FlatButton.Kind.Primary, DialogResult.OK);
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
         AcceptButton = ok;
@@ -219,10 +260,10 @@ internal sealed class NewPinDialog : StyledDialog
 internal sealed class ForgotPinDialog : StyledDialog
 {
     private readonly Label _status = Theme.Label("Sending a code to the parent email…", Theme.Body, Theme.TextSecondary);
-    private readonly TextBox _code = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 6 };
+    private readonly TextBox _code = new() { Width = Px(140), Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 6 };
     private readonly Label _authLabel = Theme.Label("Code from your authenticator app", Theme.BodyBold);
     private readonly Label _authHint = Theme.Label("Or leave this empty and allow it on your phone.", Theme.Hint, Theme.TextSecondary);
-    private readonly TextBox _auth = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 7 };
+    private readonly TextBox _auth = new() { Width = Px(140), Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 7 };
     private readonly FieldFrame _authFrame;
     private readonly PinBox _first = new();
     private readonly PinBox _second = new();
@@ -245,14 +286,14 @@ internal sealed class ForgotPinDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterScreen;
         TopMost = true;
-        _status.MaximumSize = _error.MaximumSize = _authHint.MaximumSize = new Size(DialogWidth - 48, 0);
-        _status.Margin = new Padding(0, 0, 0, 10);
+        _status.MaximumSize = _error.MaximumSize = _authHint.MaximumSize = PxSize(DialogWidth - 48, 0);
+        _status.Margin = PxPad(0, 0, 0, 10);
         Body.Controls.Add(_status);
         Body.Controls.Add(_wordLabel);
         Body.Controls.Add(_word);
         Body.Controls.Add(_codeLabel);
         _code.KeyPress += DigitsOnly;
-        _code.Margin = new Padding(0, 4, 0, 10);
+        _code.Margin = PxPad(0, 4, 0, 10);
         _codeFrame = new FieldFrame(_code, 160, 40);
         Body.Controls.Add(_codeFrame);
         Body.Controls.Add(_authLabel);
@@ -463,8 +504,8 @@ internal sealed class WordDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         var hint = Theme.Label("If you lose your phone and your email, this word sets a new PIN by itself. Choose something your child couldn't guess: not a pet, a place or a birthday. Three or four words that don't belong together are best.", Theme.Body, Theme.TextSecondary);
-        hint.MaximumSize = _error.MaximumSize = new Size(DialogWidth - 48, 0);
-        hint.Margin = new Padding(0, 0, 0, 10);
+        hint.MaximumSize = _error.MaximumSize = PxSize(DialogWidth - 48, 0);
+        hint.Margin = PxPad(0, 0, 0, 10);
         Body.Controls.Add(hint);
         Body.Controls.Add(Theme.Label($"Word or phrase ({MemorableWord.MinLength} characters or more)", Theme.BodyBold));
         Body.Controls.Add(_first);
@@ -512,7 +553,7 @@ internal sealed class WordDialog : StyledDialog
 /// <summary>Sets up an authenticator app such as Google Authenticator for Forgot PIN: scan the code, then type what the app shows.</summary>
 internal sealed class AuthenticatorDialog : StyledDialog
 {
-    private readonly TextBox _code = new() { Width = 140, Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 7 };
+    private readonly TextBox _code = new() { Width = Px(140), Font = new Font(Theme.Body.FontFamily, 13f), MaxLength = 7 };
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
     /// <param name="save">Checks the code with the service. Returns what went wrong, or null.</param>
@@ -521,17 +562,17 @@ internal sealed class AuthenticatorDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         Add("1. In Google Authenticator or a similar app, add an account and scan this.", 0);
-        var qr = new PhonesPage.QrBox { Width = 200, Height = 200, Margin = new Padding(0, 0, 0, 4), AccessibleName = "Code to scan with the authenticator app" };
+        var qr = new PhonesPage.QrBox { Width = Px(200), Height = Px(200), Margin = PxPad(0, 0, 0, 4), AccessibleName = "Code to scan with the authenticator app" };
         qr.Show(link);
         Body.Controls.Add(qr);
         var letters = Theme.Label("Can't scan it? Type this key instead: " + string.Join(" ", secret.Chunk(4).Select(c => new string(c))), Theme.Hint, Theme.TextSecondary);
-        letters.MaximumSize = new Size(DialogWidth - 48, 0);
+        letters.MaximumSize = PxSize(DialogWidth - 48, 0);
         Body.Controls.Add(letters);
         Add("2. Type the 6-digit code the app shows.", 10);
         _code.KeyPress += (_, e) => { if (!char.IsControl(e.KeyChar) && !char.IsAsciiDigit(e.KeyChar)) e.Handled = true; };
-        Body.Controls.Add(new FieldFrame(_code, 160, 40) { Margin = new Padding(0, 4, 0, 8) });
+        Body.Controls.Add(new FieldFrame(_code, 160, 40) { Margin = PxPad(0, 4, 0, 8) });
         Add("If your child knows your phone's passcode, they may be able to open that app. Turn on its own lock if it has one.", 0);
-        _error.MaximumSize = new Size(DialogWidth - 48, 0);
+        _error.MaximumSize = PxSize(DialogWidth - 48, 0);
         Body.Controls.Add(_error);
         var ok = AddButton("Turn on", FlatButton.Kind.Primary);
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
@@ -552,8 +593,8 @@ internal sealed class AuthenticatorDialog : StyledDialog
         void Add(string text, int above)
         {
             var label = Theme.Label(text, Theme.Body, Theme.TextSecondary);
-            label.MaximumSize = new Size(DialogWidth - 48, 0);
-            label.Margin = new Padding(0, above, 0, 6);
+            label.MaximumSize = PxSize(DialogWidth - 48, 0);
+            label.Margin = PxPad(0, above, 0, 6);
             Body.Controls.Add(label);
         }
     }
@@ -562,7 +603,7 @@ internal sealed class AuthenticatorDialog : StyledDialog
 /// <summary>Asks for the parent email used for PIN-reset codes.</summary>
 internal sealed class EmailDialog : StyledDialog
 {
-    private readonly TextBox _email = new() { Width = 292, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 254 };
+    private readonly TextBox _email = new() { Width = Px(292), Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 254 };
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
     public string Email => _email.Text.Trim();
@@ -572,10 +613,10 @@ internal sealed class EmailDialog : StyledDialog
     {
         StartPosition = FormStartPosition.CenterParent;
         var hint = Theme.Label("If you forget the PIN, FocusGuard emails a one-time code here. It's kept only on this PC. Leave it empty to remove it.", Theme.Body, Theme.TextSecondary);
-        hint.MaximumSize = new Size(DialogWidth - 48, 0);
-        hint.Margin = new Padding(0, 0, 0, 10);
+        hint.MaximumSize = PxSize(DialogWidth - 48, 0);
+        hint.Margin = PxPad(0, 0, 0, 10);
         Body.Controls.Add(hint);
-        Body.Controls.Add(new FieldFrame(_email, 292, 40) { Margin = new Padding(0, 4, 0, 8) });
+        Body.Controls.Add(new FieldFrame(_email, 292, 40) { Margin = PxPad(0, 4, 0, 8) });
         Body.Controls.Add(_error);
         var ok = AddButton("Save", FlatButton.Kind.Primary);
         var cancel = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
@@ -609,22 +650,22 @@ internal sealed class ReportDialog : StyledDialog
         _pin = pin;
         StartPosition = FormStartPosition.CenterParent;
         var hint = Theme.Label(about is not null ? $"Say what’s wrong with what FocusGuard says about {about}, so it can be put right. This is everything that will be sent:" : "If FocusGuard closed something this PC needs, send this list so it can be fixed. It can include games you haven't sorted yet. It leaves out websites, Windows account names, and apps you've blocked or given times. This is everything that will be sent:", Theme.Body, Theme.TextSecondary);
-        hint.MaximumSize = new Size(Inner, 0);
-        hint.Margin = new Padding(0, 0, 0, 8);
+        hint.MaximumSize = PxSize(Inner, 0);
+        hint.Margin = PxPad(0, 0, 0, 8);
         Body.Controls.Add(hint);
         Body.Controls.Add(new TextBox
         {
             Text = report.ReplaceLineEndings("\r\n"), Multiline = true, ReadOnly = true, WordWrap = false, ScrollBars = ScrollBars.Both, BackColor = Theme.WindowBg,
-            BorderStyle = BorderStyle.FixedSingle, Font = Theme.Body, Size = new Size(Inner, 210), Margin = new Padding(0, 0, 0, 10), TabStop = false,
+            BorderStyle = BorderStyle.FixedSingle, Font = Theme.Body, Size = PxSize(Inner, 210), Margin = PxPad(0, 0, 0, 10), TabStop = false,
         });
         Body.Controls.Add(Theme.Label(about is null ? "What went wrong? (optional)" : "What should it say? (optional)", Theme.BodyBold));
         if (about is not null) _note.PlaceholderText = "For example: this is a game";
-        _note.Margin = new Padding(0, 4, 0, 8);
+        _note.Margin = PxPad(0, 4, 0, 8);
         Body.Controls.Add(new FieldFrame(_note, Inner));
         Body.Controls.Add(Theme.Label("Your email (optional)", Theme.BodyBold));
-        _email.Margin = new Padding(0, 4, 0, 4);
+        _email.Margin = PxPad(0, 4, 0, 4);
         Body.Controls.Add(new FieldFrame(_email, Inner));
-        _error.MaximumSize = new Size(Inner, 0);
+        _error.MaximumSize = PxSize(Inner, 0);
         Body.Controls.Add(_error);
         var send = AddButton(about is null ? "Send report" : "Send", FlatButton.Kind.Primary);
         CancelButton = AddButton("Cancel", FlatButton.Kind.Secondary, DialogResult.Cancel);
@@ -665,17 +706,18 @@ internal sealed class Toast : Form
         TopMost = true;
         StartPosition = FormStartPosition.Manual;
         BackColor = Color.White;
-        Size = new Size(360, 84);
+        Size = PxSize(360, 84);
         var inner = new Panel { Dock = DockStyle.Fill, BackColor = Color.White };
-        var strip = new Panel { Dock = DockStyle.Left, Width = 4, BackColor = tint };
-        var badge = new GlyphBadge(36) { Location = new Point(16, 23) };
+        var strip = new Panel { Dock = DockStyle.Left, Width = Px(4), BackColor = tint };
+        var badge = new GlyphBadge(36) { Location = PxPoint(16, 23) };
         badge.Set(glyph, tint, circle);
         var t = Theme.Label(title, Theme.BodyBold);
-        t.Location = new Point(64, 16);
-        t.MaximumSize = new Size(280, 0);
+        t.Location = PxPoint(64, 16);
+        t.Size = new Size(Math.Min(Px(280), t.PreferredWidth), t.PreferredHeight);
+        (t.AutoSize, t.AutoEllipsis) = (false, true); // One line: a second would cover the text below.
         var d = Theme.Label(text, Theme.Hint, Theme.TextSecondary);
-        d.Location = new Point(64, 40);
-        d.MaximumSize = new Size(280, 0);
+        d.Location = PxPoint(64, 40);
+        d.MaximumSize = PxSize(280, 0);
         inner.Controls.AddRange(new Control[] { badge, t, d, strip });
         Controls.Add(inner);
         foreach (Control c in new Control[] { inner, badge, t, d }) c.Click += (_, _) => Close();
@@ -689,7 +731,7 @@ internal sealed class Toast : Form
     {
         var toast = new Toast(title, text, ok ? Theme.Glyph.Check : Theme.Glyph.Info, ok ? Theme.Ok : Theme.Accent, ok ? Theme.OkBg : Theme.AccentLight);
         var area = Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1280, 720);
-        toast.Location = new Point(area.Right - toast.Width - 16, area.Bottom - toast.Height - 16);
+        toast.Location = new Point(area.Right - toast.Width - Px(16), area.Bottom - toast.Height - Px(16));
         toast.Show();
         toast._timer.Start();
     }
@@ -698,23 +740,25 @@ internal sealed class Toast : Form
 /// <summary>Asks for a daily limit in hours and minutes, for a time not on the Group times page's buttons.</summary>
 internal sealed class LimitDialog : StyledDialog
 {
-    private readonly TextBox _hours = new() { Width = 60, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
-    private readonly TextBox _minutes = new() { Width = 60, Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
+    private readonly TextBox _hours = new() { Width = Px(60), Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
+    private readonly TextBox _minutes = new() { Width = Px(60), Font = new Font(Theme.Body.FontFamily, 11.5f), MaxLength = 2, TextAlign = HorizontalAlignment.Center };
     private readonly Label _error = Theme.Label(" ", Theme.Hint, Theme.Stop);
 
     public int Minutes { get; private set; }
 
-    public LimitDialog(string groupName, int? current)
-        : base("FocusGuard", "Daily limit", "\uE916", Theme.Accent, Theme.AccentLight)
+    public LimitDialog(string groupName, int? current) : this("Daily limit", $"The most time the apps in {groupName} can be used each day.", current) { }
+
+    public LimitDialog(string title, string explanation, int? current)
+        : base("FocusGuard", title, "\uE916", Theme.Accent, Theme.AccentLight)
     {
         StartPosition = FormStartPosition.CenterParent;
-        var hint = Theme.Label($"The most time the apps in {groupName} can be used each day.", Theme.Body, Theme.TextSecondary);
-        hint.MaximumSize = new Size(DialogWidth - 48, 0);
-        hint.Margin = new Padding(0, 0, 0, 10);
+        var hint = Theme.Label(explanation, Theme.Body, Theme.TextSecondary);
+        hint.MaximumSize = PxSize(DialogWidth - 48, 0);
+        hint.Margin = PxPad(0, 0, 0, 10);
         Body.Controls.Add(hint);
         if (current is > 0) { _hours.Text = (current.Value / 60).ToString(); _minutes.Text = (current.Value % 60).ToString(); }
-        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = new Padding(0, 4, 0, 8) };
-        Label Unit(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = new Padding(6, 10, 16, 0) };
+        var row = new FlowLayoutPanel { AutoSize = true, WrapContents = false, BackColor = Color.White, Margin = PxPad(0, 4, 0, 8) };
+        Label Unit(string text) => new() { Text = text, AutoSize = true, Font = Theme.Body, ForeColor = Theme.Text, Margin = PxPad(6, 10, 16, 0) };
         row.Controls.Add(new FieldFrame(_hours, 60, 40) { Margin = Padding.Empty });
         row.Controls.Add(Unit("hours"));
         row.Controls.Add(new FieldFrame(_minutes, 60, 40) { Margin = Padding.Empty });

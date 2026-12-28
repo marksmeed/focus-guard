@@ -111,6 +111,13 @@ public class WebsiteTests
     }
 
     [Fact]
+    public void Google_Classroom_is_open_from_the_start_and_in_homework_mode()
+    {
+        Assert.True(new RuleEngine(Config(), new LimiterState(), Utc).EvaluateSite("classroom.google.com", At(12)).Allowed);
+        Assert.True(new RuleEngine(Config(), With(OverrideKind.HomeworkMode, At(18)), Utc).EvaluateSite("classroom.google.com", At(17)).Allowed);
+    }
+
+    [Fact]
     public void Homework_mode_blocks_unlisted_sites_unless_the_parent_allows_them_always()
     {
         var engine = new RuleEngine(Config(), With(OverrideKind.HomeworkMode, At(18)), Utc);

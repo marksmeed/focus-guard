@@ -12,21 +12,24 @@ namespace FocusGuard.Service;
 internal static class RegistryAccess
 {
     /// <summary>Makes SYSTEM the owner of each key that exists and puts the usual permissions back, from the top down.</summary>
-    public static void Restore(params string[] keys)
+    public static void Restore(params string[] keys) => Restore(Registry.LocalMachine, keys);
+
+    /// <summary>The same under another root, such as a user's own settings.</summary>
+    public static void Restore(RegistryKey root, params string[] keys)
     {
         EnablePrivilege("SeTakeOwnershipPrivilege");
         EnablePrivilege("SeRestorePrivilege");
         var system = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
         foreach (var path in keys.Distinct(StringComparer.OrdinalIgnoreCase))
         {
-            using (var key = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.TakeOwnership))
+            using (var key = root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.TakeOwnership))
             {
                 if (key is null) continue;
                 var owner = new RegistrySecurity();
                 owner.SetOwner(system);
                 key.SetAccessControl(owner);
             }
-            using (var key = Registry.LocalMachine.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions))
+            using (var key = root.OpenSubKey(path, RegistryKeyPermissionCheck.ReadWriteSubTree, RegistryRights.ChangePermissions))
             {
                 if (key is null) continue;
                 var access = new RegistrySecurity();

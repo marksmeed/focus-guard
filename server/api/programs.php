@@ -12,6 +12,8 @@ header('Cache-Control: no-store');
 const MOST_AN_HOUR = 600;       // From everyone together, as nobody is told apart.
 const MOST_PROGRAMS = 20000;
 const MOST_OF_EACH = 5;         // Versions and fingerprints kept for one program.
+const SENT = ['company', 'folder', 'name', 'sha256', 'version'];
+const MORE = ['folders', 'opener', 'original', 'product'];  // Sent as well by newer versions. Any of them can be empty.
 const FOLDERS = ['Microsoft Store', 'Program Files', 'Windows', 'ProgramData', 'AppData', 'Another folder'];
 
 function reply(int $status, string $error = ''): void {
@@ -21,20 +23,25 @@ function reply(int $status, string $error = ''): void {
 }
 
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') reply(405, 'POST only');
-$body = (string)file_get_contents('php://input', false, null, 0, 4001);
-if (strlen($body) > 4000) reply(400, 'Too long');
+$body = (string)file_get_contents('php://input', false, null, 0, 8001);
+if (strlen($body) > 8000) reply(400, 'Too long');
 $sent = json_decode($body, true, 2);
 if (!is_array($sent)) reply(400, 'Not a program');
 $given = array_keys($sent);
 sort($given);
-if ($given !== ['company', 'folder', 'name', 'sha256', 'version'] || array_filter($sent, fn($v) => !is_string($v))) reply(400, 'Not a program');
+$all = array_merge(SENT, MORE);
+sort($all);
+if (($given !== SENT && $given !== $all) || array_filter($sent, fn($v) => !is_string($v))) reply(400, 'Not a program');
 
 // The PC leaves these out already. Anyone can write to this address, so it is checked again.
-$text = fn(string $s): bool => mb_strlen($s) >= 2 && mb_strlen($s) <= 120 && $s === trim($s) && !preg_match('/[\p{C}@\\\\]/u', $s);
+$text = fn(string $s, int $most = 120): bool => mb_strlen($s) >= 2 && mb_strlen($s) <= $most && $s === trim($s) && !preg_match('/[\p{C}@\\\\]/u', $s);
 if (!mb_check_encoding($body, 'UTF-8') || !$text($sent['name']) || str_contains($sent['name'], '/') || // A company can be an "A/S".
      !$text($sent['company'])) reply(400, 'Not a program name');
 if (!preg_match('/^(\d{1,9}(\.\d{1,9}){0,3})?\z/', $sent['version']) || !in_array($sent['folder'], FOLDERS, true) ||
     !preg_match('/^[0-9a-f]{64}\z/', $sent['sha256'])) reply(400, 'Not a program');
+$more = array_filter(array_intersect_key($sent, array_flip(MORE)), fn($v) => $v !== '');
+foreach ($more as $what => $value)
+    if (!$text($value, $what === 'folders' ? 200 : 120) || ($what === 'folders' ? substr_count($value, '/') > 3 : str_contains($value, '/'))) reply(400, 'Not a program');
 
 $folder = programsFolder();
 if (!is_dir($folder)) @mkdir($folder, 0700, true);
@@ -56,6 +63,9 @@ $key = mb_strtolower($sent['name'] . '|' . $sent['company']);
 if (!isset($list[$key]) && count($list) >= MOST_PROGRAMS) reply(429, 'The list is full');
 $program = $list[$key] ?? ['name' => $sent['name'], 'company' => $sent['company'], 'first' => gmdate('Y-m-d'), 'count' => 0, 'versions' => [], 'folders' => [], 'sha256' => []];
 $program['count']++;
+// Kept under "more", which also tells that a program nothing was found out about is worth another look (see lookups.php).
+foreach (['products' => 'product', 'originals' => 'original', 'folderNames' => 'folders', 'openers' => 'opener'] as $what => $sentAs)
+    if (isset($more[$sentAs]) && !in_array($more[$sentAs], $program['more'][$what] ?? [], true) && count($program['more'][$what] ?? []) < MOST_OF_EACH) $program['more'][$what][] = $more[$sentAs];
 foreach (['versions' => $sent['version'], 'folders' => $sent['folder'], 'sha256' => $sent['sha256']] as $what => $value)
     if ($value !== '' && !in_array($value, $program[$what], true) && count($program[$what]) < MOST_OF_EACH) $program[$what][] = $value;
 $list[$key] = $program;

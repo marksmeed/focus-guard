@@ -105,6 +105,8 @@ internal sealed class BrowserWatcher : IDisposable
         var background = windows.Where(w => w.Minimised).Select(w => _states[w.Handle].Page).OfType<string>().Concat(_marks.Values.Select(m => m.Page)).Distinct().ToList();
         var unreadable = windows.Where(w => _states[w.Handle] is var s && s.Unread >= (s.Frozen ? FrozenLimit : UnreadLimit)).Select(w => w.ProcessId).Distinct().ToList();
         var searches = windows.Where(w => !w.Minimised).Select(w => _states[w.Handle].Search).OfType<SiteSearch>().Distinct().ToList();
+        _front = BrowserWindows.InUse(NobodyThere);
+        _pageInUse = _front is { } front && windows.Any(w => w.Handle == front.Handle && !w.Minimised) ? _states[front.Handle].Page : null;
         var response = Ask(showing, background, unreadable, searches);
         if (!response.Ok) return true;
         if (response.Verdicts is null) return false;
@@ -128,13 +130,19 @@ internal sealed class BrowserWatcher : IDisposable
     private long _startedLookAt;
     private TimeSpan? _sinceLook;
 
+    /// <summary>After this long without the mouse or keyboard, nobody is taken to be using the page in front.</summary>
+    private static readonly TimeSpan NobodyThere = TimeSpan.FromMinutes(3);
+    private (IntPtr Handle, int ProcessId)? _front;
+    /// <summary>The page in the window in front, while somebody is there. Time for rewards is counted from this.</summary>
+    private string? _pageInUse;
+
     private void CountUnread(WindowState state, bool unread) =>
         state.Unread = unread && _sinceLook is { } time ? state.Unread + time : TimeSpan.Zero;
 
     private IpcResponse Ask(List<string> showing, List<string> background, List<int>? unreadable = null, List<SiteSearch>? searches = null) =>
         PipeClient.SendAsync(new IpcRequest
         {
-            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, ScreenLocked = !BrowserWindows.DesktopShowing(), Extensions = ExtensionNames(showing.Concat(background)),
+            Command = IpcCommands.SitesOpen, Sites = showing, BackgroundSites = background, Unreadable = unreadable, Searches = searches, PageInUse = _pageInUse, FrontProcess = _front?.ProcessId, ScreenLocked = !BrowserWindows.DesktopShowing(), FirefoxWindows = FirefoxRules.Ready ? BrowserWindows.Firefox() : null, Extensions = ExtensionNames(showing.Concat(background)),
         }).GetAwaiter().GetResult();
 
     private readonly Dictionary<string, DateTime> _extensionsLookedFor = new();
@@ -230,12 +238,17 @@ internal sealed class BrowserWatcher : IDisposable
             switch (++state.Tries)
             {
                 case <= 5: browsers.Reload(window.Handle); state.Reloaded = true; break;
-                case <= 7:
+                case <= 9:
+                    // The window can have allowed pages in its other tabs, with work in them, so it's only closed after
+                    // several tries at this one.
                     var closed = browsers.CloseTab(window.Handle);
                     Say($"closed the tab: {closed}");
-                    if (!closed) BrowserWindows.CloseWindow(window.Handle);
+                    if (!closed && state.Tries > 6 && BrowserWindows.Title(window.Handle) == window.Title) BrowserWindows.AskToCloseTab(window.Handle);
                     break;
-                case <= 9: BrowserWindows.CloseWindow(window.Handle); break;
+                case <= 11:
+                    Say("closing the whole window");
+                    BrowserWindows.CloseWindow(window.Handle);
+                    break;
                 default: Kill(window.ProcessId); break;
             }
             return;
@@ -306,6 +319,14 @@ internal sealed class BrowserWatcher : IDisposable
             moved = true;
             Thread.Sleep(400);
             var page = SiteNames.PageFromAddress(browsers.Address(window.Handle));
+            if (browsers.IsBehind(tab))
+            {
+                // Another tab is showing by now, so the address isn't this one's.
+                _tabsTried[key] = (now + TabRetrySoon, tries - 1);
+                Say($"another tab came up before \"{tab.Name}\" was looked at");
+                moved = !browsers.IsBehind(current); // Unless this tab is only slow to show, stay on the one just picked.
+                break;
+            }
             Say($"looked at the tab \"{tab.Name}\": {page ?? "no address"}");
             if (page is null) continue;
             // The tab may be on a different page from the one remembered, with a rule of its own.

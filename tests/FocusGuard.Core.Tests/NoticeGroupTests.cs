@@ -82,9 +82,9 @@ public class NoticeGroupTests
         _group.Add(Countdown("Steam"), Now);
         _group.Add(Countdown("Game"), Now);
         _group.Add(Closed("Helper"), Now);
-        Assert.False(_group.Update(new[] { Counting("Steam", 150), Counting("Game", 30) }));
+        Assert.False(_group.Update(new[] { Counting("Steam", 150), Counting("Game", 30) }, Now));
         Assert.Equal(Now.AddSeconds(150), _group.Items[0].ClosesAt);
-        Assert.True(_group.Update(new[] { Counting("Game", 30) }));
+        Assert.True(_group.Update(new[] { Counting("Game", 30) }, Now));
         Assert.Equal(new[] { "Game", "Helper" }, Ids);
     }
 

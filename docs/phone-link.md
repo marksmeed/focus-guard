@@ -51,7 +51,7 @@ name.
   The PC saves the highest `n` it has accepted and ignores anything not above it, so a message can't be repeated.
   It also refuses messages whose `n` is more than 10 minutes from the relay's clock, so an old "allow 30 minutes" does
   nothing. The relay's clock is used because the child can change the PC's.
-- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, and `report` when one was asked for). A newer one replaces the older one.
+- **PC to phone** messages are snapshots, one per slot (`now`, `apps`, `activity`, `sites`, and `report` or `preview` when one was asked for). A newer one replaces the older one.
   Each holds `v`, the relay's time in milliseconds, which only rises, and the phone ignores an older one. Results of recent commands travel in `now`.
 
 ## What the relay stores
@@ -62,6 +62,7 @@ name.
 | The latest sealed snapshots | Until replaced |
 | Sealed messages waiting for the PC | 10 minutes |
 | Where to send each phone an alert if its PC goes quiet, and that alert, sealed for the phone | Until replaced, or alerts or blocking are turned off |
+| The same for a PC that said goodbye and isn't heard from for two days | The same, or this alert is turned off |
 | Hashed connection address, for rate limits | About an hour |
 
 It holds no names, email addresses, PINs, rules, app lists or website names.
@@ -72,6 +73,19 @@ The phone sends its push subscription to the PC in a sealed message. The PC encr
 gives it to the relay, which signs it with the website's VAPID key and passes it to Apple, Google, Mozilla or Microsoft.
 The child decides when to ask, so there is at most one alert per app every 5 minutes, and 6 in 10 minutes. Apps asked for in one go (when several open together) share one alert. Neither the relay nor the push service can read the alert, and the relay doesn't store it or where it goes, except as below.
 
+News about FocusGuard itself (`Alert` and `Protected` in Activity) goes out as it happens. The same words aren't sent to a phone again for 6 hours after it was told,
+except where every time counts, such as Forgot PIN and wrong PINs. Activity still lists each one. Apps that couldn't be closed share one alert.
+The PC sends `activity` just before such an alert. The phone keeps the alerts it is sent for 7 days, at most 50 (`sw.js`), so tapping one shows its words at the top of Activity.
+
+Something in `activity` that was closed, or couldn't be, carries `rule`: what to send with `startOverride` to allow it. It is worked out when the list
+is sent (`ClosedItems`), because the app may have been sorted since, or its rule deleted. `ruleName` is what that
+allows, when it isn't the name on the line: a rule can cover more than what was closed. `open` says that it is always allowed by now, and `unsure` that no single
+rule would open it, so the parent picks. Outside the account hours it is `*pc*`, because only more time on the account helps then. The app opens a
+menu from such a line, and from an alert about an app that couldn't be closed, with how long to allow it. One alert about several apps has a tick for each,
+and none is ticked beforehand. PCs before 0.9.9 only send the name, so the app looks for the one app or website with that name, and shows the whole list
+when it can't be certain.
+"Not heard from" alerts are listed there too, because the PC couldn't note them itself.
+
 ### What FocusGuard changed by itself
 
 When FocusGuard sorts an app, uses a newer list or updates itself, each phone gets one notification that covers all the changes no parent has looked at.
@@ -79,17 +93,52 @@ It is sent at most once a day, between 9:00 and 20:00, once there has been no ot
 so a restart doesn't send it again, and it doesn't count towards the limit on requests. Each phone can turn it off (`setChangeAlerts`).
 `now` holds how many changes nobody has looked at (`changes`). Looking at them on any phone (`changesSeen`) or on the PC clears that everywhere.
 
+### The weekly summary
+
+On Sunday from 18:00 each phone gets one alert about the week (Monday to Sunday): time in each app group, how many apps and websites were closed, and requests.
+If the PC is off then, it goes out when it is next on, from Monday to Wednesday between 9:00 and 21:00. Which week a phone was told about is kept with the phone
+(`weekTold`), so a restart doesn't send it again. Each phone can turn it off (`setWeekAlerts`). Nothing is sent for a week in which nothing happened, or while blocking is off.
+
+`now` holds `weeks`: this week so far and the last one, for the Week screen. It gives the names of the apps closed most often, but only counts websites.
+Time in a group is kept on the PC for 14 days (`openTime` in state.json). It counts whatever allowed it, free time too, so it can be more than the time that goes towards the daily limit.
+It isn't in the status that the child's own page gets.
+
 ### When the PC goes quiet
 
 The PC can't send an alert about itself once it has stopped, so it leaves one at the relay beforehand, sealed for each phone that takes alerts.
 `php relay.php watch`, run every 5 minutes, sends it when a PC hasn't asked for anything for 15 minutes. The PC says goodbye (`pc.bye`) when Windows
 sleeps or shuts down and when FocusGuard is being removed with the PIN, and then nothing is sent. Its next contact cancels the goodbye.
+The PC says it as soon as Windows is asked to turn off, while the network still works (Windows' log says so, or the icon by the clock
+when its account is being closed), and again when Windows suspends or stops its services.
 A laptop can stay half awake with its lid shut. Contact it makes with the screen still off is marked `asleep` and leaves the goodbye standing.
 
 - A power cut or lost internet connection looks the same as FocusGuard being stopped, so the alert says so.
 - One alert for each time it goes quiet, and at most one an hour. None while blocking is off.
 - The push service keeps it for 24 hours for a phone that is off. If it refuses the alert, the relay tries again an hour later.
+- A PC that said goodbye and then isn't heard from for two days gets another alert (`pc.away`), once for each time away. It says that all is well if the
+  PC has only been off. Each phone can turn it off, for holidays (`setAwayAlerts`). Removing FocusGuard with the PIN takes it away.
 - If the relay itself hasn't been running for the last 15 minutes, it waits, because then every PC looks quiet.
+
+### When an alert can't be sent
+
+Warnings (Activity's "alert" and "protected" entries) wait in the phone link's file until they have been sent, for a week at most and up to 20 for each phone,
+so a restart doesn't lose them. One sent more than 10 minutes late starts with its time, and more than three late ones share one alert.
+Requests for time still go within 30 minutes or not at all.
+
+When the relay can be reached again after at least 15 minutes in which Windows said the PC was online, the PC tells the parent from when to when it was cut off.
+An answer from the relay, even an error, doesn't count as being cut off, and neither does time asleep.
+
+The main service normally sends everything. If it can't start, the guard service sends one alert about that itself (`BackupAlert`), or says from when to when it was if it could only get through afterwards. It only reads the list of phones.
+
+### How FocusGuard checks itself
+
+Every 10 minutes the main service starts and closes a copy of its own program that does nothing, replaces a test file in its own folder, and looks whether the guard
+service, the icon by the clock and the website rules are in place and whether focusguard.uk could be reached. `now` holds the result as `check`, and a phone can ask
+for another check (`checkSelfNow`). The child's page doesn't get it. A thing that fails twice in a row is told as an alert.
+
+When something is refused, FocusGuard looks in the last 5 minutes of Windows' logs for Microsoft Defender or an app rule that stopped it, and after being cut off for a
+firewall rule against it from the last week, and says so in the alert.
+Otherwise the alert names the antivirus on the PC. None of this is in reports.
 
 ## How often the PC connects
 
@@ -112,11 +161,18 @@ every 10 seconds, or 1.5 while it waits for an answer.
 The app stops when it is locked or out of sight. A request from the child is sent straight away.
 A PC with no phone connected and no code showing never contacts the relay or Cloudflare.
 
+## Pictures of websites
+
+When a child asks for one website, the phone app can ask the PC for a picture of its front page (`previewSite`). FocusGuard on the PC
+opens the page in a hidden browser with nothing saved in it, takes a picture of at most 100 KB, and sends it sealed in the `preview` slot. The PC
+takes it away again after two minutes. The relay can't see the picture or which website it is. A website FocusGuard doesn't know is blurred until the
+parent taps it, and one that is known to be for adults has no picture.
+
 ## What a phone can do
 
 The same things as the Parent panel, through the same code in the service, without the PIN: start or end free time, homework
-mode and unlocks, allow more time on the account (an unlock with the rule `*pc*`; the hours themselves are set at the PC), answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
-website rules on or off, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
+mode and unlocks, allow more time on the account (an unlock with the rule `*pc*`; the hours themselves are set at the PC), lock the limited accounts until a parent unlocks them (`setParentLock`), stop the PC taking the parent PIN (`setPinAtPc`, which only a phone can send), answer requests, move apps between groups, turn blocking on or off, choose what happens to unlisted apps, turn
+website rules on or off, answer "Allow it?" about a website that was looked up, move websites and ready-made groups between groups, add or remove a website, choose what happens to unlisted
 websites, set a new PIN, and add or remove phones. A phone can be removed from the Parent panel or from another phone, and its keys are deleted
 from the PC at once. If the relay no longer knows a phone (it was disconnected on the phone itself), the PC forgets it too.
 If the relay loses all its data, the PC registers again and puts its phones back.
@@ -152,6 +208,21 @@ last phone disconnects itself, the parent is told by email, because no phone is 
 The **memorable word**, if a parent sets one, changes the PIN by itself, for someone who has lost both their phone and their email. Only its hash is kept.
 The snapshot's `pinWays` says whether there is one, along with the masked email and whether an authenticator app is set up, and a phone can remove the word (`setWord`)
 but not choose one. Changing the parent email is told to the phones and emailed to the old address. Three wrong tries lock it for an hour, then two, up to a day, and each wrong try goes to the phones. There is no way for FocusGuard's makers to reset a PIN.
+
+### The parent's own Windows account
+
+A parent can choose, in Settings, to have a Windows account of their own and an ordinary one for the child. The snapshot then has `parentAccount`: its name,
+the accounts that became ordinary ones, `from` when this phone was connected too recently to set its password, and `resetAt` while a wait is running.
+
+- With a phone connected, making the account also needs a yes from a phone. The snapshot has it as `accountAsk` for up to 15 minutes. `allowParentAccount` carries its
+  id in `ask`, after the phone PIN, and `refuseParentAccount` turns it down. The yes only counts for the name and password that were typed at the PC. The phone that
+  was connected first can allow it, and others once they have been connected for 7 days; `from` says when.
+  For 7 days after that first phone is removed at the PC or by another phone, only a phone that has been connected for 7 days can, and with none the account can't be made yet.
+- `setParentPassword` sets a new password (`password`), without the old one. Only a phone that was connected before the account was made, or at least 7 days ago,
+  can. The app always asks for the phone PIN first. The password is only in that one sealed message: the PC gives it to Windows, and never keeps, logs or sends it back.
+- Without a phone it takes the parent PIN, the memorable word and a code emailed after a 24 hour wait. The phones and the parent's email are told, and
+  `cancelParentPassword` stops it. An email address or word that was changed less than 7 days ago can't be used. That week goes by the website's clock.
+- The PC's parent PIN by itself can neither set that password nor make the child an administrator again.
 
 ## The phone app's own lock
 

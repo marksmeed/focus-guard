@@ -59,6 +59,10 @@ public sealed class PhoneRelay
     public Task AlarmAsync(string pc, string token, string phone, string? endpoint, string? body, CancellationToken ct) =>
         CallAsync(new { op = "pc.alarm", pc, token, phone, endpoint, body }, ct);
 
+    /// <summary>The same for a PC that said goodbye and then isn't heard from for two days. Throws "bad op" at a relay from before this.</summary>
+    public Task AwayAsync(string pc, string token, string phone, string? endpoint, string? body, CancellationToken ct) =>
+        CallAsync(new { op = "pc.away", pc, token, phone, endpoint, body }, ct);
+
     /// <summary>Says that the PC is about to go quiet, so nobody is alerted about it.</summary>
     public Task ByeAsync(string pc, string token, CancellationToken ct) => CallAsync(new { op = "pc.bye", pc, token }, ct);
 

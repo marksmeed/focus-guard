@@ -4,7 +4,7 @@ name: Startup check on Windows
 # with the PIN and checks it doesn't.
 on:
   pull_request:
-    paths: ['src/**', 'installer/**', 'tests/windows/recovery.ps1', '.github/workflows/recovery.yml']
+    paths: ['src/**', 'installer/**', 'tests/windows/recovery.ps1', '.github/workflows/recovery.yml', '.github/actions/live-version/**']
   workflow_dispatch:
 
 # A newer push makes an unfinished run pointless.
@@ -27,6 +27,12 @@ jobs:
           dotnet publish src/FocusGuard.Service -c Release -o out/FocusGuard
           dotnet publish src/FocusGuard.Tray -c Release -o out/FocusGuard
           Copy-Item installer/*.ps1, installer/*.cmd out/FocusGuard/
+          # The same version built again, as a test copy is: every FocusGuard file differs, the number doesn't.
+          $version = ([xml](Get-Content Directory.Build.props)).Project.PropertyGroup.Version
+          foreach ($part in 'Service', 'Tray') { dotnet publish "src/FocusGuard.$part" -c Release -o out/SameVersion "-p:InformationalVersion=$version+second" -p:IncludeSourceRevisionInInformationalVersion=false }
+          Copy-Item installer/*.ps1, installer/*.cmd out/SameVersion/
+      - uses: ./.github/actions/live-version
       - name: Check that FocusGuard is put back
+        if: ${{ !cancelled() }} # Most of it doesn't need the live version.
         shell: pwsh
         run: tests/windows/recovery.ps1

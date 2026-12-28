@@ -50,11 +50,14 @@ public sealed record AppGroup
     public int? WeekendLimitMinutes { get; init; }
 
     /// <summary>The limit in minutes on that day of the week, or null for none.</summary>
-    public int? LimitOn(DayOfWeek day)
+    public int? LimitOn(DayOfWeek day) => LimitOn(day, DailyLimitMinutes, WeekendLimitMinutes);
+
+    internal static int? LimitOn(DayOfWeek day, int? schoolDays, int? weekends)
     {
-        var minutes = day is DayOfWeek.Saturday or DayOfWeek.Sunday && WeekendLimitMinutes is { } weekend ? weekend : DailyLimitMinutes;
+        var minutes = day is DayOfWeek.Saturday or DayOfWeek.Sunday && weekends is { } weekend ? weekend : schoolDays;
         return minutes > 0 ? minutes : null;
     }
+
     /// <summary>Allowed at any time, in homework mode too. The times and the daily limit are kept, but don't count while this is on.</summary>
     public bool AlwaysAllowed { get; init; }
 
@@ -227,17 +230,44 @@ public sealed record LimiterConfig
     /// <summary>App groups with their allowed times (Games, Videos, Social, ...).</summary>
     public List<AppGroup> Groups { get; init; } = new();
 
+    /// <summary>Daily limits for single websites. They only count while the website rules are on.</summary>
+    public List<SiteLimit> SiteLimits { get; init; } = new();
+
+    /// <summary>Extra time for revision. Null until a parent sets it.</summary>
+    public RewardPlan? Rewards { get; init; }
+
     /// <summary>When the limited accounts can use the PC at all. Null until a parent sets it, which means any time.</summary>
     public PcHours? PcHours { get; init; }
 
+    /// <summary>A parent locked the limited accounts by hand. Null when they aren't. Holds while blocking is off too.</summary>
+    public ParentLock? ParentLock { get; init; }
+
+    /// <summary>
+    /// Since when a parent has stopped this PC taking the parent PIN, from their phone. Null while it is taken. Only holds
+    /// while a phone is connected, and a new PIN set with Forgot PIN ends it, so a parent always has a way in.
+    /// </summary>
+    public DateTimeOffset? PinOffSince { get; init; }
+
     /// <summary>When homework mode starts and ends by itself. Null until a parent sets it: then it only runs when started by hand.</summary>
     public HomeworkTimes? Homework { get; init; }
+
+    /// <summary>The list of homework on the child's page. Null while it is off (see <see cref="ChildHomework"/>).</summary>
+    public HomeworkListSettings? HomeworkList { get; init; }
+
+    /// <summary>School holidays and one-off days, when weekend times apply and homework mode doesn't start by itself.</summary>
+    public List<SpecialDay> SpecialDays { get; init; } = new();
 
     /// <summary>When true, the services lock their own permissions so administrators can't stop them.</summary>
     public bool HardenServices { get; init; }
 
     /// <summary>Install signed updates from the parent's hosting automatically. On by default.</summary>
     public bool AutoUpdate { get; init; } = true;
+
+    /// <summary>Install beta versions on this PC too (see <see cref="Updates.BetaFeedUrl"/>). Off unless a parent turns it on.</summary>
+    public bool BetaUpdates { get; init; }
+
+    /// <summary>How many minutes before an app or website closes the child is told (see <see cref="Core.ClosingNotice"/>).</summary>
+    public int ClosingNotice { get; init; } = Core.ClosingNotice.Default;
 
     /// <summary>Put new games, video and social apps into those groups automatically. On by default.</summary>
     public bool AutoSortApps { get; init; } = true;
@@ -250,6 +280,15 @@ public sealed record LimiterConfig
 
     /// <summary>Keep the words searched for on Google, Bing and YouTube in that list too. Off unless a parent turns it on.</summary>
     public bool SearchWordsOn { get; init; }
+
+    /// <summary>With the website rules on, Google, Bing, DuckDuckGo and YouTube leave out adult results, and most other search engines are blocked. On by default.</summary>
+    public bool SafeSearchOn { get; init; } = true;
+
+    /// <summary>With the website rules on, Google shows no AI answers (see <see cref="NoAiAnswers"/>). Off by default, because it also closes Incognito windows.</summary>
+    public bool NoAiAnswersOn { get; init; }
+
+    /// <summary>Send the names of websites on no list, so they can be looked up (see <see cref="UnknownSites"/>). Null until a parent chooses; only yes sends.</summary>
+    public bool? SendSites { get; init; }
 
     /// <summary>Turn off the browsers' own games, such as Chrome's dinosaur. Off by default, so the games work.</summary>
     public bool BrowserGamesOff { get; init; }
@@ -268,6 +307,16 @@ public sealed record LimiterConfig
     /// <summary>Stop apps the rules don't always allow from opening by themselves when the PC starts. On by default.</summary>
     public bool StopStartupApps { get; init; } = true;
 
+    /// <summary>
+    /// Have Windows itself refuse to open an app FocusGuard has closed, until it is allowed again (see <see cref="AppRules"/>).
+    /// Null until it has been chosen, which counts as off. FocusGuard turns it on once for a PC where nobody has chosen
+    /// (see <see cref="AppRules.TurnsOnByItself"/>), and says so; after that only a parent changes it.
+    /// </summary>
+    public bool? StopAppsOpening { get; init; }
+
+    /// <summary>Whether Windows is asked to refuse closed apps.</summary>
+    [JsonIgnore] public bool StopsAppsOpening => StopAppsOpening == true;
+
     /// <summary>The parent's email address, for a one-time code if the PIN is forgotten. Kept only on this PC.</summary>
     public string? ParentEmail { get; init; }
 
@@ -283,8 +332,20 @@ public sealed record LimiterConfig
     /// <summary>Hash of the parent's <see cref="MemorableWord"/>, which can set a new PIN by itself. Null when there is none.</summary>
     public PinHash? MemorableWord { get; init; }
 
+    /// <summary>Antivirus (<see cref="AntivirusProduct.Id"/>) that a parent said has a password on its settings.</summary>
+    public List<string> AntivirusWithPassword { get; init; } = new();
+
     /// <summary>A parent who can't use their phone pressed Forgot PIN, and this is the wait before a code is enough by itself. Null when there is none.</summary>
     public WaitingPinReset? PinReset { get; init; }
+
+    /// <summary>The parent's own Windows account, when they chose to have one (<see cref="ParentAccounts"/>). Null when they didn't.</summary>
+    public ParentAccount? ParentAccount { get; init; }
+
+    /// <summary>When the parent email and the memorable word were last changed. Null when that was before this was kept.</summary>
+    public DateTimeOffset? EmailChangedAt { get; init; }
+    public DateTimeOffset? WordChangedAt { get; init; }
+    /// <summary>When the phone connected first was last removed, at the PC or by another phone. Null when none was.</summary>
+    public DateTimeOffset? FirstPhoneRemovedAt { get; init; }
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter))]
@@ -305,12 +366,12 @@ public sealed record Override
 
     public OverrideKind Kind { get; init; }
 
-    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, or "site:example.com" for one unlisted site.</summary>
+    /// <summary>For <see cref="OverrideKind.UnlockItem"/>: the rule id, "*unlisted*" for items that match no rule, <see cref="PcHours.RuleId"/> for the PC itself, "site:example.com" for one unlisted site, or "group:games" for the extra time in a group that a child has earned.</summary>
     public string? RuleId { get; init; }
 
     public DateTimeOffset Until { get; init; }
 
-    /// <summary>Who started it: "pin" on the PC, or "phone".</summary>
+    /// <summary>Who started it: "pin" on the PC, "phone", or "reward" for extra time the child had earned.</summary>
     public string Source { get; init; } = "pin";
 }
 
@@ -336,8 +397,22 @@ public sealed record LimiterState
     /// <summary>The version that ran last, to notice an update.</summary>
     public string? RanVersion { get; init; }
 
+    /// <summary>The antivirus on this PC. Null until FocusGuard has looked.</summary>
+    public List<FoundAntivirus>? Antivirus { get; init; }
+
+    /// <summary>Antivirus that came or went since a parent last looked.</summary>
+    public List<AntivirusNews> AntivirusNews { get; init; } = new();
+
     /// <summary>How long each app group has been used today, for daily limits.</summary>
     public GroupUsage Usage { get; init; } = new();
+
+    /// <summary>Extra time the child has earned (see <see cref="Core.Rewards"/>).</summary>
+    public RewardState Reward { get; init; } = new();
+
+    /// <summary>How long each app group was open on each of the last days, for the weekly summary (see <see cref="Core.OpenTime"/>).</summary>
+    public List<GroupUsage> OpenTime { get; init; } = new();
+    /// <summary>The first day that was counted, as yyyy-MM-dd.</summary>
+    public string? OpenTimeSince { get; init; }
 
     /// <summary>When each account (by SID) was last let in to a covered screen outside the PC's hours, so a restart doesn't reset the count.</summary>
     public Dictionary<string, List<DateTimeOffset>> PcCovers { get; init; } = new();
@@ -356,12 +431,12 @@ public sealed record LimiterState
     public double ClockCorrectionSeconds { get; init; }
 }
 
-/// <summary>Seconds of allowed time used per app group on one day. Starts again each day.</summary>
+/// <summary>Seconds per app group on one day.</summary>
 public sealed record GroupUsage
 {
     /// <summary>The local day this counts, as yyyy-MM-dd.</summary>
     public string Day { get; init; } = "";
 
-    /// <summary>App group id to seconds used.</summary>
+    /// <summary>App group id to seconds used. Limited websites (<see cref="SiteLimit.UsageKey"/>) and revision (<see cref="Rewards.UsageKey"/>) are counted here too.</summary>
     public Dictionary<string, int> Seconds { get; init; } = new();
 }

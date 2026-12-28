@@ -28,16 +28,16 @@ internal static class RecoveryCopy
     public static string Exe => Path.Combine(Folder, ExeName);
     private static string RecordPath => Path.Combine(Folder, RecordName);
 
-    /// <summary>In the data folder: the version whose copy and task were made, so that only a later change is reported.</summary>
+    /// <summary>In the data folder: the build whose copy and task were made, so that only a later change is reported.</summary>
     private static string MadePath(string dataFolder) => Path.Combine(dataFolder, "recovery-made.txt");
 
     public static bool WasMade(string dataFolder)
     {
-        try { return File.ReadAllText(MadePath(dataFolder)).Trim() == LimiterRuntime.AppVersion; }
+        try { return File.ReadAllText(MadePath(dataFolder)).Trim() == LimiterRuntime.AppBuild; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
-    public static void NoteMade(string dataFolder) => File.WriteAllText(MadePath(dataFolder), LimiterRuntime.AppVersion);
+    public static void NoteMade(string dataFolder) => File.WriteAllText(MadePath(dataFolder), LimiterRuntime.AppBuild);
 
     /// <summary>A parent has paused FocusGuard, perhaps to remove it, so finding no copy afterwards is nothing to report.</summary>
     public static void ForgetMade(string dataFolder)

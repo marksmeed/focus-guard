@@ -1,0 +1,7 @@
+{
+  "name": "uk.focusguard.websites",
+  "description": "FocusGuard's website rules",
+  "path": "FocusGuard.Service.exe",
+  "type": "stdio",
+  "allowed_extensions": ["websites@focusguard.uk"]
+}

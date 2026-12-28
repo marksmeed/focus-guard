@@ -20,14 +20,17 @@ public sealed class SiteChecker : IDisposable
     private readonly CancellationTokenSource _stop = new();
     private readonly Func<string, Decision?> _check;
     private readonly Func<int, string?> _script;
+    private readonly Func<string, string?>? _connectTo;
     private readonly string _path;
 
     /// <param name="check">Whether a site is allowed now, or null when the script had no reason to send it here.</param>
     /// <param name="script">The script to hand out, given this checker's port.</param>
-    public SiteChecker(Func<string, Decision?> check, Func<int, string?> script)
+    /// <param name="connectTo">Another address to connect to for a site, or null for its own (see <see cref="SafeSearch"/>).</param>
+    public SiteChecker(Func<string, Decision?> check, Func<int, string?> script, Func<string, string?>? connectTo = null)
     {
         _check = check;
         _script = script;
+        _connectTo = connectTo;
         _path = "/" + Guid.NewGuid().ToString("N")[..12];
         _listener.Start();
         _ = AcceptAsync();
@@ -101,7 +104,7 @@ public sealed class SiteChecker : IDisposable
         {
             using var connectTime = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
             connectTime.CancelAfter(TimeSpan.FromSeconds(20));
-            var addresses = (await Dns.GetHostAddressesAsync(target.IdnHost, connectTime.Token)).Where(IsOnTheInternet).ToArray();
+            var addresses = (await Dns.GetHostAddressesAsync(_connectTo?.Invoke(target.IdnHost) ?? target.IdnHost, connectTime.Token)).Where(IsOnTheInternet).ToArray();
             if (addresses.Length == 0) throw new SocketException((int)SocketError.HostNotFound);
             await ConnectAsync(site, addresses, target.Port, connectTime.Token);
         }

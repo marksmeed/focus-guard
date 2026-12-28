@@ -11,7 +11,7 @@ internal class ChromeForm : Form
     private const int WM_NCHITTEST = 0x84;
     private const int WM_NCLBUTTONDOWN = 0xA1;
     private const int HTCAPTION = 2;
-    private const int Grip = 6;
+    private static readonly int Grip = Px(6);
 
     public ChromeForm()
     {
@@ -177,7 +177,7 @@ internal sealed class CaptionButton : Label
         Text = glyph;
         Font = Theme.Icon(9f);
         AutoSize = false;
-        Size = new Size(46, 34);
+        Size = PxSize(46, 34);
         TextAlign = ContentAlignment.MiddleCenter;
         BackColor = back;
         ForeColor = fore;
@@ -210,16 +210,16 @@ internal sealed class TitleBar : Panel
     public TitleBar(ChromeForm form, string title, Color back)
     {
         Dock = DockStyle.Top;
-        Height = 34;
+        Height = Px(34);
         BackColor = back;
         _shield = new Label
         {
-            Text = Theme.Glyph.Shield, Font = Theme.Icon(11f), ForeColor = Color.White, AutoSize = false, Size = new Size(30, 34),
-            Location = new Point(10, 0), TextAlign = ContentAlignment.MiddleCenter, BackColor = back,
+            Text = Theme.Glyph.Shield, Font = Theme.Icon(11f), ForeColor = Color.White, AutoSize = false, Size = PxSize(30, 34),
+            Location = PxPoint(10, 0), TextAlign = ContentAlignment.MiddleCenter, BackColor = back,
         };
         _title = new Label
         {
-            Text = title, Font = Theme.BodyBold, ForeColor = Color.White, AutoSize = true, Location = new Point(40, 8), BackColor = back,
+            Text = title, Font = Theme.BodyBold, ForeColor = Color.White, AutoSize = true, Location = PxPoint(40, 8), BackColor = back,
         };
         _close = new CaptionButton(CaptionButton.Close, back, Color.White) { Dock = DockStyle.Right };
         _close.Click += (_, _) => form.Close();
@@ -247,7 +247,7 @@ internal sealed class MenuRenderer : ToolStripProfessionalRenderer
         menu.Font = Theme.Body;
         menu.BackColor = Color.White;
         menu.ForeColor = Theme.Text;
-        menu.Padding = new Padding(4, 6, 4, 6);
+        menu.Padding = PxPad(4, 6, 4, 6);
         foreach (ToolStripItem item in menu.Items) Style(item);
         menu.ItemAdded += (_, e) => Style(e.Item);
     }
@@ -257,7 +257,7 @@ internal sealed class MenuRenderer : ToolStripProfessionalRenderer
         item.ForeColor = Theme.Text;
         if (item is ToolStripMenuItem mi)
         {
-            mi.Padding = new Padding(6, 6, 10, 6);
+            mi.Padding = PxPad(6, 6, 10, 6);
             if (mi.DropDown is ToolStripDropDownMenu dd && dd.Renderer is not MenuRenderer) Apply(dd);
         }
     }

@@ -13,6 +13,20 @@ public class SecuritySoftwareTests
             p => p == Engine ? new ProgramFacts("CN=x, O=New Maker Ltd", "") : new ProgramFacts(publisher, details),
             () => engineRuns ? new[] { @"C:\ProgramData\Microsoft\Windows Defender\Platform\4\MsMpEng.exe", Engine } : Array.Empty<string>());
 
+    /// <summary>Looking for a browser engine reads the program's whole folder, and this is asked about every program every second.</summary>
+    [Fact]
+    public void AnEngineIsOnlyLookedForInSecuritySoftware()
+    {
+        var looked = 0;
+        bool Found(string publisher, bool engine) => SecuritySoftware.IsSecuritySoftware(@"C:\Program Files\Some Maker\app.exe", Folders,
+            _ => new ProgramFacts(publisher, "") { Engine = new(() => { looked++; return engine; }) }, () => Array.Empty<string>());
+        Assert.False(Found("O=Kid Games", false));
+        Assert.Equal(0, looked);
+        Assert.True(Found("O=Sophos Ltd", false));
+        Assert.False(Found("O=Sophos Ltd", true));
+        Assert.Equal(2, looked);
+    }
+
     [Theory]
     [InlineData(@"C:\Program Files\Avast Software\Avast\AvastUI.exe", "CN=x, O=Avast Software s.r.o., C=CZ")]
     [InlineData(@"C:\Program Files\ESET\ESET Security\eguiproxy.exe", "CN=x, O=\"ESET, spol. s r.o.\", C=SK")]

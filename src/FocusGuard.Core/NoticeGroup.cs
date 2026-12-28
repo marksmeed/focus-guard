@@ -81,19 +81,25 @@ public sealed class NoticeGroup
     }
 
     /// <summary>
-    /// Takes in what is still counting down: new closing times (longer once a parent has been asked), and items that have
+    /// Takes in what is still closing: new closing times (longer once a parent has been asked), and items that have
     /// gone because a parent allowed them or the child closed them. Returns true if the list changed.
     /// </summary>
-    public bool Update(IReadOnlyCollection<ClosingSoon> closing)
+    /// <param name="allowed">What a parent has allowed for longer than its own times.</param>
+    public bool Update(IReadOnlyCollection<ClosingSoon> closing, DateTimeOffset now, IReadOnlyCollection<string>? allowed = null)
     {
         var changed = false;
         for (var n = _items.Count - 1; n >= 0; n--)
         {
-            if (_items[n].Kind != NoticeKind.Countdown) continue;
-            if (closing.FirstOrDefault(c => c.Grace && Same(c.RuleId, _items[n].RuleId)) is { } c) _items[n] = _items[n] with { ClosesAt = c.At };
-            else { _items.RemoveAt(n); changed = true; }
+            var item = _items[n];
+            if (item.Kind == NoticeKind.Closed) continue;
+            if (closing.FirstOrDefault(c => c.Grace == (item.Kind == NoticeKind.Countdown) && Same(c.RuleId, item.RuleId)) is { } c) _items[n] = item with { ClosesAt = c.At };
+            else if (item.Kind == NoticeKind.Countdown || allowed?.Contains(item.RuleId) == true || !MayComeBack(item)) { _items.RemoveAt(n); changed = true; }
         }
         return changed;
+
+        // A website may only be in a tab the child has left for a moment, and something whose time ends about now is on its way
+        // to its countdown.
+        bool MayComeBack(NoticeItem item) => item.Site || item.ClosesAt <= now + TimeSpan.FromSeconds(5);
     }
 
     /// <summary>Takes items out, e.g. because a parent has just decided about them.</summary>
