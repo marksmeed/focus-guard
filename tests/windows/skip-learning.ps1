@@ -58,6 +58,36 @@ Check 'skipping learning: an unknown running program waits for a parent' ($row.u
 $late = Start-Process "$scan\late.exe" -ArgumentList '-n 300 127.0.0.1' -PassThru -WindowStyle Hidden
 for ($i = 0; $i -lt 60 -and -not $late.HasExited; $i++) { Start-Sleep 1 }
 Check 'skipping learning: one started later is closed' ($late.HasExited -and -not $kept.HasExited) "late closed: $($late.HasExited), kept closed: $($kept.HasExited)"
+# Setup with a Windows signature stays open, and a changed one with the same kind of signature doesn't. Only the release
+# key can make FocusGuard's own mark, so this signs the live Setup (.github/actions/live-version puts it in live/).
+$own = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=FocusGuard test signing' -CertStoreLocation Cert:\LocalMachine\My
+$root = New-Object Security.Cryptography.X509Certificates.X509Store('Root', 'LocalMachine')
+$root.Open('ReadWrite'); $root.Add($own)
+$setups = @{}
+foreach ($name in 'signed', 'changed') {
+    $setups[$name] = "$scan\FocusGuard-Setup-$name.exe"
+    Copy-Item live/FocusGuard-Setup.exe $setups[$name]
+    if ($name -eq 'changed') {
+        # A letter of "This program cannot be run in DOS mode", which Windows never reads, so it still opens.
+        $file = [IO.File]::Open($setups[$name], 'Open', 'ReadWrite')
+        try { $file.Position = 0x50; $byte = $file.ReadByte(); $file.Position = 0x50; $file.WriteByte($byte -bxor 1) } finally { $file.Dispose() }
+    }
+    Set-AuthenticodeSignature $setups[$name] -Certificate $own -HashAlgorithm SHA256 | Out-Null
+    $status = (Get-AuthenticodeSignature $setups[$name]).Status
+    $result = & "$out\FocusGuard.Service.exe" check-app $setups[$name]
+    Check "signed Setup: Windows accepts the signature ($name)" ($status -eq 'Valid') "$status"
+    Check "signed Setup: known as FocusGuard's own only when unchanged ($name)" ($result -contains "setup=$($name -eq 'signed')") ($result -join ' ')
+}
+$signedSetup = Start-Process $setups.signed -PassThru
+$changedSetup = Start-Process $setups.changed -PassThru
+for ($i = 0; $i -lt 90 -and -not $changedSetup.HasExited; $i++) { Start-Sleep 1 }
+$blocked = (Send-FocusGuard @{ command = 'status' }).status.recentBlocks
+Check 'signed Setup: a changed one is closed' ($changedSetup.HasExited -and ($blocked | Where-Object { $_.itemName -like '*FocusGuard*' })) "closed: $($changedSetup.HasExited) after $i s, $($blocked | ConvertTo-Json -Compress)"
+Start-Sleep -Seconds 10 # Several more looks at what is running.
+Check 'signed Setup: stays open' (-not $signedSetup.HasExited -and $signedSetup.MainWindowHandle -ne 0) "closed: $($signedSetup.HasExited)"
+$signedSetup, $changedSetup | Where-Object { -not $_.HasExited } | Stop-Process -Force
+$root.Remove($own); $root.Close()
+Remove-Item "Cert:\LocalMachine\My\$($own.Thumbprint)" -ErrorAction SilentlyContinue
 # One that Windows starts by itself, like an updater at its set time, is closed without a pop-up of its own.
 Copy-Item (Join-Path $env:WINDIR 'System32\ping.exe') "$scan\byitself.exe"
 # It is here because the test machine's own programs are allowed by name and folder in this step.
