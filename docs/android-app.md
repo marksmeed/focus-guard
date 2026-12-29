@@ -35,6 +35,9 @@ the relay's own key as the sender, and gives the PC that address and a key made 
 PC nor `relay.php` needs a change, and there is no Google account or Firebase project behind it. Google sees when an alert was sent, and to
 which phone. It can't read it.
 
+Google can answer that a new address is gone for the first seconds (5 were measured). So the PC keeps trying a new address for 2 minutes
+before it takes that as an answer (`PhoneLink.cs`). This is the same for a browser that uses Google's push service.
+
 Google documents this for browsers, not for apps, although other open source apps (UnifiedPush) use it too. If Google ever stopped it, the
 app would need a Firebase project, and the relay a key for that. A phone without Google Play services gets no alerts.
 

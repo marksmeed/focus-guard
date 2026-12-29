@@ -142,23 +142,21 @@ async function connect() {
 
 /**
  * Asks Google whether it knows this phone's address yet, with an empty alert, which the app ignores. A new emulator's address
- * can take a while to be known everywhere. Until then Google calls it gone, and the PC would stop using it.
+ * can take a while to be known everywhere. Until then Google calls it gone, and the PC has to try again (PhoneLink.cs). Only for the log.
  */
-async function known() {
+async function known(address) {
   const { vapid_private: key, vapid_public: name } = JSON.parse(execFileSync('php', ['-r', 'echo json_encode(require $argv[1]);', join(pc, 'relay/config.php')], { encoding: 'utf8' }));
   const part = value => Buffer.from(JSON.stringify(value)).toString('base64url');
   const note = `${part({ typ: 'JWT', alg: 'ES256' })}.${part({ aud: 'https://fcm.googleapis.com', exp: Math.floor(Date.now() / 1000) + 3600, sub: 'mailto:hello@focusguard.uk' })}`;
   const signed = `${note}.${sign('sha256', Buffer.from(note), { key, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
-  const address = await page.evaluate(() => localStorage.endpoint);
   const began = Date.now();
   const said = [];
-  const ok = await until(async () => {
+  await until(async () => {
     const answer = await fetch(address, { method: 'POST', headers: { TTL: '0', Authorization: `vapid t=${signed}, k=${name}` } });
     said.push(`${Math.round((Date.now() - began) / 1000)}s: ${answer.status}${answer.ok ? '' : ` ${(await answer.text()).replace(/\s+/g, ' ').slice(0, 120)}`}`);
     return answer.ok;
   }, 60);
   console.log(`     Google about the new address: ${said.join(', ')}`);
-  return ok;
 }
 
 /** Through Google's real push service, from the pretend PC to the emulator. */
@@ -167,10 +165,10 @@ async function alerts() {
   await page.click('[data-key=alerts]');
   if (version >= 33) check('Android asks about alerts', await tapOn(/^Allow$/));
   if (!await has('Alerts can be turned on', 'Alerts are on.', 60)) { console.log(adb('logcat', '-d', '-s', 'FocusCollie').slice(-3000)); return; }
-  check('Google knows the phone’s address', await known());
+  const google = known(await page.evaluate(() => localStorage.endpoint)).catch(e => console.log(`     Google couldn’t be asked: ${e.message}`));
   shell('input keyevent KEYCODE_HOME');
-  await sleep(1500);
   appendFileSync(join(pc, 'ask'), '{"command":"askForTime","ruleId":"minecraft","minutes":30}\n');
+  await google;
   const shown = await until(() => /NotificationRecord\([^\n]*uk\.focuscollie\.app/.test(shell('dumpsys notification --noredact')), 60);
   if (!check('An alert from the PC arrives through Google', shown, 'none in a minute')) { console.log(adb('logcat', '-d', '-s', 'FocusCollie').slice(-3000)); return; }
   shell('cmd statusbar expand-notifications');
