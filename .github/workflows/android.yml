@@ -101,7 +101,7 @@ jobs:
           command -v convert > /dev/null || sudo apt-get install -y -qq imagemagick > /dev/null
           for file in *.png; do
             [ -f "$file" ] || continue
-            convert "$file" -resize x1400 -quality 60 "${file%.png}.jpg"
+            convert "$file" -resize x1400 -quality 60 "${file%.png}.jpg" || { echo "The emulator gave no whole picture for $file"; continue; }
             echo "PICTURE ${file%.png} $(base64 -w0 "${file%.png}.jpg")"
           done
       - uses: actions/upload-artifact@v4
