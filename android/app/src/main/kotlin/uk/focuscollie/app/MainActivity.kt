@@ -71,6 +71,7 @@ class MainActivity : Activity() {
         room.addView(view)
         setContentView(room)
         if (Build.VERSION.SDK_INT >= 30) {
+            @Suppress("DEPRECATION") // Newer ones do this by themselves.
             window.setDecorFitsSystemWindows(false)
             room.setOnApplyWindowInsetsListener { _, insets -> keepClear(room, insets) }
         }
@@ -147,6 +148,7 @@ class MainActivity : Activity() {
         if (!started || view == null) { moveTaskToBack(true); return }
         view.evaluateJavascript("nativeBack()") { if (it != "true") moveTaskToBack(true) }
     }
+    @SuppressLint("GestureBackNavigation", "MissingSuperCall") // Newer ones call back() themselves: see onCreate.
     @Deprecated("Before Android 13") override fun onBackPressed() = back()
 
     private inner class Pages : WebViewClient() {
@@ -213,6 +215,7 @@ class MainActivity : Activity() {
     }
 
     override fun onRequestPermissionsResult(asked: Int, names: Array<out String>, results: IntArray) {
+        super.onRequestPermissionsResult(asked, names, results)
         when (asked) {
             ASK_CAMERA -> {
                 askingCamera?.run { if (results.firstOrNull() == PackageManager.PERMISSION_GRANTED) grant(CAMERA) else deny() }
@@ -228,6 +231,7 @@ class MainActivity : Activity() {
 
     @Deprecated("The newer way needs a library")
     override fun onActivityResult(asked: Int, result: Int, data: Intent?) {
+        super.onActivityResult(asked, result, data)
         if (asked != CHOOSE) return
         choosing?.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data))
         choosing = null

@@ -31,7 +31,7 @@ jobs:
         run: ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
       - name: What Lint said
         if: always()
-        run: cat android/app/build/reports/lint-results-debug.txt 2>/dev/null | tail -60; ls -l android/app/build/outputs/apk/*/*.apk
+        run: grep -E '\[[A-Za-z0-9]+\]$|errors,' android/app/build/reports/lint-results-debug.txt || true; ls -l android/app/build/outputs/apk/*/*.apk
       - uses: actions/upload-artifact@v4
         with:
           name: FocusCollie-test-copy
