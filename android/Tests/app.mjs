@@ -69,6 +69,12 @@ async function stopAndStart() {
   await look();
 }
 
+/** Why Android says it closed the app, and what else it was doing then. */
+function why() {
+  const said = shell(`dumpsys activity exit-info ${APP} | grep -E 'timestamp|reason|description' | head -n 12; logcat -d -v time ActivityManager:I ActivityTaskManager:I PackageManager:I WebViewUpdater:V WebViewUpdateService:V Process:I lmkd:I Zygote:I DEBUG:V '*:S' | tail -n 45`);
+  console.log(said.split('\n').map(line => `     ${line.slice(0, 260)}`).join('\n'));
+}
+
 async function lookRound() {
   await has('It says how to connect', 'Connect to your child’s PC', 60);
   await picture('1-welcome');
@@ -106,6 +112,18 @@ async function lookRound() {
   await has('The phone PIN opens it', 'This PC is made up');
   await press('Stop looking round');
   await has('Looking round can be stopped', 'Connect to your child’s PC');
+}
+
+/** Opens, unlocks, and is still there a moment later. */
+async function openAgain() {
+  for (let time = 1; time <= 6; time++) {
+    await stopAndStart();
+    await page.fill('#lock input', '2468');
+    await press('Unlock');
+    await page.locator('#lock').waitFor({ state: 'detached' });
+    await sleep(2500);
+    if (!check(`It opens and stays open, time ${time}`, inFront() && !page.isClosed())) { why(); await picture(`closed-${time}`); }
+  }
 }
 
 async function camera() {
@@ -224,9 +242,14 @@ if (old) {
   await picture('old-phone');
 } else {
   await look();
-  for (const part of [lookRound, camera, connect, alerts, fingerprint, disconnect]) {
+  for (const part of [lookRound, camera, connect, openAgain, alerts, fingerprint, disconnect]) {
     try { await part(); }
-    catch (e) { check(part.name, false, e.message.slice(0, 1500)); await picture(`failed-${part.name}`); }
+    catch (e) {
+      check(part.name, false, e.message.slice(0, 1500));
+      why();
+      await picture(`failed-${part.name}`);
+      if (!inFront()) { start(); await look().catch(() => {}); } // So one fault doesn't take the rest with it.
+    }
   }
   await device.close();
 }
