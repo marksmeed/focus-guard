@@ -26,8 +26,10 @@ final class UITests: XCTestCase {
         }
     }
 
-    private func press(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
-        let button = app.webViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", label)).firstMatch
+    /// iOS calls a button that stays pressed a switch.
+    private func press(_ label: String, exactly: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+        let kinds = [XCUIElement.ElementType.button, .switch, .toggle].map { NSNumber(value: $0.rawValue) }
+        let button = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND label \(exactly ? "==" : "BEGINSWITH") %@", kinds, label)).firstMatch
         if !button.waitForExistence(timeout: 15) { picture("failed"); XCTFail("No button \(label):\n\(app.debugDescription.prefix(6000))", file: file, line: line) }
         button.tap()
     }
@@ -119,7 +121,7 @@ final class UITests: XCTestCase {
         press("Settings")
         sees("My iPhone")
         press("Disconnect from")
-        press("Disconnect")
+        press("Disconnect", exactly: true)
         sees("Connect to your child", within: 30)
     }
 }
