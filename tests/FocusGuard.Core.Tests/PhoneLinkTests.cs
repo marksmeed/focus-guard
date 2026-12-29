@@ -276,6 +276,27 @@ public class PhoneLinkTests
     }
 
     [Fact]
+    public async Task Taking_away_the_phone_connected_first_is_noted_whoever_does_it()
+    {
+        var first = await ConnectAsync("First");
+        var second = await ConnectAsync("Second");
+        var third = await ConnectAsync("Third");
+        third.Send(new { @do = "removePhone", phone = second.Id, id = "a" });
+        await _link.StepAsync(default);
+        Assert.Equal(0, _host.FirstRemoved); // The first one can still be asked.
+        third.Send(new { @do = "removePhone", phone = first.Id, id = "b" });
+        await _link.StepAsync(default);
+        Assert.Equal(1, _host.FirstRemoved);
+        third.Send(new { @do = "removePhone", phone = third.Id, id = "c" }); // By itself.
+        await _link.StepAsync(default);
+        Assert.Empty(_link.Phones);
+        Assert.Equal(1, _host.FirstRemoved);
+        var next = await ConnectAsync();
+        _link.Remove(next.Id); // At the PC.
+        Assert.Equal(2, _host.FirstRemoved);
+    }
+
+    [Fact]
     public async Task A_phone_that_leaves_is_forgotten()
     {
         var phone = await ConnectAsync();
@@ -780,16 +801,16 @@ public class PhoneLinkTests
         var phone = await ConnectAsync();
         phone.Send(new { @do = "makeReport", id = "r1" });
         await _link.StepAsync(default); // Doesn't wait for it.
-        _host.Report.SetResult("FocusGuard 1.0, closed apps");
+        _host.Report.SetResult("FocusCollie 1.0, closed apps");
         Assert.True(await _host.Checks.WaitAsync(TimeSpan.FromSeconds(5)));
         await _link.StepAsync(default);
-        Assert.Equal(("r1", "FocusGuard 1.0, closed apps"), (phone.Read("report").GetProperty("id").GetString(), phone.Read("report").GetProperty("text").GetString()));
+        Assert.Equal(("r1", "FocusCollie 1.0, closed apps"), (phone.Read("report").GetProperty("id").GetString(), phone.Read("report").GetProperty("text").GetString()));
 
         phone.Send(new { @do = "sendReport", report = "other", id = "s0" });
         _host.ReportError = "No";
         phone.Send(new { @do = "sendReport", report = "r1", note = "Sound", id = "s1" });
         await _link.StepAsync(default);
-        Assert.Equal(new[] { "FocusGuard 1.0, closed apps|Sound||Mum's iPhone" }, _host.Reports);
+        Assert.Equal(new[] { "FocusCollie 1.0, closed apps|Sound||Mum's iPhone" }, _host.Reports);
         _host.ReportError = null;
         phone.Send(new { @do = "sendReport", report = "r1", note = "Sound", id = "s2" });
         await _link.StepAsync(default);
@@ -1112,6 +1133,8 @@ public class PhoneLinkTests
         public readonly SemaphoreSlim Checks = new(0);
         public void CheckNow() { CheckNotLocked(); Checks.Release(); }
         public readonly List<string> Noted = new();
+        public int FirstRemoved;
+        public void FirstPhoneRemoved() { CheckNotLocked(); FirstRemoved++; }
         public DateTimeOffset? HeardTime;
         public void RelayTime(DateTimeOffset time) => HeardTime = time;
         public void PhoneChanged(string phoneName, string what) { CheckNotLocked(); Noted.Add($"{phoneName}: {what}"); }

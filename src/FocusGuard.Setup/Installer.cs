@@ -54,9 +54,9 @@ internal sealed class InstallOptions
 /// <summary>A reply from the FocusGuard service.</summary>
 internal sealed class ServiceReply
 {
-    public ServiceReply(bool ok, string? error, bool answered = true, bool dropped = false, bool paused = false)
+    public ServiceReply(bool ok, string? error, bool answered = true, bool dropped = false, bool paused = false, bool parentAccount = false)
     {
-        Ok = ok; Error = error; Answered = answered; Dropped = dropped; Paused = paused;
+        Ok = ok; Error = error; Answered = answered; Dropped = dropped; Paused = paused; ParentAccount = parentAccount;
     }
 
     public bool Answered { get; }
@@ -64,6 +64,8 @@ internal sealed class ServiceReply
     public bool Dropped { get; }
     /// <summary>FocusGuard says it is paused. Only a reply to "status" tells.</summary>
     public bool Paused { get; }
+    /// <summary>The parent has a Windows account of their own. Only a reply to "status" tells.</summary>
+    public bool ParentAccount { get; }
     public bool Ok { get; }
     public string? Error { get; }
 }
@@ -303,14 +305,14 @@ internal sealed class Installer
     {
         using (var payload = Payload.Open())
         {
-            Step("Copying FocusGuard into Program Files…");
+            Step("Copying FocusCollie into Program Files…");
             StopTray();
             EndLeftOver();
             UnlockProgramDir();
             try { UpdateFiles.Put(payload.Files, payload.Write, InstallDir); }
             catch (UpdateFiles.BlockedException blocked)
             {
-                throw new InvalidOperationException("FocusGuard didn’t install, because another program stopped " + Names(blocked) +
+                throw new InvalidOperationException("FocusCollie didn’t install, because another program stopped " + Names(blocked) +
                     " from being replaced." + Advice, blocked);
             }
         }
@@ -339,7 +341,7 @@ internal sealed class Installer
             if (RunExit(ServiceExe, args, options.Pin) != 0) throw new InvalidOperationException("Could not save the settings.");
         }
 
-        Step("Creating the two FocusGuard services…");
+        Step("Creating the two FocusCollie services…");
         CreateService(EnforcerName, "enforcer", "FocusGuard", "Limits which apps and websites can be used, and when.");
         CreateService(GuardName, "guard", "FocusGuard Guard", "Keeps the FocusGuard service running.");
         StartService(EnforcerName);
@@ -394,7 +396,7 @@ internal sealed class Installer
         }
 
         public static Payload Open() => new(Assembly.GetExecutingAssembly().GetManifestResourceStream("payload.zip")
-            ?? throw new FileNotFoundException("This Setup doesn't contain FocusGuard. Download it again."));
+            ?? throw new FileNotFoundException("This Setup doesn't contain FocusCollie. Download it again."));
 
         public void Write(string path, string target) => _entries[path].ExtractToFile(target, overwrite: true);
         public void Dispose() => _zip.Dispose();
@@ -403,7 +405,7 @@ internal sealed class Installer
     private void Replace(string pin, Payload payload, string oldFilesDir)
     {
         WaitForOwnUpdate();
-        Step("Asking FocusGuard to pause for the update…");
+        Step("Asking FocusCollie to pause for the update…");
         var reply = Send("maintenance", pin, 15);
         if (!reply.Answered)
         {
@@ -411,7 +413,7 @@ internal sealed class Installer
             reply = Send("maintenance", pin, 15);
         }
         if (reply.Dropped) FinishPause(pin);
-        else if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        else if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusCollie refused.");
         Thread.Sleep(4000); // Let both watchdogs see maintenance mode.
 
         Exception? failed = null;
@@ -419,7 +421,7 @@ internal sealed class Installer
         try
         {
             WaitForOwnUpdate(); // One can have started just before the pause.
-            Step("Stopping FocusGuard…");
+            Step("Stopping FocusCollie…");
             StopTray();
             StopService(GuardName);
             StopService(EnforcerName);
@@ -454,11 +456,11 @@ internal sealed class Installer
         if (!whole)
         {
             LockServices();
-            throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusGuard does that itself within 25 minutes; nothing is blocked until then." + Advice, failed);
+            throw new InvalidOperationException("The update didn’t install, and Windows wouldn’t let the old version be put back. FocusCollie does that itself within 25 minutes; nothing is blocked until then." + Advice, failed);
         }
 
         // Whichever version is there now, FocusGuard has to run again.
-        Step("Starting FocusGuard again…");
+        Step("Starting FocusCollie again…");
         try
         {
             StartService(EnforcerName);
@@ -466,7 +468,7 @@ internal sealed class Installer
         }
         catch (Exception ex) when (failed is not null)
         {
-            Step($"Note: FocusGuard didn't start ({ex.Message}).");
+            Step($"Note: FocusCollie didn't start ({ex.Message}).");
         }
         if (failed is not null) LockServices();
         Thread.Sleep(2000);
@@ -481,7 +483,7 @@ internal sealed class Installer
         Step("Done. Your settings and apps list are unchanged.");
     }
 
-    private static string Advice => $" {AntivirusHere() ?? "Security software"} can do this: check its rules for FocusGuard, restart the PC, and run Setup again.";
+    private static string Advice => $" {AntivirusHere() ?? "Security software"} can do this: check its rules for FocusCollie, restart the PC, and run Setup again.";
 
     /// <summary>The antivirus on this PC by the name it gives Windows, leaving out Windows' own, and one that is on first. Only for a message.</summary>
     private static string? AntivirusHere() =>
@@ -530,8 +532,8 @@ internal sealed class Installer
     {
         for (var waited = 0; IsUpdatingItself(); waited++)
         {
-            if (waited == 0) Step("FocusGuard is installing an update itself. Waiting for it to finish…");
-            if (waited >= 300) throw new InvalidOperationException("FocusGuard is still installing an update itself. Restart the PC, wait 10 minutes, and run Setup again if it is still needed.");
+            if (waited == 0) Step("FocusCollie is installing an update itself. Waiting for it to finish…");
+            if (waited >= 300) throw new InvalidOperationException("FocusCollie is still installing an update itself. Restart the PC, wait 10 minutes, and run Setup again if it is still needed.");
             Thread.Sleep(2000);
         }
     }
@@ -574,9 +576,9 @@ internal sealed class Installer
     {
         _lockAgain = !MayStop(EnforcerName);
         if (!Send("status", "").Paused)
-            throw new InvalidOperationException("FocusGuard didn’t answer when Setup asked it to pause, so nothing was changed. Restart the PC and run Setup again.");
-        Step("FocusGuard paused but couldn’t get ready for the update. Setup is doing that…");
-        const string task = "FocusGuard Setup";
+            throw new InvalidOperationException("FocusCollie didn’t answer when Setup asked it to pause, so nothing was changed. Restart the PC and run Setup again.");
+        Step("FocusCollie paused but couldn’t get ready for the update. Setup is doing that…");
+        const string task = "FocusCollie Setup";
         var file = InstallDir + " Task " + Guid.NewGuid().ToString("N") + ".xml";
         try
         {
@@ -605,7 +607,7 @@ internal sealed class Installer
         {
             LockServices();
             Send("endMaintenance", pin); // Nothing goes in, so blocking comes back now.
-            throw new InvalidOperationException("FocusGuard couldn’t get ready for the update, so nothing was changed." + Advice, ex);
+            throw new InvalidOperationException("FocusCollie couldn’t get ready for the update, so nothing was changed." + Advice, ex);
         }
         finally
         {
@@ -655,7 +657,7 @@ internal sealed class Installer
     /// </summary>
     private void StartStopped()
     {
-        Step("FocusGuard isn’t answering. Starting it again, which can take a few minutes…");
+        Step("FocusCollie isn’t answering. Starting it again, which can take a few minutes…");
         try
         {
             StartService(EnforcerName); // Windows only lets Setup do this while FocusGuard is paused, such as after an update that failed.
@@ -668,12 +670,22 @@ internal sealed class Installer
             Thread.Sleep(3000);
             if (Send("status", "").Answered) return;
         }
-        throw new InvalidOperationException("FocusGuard isn’t answering and couldn’t be started." + Advice);
+        throw new InvalidOperationException("FocusCollie isn’t answering and couldn’t be started." + Advice);
     }
 
-    public void Uninstall(string pin, bool keepSettings)
+    /// <summary>Whether the child's Windows account was made an ordinary one with FocusGuard. Can take a few seconds.</summary>
+    public static bool HasParentAccount() => Send("status", "").ParentAccount;
+
+    /// <param name="restoreAccounts">Make the child's Windows account an administrator again first, as only the running service knows which it was.</param>
+    public void Uninstall(string pin, bool keepSettings, bool restoreAccounts = false)
     {
-        Step("Asking FocusGuard to pause so it can be removed…");
+        if (restoreAccounts)
+        {
+            Step("Making your child’s account an administrator again…");
+            var back = Send("undoParentAccount", pin);
+            if (!back.Ok) throw new InvalidOperationException((back.Error ?? "FocusCollie couldn’t change the accounts.") + " Nothing was removed.");
+        }
+        Step("Asking FocusCollie to pause so it can be removed…");
         var reply = Send("maintenance", pin, 30);
         if (!reply.Answered)
         {
@@ -687,9 +699,9 @@ internal sealed class Installer
         if (reply.Dropped)
         {
             Send("endMaintenance", pin); // It can have paused all the same.
-            throw new InvalidOperationException("FocusGuard couldn’t pause, so nothing was removed. Run this Setup again and choose Update, then remove FocusGuard." + Advice);
+            throw new InvalidOperationException("FocusCollie couldn’t pause, so nothing was removed. Run this Setup again and choose Update, then remove FocusCollie." + Advice);
         }
-        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusGuard refused.");
+        if (!reply.Ok) throw new InvalidOperationException(reply.Error ?? "FocusCollie refused.");
         Thread.Sleep(4000);
 
         Step("Stopping and removing the services…");
@@ -752,9 +764,9 @@ internal sealed class Installer
             }
         }
         catch (Exception) { /* not there, or not allowed */ }
-        if (NotDeleted.Count > 0) Step($"FocusGuard has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
-        else if (SettingsLeft) Step("FocusGuard has been removed, but Windows wouldn't delete a copy of its settings.");
-        else Step(keepSettings ? "FocusGuard has been removed. Your settings were kept." : "FocusGuard has been removed.");
+        if (NotDeleted.Count > 0) Step($"FocusCollie has stopped, but couldn't be deleted from {string.Join(" or ", NotDeleted)}.");
+        else if (SettingsLeft) Step("FocusCollie has been removed, but Windows wouldn't delete a copy of its settings.");
+        else Step(keepSettings ? "FocusCollie has been removed. Your settings were kept." : "FocusCollie has been removed.");
     }
 
     /// <summary>The sign-ins to homework websites, in each account's own folder. They go even when the settings are kept.</summary>
@@ -864,7 +876,7 @@ internal sealed class Installer
         // A developer build without the bundled files: copy from the folder Setup runs in.
         var source = AppDomain.CurrentDomain.BaseDirectory;
         if (!File.Exists(Path.Combine(source, "FocusGuard.Service.exe")))
-            throw new FileNotFoundException("This Setup doesn't contain FocusGuard. Download it again.");
+            throw new FileNotFoundException("This Setup doesn't contain FocusCollie. Download it again.");
         foreach (var file in Directory.EnumerateFiles(source, "*", SearchOption.AllDirectories))
         {
             var dest = Path.Combine(target, file.Substring(source.TrimEnd('\\').Length + 1));
@@ -987,9 +999,9 @@ internal sealed class Installer
         {
             var setupCopy = Path.Combine(InstallDir, "FocusGuard-Setup.exe");
             using var key = Registry.LocalMachine.CreateSubKey(UninstallKey);
-            key.SetValue("DisplayName", "FocusGuard");
+            key.SetValue("DisplayName", "FocusCollie");
             key.SetValue("DisplayVersion", Version);
-            key.SetValue("Publisher", "FocusGuard");
+            key.SetValue("Publisher", "FocusCollie");
             key.SetValue("DisplayIcon", TrayExe);
             key.SetValue("InstallLocation", InstallDir);
             key.SetValue("UninstallString", $"\"{setupCopy}\"");
@@ -998,7 +1010,7 @@ internal sealed class Installer
         }
         catch (Exception ex)
         {
-            Step($"Note: couldn't add FocusGuard to the Apps list ({ex.Message}).");
+            Step($"Note: couldn't add FocusCollie to the Apps list ({ex.Message}).");
         }
     }
 
@@ -1013,15 +1025,15 @@ internal sealed class Installer
             var reader = new StreamReader(pipe);
             writer.WriteLine($"{{\"command\":\"{command}\",\"pin\":\"{pin}\",\"minutes\":{minutes}}}");
             var line = reader.ReadLine() ?? "";
-            if (line.Length == 0) return new ServiceReply(false, "No reply from FocusGuard.", dropped: true);
+            if (line.Length == 0) return new ServiceReply(false, "No reply from FocusCollie.", dropped: true);
             if (Regex.IsMatch(line, "\"ok\"\\s*:\\s*true"))
-                return new ServiceReply(true, null, paused: Regex.IsMatch(line, "\"maintenanceUntil\"\\s*:\\s*\""));
+                return new ServiceReply(true, null, paused: Regex.IsMatch(line, "\"maintenanceUntil\"\\s*:\\s*\""), parentAccount: Regex.IsMatch(line, "\"parentAccountOn\"\\s*:\\s*true"));
             var error = Regex.Match(line, "\"error\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"");
-            return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusGuard.");
+            return new ServiceReply(false, error.Success ? Regex.Unescape(error.Groups[1].Value) : "No reply from FocusCollie.");
         }
         catch (Exception)
         {
-            return new ServiceReply(false, "The FocusGuard service isn't answering. Restart the PC and run Setup again.", answered: false);
+            return new ServiceReply(false, "The FocusCollie service isn't answering. Restart the PC and run Setup again.", answered: false);
         }
     }
 

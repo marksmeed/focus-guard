@@ -60,7 +60,7 @@ public static class PcFacts
     }
 
     /// <summary>What "Copy details" in About puts on the clipboard.</summary>
-    public static string Copy(string version, string windows, string antivirus) => $"FocusGuard {version}\r\n{windows}\r\nAntivirus: {antivirus}";
+    public static string Copy(string version, string windows, string antivirus) => $"FocusCollie {version}\r\n{windows}\r\nAntivirus: {antivirus}";
 
     private static string? Text(object? value) => value is string s && s.Trim().Length > 0 ? s.Trim() : null;
 }

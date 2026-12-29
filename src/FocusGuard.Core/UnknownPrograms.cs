@@ -62,7 +62,7 @@ public static class UnknownPrograms
     /// <param name="people">The names of the Windows accounts, their folders and the PC.</param>
     public static UnknownProgram? From(string path, string? displayName, string? publisher, string? version, string? sha256, SystemFolders folders, IEnumerable<string> people, MoreFacts? more = null)
     {
-        if (Signers.Organisation(publisher) is not { Length: > 1 } company || sha256 is not { Length: 64 }) return null;
+        if (Signers.CompanyText(publisher) is not { Length: > 1 } company || sha256 is not { Length: 64 }) return null;
         var exe = path.Replace('/', '\\').Split('\\').Last();
         var name = NameOf(path, displayName);
         var program = new UnknownProgram(name, OneLine(company), VersionOnly(version), FolderKind(path, folders), sha256.ToLowerInvariant());
@@ -182,7 +182,7 @@ public static class UnknownPrograms
 
     /// <summary>The same for a program that is known by now, so there is nothing to send. Null when no company signed it.</summary>
     public static string? KeyOf(string path, string? displayName, string? publisher) =>
-        Signers.Organisation(publisher) is { } company ? Key(NameOf(path, displayName), OneLine(company)) : null;
+        Signers.CompanyText(publisher) is { } company ? Key(NameOf(path, displayName), OneLine(company)) : null;
 
     private static string Key(string name, string company) => $"{name}|{company}".ToLowerInvariant();
 

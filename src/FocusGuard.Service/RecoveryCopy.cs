@@ -57,7 +57,7 @@ internal static class RecoveryCopy
     {
         if (!Directory.Exists(Folder)) return;
         try { File.WriteAllText(RemovalMark, ""); }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning(ex, "Could not note that FocusGuard may be removed"); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { log.LogWarning(ex, "Could not note that FocusCollie may be removed"); }
     }
 
     public static void EndRemoval()

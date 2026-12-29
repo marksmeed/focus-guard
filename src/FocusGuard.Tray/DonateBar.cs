@@ -24,7 +24,7 @@ internal sealed class DonateBar : Panel
         _donate.Width = Math.Max(_donate.Width, Px(112));
         _donate.Click += (_, _) => Donate?.Invoke(this, EventArgs.Empty);
         Controls.Add(_donate);
-        AccessibleName = "FocusGuard is free. If it helps your family, please consider a donation.";
+        AccessibleName = "FocusCollie is free. If it helps your family, please consider a donation.";
     }
 
     protected override void OnLayout(LayoutEventArgs e)
@@ -50,11 +50,11 @@ internal sealed class DonateBar : Panel
         var left = circle.Right + LogicalToDeviceUnits(14);
         var room = new Size(Math.Max(0, _donate.Left - left - LogicalToDeviceUnits(12)), ClientSize.Height);
         using var bold = new Font(Theme.Body.FontFamily, Theme.Body.Size, FontStyle.Bold);
-        var first = TextRenderer.MeasureText("FocusGuard is free.", bold);
+        var first = TextRenderer.MeasureText("FocusCollie is free.", bold);
         var second = TextRenderer.MeasureText("If it helps your family, please consider a donation.", Theme.Body);
         var top = (ClientSize.Height - first.Height - second.Height) / 2;
         const TextFormatFlags flags = TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
-        TextRenderer.DrawText(g, "FocusGuard is free.", bold, new Rectangle(new Point(left, top), new Size(room.Width, first.Height)), Ink, flags);
+        TextRenderer.DrawText(g, "FocusCollie is free.", bold, new Rectangle(new Point(left, top), new Size(room.Width, first.Height)), Ink, flags);
         TextRenderer.DrawText(g, "If it helps your family, please consider a donation.", Theme.Body,
             new Rectangle(new Point(left, top + first.Height), new Size(room.Width, second.Height)), Ink, flags);
     }

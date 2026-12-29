@@ -18,7 +18,7 @@ public static class Authenticator
 
     /// <summary>The text for the QR code.</summary>
     public static string Link(string secret, string pcName) =>
-        $"otpauth://totp/{Uri.EscapeDataString("FocusGuard")}:{Uri.EscapeDataString(pcName)}?secret={secret}&issuer=FocusGuard";
+        $"otpauth://totp/{Uri.EscapeDataString("FocusCollie")}:{Uri.EscapeDataString(pcName)}?secret={secret}&issuer=FocusCollie";
 
     /// <summary>Whether it is the code showing now, or the one just before or after in case the clocks differ a little.</summary>
     public static bool IsRight(string? secret, string? code, DateTimeOffset now)

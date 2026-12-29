@@ -32,7 +32,7 @@ internal sealed class RewardsPage : UserControl
         BackColor = Theme.WindowBg;
         Font = Theme.Body;
 
-        var about = Theme.Label("Your child earns extra time by revising. FocusGuard counts the time on the websites you choose, while the page is in front and being used. It can’t see their marks or which work they did.", Theme.Body, Theme.TextSecondary);
+        var about = Theme.Label("Your child earns extra time by revising. FocusCollie counts the time on the websites you choose, while the page is in front and being used. It can’t see their marks or which work they did.", Theme.Body, Theme.TextSecondary);
 
         var words = new TableLayoutPanel { Dock = DockStyle.Fill, AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink, ColumnCount = 1, BackColor = Theme.CardBg, Margin = Padding.Empty };
         words.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));

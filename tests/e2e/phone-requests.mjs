@@ -64,6 +64,9 @@ const now = {
 };
 await page.goto(home);
 await page.waitForSelector('text=Connect to your child');
+// The logo in the header is a picture file; one that can't be decoded shows as nothing at all.
+const logo = await page.locator('.brand img').evaluate(img => img.decode().then(() => img.naturalWidth, () => 0));
+check('The logo in the header can be shown', logo > 0, logo);
 await page.evaluate(async now => {
   const { setPhonePin } = await import('./lock.js');
   await setPhonePin('1234');
@@ -95,7 +98,7 @@ check('Nothing is sent before Allow is pressed', !await last());
 /** The message at the bottom, once it says how long this app is allowed. After 5 seconds, whatever it says by then. */
 async function toastFor(name) {
   const toast = page.locator('#toast');
-  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'attached', timeout: 5000 }).catch(() => {});
+  await toast.filter({ hasText: `${name} allowed until` }).waitFor({ state: 'visible', timeout: 5000 }).catch(() => {});
   return toast.innerText();
 }
 const again = async (...requests) => {
