@@ -1,6 +1,7 @@
 {
   "kind": "ai-sites",
-  "version": 1,
+  "version": 2,
+  "extension": "fiaibinoohbbmdimkibgipocknkjlchc",
   "helpers": [
     { "name": "ChatGPT", "sites": ["chatgpt.com", "chat.openai.com"] },
     { "name": "Claude", "sites": ["claude.ai", "claude.com"] },
