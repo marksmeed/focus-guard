@@ -38,6 +38,8 @@ async function tapOn(words, seconds = 20) {
 const version = Number(shell('getprop ro.build.version.sdk'));
 console.log(`Android ${shell('getprop ro.build.version.release').trim()}, ${/versionName=(\S+)/.exec(shell('dumpsys package com.google.android.webview'))?.[1]}`);
 adb('install', '-r', apk);
+shell('settings put global hide_error_dialogs 1'); // Read when a setting such as dark mode changes.
+shell('cmd uimode night yes; cmd uimode night no');
 const start = (more = '') => shell(`am start -W -n ${APP}/.MainActivity --es relay ${RELAY} ${more}`);
 
 let device, page;
@@ -53,7 +55,12 @@ async function look() {
 const has = async (name, words, seconds = 15) => check(name, await page.getByText(words).first().waitFor({ timeout: seconds * 1000 }).then(() => true, () => false), await page.locator('body').innerText());
 const press = name => page.getByRole('button', { name, exact: true }).first().click();
 const tab = name => page.click(`[data-key=tab-${name}]`);
-const back = async () => { shell('input keyevent KEYCODE_BACK'); await sleep(700); };
+/** On a slow computer Android's own home screen can stop answering, and the box that says so would get the Back. */
+async function clearBox() {
+  const box = /Application Not Responding: (\S+?)[\s}]/.exec(shell('dumpsys window | grep mCurrentFocus || true'))?.[1];
+  if (box && box !== APP) { console.log(`     ${box} wasn’t answering, so its box is closed`); await tapOn(/^Wait$/, 5); await sleep(700); }
+}
+const back = async () => { await clearBox(); shell('input keyevent KEYCODE_BACK'); await sleep(700); };
 const inFront = () => shell('dumpsys activity activities').match(/(topResumedActivity|mResumedActivity|ResumedActivity)[:=].*/)?.[0].includes(APP);
 async function stopAndStart() {
   shell(`am force-stop ${APP}`);
@@ -227,4 +234,6 @@ if (old) {
 }
 const crashes = adb('logcat', '-d', '-b', 'crash');
 check('The app never crashed', !crashes.includes(APP), crashes.slice(-3000));
+const stuck = adb('logcat', '-d', '-s', 'ActivityManager').match(new RegExp(`ANR in ${APP}.*`))?.[0];
+check('and never stopped answering', !stuck, stuck);
 process.exit(bad ? 1 : 0);
