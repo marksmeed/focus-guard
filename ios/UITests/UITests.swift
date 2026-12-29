@@ -112,7 +112,7 @@ final class UITests: XCTestCase {
         type("2468", into: "Type it again")
         picture("9-name")
         press("Connect")
-        if app.webViews.buttons["Just use the PIN"].waitForExistence(timeout: 20) { press("Just use the PIN") }
+        if app.webViews.buttons["Just use the PIN"].waitForExistence(timeout: 5) { press("Just use the PIN") }
         sees("Connected to Sam", within: 30)
         picture("10-connected")
         press("Not now")

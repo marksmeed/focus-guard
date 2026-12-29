@@ -1,8 +1,7 @@
 name: iPhone app
 
 on:
-  push:
-    branches: [claude/project-thread-upsoy5]
+  pull_request:
     paths: ['ios/**', 'phone/**', '.github/workflows/ios.yml']
 
 concurrency:
@@ -25,7 +24,7 @@ jobs:
 
   app:
     runs-on: macos-26
-    timeout-minutes: 40
+    timeout-minutes: 45
     env: { HOMEBREW_NO_AUTO_UPDATE: 1, HOMEBREW_NO_INSTALL_CLEANUP: 1 }
     steps:
       - uses: actions/checkout@v4
@@ -47,13 +46,13 @@ jobs:
       - name: Wait for the simulator
         run: time xcrun simctl bootstatus 'iPhone 17' -b | tail -3
       - name: Test
-        timeout-minutes: 12
+        timeout-minutes: 22
         working-directory: ios
         run: |
           mkdir -p "$RUNNER_TEMP/shots"
           export TEST_RUNNER_SHOTS="$RUNNER_TEMP/shots" TEST_RUNNER_RELAY=http://127.0.0.1:8090/api/relay.php TEST_RUNNER_CODE="$(cat "$RUNNER_TEMP/pc/code")"
           set -o pipefail
-          xcodebuild test-without-building -only-testing:UITests/UITests/test2ConnectToAPc -project FocusCollie.xcodeproj -scheme FocusCollie -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 240 -maximum-test-execution-time-allowance 300 2>&1 | grep --line-buffered -E 'Test Case|error|isn.t on screen|Skipped|SUCCEEDED|FAILED|^ {2,}.*(label|Button|StaticText)| t = .*(Tap|Type|Press|Drag|Swipe|Waiting|Launch|Wait for)'
+          xcodebuild test-without-building -project FocusCollie.xcodeproj -scheme FocusCollie -destination 'platform=iOS Simulator,name=iPhone 17' -derivedDataPath build -resultBundlePath "$RUNNER_TEMP/result.xcresult" -parallel-testing-enabled NO -test-timeouts-enabled YES -default-test-execution-time-allowance 480 -maximum-test-execution-time-allowance 600 2>&1 | grep --line-buffered -E 'Test Case|error|isn.t on screen|Skipped|SUCCEEDED|FAILED|^ {2,}.*(label|Button|StaticText)| t = .*(Tap|Type|Press|Drag|Swipe|Waiting|Launch|Wait for)'
       - name: What the PC and the relay said
         if: failure()
         run: tail -n 40 "$RUNNER_TEMP"/pc/{pc.log,php.log,answers} | cut -c1-600
