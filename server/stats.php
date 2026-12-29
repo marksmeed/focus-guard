@@ -14,9 +14,11 @@ declare(strict_types=1);
 const GITHUB_LIST = 'https://api.github.com/meta';
 const LIST_SECONDS = 72000;       // the list of GitHub's addresses is fetched again after 20 hours
 const SIGNED_IN_SECONDS = 2592000;
+const COUNTING = 2;              // raise it when days are counted differently, so the days still in the logs are counted again
+const SAME_START_SECONDS = 120;  // two checks that put a PC's start this close together came from one start
 const TRIES_EACH = 10;            // wrong passwords an hour from one connection
 const TRIES_ALL = 50;             // and from everyone
-const ROBOTS = '/bot|crawl|spider|slurp|scan|preview|externalhit|curl|wget|python|http-client|okhttp|headless/i';
+const ROBOTS = '/bot|crawl|spider|slurp|scan|preview|externalhit|curl|wget|python|powershell|http-client|okhttp|headless/i';
 
 /** The part of an address that stands for one home: an IPv6 connection has a whole /64 to itself. */
 function home(string $address): ?string {
@@ -80,6 +82,26 @@ function load(string $dir): array {
 }
 
 /**
+ * The fewest PCs that could have made these checks from one connection. When a PC checks its clock it says how long it has
+ * been on. Checks that point to one start are one PC, and two that were on at the same moment are two. A PC that only
+ * starts after another was last heard from could be the same one, so it isn't counted again.
+ * @param array $checks [when it asked, when it was started], both in seconds
+ */
+function fewestPcs(array $checks): int {
+    sort($checks);
+    $starts = [];
+    foreach ($checks as [$at, $start]) {
+        foreach ($starts as &$s) if (abs($s[0] - $start) <= SAME_START_SECONDS) { $s = [$start, $at]; continue 2; }
+        unset($s);
+        $starts[] = [$start, $at];
+    }
+    unset($s);
+    $most = 0;
+    foreach ($starts as [$start]) $most = max($most, count(array_filter($starts, fn($s) => $s[0] <= $start && $s[1] >= $start)));
+    return $most;
+}
+
+/**
  * Adds what the logs hold to the totals. A day is counted again until the logs have gone past it, then left alone, so
  * removed logs never lower it.
  */
@@ -87,12 +109,13 @@ function count_up(array $config, string $dir): array {
     $lock = fopen("$dir/lock", 'c');
     flock($lock, LOCK_EX);
     $totals = load($dir);
+    $again = ($totals['counting'] ?? 1) < COUNTING;
     $github = githubRanges($dir, $config['github'] ?? GITHUB_LIST);
     // Part of a Setup file isn't a download, and a paused one arrives in pieces. Versions differ a little in size.
     $whole = is_file($config['setup']) ? 0.8 * filesize($config['setup']) : INF;
-    $from = $totals['upto'] ? date('Y-m-d', $totals['upto']) : '';
+    $from = $totals['upto'] && !$again ? date('Y-m-d', $totals['upto']) : '';
     $upto = $totals['upto'];
-    $homes = $bytes = $seen = [];
+    $homes = $bytes = $seen = $checks = [];
     foreach (glob($config['logs']) ?: [] as $file) {
         $log = gzopen($file, 'r');
         if (!$log) throw new RuntimeException("Could not read $file");
@@ -103,14 +126,18 @@ function count_up(array $config, string $dir): array {
             if (!$time) continue;
             $day = date('Y-m-d', $time->getTimestamp());
             $upto = max($upto, $time->getTimestamp());
+            $home = home($address);
+            $app = (bool)preg_match('~^FocusGuard/\d~', $agent);
+            // The PCs in use are counted over 30 days, so these are read from older days too.
+            if ($home !== null && $app && $method === 'HEAD' && $github !== null && preg_match('~\?t=(\d{1,12})$~D', $path, $on) && !inRanges($address, $github))
+                $checks[$home][] = [$time->getTimestamp(), $time->getTimestamp() - intdiv((int)$on[1], 1000)];
             if ($day < $from) continue;
             $seen[$day] = true;
-            $home = home($address);
             if ($home === null || (int)$status >= 400) continue;
             $path = strtok($path, '?');
-            if (preg_match('~^FocusGuard/\d~', $agent)) {
+            if ($app) {
                 if ($github !== null && !inRanges($address, $github) && (str_starts_with($path, '/updates/') || $path === '/api/relay.php')) $homes[$day][$home] = true;
-            } elseif ($method === 'GET' && preg_match('~^/download/FocusGuard-Setup[\w.-]*\.exe$~D', $path) && !preg_match(ROBOTS, $agent)) {
+            } elseif ($method === 'GET' && preg_match('~^/download/FocusGuard-Setup[\w.-]*\.exe$~D', $path) && !preg_match(ROBOTS, $agent) && !($github !== null && inRanges($address, $github))) {
                 $bytes[$day][$home] = ($bytes[$day][$home] ?? 0) + (int)$size;
             }
         }
@@ -118,16 +145,24 @@ function count_up(array $config, string $dir): array {
     }
     foreach (array_keys($seen) as $day) {
         // Around the end of a month one day is in two logs, and the first may have gone. So a count only goes up.
-        $old = $totals['days'][$day] ?? ['homes' => null, 'downloads' => 0];
+        $old = ($again ? null : $totals['days'][$day] ?? null) ?? ['homes' => null, 'downloads' => 0];
         $totals['days'][$day] = [
             'homes' => $github === null ? $old['homes'] : max($old['homes'] ?? 0, count($homes[$day] ?? [])),
             'downloads' => max($old['downloads'], count(array_filter($bytes[$day] ?? [], fn($b) => $b >= $whole))),
+            'pcs' => $github === null ? $old['pcs'] ?? null : max($old['pcs'] ?? 0, pcsSince($checks, strtotime($day), strtotime("$day +1 day"))),
         ];
     }
+    if ($github !== null) $totals['pcs'] = [7 => pcsSince($checks, $upto - 7 * 86400, $upto + 1), 30 => pcsSince($checks, $upto - 30 * 86400, $upto + 1)];
+    $totals['counting'] = COUNTING;
     ksort($totals['days']);
     $totals['upto'] = $upto;
     save("$dir/totals.json", $totals);
     return $totals;
+}
+
+/** @param array $checks For each home, as fewestPcs takes them. */
+function pcsSince(array $checks, int $from, int $to): int {
+    return array_sum(array_map(fn($home) => fewestPcs(array_filter($home, fn($c) => $c[0] >= $from && $c[0] < $to)), $checks));
 }
 
 /** PCs with a phone connected that have been in touch in the last day, week and 30 days. */
@@ -198,20 +233,22 @@ function numbers(array $config, string $dir): string {
     $html = '<h1>FocusGuard in numbers</h1><p class="muted">' . ($upto ? 'Counted up to ' . date('H:i \o\n j F Y', $upto) . '. The hosting adds to its logs once a day.' : '') . '</p>';
     foreach ($warn as $w) $html .= "<p class=\"card warn\">$w</p>";
     $html .= '<div class="tiles">'
+        . '<div class="card">PCs using it<strong>' . $show($totals['pcs'][7] ?? null) . '</strong><span class="muted">at least, in the last 7 days' . (isset($totals['pcs'][30]) ? '. ' . $show($totals['pcs'][30]) . ' in 30 days' : '') . '</span></div>'
         . '<div class="card">Homes using it<strong>' . $show($homes ? max($homes) : null) . '</strong><span class="muted">on the busiest of the last 7 days' . ($latest === null ? '' : '. ' . $show($latest) . ' on ' . date('j F', strtotime((string)array_key_last($full)))) . '</span></div>'
         . '<div class="card">Setup downloads<strong>' . $show(array_sum(array_column($days, 'downloads'))) . '</strong><span class="muted">' . ($days ? 'since ' . date('j F Y', strtotime((string)array_key_first($days))) . '. ' . $show(array_sum(array_column($since(7), 'downloads'))) . ' in the last 7 days' : '') . '</span></div>'
         . '<div class="card">PCs with a phone<strong>' . $show($phones[7] ?? null) . '</strong><span class="muted">' . ($phones ? "in touch in the last 7 days. {$phones[1]} in the last day, {$phones[30]} in 30 days" : '') . '</span></div></div>';
     if ($days) {
-        $html .= '<div class="card"><h2>Day by day</h2><table><thead><tr><th>Day</th><th>Homes</th><th>Downloads</th></tr></thead><tbody>';
+        $html .= '<div class="card"><h2>Day by day</h2><table><thead><tr><th>Day</th><th>PCs</th><th>Homes</th><th>Downloads</th></tr></thead><tbody>';
         foreach (array_reverse(array_slice($days, -30, null, true), true) as $day => $d)
-            $html .= '<tr><td>' . date('D j M', strtotime($day)) . (isset($full[$day]) ? '' : ' <span class="muted">so far</span>') . '</td><td>' . $show($d['homes']) . '</td><td>' . $show($d['downloads']) . '</td></tr>';
+            $html .= '<tr><td>' . date('D j M', strtotime($day)) . (isset($full[$day]) ? '' : ' <span class="muted">so far</span>') . '</td><td>' . $show($d['pcs'] ?? null) . '</td><td>' . $show($d['homes']) . '</td><td>' . $show($d['downloads']) . '</td></tr>';
         $html .= '</tbody></table></div>';
     }
     return $html . '<div class="card"><h2>What is counted</h2><ul class="muted">'
+        . '<li><b>PCs</b>: worked out from how long each PC says it has been on when it checks its clock. Two PCs in one home are only told apart if both were on at the same time, so there can be more. A PC that moves to another connection counts again.</li>'
         . '<li><b>Homes</b>: internet connections that a PC with FocusGuard used that day. Two PCs in one home count once, and a laptop used in two places counts twice.</li>'
         . '<li><b>Downloads</b>: whole copies of Setup, once a day for each connection. Search engines and other robots are left out where they say what they are. PCs updating themselves aren’t included.</li>'
         . '<li><b>PCs with a phone</b>: an exact count, but only of families who use the phone app.</li>'
-        . '<li>Your own PCs and downloads are included. GitHub’s test computers aren’t counted as homes.</li></ul></div>';
+        . '<li>Your own PCs and downloads are included. GitHub’s test computers are left out.</li></ul></div>';
 }
 
 function web(array $config, string $dir): void {
@@ -254,6 +291,7 @@ function setup(string $dir): void {
 date_default_timezone_set('Europe/London');
 $dir = getenv('FG_STATS_DIR') ?: __DIR__;
 if (PHP_SAPI === 'cli') {
+    if (realpath($_SERVER['SCRIPT_FILENAME']) !== __FILE__) return; // stats-test.php uses the functions.
     $what = $argv[1] ?? '';
     if ($what === 'setup') { setup($dir); exit; }
     if ($what !== 'count') { fwrite(STDERR, "Usage: php stats.php setup|count\n"); exit(2); }
