@@ -40,6 +40,15 @@ console.log(`Android ${shell('getprop ro.build.version.release').trim()}, ${/ver
 adb('install', '-r', apk);
 shell('settings put global hide_error_dialogs 1'); // Read when a setting such as dark mode changes.
 shell('cmd uimode night yes; cmd uimode night no');
+// About a minute after an emulator's first start, Google Play services starts itself again, and Android then closes every app that uses
+// a part of it, as this one does for fonts (Android's own page viewer asks for them). So that is waited for.
+if (version >= 33) {
+  const google = () => shell('pidof com.google.android.gms.persistent || true').trim();
+  const first = await until(google, 60);
+  const again = await until(() => { const now = google(); return now && now !== first; }, 100);
+  console.log(`     Google Play services ${again ? 'started again' : 'didn’t start again'}`);
+  await sleep(3000);
+}
 const start = (more = '') => shell(`am start -W -n ${APP}/.MainActivity --es relay ${RELAY} ${more}`);
 
 let device, page;
