@@ -43,7 +43,10 @@ const start = (more = '') => shell(`am start -W -n ${APP}/.MainActivity --es rel
 let device, page;
 async function look() {
   device ??= (await _android.devices())[0];
-  page = await (await device.webView({ pkg: APP }, { timeout: 60_000 })).page();
+  // Not the one from before the app was stopped, which can be listed for a moment longer.
+  const view = await until(() => device.webViews().find(v => v.pkg() === APP && v.pid() === Number(shell(`pidof ${APP} || true`))), 60);
+  if (!view) throw new Error('The app shows no page');
+  page = await view.page();
   page.setDefaultTimeout(15_000);
   page.on('pageerror', e => check('No error on the page', false, e.message));
 }
