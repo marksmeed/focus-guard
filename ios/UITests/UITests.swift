@@ -42,13 +42,13 @@ final class UITests: XCTestCase {
         button.tap()
     }
 
-    /// Scrolls until something isn't behind the bar at the bottom or above the top.
+    /// Scrolls until something isn't behind the bar at the bottom, the keyboard or the clock. Drags above the keyboard, which would type.
     private func reach(_ thing: XCUIElement) {
         let middle = app.frame.midY
         for _ in 0..<8 where !thing.isHittable {
             let up = thing.frame.midY > middle
-            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.65 : 0.35))
-            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.4 : 0.6)))
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.5 : 0.25))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.25 : 0.5)))
         }
     }
 
@@ -110,15 +110,16 @@ final class UITests: XCTestCase {
         sees("Name this phone")
         type("2468", into: "Phone PIN (4")
         type("2468", into: "Type it again")
+        picture("9-name")
         press("Connect")
         if app.webViews.buttons["Just use the PIN"].waitForExistence(timeout: 20) { press("Just use the PIN") }
         sees("Connected to Sam", within: 30)
-        picture("9-connected")
+        picture("10-connected")
         press("Not now")
         sees("online")
         press("Homework mode")
         sees("Homework mode until", within: 30)
-        picture("10-real-pc")
+        picture("11-real-pc")
         press("Apps")
         sees("Audacity", within: 30)
 
