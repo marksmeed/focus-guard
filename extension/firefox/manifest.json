@@ -1,9 +1,9 @@
 {
   "manifest_version": 2,
-  "name": "FocusGuard website rules",
-  "version": "1.0.0",
-  "description": "Makes the website rules a parent has set in FocusGuard, the free Windows app, work in Firefox. It does nothing without FocusGuard.",
-  "homepage_url": "https://focusguard.uk",
+  "name": "FocusCollie website rules",
+  "version": "1.0.1",
+  "description": "Makes the website rules a parent has set in FocusCollie, the free Windows app, work in Firefox. It does nothing without FocusCollie.",
+  "homepage_url": "https://focuscollie.uk",
   "browser_specific_settings": {
     "gecko": {
       "id": "websites@focusguard.uk",
