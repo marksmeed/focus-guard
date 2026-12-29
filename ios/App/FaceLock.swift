@@ -1,4 +1,5 @@
 import LocalAuthentication
+import UIKit
 
 /// Face ID or Touch ID for the app lock. Unlike in a browser, the iPhone's passcode doesn't count, because a child may know it.
 /// Someone who knows it can also add their own face, so that turns this off until the phone PIN has been typed.
@@ -25,6 +26,9 @@ final class FaceLock {
         context.localizedFallbackTitle = "" // No "Enter Password".
         asking = context
         defer { if asking === context { asking = nil } }
+        // The page asks as soon as it is on screen again, a little before iOS lets an app ask.
+        for _ in 0..<20 where UIApplication.shared.applicationState != .active { try? await Task.sleep(nanoseconds: 100_000_000) }
+        guard asking === context else { return false }
         return (try? await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason)) ?? false
     }
 
