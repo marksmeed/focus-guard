@@ -1,6 +1,6 @@
 {
   "kind": "known-programs",
-  "version": 9,
+  "version": 10,
   "makers": [
     {"folder": "Microsoft\\EdgeUpdate\\", "companies": ["Microsoft Corporation"], "details": ["Edge Update"]},
     {"folder": "Microsoft\\Edge\\Application\\", "companies": ["Microsoft Corporation"], "details": ["PWA Identity Proxy Host"]},
@@ -141,6 +141,7 @@
     {"name": "DTS:X Ultra", "what": "Controls the sound effects on this PC.", "suggest": "open", "packages": ["DTSInc.DTSXUltra_t5j2fzbtdg37r"], "source": "https://apps.microsoft.com/detail/9n0h1m8j1308"},
     {"name": "DTS Audio Processing", "what": "Improves the sound on this PC.", "suggest": "open", "packages": ["DTSInc.DTSAudioProcessing_t5j2fzbtdg37r"], "source": "https://apps.microsoft.com/detail/9p2klrftzqhq"},
     {"name": "HP Wolf Security", "what": "HP’s protection against viruses and unsafe attachments.", "suggest": "open", "companies": ["HP Inc", "Bromium, Inc."], "details": ["HP Wolf", "HP Sure Click", "HP Sure Sense"], "source": "https://www.hp.com/us-en/shop/tech-takes/all-about-hp-wolf-security-for-pc-and-printer-protection"},
+    {"name": "HP Bing pop-ups", "what": "Shows adverts for the Bing search engine. It comes with HP’s support software.", "suggest": "block", "companies": ["HP Inc"], "folder": "HP\\HP Support Framework\\Resources\\BingPopup\\", "source": "https://windowsreport.com/hp-support-assistant-promotes-bing-with-persistent-windows-11-pop-ups/"},
     {"name": "HP Support Assistant", "what": "Finds and fixes problems on an HP PC.", "suggest": "open", "companies": ["HP Inc"], "details": ["HP Support Assistant"], "packages": ["AD2F1837.HPSupportAssistant_v10z8vjag6ke6"], "source": "https://www.hp.com/gb-en/shop/tech-takes/what-is-hp-support-assistant"},
     {"name": "HP System Event Utility", "what": "Makes the special keys on an HP laptop work.", "suggest": "open", "companies": ["HP Inc"], "details": ["HP System Event"], "source": "https://ftp.hp.com/pub/softpaq/sp101501-102000/sp101543.html"},
     {"name": "HP System Information", "what": "Makes the special keys on an HP laptop work.", "suggest": "open", "packages": ["AD2F1837.HPSystemInformation_v10z8vjag6ke6"], "source": "https://apps.microsoft.com/detail/9mtklt3pwwn1"},

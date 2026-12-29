@@ -40,6 +40,14 @@ public class ProgramGuideTests
     }
 
     [Theory]
+    [InlineData(@"C:\Program Files (x86)\HP\HP Support Framework\Resources\BingPopup\BingPopup.exe", "HP Inc.", Advice.Block)]
+    [InlineData(@"C:\Program Files\HP\HP Support Framework\Resources\BingPopup\BingPopup.exe", "HP Inc.", Advice.Block)]
+    [InlineData(@"C:\Program Files (x86)\HP\HP Support Framework\Resources\BingPopup\BingPopup.exe", "Somebody Else Ltd", Advice.YouChoose)]
+    [InlineData(@"C:\Program Files (x86)\HP\HP Support Framework\HPSF.exe", "HP Inc.", Advice.LeaveOpen)]
+    public void HpsAdvertsAreSuggestedBlockedAndItsSupportAppIsNot(string path, string company, Advice advice) =>
+        Assert.Equal(advice, Explain(path, null, company, "HP Support Assistant").Advice);
+
+    [Theory]
     [InlineData(null)]
     [InlineData("Somebody Else Ltd")]
     public void ANameAloneIsNotEnough(string? company)
