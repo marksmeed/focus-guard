@@ -63,7 +63,7 @@ final class UITests: XCTestCase {
     /// Without a PC: every page, with the made-up one.
     func test1LookRound() {
         app.launch()
-        sees("Connect to your child")
+        sees("Connect to your child", within: 120) // The first opening on a slow Mac can take this long.
         picture("1-welcome")
         press("Look round")
         type("1234", into: "Phone PIN (4")

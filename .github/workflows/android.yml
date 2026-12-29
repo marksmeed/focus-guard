@@ -62,19 +62,23 @@ jobs:
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
           sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+          export ANDROID_AVD_HOME="$HOME/.android/avd" # Otherwise the two tools below look in different places on GitHub.
+          mkdir -p "$ANDROID_AVD_HOME"
           tools="$ANDROID_HOME/cmdline-tools/latest/bin"
           image='system-images;android-${{ matrix.android }};google_apis;x86_64'
           yes | "$tools/sdkmanager" --install emulator platform-tools "$image" > /dev/null
           echo no | "$tools/avdmanager" create avd --name phone --package "$image" --device pixel_6
           echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back emulated -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+          sleep 15
+          pgrep -f 'avd phone' > /dev/null || { cat "$RUNNER_TEMP/emulator.log"; exit 1; }
       - name: Start a relay and a pretend PC
         env: { PC_DB: 'mysql:host=127.0.0.1;dbname=fg' }
         run: ios/Tests/pc.sh "$RUNNER_TEMP/pc"
       - name: Wait for the emulator
         timeout-minutes: 8
         run: |
-          adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done'
+          timeout 420 adb wait-for-device shell 'while [ -z "$(getprop sys.boot_completed)" ]; do sleep 1; done' || { tail -n 40 "$RUNNER_TEMP/emulator.log"; adb devices; exit 1; }
           for name in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $name 0; done
           adb shell input keyevent 82
       - name: Test
@@ -86,7 +90,7 @@ jobs:
       - name: What the phone, the PC and the relay said
         if: failure()
         run: |
-          adb logcat -d | grep -iE 'focuscollie|AndroidRuntime|chromium|GCM|C2DM' | tail -n 120 | cut -c1-400
+          timeout 30 adb logcat -d | grep -iE 'focuscollie|AndroidRuntime|chromium|GCM|C2DM' | tail -n 120 | cut -c1-400
           tail -n 40 "$RUNNER_TEMP"/pc/{pc.log,php.log,answers} | cut -c1-600
           tail -n 20 "$RUNNER_TEMP/emulator.log"
       # Drawn small, for reading where artifacts can't be downloaded.
