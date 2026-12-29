@@ -98,6 +98,7 @@ jobs:
         if: always()
         run: |
           cd "$RUNNER_TEMP/shots" || exit 0
+          command -v convert > /dev/null || sudo apt-get install -y -qq imagemagick > /dev/null
           for file in *.png; do
             [ -f "$file" ] || continue
             convert "$file" -resize x1400 -quality 60 "${file%.png}.jpg"
