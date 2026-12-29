@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact FocusCollie</title>
+<meta name="description" content="Send me a question, a problem or an idea about FocusCollie, and I will reply by email.">
+<link rel="canonical" href="https://focuscollie.uk/contact.html">
+<meta property="og:title" content="Contact FocusCollie">
+<meta property="og:description" content="Send me a question, a problem or an idea about FocusCollie, and I will reply by email.">
+<meta property="og:url" content="https://focuscollie.uk/contact.html">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0F766E">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/style.css?v=49995923">
+<script src="/assets/site.js?v=6da6c21e" defer></script>
+<script src="/assets/analytics.js?v=508b6a13" data-id="G-CB1BY5JHX7"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M32 3C41 3 50 5.5 57 9V30C57 45.5 46.5 55.5 32 61C17.5 55.5 7 45.5 7 30V9C14 5.5 23 3 32 3Z" fill="#fff" stroke="#0F766E" stroke-width="3.5" stroke-linejoin="round"/><path d="M21.5 21L22.5 11.5Q16.5 11.5 11.5 18.5Q15.5 19.5 18.5 23Z" fill="#0F766E"/><path d="M42.5 21L41.5 11.5Q47.5 11.5 52.5 18.5Q48.5 19.5 45.5 23Z" fill="#0F766E"/><path d="M22.5 11.5Q17.5 12.5 13.5 17.6Q17 16.8 20.2 17.8Z M41.5 11.5Q46.5 12.5 50.5 17.6Q47 16.8 43.8 17.8Z" fill="#134E4A" opacity=".45"/><path d="M20.5 18.5Q32 13.5 43.5 18.5Q48.5 25 47 31L48.5 34.5L45 35Q42 41 37 46H27Q22 41 19 35L15.5 34.5L17 31Q15.5 25 20.5 18.5Z" fill="#0F766E"/><path d="M30.6 18.4Q32 18 33.4 18.4L34.6 31.5Q41.5 33.5 41.5 40Q40.5 47.5 32 48.5Q23.5 47.5 22.5 40Q22.5 33.5 29.4 31.5Z" fill="#fff"/><circle cx="25.2" cy="27.3" r="2.3" fill="#fff"/><circle cx="38.8" cy="27.3" r="2.3" fill="#fff"/><circle cx="25.5" cy="27.6" r="1.15" fill="#134E4A"/><circle cx="38.5" cy="27.6" r="1.15" fill="#134E4A"/><path d="M29 37.3C29 35.9 35 35.9 35 37.3C35 38.8 33.4 40.3 32 40.3C30.6 40.3 29 38.8 29 37.3Z" fill="#0F766E"/><path d="M32 40.3V42M28.3 42.4C30 44.2 34 44.2 35.7 42.4" fill="none" stroke="#0F766E" stroke-width="1.5" stroke-linecap="round"/></svg>FocusCollie</a>
+<button class="nav-toggle" aria-controls="nav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<nav class="nav" id="nav" aria-label="Main"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/ideas.html">Ideas</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a class="btn btn-primary" href="/download.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download free</a></nav>
+</div></header>
+<main id="main">
+
+<div class="page-head"><div class="wrap"><h1>Contact me</h1><p>If you have a question, a problem or an idea, please send me a message and I will reply by email.</p></div></div>
+<section><div class="wrap narrow">
+    <form id="contact-form" action="/api/contact.php" method="post">
+      <div class="field"><label for="name">Name (optional)</label><input id="name" name="name" maxlength="100" autocomplete="name"></div>
+      <div class="field"><label for="email">Your email</label><input id="email" name="email" type="email" required maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">I will only use this to reply to you.</p></div>
+      <div class="field"><label for="topic">What is it about?</label><select id="topic" name="topic"><option value="help">Help with FocusCollie</option><option value="idea">An idea</option><option value="other">Something else</option></select></div>
+      <div class="field"><label for="message">Your message</label><textarea id="message" name="message" required maxlength="5000" rows="7"></textarea></div>
+      <input type="hidden" name="v" id="app-version">
+      <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+      <button class="btn btn-primary btn-wide" type="submit">Send message</button>
+      <p class="form-msg" role="status"></p>
+    </form>
+</div></section>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<div class="top"><a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M32 3C41 3 50 5.5 57 9V30C57 45.5 46.5 55.5 32 61C17.5 55.5 7 45.5 7 30V9C14 5.5 23 3 32 3Z" fill="#fff" stroke="#CCEDE9" stroke-width="3.5" stroke-linejoin="round"/><path d="M21.5 21L22.5 11.5Q16.5 11.5 11.5 18.5Q15.5 19.5 18.5 23Z" fill="#0F766E"/><path d="M42.5 21L41.5 11.5Q47.5 11.5 52.5 18.5Q48.5 19.5 45.5 23Z" fill="#0F766E"/><path d="M22.5 11.5Q17.5 12.5 13.5 17.6Q17 16.8 20.2 17.8Z M41.5 11.5Q46.5 12.5 50.5 17.6Q47 16.8 43.8 17.8Z" fill="#134E4A" opacity=".45"/><path d="M20.5 18.5Q32 13.5 43.5 18.5Q48.5 25 47 31L48.5 34.5L45 35Q42 41 37 46H27Q22 41 19 35L15.5 34.5L17 31Q15.5 25 20.5 18.5Z" fill="#0F766E"/><path d="M30.6 18.4Q32 18 33.4 18.4L34.6 31.5Q41.5 33.5 41.5 40Q40.5 47.5 32 48.5Q23.5 47.5 22.5 40Q22.5 33.5 29.4 31.5Z" fill="#fff"/><circle cx="25.2" cy="27.3" r="2.3" fill="#fff"/><circle cx="38.8" cy="27.3" r="2.3" fill="#fff"/><circle cx="25.5" cy="27.6" r="1.15" fill="#134E4A"/><circle cx="38.5" cy="27.6" r="1.15" fill="#134E4A"/><path d="M29 37.3C29 35.9 35 35.9 35 37.3C35 38.8 33.4 40.3 32 40.3C30.6 40.3 29 38.8 29 37.3Z" fill="#0F766E"/><path d="M32 40.3V42M28.3 42.4C30 44.2 34 44.2 35.7 42.4" fill="none" stroke="#0F766E" stroke-width="1.5" stroke-linecap="round"/></svg>FocusCollie</a>
+<nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/contact.html">Contact</a><a href="/donate.html">Support FocusCollie</a></nav></div>
+<div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="/contact.html">Contact me</a></div>
+<p class="legal">© 2026 Mark Smeed. FocusCollie is open source, and you are welcome to use it under the GPL-3.0 licence. <a href="/copyright.html">More about copyright</a></p>
+</div></footer>
+</body>
+</html>

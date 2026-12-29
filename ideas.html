@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ideas for FocusCollie</title>
+<meta name="description" content="Suggest something that would make FocusCollie more useful for your family, and see what I am working on and what has been added so far.">
+<link rel="canonical" href="https://focuscollie.uk/ideas.html">
+<meta property="og:title" content="Ideas for FocusCollie">
+<meta property="og:description" content="Suggest something that would make FocusCollie more useful for your family, and see what I am working on and what has been added so far.">
+<meta property="og:url" content="https://focuscollie.uk/ideas.html">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#0F766E">
+<link rel="icon" href="/assets/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/assets/style.css?v=49995923">
+<script src="/assets/site.js?v=6da6c21e" defer></script>
+<script src="/assets/analytics.js?v=508b6a13" data-id="G-CB1BY5JHX7"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="site-header"><div class="wrap">
+<a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M32 3C41 3 50 5.5 57 9V30C57 45.5 46.5 55.5 32 61C17.5 55.5 7 45.5 7 30V9C14 5.5 23 3 32 3Z" fill="#fff" stroke="#0F766E" stroke-width="3.5" stroke-linejoin="round"/><path d="M21.5 21L22.5 11.5Q16.5 11.5 11.5 18.5Q15.5 19.5 18.5 23Z" fill="#0F766E"/><path d="M42.5 21L41.5 11.5Q47.5 11.5 52.5 18.5Q48.5 19.5 45.5 23Z" fill="#0F766E"/><path d="M22.5 11.5Q17.5 12.5 13.5 17.6Q17 16.8 20.2 17.8Z M41.5 11.5Q46.5 12.5 50.5 17.6Q47 16.8 43.8 17.8Z" fill="#134E4A" opacity=".45"/><path d="M20.5 18.5Q32 13.5 43.5 18.5Q48.5 25 47 31L48.5 34.5L45 35Q42 41 37 46H27Q22 41 19 35L15.5 34.5L17 31Q15.5 25 20.5 18.5Z" fill="#0F766E"/><path d="M30.6 18.4Q32 18 33.4 18.4L34.6 31.5Q41.5 33.5 41.5 40Q40.5 47.5 32 48.5Q23.5 47.5 22.5 40Q22.5 33.5 29.4 31.5Z" fill="#fff"/><circle cx="25.2" cy="27.3" r="2.3" fill="#fff"/><circle cx="38.8" cy="27.3" r="2.3" fill="#fff"/><circle cx="25.5" cy="27.6" r="1.15" fill="#134E4A"/><circle cx="38.5" cy="27.6" r="1.15" fill="#134E4A"/><path d="M29 37.3C29 35.9 35 35.9 35 37.3C35 38.8 33.4 40.3 32 40.3C30.6 40.3 29 38.8 29 37.3Z" fill="#0F766E"/><path d="M32 40.3V42M28.3 42.4C30 44.2 34 44.2 35.7 42.4" fill="none" stroke="#0F766E" stroke-width="1.5" stroke-linecap="round"/></svg>FocusCollie</a>
+<button class="nav-toggle" aria-controls="nav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 24 24" fill="none" stroke="#0F766E" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+<nav class="nav" id="nav" aria-label="Main"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/ideas.html" aria-current=page>Ideas</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a class="btn btn-primary" href="/download.html"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>Download free</a></nav>
+</div></header>
+<main id="main">
+
+<div class="page-head with-art"><div class="wrap"><div><h1>Ideas for FocusCollie</h1><p>If something would make FocusCollie more useful for your family, I would love to hear about it.</p></div><img class="head-art small-art" src="/assets/img/ideas-bulb.webp" width="360" height="364" alt=""></div></div>
+<section><div class="wrap cards two">
+  <div class="ideas-col">
+    <h2>Share an idea</h2>
+    <form id="idea-form" action="/api/idea.php" method="post">
+      <div class="field"><label for="idea">Your idea</label><input id="idea" name="idea" required maxlength="200" placeholder="For example, a weekly summary by email"></div>
+      <div class="field"><label for="why">How would it help?</label><textarea id="why" name="why" maxlength="2000" placeholder="How would this help your family?"></textarea></div>
+      <div class="field"><label for="email">Email (optional)</label><input id="email" name="email" type="email" maxlength="200" autocomplete="email" placeholder="you@example.com" aria-describedby="email-hint"><p class="hint" id="email-hint">Only if you’d like a reply.</p></div>
+      <div class="hp" aria-hidden="true"><label for="website">Leave this empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div>
+      <button class="btn btn-primary btn-wide" type="submit">Send idea</button>
+      <p class="form-msg" role="status"></p>
+    </form>
+  </div>
+  <div class="ideas-col">
+    <h2>What am I working on now?</h2>
+    <ul class="idea-notes"><li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><p><strong>Google results without AI answers</strong><span>A Chrome extension that takes the AI answers out of Google searches, which FocusCollie will be able to switch on for you.</span></p></li><li><span class="icon"><svg viewBox="0 0 24 24" fill="none" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg></span><p><strong>A digitally signed installer</strong><span>This tells Windows who made FocusCollie.</span></p></li></ul>
+    <h2>What has been added so far?</h2>
+    <p class="muted">All of these are in FocusCollie now. If yours isn’t here, please do send it to me.</p>
+    <ul class="idea-notes done"><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>A group for AI helpers</strong><span>ChatGPT, Gemini, Copilot and others are off in homework mode unless you allow them.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>A parent app for your phone</strong><span>You can answer requests for more time from an iPhone or Android phone.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>Website rules in Chrome, Edge and Brave</strong><span>There are ready-made groups too, such as gambling and social media.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>Homework mode that starts by itself</strong><span>You choose the times, and what still works during them.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>Daily limits, with a different one at weekends</strong><span>The limit is shared by a whole group, such as Games.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>Hours the account can be used</strong><span>Your child’s account is locked outside the hours you set.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>Suggestions for each program</strong><span>FocusCollie learns about the PC first, then says what each program does and what you might do with it.</span></p></li><li><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg><p><strong>A warning that shows over games</strong><span>Your child can see the time left before a game closes.</span></p></li></ul>
+  </div>
+</div></section>
+
+</main>
+<footer class="site-footer"><div class="wrap">
+<div class="top"><a class="brand" href="/"><svg aria-hidden="true" viewBox="0 0 64 64"><path d="M32 3C41 3 50 5.5 57 9V30C57 45.5 46.5 55.5 32 61C17.5 55.5 7 45.5 7 30V9C14 5.5 23 3 32 3Z" fill="#fff" stroke="#CCEDE9" stroke-width="3.5" stroke-linejoin="round"/><path d="M21.5 21L22.5 11.5Q16.5 11.5 11.5 18.5Q15.5 19.5 18.5 23Z" fill="#0F766E"/><path d="M42.5 21L41.5 11.5Q47.5 11.5 52.5 18.5Q48.5 19.5 45.5 23Z" fill="#0F766E"/><path d="M22.5 11.5Q17.5 12.5 13.5 17.6Q17 16.8 20.2 17.8Z M41.5 11.5Q46.5 12.5 50.5 17.6Q47 16.8 43.8 17.8Z" fill="#134E4A" opacity=".45"/><path d="M20.5 18.5Q32 13.5 43.5 18.5Q48.5 25 47 31L48.5 34.5L45 35Q42 41 37 46H27Q22 41 19 35L15.5 34.5L17 31Q15.5 25 20.5 18.5Z" fill="#0F766E"/><path d="M30.6 18.4Q32 18 33.4 18.4L34.6 31.5Q41.5 33.5 41.5 40Q40.5 47.5 32 48.5Q23.5 47.5 22.5 40Q22.5 33.5 29.4 31.5Z" fill="#fff"/><circle cx="25.2" cy="27.3" r="2.3" fill="#fff"/><circle cx="38.8" cy="27.3" r="2.3" fill="#fff"/><circle cx="25.5" cy="27.6" r="1.15" fill="#134E4A"/><circle cx="38.5" cy="27.6" r="1.15" fill="#134E4A"/><path d="M29 37.3C29 35.9 35 35.9 35 37.3C35 38.8 33.4 40.3 32 40.3C30.6 40.3 29 38.8 29 37.3Z" fill="#0F766E"/><path d="M32 40.3V42M28.3 42.4C30 44.2 34 44.2 35.7 42.4" fill="none" stroke="#0F766E" stroke-width="1.5" stroke-linecap="round"/></svg>FocusCollie</a>
+<nav aria-label="Footer"><a href="/how-it-works.html">How it works</a><a href="/parent-app.html">Parent app</a><a href="/privacy.html">Privacy</a><a href="/help.html">Help</a><a href="/ideas.html">Ideas</a><a href="/contact.html">Contact</a><a href="/donate.html">Support FocusCollie</a></nav></div>
+<div class="bottom"><span>Made by a parent in the UK. Free forever.</span><a href="/contact.html">Contact me</a></div>
+<p class="legal">© 2026 Mark Smeed. FocusCollie is open source, and you are welcome to use it under the GPL-3.0 licence. <a href="/copyright.html">More about copyright</a></p>
+</div></footer>
+</body>
+</html>
