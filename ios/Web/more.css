@@ -1,0 +1,6 @@
+
+/* Only in the iPhone app: buttons and headings can't be selected or dragged, as in other apps. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+input, textarea, .report { -webkit-user-select: text; user-select: text; }
+.setup > .quiet a, .small-print a { color: var(--accent-dark); }
+.setup > .secondary + .quiet { margin-top: 1rem; }

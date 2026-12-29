@@ -15,6 +15,7 @@ const LOCK_AFTER = 60_000; // out of sight for this long
 const UNLISTED = '*unlisted*';
 
 const { iPhone, installed, look, colours, iconFile } = window.device; // from manifest.js
+const { app } = window.device; // Only in the iPhone app from the App Store: what it does itself (ios/Web/manifest.js).
 
 let pcs = [];
 let pc = null;            // the PC on screen
@@ -284,7 +285,7 @@ function badge() {
   (count ? navigator.setAppBadge?.(count) : navigator.clearAppBadge?.())?.catch(() => {});
 }
 
-async function dropped(target) {
+async function dropped(target, quietly = false) {
   if (!pcs.includes(target)) return;
   const name = pcName(target);
   pcs = pcs.filter(p => p !== target);
@@ -298,7 +299,7 @@ async function dropped(target) {
     closeSheet();
     show(pc ? 'home' : 'welcome');
   } else refresh();
-  toast(words, true);
+  if (!quietly) toast(words, true);
 }
 
 // ---------- Alerts ----------
@@ -554,6 +555,11 @@ function home() {
 
   return [
     title('Home'),
+    pc.madeUp && h('section', { class: 'card warn' }, h('h2', {}, 'This PC is made up'), h('p', {}, 'Press anything you like. Nothing real changes.'),
+      h('button', { class: 'secondary', 'data-key': 'real', onclick: busy(async () => {
+        await dropped(pc, true);
+        show(pc ? 'home' : 'welcome');
+      }) }, 'Stop looking round')),
     h('p', { class: 'pc' }, icon('pc'), h('span', {}, `${pcName()} · `, online() ? h('b', { class: 'ok' }, 'online') : settling() && reachable ? 'checking…' : h('b', { class: 'off' }, pc.seenAt ? `offline since ${day(pc.seenAt) === 'Today' ? '' : day(pc.seenAt) + ' '}${time(pc.seenAt)}` : 'offline'))),
     asks(pc) > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
@@ -1289,6 +1295,7 @@ function settings() {
         show(pc ? 'home' : 'welcome');
       }) }, `Disconnect from ${pcName()}`)),
     h('p', { class: 'quiet small-print' }, `FocusCollie ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
+    privacy(),
   ];
 }
 
@@ -1485,7 +1492,7 @@ function pinWays() {
 // ---------- App lock ----------
 
 const FACE = iPhone ? 'Face ID or Touch ID' : 'fingerprint or face';
-const FACE_NOTE = 'This also accepts the phone’s own passcode. Anyone who knows that can open FocusCollie and allow apps, so only use this if your child doesn’t know it.';
+const FACE_NOTE = app?.faceNote ?? 'This also accepts the phone’s own passcode. Anyone who knows that can open FocusCollie and allow apps, so only use this if your child doesn’t know it.';
 
 /** Covers the app until the phone PIN or Face ID opens it. What was on screen is still there underneath. */
 function lockApp() {
@@ -1536,8 +1543,9 @@ function lockApp() {
 
 function sayFaceDropped() {
   faceDropped = false;
-  sheet(`Unlocking with ${FACE} is off`, [h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusCollie. The phone PIN is now the only way in.'),
-    h('p', { class: 'quiet' }, 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')], () => { if (!locked) toldFaceGone().catch(e => console.warn(e)); });
+  sheet(`Unlocking with ${FACE} is off`, [app ? h('p', {}, 'A face or fingerprint was added or removed on this iPhone, so FocusCollie needs your phone PIN. If that wasn’t you, check Face ID in the iPhone’s Settings.')
+    : h('p', {}, 'The phone’s own passcode works in its place, so anyone who knows that could have opened FocusCollie. The phone PIN is now the only way in.'),
+    h('p', { class: 'quiet' }, app ? 'You can turn it on again in Settings here.' : 'If your child doesn’t know the passcode, you can turn it on again in Settings.'), h('button', { class: 'primary', onclick: closeSheet }, 'OK')], () => { if (!locked) toldFaceGone().catch(e => console.warn(e)); });
 }
 
 function forgotten(cover, open) {
@@ -1645,7 +1653,19 @@ function welcome() {
   page(title('Connect to your child’s PC'),
     steps('On the PC, right-click the FocusCollie shield by the clock and choose Parent.', 'Open Phones and press Connect a phone.', 'Scan the code it shows with this phone.'),
     h('button', { class: 'primary', onclick: () => scan() }, icon('camera'), 'Scan the code'),
+    app && [h('button', { class: 'secondary', onclick: busy(lookRound) }, 'Look round with a made-up PC'),
+      h('p', { class: 'quiet' }, 'FocusCollie needs its free program on your child’s Windows PC. You can get it from ', h('a', { href: 'https://focuscollie.uk/', target: '_blank', rel: 'noopener' }, 'focuscollie.uk'), '.'), privacy()],
     installPrompt && h('button', { class: 'secondary', onclick: async () => { installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; welcome(); } }, 'Add to Home screen'));
+}
+
+const privacy = () => app && h('p', { class: 'small-print' }, h('a', { href: 'https://focuscollie.uk/privacy.html', target: '_blank', rel: 'noopener' }, 'How FocusCollie treats your privacy'));
+
+/** Every screen, with nothing real behind it, for someone who hasn't set up a PC yet. */
+async function lookRound() {
+  pcs.push(await app.madeUp());
+  pick(pcs[0]);
+  show('home');
+  wake();
 }
 
 /** iPhone keeps a Home Screen app's data apart from Safari's, so the app has to be added before it is connected. */
@@ -1683,6 +1703,7 @@ function chooseIcon(code) {
 }
 
 async function scan() {
+  if (app) { await scanInApp(); return; }
   const say = h('p', { class: 'quiet', role: 'status' }, 'Point the camera at the code on the PC.');
   const video = h('video', { class: 'camera', playsinline: true, 'aria-label': 'Camera' });
   video.muted = true;
@@ -1723,6 +1744,14 @@ async function scan() {
     }
     await new Promise(r => setTimeout(r, 150));
   }
+}
+
+/** The iPhone app has a scanner of its own, over this page. */
+async function scanInApp() {
+  const value = await app.scan();
+  if (value === null) return; // They closed it.
+  const code = readCode(value);
+  if (code) nameIt(code); else toast('That isn’t a FocusCollie code. Scan the one on the PC’s Phones page.', true);
 }
 
 let reader;
