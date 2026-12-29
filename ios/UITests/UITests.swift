@@ -7,6 +7,13 @@ final class UITests: XCTestCase {
     override func setUp() {
         continueAfterFailure = false
         app = XCUIApplication()
+        app.launchArguments = ["-installed", "NO"] // Link.swift then clears what an earlier test left, as for a new install.
+    }
+
+    private func openAgain() {
+        app.terminate()
+        app.launchArguments = []
+        app.launch()
     }
 
     private func setting(_ name: String) -> String? { ProcessInfo.processInfo.environment[name].flatMap { $0.isEmpty ? nil : $0 } }
@@ -31,12 +38,24 @@ final class UITests: XCTestCase {
         let kinds = [XCUIElement.ElementType.button, .switch, .toggle].map { NSNumber(value: $0.rawValue) }
         let button = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "elementType IN %@ AND label \(exactly ? "==" : "BEGINSWITH") %@", kinds, label)).firstMatch
         if !button.waitForExistence(timeout: 15) { picture("failed"); XCTFail("No button \(label):\n\(app.debugDescription.prefix(6000))", file: file, line: line) }
+        reach(button)
         button.tap()
+    }
+
+    /// Scrolls until something isn't behind the bar at the bottom or above the top.
+    private func reach(_ thing: XCUIElement) {
+        let middle = app.frame.midY
+        for _ in 0..<8 where !thing.isHittable {
+            let up = thing.frame.midY > middle
+            let from = app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.65 : 0.35))
+            from.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.03, dy: up ? 0.4 : 0.6)))
+        }
     }
 
     private func type(_ text: String, into label: String, file: StaticString = #filePath, line: UInt = #line) {
         let field = app.webViews.descendants(matching: .any).matching(NSPredicate(format: "(elementType == %d OR elementType == %d) AND label BEGINSWITH %@", XCUIElement.ElementType.textField.rawValue, XCUIElement.ElementType.secureTextField.rawValue, label)).firstMatch
         if !field.waitForExistence(timeout: 15) { picture("failed"); XCTFail("No box \(label):\n\(app.debugDescription.prefix(6000))", file: file, line: line) }
+        reach(field)
         field.tap()
         field.typeText(text)
     }
@@ -72,8 +91,7 @@ final class UITests: XCTestCase {
         sees("Alerts on this phone")
         picture("7-settings")
 
-        app.terminate()
-        app.launch()
+        openAgain()
         sees("FocusCollie is locked")
         picture("8-locked")
         type("1234", into: "Phone PIN")
@@ -105,8 +123,7 @@ final class UITests: XCTestCase {
         sees("Audacity", within: 30)
 
         // Its keys and what the PC sent are still there.
-        app.terminate()
-        app.launch()
+        openAgain()
         type("2468", into: "Phone PIN")
         press("Unlock")
         sees("Homework mode")
