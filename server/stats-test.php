@@ -105,6 +105,19 @@ array_map('unlink', glob("$dir/logs/*"));
 $totals['days'][$yesterday]['homes'] = 4;
 file_put_contents("$dir/totals.json", json_encode($totals));
 
+// The day's email.
+$noon = strtotime('today 12:00');
+[$subject, $body] = summary([
+    'upto' => $noon, 'pcs' => [7 => 3, 30 => 4], 'told' => ['pcs' => 2, 'phones' => 3],
+    'days' => [date('Y-m-d', strtotime('-2 days')) => ['homes' => 2, 'downloads' => 0, 'pcs' => 2], $yesterday => ['homes' => 1, 'downloads' => 4, 'pcs' => 2], $today => ['homes' => 1, 'downloads' => 1, 'pcs' => 1]],
+], [1 => 1, 7 => 3, 30 => 3]);
+check('email subject', 'FocusCollie: about 3 PCs this week', $subject);
+foreach (['PCs using it, roughly: 3 (up 1)', 'PCs with a phone: 3 (no change)', 'PCs, roughly: 2 (no change)', 'Homes: 1 (down 1)', 'Downloads: 4 (up 4)', ': 5'] as $words) check("email: $words", true, str_contains($body, "$words\r\n"));
+check('email: no warning', false, str_contains($body, 'are old'));
+[$subject, $body] = summary(['upto' => $noon - 4 * 86400, 'days' => [$today => ['homes' => null, 'downloads' => 0]]], [1 => 0, 7 => 0, 30 => 0]);
+check('email: an old log is said', true, str_contains($body, 'are old'));
+check('email: and what isn’t known', true, str_contains($body, 'Homes: not known'));
+
 // The page.
 file_put_contents("$dir/index.php", '<?php require ' . var_export(__DIR__ . '/stats.php', true) . ';');
 $port = random_int(20000, 40000);

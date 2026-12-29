@@ -8,6 +8,7 @@
 // an address of your own: <?php require '/home/<user>/fg-stats/stats.php';
 //   php stats.php setup     makes config.php; reads the page's password from standard input
 //   php stats.php count     brings the totals up to date; run it once a day, because cPanel removes last month's logs
+//   php stats.php count you@example.com     and then emails a short summary there
 
 declare(strict_types=1);
 
@@ -175,6 +176,32 @@ function connected(array $config): array {
     return $counts;
 }
 
+/** The day's email: its subject and words. The last whole day in the logs, against the day before it. */
+function summary(array $totals, array $phones): array {
+    $midday = $totals['upto'];
+    $day = date('Y-m-d', strtotime(date('Y-m-d', $midday) . ' -1 day'));
+    $before = date('Y-m-d', strtotime("$day -1 day"));
+    $change = fn(?int $now, ?int $then) => $now === null || $then === null ? '' : ($now === $then ? ' (no change)' : ' (' . ($now > $then ? 'up ' : 'down ') . abs($now - $then) . ')');
+    $row = fn(string $name) => ($totals['days'][$day][$name] ?? 'not known') . $change($totals['days'][$day][$name] ?? null, $totals['days'][$before][$name] ?? null);
+    $told = $totals['told'] ?? [];
+    $pcs = $totals['pcs'][7] ?? null;
+    $lines = [
+        'In the last 7 days',
+        'PCs using it, roughly: ' . ($pcs ?? 'not known') . $change($pcs, $told['pcs'] ?? null),
+        "PCs with a phone: {$phones[7]}" . $change($phones[7], $told['phones'] ?? null),
+        '',
+        date('l j F', strtotime($day)) . ', and the change from the day before',
+        'PCs, roughly: ' . $row('pcs'),
+        'Homes: ' . $row('homes'),
+        'Downloads: ' . $row('downloads'),
+        '',
+        'Downloads since ' . date('j F Y', strtotime((string)array_key_first($totals['days']))) . ': ' . array_sum(array_column($totals['days'], 'downloads')),
+        'Our own tests are left out. A download can be a person or a robot that doesn’t say so.',
+    ];
+    if (time() - $midday > 2 * 86400) array_unshift($lines, 'The hosting’s log hasn’t been brought up to date since ' . date('j F', $midday) . ', so these numbers are old.', '');
+    return ['FocusCollie: ' . ($pcs === null ? 'the day’s numbers' : "about $pcs " . ($pcs === 1 ? 'PC' : 'PCs') . ' this week'), implode("\r\n", $lines) . "\r\n"];
+}
+
 function signature(array $config, int $until): string { return hash_hmac('sha256', "stats|$until|{$config['password']}", $config['key']); }
 
 function signedIn(array $config): bool {
@@ -297,7 +324,16 @@ if (PHP_SAPI === 'cli') {
     if ($what !== 'count') { fwrite(STDERR, "Usage: php stats.php setup|count\n"); exit(2); }
     $config = require "$dir/config.php";
     $totals = count_up($config, $dir);
-    echo date('Y-m-d H:i'), ' counted up to ', date('Y-m-d H:i', $totals['upto']), ', PCs with a phone in 1, 7 and 30 days: ', implode(', ', connected($config)), "\n";
+    $phones = connected($config);
+    echo date('Y-m-d H:i'), ' counted up to ', date('Y-m-d H:i', $totals['upto']), ', PCs with a phone in 1, 7 and 30 days: ', implode(', ', $phones), "\n";
+    if (isset($argv[2])) {
+        [$subject, $body] = summary($totals, $phones);
+        $headers = "From: FocusCollie numbers <noreply@focusguard.uk>\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64";
+        if (!mail($argv[2], '=?UTF-8?B?' . base64_encode($subject) . '?=', chunk_split(base64_encode($body)), $headers, '-fnoreply@focusguard.uk')) { echo "The summary could not be sent\n"; exit(1); }
+        $totals['told'] = ['pcs' => $totals['pcs'][7] ?? null, 'phones' => $phones[7]];
+        save("$dir/totals.json", $totals);
+        echo "Summary sent\n";
+    }
     exit;
 }
 web(require "$dir/config.php", $dir);
