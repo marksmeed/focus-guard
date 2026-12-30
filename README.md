@@ -238,7 +238,7 @@ the alert when a PC goes quiet. `server/relay-test.php` checks the relay against
 
 ## Counting users and downloads
 
-`server/stats.php` is a private page for whoever runs the server. It shows roughly how many homes use FocusGuard, how often Setup
+`server/stats.php` is a private page for whoever runs the server. It shows roughly how many homes and PCs use FocusGuard, how often Setup
 is downloaded and how many PCs have a phone connected. It counts from the hosting's own access logs and saves only a total for each
 day. The top of the file says how to put it on a server, and `php server/stats-test.php` checks it.
 

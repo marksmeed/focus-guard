@@ -54,7 +54,8 @@ logs('focusguard.uk-ssl_log-Dec-2026.gz',
     line('192.0.2.2', $yesterday, '/api/relay.php', $app, 300, 200, 'POST'),
     line('2001:db8:1:2::a', $yesterday, '/updates/latest.json', $app), line('2001:db8:1:2::b', $yesterday, '/updates/latest.json', $app),
     line('192.0.2.3', $yesterday, '/updates/latest.json', $browser), line('192.0.2.4', $yesterday, '/updates/missing.json', $app, 500, 404),
-    line('20.65.1.1', $yesterday, '/updates/latest.json', $app), line('2a01:111:f::1', $yesterday, '/updates/latest.json', $app),
+    line('20.65.1.1', $yesterday, '/updates/latest.json', $app), line('20.65.1.1', $yesterday, $setup, $browser, $size),
+    line('192.0.2.12', $yesterday, $setup, 'Mozilla/5.0 (Windows NT 10.0; Microsoft Windows 10.0.26100; en-US) PowerShell/7.4.6', $size), line('2a01:111:f::1', $yesterday, '/updates/latest.json', $app),
     line('192.0.2.5', $yesterday, $setup, $browser, $size), line('192.0.2.5', $yesterday, $setup, $browser, $size),
     line('192.0.2.6', $yesterday, '/download/FocusGuard-Setup-0.7.5.exe', $browser, 500000, 206), line('192.0.2.6', $yesterday, '/download/FocusGuard-Setup-0.7.5.exe', $browser, 490000, 206),
     line('192.0.2.7', $yesterday, $setup, $browser, 1000), line('192.0.2.8', $yesterday, $setup, 'Mozilla/5.0 (compatible; GPTBot/1.2)', $size),
@@ -79,6 +80,43 @@ logs('focusguard.uk-ssl_log-Jan-2027.gz', line('192.0.2.11', $today, $setup, $br
 $days = run();
 check('a removed log takes nothing away', [4, 3], [$days[$yesterday]['homes'] ?? null, $days[$yesterday]['downloads'] ?? null]);
 check('and part of a day never lowers it', [1, 1], [$days[$today]['homes'] ?? null, $days[$today]['downloads'] ?? null]);
+
+// PCs, told apart by how long each says it has been on.
+require __DIR__ . '/stats.php';
+$h = 3600;
+check('one PC all day', 1, fewestPcs([[$h, 0], [7 * $h, 20], [13 * $h, 45]]));
+check('two on at once', 2, fewestPcs([[$h, 0], [2 * $h, $h + 600], [7 * $h, 0]]));
+check('one that was restarted, or two that took turns', 1, fewestPcs([[$h, 0], [3 * $h, 2 * $h]]));
+check('none', 0, fewestPcs([]));
+file_put_contents("$dir/meta.json", json_encode(['actions' => ['20.64.0.0/15']]));
+unlink("$dir/github.json");
+$noon = strtotime("$yesterday 12:00");
+$head = fn(string $address, int $at, int $on) => "$address - - [" . date('d/M/Y:H:i:s O', $at) . "] \"HEAD /updates/latest.json?t=" . $on * 1000 . " HTTP/1.1\" 200 0 \"-\" \"$app\"\n";
+logs('focusguard.uk-ssl_log-Feb-2027.gz', $head('192.0.2.1', $noon, 7200), $head('192.0.2.1', $noon + 60, 600), $head('192.0.2.2', $noon, 100), $head('20.65.1.1', $noon, 100));
+$totals = json_decode((string)file_get_contents("$dir/totals.json"), true);
+$totals['counting'] = 1; // As if this file had just been updated.
+$totals['days'][$yesterday]['downloads'] = 9;
+file_put_contents("$dir/totals.json", json_encode($totals));
+check('PCs that day, without test computers', 3, run()[$yesterday]['pcs'] ?? null);
+$totals = json_decode((string)file_get_contents("$dir/totals.json"), true);
+check('PCs in 7 and 30 days', [7 => 3, 30 => 3], $totals['pcs']);
+check('days still in the logs are counted again after a change', 0, $totals['days'][$yesterday]['downloads']);
+array_map('unlink', glob("$dir/logs/*"));
+$totals['days'][$yesterday]['homes'] = 4;
+file_put_contents("$dir/totals.json", json_encode($totals));
+
+// The day's email.
+$noon = strtotime('today 12:00');
+[$subject, $body] = summary([
+    'upto' => $noon, 'pcs' => [7 => 3, 30 => 4], 'told' => ['pcs' => 2, 'phones' => 3],
+    'days' => [date('Y-m-d', strtotime('-2 days')) => ['homes' => 2, 'downloads' => 0, 'pcs' => 2], $yesterday => ['homes' => 1, 'downloads' => 4, 'pcs' => 2], $today => ['homes' => 1, 'downloads' => 1, 'pcs' => 1]],
+], [1 => 1, 7 => 3, 30 => 3]);
+check('email subject', 'FocusCollie: about 3 PCs this week', $subject);
+foreach (['PCs using it, roughly: 3 (up 1)', 'PCs with a phone: 3 (no change)', 'PCs, roughly: 2 (no change)', 'Homes: 1 (down 1)', 'Downloads: 4 (up 4)', ': 5'] as $words) check("email: $words", true, str_contains($body, "$words\r\n"));
+check('email: no warning', false, str_contains($body, 'are old'));
+[$subject, $body] = summary(['upto' => $noon - 4 * 86400, 'days' => [$today => ['homes' => null, 'downloads' => 0]]], [1 => 0, 7 => 0, 30 => 0]);
+check('email: an old log is said', true, str_contains($body, 'are old'));
+check('email: and what isn’t known', true, str_contains($body, 'Homes: not known'));
 
 // The page.
 file_put_contents("$dir/index.php", '<?php require ' . var_export(__DIR__ . '/stats.php', true) . ';');
