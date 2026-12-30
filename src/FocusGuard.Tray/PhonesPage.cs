@@ -106,7 +106,7 @@ internal sealed class PhonesPage : UserControl
         var shown = _phones is { Count: > 0 } && _offer is null; // The code needs the room.
         _shareText.Text = with.Count == 0
             ? "Does your child use more than one PC? Connect your phone to each of them, then open Settings in the phone app to give them all the same rules."
-            : $"This PC has the same rules as {Names(with)}. Changes made here wait for a parent’s yes on the phone before the other {(with.Count == 1 ? "PC gets" : "PCs get")} them. Daily limits count separately on each PC.";
+            : $"This PC has the same rules as {Names(with)}. Changes made here wait for a parent’s yes on the phone.";
         _stopSharing.Visible = with.Count > 0;
         _shareCard.Visible = shown;
         _layout.RowStyles[3].Height = shown ? LogicalToDeviceUnits(118) : 0;
