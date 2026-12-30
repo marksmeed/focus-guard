@@ -93,13 +93,82 @@ public sealed class SharedRulesTests
     }
 
     [Fact]
-    public void A_website_in_a_group_this_PC_does_not_have_is_blocked()
+    public void Rules_for_a_group_this_PC_does_not_have_are_refused_without_it()
     {
         var (from, music) = AppGroups.Save(Fresh(), new AppGroup { Name = "Music" });
-        from = SiteRules.Set(from, "example.com", Group.Scheduled, music);
-        var rule = SiteRules.Find(Take(Fresh(), from, SharedRules.Websites), "example.com")!;
-        Assert.Equal((Group.Blocked, null), (rule.Group, rule.GroupId));
-        Assert.Equal(music, SiteRules.Find(Take(Fresh(), from), "example.com")!.GroupId);
+        from = SiteRules.Set(from, "example.com", Group.Scheduled, music) with { Rewards = new() { On = true, Sites = new() { "go4schools.com" }, GroupId = music } };
+        Assert.Throws<ArgumentException>(() => Take(Fresh(), from, SharedRules.Websites));
+        Assert.Throws<ArgumentException>(() => Take(Fresh(), from, SharedRules.RevisionRewards));
+        var after = Take(Fresh(), from);
+        Assert.Equal(music, SiteRules.Find(after, "example.com")!.GroupId);
+        Assert.True(after.Rewards!.On);
+    }
+
+    [Fact]
+    public void What_names_a_group_that_is_gone_is_sent_as_it_works()
+    {
+        var from = Fresh() with { SiteLists = new() { new(SiteListGroups.All[0].Id, Group.Scheduled, "gone") }, Rewards = new() { On = true, Sites = new() { "go4schools.com" }, GroupId = "gone" } };
+        var after = Take(Fresh(), from);
+        Assert.Equal(Group.Blocked, after.SiteLists.Single(l => l.Id == SiteListGroups.All[0].Id).Group);
+        Assert.False(after.Rewards!.On);
+        Assert.Equal(SharedRules.Fingerprints(from), SharedRules.Fingerprints(after));
+    }
+
+    [Fact]
+    public void Time_used_today_goes_with_a_group_whose_id_changes()
+    {
+        AppGroup Group(string id, string name) => new() { Id = id, Name = name, DailyLimitMinutes = 60, Schedule = new() };
+        var before = Fresh() with { Groups = new() { Group("a", "Music"), Group("b", "Games"), Group("c", "Gone") } };
+        var after = Take(before, Fresh() with { Groups = new() { Group("b", "Music"), Group("z", "games") } }, SharedRules.Groups);
+        var state = new LimiterState
+        {
+            Usage = new() { Day = "2026-12-30", Seconds = new() { ["a"] = 100, ["b"] = 3000, ["c"] = 7, [Rewards.UsageKey] = 5 } },
+            OpenTime = new() { new() { Day = "2026-12-29", Seconds = new() { ["b"] = 40 } } },
+            Overrides = new() { new() { Kind = OverrideKind.UnlockItem, RuleId = "group:b" }, new() { Kind = OverrideKind.FreeTime } },
+        };
+        var next = SharedRules.Carry(state, before, after);
+        Assert.Equal(new() { ["b"] = 100, ["z"] = 3000, ["c"] = 7, [Rewards.UsageKey] = 5 }, next.Usage.Seconds);
+        Assert.Equal(40, next.OpenTime[0].Seconds["z"]);
+        Assert.Equal("group:z", next.Overrides[0].RuleId);
+        Assert.Same(state, SharedRules.Carry(state, before, before));
+        // Two groups that become one.
+        before = Fresh() with { Groups = new() { Group("a", "Music"), Group("b", "music ") } };
+        Assert.Equal(3100, SharedRules.Carry(state, before, before with { Groups = new() { Group("n", "Music") } }).Usage.Seconds["n"]);
+    }
+
+    /// <summary>A new field changes every fingerprint, and rules from an older PC would quietly give it its default.</summary>
+    [Fact]
+    public void Format_is_raised_when_a_shared_record_changes()
+    {
+        var seen = new SortedDictionary<string, string>(StringComparer.Ordinal);
+        void Add(Type type)
+        {
+            type = Nullable.GetUnderlyingType(type) ?? type;
+            if (type.IsGenericType) { foreach (var of in type.GetGenericArguments()) Add(of); return; }
+            if (type.Assembly != typeof(SharedRules).Assembly || seen.ContainsKey(type.Name)) return;
+            if (type.IsEnum) { seen[type.Name] = string.Join(" ", Enum.GetNames(type)); return; }
+            var fields = type.GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance)
+                .Where(p => p.GetCustomAttributes(typeof(System.Text.Json.Serialization.JsonIgnoreAttribute), true).Length == 0).ToList();
+            seen[type.Name] = string.Join(" ", fields.Select(p => p.Name).Order(StringComparer.Ordinal));
+            foreach (var field in fields) Add(field.PropertyType);
+        }
+        foreach (var type in new[] { typeof(AppGroup), typeof(SharedRules).GetNestedType("SitesPart", System.Reflection.BindingFlags.NonPublic)!, typeof(SiteLimit), typeof(RewardPlan), typeof(PcHours), typeof(HomeworkTimes), typeof(SpecialDay) }) Add(type);
+        // If this fails: raise SharedRules.Format and FORMAT in phone/rules.js, show the new field there, then change this.
+        var shape = $"{SharedRules.Format}\n" + string.Join("\n", seen.Select(s => $"{s.Key}: {s.Value}"));
+        Assert.Equal("""
+            1
+            AppGroup: AllowInHomework AlwaysAllowed DailyLimitMinutes Id Name Schedule WeekendLimitMinutes
+            Group: Always Scheduled Blocked
+            HomeworkTimes: On Schedule
+            PcHours: On Schedule
+            RewardPlan: Automatic EarnMinutes GroupId MaxMinutesADay On RewardMinutes Sites
+            ScheduleWindow: Days End Start
+            SiteEntry: AllowInHomework AutoSorted Domains Group GroupId Id Name
+            SiteLimit: DailyLimitMinutes Name Site WeekendLimitMinutes
+            SiteListChoice: AllowInHomework Group GroupId Id
+            SitesPart: BrowserGamesOff Edition Lists NoAiAnswers On OtherBrowsersBlocked SafeSearch Sites Unsorted
+            SpecialDay: From Id Name To
+            """.ReplaceLineEndings("\n"), shape);
     }
 
     [Fact]
@@ -168,6 +237,11 @@ public sealed class SharedRulesTests
         // New websites came with an update.
         var older = settled with { SitesEdition = 0, Seen = new(settled.Seen) { ["websites"] = "other" } };
         Assert.Empty(SharedRules.Look(older, config, Now).Changed);
+        // An update changed how they are written down.
+        older = settled with { Format = 0, Seen = settled.Seen.ToDictionary(s => s.Key, _ => "other") };
+        var settledAgain = SharedRules.Look(older, config, Now);
+        Assert.Null(settledAgain.ToTell);
+        Assert.Same(settledAgain, SharedRules.Look(settledAgain, config, Now));
     }
 
     [Fact]

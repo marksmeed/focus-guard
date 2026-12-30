@@ -1,7 +1,8 @@
 // The FocusGuard phone app: screens and actions. Pairing and encryption are in link.js.
 
-import { alertKey, decode, encode, forget, leave, loadAlerts, loadPcs, openLine, pair, poll, readCode, send } from './link.js';
+import { alertKey, decode, encode, forget, leave, loadAlerts, loadPcs, openLine, pair, poll, randomId, readCode, savePc, send } from './link.js';
 import { canUseFace, checkFace, checkPhonePin, clearLock, dropOldFace, faceOn, forgetPinTyped, hasLock, loadLock, pinJustTyped, setPhonePin, stopAskingFace, toldFaceGone, turnOffFace, turnOnFace } from './lock.js';
+import { canPack, differences, fit, newest, pack, understood } from './rules.js';
 
 const OFFLINE_AFTER = 100_000; // the PC checks in at least every 30 seconds while the app is open
 const SETTLE = 6000; // how long the PC gets to answer after the app is opened
@@ -133,8 +134,37 @@ function say(message, bad = false, keep = bad ? 7000 : 3500) {
 
 // ---------- Commands ----------
 
-/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why, with toast). */
+/** The same, and for what PCs with the same rules have in common, tells those as well. */
 async function tell(command, done, target = pc, toast = say) {
+  const others = sharers(target);
+  const same = others.length ? forAll(command, target) : null;
+  const result = await tellOne(command, done, target, toast);
+  if (!result || !same) return result;
+  const [on, off] = [[], []];
+  await Promise.all(others.map(async p => {
+    if (!online(p)) await check(p);
+    // One that is off doesn't get it later: free time for this evening isn't for another one.
+    (online(p) && await tellOne(same, null, p, () => {}) ? on : off).push(pcName(p));
+  }));
+  if (!done) return result;
+  const words = typeof done === 'function' ? done(target.data.now) : done;
+  toast(`${words}${on.length ? ` ${both(on)} too.` : ''}${off.length ? ` Not on ${both(off)}, which didn’t answer.` : ''}`.trim(), false, off.length ? 7000 : 3500);
+  return result;
+}
+
+const SHARED = ['setWebsites', 'setOtherBrowsers', 'setSiteGroup', 'removeSite', 'setSiteDefault', 'clearOverrides'];
+/** The part of a command that is for every PC with the same rules, or null. Apps are different on each PC. */
+function forAll(command, target) {
+  if (SHARED.includes(command.do)) return command;
+  if (command.do !== 'startOverride') return null;
+  if (command.kind !== 'UnlockItem') return command;
+  const sites = new Set(target.data.rules?.parts?.websites.sites.map(s => s.id));
+  const rules = (command.rules ?? [command.rule]).filter(id => id === '*pc*' || id.startsWith('site:') || sites.has(id));
+  return rules.length ? { ...command, rule: rules[0], rules, notRules: undefined } : null;
+}
+
+/** Sends a command and waits for the PC's answer. Returns the result, or null when it didn't work (and says why, with toast). */
+async function tellOne(command, done, target = pc, toast = say) {
   for (let tries = 0; tries < 4 && !online(target); tries++) { // It may only be that it hasn't been asked lately.
     if (tries) await new Promise(resolve => setTimeout(resolve, 1000));
     if (!pcs.includes(target)) return null;
@@ -151,7 +181,7 @@ async function tell(command, done, target = pc, toast = say) {
     return null;
   }
   if (!wasOnline) {
-    toast(`${pcName(target)} is offline. This happens if it comes back in the next 10 minutes.`);
+    toast(command.do === 'useRules' ? `${pcName(target)} is off. It gets these rules when it’s next on.` : `${pcName(target)} is offline. This happens if it comes back in the next 10 minutes.`);
     return null;
   }
   toast('Sending…');
@@ -266,7 +296,8 @@ async function check(target) {
   if (report?.id) { waiting.get(`report ${report.id}`)?.done(report); waiting.delete(`report ${report.id}`); }
   const preview = target.data.preview;
   if (preview?.id) { waiting.get(`preview ${preview.id}`)?.done(preview); waiting.delete(`preview ${preview.id}`); }
-  if ((target === pc && changed.length) || before !== look()) refresh();
+  if (changed.includes('rules') && target.queued && target.queued.v !== target.v.rules) { delete target.queued; await savePc(target); } // It was on, so it has had them.
+  if ((target === pc && changed.length) || (changed.includes('rules') && sharers().includes(target)) || before !== look()) refresh();
   if (changed.includes('now')) { badge(); keepAlerts(target); }
 }
 let hiddenAt = 0;
@@ -558,6 +589,7 @@ function home() {
     asks(pc) > 0 && h('button', { class: 'ask', 'data-key': 'ask', onclick: () => show('requests') }, icon('chat'),
       h('span', {}, asks(pc) > 1 ? `${asks(pc)} requests` : questions(pc)[0] ? `Allow ${questions(pc)[0].site}?` : askedFor(askGroups()[0])), icon('chevron', 'end')),
     elsewhere(),
+    rulesDiffer(),
     forgotPin(s),
     accountAsk(s),
     accountReset(s),
@@ -573,7 +605,7 @@ function home() {
       : running && h('button', { class: 'small', 'data-key': 'end', onclick: busy(() => tell({ do: 'clearOverrides' }, s.mode === 'FreeTime' && s.homeworkTimes?.until ? `Homework mode until ${endTime(s.homeworkTimes.until)}.` : 'Back to normal rules.')) }, 'End now')),
     h('section', {}, h('h2', {}, 'Quick controls'), h('div', { class: 'actions' },
       action('free', 'unlock', 'Allow everything', s.enabled && s.mode === 'FreeTime', busy(async () => {
-        if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${pcName()} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
+        if (await sure('Allow everything?', `${s.seriousBlocked ? 'Every app, and every website except blocked groups such as gambling,' : 'Every app and website'} will work on ${both([pc, ...sharers()].map(p => pcName(p)))} until ${until(minutes)}.`, 'Allow everything', false)) await start('FreeTime', minutes, undefined, `Everything is allowed until ${until(minutes)}.`);
       })),
       action('homework', 'book', 'Homework mode', s.enabled && s.mode === 'HomeworkMode', busy(() => start('HomeworkMode', minutes, undefined, `Homework mode until ${until(minutes)}.`))),
       action('unlock', 'apps', sitesToo() ? 'Unlock an app or website' : 'Unlock an app', null, chooseUnlock),
@@ -1254,6 +1286,7 @@ function settings() {
       alertsOn() && mine?.alerts && mine.away !== undefined && toggle('away-alerts', 'PC off for 2 days', 'In case it was used while something kept FocusCollie offline. Turn this off for holidays.', mine.away, busy(async () => {
         await tell({ do: 'setAwayAlerts', on: !mine.away }, mine.away ? 'You won’t be told when the PC is off for 2 days.' : 'You’ll be told when the PC hasn’t been heard from for 2 days.');
       }))),
+    shareCard(),
     h('fieldset', { class: 'card' }, h('legend', {}, 'Apps that aren’t on any list'), radio('Blocked', 'Blocked', 'Stricter. New apps wait for you to sort them.'), radio('Always', 'Allowed', 'Only apps you block or set times for are limited.')),
     h('section', { class: 'card' }, h('h2', {}, 'Phones'),
       h('ul', { class: 'rows' }, s.phones.map(p => h('li', {}, icon('phone'), h('span', { class: 'grow' }, p.name, p.you && h('span', { class: 'pill you' }, 'This phone')),
@@ -1290,6 +1323,169 @@ function settings() {
       }) }, `Disconnect from ${pcName()}`)),
     h('p', { class: 'quiet small-print' }, `FocusCollie ${s.version} on ${s.pc}. Messages between this phone and the PC are encrypted, so focusguard.uk can’t read them.`),
   ];
+}
+
+// ---------- One set of rules for several PCs ----------
+
+/** The other PCs that have the same rules as this one, as far as this phone is connected to them. */
+const sharers = (p = pc) => { const set = p?.data.now?.sharing?.set; return set ? pcs.filter(o => o !== p && o.data.now?.sharing?.set === set) : []; };
+/** A PC's rules, or as they will be once it is on and has had what is waiting for it. */
+const rulesOf = p => ({ ...p.data.rules.parts, ...(p.queued && Date.now() < p.queued.until ? p.queued.parts : null) });
+/** What the ready-made groups of websites are called. */
+const listNames = () => Object.fromEntries(pcs.flatMap(p => p.data.sites?.lists ?? []).map(l => [l.site.replace(/^group:/, ''), l.name]));
+const readable = set => set.every(p => understood(p.data.rules));
+/** The parts that aren't the same on all of them. */
+function unlike(set) {
+  const names = listNames();
+  const keys = new Set(set.slice(1).flatMap(p => differences(rulesOf(set[0]), rulesOf(p), names)).map(d => d.key));
+  return [...keys];
+}
+
+function rulesDiffer() {
+  const set = [pc, ...sharers()];
+  if (set.length < 2 || !set.every(p => p.data.rules?.parts) || (readable(set) && !unlike(set).length)) return null;
+  return h('button', { class: 'ask', 'data-key': 'rules-differ', onclick: compareRules }, icon('settings'), h('span', {}, `The rules aren’t the same on ${both(set.map(p => pcName(p)))}`), icon('chevron', 'end'));
+}
+
+/** Shows everything that is different, and uses what the parent chooses for each part. */
+function compareRules(from) {
+  const set = pcs.filter(p => p === pc || sharers().includes(p));
+  const big = set.filter(p => p.data.rules?.tooBig);
+  if (big.length) {
+    sheet('Too many websites', h('p', {}, `${both(big.map(p => pcName(p)))} ${big.length > 1 ? 'have' : 'has'} too many websites on its list for this phone to compare. Remove some there under Rules for websites, then try again.`));
+    return;
+  }
+  if (!readable(set)) {
+    sheet('Update FocusCollie first', h('p', {}, 'These PCs and this phone have different versions of FocusCollie, so this phone can’t show you everything that’s different. Open Settings and tap Check for updates on each PC. Then close this app and open it again.'));
+    return;
+  }
+  const names = listNames();
+  const chosen = new Map(unlike(set).map(key => [key, (set.includes(from) ? from : newest(key, set)) ?? pc]));
+  if (!chosen.size) { toast('The rules are the same on all of them.'); return; }
+  const shown = new Map(set.map(p => [p, { print: JSON.stringify(p.data.rules.parts), now: rulesOf(p), actual: p.data.rules.parts, prints: p.data.rules.prints, v: p.v.rules }]));
+  /** What every PC would have, for the parts that are different. The websites and the extra time go with the groups that were chosen. */
+  const wanted = () => {
+    const groups = shown.get(chosen.get('groups') ?? pc).now.groups;
+    return Object.fromEntries([...chosen].map(([key, source]) => [key, fit(key, shown.get(source).now[key], shown.get(source).now.groups, groups)]));
+  };
+  const body = h('div', { class: 'compare' });
+  const titles = new Map(set.flatMap(p => set.flatMap(o => differences(shown.get(p).now, shown.get(o).now, names))).map(d => [d.key, d.name]));
+  const draw = () => body.replaceChildren(...[...chosen].flatMap(([key, source]) => {
+    // Also the PC they come from: a group that isn't kept changes the websites there.
+    const all = wanted();
+    const parts = set.map(p => [p, differences(shown.get(p).now, { ...shown.get(p).now, ...all }, names).find(d => d.key === key)]).filter(([, d]) => d);
+    const title = titles.get(key);
+    return !title ? [] : [h('section', { class: 'part', 'data-part': key }, h('h3', {}, title),
+      h('fieldset', { class: 'chips' }, h('legend', {}, 'Use the ones from'), set.map(p => h('button', { type: 'button', class: p === source ? 'chip on' : 'chip', 'aria-pressed': String(p === source), 'data-key': `from-${key}-${p.id}`,
+        onclick: () => { chosen.set(key, p); draw(); } }, p.data.now.pc))),
+      parts.map(([p, d]) => [h('p', { class: 'quiet' }, `${d.lines.length} ${d.lines.length === 1 ? 'change' : 'changes'} on ${pcName(p)}`),
+        h('ul', { class: 'changes' }, d.lines.map(l => h('li', {}, h('b', {}, l.name), h('small', {}, `Now ${l.was}`), h('small', {}, `Becomes ${l.becomes}`))))]))];
+  }));
+  draw();
+  sheet('What’s different', [h('p', { class: 'quiet' }, 'Nothing changes until you say so. Choose which PC’s rules to use, then check what changes on the others.'), body,
+    h('button', { class: 'primary', 'data-key': 'use-rules', onclick: busy(async () => {
+      closeSheet();
+      if (!await sure('Use these rules?', `${both(set.map(p => pcName(p)))} will have the same rules.`, 'Use these rules', false)) return;
+      const all = wanted();
+      // The PC asks this too when account hours are set there.
+      const locked = all.hours?.on ? set.filter(p => p.data.rules.locks?.length) : [];
+      for (const p of locked) {
+        if (!await certain('Turn account hours on?', `FocusCollie limits every account on ${pcName(p)} (${p.data.rules.locks.join(', ')}), so outside these times they will all lock, including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone.`, 'Turn on')) return;
+      }
+      await useRules(set, shown, all, locked);
+    }) }, 'Use these rules')]);
+}
+
+/** The relay takes 60,000 characters, once this is sealed. */
+const MOST_RULES = 44_000;
+/** Sends each PC the parts that it hasn't got yet. */
+async function useRules(set, shown, wanted, locked) {
+  const words = [];
+  await Promise.all(set.map(async p => {
+    const { actual, prints, v } = shown.get(p);
+    const all = { ...shown.get(p).now, ...wanted };
+    const parts = Object.fromEntries(Object.keys(actual).filter(key => JSON.stringify(all[key]) !== JSON.stringify(actual[key])).map(key => [key, all[key]]));
+    if (!Object.keys(parts).length) return;
+    const newRules = await pack(parts);
+    if (newRules.length > MOST_RULES) { words.push(`${pcName(p)} can’t get that many websites at once, so nothing changed there.`); return; }
+    const until = Math.round(Date.now() + (p.clock ?? 0)) + 14 * 86_400_000 - 60_000;
+    let problem = null;
+    const result = await tellOne({ do: 'useRules', set: p.data.now.sharing.set, newRules, confirmed: locked.includes(p) || undefined, saw: Object.fromEntries(Object.keys(parts).map(key => [key, prints[key]])), until }, null, p, (text, bad) => { problem = [text, bad]; });
+    if (result) { words.push(`${pcName(p)} has the new rules.`); return; }
+    if (problem && !problem[1]) { p.queued = { v, until, parts }; await savePc(p); } // It is off.
+    words.push(problem?.[0] ?? `No answer from ${pcName(p)} yet.`);
+  }));
+  toast(words.join(' '), false, 7000);
+  refresh();
+}
+
+function shareCard() {
+  const able = pcs.filter(p => p.data.now?.sharing);
+  const sharing = now()?.sharing;
+  if (!sharing || (able.length < 2 && !sharing.set)) return null;
+  const set = [pc, ...sharers()];
+  const missing = (sharing.pcs ?? []).filter(o => !pcs.some(p => p.id === o.id)).map(o => o.name);
+  if (!sharing.set) return h('section', { class: 'card' }, h('h2', {}, 'One set of rules'),
+    h('p', { class: 'quiet' }, 'If your child uses more than one of your PCs, they can all have the same times, homework mode, websites and holidays. You only set them once.'),
+    h('button', { class: 'secondary', 'data-key': 'share', onclick: chooseSharing }, 'Share rules between PCs'));
+  const differ = set.length > 1 && set.every(p => p.data.rules?.parts) && (!readable(set) || unlike(set).length > 0);
+  return h('section', { class: 'card' }, h('h2', {}, 'One set of rules'),
+    h('ul', { class: 'rows' }, set.map(p => h('li', {}, icon('pc'), h('span', { class: 'grow' }, pcName(p)), h('span', { class: 'quiet' }, p.queued ? 'Waiting, PC is off' : differ ? '' : 'Up to date')))),
+    missing.length > 0 && h('p', { class: 'quiet' }, `${both(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} connected to this phone, so it can’t compare the rules there.`),
+    h('p', { class: 'quiet' }, 'Changes you make at a PC wait here for your yes. Each PC keeps its own list of apps, and counts daily limits and revision by itself.'),
+    differ && h('button', { class: 'primary', 'data-key': 'compare', onclick: compareRules }, 'See what’s different'),
+    able.length > 1 && h('button', { class: 'secondary', 'data-key': 'share', onclick: chooseSharing }, 'Choose the PCs'),
+    h('button', { class: 'link danger', 'data-key': 'unshare', onclick: busy(async () => {
+      if (!await certain('Stop sharing rules?', 'Each PC keeps the rules it has now. From then on you set them on each PC.', 'Stop sharing')) return;
+      const failed = [];
+      for (const p of set) if (!await tellOne({ do: 'stopSharing' }, null, p, () => {})) failed.push(pcName(p));
+      if (failed.length) toast(`${both(failed)} didn’t answer. Try again when it’s on.`, true); else toast('Each PC has rules of its own now.');
+      refresh();
+    }) }, 'Stop sharing'));
+}
+
+function chooseSharing() {
+  const able = pcs.filter(p => p.data.now?.sharing);
+  const old = pcs.filter(p => !p.data.now?.sharing);
+  const set = now().sharing.set;
+  const error = h('p', { class: 'error', role: 'alert' });
+  if (!canPack()) { sheet('This phone is too old', h('p', {}, 'Sharing rules needs a newer version of this phone’s browser. On an iPhone that is iOS 16.4 or later.')); return; }
+  sheet('Share rules between PCs', h('form', { onsubmit: async e => {
+    e.preventDefault();
+    const chosen = able.filter(p => e.target.elements[`pc-${p.id}`].checked);
+    const from = able.find(p => p.id === new FormData(e.target).get('from'));
+    if (chosen.length < 2) { error.textContent = 'Choose at least two PCs.'; return; }
+    if (!chosen.includes(from)) { error.textContent = 'Start with the rules from one of the PCs you chose.'; return; }
+    closeSheet();
+    if (!await sure('Share these rules?', `You’ll see what changes on each PC first.`, 'Go on', false)) return;
+    await startSharing(chosen, from, set ?? randomId());
+  } },
+    h('fieldset', { class: 'plain' }, h('legend', {}, 'PCs your child uses'), able.map(p => h('label', { class: 'radio' }, h('input', { type: 'checkbox', name: `pc-${p.id}`, checked: set ? p.data.now.sharing.set === set : child(p) === child() }), h('span', {}, h('b', {}, pcName(p)), h('small', {}, p.data.now.sharing.set && p.data.now.sharing.set !== set ? `Has the same rules as ${both(p.data.now.sharing.pcs.map(o => o.name))} now, which ends` : p.data.now.pc))))),
+    h('fieldset', { class: 'plain' }, h('legend', {}, 'Start with the rules from'), able.map(p => h('label', { class: 'radio' }, h('input', { type: 'radio', name: 'from', value: p.id, checked: p === pc }), h('span', {}, h('b', {}, pcName(p)), h('small', {}, p.data.now.pc))))),
+    old.length > 0 && h('p', { class: 'quiet' }, `${both(old.map(p => pcName(p)))} can join once FocusCollie is updated there.`),
+    h('p', { class: 'quiet' }, 'The PCs need to be on. If you share account hours, they apply to every account FocusCollie limits on each PC.'),
+    error, h('button', { class: 'primary' }, 'Next')));
+}
+
+async function startSharing(chosen, from, set) {
+  toast('Asking the PCs…', false, RESULT_WAIT);
+  for (const p of sharers(from).filter(o => !chosen.includes(o))) await tellOne({ do: 'stopSharing' }, null, p, () => {});
+  for (const p of chosen) {
+    const others = chosen.filter(o => o !== p).map(o => ({ id: o.id, name: o.data.now.pc }));
+    let problem = '';
+    if (await tellOne({ do: 'shareRules', set, pcs: others }, null, p, (text, bad) => { if (bad) problem = text; })) continue;
+    toast(problem || `${pcName(p)} is off. Turn it on, then try again.`, true);
+    return;
+  }
+  // Each PC sends its rules straight after it says yes.
+  for (const end = Date.now() + 20_000; Date.now() < end && !chosen.every(p => p.data.rules?.set === set);) {
+    await Promise.all(chosen.map(check));
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  if (!chosen.every(p => p.data.rules?.set === set)) { toast('The PCs haven’t sent their rules yet. Look here again in a minute.', true); return; }
+  if (!chosen.includes(pc)) pick(from);
+  refresh();
+  compareRules(from);
 }
 
 // ---------- Reports ----------

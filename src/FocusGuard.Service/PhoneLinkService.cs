@@ -276,7 +276,8 @@ public sealed class PhoneLinkService : BackgroundService, IPhoneHost
     public List<ActivityEntry> UnseenChanges(DateTimeOffset now) => _runtime.UnseenChanges(now);
     public Weeks? Weeks(DateTimeOffset now) => _runtime.WeeksFor(now);
     public IpcResponse Execute(IpcRequest request, PhoneSummary phone) => _commands.HandleFromPhone(request, phone);
-    public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, PhoneSummary phone) => _commands.UseRules(parts, saw, phone);
+    public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) => _commands.UseRules(parts, saw, confirmed, phone);
+    public List<string>? LockedByHours => _commands.LockedByHours(cached: true);
     public void SharingChanged(RuleSharing? sharing, PhoneSummary? phone) => _commands.NoteSharing(sharing, phone);
     public Task<string> MakeReportAsync() => Task.Run(() => _runtime.MakeReport(TrustedClock.Now));
     public Task<IpcResponse> SendReportAsync(string report, string? note, string? email, PhoneSummary phone, CancellationToken ct) => _commands.SendReportAsync(report, note, email, phone, ct);

@@ -259,9 +259,9 @@ function handle(PDO $db, array $config, array $in, ?string &$tell): array {
                 // Rules for a PC are longer than other messages and wait for longer, but only the last ones count.
                 $rules = ($in['rules'] ?? null) === true;
                 $body = body($in, $rules ? RULES_LENGTH : 8192);
-                if ($rules) run($db, "DELETE FROM fg_messages WHERE phone = ? AND kind = 'rules'", [$phone]);
                 $waiting = (int)run($db, 'SELECT COUNT(*) FROM fg_messages WHERE phone = ? AND expires > ?', [$phone, $now])->fetchColumn();
                 if ($waiting >= MAX_WAITING) throw new Refusal('too many', 429);
+                if ($rules) run($db, "DELETE FROM fg_messages WHERE phone = ? AND kind = 'rules'", [$phone]);
                 run($db, 'INSERT INTO fg_messages (pc, phone, kind, body, expires) VALUES (?, ?, ?, ?, ?)', [$pc, $phone, $rules ? 'rules' : 'command', $body, $now + ($rules ? RULES_SECONDS : MESSAGE_SECONDS)]);
                 run($db, 'UPDATE fg_phones SET seen = ? WHERE id = ?', [$now, $phone]);
                 $tell = $pc;

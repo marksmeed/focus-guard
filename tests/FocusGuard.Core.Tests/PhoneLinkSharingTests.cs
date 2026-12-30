@@ -172,4 +172,20 @@ public sealed partial class PhoneLinkTests
         var phone = await SharingPhone();
         Assert.Equal(JsonValueKind.Object, phone.Read("apps").ValueKind);
     }
+
+    [Fact]
+    public async Task Rules_that_are_too_big_are_said_to_be_and_hold_nothing_up()
+    {
+        var phone = await SharingPhone();
+        _host.Config = _host.Config with { Rules = Enumerable.Range(0, 500).Select(i => new Rule { Id = $"r{i}", Name = new string('n', 100), Kind = RuleKind.Site, Domains = new() { $"{i}.{new string('d', 290)}.com" } }).ToList() };
+        phone.Send(new { @do = IpcCommands.SetWebsites, id = "w", on = true });
+        await _link.StepAsync(default);
+        Assert.True(phone.Read("rules").GetProperty("tooBig").GetBoolean());
+        Assert.False(phone.Read("rules").TryGetProperty("parts", out _));
+        _relay.RefuseRules = true;
+        _host.Config = _host.Config with { Rules = new() };
+        phone.Send(new { @do = IpcCommands.SetWebsites, id = "w2", on = true });
+        await _link.StepAsync(default);
+        Assert.Contains(_host.Logs, l => l.Contains("didn't take the rules"));
+    }
 }

@@ -388,9 +388,18 @@ public sealed partial class PipeServer : BackgroundService
     }
 
     /// <summary>Uses rules a parent was shown on a phone, from another of their PCs. Throws an <see cref="ArgumentException"/> when they can't be used, and then nothing is changed.</summary>
-    public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, PhoneSummary phone)
+    public void UseRules(IReadOnlyDictionary<string, System.Text.Json.JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone)
     {
-        _runtime.UpdateConfig(c => SharedRules.Use(c, parts, saw));
+        LimiterConfig? before = null, after = null;
+        _runtime.UpdateConfig(c =>
+        {
+            (before, after) = (c, SharedRules.Use(c, parts, saw));
+            // The same question as when they are set here, which the phone asks first when it can.
+            if (!confirmed && after.PcHours is { On: true } && LockedByHours() is not null)
+                throw new ArgumentException($"These account hours would lock every account on {Environment.MachineName}, so nothing was changed. Look at what's different again.");
+            return after;
+        });
+        _runtime.UpdateState(s => SharedRules.Carry(s, before!, after!));
         // As when they are set here: new times count from now, also when a parent had ended the old one early.
         if (parts.ContainsKey(SharedRules.Homework)) _runtime.UpdateState(s => s with { HomeworkEndedUntil = null });
         RefitRewards();
@@ -1412,12 +1421,24 @@ public sealed partial class PipeServer : BackgroundService
     /// <summary>A question for the parent when the hours would lock every account on the PC, or null.</summary>
     private string? LocksEveryone(PcHours hours)
     {
-        var config = _runtime.Config;
-        if (!hours.On || config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
-        var accounts = Accounts.People();
-        if (Accounts.Limited(accounts, config).Count() < accounts.Count) return null;
-        return $"FocusCollie limits every account on this PC ({string.Join(", ", accounts.Select(a => a.Name))}), so outside these times they will all lock, " +
+        if (!hours.On || LockedByHours() is not { } accounts) return null;
+        return $"FocusCollie limits every account on this PC ({string.Join(", ", accounts)}), so outside these times they will all lock, " +
             "including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone. Turn account hours on?";
+    }
+
+    private (long At, List<string>? Names)? _lockedByHours;
+
+    /// <summary>Every account on this PC, if turning account hours on would lock all of them. Null if one stays open, or they are on already.</summary>
+    /// <param name="cached">Up to a minute old, for what phones are sent.</param>
+    public List<string>? LockedByHours(bool cached = false)
+    {
+        var config = _runtime.Config;
+        if (config.PcHours is { On: true } || !OperatingSystem.IsWindows()) return null;
+        if (cached && _lockedByHours is { } last && Environment.TickCount64 - last.At < 60_000) return last.Names;
+        var accounts = Accounts.People();
+        var names = Accounts.Limited(accounts, config).Count() < accounts.Count ? null : accounts.Select(a => a.Name).ToList();
+        _lockedByHours = (Environment.TickCount64, names);
+        return names;
     }
 
     private IpcResponse SetPcHours(IpcRequest request, DateTimeOffset now, PhoneSummary? phone)

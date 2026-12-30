@@ -19,6 +19,10 @@ internal sealed class PhonesPage : UserControl
     private readonly FlowLayoutPanel _rows = new() { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, AutoScroll = true, BackColor = Theme.CardBg };
     private readonly System.Windows.Forms.Timer _timer = new() { Interval = 1000 };
     private readonly TableLayoutPanel _layout = new() { Dock = DockStyle.Fill, ColumnCount = 1, BackColor = Theme.WindowBg };
+    private readonly Card _shareCard = new() { Dock = DockStyle.Fill, Padding = PxPad(16, 12, 16, 12), Margin = PxPad(0, 0, 0, 8), Visible = false };
+    private readonly Label _shareText = Theme.Label("", Theme.Body, Theme.TextSecondary);
+    private readonly FlatButton _stopSharing = new("Stop sharing", FlatButton.Kind.Danger) { Anchor = AnchorStyles.Right };
+    private List<string> _sharedWith = new();
     private PhoneOffer? _offer;
     private List<PhoneSummary>? _phones;
 
@@ -49,16 +53,32 @@ internal sealed class PhonesPage : UserControl
         listCard.Controls.Add(_rows);
         listCard.Controls.Add(listTitle);
 
+        var share = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 1, BackColor = Theme.CardBg };
+        share.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        share.ColumnStyles.Add(new ColumnStyle(SizeType.AutoSize));
+        share.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        var shareWords = new FlowLayoutPanel { FlowDirection = FlowDirection.TopDown, WrapContents = false, Dock = DockStyle.Fill, BackColor = Theme.CardBg, Margin = Padding.Empty };
+        _shareText.UseMnemonic = false; // It names PCs.
+        shareWords.Controls.Add(Theme.Label("One set of rules", Theme.CardTitle));
+        shareWords.Controls.Add(_shareText);
+        shareWords.Layout += (_, _) => _shareText.MaximumSize = new Size(Math.Max(Px(200), shareWords.ClientSize.Width - Px(12)), 0);
+        share.Controls.Add(shareWords, 0, 0);
+        share.Controls.Add(_stopSharing, 1, 0);
+        _shareCard.Controls.Add(share);
+
         _layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         _layout.RowStyles.Add(new RowStyle(SizeType.AutoSize));
         _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, Px(160)));
         _layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        _layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 0));
         _layout.Controls.Add(title, 0, 0);
         _layout.Controls.Add(connectCard, 0, 1);
         _layout.Controls.Add(listCard, 0, 2);
+        _layout.Controls.Add(_shareCard, 0, 3);
         Controls.Add(_layout);
 
         _connect.Click += async (_, _) => await ConnectAsync();
+        _stopSharing.Click += async (_, _) => await StopSharingAsync();
         _hide.Click += (_, _) => ShowOffer(null);
         _rows.Layout += (_, _) => { foreach (Control row in _rows.Controls) row.Width = _rows.ClientSize.Width - Px(4); };
         _timer.Tick += (_, _) => { if (_offer?.Expires <= DateTimeOffset.Now) { ShowOffer(null); _say(false, "The code ran out. Press Connect a phone for a new one."); } };
@@ -77,6 +97,37 @@ internal sealed class PhonesPage : UserControl
             _say(true, $"{added.Name} is connected.");
         }
         ShowPhones(status.Phones);
+        ShowSharing(status.SharedWith);
+    }
+
+    private void ShowSharing(List<string> with)
+    {
+        _sharedWith = with;
+        var shown = _phones is { Count: > 0 } && _offer is null; // The code needs the room.
+        _shareText.Text = with.Count == 0
+            ? "Does your child use more than one PC? Connect your phone to each of them, then open Settings in the phone app to give them all the same rules."
+            : $"This PC has the same rules as {Names(with)}. Changes made here wait for a parent’s yes on the phone before the other {(with.Count == 1 ? "PC gets" : "PCs get")} them. Daily limits count separately on each PC.";
+        _stopSharing.Visible = with.Count > 0;
+        _shareCard.Visible = shown;
+        _layout.RowStyles[3].Height = shown ? LogicalToDeviceUnits(118) : 0;
+    }
+
+    private static string Names(List<string> names) => names.Count switch
+    {
+        1 => names[0],
+        2 => $"{names[0]} and {names[1]}",
+        3 => $"{names[0]}, {names[1]} and {names[2]}",
+        _ => $"{names[0]}, {names[1]} and {names.Count - 2} others",
+    };
+
+    private async Task StopSharingAsync()
+    {
+        if (MessageBox.Show(this, $"Stop sharing rules with {Names(_sharedWith)}? This PC keeps the rules it has now, and you change them here or on the phone.", "FocusCollie",
+                MessageBoxButtons.OKCancel, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.OK) return;
+        var response = await _ask(new IpcRequest { Command = IpcCommands.StopSharing });
+        if (IsDisposed) return;
+        _say(response.Ok, response.Ok ? "This PC has rules of its own now." : response.Error);
+        if (response.Status is not null) ShowStatus(response.Status);
     }
 
     private async Task ConnectAsync()
@@ -98,6 +149,7 @@ internal sealed class PhonesPage : UserControl
         _qr.Show(offer?.Link);
         _qr.Visible = _hide.Visible = _expires.Visible = offer is not null;
         _layout.RowStyles[1].Height = LogicalToDeviceUnits(offer is null ? 160 : 290);
+        ShowSharing(_sharedWith);
         if (offer is null)
         {
             _heading.Text = "Connect a phone";

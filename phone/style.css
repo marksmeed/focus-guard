@@ -227,3 +227,13 @@ main.setup form > .quiet { margin-bottom: 1rem; }
 .home-icon { display: grid; justify-items: center; gap: .375rem; margin-top: .5rem; overflow-wrap: anywhere; text-align: center; }
 main.setup > p + form, main.setup > form + .quiet { margin-top: 1.25rem; }
 .field small { margin-top: .375rem; }
+.compare .part { padding: .75rem 0; border-top: 1px solid var(--line); }
+.compare h3 { font-size: 1.0625rem; font-weight: 650; }
+.compare .chips { margin: .5rem 0; }
+.changes { margin: .25rem 0 .75rem; padding: 0; list-style: none; }
+.changes li { padding: .5rem 0; overflow-wrap: anywhere; }
+.changes b, .changes small { unicode-bidi: isolate; }
+.changes li + li { border-top: 1px solid var(--line); }
+.changes small { display: block; color: var(--quiet); font-size: .875rem; }
+fieldset.plain { margin: 0 0 1rem; padding: 0; border: 0; }
+fieldset.plain legend { font-weight: 650; }

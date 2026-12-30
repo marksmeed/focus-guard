@@ -20,6 +20,8 @@ public sealed record RuleSharing
     /// <summary>A fingerprint of each part as a parent's phone last left it or it was last noticed, to see a change made at this PC.</summary>
     public Dictionary<string, string> Seen { get; init; } = new();
     public int SitesEdition { get; init; }
+    /// <summary>What <see cref="Seen"/> was made with (<see cref="SharedRules.Format"/>).</summary>
+    public int Format { get; init; }
     /// <summary>Parts changed at this PC that no parent has yet used on the others or put back, and since when.</summary>
     public Dictionary<string, DateTimeOffset> Changed { get; init; } = new();
     /// <summary>Set until the phones have been told of the last of those.</summary>
@@ -33,7 +35,8 @@ public sealed record RuleSharing
 /// </summary>
 public static class SharedRules
 {
-    /// <summary>A PC refuses rules in a format it doesn't know, instead of using half of them.</summary>
+    /// <summary>A PC refuses rules in a format it doesn't know, instead of using half of them. Raise it, and FORMAT in phone/rules.js,
+    /// when anything in the shared records changes: a test fails until then.</summary>
     public const int Format = 1;
     /// <summary>The other PCs one PC can share with.</summary>
     public const int MostPcs = 9;
@@ -79,19 +82,35 @@ public static class SharedRules
     // ---------- What this PC has ----------
 
     /// <summary>Every part as this PC has it, for a phone to compare.</summary>
-    public static Dictionary<string, JsonElement> Read(LimiterConfig config) => Parts.ToDictionary(p => p, p => p switch
+    public static Dictionary<string, JsonElement> Read(LimiterConfig config)
     {
-        Groups => Element(config.Groups),
-        Websites => Element(new SitesPart(config.WebsitesOn, config.SiteDefaultGroup,
-            config.Rules.Where(r => r.Kind == RuleKind.Site).Select(r => new SiteEntry(r.Id, r.Name, r.Domains, r.Group, r.GroupId, r.AllowInHomework, r.AutoSorted)).ToList(),
-            config.SiteLists, config.SitesEdition, config.OtherBrowsersBlocked, config.SafeSearchOn, config.NoAiAnswersOn, config.BrowserGamesOff)),
-        Limits => Element(config.SiteLimits),
-        RevisionRewards => Element(config.Rewards),
-        Hours => Element(config.PcHours),
-        Homework => Element(config.Homework),
-        Holidays => Element(config.SpecialDays),
-        _ => Element(config.ClosingNotice),
-    });
+        config = Settled(config);
+        return Parts.ToDictionary(p => p, p => p switch
+        {
+            Groups => Element(config.Groups),
+            Websites => Element(new SitesPart(config.WebsitesOn, config.SiteDefaultGroup,
+                config.Rules.Where(r => r.Kind == RuleKind.Site).Select(r => new SiteEntry(r.Id, r.Name, r.Domains, r.Group, r.GroupId, r.AllowInHomework, r.AutoSorted)).ToList(),
+                config.SiteLists, config.SitesEdition, config.OtherBrowsersBlocked, config.SafeSearchOn, config.NoAiAnswersOn, config.BrowserGamesOff)),
+            Limits => Element(config.SiteLimits),
+            RevisionRewards => Element(config.Rewards),
+            Hours => Element(config.PcHours),
+            Homework => Element(config.Homework),
+            Holidays => Element(config.SpecialDays),
+            _ => Element(config.ClosingNotice),
+        });
+    }
+
+    /// <summary>What names a group that is gone, as it works anyway: blocked, and no extra time. So another PC never gets a group's id without the group.</summary>
+    private static LimiterConfig Settled(LimiterConfig config)
+    {
+        bool Gone(Group group, string? id) => group == Group.Scheduled && !config.Groups.Any(g => g.Id == id);
+        return config with
+        {
+            Rules = config.Rules.Select(r => Gone(r.Group, r.GroupId) ? r with { Group = Group.Blocked, GroupId = null } : r).ToList(),
+            SiteLists = config.SiteLists.Select(l => Gone(l.Group, l.GroupId) ? l with { Group = Group.Blocked, GroupId = null } : l).ToList(),
+            Rewards = config.Rewards is { On: true } plan && !config.Groups.Any(g => g.Id == plan.GroupId && !g.AlwaysAllowed) ? plan with { On = false } : config.Rewards,
+        };
+    }
 
     private static JsonElement Element<T>(T value) => JsonSerializer.SerializeToElement(value, Json);
 
@@ -100,12 +119,14 @@ public static class SharedRules
         Read(config).ToDictionary(p => p.Key, p => PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(p.Value.GetRawText()))[..16]));
 
     /// <summary>What it looks like when a parent's phone has just put these PCs together.</summary>
-    public static RuleSharing Start(string set, List<SharedPc> with, LimiterConfig config) => new() { Set = set, With = with, Seen = Fingerprints(config), SitesEdition = config.SitesEdition };
+    public static RuleSharing Start(string set, List<SharedPc> with, LimiterConfig config) => new() { Set = set, With = with, Seen = Fingerprints(config), SitesEdition = config.SitesEdition, Format = Format };
 
     /// <summary>Notes what was changed at this PC since the last look. The same instance when nothing was.</summary>
     public static RuleSharing Look(RuleSharing sharing, LimiterConfig config, DateTimeOffset now)
     {
         var prints = Fingerprints(config);
+        // An update changed how rules are written down, not the rules.
+        if (sharing.Format != Format) return sharing with { Seen = prints, SitesEdition = config.SitesEdition, Format = Format };
         var parts = Parts.Where(p => sharing.Seen.GetValueOrDefault(p) != prints[p]).ToList();
         if (parts.Count == 0) return sharing;
         // A new version of FocusGuard brings websites of its own. The other PCs get those with the same version, so no parent is asked.
@@ -153,6 +174,7 @@ public static class SharedRules
         }
     }
 
+    private const string NoGroup = "Some of these rules are for an app group that isn't on this PC, so nothing was changed. Look at what's different again.";
     private const string Newer = "Your PCs have different versions of FocusCollie. Nothing was changed. Update them, then try again.";
 
     /// <summary>
@@ -192,8 +214,8 @@ public static class SharedRules
                 if (value.ValueKind == JsonValueKind.Null) return config with { Rewards = null };
                 var plan = Get<RewardPlan>(value);
                 Check(plan.Sites is not null && plan.Sites.All(s => s is not null) && plan.GroupId is not null);
-                // Not when its group is gone or always allowed: nothing can be earned then, and the plan is kept for when it can.
-                return config.Groups.Any(g => g.Id == plan.GroupId && !g.AlwaysAllowed) ? Rewards.Save(config, plan) : Rewards.Save(config, plan with { On = false });
+                if (plan.On && !config.Groups.Any(g => g.Id == plan.GroupId)) throw new ArgumentException(NoGroup);
+                return Rewards.Save(config, plan);
             case Hours:
                 if (value.ValueKind == JsonValueKind.Null) return config with { PcHours = null };
                 var hours = Get<PcHours>(value);
@@ -230,14 +252,7 @@ public static class SharedRules
         }
         Check(groups.Select(g => g.Id).Distinct().Count() == groups.Count);
 
-        var now = new Dictionary<string, (Group Group, string? Id)>();
-        foreach (var old in config.Groups)
-        {
-            var same = groups.FirstOrDefault(g => g.Id == old.Id);
-            // Two PCs can have given different ids to "Music", or one id to different groups.
-            if (same is null || !SameName(same, old)) same = groups.FirstOrDefault(g => SameName(g, old)) ?? same;
-            now[old.Id] = same is not null ? (Group.Scheduled, same.Id) : (old.AlwaysAllowed ? Group.Always : Group.Blocked, null);
-        }
+        var now = config.Groups.ToDictionary(g => g.Id, g => Same(g, groups) is { } same ? (Group: Group.Scheduled, Id: same.Id) : (Group: g.AlwaysAllowed ? Group.Always : Group.Blocked, Id: (string?)null));
         (Group, string?) For(string? id) => id is not null && now.TryGetValue(id, out var to) ? to : (Group.Blocked, null);
         return config with
         {
@@ -245,6 +260,25 @@ public static class SharedRules
             Rules = config.Rules.Select(r => r.Group != Group.Scheduled ? r : For(r.GroupId) is var (group, id) && group == r.Group && id == r.GroupId ? r : r with { Group = For(r.GroupId).Item1, GroupId = For(r.GroupId).Item2 }).ToList(),
             SiteLists = config.SiteLists.Select(l => l.Group != Group.Scheduled ? l : l with { Group = For(l.GroupId).Item1, GroupId = For(l.GroupId).Item2 }).ToList(),
             Rewards = config.Rewards is { } plan && For(plan.GroupId) is var (_, to) ? to is null ? plan with { On = false } : plan with { GroupId = to } : config.Rewards,
+        };
+    }
+
+    /// <summary>What a group is on a PC with these. Two PCs can have given different ids to "Music", or one id to different groups. The same in phone/rules.js.</summary>
+    private static AppGroup? Same(AppGroup old, List<AppGroup> groups) =>
+        groups.FirstOrDefault(g => g.Id == old.Id) is var same && same is not null && SameName(same, old) ? same : groups.FirstOrDefault(g => SameName(g, old)) ?? same;
+
+    /// <summary>Time used and extra time go with a group whose id changed, or today's daily limit would start again.</summary>
+    public static LimiterState Carry(LimiterState state, LimiterConfig before, LimiterConfig after)
+    {
+        var moved = before.Groups.Select(g => (From: g.Id, To: Same(g, after.Groups)?.Id)).Where(m => m.To is not null && m.To != m.From).ToDictionary(m => m.From, m => m.To!);
+        if (moved.Count == 0) return state;
+        GroupUsage Moved(GroupUsage day) => day with { Seconds = day.Seconds.GroupBy(s => moved.GetValueOrDefault(s.Key, s.Key)).ToDictionary(g => g.Key, g => g.Sum(s => s.Value)) };
+        const string extra = "group:";
+        return state with
+        {
+            Usage = Moved(state.Usage),
+            OpenTime = state.OpenTime.Select(Moved).ToList(),
+            Overrides = state.Overrides.Select(o => o.RuleId?.StartsWith(extra) == true && moved.TryGetValue(o.RuleId[extra.Length..], out var to) ? o with { RuleId = extra + to } : o).ToList(),
         };
     }
 
@@ -259,8 +293,9 @@ public static class SharedRules
         // A list this version hasn't got can't be blocked here, so the parent mustn't be told that it is.
         if (part.Lists!.Any(l => SiteListGroups.Find(l.Id) is null)) throw new ArgumentException(Newer);
 
-        // A website whose group isn't on this PC is blocked, never open.
-        (Group Group, string? Id) Sorted(Group group, string? id) => group != Group.Scheduled ? (group, null) : config.Groups.Any(g => g.Id == id) ? (group, id) : (Group.Blocked, null);
+        // Blocking these instead would leave the PCs different for good, and nobody would know why.
+        if (part.Sites!.Select(s => (s.Group, s.GroupId)).Concat(part.Lists!.Select(l => (l.Group, l.GroupId))).Any(s => s.Group == Group.Scheduled && !config.Groups.Any(g => g.Id == s.GroupId))) throw new ArgumentException(NoGroup);
+        (Group Group, string? Id) Sorted(Group group, string? id) => (group, group == Group.Scheduled ? id : null);
         var apps = config.Rules.Where(r => r.Kind != RuleKind.Site).ToList();
         var taken = apps.Select(r => r.Id).ToHashSet();
         var sites = part.Sites!.Select(s =>
@@ -273,7 +308,7 @@ public static class SharedRules
             Rules = sites.Concat(apps).ToList(),
             SiteLists = part.Lists!.Select(l => Sorted(l.Group, l.GroupId) is var (group, id) ? l with { Group = group, GroupId = id } : l).ToList(),
             WebsitesOn = part.On, SiteDefaultGroup = part.Unsorted, OtherBrowsersBlocked = part.OtherBrowsersBlocked, SafeSearchOn = part.SafeSearch, NoAiAnswersOn = part.NoAiAnswers, BrowserGamesOff = part.BrowserGamesOff,
-            SitesStarted = true, SitesEdition = part.Edition,
+            SitesStarted = true, SitesEdition = Math.Min(part.Edition, SiteCatalog.Edition),
         };
         // This PC may know websites that came in a later version than the other one has.
         return SiteRules.Ensure(config);
@@ -281,7 +316,7 @@ public static class SharedRules
 
     private static T Get<T>(JsonElement value) => value.Deserialize<T>(Json) ?? throw new InvalidDataException("Missing.");
     private static void Check(bool ok) { if (!ok) throw new InvalidDataException("Not something a parent could have chosen."); }
-    private static bool IsName(string? text) => text is { Length: > 0 and <= LongestName } && !text.Any(char.IsControl);
+    private static bool IsName(string? text) => text is { Length: > 0 and <= LongestName } && !text.Any(c => char.IsControl(c) || c is (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069')); // Those last turn text round.
     private static bool IsLimit(int? minutes) => minutes is null or (>= 0 and <= 24 * 60);
     private static bool IsSite(string? entry) => entry is { Length: > 0 and <= 300 } && !entry.Any(c => char.IsControl(c) || char.IsWhiteSpace(c)) && SiteNames.Key(entry).Length > 0;
 

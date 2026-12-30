@@ -118,6 +118,8 @@ public sealed record PhoneCommand
     public Dictionary<string, string>? Saw { get; init; }
     /// <summary>For "useRules": until when it still counts if the PC was off, in milliseconds.</summary>
     public long? Until { get; init; }
+    /// <summary>For "useRules": the parent has been asked about every account locking.</summary>
+    public bool Confirmed { get; init; }
 }
 
 /// <param name="Link">For "invite": the text for the QR code.</param>
@@ -135,6 +137,9 @@ public static class PhoneSnapshots
     private const int MaxApps = 600;
     /// <summary>How long the list of websites may be as JSON. Sealed, it has to fit in the relay's 256 KB.</summary>
     private const int MaxSitesLength = 170_000;
+
+    /// <summary>The same for the rules PCs have in common. Part of them can't be left out: the phone has to show all that is different.</summary>
+    private const int MaxRulesLength = 190_000;
 
     /// <summary>A short id for an app, so its file path stays on the PC.</summary>
     public static string AppId(string path) =>
@@ -270,7 +275,12 @@ public static class PhoneSnapshots
     }
 
     /// <summary>The rules this PC has in common with others, whole, so that the phone can compare them itself.</summary>
-    public static object Rules(RuleSharing sharing, LimiterConfig config) => new { set = sharing.Set, format = SharedRules.Format, changed = sharing.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config) };
+    /// <param name="locks">Every account on this PC, if account hours would lock all of them.</param>
+    public static object Rules(RuleSharing sharing, LimiterConfig config, List<string>? locks = null)
+    {
+        var rules = new { set = sharing.Set, format = SharedRules.Format, changed = sharing.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config), locks };
+        return JsonSerializer.SerializeToUtf8Bytes(rules, Json).Length <= MaxRulesLength ? rules : new { set = sharing.Set, format = SharedRules.Format, tooBig = true };
+    }
 
     public static object Activity(IEnumerable<ActivityEntry> entries, StatusInfo s, LimiterConfig config)
     {

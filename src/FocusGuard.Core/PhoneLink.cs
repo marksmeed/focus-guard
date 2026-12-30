@@ -22,7 +22,10 @@ public interface IPhoneHost
     /// <summary>Runs a parent command that came from a paired phone, so it needs no PIN.</summary>
     IpcResponse Execute(IpcRequest request, PhoneSummary phone);
     /// <summary>Puts rules from another PC, which the parent has just been shown, in place of this one's. Throws an <see cref="ArgumentException"/> with what to tell them if it can't.</summary>
-    void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, PhoneSummary phone) => throw new NotSupportedException();
+    /// <param name="confirmed">The parent has been asked about what <see cref="LockedByHours"/> says.</param>
+    void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) => throw new NotSupportedException();
+    /// <summary>Every account on this PC, if turning account hours on would lock all of them, the parent's too. Otherwise null.</summary>
+    List<string>? LockedByHours => null;
     /// <summary>This PC now has the same rules as others, or no longer has.</summary>
     /// <param name="phone">Null at the PC.</param>
     void SharingChanged(RuleSharing? sharing, PhoneSummary? phone) { }
@@ -411,7 +414,7 @@ public sealed class PhoneLink
         try
         {
             var parts = SharedRules.Unpack(c.NewRules);
-            _host.UseRules(parts, c.Saw, SummaryOf(phone));
+            _host.UseRules(parts, c.Saw, c.Confirmed, SummaryOf(phone));
             SettleRules(parts.Keys);
             return new PhoneResult(c.Id, true);
         }
@@ -751,7 +754,7 @@ public sealed class PhoneLink
             if (sharing is not null) view.RulesShown = true;
             try
             {
-                await SendAsync("rules", sharing is null ? new { } : PhoneSnapshots.Rules(sharing, _host.Config));
+                await SendAsync("rules", sharing is null ? new { } : PhoneSnapshots.Rules(sharing, _host.Config, _host.LockedByHours));
                 view.RulesShown = sharing is not null;
             }
             catch (RelayException ex) when (ex.Code == "bad slot")
@@ -759,6 +762,7 @@ public sealed class PhoneLink
                 view.RulesShown = false;
                 if (sharing is not null) _host.Log("The relay doesn't take rules yet", ex);
             }
+            catch (RelayException ex) when (ex.Code == "bad body") { _host.Log("The relay didn't take the rules", ex); } // The rest still goes.
         }
         if (!watching) return;
         await SendAsync("apps", PhoneSnapshots.Apps(status));
