@@ -234,9 +234,9 @@ internal sealed class WebsitesPage : UserControl
         var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
         var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(144)), (switchCard, SizeType.Absolute, Px(102)),
-            (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(82)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+            (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(102)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
         rulesPage.AutoScroll = true;
-        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562));
+        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582));
         RulesPage = rulesPage;
     }
 
@@ -328,7 +328,7 @@ internal sealed class WebsitesPage : UserControl
         if (row.Height == height) return;
         _noAiCard.Visible = show;
         row.Height = height;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562) + height);
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582) + height);
     }
 
     /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>
