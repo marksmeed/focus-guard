@@ -150,7 +150,7 @@ await page.locator('#toast', { hasText: 'too.' }).waitFor();
 await page.evaluate(() => off.add('l'));
 await page.evaluate(() => { live.l.seenAt = 1; });
 await page.click('[data-key=homework]');
-await page.locator('#toast', { hasText: 'didn’t answer' }).waitFor({ timeout: 15000 });
+await page.locator('#toast', { hasText: 'Not on Sam’s PC (LAPTOP)' }).waitFor({ timeout: 15000 });
 check('and isn’t kept for one that is off', (await sent()).length === 7, await sent());
 
 // A change made at a PC while the other is off.
@@ -175,6 +175,50 @@ await page.click('[data-key=tab-home]');
 await page.click('[data-key=rules-differ]');
 check('Rules it can’t show can’t be used', /Update FocusCollie first/.test(await words()) && await box.locator('[data-key=use-rules]').count() === 0, await words());
 await box.locator('.close').click();
+
+
+// Not to be called up to date when it can't be compared.
+const row = name => page.locator('.card', { hasText: 'One set of rules' }).locator('li', { hasText: name }).innerText();
+await page.evaluate(() => { live.a.data.rules = { ...live.a.data.rules, format: 1 }; live.l.data.saved = live.l.data.rules; live.l.data.rules = { set: live.l.data.now.sharing.set, format: 1, tooBig: true }; delete live.l.queued; });
+await page.click('[data-key=tab-settings]');
+check('Too many websites isn’t up to date', /Can’t compare/.test(await row('LAPTOP')) && !/Up to date/.test(await row('DESKTOP')), await row('LAPTOP'));
+await page.click('[data-key=compare]');
+check('and says why', /too many websites/.test(await words()), await words());
+await box.locator('.close').click();
+await page.click('[data-key=tab-home]');
+check('on Home as well', /can’t compare/.test(await page.locator('[data-key=rules-differ]').innerText()));
+await page.evaluate(() => { live.l.data.rules = undefined; });
+await page.click('[data-key=tab-settings]');
+check('Nor is one that hasn’t sent its rules', /No rules from it yet/.test(await row('LAPTOP')) && !/Up to date/.test(await row('DESKTOP')), await row('LAPTOP'));
+
+// Account hours that would lock every account, and that are still waiting for a PC that is off when something else is sent.
+await page.evaluate(() => {
+  const own = live.a.data.rules, plain = { ...own.parts, hours: null, notice: 10 };
+  live.l.data.rules = { ...live.l.data.saved, format: 1, parts: plain, locks: ['Sam', 'Mum'], changed: {} };
+  live.l.queued = { v: live.l.v.rules, until: Date.now() + 1e9, parts: { hours: { on: true, schedule: [{ days: [1], start: '07:00:00', end: '20:00:00' }] } } };
+  live.a.data.rules = { ...own, parts: { ...plain, notice: 15, hours: live.l.queued.parts.hours }, changed: { notice: new Date().toISOString() } };
+});
+await page.click('[data-key=tab-home]');
+await page.click('[data-key=rules-differ]');
+await box.locator('[data-key=use-rules]').click();
+await pin();
+await page.locator('dialog[open]', { hasText: 'Sam, Mum' }).waitFor();
+check('The parent is asked about locking every account', true);
+const before = (await sent()).length;
+await page.locator('dialog[open] button', { hasText: 'Turn on' }).click();
+await page.waitForFunction(n => sent.length > n, before, { timeout: 15000 });
+const last = (await sent()).at(-1);
+check('and the PC is told so', last.confirmed === true && Object.keys(open(last)).sort().join() === 'hours,notice', last);
+
+// Groups go where the PC puts them.
+const lines = await page.evaluate(async () => {
+  const { differences } = await import('./rules.js');
+  const g = (id, name, alwaysAllowed = false) => ({ id, name, schedule: [], dailyLimitMinutes: null, weekendLimitMinutes: null, alwaysAllowed, allowInHomework: null });
+  const of = (a, b) => differences({ ...live.a.data.rules.parts, groups: a }, { ...live.a.data.rules.parts, groups: b }).find(d => d.key === 'groups')?.lines ?? [];
+  return [of([g('a', 'Games'), g('b', 'School')], [g('a', 'School', true)]), of([g('m2', 'music ')], [g('m1', 'Music')]), of([g('a', 'X')], [g('a', 'X')])];
+});
+check('Each group on the PC has its line', lines[0].length === 2 && lines[0][0].name === 'Games' && /called “School”, always allowed/.test(lines[0][0].becomes) && lines[0][1].name === 'School' && /^always allowed/.test(lines[0][1].becomes), lines[0]);
+check('A name with a space is the same name', lines[1].length === 1 && !/not there/.test(lines[1][0].was + lines[1][0].becomes) && lines[2].length === 0, lines[1]);
 
 await browser.close();
 server.close();

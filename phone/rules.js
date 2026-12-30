@@ -9,7 +9,7 @@ const PARTS = [['groups', 'Times for app groups'], ['websites', 'Websites'], ['s
   ['hours', 'Account hours'], ['homework', 'Homework times'], ['holidays', 'Holidays'], ['notice', 'Warning before closing']];
 
 /** Whether this app understands all of what a PC sent. If not, it can't show a parent what they would be saying yes to. */
-export const understood = rules => rules?.format === FORMAT && PARTS.every(([key]) => key in rules.parts) && Object.keys(rules.parts).length === PARTS.length;
+export const understood = rules => rules?.format === FORMAT && !!rules.parts && PARTS.every(([key]) => key in rules.parts) && Object.keys(rules.parts).length === PARTS.length;
 
 // ---------- Words ----------
 
@@ -82,21 +82,17 @@ const MISSING = { groups: 'not there', siteLimits: 'no daily limit', holidays: '
  */
 export function differences(now, others, names = {}) {
   return PARTS.map(([key, name]) => {
+    if (key === 'groups') return { key, name, lines: groupLines(now, others) };
     const was = say[key](now, names), becomes = say[key](others, names);
     const missing = what => key === 'websites' ? (what.startsWith('list ') ? 'as FocusCollie starts it' : 'not on the list') : MISSING[key];
     const lines = [];
     const add = (what, title, a, b) => { if (a !== b) lines.push({ name: title, was: a ?? missing(what), becomes: b ?? missing(what) }); };
     for (const [what, title, words] of becomes) {
-      const old = was.find(w => w[0] === what) ?? (key === 'groups' ? was.find(w => w[1].toLowerCase() === title.toLowerCase()) : undefined);
+      const old = was.find(w => w[0] === what);
       add(what, title, old && (old[1] === title ? old[2] : `called “${old[1]}”, ${old[2]}`), words);
-      // The same group, made separately on each PC.
-      if (key === 'groups' && old && old[0] !== what && old[2] === words) lines.push({ name: title, was: 'a group of its own', becomes: 'the same group on both PCs' });
     }
     for (const [what, title, words] of was) {
-      if (becomes.some(b => b[0] === what || (key === 'groups' && b[1].toLowerCase() === title.toLowerCase()))) continue;
-      // Its apps, as SharedRules.UseGroups leaves them.
-      const open = key === 'groups' && now.groups.find(g => `group ${g.id}` === what)?.alwaysAllowed;
-      add(what, title, words, key === 'groups' ? `not there, so ${open ? 'the apps in it stay always allowed' : 'the apps in it are blocked'}` : undefined);
+      if (!becomes.some(b => b[0] === what)) add(what, title, words, undefined);
     }
     return { key, name, lines };
   }).filter(p => p.lines.length);
@@ -108,6 +104,25 @@ function counterpart(old, groups) {
   const same = groups.find(g => g.id === old.id);
   return same && sameName(same, old) ? same : groups.find(g => sameName(g, old)) ?? same;
 }
+/** A line for each group on the PC, because its apps go where the group goes, and then one for each new group. */
+function groupLines(now, others) {
+  const words = g => say.groups({ groups: [g] })[0][2];
+  const lines = [], used = new Set();
+  for (const old of now.groups) {
+    const next = counterpart(old, others.groups);
+    if (!next) { // As SharedRules.UseGroups leaves its apps.
+      lines.push({ name: old.name, was: words(old), becomes: `not there, so the apps in it ${old.alwaysAllowed ? 'stay always allowed' : 'are blocked'}` });
+      continue;
+    }
+    used.add(next);
+    const was = words(old), becomes = `${next.name === old.name ? '' : `called “${next.name}”, `}${words(next)}`;
+    if (was !== becomes) lines.push({ name: old.name, was, becomes });
+    else if (next.id !== old.id) lines.push({ name: old.name, was: 'a group of its own', becomes: 'the same group on both PCs' }); // Made separately on each.
+  }
+  for (const g of others.groups) if (!used.has(g)) lines.push({ name: g.name, was: MISSING.groups, becomes: words(g) });
+  return lines;
+}
+
 /**
  * One PC's websites, or its extra time for revision, for a PC that has these groups. The PCs may have given the same group
  * different ids. What was for a group that isn't there is blocked, or off, and is shown to the parent as that.

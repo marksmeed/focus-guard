@@ -148,7 +148,7 @@ async function tell(command, done, target = pc, toast = say) {
   }));
   if (!done) return result;
   const words = typeof done === 'function' ? done(target.data.now) : done;
-  toast(`${words}${on.length ? ` ${both(on)} too.` : ''}${off.length ? ` Not on ${both(off)}, which didn’t answer.` : ''}`.trim(), false, off.length ? 7000 : 3500);
+  toast(`${words}${on.length ? ` ${both(on)} too.` : ''}${off.length ? ` Not on ${both(off)}. Set it there as well if you need it.` : ''}`.trim(), false, off.length ? 7000 : 3500);
   return result;
 }
 
@@ -1343,8 +1343,10 @@ function unlike(set) {
 
 function rulesDiffer() {
   const set = [pc, ...sharers()];
-  if (set.length < 2 || !set.every(p => p.data.rules?.parts) || (readable(set) && !unlike(set).length)) return null;
-  return h('button', { class: 'ask', 'data-key': 'rules-differ', onclick: compareRules }, icon('settings'), h('span', {}, `The rules aren’t the same on ${both(set.map(p => pcName(p)))}`), icon('chevron', 'end'));
+  if (set.length < 2) return null;
+  const big = set.some(p => p.data.rules?.tooBig);
+  if (!big && (!set.every(p => p.data.rules?.parts) || (readable(set) && !unlike(set).length))) return null;
+  return h('button', { class: 'ask', 'data-key': 'rules-differ', onclick: compareRules }, icon('settings'), h('span', {}, `${big ? 'This phone can’t compare the rules on' : 'The rules aren’t the same on'} ${both(set.map(p => pcName(p)))}`), icon('chevron', 'end'));
 }
 
 /** Shows everything that is different, and uses what the parent chooses for each part. */
@@ -1355,6 +1357,8 @@ function compareRules(from) {
     sheet('Too many websites', h('p', {}, `${both(big.map(p => pcName(p)))} ${big.length > 1 ? 'have' : 'has'} too many websites on its list for this phone to compare. Remove some there under Rules for websites, then try again.`));
     return;
   }
+  const quiet = set.filter(p => !p.data.rules?.parts);
+  if (quiet.length) { toast(`No rules from ${both(quiet.map(p => pcName(p)))} yet. Look here again in a minute, with every PC on.`, true); return; }
   if (!readable(set)) {
     sheet('Update FocusCollie first', h('p', {}, 'These PCs and this phone have different versions of FocusCollie, so this phone can’t show you everything that’s different. Open Settings and tap Check for updates on each PC. Then close this app and open it again.'));
     return;
@@ -1388,7 +1392,7 @@ function compareRules(from) {
       if (!await sure('Use these rules?', `${both(set.map(p => pcName(p)))} will have the same rules.`, 'Use these rules', false)) return;
       const all = wanted();
       // The PC asks this too when account hours are set there.
-      const locked = all.hours?.on ? set.filter(p => p.data.rules.locks?.length) : [];
+      const locked = set.filter(p => p.data.rules.locks?.length && toSend(shown.get(p), all).hours?.on);
       for (const p of locked) {
         if (!await certain('Turn account hours on?', `FocusCollie limits every account on ${pcName(p)} (${p.data.rules.locks.join(', ')}), so outside these times they will all lock, including yours if you use one of them. You can still get in by typing your PIN after signing in, or from a connected phone.`, 'Turn on')) return;
       }
@@ -1398,13 +1402,17 @@ function compareRules(from) {
 
 /** The relay takes 60,000 characters, once this is sealed. */
 const MOST_RULES = 44_000;
+/** The parts that a PC hasn't got yet, with what was already waiting for it. */
+function toSend({ actual, now }, wanted) {
+  const all = { ...now, ...wanted };
+  return Object.fromEntries(Object.keys(actual).filter(key => JSON.stringify(all[key]) !== JSON.stringify(actual[key])).map(key => [key, all[key]]));
+}
 /** Sends each PC the parts that it hasn't got yet. */
 async function useRules(set, shown, wanted, locked) {
   const words = [];
   await Promise.all(set.map(async p => {
-    const { actual, prints, v } = shown.get(p);
-    const all = { ...shown.get(p).now, ...wanted };
-    const parts = Object.fromEntries(Object.keys(actual).filter(key => JSON.stringify(all[key]) !== JSON.stringify(actual[key])).map(key => [key, all[key]]));
+    const { prints, v } = shown.get(p);
+    const parts = toSend(shown.get(p), wanted);
     if (!Object.keys(parts).length) return;
     const newRules = await pack(parts);
     if (newRules.length > MOST_RULES) { words.push(`${pcName(p)} can’t get that many websites at once, so nothing changed there.`); return; }
@@ -1428,9 +1436,11 @@ function shareCard() {
   if (!sharing.set) return h('section', { class: 'card' }, h('h2', {}, 'One set of rules'),
     h('p', { class: 'quiet' }, 'If your child uses more than one of your PCs, they can all have the same times, homework mode, websites and holidays. You only set them once.'),
     h('button', { class: 'secondary', 'data-key': 'share', onclick: chooseSharing }, 'Share rules between PCs'));
-  const differ = set.length > 1 && set.every(p => p.data.rules?.parts) && (!readable(set) || unlike(set).length > 0);
+  const all = set.every(p => p.data.rules?.parts);
+  const differ = set.length > 1 && (set.some(p => p.data.rules?.tooBig) || (all && (!readable(set) || unlike(set).length > 0)));
+  const how = p => p.queued ? 'Waiting, PC is off' : p.data.rules?.tooBig ? 'Can’t compare' : !p.data.rules?.parts ? 'No rules from it yet' : differ || !all ? '' : 'Up to date';
   return h('section', { class: 'card' }, h('h2', {}, 'One set of rules'),
-    h('ul', { class: 'rows' }, set.map(p => h('li', {}, icon('pc'), h('span', { class: 'grow' }, pcName(p)), h('span', { class: 'quiet' }, p.queued ? 'Waiting, PC is off' : differ ? '' : 'Up to date')))),
+    h('ul', { class: 'rows' }, set.map(p => h('li', {}, icon('pc'), h('span', { class: 'grow' }, pcName(p)), h('span', { class: 'quiet' }, how(p))))),
     missing.length > 0 && h('p', { class: 'quiet' }, `${both(missing)} ${missing.length > 1 ? 'aren’t' : 'isn’t'} connected to this phone, so it can’t compare the rules there.`),
     h('p', { class: 'quiet' }, 'Changes you make at a PC wait here for your yes. Each PC keeps its own list of apps, and counts daily limits and revision by itself.'),
     differ && h('button', { class: 'primary', 'data-key': 'compare', onclick: compareRules }, 'See what’s different'),
