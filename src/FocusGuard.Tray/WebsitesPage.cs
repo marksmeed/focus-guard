@@ -130,6 +130,7 @@ internal sealed class WebsitesPage : UserControl
                     : "Safe search will work once website rules are on.")) ShowStatus(_status);
         };
         _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", NoAiHint, PxPad(0, 0, 0, 8));
+        _noAiCard.Visible = false; // Until there is something to turn on: its row has no height.
         _noAiHint = _noAiCard.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().Last();
         _noAiAnswers.AccessibleName = "Google without AI answers";
         _noAiAnswers.Toggled += async (_, _) =>
