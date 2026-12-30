@@ -344,6 +344,11 @@ internal static class Program
         Save("phones-code");
         form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) } });
         Save("phones-list");
+        form.ShowStatus(status with { Phones = new() { new("a", "Mum's iPhone", DateTimeOffset.Now, true), new("b", "Dad's Pixel", DateTimeOffset.Now, false) }, SharedWith = new() { "LAPTOP-4F7K2Q9", "DESKTOP-STUDY" } });
+        Save("phones-shared");
+        form.Size = form.MinimumSize;
+        Save("phones-shared-narrow");
+        form.Size = size;
         showPage.Invoke(form, new object[] { "activity" });
         Save("activity");
         // Activity with repeats joined and a filter chosen.

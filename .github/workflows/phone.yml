@@ -81,6 +81,8 @@ jobs:
         run: node tests/e2e/phone-alerts.mjs
       - name: Allow what was closed
         run: node tests/e2e/phone-allow.mjs
+      - name: Give two PCs the same rules
+        run: node tests/e2e/phone-share.mjs
 
   pictures:
     runs-on: windows-latest

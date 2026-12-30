@@ -178,6 +178,8 @@ public static class IpcCommands
     public const string PairPhone = "pairPhone";
     /// <summary>Disconnect a phone (PhoneId). Needs the PIN.</summary>
     public const string RemovePhone = "removePhone";
+    /// <summary>This PC stops having the same rules as others (see <see cref="SharedRules"/>), and keeps the ones it has. Needs the PIN.</summary>
+    public const string StopSharing = "stopSharing";
     /// <summary>The tray says which websites are open (Sites), and gets back which to close. No PIN: it can't loosen anything.</summary>
     public const string SitesOpen = "sitesOpen";
     /// <summary>The tray says it is still running and looking at the browsers. No PIN.</summary>
@@ -653,4 +655,6 @@ public sealed record StatusInfo
     public AccountAsk? AccountAsk { get; init; }
     /// <summary>Parents' phones that can control this PC.</summary>
     public List<PhoneSummary> Phones { get; init; } = new();
+    /// <summary>The names of the PCs that have the same rules as this one.</summary>
+    public List<string> SharedWith { get; init; } = new();
 }

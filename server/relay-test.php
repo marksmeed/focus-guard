@@ -125,6 +125,21 @@ check('and works again once the PC is back', true, call('phone.poll', $dad)['ok'
 
 for ($i = 0; $i < 60; $i++) $last = call('phone.send', $dad + ['body' => 'BBBB']);
 check('too many waiting', 'too many', $why($last));
+$db->exec('DELETE FROM fg_messages');
+$db->exec('UPDATE fg_pcs SET seen = 0');
+$long = str_repeat('A', 60000);
+check('only rules may be long', 'bad body', $why(call('phone.send', $dad + ['body' => $long])));
+check('or longer still', 'bad body', $why(call('phone.send', $dad + ['body' => $long . 'A', 'rules' => true])));
+call('phone.send', $dad + ['body' => 'BBBB']);
+call('phone.send', $dad + ['body' => 'OLD1', 'rules' => true]);
+check('rules', true, call('phone.send', $dad + ['body' => $long, 'rules' => true])['ok'] ?? null);
+$waits = call('pc.poll', $pc)['messages'] ?? [];
+check('the last rules take the place of earlier ones', [['command', 'BBBB'], ['rules', $long]], array_map(fn($m) => [$m['kind'], $m['body']], $waits));
+$db->exec('UPDATE fg_messages SET expires = expires - 1209000');
+check('rules wait 14 days and nothing else does', ['rules'], array_column(call('pc.poll', $pc)['messages'] ?? [], 'kind'));
+$db->exec('UPDATE fg_messages SET expires = expires - 700');
+check('and no longer', [], call('pc.poll', $pc)['messages'] ?? null);
+check('rules have a place of their own', true, call('pc.put', $pc + ['phone' => $dad['phone'], 'slot' => 'rules', 'body' => str_repeat('A', 262144)])['ok'] ?? null);
 check('nonsense', 'bad request', (function () { global $url; $c = curl_init($url); curl_setopt_array($c, [CURLOPT_POSTFIELDS => '[[[', CURLOPT_RETURNTRANSFER => true]); return json_decode((string)curl_exec($c), true)['error'] ?? null; })());
 check('wrong types', 'bad pc', $why(call('pc.poll', ['pc' => ['x'], 'token' => 1])));
 // The alert for a PC that goes quiet. Its address isn't a push service, so trying to send it takes the alarm away.

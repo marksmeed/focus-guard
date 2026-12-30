@@ -40,7 +40,7 @@ public class PhoneCryptoTests
     }
 }
 
-public class PhoneLinkTests
+public partial class PhoneLinkTests
 {
     private readonly FakeRelay _relay = new();
     private readonly FakeHost _host = new();
@@ -1126,7 +1126,7 @@ public class PhoneLinkTests
         public readonly List<IpcRequest> Ran = new();
         public readonly List<TimeRequest> Requests = new();
         public string PcName => "SAM-PC";
-        public LimiterConfig Config { get; } = new() { EnforcedUsers = new() { "Sam" } };
+        public LimiterConfig Config { get; set; } = new() { EnforcedUsers = new() { "Sam" } };
         public bool Enabled = true;
         public StatusInfo Status(DateTimeOffset now) => new()
         {
@@ -1137,7 +1137,11 @@ public class PhoneLinkTests
         };
         public readonly List<ActivityEntry> Entries = new();
         public List<ActivityEntry> Activity(DateTimeOffset now) => Entries.ToList();
-        public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); return IpcResponse.Success(); }
+        public IpcResponse Execute(IpcRequest request, PhoneSummary phone) { Ran.Add(request); OnRun?.Invoke(); return IpcResponse.Success(); }
+        public Action? OnRun;
+        public readonly List<string> Shared = new();
+        public void UseRules(IReadOnlyDictionary<string, JsonElement> parts, IReadOnlyDictionary<string, string> saw, bool confirmed, PhoneSummary phone) { CheckNotLocked(); Config = SharedRules.Use(Config, parts, saw); }
+        public void SharingChanged(RuleSharing? sharing, PhoneSummary? phone) { CheckNotLocked(); Shared.Add($"{sharing?.With.Count}|{phone?.Name}"); }
         public TaskCompletionSource<string> Report = new();
         public readonly TaskCompletionSource<SitePreview> Preview = new();
         public Task<SitePreview> PreviewAsync(string? rule, string? site) => Preview.Task;
@@ -1181,7 +1185,8 @@ public class PhoneLinkTests
 
         public PhoneLinkData LoadLink() => _saved;
         public void SaveLink(PhoneLinkData data) => _saved = JsonSerializer.Deserialize<PhoneLinkData>(JsonSerializer.Serialize(data, Store.JsonOptions), Store.JsonOptions)!;
-        public void Log(string message, Exception? error = null) { }
+        public readonly List<string> Logs = new();
+        public void Log(string message, Exception? error = null) => Logs.Add(message);
     }
 
     /// <summary>The phone's half, as phone/link.js does it.</summary>
@@ -1248,6 +1253,7 @@ public class PhoneLinkTests
         public bool Unreachable;
         /// <summary>As relay.php was before it took these.</summary>
         public bool NoAway;
+        public bool NoRules, RefuseRules;
         public readonly List<string?> Aways = new();
         public readonly List<string> Bodies = new();
         public bool SlowPuts;
@@ -1273,6 +1279,8 @@ public class PhoneLinkTests
             {
                 "pc.poll" => Poll(r.GetProperty("ack").EnumerateArray().Select(a => a.GetInt64()).ToHashSet()),
                 "pc.put" when S("phone") == RefusePuts => new { ok = false, error = "bad body" },
+                "pc.put" when RefuseRules && S("slot") == "rules" => new { ok = false, error = "bad body" },
+                "pc.put" when NoRules && S("slot") == "rules" => new { ok = false, error = "bad slot" },
                 "pc.put" => Put(S("phone"), S("slot"), S("body")),
                 "pc.remove" => Remove(S("phone")),
                 "pc.push" when AddressUnknown || S("endpoint").EndsWith("gone") => new { ok = false, error = "gone" },
