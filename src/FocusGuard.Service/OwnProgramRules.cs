@@ -132,12 +132,25 @@ internal sealed class OwnProgramRules
                 var forGood = LocalPolicy.Remove(refusing.Select(r => (r.Kind, r.Id)).ToList(), out var fromPolicy, out var failure);
                 if (failure is not null) _log.LogWarning(failure, "This PC's own policy couldn't be changed");
                 else _log.LogWarning("App rules that refused FocusCollie's own programs were removed: {Count} found, {InPolicy} of them in the PC's own policy", refusing.Count, fromPolicy);
-                // Said only once they are seen to be gone.
-                var after = AppRulesWindows.LocalRules(out _);
-                if (!after.Any(r => refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id)))
+                // Said only once they are seen to be gone. Windows may be writing its rules afresh at this moment: a read then
+                // can come back empty, or still show them for a moment. So they are read up to five times, a second apart,
+                // until two reads in a row are without them.
+                bool StillThere(List<(string Kind, string Id, string Xml)> read) => read.Any(r => refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id));
+                var without = 0;
+                var othersSeen = false;
+                for (var read = 0; read < 5 && without < 2; read++)
+                {
+                    if (read > 0) Thread.Sleep(1000);
+                    var after = AppRulesWindows.LocalRules(out _);
+                    without = StillThere(after) ? 0 : without + 1;
+                    othersSeen |= after.Any(r => !refusing.Any(gone => gone.Kind == r.Kind && gone.Id == r.Id));
+                }
+                if (without >= 2)
                 {
                     _ownRefused = false;
-                    var words = AppRulesWords.OwnRemoved(refusing.Count, forGood, othersLeft: after.Count > 0);
+                    // The other rules were never touched: they count as left if they were there before or are there now.
+                    var othersLeft = rules.Count > refusing.Count || othersSeen;
+                    var words = AppRulesWords.OwnRemoved(refusing.Count, forGood, othersLeft);
                     // The phone hears of it once a day; Activity has every time.
                     if (!_runtime.Alert("own-programs-removed", AppRulesWords.OwnRefusedTitle, words, TimeSpan.FromHours(24)))
                         _runtime.RecordActivity(new ActivityEntry(TrustedClock.Now, ActivityType.Alert, AppRulesWords.OwnRefusedTitle, words));
