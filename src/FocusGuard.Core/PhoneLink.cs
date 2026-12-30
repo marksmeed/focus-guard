@@ -101,6 +101,8 @@ public sealed class PhoneLink
         public string? Alarm;
         /// <summary>The same for the alert about a PC that says it is turning off and then isn't heard from for days.</summary>
         public string? Away;
+        /// <summary>When the phone gave its address for alerts.</summary>
+        public DateTimeOffset? AddressAt;
         /// <summary>The report this phone asked for last, once it is made. Kept until it is sent or gets old.</summary>
         public PhoneReport? Report;
         /// <summary>The id of the command that asked for the report being made now, or null.</summary>
@@ -114,6 +116,8 @@ public sealed class PhoneLink
         public bool PreviewShown = true;
     }
 
+    /// <summary>Google can say that a new address is gone until all of its computers know it. That took 5 seconds when it was measured.</summary>
+    private static readonly TimeSpan NewAddress = TimeSpan.FromMinutes(2);
     private sealed record PhoneReport(string Id, string? Text, string? Error, DateTimeOffset At);
     private sealed record PhonePreview(string Id, SitePreview What, DateTimeOffset At);
     /// <summary>The phone keeps it once it has it, so it doesn't stay at the relay.</summary>
@@ -531,6 +535,7 @@ public sealed class PhoneLink
         {
             case "setPush":
                 if (c.Push is not null && !c.Push.IsValid()) return new PhoneResult(c.Id, false, "This phone's browser gave alert details that can't be used.");
+                if (c.Push != phone.Push) ViewOf(phone.Id).AddressAt = _host.Now;
                 Update(phone.Id, p => p with { Push = c.Push });
                 if (c.Push is null) lock (_gate) Forget(n => n.Phone == phone.Id);
                 return new PhoneResult(c.Id, true);
@@ -834,6 +839,10 @@ public sealed class PhoneLink
                 foreach (var item in ask.Items) view.Asked[item.RuleId] = (item.At, now);
             }
             foreach (var old in view.Asked.Where(a => now - a.Value.Sent > AlertWindow).Select(a => a.Key).ToList()) view.Asked.Remove(old);
+        }
+        catch (RelayException ex) when (ex.Code == "gone" && now - view.AddressAt is { } age && age >= TimeSpan.Zero && age < NewAddress)
+        {
+            _host.Log($"{phone.Name}'s new address for alerts isn't known yet; will try again", ex);
         }
         catch (Exception ex) when (ex is CryptographicException or FormatException or RelayException { Code: "gone" or "bad endpoint" })
         {
