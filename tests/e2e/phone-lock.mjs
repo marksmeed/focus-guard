@@ -120,6 +120,9 @@ try {
   check('A yes from before a newer change changes nothing', shared.old?.ok === false, JSON.stringify(shared));
   s = await status();
   check('Rules from another PC are used', shared.used?.ok && s.groups.find(g => g.id === 'games')?.dailyLimitMinutes === 45 && s.sharedWith?.[0] === 'LAPTOP', JSON.stringify(shared));
+  await row('pin-off', 'PC PIN turned off'); // The check above left it off.
+  await typePin();
+  await until(s => !s.pinOff);
   check('Sharing cannot be stopped without the PIN', !(await ask({ command: 'stopSharing' })).ok && (await status()).sharedWith?.length === 1);
   check('The PIN stops it, and the rules stay', (await ask({ command: 'stopSharing', pin: PIN })).ok && !(await status()).sharedWith?.length && (await status()).groups.find(g => g.id === 'games')?.dailyLimitMinutes === 45);
 } catch (e) {
