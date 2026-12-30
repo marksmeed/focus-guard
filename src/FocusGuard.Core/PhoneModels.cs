@@ -63,6 +63,8 @@ public sealed record PhoneLinkData
     public List<WaitingNews> Waiting { get; init; } = new();
     /// <summary>Set while the relay can't be reached.</summary>
     public CutOff? CutOff { get; init; }
+    /// <summary>Set while this PC has the same rules as others.</summary>
+    public RuleSharing? Sharing { get; init; }
 }
 
 /// <summary>A paired phone, as shown in the Parent panel.</summary>
@@ -75,7 +77,7 @@ public sealed record PhoneCommand
     public long N { get; init; }
     /// <summary>Lets the phone match the result to what it asked.</summary>
     public string Id { get; init; } = "";
-    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "setAwayAlerts", "invite" or "removePhone".</summary>
+    /// <summary>One of <see cref="IpcCommands"/>, or "setPush", "setChangeAlerts", "setWeekAlerts", "setAwayAlerts", "invite", "removePhone", "shareRules" or "useRules".</summary>
     public string Do { get; init; } = "";
     public OverrideKind? Kind { get; init; }
     public string? Rule { get; init; }
@@ -106,6 +108,16 @@ public sealed record PhoneCommand
     public PushSubscription? Push { get; init; }
     /// <summary>For "changesSeen": the time of the newest change the parent saw.</summary>
     public DateTimeOffset? SeenUpTo { get; init; }
+    /// <summary>For "shareRules" and "useRules": what this set of PCs is known by.</summary>
+    public string? Set { get; init; }
+    /// <summary>For "shareRules": the other PCs in it.</summary>
+    public List<SharedPc>? Pcs { get; init; }
+    /// <summary>For "useRules": the rules (<see cref="SharedRules.Unpack"/>).</summary>
+    public string? NewRules { get; init; }
+    /// <summary>For "useRules": the fingerprint of each part as this PC had it when the parent said yes.</summary>
+    public Dictionary<string, string>? Saw { get; init; }
+    /// <summary>For "useRules": until when it still counts if the PC was off, in milliseconds.</summary>
+    public long? Until { get; init; }
 }
 
 /// <param name="Link">For "invite": the text for the QR code.</param>
@@ -128,7 +140,7 @@ public static class PhoneSnapshots
     public static string AppId(string path) =>
         PhoneCrypto.Encode(SHA256.HashData(Encoding.UTF8.GetBytes(path.ToLowerInvariant()))[..9]);
 
-    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null, DateTimeOffset? at = null) => new
+    public static object Now(StatusInfo s, LimiterConfig config, string pcName, IEnumerable<PhoneSummary> phones, string phoneId, IEnumerable<PhoneResult> results, Weeks? weeks = null, bool quiet = false, SelfCheckInfo? check = null, DateTimeOffset? at = null, RuleSharing? sharing = null) => new
     {
         pc = pcName,
         child = config.EnforcedUsers.FirstOrDefault() is { Length: > 0 } user ? user.Split('\\').Last() : null,
@@ -161,6 +173,8 @@ public static class PhoneSnapshots
         closedNow = s.ClosedNow.Select(c => new { name = c.Name, opens = c.OpensAt }).ToList(),
         next = s.Next is { } n ? new { name = n.Name, opens = n.Opens, at = n.At, homework = n.Homework ? true : (bool?)null } : null,
         maxMinutes = Override.MaxMinutes,
+        // Always there too. The rules themselves are in a snapshot of their own.
+        sharing = new { set = sharing?.Set, pcs = sharing?.With.Select(p => new { id = p.Id, name = p.Name }).ToList() },
         previews = true, // This PC can send pictures of websites ("previewSite").
         pinResetAt = s.PinResetAt,
         pinResetReady = s.PinResetReady,
@@ -254,6 +268,9 @@ public static class PhoneSnapshots
             sites,
         };
     }
+
+    /// <summary>The rules this PC has in common with others, whole, so that the phone can compare them itself.</summary>
+    public static object Rules(RuleSharing sharing, LimiterConfig config) => new { set = sharing.Set, format = SharedRules.Format, changed = sharing.Changed, prints = SharedRules.Fingerprints(config), parts = SharedRules.Read(config) };
 
     public static object Activity(IEnumerable<ActivityEntry> entries, StatusInfo s, LimiterConfig config)
     {
