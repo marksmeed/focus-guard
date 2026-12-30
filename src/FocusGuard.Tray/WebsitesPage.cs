@@ -130,6 +130,7 @@ internal sealed class WebsitesPage : UserControl
                     : "Safe search will work once website rules are on.")) ShowStatus(_status);
         };
         _noAiCard = SwitchCard(_noAiAnswers, "Google without AI answers", NoAiHint, PxPad(0, 0, 0, 8));
+        _noAiCard.Visible = false; // Until there is something to turn on: its row has no height.
         _noAiHint = _noAiCard.Controls[0].Controls.OfType<FlowLayoutPanel>().Single().Controls.OfType<Label>().Last();
         _noAiAnswers.AccessibleName = "Google without AI answers";
         _noAiAnswers.Toggled += async (_, _) =>
@@ -234,9 +235,9 @@ internal sealed class WebsitesPage : UserControl
         var back = new LinkLabel { Text = "Back to websites", AutoSize = true, Font = Theme.Body, LinkColor = Theme.Accent, ActiveLinkColor = Theme.AccentDark, BackColor = Theme.WindowBg, Margin = PxPad(0, 0, 0, 8) };
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
         var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(144)), (switchCard, SizeType.Absolute, Px(102)),
-            (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(82)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
-        rulesPage.AutoScroll = true;
-        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562));
+            (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(102)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
+        ((PageRows)rulesPage).ScrollUpAndDown(); // Never sideways: at 150% the scroll bar took room and the cards ran under it.
+        rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582));
         RulesPage = rulesPage;
     }
 
@@ -258,7 +259,7 @@ internal sealed class WebsitesPage : UserControl
 
     private static TableLayoutPanel Stack(params (Control Control, SizeType Type, float Size)[] rows)
     {
-        var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
+        var t = new PageRows { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < rows.Length; i++)
         {
@@ -328,7 +329,7 @@ internal sealed class WebsitesPage : UserControl
         if (row.Height == height) return;
         _noAiCard.Visible = show;
         row.Height = height;
-        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(562) + height);
+        page.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582) + height);
     }
 
     /// <summary>Apps on no list are closed: not while FocusGuard is learning, when they stay open whatever the setting says.</summary>

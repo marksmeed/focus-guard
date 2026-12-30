@@ -269,6 +269,12 @@ internal static class Program
         AfterCheck("checked-found", 6, true, "apps");
         AfterCheck("checked-nothing", 0, true, "handling");
         AfterCheck("checked-not-signed-in", 0, false, "handling");
+        // Rules for websites, where every card's words must fit at every size.
+        form.ShowStatus(status with { WebsitesOn = true });
+        showPage.Invoke(form, new object[] { "webrules" });
+        Page("websites-rules-sized", "webrules");
+        form.ShowStatus(status with { WebsitesOn = true, NoAiAnswersReady = true });
+        Page("websites-rules-ai-sized", "webrules");
         form.ShowStatus(status with { ListsCheckedAt = DateTimeOffset.Now, Lists = new() { new("Known programs", 4, null), new("App groups", 3, DateTimeOffset.Now), new("School websites", 1, null) } });
         showPage.Invoke(form, new object[] { "about" });
         // No service here, so what it would answer.
