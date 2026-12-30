@@ -236,7 +236,7 @@ internal sealed class WebsitesPage : UserControl
         back.LinkClicked += (_, _) => Back?.Invoke(this, EventArgs.Empty);
         var rulesPage = Stack((rulesTitle, SizeType.AutoSize, 0), (back, SizeType.AutoSize, 0), (unlisted, SizeType.Absolute, Px(144)), (switchCard, SizeType.Absolute, Px(102)),
             (safeCard, SizeType.Absolute, Px(102)), (_noAiCard, SizeType.Absolute, 0), (browserCards, SizeType.Absolute, Px(102)), (new Panel { BackColor = Theme.WindowBg, Margin = Padding.Empty }, SizeType.Percent, 100));
-        rulesPage.AutoScroll = true;
+        ((PageRows)rulesPage).ScrollUpAndDown(); // Never sideways: at 150% the scroll bar took room and the cards ran under it.
         rulesPage.AutoScrollMinSize = new Size(0, LogicalToDeviceUnits(582));
         RulesPage = rulesPage;
     }
@@ -259,7 +259,7 @@ internal sealed class WebsitesPage : UserControl
 
     private static TableLayoutPanel Stack(params (Control Control, SizeType Type, float Size)[] rows)
     {
-        var t = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
+        var t = new PageRows { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = rows.Length, BackColor = Theme.WindowBg, Padding = Padding.Empty, Margin = Padding.Empty };
         t.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
         for (var i = 0; i < rows.Length; i++)
         {
